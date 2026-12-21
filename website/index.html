@@ -66,9 +66,9 @@
             <a class="btn btn--ghost" href="https://tctcl.de/apps/ghosthands/">Docs</a>
           </div>
           <ul class="hero__facts" aria-label="At a glance">
-            <li>Runs on Windows today</li>
+            <li>Windows 10, Windows 11 and Linux</li>
             <li>MIT licence</li>
-            <li>No installer yet: run from source</li>
+            <li>Installers configured; first release pending</li>
           </ul>
         </div>
 
@@ -126,7 +126,7 @@
         <header class="section__head">
           <p class="eyebrow">Modes</p>
           <h2 id="modes-title">One app for you and your agents.</h2>
-          <p class="section__lead">Ghosthands is organised around four modes. Use and Agents are what the early app does today. Camera, mic, speaker and Games are planned and not built yet.</p>
+          <p class="section__lead">Ghosthands is organised around four modes. Use and Agents work today. Camera, mic, speaker and Games are planned and not built yet, as are rooms, virtual displays and a multi-phone grid.</p>
         </header>
 
         <div class="mode-grid">
@@ -160,7 +160,7 @@
               <span class="badge badge--planned">Planned</span>
             </div>
             <h3>Camera, mic, speaker</h3>
-            <p>Send the phone's cameras and microphone to your PC and to OBS, and play device audio on the PC. Agents can ask for the same streams, with a permission prompt and a live badge while they are in use.</p>
+            <p>Send the phone's cameras and microphone to your PC and to OBS, and play device audio on the PC. Agents can ask for the same streams, with a permission prompt and a live badge while they are in use. Planned with full parity on Windows 10, Windows 11 and Linux.</p>
           </article>
 
           <article class="card mode-card mode-card--planned">
@@ -171,7 +171,7 @@
               <span class="badge badge--planned">Planned</span>
             </div>
             <h3>Games</h3>
-            <p>Play phone games from your PC with key and gamepad mapping. Macros and MCP tools for game-playing agents are planned alongside it.</p>
+            <p>Play phone games from your PC with key and gamepad mapping. MCP tools for game-playing agents are planned alongside it. Macros already work in the app today.</p>
           </article>
         </div>
       </div>
@@ -253,7 +253,7 @@
         <header class="section__head">
           <p class="eyebrow">For agents, scripts and you</p>
           <h2 id="agents-title">Connect an agent, or write a script.</h2>
-          <p class="section__lead">Agents talk to Ghosthands over MCP today. Scripts, a plain HTTP API and SDKs are planned, and they will follow the same rules: permissions, cursors, pause and the action log.</p>
+          <p class="section__lead">Agents and scripts talk to Ghosthands today: MCP for agents, a local HTTP API for scripts, and typed TypeScript and Python SDKs that are not published yet. They all follow the same rules: permissions, cursors, pause and the action log.</p>
         </header>
 
         <div class="agents-grid">
@@ -263,7 +263,7 @@
               <span class="badge badge--now">Works today</span>
             </div>
             <p>Ghosthands runs an MCP server on your PC at <code>http://127.0.0.1:47110/mcp</code>. The Agents panel in the app shows the address and token; give both to your MCP client.</p>
-            <p>Agents can list devices, take screenshots, read the UI tree, tap, swipe, type, press keys and launch apps. There is no raw shell tool.</p>
+            <p>Agents can list devices, take screenshots, read the UI tree, tap, swipe, type, press keys, launch apps and run or save macros. There is no raw shell tool.</p>
             <div class="code">
               <div class="code__bar">
                 <span class="code__label">Claude Code</span>
@@ -273,27 +273,29 @@
             </div>
           </article>
 
-          <article class="panel panel--planned">
+          <article class="panel panel--now">
             <div class="panel__head">
               <h3>Script API and SDKs</h3>
-              <span class="badge badge--planned">Planned</span>
+              <span class="badge badge--now">Works today</span>
             </div>
-            <p>Planned: a local HTTP API next to MCP for scripts, with the same token, permission prompts, cursors, pause and action log. TypeScript and Python SDKs are planned on top of it.</p>
-            <div class="code code--planned">
+            <p>Ghosthands runs a local HTTP API next to MCP for scripts, with the same token, permission prompts, cursors, pause and action log. Typed TypeScript and Python SDKs are in the repository; they are not published to npm or PyPI yet.</p>
+            <div class="code">
               <div class="code__bar">
-                <span class="code__label">Planned API sketch (not built yet)</span>
+                <span class="code__label">Python SDK example</span>
               </div>
-              <pre tabindex="0"><code><span class="tok-kw">from</span> ghosthands <span class="tok-kw">import</span> Ghosthands
+              <pre tabindex="0"><code><span class="tok-kw">import</span> os
 
-gh = Ghosthands()
-phone = gh.device()
-phone.tap_element(<span class="tok-str">"Sign in"</span>)</code></pre>
+<span class="tok-kw">from</span> ghosthands <span class="tok-kw">import</span> Ghosthands
+
+gh = Ghosthands(token=os.environ[<span class="tok-str">"GHOSTHANDS_TOKEN"</span>], agent=<span class="tok-str">"nightly-check"</span>)
+devices = gh.list_devices()
+gh.tap_element(1, serial=devices.devices[0].serial)</code></pre>
             </div>
-            <p class="fine">This snippet shows the kind of code the planned Python SDK may offer. It does not run today.</p>
+            <p class="fine">The SDKs install from the repository for now. They are not on npm or PyPI yet.</p>
           </article>
         </div>
 
-        <p class="agents-note">When an agent is working, you stay in charge: click into a phone tile to take over, and Ctrl+Alt+P pauses every agent. Macros that record a sequence once and replay it, with a visible cursor while they run, are planned.</p>
+        <p class="agents-note">When an agent is working, you stay in charge: click into a phone tile to take over, and Ctrl+Alt+P pauses every agent. Macros record a sequence once and replay it, with a visible cursor while they run, for you and for agents. If Ghosthands finds no adb, it can download Google's platform-tools after showing Google's terms.</p>
         <p class="visually-hidden" role="status" aria-live="polite" id="copy-status"></p>
       </div>
     </section>
@@ -304,7 +306,7 @@ phone.tap_element(<span class="tok-str">"Sign in"</span>)</code></pre>
           <p class="eyebrow">Open source</p>
           <h2 id="open-source-title">Free, MIT licensed, built on scrcpy.</h2>
           <p>I built Ghosthands in the open and released it under the MIT licence. It runs scrcpy's small server on the phone, so it stands on scrcpy by Genymobile and Romain Vimont, licensed under Apache-2.0.</p>
-          <p>No installers yet. To try it, clone the repository and run it from source with pnpm. The README has the steps, including what you need for adb.</p>
+          <p>Installers are configured for Windows 10, Windows 11 and Linux, but the first release is pending. To try it now, clone the repository and run it from source with pnpm. The README has the steps, including how Ghosthands can download adb after showing Google's terms.</p>
           <div class="hero__actions">
             <a class="btn btn--primary" href="https://github.com/Tctcl/ghosthands">Get it on GitHub</a>
             <a class="btn btn--ghost" href="https://tctcl.de/apps/ghosthands/">Docs</a>

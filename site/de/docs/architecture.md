@@ -33,6 +33,8 @@ der einzige Teil, der adb startet oder Sockets öffnet.
 - Liest die PC-Zwischenablage, wenn du Strg+V drückst, und schreibt sie, wenn das Smartphone auf Strg+C oder Strg+X
   antwortet.
 - Prüft jede Nachricht aus dem Fenster (Seriennummern, Form und Wertebereich der Eingaben), bevor es etwas tut.
+- Bedient die Script-API auf `127.0.0.1` neben MCP, führt Makros aus der App, von Agenten und Skripten aus und
+  kümmert sich um den Ein-Klick-Download der Platform-Tools.
 
 **Preload-Brücke** ([`src/preload/`](https://github.com/Tctcl/ghosthands/blob/main/src/preload/index.ts)). Eine
 kleine typisierte API, `window.ghosthands`: Geräte auflisten, Bildschirm starten und stoppen, Eingaben senden,
@@ -73,13 +75,25 @@ Screenshots kommen aus dem dekodierten Video des Fensters, nicht aus adb: Das Fe
 minimiert ist, und Main skaliert das neueste Bild so, dass die längste Seite höchstens 1280 Pixel misst. Die Tools und
 die Einrichtung stehen unter [Agent verbinden](../agents/).
 
+## Über Bildschirme und MCP hinaus gebaut
+
+- Script-API: eine lokale HTTP-API neben MCP auf `127.0.0.1` für Skripte, mit demselben Token, Rechten, Cursorn, Pause
+  und Aktionsprotokoll. Die TypeScript- und Python-SDKs liegen in `packages/` und sind noch nicht veröffentlicht.
+- Makros: Schritte aufzeichnen, bearbeiten und abspielen, mit MCP-Tools und Script-API-Endpunkten für Agenten und
+  Skripte.
+- Modi: Agents und Nutzung sind gebaut; Kamera/Mikro/Lautsprecher und Spiele sind Platzhalter-Seiten.
+
 ## Geplant
 
 - Eine stdio-Brücke für MCP-Clients, die nur lokale Befehle starten, etwa Claude Desktop.
-- Eine schlichte HTTP-Script-API und typisierte SDKs für Skripte in TypeScript und Python.
-- Modi: Nutzung, Kamera/Mikro/Lautsprecher und Spiele.
+- Installer: konfiguriert für Windows 10, Windows 11 und Linux; die erste Veröffentlichung steht aus.
+- Kamera-, Mikrofon- und Lautsprecher-Modus mit vollem Funktionsumfang unter Windows 10, Windows 11 und Linux
+  (Windows 11 nutzt `MFCreateVirtualCamera`, Windows 10 einen DirectShow-Filter für virtuelle Kameras, Linux
+  v4l2loopback; Audio nutzt VB-Cable unter Windows und PipeWire unter Linux).
+- Spiele-Modus: Tasten- und Gamepad-Zuordnung, Makros und MCP-Tools für spielende Agenten.
 - Rooms: ein virtuelles Display pro Agent mit dem Hauptbildschirm als Rückfall.
 - Kamera-, Mikrofon- und Geräte-Audio-Streams für Agenten.
+- Multi-Phone-Raster.
 
 Das komplette Design steht im
 [Design-Dokument](https://github.com/Tctcl/ghosthands/blob/main/docs/architecture.md) (auf Englisch).

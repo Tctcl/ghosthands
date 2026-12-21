@@ -1,0 +1,587 @@
+"""Typed Python client for the Ghosthands script API."""
+
+from __future__ import annotations
+
+import json
+import os
+import urllib.error
+import urllib.parse
+import urllib.request
+from dataclasses import dataclass
+from typing import Callable, Mapping, Protocol, TypeVar, cast
+
+from .errors import ErrorCode, GhosthandsError
+from .types import (
+    ActionResult,
+    Device,
+    DevicesResponse,
+    KeyName,
+    Orientation,
+    PackagesResponse,
+    Point,
+    Screenshot,
+    ScreenState,
+    ScrollAmount,
+    ScrollDirection,
+    SettingsPage,
+    UiFlag,
+    UiTreeElement,
+    UiTreeResponse,
+    Wakefulness,
+)
+
+DEFAULT_BASE_URL = "http://127.0.0.1:47110"
+
+T = TypeVar("T")
+
+
+@dataclass(frozen=True)
+class TransportRequest:
+    """One HTTP request handed to a transport."""
+
+    method: str
+    url: str
+    headers: Mapping[str, str]
+    body: bytes | None = None
+
+
+@dataclass(frozen=True)
+class TransportResponse:
+    """One HTTP response returned by a transport."""
+
+    status: int
+    headers: Mapping[str, str]
+    body: bytes
+
+
+class Transport(Protocol):
+    def __call__(self, request: TransportRequest) -> TransportResponse: ...
+
+
+def _urllib_transport(timeout: float) -> Transport:
+    def send(request: TransportRequest) -> TransportResponse:
+        req = urllib.request.Request(
+            request.url,
+            data=request.body,
+            headers=dict(request.headers),
+            method=request.method,
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as response:
+                headers = {key.lower(): value for key, value in response.headers.items()}
+                return TransportResponse(status=response.status, headers=headers, body=response.read())
+        except urllib.error.HTTPError as error:
+            try:
+                body = error.read()
+            finally:
+                error.close()
+            headers = {key.lower(): value for key, value in error.headers.items()} if error.headers is not None else {}
+            return TransportResponse(status=error.code, headers=headers, body=body)
+        except urllib.error.URLError as error:
+            raise ConnectionError(str(error.reason)) from error
+
+    return send
+
+
+def _detail_suffix(detail: str) -> str:
+    return "" if detail == "" else f" ({detail})"
+
+
+def _detail_from_body(body: bytes) -> str:
+    text = body.decode("utf-8", errors="replace").strip()
+    if text == "":
+        return ""
+    try:
+        parsed = json.loads(text)
+    except json.JSONDecodeError:
+        return text
+    if isinstance(parsed, dict):
+        error = parsed.get("error")
+        if isinstance(error, str):
+            return error
+    return text
+
+
+def _error_for_status(status: int, detail: str) -> GhosthandsError:
+    suffix = _detail_suffix(detail)
+    lower = detail.lower()
+    if status == 400:
+        return GhosthandsError(
+            f"Ghosthands rejected the request: {detail or 'bad input'}.",
+            code="bad_request",
+            status=status,
+            detail=detail,
+        )
+    if status == 401:
+        return GhosthandsError(
+            f"Ghosthands rejected the token. Copy the token from the Agents card, or set GHOSTHANDS_TOKEN.{suffix}",
+            code="unauthorized",
+            status=status,
+            detail=detail,
+        )
+    if status == 403:
+        return GhosthandsError(
+            "Ghosthands refused the request. Use the local address on 127.0.0.1 or localhost and send no "
+            f"Origin header.{suffix}",
+            code="forbidden",
+            status=status,
+            detail=detail,
+        )
+    if status == 404:
+        return GhosthandsError(
+            f"Ghosthands does not have that endpoint.{suffix}",
+            code="not_found",
+            status=status,
+            detail=detail,
+        )
+    if status == 405:
+        return GhosthandsError(
+            f"Ghosthands does not allow that method.{suffix}",
+            code="method_not_allowed",
+            status=status,
+            detail=detail,
+        )
+    if status == 409:
+        if "paused" in lower:
+            return GhosthandsError(
+                f"Ghosthands is paused. Resume agents in the app or press Ctrl+Alt+P, then try again.{suffix}",
+                code="paused",
+                status=status,
+                detail=detail,
+            )
+        if "permission prompt" in lower or "hasn't answered" in lower or "not answered" in lower:
+            return GhosthandsError(
+                "Ghosthands is waiting for someone to answer the permission prompt in the app. "
+                f"Answer it, then try again.{suffix}",
+                code="permission_pending",
+                status=status,
+                detail=detail,
+            )
+        if "did not allow" in lower or "denied" in lower:
+            return GhosthandsError(
+                f"The user denied permission for this script in Ghosthands.{suffix}",
+                code="denied",
+                status=status,
+                detail=detail,
+            )
+        return GhosthandsError(
+            f"Ghosthands refused the call.{suffix}",
+            code="conflict",
+            status=status,
+            detail=detail,
+        )
+    if status == 500:
+        return GhosthandsError(
+            f"Ghosthands could not complete the call: {detail or 'server error'}.",
+            code="server_error",
+            status=status,
+            detail=detail,
+        )
+    return GhosthandsError(
+        f"Ghosthands returned HTTP {status}.{suffix}",
+        code="http_error",
+        status=status,
+        detail=detail,
+    )
+
+
+def _as_object(value: object) -> dict[str, object]:
+    if not isinstance(value, dict):
+        raise TypeError("expected a JSON object")
+    return cast(dict[str, object], value)
+
+
+def _as_str(value: object, what: str) -> str:
+    if not isinstance(value, str):
+        raise TypeError(f"{what} is not a string")
+    return value
+
+
+def _as_int(value: object, what: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise TypeError(f"{what} is not an integer")
+    return value
+
+
+def _as_bool(value: object, what: str) -> bool:
+    if not isinstance(value, bool):
+        raise TypeError(f"{what} is not a boolean")
+    return value
+
+
+def _required_str(data: Mapping[str, object], key: str) -> str:
+    if key not in data:
+        raise KeyError(key)
+    return _as_str(data[key], key)
+
+
+def _optional_str(data: Mapping[str, object], key: str) -> str | None:
+    value = data.get(key)
+    return None if value is None else _as_str(value, key)
+
+
+def _optional_bool(data: Mapping[str, object], key: str) -> bool | None:
+    value = data.get(key)
+    return None if value is None else _as_bool(value, key)
+
+
+def _as_list(value: object, what: str) -> list[object]:
+    if not isinstance(value, list):
+        raise TypeError(f"{what} is not a list")
+    return cast(list[object], value)
+
+
+def _parse_device(value: object) -> Device:
+    data = _as_object(value)
+    return Device(
+        serial=_required_str(data, "serial"),
+        state=_required_str(data, "state"),
+        model=_optional_str(data, "model"),
+        product=_optional_str(data, "product"),
+        device=_optional_str(data, "device"),
+        transport_id=_optional_str(data, "transportId"),
+    )
+
+
+def _parse_devices_response(value: object) -> DevicesResponse:
+    data = _as_object(value)
+    devices = [_parse_device(item) for item in _as_list(data.get("devices"), "devices")]
+    return DevicesResponse(devices=devices)
+
+
+def _parse_point(value: object) -> Point:
+    data = _as_object(value)
+    return Point(x=_as_int(data.get("x"), "x"), y=_as_int(data.get("y"), "y"))
+
+
+def _parse_ui_tree_element(value: object) -> UiTreeElement:
+    data = _as_object(value)
+    flags = [cast(UiFlag, _as_str(flag, "flag")) for flag in _as_list(data.get("flags"), "flags")]
+    return UiTreeElement(
+        index=_as_int(data.get("index"), "index"),
+        text=_required_str(data, "text"),
+        desc=_required_str(data, "desc"),
+        id=_required_str(data, "id"),
+        class_name=_required_str(data, "class"),
+        center=_parse_point(data.get("center")),
+        flags=flags,
+    )
+
+
+def _parse_ui_tree_response(value: object) -> UiTreeResponse:
+    data = _as_object(value)
+    elements = [_parse_ui_tree_element(item) for item in _as_list(data.get("elements"), "elements")]
+    return UiTreeResponse(
+        device=_parse_device(data.get("device")),
+        width=_as_int(data.get("width"), "width"),
+        height=_as_int(data.get("height"), "height"),
+        elements=elements,
+    )
+
+
+def _parse_screen_state(value: object) -> ScreenState:
+    data = _as_object(value)
+    wakefulness = _optional_str(data, "wakefulness")
+    orientation = _optional_str(data, "orientation")
+    return ScreenState(
+        app=_optional_str(data, "app"),
+        activity=_optional_str(data, "activity"),
+        keyboard_shown=_optional_bool(data, "keyboardShown"),
+        wakefulness=cast(Wakefulness | None, wakefulness),
+        locked=_optional_bool(data, "locked"),
+        orientation=cast(Orientation | None, orientation),
+        secure=_optional_bool(data, "secure"),
+    )
+
+
+def _parse_packages_response(value: object) -> PackagesResponse:
+    data = _as_object(value)
+    packages = [_as_str(item, "package") for item in _as_list(data.get("packages"), "packages")]
+    return PackagesResponse(device=_parse_device(data.get("device")), packages=packages)
+
+
+def _parse_action_result(value: object) -> ActionResult:
+    data = _as_object(value)
+    return ActionResult(device=_parse_device(data.get("device")), ui_tree=_optional_str(data, "ui_tree"))
+
+
+def _compact(fields: Mapping[str, object | None]) -> dict[str, object]:
+    return {key: value for key, value in fields.items() if value is not None}
+
+
+class Ghosthands:
+    """Typed client for the Ghosthands script API.
+
+    Pass the token from the Agents card as ``token`` or set ``GHOSTHANDS_TOKEN``.
+    The caller name goes in ``X-Ghosthands-Agent`` via ``agent``.
+    """
+
+    def __init__(
+        self,
+        *,
+        token: str | None = None,
+        agent: str = "script",
+        base_url: str = DEFAULT_BASE_URL,
+        timeout: float = 60.0,
+        transport: Transport | None = None,
+    ) -> None:
+        raw_token = token if token is not None else os.environ.get("GHOSTHANDS_TOKEN")
+        cleaned = raw_token.strip() if raw_token is not None else ""
+        if cleaned == "":
+            raise GhosthandsError(
+                "No token. Pass token or set GHOSTHANDS_TOKEN to the token from the Agents card in Ghosthands.",
+                code="missing_token",
+            )
+        self._token = cleaned
+        self._agent = agent.strip() or "script"
+        self._base_url = base_url.rstrip("/")
+        self._transport: Transport = transport if transport is not None else _urllib_transport(timeout)
+
+    def list_devices(self) -> DevicesResponse:
+        response = self._request("GET", "/api/v1/devices")
+        return self._parse(response, _parse_devices_response)
+
+    def screenshot(self, serial: str | None = None) -> Screenshot:
+        response = self._request("GET", "/api/v1/screenshot", query={"serial": serial}, accept="image/jpeg")
+        width = self._int_header(response, "x-screen-width")
+        height = self._int_header(response, "x-screen-height")
+        return Screenshot(
+            data=response.body,
+            width=width,
+            height=height,
+            warning=response.headers.get("x-ghosthands-warning"),
+        )
+
+    def ui_tree(self, serial: str | None = None) -> UiTreeResponse:
+        response = self._request("GET", "/api/v1/ui-tree", query={"serial": serial})
+        return self._parse(response, _parse_ui_tree_response)
+
+    def screen_state(self, serial: str | None = None) -> ScreenState:
+        response = self._request("GET", "/api/v1/screen-state", query={"serial": serial})
+        return self._parse(response, _parse_screen_state)
+
+    def list_packages(self, serial: str | None = None, *, third_party_only: bool = True) -> PackagesResponse:
+        response = self._request(
+            "GET",
+            "/api/v1/packages",
+            query={"serial": serial, "third_party_only": third_party_only},
+        )
+        return self._parse(response, _parse_packages_response)
+
+    def tap(
+        self,
+        x: int,
+        y: int,
+        *,
+        serial: str | None = None,
+        then_ui_tree: bool = False,
+    ) -> ActionResult:
+        return self._action(
+            "/api/v1/tap",
+            _compact({"serial": serial, "x": x, "y": y, "then_ui_tree": then_ui_tree}),
+        )
+
+    def tap_element(
+        self,
+        index: int,
+        *,
+        serial: str | None = None,
+        then_ui_tree: bool = False,
+    ) -> ActionResult:
+        return self._action(
+            "/api/v1/tap-element",
+            _compact({"serial": serial, "index": index, "then_ui_tree": then_ui_tree}),
+        )
+
+    def long_press(
+        self,
+        x: int,
+        y: int,
+        *,
+        serial: str | None = None,
+        duration_ms: int = 600,
+    ) -> ActionResult:
+        return self._action(
+            "/api/v1/long-press",
+            _compact({"serial": serial, "x": x, "y": y, "duration_ms": duration_ms}),
+        )
+
+    def swipe(
+        self,
+        x1: int,
+        y1: int,
+        x2: int,
+        y2: int,
+        *,
+        serial: str | None = None,
+        duration_ms: int = 300,
+        then_ui_tree: bool = False,
+    ) -> ActionResult:
+        return self._action(
+            "/api/v1/swipe",
+            _compact(
+                {
+                    "serial": serial,
+                    "x1": x1,
+                    "y1": y1,
+                    "x2": x2,
+                    "y2": y2,
+                    "duration_ms": duration_ms,
+                    "then_ui_tree": then_ui_tree,
+                }
+            ),
+        )
+
+    def scroll(
+        self,
+        direction: ScrollDirection,
+        amount: ScrollAmount,
+        *,
+        serial: str | None = None,
+        x: int | None = None,
+        y: int | None = None,
+        then_ui_tree: bool = False,
+    ) -> ActionResult:
+        return self._action(
+            "/api/v1/scroll",
+            _compact(
+                {
+                    "serial": serial,
+                    "direction": direction,
+                    "amount": amount,
+                    "x": x,
+                    "y": y,
+                    "then_ui_tree": then_ui_tree,
+                }
+            ),
+        )
+
+    def type_text(
+        self,
+        text: str,
+        *,
+        serial: str | None = None,
+        then_ui_tree: bool = False,
+    ) -> ActionResult:
+        return self._action(
+            "/api/v1/type-text",
+            _compact({"serial": serial, "text": text, "then_ui_tree": then_ui_tree}),
+        )
+
+    def clear_text(self, *, serial: str | None = None) -> ActionResult:
+        return self._action("/api/v1/clear-text", _compact({"serial": serial}))
+
+    def key(
+        self,
+        key: KeyName,
+        *,
+        serial: str | None = None,
+        then_ui_tree: bool = False,
+    ) -> ActionResult:
+        return self._action(
+            "/api/v1/key",
+            _compact({"serial": serial, "key": key, "then_ui_tree": then_ui_tree}),
+        )
+
+    def launch_app(
+        self,
+        package: str,
+        *,
+        serial: str | None = None,
+        then_ui_tree: bool = False,
+    ) -> ActionResult:
+        return self._action(
+            "/api/v1/launch-app",
+            _compact({"serial": serial, "package": package, "then_ui_tree": then_ui_tree}),
+        )
+
+    def open_uri(self, uri: str, *, serial: str | None = None) -> ActionResult:
+        return self._action("/api/v1/open-uri", _compact({"serial": serial, "uri": uri}))
+
+    def open_settings(self, page: SettingsPage, *, serial: str | None = None) -> ActionResult:
+        return self._action("/api/v1/open-settings", _compact({"serial": serial, "page": page}))
+
+    def _action(self, path: str, body: dict[str, object]) -> ActionResult:
+        response = self._request("POST", path, body=body)
+        return self._parse(response, _parse_action_result)
+
+    def _request(
+        self,
+        method: str,
+        path: str,
+        *,
+        query: Mapping[str, object | None] | None = None,
+        body: object | None = None,
+        accept: str = "application/json",
+    ) -> TransportResponse:
+        url = f"{self._base_url}{path}"
+        if query is not None:
+            pairs: list[tuple[str, str]] = []
+            for key, value in query.items():
+                if value is None:
+                    continue
+                if isinstance(value, bool):
+                    pairs.append((key, "true" if value else "false"))
+                else:
+                    pairs.append((key, str(value)))
+            if pairs:
+                url = f"{url}?{urllib.parse.urlencode(pairs)}"
+        headers: dict[str, str] = {
+            "Authorization": f"Bearer {self._token}",
+            "X-Ghosthands-Agent": self._agent,
+            "Accept": accept,
+        }
+        payload: bytes | None = None
+        if body is not None:
+            headers["Content-Type"] = "application/json"
+            payload = json.dumps(body, ensure_ascii=False).encode("utf-8")
+        request = TransportRequest(method=method, url=url, headers=headers, body=payload)
+        try:
+            response = self._transport(request)
+        except GhosthandsError:
+            raise
+        except OSError as error:
+            raise GhosthandsError(
+                f"Ghosthands is not running at {self._base_url}. Start Ghosthands, then try again.",
+                code="unreachable",
+            ) from error
+        normalized = TransportResponse(
+            status=response.status,
+            headers={key.lower(): value for key, value in response.headers.items()},
+            body=response.body,
+        )
+        if not 200 <= normalized.status < 300:
+            detail = _detail_from_body(normalized.body)
+            raise _error_for_status(normalized.status, detail)
+        return normalized
+
+    def _parse(self, response: TransportResponse, parser: Callable[[object], T]) -> T:
+        try:
+            payload: object = json.loads(response.body.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as error:
+            raise GhosthandsError(
+                "Ghosthands returned a response that is not JSON. Check that base_url points to the Ghosthands app.",
+                code="invalid_response",
+                status=response.status,
+            ) from error
+        try:
+            return parser(payload)
+        except (KeyError, TypeError, ValueError) as error:
+            raise GhosthandsError(
+                "Ghosthands returned an unexpected response.",
+                code="invalid_response",
+                status=response.status,
+            ) from error
+
+    def _int_header(self, response: TransportResponse, name: str) -> int:
+        raw = response.headers.get(name)
+        if raw is not None:
+            try:
+                return int(raw)
+            except ValueError:
+                pass
+        raise GhosthandsError(
+            f"Ghosthands returned a screenshot without a valid {name} header.",
+            code="invalid_response",
+            status=response.status,
+        )

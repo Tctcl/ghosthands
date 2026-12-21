@@ -83,6 +83,10 @@ Errors are JSON objects with an `error` message:
 | 409    | Ghosthands is paused, the user denied permission, or the prompt is still open. |
 | 500    | Another error, such as no ready device or a point outside the screen.   |
 
+## SDKs
+
+Ready-to-use TypeScript and Python clients cover every endpoint: [SDKs](../sdks/).
+
 ## OpenAPI
 
 The OpenAPI 3.1 file describes every endpoint, the bearer token and the caller header:

@@ -1,0 +1,26 @@
+# Template for the initial submission to microsoft/winget-pkgs.
+# Placeholder: {{VERSION}}.
+PackageIdentifier: Tctcl.Ghosthands
+PackageVersion: "{{VERSION}}"
+PackageLocale: en-US
+Publisher: Luke Hohlin (tctcl)
+PublisherUrl: https://tctcl.de/
+PublisherSupportUrl: https://github.com/Tctcl/ghosthands/issues
+Author: Luke Hohlin (tctcl)
+PackageName: Ghosthands
+PackageUrl: https://tctcl.de/apps/ghosthands/
+License: MIT
+LicenseUrl: https://github.com/Tctcl/ghosthands/blob/main/LICENSE
+Copyright: Copyright © 2026 Luke Hohlin (tctcl)
+ShortDescription: Use, automate and play your Android phone from your PC.
+Description: Ghosthands is a desktop app that lets agents and people see, use and automate Android phones through adb and scrcpy, and shows every action on screen.
+Moniker: ghosthands
+Tags:
+  - android
+  - adb
+  - scrcpy
+  - automation
+  - mcp
+ReleaseNotesUrl: https://github.com/Tctcl/ghosthands/releases/tag/v{{VERSION}}
+ManifestType: defaultLocale
+ManifestVersion: 1.6.0

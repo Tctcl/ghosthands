@@ -31,20 +31,20 @@ Frühe Phase: API und App ändern sich ohne Vorankündigung.
 - [Erste Schritte](./docs/getting-started/): dein erstes Smartphone auf dem Bildschirm, Schritt für Schritt.
 - [Agent verbinden](./docs/agents/): einen MCP-Client anbinden, Rechte erteilen und sehen, was er tut.
 - [Architektur](./docs/architecture/): die Teile der App und wie sie miteinander reden.
-- [Kamera, Mikrofon und Lautsprecher](./docs/camera-and-audio/): geplanter Kamera- und Audio-Modus für Windows 11.
+- [Kamera, Mikrofon und Lautsprecher](./docs/camera-and-audio/): geplanter Kamera- und Audio-Modus für Windows 10, Windows 11 und Linux.
 - [Script-API](./docs/script-api/): rufe Ghosthands aus Skripten per HTTP auf localhost auf.
+- [SDKs](./docs/sdks/): typisierte TypeScript- und Python-Clients für die Script-API.
+- [Makros](./docs/macros/): Schritte aufzeichnen, bearbeiten und abspielen, für dich und für Agenten.
 - [adb](./docs/adb/): wie Ghosthands adb findet und wie du Platform-Tools aus der App herunterlädst.
 
 ## Stand
 
-| Phase | Was                                                                                           | Stand          |
-| ----- | --------------------------------------------------------------------------------------------- | -------------- |
-| 1     | App-Grundgerüst, Geräteliste                                                                  | fertig         |
-| 2     | Live-Bildschirme, Smartphone aus der App bedienen, Zwischenablage                             | fertig         |
-| 3     | Agenten über MCP, Rechte, Cursor, Pause, Aktionsprotokoll                                    | gebaut, im Test |
-| 4     | Makros: aufzeichnen und abspielen, für dich und für Agenten                                   | als Nächstes   |
-| 5     | Rooms                                                                                         | geplant        |
-| 6     | Kameras, Mikrofon, Geräte-Audio                                                               | geplant        |
-| 7     | Installer, Ausgabe für OBS                                                                    | geplant        |
-| später | Script-API und SDKs                                                                          | geplant        |
-| später | Modi: Nutzung, Kamera/Mikro/Lautsprecher, Spiele                                              | geplant        |
+| Läuft heute | Noch nicht |
+| ----------- | ---------- |
+| Bildschirme, Eingaben und Zwischenablage | Installer (konfiguriert, erste Veröffentlichung steht aus) |
+| Agenten über MCP und Rechte | Kamera- und Audio-Modus |
+| Script-API | Spiele-Modus |
+| SDKs (unveröffentlicht) | Rooms und virtuelle Displays |
+| Makros | Multi-Phone-Raster |
+| Nutzungsmodus | |
+| adb mit einem Klick | |

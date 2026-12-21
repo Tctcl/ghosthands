@@ -1,0 +1,293 @@
+import { describe, expect, it } from "vitest";
+import { Ghosthands, GhosthandsError, type FetchLike } from "./index.js";
+
+interface RecordedCall {
+  readonly url: string;
+  readonly method: string;
+  readonly headers: Headers;
+  readonly body: string | undefined;
+}
+
+function recordingFetch(respond: (call: RecordedCall) => Response): {
+  readonly calls: RecordedCall[];
+  readonly fetch: FetchLike;
+} {
+  const calls: RecordedCall[] = [];
+  const fetch: FetchLike = async (input, init) => {
+    const call: RecordedCall = {
+      url: input,
+      method: init?.method ?? "GET",
+      headers: new Headers(init?.headers),
+      body: typeof init?.body === "string" ? init.body : undefined,
+    };
+    calls.push(call);
+    return respond(call);
+  };
+  return { calls, fetch };
+}
+
+function jsonResponse(body: unknown, status = 200, headers: Record<string, string> = {}): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "content-type": "application/json", ...headers },
+  });
+}
+
+const DEVICE = { serial: "SERIAL1", state: "device", model: "Pixel_8" };
+
+const refusedFetch: FetchLike = async () => {
+  throw new TypeError("fetch failed");
+};
+
+function withEnvToken<T>(value: string | undefined, run: () => T): T {
+  const previous = process.env["GHOSTHANDS_TOKEN"];
+  if (value === undefined) delete process.env["GHOSTHANDS_TOKEN"];
+  else process.env["GHOSTHANDS_TOKEN"] = value;
+  try {
+    return run();
+  } finally {
+    if (previous === undefined) delete process.env["GHOSTHANDS_TOKEN"];
+    else process.env["GHOSTHANDS_TOKEN"] = previous;
+  }
+}
+
+async function rejected(promise: Promise<unknown>): Promise<GhosthandsError> {
+  try {
+    await promise;
+  } catch (error) {
+    if (error instanceof GhosthandsError) return error;
+    throw error;
+  }
+  throw new Error("Expected the SDK call to reject.");
+}
+
+describe("Ghosthands TypeScript SDK", () => {
+  it("lists devices with the bearer token and caller header", async () => {
+    const fake = recordingFetch(() => jsonResponse({ devices: [DEVICE] }));
+    const gh = new Ghosthands({ token: "gh_test", agent: "nightly-check", fetch: fake.fetch });
+
+    const result = await gh.listDevices();
+
+    expect(result).toEqual({ devices: [DEVICE] });
+    expect(fake.calls).toHaveLength(1);
+    const call = fake.calls[0];
+    expect(call?.url).toBe("http://127.0.0.1:47110/api/v1/devices");
+    expect(call?.method).toBe("GET");
+    expect(call?.headers.get("authorization")).toBe("Bearer gh_test");
+    expect(call?.headers.get("x-ghosthands-agent")).toBe("nightly-check");
+    expect(call?.headers.get("accept")).toBe("application/json");
+  });
+
+  it("reads GHOSTHANDS_TOKEN and defaults the caller and base URL", async () => {
+    const fake = recordingFetch(() => jsonResponse({ devices: [] }));
+    const gh = withEnvToken("gh_env", () => new Ghosthands({ baseUrl: "http://127.0.0.1:47111/", fetch: fake.fetch }));
+
+    await gh.listDevices();
+
+    const call = fake.calls[0];
+    expect(call?.url).toBe("http://127.0.0.1:47111/api/v1/devices");
+    expect(call?.headers.get("authorization")).toBe("Bearer gh_env");
+    expect(call?.headers.get("x-ghosthands-agent")).toBe("script");
+  });
+
+  it("explains a missing token", () => {
+    const missing = withEnvToken(undefined, () => {
+      try {
+        return new Ghosthands({ fetch: recordingFetch(() => jsonResponse({})).fetch });
+      } catch (error) {
+        return error;
+      }
+    });
+    expect(missing).toBeInstanceOf(GhosthandsError);
+    expect(missing).toMatchObject({ code: "missing_token" });
+    expect(String(missing)).toContain("GHOSTHANDS_TOKEN");
+  });
+
+  it("returns screenshot bytes, size and warning from headers", async () => {
+    const bytes = new Uint8Array([0xff, 0xd8, 0xff, 0xd9]);
+    const fake = recordingFetch(
+      () =>
+        new Response(bytes, {
+          status: 200,
+          headers: {
+            "content-type": "image/jpeg",
+            "X-Screen-Width": "576",
+            "X-Screen-Height": "1280",
+            "X-Ghosthands-Warning": "The focused app blocks screenshots.",
+          },
+        }),
+    );
+    const gh = new Ghosthands({ token: "gh_test", fetch: fake.fetch });
+
+    const shot = await gh.screenshot({ serial: "SERIAL1" });
+
+    expect(fake.calls[0]?.url).toBe("http://127.0.0.1:47110/api/v1/screenshot?serial=SERIAL1");
+    expect(fake.calls[0]?.headers.get("accept")).toBe("image/jpeg");
+    expect(Array.from(shot.data)).toEqual([0xff, 0xd8, 0xff, 0xd9]);
+    expect(shot.width).toBe(576);
+    expect(shot.height).toBe(1280);
+    expect(shot.warning).toBe("The focused app blocks screenshots.");
+  });
+
+  it("omits the screenshot warning when the header is absent", async () => {
+    const fake = recordingFetch(
+      () =>
+        new Response(new Uint8Array([1, 2]), {
+          status: 200,
+          headers: { "content-type": "image/jpeg", "X-Screen-Width": "100", "X-Screen-Height": "200" },
+        }),
+    );
+    const gh = new Ghosthands({ token: "gh_test", fetch: fake.fetch });
+
+    const shot = await gh.screenshot();
+
+    expect(shot.warning).toBeUndefined();
+    expect(fake.calls[0]?.url).toBe("http://127.0.0.1:47110/api/v1/screenshot");
+  });
+
+  it("calls the read endpoints with serial and package queries", async () => {
+    const fake = recordingFetch((call) => {
+      if (call.url.includes("/ui-tree")) {
+        return jsonResponse({
+          device: DEVICE,
+          width: 576,
+          height: 1280,
+          elements: [
+            {
+              index: 1,
+              text: "Sign in",
+              desc: "",
+              id: "com.example:id/login",
+              class: "android.widget.Button",
+              center: { x: 288, y: 640 },
+              flags: ["clickable"],
+            },
+          ],
+        });
+      }
+      if (call.url.includes("/screen-state")) {
+        return jsonResponse({ app: "com.example.app", wakefulness: "Awake", orientation: "portrait" });
+      }
+      return jsonResponse({ device: DEVICE, packages: ["com.example.alpha"] });
+    });
+    const gh = new Ghosthands({ token: "gh_test", fetch: fake.fetch });
+
+    const tree = await gh.uiTree({ serial: "SERIAL1" });
+    const state = await gh.screenState({ serial: "SERIAL1" });
+    const packages = await gh.listPackages({ serial: "SERIAL1", third_party_only: false });
+
+    expect(tree.elements[0]?.center).toEqual({ x: 288, y: 640 });
+    expect(state.wakefulness).toBe("Awake");
+    expect(packages.packages).toEqual(["com.example.alpha"]);
+    expect(fake.calls.map((call) => call.url)).toEqual([
+      "http://127.0.0.1:47110/api/v1/ui-tree?serial=SERIAL1",
+      "http://127.0.0.1:47110/api/v1/screen-state?serial=SERIAL1",
+      "http://127.0.0.1:47110/api/v1/packages?serial=SERIAL1&third_party_only=false",
+    ]);
+  });
+
+  it("posts JSON to every action endpoint", async () => {
+    const fake = recordingFetch((call) => {
+      if (call.url.endsWith("/tap")) {
+        return jsonResponse({ device: DEVICE, ui_tree: '1. Button "Sign in"' });
+      }
+      return jsonResponse({ device: DEVICE });
+    });
+    const gh = new Ghosthands({ token: "gh_test", agent: "cron-job", fetch: fake.fetch });
+
+    const tapped = await gh.tap({ x: 288, y: 640, then_ui_tree: true });
+    await gh.tapElement({ index: 1 });
+    await gh.longPress({ x: 288, y: 640, duration_ms: 700 });
+    await gh.swipe({ x1: 288, y1: 600, x2: 288, y2: 200, duration_ms: 64 });
+    await gh.scroll({ direction: "down", amount: "page", x: 10, y: 20 });
+    await gh.typeText({ text: "hello" });
+    await gh.clearText();
+    await gh.key({ key: "back" });
+    await gh.launchApp({ package: "com.example.app" });
+    await gh.openUri({ uri: "https://example.com" });
+    await gh.openSettings({ page: "WIFI_SETTINGS" });
+
+    expect(tapped).toEqual({ device: DEVICE, ui_tree: '1. Button "Sign in"' });
+    expect(fake.calls).toHaveLength(11);
+    expect(fake.calls.map((call) => call.url)).toEqual([
+      "http://127.0.0.1:47110/api/v1/tap",
+      "http://127.0.0.1:47110/api/v1/tap-element",
+      "http://127.0.0.1:47110/api/v1/long-press",
+      "http://127.0.0.1:47110/api/v1/swipe",
+      "http://127.0.0.1:47110/api/v1/scroll",
+      "http://127.0.0.1:47110/api/v1/type-text",
+      "http://127.0.0.1:47110/api/v1/clear-text",
+      "http://127.0.0.1:47110/api/v1/key",
+      "http://127.0.0.1:47110/api/v1/launch-app",
+      "http://127.0.0.1:47110/api/v1/open-uri",
+      "http://127.0.0.1:47110/api/v1/open-settings",
+    ]);
+    for (const call of fake.calls) {
+      expect(call.method).toBe("POST");
+      expect(call.headers.get("content-type")).toBe("application/json");
+      expect(call.headers.get("x-ghosthands-agent")).toBe("cron-job");
+    }
+    expect(JSON.parse(fake.calls[0]?.body ?? "")).toEqual({ x: 288, y: 640, then_ui_tree: true });
+    expect(JSON.parse(fake.calls[6]?.body ?? "")).toEqual({});
+    expect(JSON.parse(fake.calls[8]?.body ?? "")).toEqual({ package: "com.example.app" });
+    expect(JSON.parse(fake.calls[10]?.body ?? "")).toEqual({ page: "WIFI_SETTINGS" });
+  });
+
+  it("explains when the app is not running", async () => {
+    const gh = new Ghosthands({ token: "gh_test", fetch: refusedFetch });
+
+    const error = await rejected(gh.listDevices());
+
+    expect(error.code).toBe("unreachable");
+    expect(error.message).toContain("Ghosthands is not running at http://127.0.0.1:47110");
+  });
+
+  it("maps a wrong token to a helpful error", async () => {
+    const fake = recordingFetch(() => jsonResponse({ error: "The agent token is not valid." }, 401));
+    const gh = new Ghosthands({ token: "gh_wrong", fetch: fake.fetch });
+
+    const error = await rejected(gh.listDevices());
+
+    expect(error).toMatchObject({ code: "unauthorized", status: 401, detail: "The agent token is not valid." });
+    expect(error.message).toContain("rejected the token");
+    expect(error.message).toContain("Agents card");
+  });
+
+  it("explains a pending permission prompt, pause and denial", async () => {
+    const cases = [
+      [
+        "The user hasn't answered the permission prompt in Ghosthands yet. Wait a moment, then call tap again.",
+        "permission_pending",
+        "permission prompt",
+      ],
+      ["The user paused all agents in Ghosthands. Wait until they resume.", "paused", "paused"],
+      ["The user did not allow cron-job to control Pixel 8.", "denied", "denied permission"],
+    ] as const;
+    for (const [serverMessage, code, expectedText] of cases) {
+      const fake = recordingFetch(() => jsonResponse({ error: serverMessage }, 409));
+      const gh = new Ghosthands({ token: "gh_test", fetch: fake.fetch });
+      const error = await rejected(gh.tap({ x: 10, y: 20 }));
+      expect(error.code).toBe(code);
+      expect(error.status).toBe(409);
+      expect(error.message).toContain(expectedText);
+    }
+  });
+
+  it("shows the server message for other errors and bad responses", async () => {
+    const server = recordingFetch(() => jsonResponse({ error: "No ready Android device is connected." }, 500));
+    const gh = new Ghosthands({ token: "gh_test", fetch: server.fetch });
+    const serverError = await rejected(gh.listDevices());
+    expect(serverError).toMatchObject({ code: "server_error", status: 500 });
+    expect(serverError.message).toContain("No ready Android device is connected.");
+
+    const notJson = recordingFetch(() => new Response("not json", { status: 200 }));
+    const badClient = new Ghosthands({ token: "gh_test", fetch: notJson.fetch });
+    const invalid = await rejected(badClient.listDevices());
+    expect(invalid.code).toBe("invalid_response");
+
+    const noHeaders = recordingFetch(() => new Response(new Uint8Array([1]), { status: 200 }));
+    const screenshotClient = new Ghosthands({ token: "gh_test", fetch: noHeaders.fetch });
+    const screenshotError = await rejected(screenshotClient.screenshot());
+    expect(screenshotError.code).toBe("invalid_response");
+  });
+});

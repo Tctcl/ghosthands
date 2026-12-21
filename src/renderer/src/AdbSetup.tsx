@@ -75,7 +75,8 @@ export function AdbSetup({ error }: { error: string }) {
       )}
       {info !== undefined && !info.supported && !done && (
         <p className="small muted">
-          Automatic download works on Windows 11 only. Install Android platform tools yourself, or set ADB_PATH.
+          Automatic download works on Windows 10 and Windows 11. On Linux, install Android platform tools yourself, or
+          set ADB_PATH.
         </p>
       )}
       {done && <p className="small muted">Platform-tools downloaded. Checking for devices again.</p>}

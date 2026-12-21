@@ -1,5 +1,14 @@
 import type { AgentsEvent, AgentsState, CaptureResult } from "./agents.js";
 import type { Device } from "./devices.js";
+import type {
+  Macro,
+  MacroDeleteResult,
+  MacroResult,
+  MacroRunOutcome,
+  MacroStep,
+  MacroTarget,
+  NormalizedPoint,
+} from "./macros.js";
 import type { ScreenEvent, ScreenInput } from "./screen.js";
 
 /** Result of asking the main process for devices. adb problems come back as data, not as thrown errors. */
@@ -36,6 +45,17 @@ export interface ConfigureClientResult {
 }
 
 /** What the preload script exposes to the renderer as `window.ghosthands`. */
+export interface CreateMacroInput {
+  readonly name: string;
+  readonly steps: readonly MacroStep[];
+}
+
+export interface UpdateMacroInput {
+  readonly id: string;
+  readonly name?: string;
+  readonly steps?: readonly MacroStep[];
+}
+
 export interface GhosthandsApi {
   listDevices(): Promise<DeviceListResult>;
   /** Checks whether the one-click adb download is available and whether Google's terms were accepted. */
@@ -63,6 +83,14 @@ export interface GhosthandsApi {
   /** Adds Ghosthands to the chosen MCP clients' config files. */
   configureClients(ids: readonly string[]): Promise<ConfigureClientResult[]>;
   onAgentsEvent(listener: (event: AgentsEvent) => void): () => void;
+
+  listMacros(): Promise<Macro[]>;
+  createMacro(input: CreateMacroInput): Promise<MacroResult>;
+  updateMacro(input: UpdateMacroInput): Promise<MacroResult>;
+  deleteMacro(id: string): Promise<MacroDeleteResult>;
+  runMacro(serial: string, macroId: string): Promise<MacroRunOutcome>;
+  /** The UI element under a recorded point on the user's screen, for the recorder. */
+  macroTargetAt(serial: string, point: NormalizedPoint): Promise<MacroTarget | undefined>;
 }
 
 export const IPC = {
@@ -83,4 +111,10 @@ export const IPC = {
   agentsEvent: "agents:event",
   clientsList: "clients:list",
   clientsConfigure: "clients:configure",
+  macrosList: "macros:list",
+  macrosCreate: "macros:create",
+  macrosUpdate: "macros:update",
+  macrosDelete: "macros:delete",
+  macrosRun: "macros:run",
+  macrosTargetAt: "macros:target-at",
 } as const;

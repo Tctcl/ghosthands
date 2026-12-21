@@ -1,4 +1,10 @@
 import { z } from "zod";
+import {
+  macroIdSchema,
+  macroNameSchema,
+  macroStepListSchema,
+  normalizedPointSchema,
+} from "../shared/macros.js";
 import type { ScreenInput } from "../shared/screen.js";
 import { CLIENT_IDS } from "./clients/clients.js";
 
@@ -67,6 +73,38 @@ export const promptIdSchema = z.string().uuid();
 export const copyTextSchema = z.string().min(1).max(10_000);
 export const clientIdSchema = z.enum(CLIENT_IDS);
 export const configureClientsSchema = z.array(clientIdSchema).max(CLIENT_IDS.length);
+
+export const createMacroSchema = z
+  .object({
+    name: macroNameSchema,
+    steps: macroStepListSchema,
+  })
+  .strict();
+
+export const updateMacroSchema = z
+  .object({
+    id: macroIdSchema,
+    name: macroNameSchema.optional(),
+    steps: macroStepListSchema.optional(),
+  })
+  .strict()
+  .refine((value) => value.name !== undefined || value.steps !== undefined, {
+    message: "Give a new name or new steps.",
+  });
+
+export const runMacroSchema = z
+  .object({
+    serial: serialSchema,
+    id: macroIdSchema,
+  })
+  .strict();
+
+export const macroTargetAtSchema = z
+  .object({
+    serial: serialSchema,
+    point: normalizedPointSchema,
+  })
+  .strict();
 
 /** A screenshot from the window: JPEG bytes, at most 10 MB. */
 export const captureResultSchema = z.union([

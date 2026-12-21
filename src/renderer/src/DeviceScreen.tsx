@@ -3,7 +3,7 @@ import { displayName, isReady, type Device } from "../../shared/devices.js";
 import { EmptyState } from "./EmptyState";
 import { stateLabel } from "./DeviceRow";
 import type { Mode } from "./modes";
-import { ScreenView } from "./ScreenView";
+import { ScreenView, type ScreenRecordControl } from "./ScreenView";
 
 /**
  * One open device screen. The same component stays mounted across modes so switching modes
@@ -16,6 +16,7 @@ export function DeviceScreen({
   visible,
   present,
   onClose,
+  record,
 }: {
   serial: string;
   device: Device | undefined;
@@ -23,6 +24,7 @@ export function DeviceScreen({
   visible: boolean;
   present: readonly ActivityEntry[];
   onClose: () => void;
+  record?: ScreenRecordControl;
 }) {
   const name = device === undefined ? serial : displayName(device);
   const isUse = mode === "use";
@@ -55,7 +57,7 @@ export function DeviceScreen({
             <p className="body">Ghosthands no longer sees this device. Reconnect it, or close this screen.</p>
           </EmptyState>
         ) : isReady(device) ? (
-          <ScreenView serial={serial} name={name} />
+          <ScreenView serial={serial} name={name} {...(record === undefined ? {} : { record })} />
         ) : (
           <EmptyState title={device.state === "unauthorized" ? "Allow USB debugging" : "Device not ready"}>
             <p className="body">

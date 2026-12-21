@@ -1,0 +1,48 @@
+appId: top.ghosthands.app
+productName: Ghosthands
+copyright: Copyright © 2026 Luke Hohlin (tctcl)
+directories:
+  output: dist
+  buildResources: build
+files:
+  - out/**/*
+  - package.json
+extraResources:
+  - from: resources/scrcpy-server
+    to: scrcpy-server
+win:
+  icon: build/icon.ico
+  target:
+    - target: nsis
+      arch:
+        - x64
+    - target: zip
+      arch:
+        - x64
+  artifactName: ${productName}-${version}-win-${arch}.${ext}
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Ghosthands
+linux:
+  icon: build/icons
+  category: Utility
+  synopsis: Use, automate and play your Android phone from your PC
+  description: Use, automate and play your Android phone from your PC.
+  executableName: ghosthands
+  maintainer: Luke Hohlin <luke@tctcl.de>
+  vendor: Luke Hohlin (tctcl)
+  target:
+    - target: AppImage
+      arch:
+        - x64
+    - target: deb
+      arch:
+        - x64
+    - target: rpm
+      arch:
+        - x64
+  artifactName: ${productName}-${version}-linux-${arch}.${ext}

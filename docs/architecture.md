@@ -256,8 +256,8 @@ anything its runner isn't allowed to do by hand.
   reorder them, turn a typed text into a `{{parameter}}`, and add waits.
 - **From an agent:** every agent action is already in the audit log. An agent
   can save its last successful actions as a macro (`save_macro`). Macros
-  saved by an agent show up in the app as **drafts** and run only after the
-  user approves them once.
+  saved by an agent are marked with the agent's name and can run right away
+  (decided with Luke, 2026-12-21).
 
 ### Running macros
 
@@ -284,14 +284,22 @@ with the macro list.
 
 - **OBS:** a local page per stream (camera, screen) that OBS adds as a
   Browser Source. No driver needed.
-- **Virtual camera** for Discord, Teams, OBS and browsers: the Camera,
-  mic, speaker mode supports Windows 11 only. It uses Windows 11's built-in
-  virtual camera API (Media Foundation, `MFCreateVirtualCamera`), so there
-  is no third-party camera driver. Windows 10 is not supported for this mode.
+- **Virtual camera** for Discord, Teams, OBS and browsers, with full feature
+  parity on Windows 10, Windows 11 and Linux:
+  - **Windows 11:** uses Windows 11's built-in virtual camera API (Media
+    Foundation, `MFCreateVirtualCamera`), so there is no third-party camera
+    driver.
+  - **Windows 10:** uses a DirectShow virtual camera filter (OBS-style),
+    registered with admin rights once at install. Media Foundation-only apps
+    such as the Windows Camera app will not see it.
+  - **Linux:** uses v4l2loopback. The user installs it; if it is missing, the
+    app shows a notice and links the guide at
+    https://tctcl.de/apps/ghosthands/docs/camera-and-audio/.
 - **Virtual microphone and audio routing** (phone microphone as a PC
-  microphone, audio between the PC and the phone): requires VB-Cable by
-  VB-Audio, installed by the user. Ghosthands never bundles or installs a
-  driver. If VB-Cable is missing, the mode shows a notice with a link to
+  microphone, audio between the PC and the phone): uses VB-Cable by VB-Audio
+  on Windows and PipeWire virtual devices on Linux, installed by the user.
+  Ghosthands never bundles or installs a driver. If the backend is missing,
+  the mode shows a notice with a link to
   https://tctcl.de/apps/ghosthands/docs/camera-and-audio/.
 - **Using the phone from the PC** (keyboard and mouse, game key mapping)
   comes after the agent features.
@@ -300,12 +308,22 @@ with the macro list.
 
 ## 12. Packaging and releases
 
-- electron-builder makes the installers: Windows (NSIS), macOS (dmg),
-  Linux (AppImage). The build fetches the pinned scrcpy-server.
+- electron-builder makes the installers (config in `electron-builder.yml`):
+  Windows 10 and 11 (NSIS x64, per-user, directory chooser, plus a portable
+  zip) and Linux x64 (AppImage, deb and rpm, category Utility). The bundled
+  scrcpy-server goes into `extraResources`. macOS is not built; it is possible
+  and contributions are welcome.
+- Icons come from the brand app icon in `docs/brand/` via
+  `scripts/make-icons.ts`.
 - release-please keeps the changelog and version. A tagged release builds the
-  installers in CI and attaches them to the GitHub release.
+  installers in CI on Windows and Linux and attaches them, with checksums, to
+  the GitHub release.
+- Package manager manifests live in `packaging/`: winget templates and a
+  release workflow step, a Scoop manifest, and an AUR PKGBUILD for
+  `ghosthands-bin`. `packaging/README.md` explains how they are published.
 - Code signing (Windows, macOS notarisation) is an open question: see
-  QUESTIONS.md.
+  QUESTIONS.md. Windows builds are unsigned for now; SignPath Foundation
+  signing is planned.
 
 ---
 
@@ -316,27 +334,35 @@ with the macro list.
 | 1     | App shell in the brand's style, device list from adb, CI                                | built       |
 | 2     | Bundled scrcpy-server, main-screen sessions, live tiles (WebCodecs), user input         | built       |
 | 3     | MCP server, agent tokens, screenshot/ui_tree/input tools, agent cursors, permissions, action log | built, testing |
-| 4     | Macros: record, edit and replay; run_macro and save_macro for agents                    | next        |
+| 4     | Macros: record, edit and replay; run_macro and save_macro for agents                    | built       |
 | 5     | Rooms (virtual displays) with main-screen fallback, auto-opening tiles                  | planned     |
 | 6     | Cameras, mic, device audio for agents; presence badges                                  | planned     |
-| 7     | Installers and releases; OBS output                                                     | planned     |
+| 7     | Installers and releases (unsigned); OBS output                                          | installers configured, first release pending; OBS planned |
+| later | Script API and typed SDKs (unpublished), Use mode                                       | built       |
 | later | Virtual camera, virtual mic, game key mapping, wireless pairing UI                      | maybe       |
+| later | Multi-phone grid                                                                        | planned     |
 
 ---
 
-## 14. Modes (planned)
+## 14. Modes
 
 A switch at the top of the window picks one of four modes. Each has its own
 layout. Underneath they share the same hub, sessions and permissions.
 
 | Mode                         | Layout and purpose                                                                                     |
 | ---------------------------- | ------------------------------------------------------------------------------------------------------ |
-| **Agents**                   | Today's tile grid: agent cursors, presence badges, the activity list, permission prompts.             |
-| **Use**                      | One large screen for using the phone yourself, with keyboard, mouse and clipboard.                    |
-| **Camera, mic, speaker**     | Windows 11 only: phone cameras as a Windows virtual camera (built-in virtual camera API, no driver), phone mic as a PC microphone, and audio routing through user-installed VB-Cable. |
-| **Games**                    | Playing phone games from the PC: key and gamepad mapping, macros, and MCP tools for game-playing agents. |
+| **Agents**                   | Built: today's tile grid with agent cursors, presence badges, the activity list and permission prompts. |
+| **Use**                      | Built: one large screen for using the phone yourself, with keyboard, mouse and clipboard.               |
+| **Camera, mic, speaker**     | Planned, with full feature parity on Windows 10, Windows 11 and Linux. Phone cameras as a virtual camera: Windows 11 uses the built-in virtual camera API (`MFCreateVirtualCamera`, no driver); Windows 10 uses a DirectShow virtual camera filter (OBS-style, registered with admin rights once at install; Media Foundation-only apps such as the Windows Camera app will not see it); Linux uses v4l2loopback (user installs it, and the app shows a notice and links the guide). Phone mic as a PC microphone and audio routing: VB-Cable on Windows, PipeWire virtual devices on Linux. |
+| **Games**                    | Planned: playing phone games from the PC with key and gamepad mapping, macros, and MCP tools for game-playing agents. |
 
 **Rule for every mode:** the "agent is never hidden" guarantees don't depend
 on the mode. An agent acting while you're in Use or Games still shows its
 cursor, its presence badge and its permission prompts, and Ctrl+Alt+P still
 pauses it. Switching modes never pauses, stops or grants anything by itself.
+
+**Platform rule:** full feature parity on Windows 10, Windows 11 and Linux
+(x64). Windows 10 is not limited to a notice in camera mode: its virtual
+camera uses the DirectShow filter backend, and its audio uses VB-Cable. Linux
+uses v4l2loopback and PipeWire, with the app showing a notice and linking the
+guide when either is missing.

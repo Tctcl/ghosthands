@@ -1,0 +1,9 @@
+[Desktop Entry]
+Name=Ghosthands
+Comment=Use, automate and play your Android phone from your PC
+Exec=ghosthands %U
+Icon=ghosthands
+Terminal=false
+Type=Application
+Categories=Utility;
+StartupWMClass=Ghosthands

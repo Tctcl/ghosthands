@@ -1,0 +1,106 @@
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { macroSchema, type Macro, type MacroStep } from "../../shared/macros.js";
+
+/** The file operations MacroStore needs, injected so tests can use an in-memory store. */
+export interface MacroFiles {
+  /** File names in the macros folder. */
+  list(): readonly string[];
+  read(name: string): string | undefined;
+  write(name: string, content: string): void;
+  remove(name: string): void;
+}
+
+/** A macros folder on disk: one JSON file per macro. */
+export function nodeMacroFiles(dir: string): MacroFiles {
+  return {
+    list: () => {
+      if (!existsSync(dir)) return [];
+      return readdirSync(dir).filter((name) => name.endsWith(".json"));
+    },
+    read: (name) => {
+      const path = join(dir, name);
+      return existsSync(path) ? readFileSync(path, "utf8") : undefined;
+    },
+    write: (name, content) => {
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, name), content, "utf8");
+    },
+    remove: (name) => {
+      rmSync(join(dir, name), { force: true });
+    },
+  };
+}
+
+function fileNameFor(id: string): string {
+  return `${id}.json`;
+}
+
+/** Custom error for a macro that isn't in the store. */
+export class MacroNotFoundError extends Error {
+  override name = "MacroNotFoundError";
+}
+
+/**
+ * Macros stored as JSON files, one per macro. Invalid files are skipped so a hand-edited
+ * mistake in one macro doesn't hide the rest.
+ */
+export class MacroStore {
+  constructor(private readonly files: MacroFiles) {}
+
+  list(): Macro[] {
+    const macros: Macro[] = [];
+    for (const name of this.files.list()) {
+      const raw = this.files.read(name);
+      if (raw === undefined) continue;
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(raw);
+      } catch {
+        continue;
+      }
+      const result = macroSchema.safeParse(parsed);
+      if (result.success) macros.push(result.data);
+    }
+    return macros.toSorted((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+  }
+
+  get(id: string): Macro | undefined {
+    return this.list().find((macro) => macro.id === id);
+  }
+
+  /** Finds a macro by id or name. Names are matched trimmed and case-insensitively. */
+  find(reference: string): Macro | undefined {
+    const wanted = reference.trim();
+    const macros = this.list();
+    return (
+      macros.find((macro) => macro.id === wanted) ??
+      macros.find((macro) => macro.name === wanted) ??
+      macros.find((macro) => macro.name.toLowerCase() === wanted.toLowerCase())
+    );
+  }
+
+  save(macro: Macro): Macro {
+    const parsed = macroSchema.parse(macro);
+    this.files.write(fileNameFor(parsed.id), `${JSON.stringify(parsed, null, 2)}\n`);
+    return parsed;
+  }
+
+  /** Replaces the name and/or steps of an existing macro, keeping its id and createdBy. */
+  update(id: string, patch: { readonly name?: string; readonly steps?: readonly MacroStep[] }): Macro {
+    const existing = this.get(id);
+    if (existing === undefined) throw new MacroNotFoundError(`No macro with id ${id}. Refresh the list and try again.`);
+    const next = macroSchema.parse({
+      ...existing,
+      ...(patch.name === undefined ? {} : { name: patch.name }),
+      ...(patch.steps === undefined ? {} : { steps: patch.steps }),
+    });
+    return this.save(next);
+  }
+
+  delete(id: string): boolean {
+    if (this.get(id) === undefined) return false;
+    this.files.remove(fileNameFor(id));
+    return true;
+  }
+}

@@ -1,0 +1,18 @@
+# Template for the initial submission to microsoft/winget-pkgs.
+# Placeholders: {{VERSION}}, {{RELEASE_DATE}} (YYYY-MM-DD), {{SHA256}} of the installer.
+PackageIdentifier: Tctcl.Ghosthands
+PackageVersion: "{{VERSION}}"
+InstallerType: nullsoft
+Scope: user
+InstallModes:
+  - interactive
+  - silent
+  - silentWithProgress
+UpgradeBehavior: install
+ReleaseDate: "{{RELEASE_DATE}}"
+Installers:
+  - Architecture: x64
+    InstallerUrl: https://github.com/Tctcl/ghosthands/releases/download/v{{VERSION}}/Ghosthands-{{VERSION}}-win-x64.exe
+    InstallerSha256: "{{SHA256}}"
+ManifestType: installer
+ManifestVersion: 1.6.0

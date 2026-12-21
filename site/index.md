@@ -30,20 +30,20 @@ Early: the API and app change without notice.
 - [Getting started](./docs/getting-started/): your first phone on screen, step by step.
 - [Connect an agent](./docs/agents/): attach an MCP client, grant permissions and follow what it does.
 - [Architecture](./docs/architecture/): the parts of the app and how they talk to each other.
-- [Camera, mic and speaker](./docs/camera-and-audio/): planned camera and audio mode for Windows 11.
+- [Camera, mic and speaker](./docs/camera-and-audio/): planned camera and audio mode for Windows 10, Windows 11 and Linux.
 - [Script API](./docs/script-api/): call Ghosthands from scripts over HTTP on localhost.
+- [SDKs](./docs/sdks/): typed TypeScript and Python clients for the script API.
+- [Macros](./docs/macros/): record, edit and replay steps, for you and for agents.
 - [adb](./docs/adb/): how Ghosthands finds adb, and how to download platform-tools from the app.
 
 ## Status
 
-| Phase | What                                                                                          | State          |
-| ----- | --------------------------------------------------------------------------------------------- | -------------- |
-| 1     | App shell, device list                                                                        | done           |
-| 2     | Live screens, using the phone from the app, clipboard                                         | done           |
-| 3     | Agents over MCP, permissions, cursors, pause, action log                                      | built, testing |
-| 4     | Macros: record and replay, for you and for agents                                             | next           |
-| 5     | Rooms                                                                                         | planned        |
-| 6     | Cameras, microphone, device audio                                                             | planned        |
-| 7     | Installers, OBS output                                                                        | planned        |
-| later | Script API and SDKs                                                                           | planned        |
-| later | Modes: Use, Camera/mic/speaker, Games                                                         | planned        |
+| Works today | Not yet |
+| ----------- | ------- |
+| Screens, input and clipboard | Installers (configured, first release pending) |
+| Agents over MCP and permissions | Camera and audio mode |
+| Script API | Games mode |
+| SDKs (unpublished) | Rooms and virtual displays |
+| Macros | Multi-phone grid |
+| Use mode | |
+| One-click adb | |

@@ -1,0 +1,115 @@
+import { useCallback, useEffect, useState } from "react";
+import type { UpdateMacroInput } from "../../shared/api.js";
+import type { Macro, MacroStep, MacroRunOutcome } from "../../shared/macros.js";
+
+export interface MacroRunMessage {
+  readonly ok: boolean;
+  readonly message: string;
+}
+
+export interface MacrosView {
+  readonly macros: readonly Macro[];
+  readonly error: string | undefined;
+  readonly refresh: () => void;
+  readonly saveNew: (name: string, steps: readonly MacroStep[]) => Promise<boolean>;
+  readonly update: (input: UpdateMacroInput) => Promise<boolean>;
+  readonly remove: (id: string) => Promise<boolean>;
+  readonly run: (serial: string, id: string) => Promise<MacroRunMessage>;
+}
+
+function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+function runOutcome(outcome: MacroRunOutcome): MacroRunMessage {
+  if (!outcome.ok) return { ok: false, message: outcome.error };
+  const result = outcome.result;
+  if (result.completed) {
+    return {
+      ok: true,
+      message: `Ran ${result.macroName}: ${result.stepsRun} of ${result.totalSteps} steps.`,
+    };
+  }
+  const failed = result.failedStep;
+  const stepText = failed === undefined ? "an unknown step" : `step ${failed.index} (${failed.kind})`;
+  const reason = failed === undefined ? "" : `: ${failed.error}`;
+  return {
+    ok: false,
+    message: `${result.macroName} stopped at ${stepText}${reason} (${result.stepsRun} of ${result.totalSteps} steps ran).`,
+  };
+}
+
+async function runMacroRequest(serial: string, id: string): Promise<MacroRunMessage> {
+  return runOutcome(await window.ghosthands.runMacro(serial, id));
+}
+
+/** The saved macros as the window sees them, with the operations the Macros panel needs. */
+export function useMacros(): MacrosView {
+  const [macros, setMacros] = useState<readonly Macro[]>([]);
+  const [error, setError] = useState<string>();
+
+  const reload = useCallback(async (): Promise<void> => {
+    try {
+      const next = await window.ghosthands.listMacros();
+      setMacros(next);
+    } catch (cause) {
+      setError(errorText(cause));
+    }
+  }, []);
+
+  const refresh = useCallback(() => {
+    void reload();
+  }, [reload]);
+
+  useEffect(() => {
+    let cancelled = false;
+    window.ghosthands.listMacros().then(
+      (next) => {
+        if (!cancelled) setMacros(next);
+      },
+      (cause: unknown) => {
+        if (!cancelled) setError(errorText(cause));
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const saveNew = async (name: string, steps: readonly MacroStep[]): Promise<boolean> => {
+    const result = await window.ghosthands.createMacro({ name, steps });
+    if (!result.ok) {
+      setError(result.error);
+      return false;
+    }
+    setError(undefined);
+    await reload();
+    return true;
+  };
+
+  const update = async (input: UpdateMacroInput): Promise<boolean> => {
+    const result = await window.ghosthands.updateMacro(input);
+    if (!result.ok) {
+      setError(result.error);
+      return false;
+    }
+    setError(undefined);
+    await reload();
+    return true;
+  };
+
+  const remove = async (id: string): Promise<boolean> => {
+    const result = await window.ghosthands.deleteMacro(id);
+    if (!result.ok) {
+      setError(result.error);
+      return false;
+    }
+    setError(undefined);
+    await reload();
+    return true;
+  };
+
+  const run = runMacroRequest;
+
+  return { macros, error, refresh, saveNew, update, remove, run };
+}

@@ -1,0 +1,8 @@
+# Template for the initial submission to microsoft/winget-pkgs.
+# Replace the placeholders with values from the GitHub release, then run
+# `winget validate --manifest packaging/winget` before opening the PR.
+PackageIdentifier: Tctcl.Ghosthands
+PackageVersion: "{{VERSION}}"
+DefaultLocale: en-US
+ManifestType: version
+ManifestVersion: 1.6.0

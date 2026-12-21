@@ -24,35 +24,41 @@ agents. The goal: a live view of every device an agent is using, each agent's
 cursor in its own colour, and a clear view of what it has access to (screen,
 cameras, microphone, device audio).
 
-> **Early: the API and app change without notice.** Right now you can see and
-> use your phones from Ghosthands: live screen, touch, scroll, keyboard,
-> clipboard, and Back, Home and Recents. Agents come next. See the
+> **Early: the API and app change without notice.** See the
+> [status](#status) below and the
 > [phases](docs/architecture.md#13-phases).
 
 Docs: <https://tctcl.de/apps/ghosthands/> · Website: <https://ghosthands.top>
+
+## Status
+
+| Works today | Not yet |
+| ----------- | ------- |
+| Screens, input and clipboard | Installers (configured, first release pending) |
+| Agents over MCP and permissions | Camera and audio mode |
+| Script API | Games mode |
+| SDKs (unpublished) | Rooms and virtual displays |
+| Macros | Multi-phone grid |
+| Use mode | |
+| One-click adb | |
 
 ## What it does today
 
 - **Agents mode.** See every open device's screen, each agent's cursor, presence badges, the activity list and permission prompts. Agents connect over MCP on `127.0.0.1` with one token, and Ctrl+Alt+P pauses them.
 - **Use mode.** One large screen for using the phone yourself, with touch, scroll, keyboard, clipboard and Back, Home and Recents. Agent cursors and presence badges still show when an agent acts.
+- **Screens and input.** Live tiles, device list and status, with screens starting only when you pick a device or an agent needs one.
+- **Macros.** Record, edit and replay steps in the app. Agents and scripts can list, run and save macros, with the same permissions, cursor, pause and action log.
+- **Script API and SDKs.** A local HTTP API next to MCP for scripts, plus typed TypeScript and Python clients in `packages/sdk-ts` and `packages/sdk-python`. The SDKs are not published to npm or PyPI yet.
+- **One-click adb.** If Ghosthands finds no adb, it can download Google's platform-tools into its app data folder after showing Google's terms.
 - **Mode switch.** Pick Agents, Use, Camera and audio or Games from the top bar. The window remembers the last mode. Camera and audio and Games are placeholder pages for now.
-- **Screens.** Live tiles, device list and status, with screens starting only when you pick a device or an agent needs one.
 
-## What it will do
+## Not yet
 
-- **See every touch.** Each agent gets a cursor and a colour. Taps ripple,
-  swipes leave a trail, and several agents can work at once.
-- **Rooms.** An agent can work in its own virtual display while you keep using
-  the phone. Apps that refuse virtual displays run on the main screen.
-- **Screen, cameras, microphone, device audio** for agents, over MCP, with a
-  permission prompt the first time and a visible badge while in use.
-- **Macros.** Record a sequence once and replay it, with parameters. Agents can
-  run a macro instead of spending a screenshot on every tap of a task they've
-  done before. The macro's cursor shows while it runs.
-- **Live tiles open by themselves** when an agent starts working on a device.
-- **One download.** scrcpy's device server is bundled. You need adb for now.
-- Later: your phone as a camera or mic for OBS, and playing phone games from
-  your PC.
+- Installers are configured for Windows 10, Windows 11 and Linux (x64); the first release is pending.
+- Camera and audio mode, with full feature parity on Windows 10, Windows 11 and Linux.
+- Games mode.
+- Rooms and virtual displays.
+- Multi-phone grid.
 
 ## How it works
 
@@ -61,16 +67,41 @@ on the phone and talks to it over adb. One process owns every stream, decodes
 video with the GPU, and serves agents an [MCP](https://modelcontextprotocol.io)
 server on `localhost`. The design is in [docs/architecture.md](docs/architecture.md).
 
+## Install
+
+Installers are configured for Windows 10, Windows 11 and Linux (x64); the first release is pending. Until it is
+published, [run from source](#run-from-source).
+
+When the first release is published, installers will be on
+[GitHub Releases](https://github.com/Tctcl/ghosthands/releases):
+
+- **Windows (x64):** download the per-user installer (you can choose the folder) or the portable zip, or run
+  `winget install --id Tctcl.Ghosthands -e`. To use the Scoop manifest in this repo:
+  `scoop install https://raw.githubusercontent.com/Tctcl/ghosthands/main/packaging/scoop/ghosthands.json`.
+- **Linux (x64):** download the AppImage, deb or rpm. On Arch, `yay -S ghosthands-bin`. Install adb from your
+  distribution's packages or use the one-click download in the app. If USB access fails with a permission error,
+  install your distribution's Android udev rules (`android-udev` on Arch, `android-sdk-platform-tools-common` on
+  Debian and Ubuntu).
+- **macOS** is not supported yet. Ghosthands is an Electron app, so a macOS build is possible, and contributions are
+  welcome. There is no iOS app.
+
+Windows installers are not code signed yet, so SmartScreen may say **Windows protected your PC** on first run. Click
+**More info**, then **Run anyway**. Signing with SignPath Foundation is planned.
+
+Ghosthands has full feature parity on Windows 10, Windows 11 and Linux. In Camera, mic and speaker mode, the
+virtual camera uses `MFCreateVirtualCamera` on Windows 11, a DirectShow virtual camera filter on Windows 10
+(registered with admin rights once at install; Media Foundation-only apps such as the Windows Camera app will not
+see it), and v4l2loopback on Linux (installed by you, with a notice and guide link in the app). Audio uses VB-Cable
+on Windows and PipeWire virtual devices on Linux.
+
 ## Requirements
 
-- Windows. It's an Electron app and should run on macOS and Linux too, but so
-  far I've only run it on Windows (CI builds on Linux).
-- An Android phone with USB debugging on, or an emulator
+- Windows 10, Windows 11 or Linux (x64).
+- An Android phone with USB debugging on, or an emulator.
 - `adb` (Android platform tools). Ghosthands finds it in the Android SDK
-  (`ANDROID_HOME` or Android Studio's default folder) or on your `PATH`; set
+  (`ANDROID_HOME` or Android Studio's default folder) or on your `PATH`, or downloads
+  Google's platform-tools into its app data folder after you accept the terms. Set
   `ADB_PATH` to use another one.
-
-There are no installers yet. To try it, run it from source.
 
 ## Run from source
 

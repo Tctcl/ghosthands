@@ -1,0 +1,123 @@
+"""Types from docs/api/openapi.yaml."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Literal
+
+UiFlag = Literal["clickable", "scrollable", "focused", "checked", "unchecked", "disabled"]
+
+Wakefulness = Literal["Awake", "Asleep", "Dozing"]
+
+Orientation = Literal["portrait", "landscape"]
+
+ScrollDirection = Literal["up", "down", "left", "right"]
+
+ScrollAmount = Literal["small", "page"]
+
+KeyName = Literal[
+    "back",
+    "home",
+    "recents",
+    "enter",
+    "backspace",
+    "delete",
+    "tab",
+    "escape",
+    "up",
+    "down",
+    "left",
+    "right",
+    "page_up",
+    "page_down",
+    "move_home",
+    "move_end",
+    "search",
+    "menu",
+]
+
+SettingsPage = Literal[
+    "SETTINGS",
+    "WIFI_SETTINGS",
+    "BLUETOOTH_SETTINGS",
+    "APPLICATION_SETTINGS",
+    "DISPLAY_SETTINGS",
+    "SOUND_SETTINGS",
+    "LOCATION_SOURCE_SETTINGS",
+    "SECURITY_SETTINGS",
+    "DATE_SETTINGS",
+    "ACCESSIBILITY_SETTINGS",
+    "DEVELOPMENT_SETTINGS",
+    "INTERNAL_STORAGE_SETTINGS",
+]
+
+
+@dataclass(frozen=True)
+class Device:
+    serial: str
+    state: str
+    model: str | None = None
+    product: str | None = None
+    device: str | None = None
+    transport_id: str | None = None
+
+
+@dataclass(frozen=True)
+class Point:
+    x: int
+    y: int
+
+
+@dataclass(frozen=True)
+class UiTreeElement:
+    index: int
+    text: str
+    desc: str
+    id: str
+    class_name: str
+    center: Point
+    flags: list[UiFlag]
+
+
+@dataclass(frozen=True)
+class UiTreeResponse:
+    device: Device
+    width: int
+    height: int
+    elements: list[UiTreeElement]
+
+
+@dataclass(frozen=True)
+class ScreenState:
+    app: str | None = None
+    activity: str | None = None
+    keyboard_shown: bool | None = None
+    wakefulness: Wakefulness | None = None
+    locked: bool | None = None
+    orientation: Orientation | None = None
+    secure: bool | None = None
+
+
+@dataclass(frozen=True)
+class DevicesResponse:
+    devices: list[Device]
+
+
+@dataclass(frozen=True)
+class PackagesResponse:
+    device: Device
+    packages: list[str]
+
+
+@dataclass(frozen=True)
+class ActionResult:
+    device: Device
+    ui_tree: str | None = None
+
+
+@dataclass(frozen=True)
+class Screenshot:
+    data: bytes
+    width: int
+    height: int
+    warning: str | None = None

@@ -7,6 +7,14 @@ import { z } from "zod";
 import scrcpyServer from "../../scrcpy-server.json";
 import type { AgentsEvent, TokenStorage } from "../shared/agents.js";
 import { IPC, type AdbDownloadResult, type AdbSetupInfo, type DeviceListResult } from "../shared/api.js";
+import {
+  macroIdSchema,
+  type Macro,
+  type MacroDeleteResult,
+  type MacroResult,
+  type MacroRunOutcome,
+  type MacroTarget,
+} from "../shared/macros.js";
 import type { ScreenEvent } from "../shared/screen.js";
 import { resolveAdbPath } from "./adb-path.js";
 import { createAdbRunner, createAdbSpawner, listDevices, type AdbRunner, type AdbSpawner } from "./adb.js";
@@ -22,6 +30,7 @@ import {
   type ClientResult,
 } from "./clients/configure.js";
 import { forwardFile, ForwardStore } from "./forwards.js";
+import { MacroStore, nodeMacroFiles } from "./macros/store.js";
 import { startMcpHttp } from "./mcp/http.js";
 import { buildMcpServer } from "./mcp/tools.js";
 import { installPlatformTools } from "./platform-tools/install.js";
@@ -32,9 +41,13 @@ import {
   captureResultSchema,
   configureClientsSchema,
   copyTextSchema,
+  createMacroSchema,
+  macroTargetAtSchema,
   promptIdSchema,
+  runMacroSchema,
   screenInputSchema,
   serialSchema,
+  updateMacroSchema,
 } from "./validate.js";
 
 /** Longest side of screenshots agents get, in pixels. */
@@ -44,6 +57,7 @@ const PAUSE_SHORTCUT = "CommandOrControl+Alt+P";
 
 const config = parseConfig(process.env);
 const dataDir = app.getPath("userData");
+const macroStore = new MacroStore(nodeMacroFiles(join(dataDir, "macros")));
 const adbLookup = { platform: process.platform, homeDir: homedir(), exists: existsSync, userDataDir: dataDir };
 let adbPath = resolveAdbPath(config, adbLookup);
 let directRunAdb = createAdbRunner(adbPath);
@@ -166,7 +180,7 @@ ipcMain.handle(IPC.adbDownload, async (event, rawAcceptTerms: unknown): Promise<
   if (process.platform !== "win32") {
     return {
       ok: false,
-      error: "Automatic download works on Windows 11 only. Install Android platform tools yourself, or set ADB_PATH.",
+      error: "Automatic download works on Windows 10 and Windows 11. On Linux, install Android platform tools yourself, or set ADB_PATH.",
     };
   }
   if (acceptTerms.data) {
@@ -302,6 +316,7 @@ const hub = new AgentHub({
     }
   },
   screenshotMaxSide: SCREENSHOT_MAX_SIDE,
+  macros: macroStore,
 });
 
 ipcMain.handle(IPC.agentsState, (event) => (isTrusted(event) ? hub.state() : undefined));
@@ -350,6 +365,85 @@ ipcMain.handle(IPC.clientsConfigure, (event, rawIds: unknown): ClientResult[] =>
     fs: nodeConfigureFs,
     connection,
   });
+});
+
+function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+function firstIssue(error: z.ZodError): string {
+  const issue = error.issues[0];
+  if (issue === undefined) return "Not allowed.";
+  const path = issue.path.map(String).join(".");
+  return path === "" ? issue.message : `${path}: ${issue.message}`;
+}
+
+ipcMain.handle(IPC.macrosList, (event): Macro[] => {
+  if (!isTrusted(event)) return [];
+  try {
+    return hub.listMacros();
+  } catch (error) {
+    console.error("Could not list macros:", error);
+    return [];
+  }
+});
+
+ipcMain.handle(IPC.macrosCreate, (event, raw: unknown): MacroResult => {
+  if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
+  const parsed = createMacroSchema.safeParse(raw);
+  if (!parsed.success) return { ok: false, error: firstIssue(parsed.error) };
+  try {
+    return { ok: true, macro: hub.saveMacro("user", parsed.data.name, parsed.data.steps) };
+  } catch (error) {
+    return { ok: false, error: errorText(error) };
+  }
+});
+
+ipcMain.handle(IPC.macrosUpdate, (event, raw: unknown): MacroResult => {
+  if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
+  const parsed = updateMacroSchema.safeParse(raw);
+  if (!parsed.success) return { ok: false, error: firstIssue(parsed.error) };
+  try {
+    const patch = {
+      ...(parsed.data.name === undefined ? {} : { name: parsed.data.name }),
+      ...(parsed.data.steps === undefined ? {} : { steps: parsed.data.steps }),
+    };
+    return { ok: true, macro: hub.updateMacro(parsed.data.id, patch) };
+  } catch (error) {
+    return { ok: false, error: errorText(error) };
+  }
+});
+
+ipcMain.handle(IPC.macrosDelete, (event, raw: unknown): MacroDeleteResult => {
+  if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
+  const id = macroIdSchema.safeParse(raw);
+  if (!id.success) return { ok: false, error: "That macro id is not valid." };
+  try {
+    return hub.deleteMacro(id.data)
+      ? { ok: true }
+      : { ok: false, error: "That macro is no longer saved. Refresh the list." };
+  } catch (error) {
+    return { ok: false, error: errorText(error) };
+  }
+});
+
+ipcMain.handle(IPC.macrosRun, async (event, rawSerial: unknown, rawId: unknown): Promise<MacroRunOutcome> => {
+  if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
+  const parsed = runMacroSchema.safeParse({ serial: rawSerial, id: rawId });
+  if (!parsed.success) return { ok: false, error: firstIssue(parsed.error) };
+  try {
+    const result = await hub.runMacroAsUser(parsed.data.serial, parsed.data.id);
+    return { ok: true, result };
+  } catch (error) {
+    return { ok: false, error: errorText(error) };
+  }
+});
+
+ipcMain.handle(IPC.macrosTargetAt, async (event, rawSerial: unknown, rawPoint: unknown): Promise<MacroTarget | undefined> => {
+  if (!isTrusted(event)) return undefined;
+  const parsed = macroTargetAtSchema.safeParse({ serial: rawSerial, point: rawPoint });
+  if (!parsed.success) return undefined;
+  return hub.macroTargetAt(parsed.data.serial, parsed.data.point);
 });
 
 void app.whenReady().then(async () => {

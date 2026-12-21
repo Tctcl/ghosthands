@@ -2,6 +2,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import { displayName, isReady, type Device } from "../../shared/devices.js";
+import { macroStepSchema } from "../../shared/macros.js";
 import { AGENT_KEY_NAMES, SCROLL_AMOUNTS, SCROLL_DIRECTIONS } from "../agents/gestures.js";
 import type { AgentHub } from "../agents/hub.js";
 import type { AgentSession } from "../agents/identity.js";
@@ -57,6 +58,7 @@ export function buildMcpServer(agent: AgentSession, hub: AgentHub): McpServer {
         "Ghosthands lets you see and use Android devices. The user watches everything you do on screen and may pause you. " +
         "Start with list_devices, then screenshot or ui_tree, then act. " +
         "ui_tree numbers the elements on screen; tap_element taps one by its number. " +
+        "Macros replay saved sequences of steps: list_macros, then run_macro instead of repeating every tap. " +
         "Use set_nickname to choose the name the user sees for you. " +
         "The first time you look at or control a device, the user is asked to allow it; the call waits for the answer. " +
         COORDINATES,
@@ -356,6 +358,93 @@ export function buildMcpServer(agent: AgentSession, hub: AgentHub): McpServer {
       run(async () => {
         const device = await hub.openSettings(agent, args.serial, args.page);
         return text(`Asked ${displayName(device)} to open settings page ${args.page}.`);
+      }),
+  );
+
+  server.registerTool(
+    "list_macros",
+    {
+      title: "List macros",
+      description: "Lists the saved macros (name, id, who made each one and its steps). Run one with run_macro.",
+      inputSchema: {},
+      annotations: { readOnlyHint: true },
+    },
+    () =>
+      run(async () => {
+        const macros = hub.listMacros();
+        if (macros.length === 0) return text("No macros are saved. Save one with save_macro.");
+        return text(
+          macros
+            .map(
+              (macro) =>
+                `${macro.name} (id ${macro.id}, made by ${macro.createdBy}, ${macro.steps.length} step${macro.steps.length === 1 ? "" : "s"}: ${macro.steps.map((step) => step.kind).join(", ")})`,
+            )
+            .join("\n"),
+        );
+      }),
+  );
+
+  server.registerTool(
+    "run_macro",
+    {
+      title: "Run a macro",
+      description:
+        "Runs a saved macro by name or id on a device. The macro uses the device lock, your control permission and its own cursor. Returns which steps ran, and on failure the step that stopped it with a screenshot.",
+      inputSchema: {
+        name: z.string().trim().min(1).max(100).describe("Macro name or id from list_macros."),
+        serial,
+        params: z
+          .record(z.string(), z.string())
+          .optional()
+          .describe("Values for {{name}} placeholders in type steps."),
+      },
+    },
+    (args) =>
+      run(async () => {
+        const result = await hub.runMacro(agent, args.serial, args.name, args.params ?? {});
+        if (result.completed) {
+          return text(
+            `Ran macro "${result.macroName}" on ${result.serial ?? "the device"} (${result.stepsRun} of ${result.totalSteps} steps).`,
+          );
+        }
+        const failed = result.failedStep;
+        const where = failed === undefined ? "an unknown step" : `step ${failed.index} (${failed.kind})`;
+        const reason = failed?.error ?? "unknown error";
+        const message = `Macro "${result.macroName}" stopped at ${where}: ${reason} (${result.stepsRun} of ${result.totalSteps} steps ran).`;
+        if (result.serial !== undefined) {
+          try {
+            const shot = await hub.screenshot(agent, result.serial);
+            return {
+              content: [
+                { type: "text", text: message },
+                { type: "image", data: Buffer.from(shot.jpeg).toString("base64"), mimeType: "image/jpeg" },
+              ],
+            };
+          } catch {
+            // The screenshot is only a hint; the failure message still stands.
+          }
+        }
+        return text(message);
+      }),
+  );
+
+  server.registerTool(
+    "save_macro",
+    {
+      title: "Save a macro",
+      description:
+        "Saves a new macro made by you. It is marked with your name and can be run right away with run_macro. Steps target UI elements by resourceId, text, desc or className, with a normalized position fallback.",
+      inputSchema: {
+        name: z.string().trim().min(1).max(100).describe("A short name for the macro."),
+        steps: z.array(macroStepSchema).min(1).max(200).describe("The steps to replay in order."),
+      },
+    },
+    (args) =>
+      run(async () => {
+        const macro = hub.saveMacro(agent.nickname, args.name, args.steps);
+        return text(
+          `Saved macro "${macro.name}" (id ${macro.id}) made by ${macro.createdBy} with ${macro.steps.length} step${macro.steps.length === 1 ? "" : "s"}. Run it with run_macro.`,
+        );
       }),
   );
 

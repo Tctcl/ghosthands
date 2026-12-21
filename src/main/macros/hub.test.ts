@@ -1,0 +1,183 @@
+import { describe, expect, it, vi } from "vitest";
+import type { AgentsEvent } from "../../shared/agents.js";
+import type { MacroStep } from "../../shared/macros.js";
+import type { ScreenInput } from "../../shared/screen.js";
+import type { AdbRunner } from "../adb.js";
+import { AgentHub, type ScreenControl } from "../agents/hub.js";
+import { createSession } from "../agents/identity.js";
+import { MacroStore, type MacroFiles } from "./store.js";
+
+const DEVICES = "List of devices attached\nSERIAL1  device model:Pixel_8\n";
+const AWAKE = "Power Manager State:\n  mWakefulness=Awake\n";
+const DUMP = `<?xml version='1.0' encoding='UTF-8' standalone='yes' ?><hierarchy rotation="0">
+<node index="0" text="" resource-id="" class="android.widget.FrameLayout" package="com.example" content-desc="" clickable="false" enabled="true" focused="false" scrollable="false" bounds="[0,0][1080,2400]">
+<node index="0" text="Search" resource-id="com.example:id/search" class="android.widget.EditText" package="com.example" content-desc="" clickable="true" enabled="true" focused="false" scrollable="false" bounds="[100,100][500,500]" />
+</node></hierarchy>`;
+
+class MemoryFiles implements MacroFiles {
+  readonly entries = new Map<string, string>();
+  list(): readonly string[] {
+    return [...this.entries.keys()];
+  }
+  read(name: string): string | undefined {
+    return this.entries.get(name);
+  }
+  write(name: string, content: string): void {
+    this.entries.set(name, content);
+  }
+  remove(name: string): void {
+    this.entries.delete(name);
+  }
+}
+
+function setup(options: { allow?: boolean; dump?: boolean } = {}) {
+  const events: AgentsEvent[] = [];
+  const inputs: ScreenInput[] = [];
+  const pasted: string[] = [];
+  const log: string[] = [];
+  const sleeps: number[] = [];
+  const startApp = vi.fn<(serial: string, name: string) => void>();
+  const screens: ScreenControl = {
+    isRunning: () => true,
+    size: () => ({ width: 1080, height: 2400 }),
+    waitRunning: async () => undefined,
+    input: (_serial, input) => inputs.push(input),
+    startApp,
+    wake: () => undefined,
+    pasteText: (_serial, text) => pasted.push(text),
+  };
+  const runAdb = vi.fn<AdbRunner>(async (args) => {
+    if (args[0] === "devices") return Buffer.from(DEVICES);
+    if (args.includes("power")) return Buffer.from(AWAKE);
+    if (args.includes("uiautomator")) return Buffer.from(options.dump === false ? "" : DUMP);
+    return Buffer.from("");
+  });
+  const store = new MacroStore(new MemoryFiles());
+  const hub = new AgentHub({
+    screens,
+    runAdb,
+    port: 47110,
+    tokenStored: () => "plain",
+    send: (event) => {
+      events.push(event);
+      if (event.kind === "permission") hub.answerPermission(event.prompt.id, options.allow ?? true);
+      if (event.kind === "capture") hub.captureResult({ id: event.id, ok: true, data: new Uint8Array([0xff, 0xd8]) });
+    },
+    appendLog: (line) => log.push(line),
+    screenshotMaxSide: 1280,
+    sleep: async (ms) => {
+      sleeps.push(ms);
+    },
+    now: () => new Date("2026-01-01T00:00:00Z"),
+    macros: store,
+  });
+  const agent = hub.openSession(createSession("session-1"), "claude-code");
+  return { hub, agent, events, inputs, pasted, log, sleeps, startApp };
+}
+
+const STEPS: readonly MacroStep[] = [
+  { kind: "tap", target: { resourceId: "com.example:id/search" }, position: { x: 0.9, y: 0.9 } },
+  { kind: "type", text: "latte {{size}}" },
+  { kind: "wait", ms: 777 },
+  { kind: "key", key: "back" },
+  { kind: "launch_app", package: "com.example.coffee" },
+];
+
+describe("macros through the hub", () => {
+  it("refuses an agent without control permission before running any step", async () => {
+    const { hub, agent, events, inputs } = setup({ allow: false });
+    hub.saveMacro("user", "Order coffee", STEPS);
+    await expect(hub.runMacro(agent, undefined, "Order coffee", { size: "large" })).rejects.toThrow(
+      /did not allow claude-code to control Pixel 8/,
+    );
+    expect(inputs).toEqual([]);
+    expect(events.some((event) => event.kind === "permission" && event.prompt.capability === "control")).toBe(true);
+  });
+
+  it("runs steps with target matching, a labelled cursor, the device lock and a redacted log", async () => {
+    const { hub, agent, events, inputs, log, sleeps, startApp } = setup();
+    hub.saveMacro("user", "Order coffee", STEPS);
+    const result = await hub.runMacro(agent, undefined, "order COFFEE", { size: "large" });
+
+    expect(result).toMatchObject({
+      macroId: expect.any(String),
+      macroName: "Order coffee",
+      completed: true,
+      stepsRun: 5,
+      totalSteps: 5,
+      serial: "SERIAL1",
+    });
+    // Target bounds [100,100][500,500] -> centre (300, 300), not the stored (0.9, 0.9) fallback.
+    expect(inputs.slice(0, 2)).toEqual([
+      { kind: "touch", action: "down", x: 300, y: 300, pointerId: 1 },
+      { kind: "touch", action: "up", x: 300, y: 300, pointerId: 1 },
+    ]);
+    expect(inputs).toContainEqual({ kind: "text", text: "latte large" });
+    expect(inputs).toContainEqual({ kind: "key", keycode: 4, ctrl: false });
+    expect(startApp).toHaveBeenCalledWith("SERIAL1", "com.example.coffee");
+    expect(sleeps).toContain(777);
+
+    const actions = events.filter((event) => event.kind === "action");
+    expect(actions.some((event) => event.kind === "action" && event.action.kind === "tap" && event.action.label === "Order coffee" && event.action.agentName === "claude-code")).toBe(true);
+    const entry = JSON.parse(log[0] ?? "{}");
+    expect(entry).toMatchObject({ agentName: "claude-code", tool: "run_macro", summary: "ran macro Order coffee", ok: true });
+    expect(log.join("")).not.toContain("latte large");
+    expect(JSON.stringify(events)).not.toContain("latte large");
+  });
+
+  it("refuses everything while paused", async () => {
+    const { hub, agent, inputs } = setup();
+    hub.saveMacro("user", "Order coffee", STEPS);
+    hub.setPaused(true);
+    await expect(hub.runMacro(agent, undefined, "Order coffee")).rejects.toThrow(/paused/);
+    expect(inputs).toEqual([]);
+  });
+
+  it("runs for the user without a permission prompt and logs it as you", async () => {
+    const { hub, events, log, inputs } = setup({ allow: false });
+    hub.saveMacro("user", "Order coffee", STEPS);
+    const result = await hub.runMacroAsUser(undefined, "Order coffee", { size: "small" });
+    expect(result.completed).toBe(true);
+    expect(inputs.length).toBeGreaterThan(0);
+    expect(events.some((event) => event.kind === "permission")).toBe(false);
+    expect(JSON.parse(log[0] ?? "{}")).toMatchObject({ agentName: "you", tool: "run_macro", ok: true });
+    expect(events.some((event) => event.kind === "action" && event.action.agentName === "you")).toBe(true);
+  });
+
+  it("stops at a failed step and logs the run as failed", async () => {
+    const { hub, agent, inputs, log } = setup();
+    hub.saveMacro("user", "Broken", [
+      { kind: "tap", position: { x: 0.5, y: 0.5 } },
+      { kind: "type", text: "{{missing}}" },
+      { kind: "key", key: "home" },
+    ]);
+    const result = await hub.runMacro(agent, undefined, "Broken");
+    expect(result).toMatchObject({
+      completed: false,
+      stepsRun: 1,
+      totalSteps: 3,
+      failedStep: { index: 2, kind: "type", error: "Missing parameter missing. Pass missing in params." },
+    });
+    expect(inputs).toHaveLength(2);
+    expect(JSON.parse(log[0] ?? "{}")).toMatchObject({ tool: "run_macro", summary: "ran macro Broken", ok: false });
+  });
+
+  it("finds the target element under a recorded point for the recorder", async () => {
+    const { hub } = setup();
+    expect(await hub.macroTargetAt("SERIAL1", { x: 0.28, y: 0.12 })).toEqual({ resourceId: "com.example:id/search" });
+    const failed = setup({ dump: false });
+    expect(await failed.hub.macroTargetAt("SERIAL1", { x: 0.28, y: 0.12 })).toBeUndefined();
+  });
+
+  it("saves macros made by an agent with its name and keeps them valid", () => {
+    const { hub, agent } = setup();
+    const saved = hub.saveMacro(agent.nickname, "Agent order", [{ kind: "wait", ms: 100 }]);
+    expect(saved.createdBy).toBe("claude-code");
+    expect(hub.listMacros()).toEqual([saved]);
+    const updated = hub.updateMacro(saved.id, { name: "Renamed" });
+    expect(updated).toMatchObject({ id: saved.id, name: "Renamed", createdBy: "claude-code" });
+    expect(hub.deleteMacro(saved.id)).toBe(true);
+    expect(hub.listMacros()).toEqual([]);
+    expect(() => hub.saveMacro("user", " ", [{ kind: "wait", ms: 10 }])).toThrow(/not valid/);
+  });
+});

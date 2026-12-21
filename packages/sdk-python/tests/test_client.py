@@ -1,0 +1,262 @@
+"""Typed Python client for the Ghosthands script API."""
+
+from __future__ import annotations
+
+import json
+import os
+import unittest
+from pathlib import Path
+from typing import Callable
+from unittest import mock
+
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+from ghosthands import (  # noqa: E402
+    ActionResult,
+    Device,
+    DevicesResponse,
+    Ghosthands,
+    GhosthandsError,
+    TransportRequest,
+    TransportResponse,
+)
+
+DEVICE = {"serial": "SERIAL1", "state": "device", "model": "Pixel_8"}
+
+
+def json_response(payload: object, status: int = 200, headers: dict[str, str] | None = None) -> TransportResponse:
+    merged = {"content-type": "application/json"}
+    if headers:
+        merged.update(headers)
+    return TransportResponse(status=status, headers=merged, body=json.dumps(payload).encode("utf-8"))
+
+
+class FakeTransport:
+    def __init__(self, responder: Callable[[TransportRequest], TransportResponse]) -> None:
+        self.responder = responder
+        self.requests: list[TransportRequest] = []
+
+    def __call__(self, request: TransportRequest) -> TransportResponse:
+        self.requests.append(request)
+        return self.responder(request)
+
+
+class GhosthandsTestCase(unittest.TestCase):
+    def test_lists_devices_with_token_and_agent_header(self) -> None:
+        fake = FakeTransport(lambda _request: json_response({"devices": [DEVICE]}))
+        client = Ghosthands(token="gh_test", agent="nightly-check", transport=fake)
+
+        result = client.list_devices()
+
+        self.assertIsInstance(result, DevicesResponse)
+        self.assertEqual(result.devices, [Device(serial="SERIAL1", state="device", model="Pixel_8")])
+        request = fake.requests[0]
+        self.assertEqual(request.method, "GET")
+        self.assertEqual(request.url, "http://127.0.0.1:47110/api/v1/devices")
+        self.assertEqual(request.headers["Authorization"], "Bearer gh_test")
+        self.assertEqual(request.headers["X-Ghosthands-Agent"], "nightly-check")
+        self.assertEqual(request.headers["Accept"], "application/json")
+        self.assertIsNone(request.body)
+
+    def test_reads_token_from_environment_and_defaults_agent(self) -> None:
+        fake = FakeTransport(lambda _request: json_response({"devices": []}))
+        with mock.patch.dict(os.environ, {"GHOSTHANDS_TOKEN": "gh_env"}):
+            client = Ghosthands(base_url="http://127.0.0.1:47111/", transport=fake)
+
+        client.list_devices()
+
+        request = fake.requests[0]
+        self.assertEqual(request.url, "http://127.0.0.1:47111/api/v1/devices")
+        self.assertEqual(request.headers["Authorization"], "Bearer gh_env")
+        self.assertEqual(request.headers["X-Ghosthands-Agent"], "script")
+
+    def test_missing_token_raises_helpful_error(self) -> None:
+        with mock.patch.dict(os.environ, {}, clear=True):
+            with self.assertRaises(GhosthandsError) as caught:
+                Ghosthands(transport=FakeTransport(lambda _request: json_response({})))
+        self.assertEqual(caught.exception.code, "missing_token")
+        self.assertIn("GHOSTHANDS_TOKEN", str(caught.exception))
+
+    def test_returns_screenshot_bytes_and_headers(self) -> None:
+        fake = FakeTransport(
+            lambda _request: TransportResponse(
+                status=200,
+                headers={
+                    "content-type": "image/jpeg",
+                    "X-Screen-Width": "576",
+                    "X-Screen-Height": "1280",
+                    "X-Ghosthands-Warning": "The focused app blocks screenshots.",
+                },
+                body=b"\xff\xd8\xff\xd9",
+            )
+        )
+        client = Ghosthands(token="gh_test", transport=fake)
+
+        shot = client.screenshot("SERIAL1")
+
+        self.assertEqual(shot.data, b"\xff\xd8\xff\xd9")
+        self.assertEqual(shot.width, 576)
+        self.assertEqual(shot.height, 1280)
+        self.assertEqual(shot.warning, "The focused app blocks screenshots.")
+        request = fake.requests[0]
+        self.assertEqual(request.url, "http://127.0.0.1:47110/api/v1/screenshot?serial=SERIAL1")
+        self.assertEqual(request.headers["Accept"], "image/jpeg")
+
+    def test_calls_read_endpoints_with_queries(self) -> None:
+        def respond(request: TransportRequest) -> TransportResponse:
+            if request.url.startswith("http://127.0.0.1:47110/api/v1/ui-tree"):
+                return json_response(
+                    {
+                        "device": DEVICE,
+                        "width": 576,
+                        "height": 1280,
+                        "elements": [
+                            {
+                                "index": 1,
+                                "text": "Sign in",
+                                "desc": "",
+                                "id": "com.example:id/login",
+                                "class": "android.widget.Button",
+                                "center": {"x": 288, "y": 640},
+                                "flags": ["clickable"],
+                            }
+                        ],
+                    }
+                )
+            if request.url.startswith("http://127.0.0.1:47110/api/v1/screen-state"):
+                return json_response({"app": "com.example.app", "wakefulness": "Awake", "orientation": "portrait"})
+            return json_response({"device": DEVICE, "packages": ["com.example.alpha"]})
+
+        fake = FakeTransport(respond)
+        client = Ghosthands(token="gh_test", transport=fake)
+
+        tree = client.ui_tree("SERIAL1")
+        state = client.screen_state("SERIAL1")
+        packages = client.list_packages("SERIAL1", third_party_only=False)
+
+        self.assertEqual(tree.elements[0].center.x, 288)
+        self.assertEqual(tree.elements[0].class_name, "android.widget.Button")
+        self.assertEqual(state.wakefulness, "Awake")
+        self.assertEqual(packages.packages, ["com.example.alpha"])
+        self.assertEqual(
+            [request.url for request in fake.requests],
+            [
+                "http://127.0.0.1:47110/api/v1/ui-tree?serial=SERIAL1",
+                "http://127.0.0.1:47110/api/v1/screen-state?serial=SERIAL1",
+                "http://127.0.0.1:47110/api/v1/packages?serial=SERIAL1&third_party_only=false",
+            ],
+        )
+
+    def test_posts_json_to_every_action_endpoint(self) -> None:
+        def respond(request: TransportRequest) -> TransportResponse:
+            if request.url.endswith("/tap"):
+                return json_response({"device": DEVICE, "ui_tree": '1. Button "Sign in"'})
+            return json_response({"device": DEVICE})
+
+        fake = FakeTransport(respond)
+        client = Ghosthands(token="gh_test", agent="cron-job", transport=fake)
+
+        tapped = client.tap(288, 640, then_ui_tree=True)
+        client.tap_element(1)
+        client.long_press(288, 640, duration_ms=700)
+        client.swipe(288, 600, 288, 200, duration_ms=64)
+        client.scroll("down", "page", x=10, y=20)
+        client.type_text("hello")
+        client.clear_text()
+        client.key("back")
+        client.launch_app("com.example.app")
+        client.open_uri("https://example.com")
+        client.open_settings("WIFI_SETTINGS")
+
+        self.assertIsInstance(tapped, ActionResult)
+        self.assertEqual(tapped.ui_tree, '1. Button "Sign in"')
+        self.assertEqual(
+            [request.url for request in fake.requests],
+            [
+                "http://127.0.0.1:47110/api/v1/tap",
+                "http://127.0.0.1:47110/api/v1/tap-element",
+                "http://127.0.0.1:47110/api/v1/long-press",
+                "http://127.0.0.1:47110/api/v1/swipe",
+                "http://127.0.0.1:47110/api/v1/scroll",
+                "http://127.0.0.1:47110/api/v1/type-text",
+                "http://127.0.0.1:47110/api/v1/clear-text",
+                "http://127.0.0.1:47110/api/v1/key",
+                "http://127.0.0.1:47110/api/v1/launch-app",
+                "http://127.0.0.1:47110/api/v1/open-uri",
+                "http://127.0.0.1:47110/api/v1/open-settings",
+            ],
+        )
+        for request in fake.requests:
+            self.assertEqual(request.method, "POST")
+            self.assertEqual(request.headers["Content-Type"], "application/json")
+            self.assertEqual(request.headers["X-Ghosthands-Agent"], "cron-job")
+        bodies = [json.loads(request.body.decode("utf-8")) for request in fake.requests if request.body is not None]
+        self.assertEqual(bodies[0], {"x": 288, "y": 640, "then_ui_tree": True})
+        self.assertEqual(bodies[6], {})
+        self.assertEqual(bodies[8], {"package": "com.example.app", "then_ui_tree": False})
+        self.assertEqual(bodies[10], {"page": "WIFI_SETTINGS"})
+
+    def test_explains_unreachable_app_and_wrong_token(self) -> None:
+        def refuse(_request: TransportRequest) -> TransportResponse:
+            raise ConnectionRefusedError("refused")
+
+        offline = Ghosthands(token="gh_test", transport=FakeTransport(refuse))
+        with self.assertRaises(GhosthandsError) as offline_error:
+            offline.list_devices()
+        self.assertEqual(offline_error.exception.code, "unreachable")
+        self.assertIn("Ghosthands is not running at http://127.0.0.1:47110", str(offline_error.exception))
+
+        fake = FakeTransport(lambda _request: json_response({"error": "The agent token is not valid."}, 401))
+        client = Ghosthands(token="gh_wrong", transport=fake)
+        with self.assertRaises(GhosthandsError) as unauthorized:
+            client.list_devices()
+        self.assertEqual(unauthorized.exception.code, "unauthorized")
+        self.assertEqual(unauthorized.exception.status, 401)
+        self.assertIn("rejected the token", str(unauthorized.exception))
+        self.assertIn("Agents card", str(unauthorized.exception))
+
+    def test_maps_pending_permission_pause_and_denial(self) -> None:
+        cases = [
+            (
+                "The user hasn't answered the permission prompt in Ghosthands yet. Wait a moment, then call tap again.",
+                "permission_pending",
+                "permission prompt",
+            ),
+            ("The user paused all agents in Ghosthands. Wait until they resume.", "paused", "paused"),
+            ("The user did not allow cron-job to control Pixel 8.", "denied", "denied permission"),
+        ]
+        for server_message, code, expected_text in cases:
+            with self.subTest(code=code):
+                fake = FakeTransport(lambda _request, message=server_message: json_response({"error": message}, 409))
+                client = Ghosthands(token="gh_test", transport=fake)
+                with self.assertRaises(GhosthandsError) as caught:
+                    client.tap(10, 20)
+                self.assertEqual(caught.exception.code, code)
+                self.assertEqual(caught.exception.status, 409)
+                self.assertIn(expected_text, str(caught.exception))
+
+    def test_shows_server_errors_and_rejects_bad_responses(self) -> None:
+        server = FakeTransport(lambda _request: json_response({"error": "No ready Android device is connected."}, 500))
+        client = Ghosthands(token="gh_test", transport=server)
+        with self.assertRaises(GhosthandsError) as server_error:
+            client.list_devices()
+        self.assertEqual(server_error.exception.code, "server_error")
+        self.assertIn("No ready Android device is connected.", str(server_error.exception))
+
+        bad = FakeTransport(lambda _request: TransportResponse(status=200, headers={}, body=b"not json"))
+        client = Ghosthands(token="gh_test", transport=bad)
+        with self.assertRaises(GhosthandsError) as invalid:
+            client.list_devices()
+        self.assertEqual(invalid.exception.code, "invalid_response")
+
+        no_headers = FakeTransport(lambda _request: TransportResponse(status=200, headers={}, body=b"\x01"))
+        client = Ghosthands(token="gh_test", transport=no_headers)
+        with self.assertRaises(GhosthandsError) as missing_header:
+            client.screenshot()
+        self.assertEqual(missing_header.exception.code, "invalid_response")
+
+
+if __name__ == "__main__":
+    unittest.main()

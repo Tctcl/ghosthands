@@ -24,8 +24,8 @@ Wenn du Android Studio installiert hast, ist adb sehr wahrscheinlich schon unter
 
 ## adb über Ghosthands herunterladen
 
-Das funktioniert unter Windows 11. Wenn Ghosthands kein adb findet, steht in der Seitenleiste **adb isn't working.**
-Unter diesem Hinweis klickst du auf **Download adb**.
+Das funktioniert unter Windows 10 und Windows 11. Wenn Ghosthands kein adb findet, steht in der Seitenleiste **adb isn't
+working.** Unter diesem Hinweis klickst du auf **Download adb**.
 
 Beim ersten Mal zeigt Ghosthands einen Dialog mit dem, was heruntergeladen wird, und woher: Googles Android SDK
 Platform-Tools für Windows von

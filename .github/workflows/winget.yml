@@ -1,0 +1,27 @@
+name: winget
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to publish (for example v1.0.0)
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Publish to winget
+        uses: vedantmgoyal9/winget-releaser@main
+        with:
+          # The package must already exist in microsoft/winget-pkgs (see packaging/winget/).
+          identifier: Tctcl.Ghosthands
+          # Only the NSIS installer; not the portable zip.
+          installers-regex: 'Ghosthands-[0-9.]+-win-x64\.exe$'
+          release-tag: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.event.release.tag_name }}
+          token: ${{ secrets.WINGET_TOKEN }}

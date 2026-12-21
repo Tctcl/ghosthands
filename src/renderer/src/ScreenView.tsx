@@ -1,4 +1,10 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type WheelEvent } from "react";
+import {
+  macroKeyFromCode,
+  pointToNormalized,
+  type MacroKey,
+  type MacroStep,
+} from "../../shared/macros.js";
 import { AndroidKey, toVideoPosition, type ScreenInput } from "../../shared/screen.js";
 import { AgentCursors } from "./AgentCursors";
 import { forget, markDrawn } from "./capture";
@@ -44,17 +50,49 @@ function scrollSteps(delta: number): number {
   return Math.max(-16, Math.min(16, -delta / 100));
 }
 
-/** A device's main screen, live, with touch, scroll and keyboard input from the user. */
-export function ScreenView({ serial, name }: { serial: string; name: string }) {
-  // Each attempt is a fresh stream: retrying remounts LiveScreen.
-  const [attempt, setAttempt] = useState(0);
-  return <LiveScreen key={attempt} serial={serial} name={name} onRetry={() => setAttempt((n) => n + 1)} />;
+export interface ScreenRecordControl {
+  readonly active: boolean;
+  readonly onStep: (step: MacroStep) => void;
 }
 
-function LiveScreen({ serial, name, onRetry }: { serial: string; name: string; onRetry: () => void }) {
+/** A device's main screen, live, with touch, scroll and keyboard input from the user. */
+export function ScreenView({
+  serial,
+  name,
+  record,
+}: {
+  serial: string;
+  name: string;
+  record?: ScreenRecordControl;
+}) {
+  // Each attempt is a fresh stream: retrying remounts LiveScreen.
+  const [attempt, setAttempt] = useState(0);
+  return (
+    <LiveScreen
+      key={attempt}
+      serial={serial}
+      name={name}
+      onRetry={() => setAttempt((n) => n + 1)}
+      {...(record === undefined ? {} : { record })}
+    />
+  );
+}
+
+function LiveScreen({
+  serial,
+  name,
+  onRetry,
+  record,
+}: {
+  serial: string;
+  name: string;
+  onRetry: () => void;
+  record?: ScreenRecordControl;
+}) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const sizeRef = useRef<{ width: number; height: number } | undefined>(undefined);
   const pressedRef = useRef(false);
+  const gestureRef = useRef<{ x: number; y: number; at: number } | undefined>(undefined);
   const [status, setStatus] = useState<Status>({ state: "starting" });
 
   useEffect(() => {
@@ -130,6 +168,7 @@ function LiveScreen({ serial, name, onRetry }: { serial: string; name: string; o
     event.currentTarget.setPointerCapture(event.pointerId);
     event.currentTarget.parentElement?.focus();
     pressedRef.current = true;
+    gestureRef.current = { x: at.x, y: at.y, at: Date.now() };
     send({ kind: "touch", action: "down", ...at });
   };
 
@@ -143,7 +182,20 @@ function LiveScreen({ serial, name, onRetry }: { serial: string; name: string; o
     if (!pressedRef.current) return;
     pressedRef.current = false;
     const at = position(event);
+    const start = gestureRef.current;
+    gestureRef.current = undefined;
     if (at !== undefined) send({ kind: "touch", action: "up", ...at });
+    const video = sizeRef.current;
+    if (record?.active !== true || at === undefined || start === undefined || video === undefined) return;
+    const from = pointToNormalized({ x: start.x, y: start.y }, video);
+    const to = pointToNormalized(at, video);
+    const distance = Math.hypot(to.x - from.x, to.y - from.y);
+    if (distance < 0.02) {
+      record.onStep({ kind: "tap", position: from });
+    } else {
+      const durationMs = Math.min(10_000, Math.max(50, Math.round(Date.now() - start.at)));
+      record.onStep({ kind: "swipe", from, to, durationMs });
+    }
   };
 
   const onWheel = (event: WheelEvent<HTMLCanvasElement>) => {
@@ -166,10 +218,20 @@ function LiveScreen({ serial, name, onRetry }: { serial: string; name: string; o
     if (keycode !== undefined) {
       event.preventDefault();
       send({ kind: "key", keycode, ctrl: false });
+      if (record?.active === true) {
+        const macroKey = macroKeyFromCode(keycode);
+        if (macroKey !== undefined) record.onStep({ kind: "key", key: macroKey });
+      }
     } else if (event.key.length === 1) {
       event.preventDefault();
       send({ kind: "text", text: event.key });
+      if (record?.active === true) record.onStep({ kind: "type", text: event.key });
     }
+  };
+
+  const pressNavKey = (keycode: number, macroKey: MacroKey): void => {
+    send({ kind: "key", keycode, ctrl: false });
+    if (record?.active === true) record.onStep({ kind: "key", key: macroKey });
   };
 
   return (
@@ -209,13 +271,13 @@ function LiveScreen({ serial, name, onRetry }: { serial: string; name: string; o
         )}
       </div>
       <div className="nav-keys" role="group" aria-label="Android navigation">
-        <button type="button" className="button" onClick={() => send({ kind: "key", keycode: AndroidKey.back, ctrl: false })}>
+        <button type="button" className="button" onClick={() => pressNavKey(AndroidKey.back, "back")}>
           Back
         </button>
-        <button type="button" className="button" onClick={() => send({ kind: "key", keycode: AndroidKey.home, ctrl: false })}>
+        <button type="button" className="button" onClick={() => pressNavKey(AndroidKey.home, "home")}>
           Home
         </button>
-        <button type="button" className="button" onClick={() => send({ kind: "key", keycode: AndroidKey.appSwitch, ctrl: false })}>
+        <button type="button" className="button" onClick={() => pressNavKey(AndroidKey.appSwitch, "recents")}>
           Recents
         </button>
       </div>

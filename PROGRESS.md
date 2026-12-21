@@ -3,8 +3,8 @@
 **Summary (from the repo, 2026-12-21)**
 1. What: Ghosthands, an Electron desktop app that will let AI agents see and control Android devices through adb and scrcpy, and show the user everything they do.
 2. For: people who run AI agents (MCP clients) against Android phones or emulators and want to watch them; for now, anyone who wants to see and use a phone from their PC.
-3. Run: from source only (Node 26.15.0, pnpm 12.29.0, `pnpm install`, `pnpm dev`), with adb from the Android platform tools; no installers yet.
-4. State: early. Built: device list, live screen, touch, scroll, keyboard, Back/Home/Recents, clipboard. Not built: agents over MCP, macros, rooms, cameras, installers.
+3. Run: from source for now (Node 26.15.0, pnpm 12.29.0, `pnpm install`, `pnpm dev`), with adb from the Android platform tools or the in-app one-click download. Installers are configured for Windows 10, Windows 11 and Linux; the first release is pending.
+4. State: early. Built: screens, input, clipboard, agents over MCP, permissions, script API, SDKs (unpublished), macros, Use mode, one-click adb. Not built yet: installers (configured, first release pending), camera and audio mode, games mode, rooms/virtual displays, multi-phone grid.
 5. License: MIT, Copyright 2026 Luke Hohlin (tctcl).
 
 ## Website setup

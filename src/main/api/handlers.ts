@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { Device } from "../../shared/devices.js";
+import { macroStepSchema } from "../../shared/macros.js";
 import type { ScreenState } from "../screen-state.js";
 import { AGENT_KEY_NAMES, SCROLL_AMOUNTS, SCROLL_DIRECTIONS } from "../agents/gestures.js";
 import { AgentError, type AgentHub, type UiTreeElement } from "../agents/hub.js";
@@ -196,6 +197,23 @@ const openSettingsBodySchema = z
   .object({
     serial,
     page: settingsPageSchema,
+  })
+  .strict();
+
+const macrosQuerySchema = z.object({}).strict();
+
+const runMacroBodySchema = z
+  .object({
+    name: z.string().trim().min(1).max(100),
+    serial,
+    params: z.record(z.string(), z.string()).optional(),
+  })
+  .strict();
+
+const saveMacroBodySchema = z
+  .object({
+    name: z.string().trim().min(1).max(100),
+    steps: z.array(macroStepSchema).min(1).max(200),
   })
   .strict();
 
@@ -397,6 +415,35 @@ const ROUTES: readonly RouteDefinition[] = [
       const agent = deps.agentFor(request.caller);
       const device = await deps.hub.openSettings(agent, body.serial, body.page);
       return jsonResponse(200, await actionResult(deps, agent, device, undefined));
+    },
+  },
+  {
+    method: "GET",
+    path: "/api/v1/macros",
+    run: (deps, request) => {
+      parse(macrosQuerySchema, queryRecord(request.query), "query");
+      deps.agentFor(request.caller);
+      return jsonResponse(200, { macros: deps.hub.listMacros() });
+    },
+  },
+  {
+    method: "POST",
+    path: "/api/v1/run-macro",
+    run: async (deps, request) => {
+      const body = parse(runMacroBodySchema, request.body, "body");
+      const agent = deps.agentFor(request.caller);
+      const result = await deps.hub.runMacro(agent, body.serial, body.name, body.params ?? {});
+      return jsonResponse(200, result);
+    },
+  },
+  {
+    method: "POST",
+    path: "/api/v1/save-macro",
+    run: (deps, request) => {
+      const body = parse(saveMacroBodySchema, request.body, "body");
+      const agent = deps.agentFor(request.caller);
+      const macro = deps.hub.saveMacro(agent.nickname, body.name, body.steps);
+      return jsonResponse(200, { macro });
     },
   },
 ];

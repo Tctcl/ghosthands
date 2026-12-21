@@ -31,6 +31,8 @@ the only part that runs adb or opens sockets.
   one agent action runs on a device at a time.
 - Reads the PC clipboard when you press Ctrl+V, and writes it when the phone answers a Ctrl+C or Ctrl+X.
 - Checks every message from the window (device serials, input shapes and ranges) before acting on it.
+- Serves the script API on `127.0.0.1` next to MCP, runs macros from the app, agents and scripts, and handles the
+  one-click platform-tools download.
 
 **Preload bridge** ([`src/preload/`](https://github.com/Tctcl/ghosthands/blob/main/src/preload/index.ts)). A small
 typed API, `window.ghosthands`: list devices, start and stop a screen, send input, receive screen events. It's the
@@ -69,12 +71,23 @@ Screenshots come from the window's decoded video, not from adb: the window keeps
 main scales the latest frame so its longest side is at most 1280 pixels. See [Connect an agent](../agents/) for the
 tools and the setup.
 
+## Built beyond screens and MCP
+
+- Script API: a local HTTP API next to MCP on `127.0.0.1` for scripts, with the same token, permissions, cursors,
+  pause and action log. TypeScript and Python SDKs live in `packages/` and are not published yet.
+- Macros: record, edit and replay steps, with MCP tools and script API endpoints for agents and scripts.
+- Modes: Agents and Use are built; Camera/mic/speaker and Games are placeholder pages.
+
 ## Planned
 
 - A stdio bridge for MCP clients that only start local commands, such as Claude Desktop.
-- A plain HTTP script API and typed SDKs for scripts in TypeScript and Python.
-- Modes: Use, Camera/mic/speaker, and Games.
+- Installers: configured for Windows 10, Windows 11 and Linux; the first release is pending.
+- Camera, mic and speaker mode with full parity on Windows 10, Windows 11 and Linux (Windows 11 uses
+  `MFCreateVirtualCamera`, Windows 10 a DirectShow virtual camera filter, Linux v4l2loopback; audio uses VB-Cable on
+  Windows and PipeWire on Linux).
+- Games mode: key and gamepad mapping, macros, and MCP tools for game-playing agents.
 - Rooms: a virtual display per agent with the main screen as fallback.
 - Cameras, microphone and device audio streams for agents.
+- Multi-phone grid.
 
 The full design is in the [design document](https://github.com/Tctcl/ghosthands/blob/main/docs/architecture.md).

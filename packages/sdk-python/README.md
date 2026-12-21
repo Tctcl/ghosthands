@@ -1,0 +1,100 @@
+# ghosthands
+
+Typed Python client for the Ghosthands script API on `http://127.0.0.1:47110`.
+It uses only the Python standard library (`urllib`).
+
+The client talks to the Ghosthands app over HTTP on localhost. Every call goes
+through the same hub as the MCP tools, so permission prompts, cursors, pause and
+the action log apply. The client cannot read the token from the app's encrypted
+store; copy the token from the Agents card in Ghosthands.
+
+## Install
+
+The package lives in this repository at `packages/sdk-python`. Install it from
+there until it is published to PyPI:
+
+```sh
+pip install ./packages/sdk-python
+```
+
+## Use
+
+Pass the token as `token` or set the `GHOSTHANDS_TOKEN` environment variable.
+Set the caller name with `agent`; it is sent as `X-Ghosthands-Agent`. Ghosthands
+treats each name as its own agent identity.
+
+```python
+import os
+
+from ghosthands import Ghosthands
+
+gh = Ghosthands(token=os.environ["GHOSTHANDS_TOKEN"], agent="nightly-check")
+
+devices = gh.list_devices()
+ready = next((device for device in devices.devices if device.state == "device"), None)
+if ready is None:
+    raise SystemExit("No ready device.")
+
+shot = gh.screenshot(ready.serial)
+print(shot.width, shot.height, len(shot.data))
+
+tree = gh.ui_tree(ready.serial)
+sign_in = next((element for element in tree.elements if element.text == "Sign in"), None)
+if sign_in is not None:
+    gh.tap_element(sign_in.index, serial=ready.serial)
+```
+
+Pass `serial` when more than one device is connected. Leave it out when exactly
+one ready device is connected.
+
+## Methods
+
+Every endpoint in `docs/api/openapi.yaml` has a method:
+
+| Method                                   | Endpoint                     |
+| ---------------------------------------- | ---------------------------- |
+| `list_devices()`                         | `GET /api/v1/devices`        |
+| `screenshot(serial=None)`                | `GET /api/v1/screenshot`     |
+| `ui_tree(serial=None)`                   | `GET /api/v1/ui-tree`        |
+| `screen_state(serial=None)`              | `GET /api/v1/screen-state`   |
+| `list_packages(serial=None, ...)`        | `GET /api/v1/packages`       |
+| `tap(x, y, ...)`                         | `POST /api/v1/tap`           |
+| `tap_element(index, ...)`                | `POST /api/v1/tap-element`   |
+| `long_press(x, y, ...)`                  | `POST /api/v1/long-press`    |
+| `swipe(x1, y1, x2, y2, ...)`             | `POST /api/v1/swipe`         |
+| `scroll(direction, amount, ...)`         | `POST /api/v1/scroll`        |
+| `type_text(text, ...)`                   | `POST /api/v1/type-text`     |
+| `clear_text(serial=None)`                | `POST /api/v1/clear-text`    |
+| `key(key, ...)`                          | `POST /api/v1/key`           |
+| `launch_app(package, ...)`               | `POST /api/v1/launch-app`    |
+| `open_uri(uri, ...)`                     | `POST /api/v1/open-uri`      |
+| `open_settings(page, ...)`               | `POST /api/v1/open-settings` |
+
+Action methods use keyword arguments for optional fields, such as
+`then_ui_tree`, `duration_ms`, `serial` and `third_party_only`. Responses are
+dataclasses from `ghosthands.types`.
+
+## Options
+
+- `token`: bearer token from the Agents card. Defaults to `GHOSTHANDS_TOKEN`.
+- `agent`: caller name for `X-Ghosthands-Agent`. Defaults to `script`.
+- `base_url`: server root, default `http://127.0.0.1:47110`. Set
+  `GHOSTHANDS_MCP_PORT` in Ghosthands to change the port.
+- `timeout`: seconds for the default transport. Defaults to 60.
+- `transport`: a callable `TransportRequest -> TransportResponse` used for HTTP.
+  The default uses `urllib`.
+
+## Errors
+
+Failed calls raise `GhosthandsError` with a `code`, an optional HTTP `status`
+and a message that says what to do next. Common codes are `unreachable` (the app
+is not running), `unauthorized` (wrong or missing token), `permission_pending`
+(the prompt in Ghosthands is still open), `paused`, `denied` and `server_error`.
+
+## Tests
+
+The tests use a fake transport and need no device or running app:
+
+```sh
+python -m unittest discover -s packages/sdk-python/tests
+```

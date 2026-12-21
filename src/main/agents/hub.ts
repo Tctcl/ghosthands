@@ -6,6 +6,18 @@ import { listDevices, type AdbRunner } from "../adb.js";
 import { AndroidKey, type ScreenInput } from "../../shared/screen.js";
 import { deviceSizeFrom } from "../device-size.js";
 import {
+  MACRO_KEY_CODES,
+  macroSchema,
+  normalizedToPoint,
+  type Macro,
+  type MacroKey,
+  type MacroParams,
+  type MacroRunResult,
+  type MacroStep,
+  type MacroTarget,
+  type NormalizedPoint,
+} from "../../shared/macros.js";
+import {
   parseFocusedWindowSecure,
   parseForegroundApp,
   parseKeyguardShowing,
@@ -14,6 +26,9 @@ import {
   parseWakefulness as parseScreenWakefulness,
   type ScreenState,
 } from "../screen-state.js";
+import { targetAt } from "../macros/match.js";
+import { MacroRunner, type MacroHost, type MacroUiSnapshot } from "../macros/runner.js";
+import type { MacroStore } from "../macros/store.js";
 import { deviceSizeOf, extractDumpXml, formatUiTreeListing, isInteresting, parseUiDump, type UiNode } from "../ui-tree.js";
 import { uriSchema, type SettingsPage } from "../validate.js";
 import {
@@ -101,6 +116,8 @@ export interface HubDeps {
   readonly captureTimeoutMs?: number;
   readonly sleep?: (ms: number) => Promise<void>;
   readonly now?: () => Date;
+  /** Saved macros, stored as one JSON file per macro. */
+  readonly macros?: MacroStore;
 }
 
 const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -174,6 +191,8 @@ export function summarize(tool: string, args: Readonly<Record<string, unknown>>)
       return `opened ${String(args["uri"])}`;
     case "open_settings":
       return `opened settings page ${String(args["page"])}`;
+    case "run_macro":
+      return `ran macro ${String(args["macro"])}`;
     default:
       return tool;
   }
@@ -606,6 +625,181 @@ export class AgentHub {
     });
   }
 
+  // ---- Macros ----
+
+  private macroStore(): MacroStore {
+    if (this.deps.macros === undefined) throw new AgentError("Macros are not available in this Ghosthands build.");
+    return this.deps.macros;
+  }
+
+  listMacros(): Macro[] {
+    return this.macroStore().list();
+  }
+
+  private requireMacro(reference: string): Macro {
+    const macro = this.macroStore().find(reference);
+    if (macro === undefined) {
+      throw new AgentError(`No macro named ${reference}. Call list_macros to see what is saved.`);
+    }
+    return macro;
+  }
+
+  private invalidMacroError(error: { readonly issues: readonly { readonly message: string }[] }): AgentError {
+    const first = error.issues[0];
+    return new AgentError(first === undefined ? "That macro is not valid." : `That macro is not valid: ${first.message}`);
+  }
+
+  /** Saves a new macro made by the user or an agent. It is available to run right away. */
+  saveMacro(createdBy: string, name: string, steps: readonly MacroStep[]): Macro {
+    const parsed = macroSchema.safeParse({
+      schemaVersion: 1,
+      id: randomUUID(),
+      name,
+      createdBy,
+      steps,
+    });
+    if (!parsed.success) throw this.invalidMacroError(parsed.error);
+    return this.macroStore().save(parsed.data);
+  }
+
+  /** Renames a macro or replaces its steps. */
+  updateMacro(id: string, patch: { readonly name?: string; readonly steps?: readonly MacroStep[] }): Macro {
+    const existing = this.macroStore().get(id);
+    if (existing === undefined) throw new AgentError(`No macro with id ${id}. Refresh the list and try again.`);
+    const parsed = macroSchema.safeParse({
+      ...existing,
+      ...(patch.name === undefined ? {} : { name: patch.name }),
+      ...(patch.steps === undefined ? {} : { steps: patch.steps }),
+    });
+    if (!parsed.success) throw this.invalidMacroError(parsed.error);
+    return this.macroStore().save(parsed.data);
+  }
+
+  deleteMacro(id: string): boolean {
+    return this.macroStore().delete(id);
+  }
+
+  /** Runs a macro as an agent: pause, control permission, device lock, cursor and log all apply. */
+  async runMacro(
+    agent: AgentSession,
+    serial: string | undefined,
+    reference: string,
+    params: MacroParams = {},
+  ): Promise<MacroRunResult> {
+    const macro = this.requireMacro(reference);
+    return this.act(
+      agent,
+      serial,
+      "control",
+      "run_macro",
+      { macro: macro.name, steps: macro.steps.length },
+      async (device) => this.runMacroOn(agent, device, macro, params),
+      { ok: (result) => result.completed },
+    );
+  }
+
+  /** Runs a macro from the app's window, on the user's own behalf, with a cursor and log entry. */
+  async runMacroAsUser(serial: string | undefined, reference: string, params: MacroParams = {}): Promise<MacroRunResult> {
+    const macro = this.requireMacro(reference);
+    const user: AgentSession = { id: "user", nickname: "you", slot: 1 };
+    return this.act(
+      user,
+      serial,
+      "control",
+      "run_macro",
+      { macro: macro.name, steps: macro.steps.length },
+      async (device) => this.runMacroOn(user, device, macro, params),
+      { permission: false, ok: (result) => result.completed },
+    );
+  }
+
+  private async runMacroOn(
+    agent: AgentSession,
+    device: Device,
+    macro: Macro,
+    params: MacroParams,
+  ): Promise<MacroRunResult> {
+    await this.ensureShotSize(device.serial);
+    const host: MacroHost = {
+      readUi: async (): Promise<MacroUiSnapshot | undefined> => {
+        const xml = await this.dumpUi(device.serial);
+        if (xml === undefined) return undefined;
+        const nodes = parseUiDump(xml);
+        const deviceSize = (await this.readDeviceSize(device.serial)) ?? deviceSizeOf(nodes);
+        if (deviceSize === undefined) return undefined;
+        return { nodes, device: deviceSize };
+      },
+      tap: async (point) => {
+        const p = this.normalizedToVideo(device.serial, point);
+        this.cursor(agent, device, "tap", [p], 0, macro.name);
+        this.deps.screens.input(device.serial, { kind: "touch", action: "down", ...p, pointerId: agent.slot });
+        await this.sleep(50);
+        this.deps.screens.input(device.serial, { kind: "touch", action: "up", ...p, pointerId: agent.slot });
+      },
+      swipe: async (from, to, durationMs) => {
+        const a = this.normalizedToVideo(device.serial, from);
+        const b = this.normalizedToVideo(device.serial, to);
+        this.cursor(agent, device, "swipe", [a, b], durationMs, macro.name);
+        const path = linePath(a, b, durationMs);
+        let elapsed = 0;
+        for (const [i, point] of path.entries()) {
+          await this.sleep(point.at - elapsed);
+          elapsed = point.at;
+          const action = i === 0 ? "down" : i === path.length - 1 ? "up" : "move";
+          this.deps.screens.input(device.serial, {
+            kind: "touch",
+            action,
+            x: point.x,
+            y: point.y,
+            pointerId: agent.slot,
+          });
+        }
+      },
+      typeText: async (text) => {
+        this.cursor(agent, device, "text", [], 0, `${macro.name}: typing ${[...text].length} characters`);
+        if (isPlainAscii(text)) {
+          this.deps.screens.input(device.serial, { kind: "text", text });
+        } else {
+          this.deps.screens.pasteText(device.serial, text);
+        }
+      },
+      pressKey: async (key: MacroKey) => {
+        this.cursor(agent, device, "key", [], 0, `${macro.name}: ${key}`);
+        this.deps.screens.input(device.serial, { kind: "key", keycode: MACRO_KEY_CODES[key], ctrl: false });
+      },
+      launchApp: async (packageName) => {
+        this.cursor(agent, device, "launch", [], 0, `${macro.name}: ${packageName}`);
+        this.deps.screens.startApp(device.serial, packageName);
+      },
+      sleep: (ms) => this.sleep(ms),
+      assertRunning: () => {
+        if (this.paused) throw new AgentError("The user paused all agents in Ghosthands. Wait until they resume.");
+      },
+    };
+    const result = await new MacroRunner(host).run(macro, params);
+    return { ...result, serial: device.serial };
+  }
+
+  private normalizedToVideo(serial: string, point: NormalizedPoint): Point {
+    const video = this.deps.screens.size(serial);
+    if (video === undefined) throw new AgentError("The screen is not running. Try again once it is open.");
+    return normalizedToPoint(point, video);
+  }
+
+  /** The selector of the UI element under a recorded point, for the user's recorder. */
+  async macroTargetAt(serial: string, point: NormalizedPoint): Promise<MacroTarget | undefined> {
+    try {
+      const xml = await this.dumpUi(serial);
+      if (xml === undefined) return undefined;
+      const nodes = parseUiDump(xml);
+      const device = (await this.readDeviceSize(serial)) ?? deviceSizeOf(nodes);
+      if (device === undefined) return undefined;
+      return targetAt(nodes, device, point);
+    } catch {
+      return undefined;
+    }
+  }
+
   // ---- Internals ----
 
   /** Runs one tool call: pause check, device choice, permission, the work, and the activity record. */
@@ -616,21 +810,24 @@ export class AgentHub {
     tool: string,
     args: Readonly<Record<string, unknown>>,
     work: (device: Device) => Promise<T>,
+    options?: { readonly permission?: boolean; readonly ok?: (result: T) => boolean },
   ): Promise<T> {
     if (this.paused) throw new AgentError("The user paused all agents in Ghosthands. Wait until they resume.");
     const device = await this.resolveDevice(serial);
     let ok = false;
     try {
-      const answer = await this.permissions.check({ agentId: agent.nickname, serial: device.serial, capability });
-      if (answer === "pending") {
-        throw new AgentError(
-          `The user hasn't answered the permission prompt in Ghosthands yet. Wait a moment, then call ${tool} again.`,
-        );
-      }
-      if (answer === "deny") {
-        throw new AgentError(
-          `The user did not allow ${agent.nickname} to ${capability === "view" ? "see" : "control"} ${displayName(device)}.`,
-        );
+      if (options?.permission !== false) {
+        const answer = await this.permissions.check({ agentId: agent.nickname, serial: device.serial, capability });
+        if (answer === "pending") {
+          throw new AgentError(
+            `The user hasn't answered the permission prompt in Ghosthands yet. Wait a moment, then call ${tool} again.`,
+          );
+        }
+        if (answer === "deny") {
+          throw new AgentError(
+            `The user did not allow ${agent.nickname} to ${capability === "view" ? "see" : "control"} ${displayName(device)}.`,
+          );
+        }
       }
       if (this.paused) throw new AgentError("The user paused all agents in Ghosthands. Wait until they resume.");
       const result =
@@ -640,7 +837,7 @@ export class AgentHub {
               return work(device);
             })
           : await work(device);
-      ok = true;
+      ok = options?.ok === undefined ? true : options.ok(result);
       return result;
     } finally {
       this.record(agent, device, tool, summarize(tool, args), ok);

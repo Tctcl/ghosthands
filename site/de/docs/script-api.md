@@ -84,6 +84,10 @@ Fehler sind JSON-Objekte mit einer Nachricht in `error`:
 | 409    | Ghosthands ist pausiert, der Nutzer hat Rechte verweigert, oder die Abfrage ist noch offen. |
 | 500    | Ein anderer Fehler, etwa kein bereites Gerät oder ein Punkt außerhalb des Screenshots. |
 
+## SDKs
+
+Fertige TypeScript- und Python-Clients decken jeden Endpunkt ab: [SDKs](../sdks/).
+
 ## OpenAPI
 
 Die OpenAPI-3.1-Datei beschreibt jeden Endpunkt, das Bearer-Token und den Header für den Namen:

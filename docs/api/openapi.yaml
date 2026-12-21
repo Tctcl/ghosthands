@@ -25,6 +25,8 @@ tags:
     description: Read devices, screens, apps and screen state.
   - name: control
     description: Send input to a device, the same way the MCP tools do.
+  - name: macros
+    description: List, save and run saved macros.
 paths:
   /api/v1/devices:
     get:
@@ -460,6 +462,87 @@ paths:
           $ref: '#/components/responses/Conflict'
         '500':
           $ref: '#/components/responses/ServerError'
+  /api/v1/macros:
+    get:
+      operationId: listMacros
+      summary: List macros
+      description: Lists the saved macros with id, name, who made each one and its steps.
+      parameters:
+        - $ref: '#/components/parameters/AgentHeader'
+      responses:
+        '200':
+          description: The saved macros.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MacrosResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/ServerError'
+  /api/v1/run-macro:
+    post:
+      operationId: runMacro
+      summary: Run a macro
+      description: |
+        Runs a saved macro by name or id on a device. The macro goes through the hub like an
+        agent action: pause, control permission, the device lock, its cursor and the action log
+        all apply. Returns which steps ran, and on failure the step that stopped it.
+      parameters:
+        - $ref: '#/components/parameters/AgentHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RunMacroRequest'
+      responses:
+        '200':
+          description: The macro run result.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MacroRunResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/ServerError'
+  /api/v1/save-macro:
+    post:
+      operationId: saveMacro
+      summary: Save a macro
+      description: Saves a new macro made by the caller. It is available to run right away and is marked with the caller's name.
+      parameters:
+        - $ref: '#/components/parameters/AgentHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SaveMacroRequest'
+      responses:
+        '200':
+          description: The saved macro.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SaveMacroResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/ServerError'
 components:
   securitySchemes:
     bearerAuth:
@@ -831,3 +914,218 @@ components:
             - ACCESSIBILITY_SETTINGS
             - DEVELOPMENT_SETTINGS
             - INTERNAL_STORAGE_SETTINGS
+    NormalizedPoint:
+      type: object
+      required: [x, y]
+      additionalProperties: false
+      properties:
+        x:
+          type: number
+          minimum: 0
+          maximum: 1
+        y:
+          type: number
+          minimum: 0
+          maximum: 1
+    MacroTarget:
+      type: object
+      minProperties: 1
+      additionalProperties: false
+      description: Fields identifying a UI-tree element. Every given field must match.
+      properties:
+        resourceId:
+          type: string
+        text:
+          type: string
+        desc:
+          type: string
+        className:
+          type: string
+    MacroStep:
+      oneOf:
+        - type: object
+          required: [kind, position]
+          additionalProperties: false
+          properties:
+            kind:
+              const: tap
+            target:
+              $ref: '#/components/schemas/MacroTarget'
+            position:
+              $ref: '#/components/schemas/NormalizedPoint'
+        - type: object
+          required: [kind, from, to, durationMs]
+          additionalProperties: false
+          properties:
+            kind:
+              const: swipe
+            target:
+              $ref: '#/components/schemas/MacroTarget'
+            from:
+              $ref: '#/components/schemas/NormalizedPoint'
+            to:
+              $ref: '#/components/schemas/NormalizedPoint'
+            durationMs:
+              type: integer
+              minimum: 50
+              maximum: 10000
+              default: 300
+        - type: object
+          required: [kind, text]
+          additionalProperties: false
+          properties:
+            kind:
+              const: type
+            text:
+              type: string
+              minLength: 1
+              maxLength: 2000
+        - type: object
+          required: [kind, key]
+          additionalProperties: false
+          properties:
+            kind:
+              const: key
+            key:
+              type: string
+              enum:
+                - back
+                - home
+                - recents
+                - enter
+                - backspace
+                - delete
+                - tab
+                - escape
+                - up
+                - down
+                - left
+                - right
+                - page_up
+                - page_down
+                - move_home
+                - move_end
+                - search
+                - menu
+        - type: object
+          required: [kind, ms]
+          additionalProperties: false
+          properties:
+            kind:
+              const: wait
+            ms:
+              type: integer
+              minimum: 1
+              maximum: 60000
+        - type: object
+          required: [kind, package]
+          additionalProperties: false
+          properties:
+            kind:
+              const: launch_app
+            package:
+              type: string
+              pattern: '^[A-Za-z][\w]*(\.[A-Za-z][\w]*)+$'
+    Macro:
+      type: object
+      required: [schemaVersion, id, name, createdBy, steps]
+      additionalProperties: false
+      properties:
+        schemaVersion:
+          type: integer
+          const: 1
+        id:
+          type: string
+          pattern: '^[A-Za-z0-9_-]{1,64}$'
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        createdBy:
+          type: string
+          description: user, or the agent or script name that saved the macro.
+          minLength: 1
+          maxLength: 64
+        steps:
+          type: array
+          minItems: 1
+          maxItems: 200
+          items:
+            $ref: '#/components/schemas/MacroStep'
+    MacroFailedStep:
+      type: object
+      required: [index, kind, error]
+      properties:
+        index:
+          type: integer
+          minimum: 1
+        kind:
+          type: string
+        error:
+          type: string
+    MacroRunResult:
+      type: object
+      required: [macroId, macroName, completed, stepsRun, totalSteps]
+      properties:
+        macroId:
+          type: string
+        macroName:
+          type: string
+        completed:
+          type: boolean
+        stepsRun:
+          type: integer
+          minimum: 0
+        totalSteps:
+          type: integer
+          minimum: 1
+        failedStep:
+          $ref: '#/components/schemas/MacroFailedStep'
+        serial:
+          $ref: '#/components/schemas/Serial'
+    MacrosResponse:
+      type: object
+      required: [macros]
+      properties:
+        macros:
+          type: array
+          items:
+            $ref: '#/components/schemas/Macro'
+    RunMacroRequest:
+      type: object
+      required: [name]
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: Macro name or id.
+        serial:
+          $ref: '#/components/schemas/Serial'
+        params:
+          type: object
+          additionalProperties:
+            type: string
+          description: Values for {{name}} placeholders in type steps.
+    SaveMacroRequest:
+      type: object
+      required: [name, steps]
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        steps:
+          type: array
+          minItems: 1
+          maxItems: 200
+          items:
+            $ref: '#/components/schemas/MacroStep'
+    SaveMacroResponse:
+      type: object
+      required: [macro]
+      properties:
+        macro:
+          $ref: '#/components/schemas/Macro'

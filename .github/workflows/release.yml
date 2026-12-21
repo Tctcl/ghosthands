@@ -11,12 +11,64 @@ permissions:
 jobs:
   release-please:
     runs-on: ubuntu-latest
+    outputs:
+      release_created: ${{ steps.release.outputs.release_created }}
+      tag_name: ${{ steps.release.outputs.tag_name }}
     steps:
-      - uses: googleapis/release-please-action@v4
+      - id: release
+        uses: googleapis/release-please-action@v4
         with:
           # A fine-grained PAT (repository secret), so release PRs trigger CI and the
           # repo doesn't need "Allow GitHub Actions to create pull requests".
           token: ${{ secrets.RELEASE_PLEASE_TOKEN }}
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
-      # Installer builds (electron-builder) attach to the release once packaging lands.
+
+  build:
+    needs: release-please
+    if: needs.release-please.outputs.release_created == 'true'
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            command: pnpm dist:win
+            checksums: SHA256SUMS-windows.txt
+          - os: ubuntu-latest
+            command: pnpm dist:linux
+            checksums: SHA256SUMS-linux.txt
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.release-please.outputs.tag_name }}
+      - uses: pnpm/action-setup@v4 # version comes from "packageManager" in package.json
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - name: Install rpm tools
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y rpm libarchive-tools
+      - run: pnpm install --frozen-lockfile
+      # TODO: Sign the Windows installer and executable with SignPath Foundation once approved
+      # (QUESTIONS.md #2). Until then Windows builds are unsigned and SmartScreen warns.
+      - run: ${{ matrix.command }}
+      - name: Write checksums
+        shell: bash
+        run: |
+          cd dist
+          shopt -s nullglob
+          files=(*.exe *.zip *.AppImage *.deb *.rpm)
+          sha256sum "${files[@]}" > "../${{ matrix.checksums }}"
+      - name: Upload to the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.release-please.outputs.tag_name }}
+        run: |
+          shopt -s nullglob
+          artifacts=(dist/*.exe dist/*.zip dist/*.AppImage dist/*.deb dist/*.rpm)
+          gh release upload "$TAG" "${artifacts[@]}" "${{ matrix.checksums }}" --clobber

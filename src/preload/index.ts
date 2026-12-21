@@ -9,6 +9,13 @@ import {
   type DeviceListResult,
   type GhosthandsApi,
 } from "../shared/api.js";
+import type {
+  Macro,
+  MacroDeleteResult,
+  MacroResult,
+  MacroRunOutcome,
+  MacroTarget,
+} from "../shared/macros.js";
 import type { ScreenEvent } from "../shared/screen.js";
 
 function subscribe<T>(channel: string, listener: (event: T) => void): () => void {
@@ -48,6 +55,14 @@ const api: GhosthandsApi = {
   listClients: async () => (await ipcRenderer.invoke(IPC.clientsList)) as ClientInfo[],
   configureClients: async (ids) => (await ipcRenderer.invoke(IPC.clientsConfigure, ids)) as ConfigureClientResult[],
   onAgentsEvent: (listener) => subscribe<AgentsEvent>(IPC.agentsEvent, listener),
+
+  listMacros: async () => (await ipcRenderer.invoke(IPC.macrosList)) as Macro[],
+  createMacro: async (input) => (await ipcRenderer.invoke(IPC.macrosCreate, input)) as MacroResult,
+  updateMacro: async (input) => (await ipcRenderer.invoke(IPC.macrosUpdate, input)) as MacroResult,
+  deleteMacro: async (id) => (await ipcRenderer.invoke(IPC.macrosDelete, id)) as MacroDeleteResult,
+  runMacro: async (serial, macroId) => (await ipcRenderer.invoke(IPC.macrosRun, serial, macroId)) as MacroRunOutcome,
+  macroTargetAt: async (serial, point) =>
+    (await ipcRenderer.invoke(IPC.macrosTargetAt, serial, point)) as MacroTarget | undefined,
 };
 
 contextBridge.exposeInMainWorld("ghosthands", api);

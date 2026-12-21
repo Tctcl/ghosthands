@@ -1,0 +1,21 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "ghosthands"
+version = "0.1.0"
+description = "Typed Python client for the Ghosthands script API on localhost."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "Luke Hohlin (tctcl)" }]
+dependencies = []
+
+[project.urls]
+Homepage = "https://tctcl.de/apps/ghosthands/docs/sdks/"
+Repository = "https://github.com/Tctcl/ghosthands"
+Issues = "https://github.com/Tctcl/ghosthands/issues"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/ghosthands"]
