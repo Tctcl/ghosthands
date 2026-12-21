@@ -14,6 +14,9 @@ jobs:
     steps:
       - uses: googleapis/release-please-action@v4
         with:
+          # A fine-grained PAT (repository secret), so release PRs trigger CI and the
+          # repo doesn't need "Allow GitHub Actions to create pull requests".
+          token: ${{ secrets.RELEASE_PLEASE_TOKEN }}
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
       # Installer builds (electron-builder) attach to the release once packaging lands.
