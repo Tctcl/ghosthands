@@ -1,10 +1,12 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
-import { displayName, isReady } from "../../shared/devices.js";
-import { AGENT_KEY_NAMES } from "../agents/gestures.js";
+import { displayName, isReady, type Device } from "../../shared/devices.js";
+import { AGENT_KEY_NAMES, SCROLL_AMOUNTS, SCROLL_DIRECTIONS } from "../agents/gestures.js";
 import type { AgentHub } from "../agents/hub.js";
 import type { AgentSession } from "../agents/identity.js";
+import { formatScreenState } from "../screen-state.js";
+import { settingsPageSchema, uriSchema } from "../validate.js";
 
 export const SERVER_VERSION = "0.0.0"; // x-release-please-version
 
@@ -14,12 +16,28 @@ const serial = z
   .optional()
   .describe("Device serial from list_devices. Leave out when one device is connected.");
 const coordinate = z.number().int().min(0).max(16384);
+const thenUiTree = z
+  .boolean()
+  .optional()
+  .describe("Wait 400 ms after the action, then append a fresh ui_tree list to the result.");
 
 const COORDINATES =
   "Coordinates are pixels of the latest screenshot (the same numbers ui_tree shows), with (0, 0) at the top left.";
 
 function text(message: string): CallToolResult {
   return { content: [{ type: "text", text: message }] };
+}
+
+async function appendSettledTree(
+  hub: AgentHub,
+  agent: AgentSession,
+  device: Device,
+  settle: boolean | undefined,
+  message: string,
+): Promise<string> {
+  if (settle !== true) return message;
+  const tree = await hub.settleUiTree(agent, device);
+  return `${message}\n\n${tree}`;
 }
 
 async function run(work: () => Promise<CallToolResult>): Promise<CallToolResult> {
@@ -38,6 +56,7 @@ export function buildMcpServer(agent: AgentSession, hub: AgentHub): McpServer {
       instructions:
         "Ghosthands lets you see and use Android devices. The user watches everything you do on screen and may pause you. " +
         "Start with list_devices, then screenshot or ui_tree, then act. " +
+        "ui_tree numbers the elements on screen; tap_element taps one by its number. " +
         "Use set_nickname to choose the name the user sees for you. " +
         "The first time you look at or control a device, the user is asked to allow it; the call waits for the answer. " +
         COORDINATES,
@@ -87,15 +106,32 @@ export function buildMcpServer(agent: AgentSession, hub: AgentHub): McpServer {
     (args) =>
       run(async () => {
         const shot = await hub.screenshot(agent, args.serial);
+        const summary = `Screen of ${displayName(shot.device)} (${shot.device.serial}), ${shot.size.width}x${shot.size.height} pixels.`;
         return {
           content: [
             { type: "image", data: Buffer.from(shot.jpeg).toString("base64"), mimeType: "image/jpeg" },
             {
               type: "text",
-              text: `Screen of ${displayName(shot.device)} (${shot.device.serial}), ${shot.size.width}x${shot.size.height} pixels.`,
+              text: shot.warning === undefined ? summary : `${summary} ${shot.warning}`,
             },
           ],
         };
+      }),
+  );
+
+  server.registerTool(
+    "screen_state",
+    {
+      title: "Read the screen state",
+      description:
+        "Reports the foreground app and activity, keyboard visibility, wakefulness, lock screen, orientation and whether the app blocks screenshots.",
+      inputSchema: { serial },
+      annotations: { readOnlyHint: true },
+    },
+    (args) =>
+      run(async () => {
+        const state = await hub.screenState(agent, args.serial);
+        return text(formatScreenState(state));
       }),
   );
 
@@ -136,12 +172,34 @@ export function buildMcpServer(agent: AgentSession, hub: AgentHub): McpServer {
     {
       title: "Tap",
       description: `Taps once at a point. ${COORDINATES}`,
-      inputSchema: { serial, x: coordinate, y: coordinate },
+      inputSchema: { serial, x: coordinate, y: coordinate, then_ui_tree: thenUiTree },
     },
     (args) =>
       run(async () => {
         const device = await hub.tap(agent, args.serial, { x: args.x, y: args.y });
-        return text(`Tapped (${args.x}, ${args.y}) on ${displayName(device)}.`);
+        const message = `Tapped (${args.x}, ${args.y}) on ${displayName(device)}.`;
+        return text(await appendSettledTree(hub, agent, device, args.then_ui_tree, message));
+      }),
+  );
+
+  server.registerTool(
+    "tap_element",
+    {
+      title: "Tap an element",
+      description:
+        "Taps the centre of element N from this agent's latest ui_tree call for the device. " +
+        "Call ui_tree first; numbers change when the screen changes.",
+      inputSchema: {
+        serial,
+        index: z.number().int().min(1).describe("Element number from the latest ui_tree list."),
+        then_ui_tree: thenUiTree,
+      },
+    },
+    (args) =>
+      run(async () => {
+        const device = await hub.tapElement(agent, args.serial, args.index);
+        const message = `Tapped element ${args.index} on ${displayName(device)}.`;
+        return text(await appendSettledTree(hub, agent, device, args.then_ui_tree, message));
       }),
   );
 
@@ -173,12 +231,40 @@ export function buildMcpServer(agent: AgentSession, hub: AgentHub): McpServer {
         x2: coordinate,
         y2: coordinate,
         duration_ms: z.number().int().min(50).max(10_000).default(300),
+        then_ui_tree: thenUiTree,
       },
     },
     (args) =>
       run(async () => {
         const device = await hub.swipe(agent, args.serial, { x: args.x1, y: args.y1 }, { x: args.x2, y: args.y2 }, args.duration_ms);
-        return text(`Swiped on ${displayName(device)}.`);
+        const message = `Swiped on ${displayName(device)}.`;
+        return text(await appendSettledTree(hub, agent, device, args.then_ui_tree, message));
+      }),
+  );
+
+  server.registerTool(
+    "scroll",
+    {
+      title: "Scroll",
+      description:
+        "Scrolls the screen. direction is the way the content moves: down shows what is below, so the finger swipes up. " +
+        "small moves 25% of the screen and page moves 60%. x and y optionally set where the swipe starts; the default is the screen centre. " +
+        COORDINATES,
+      inputSchema: {
+        serial,
+        direction: z.enum(SCROLL_DIRECTIONS).describe("The way the content moves."),
+        amount: z.enum(SCROLL_AMOUNTS).describe("small scrolls 25% of the screen, page scrolls 60%."),
+        x: coordinate.optional().describe("Optional start x. Give both x and y, or neither."),
+        y: coordinate.optional().describe("Optional start y. Give both x and y, or neither."),
+        then_ui_tree: thenUiTree,
+      },
+    },
+    (args) =>
+      run(async () => {
+        const at = args.x !== undefined && args.y !== undefined ? { x: args.x, y: args.y } : undefined;
+        const device = await hub.scroll(agent, args.serial, args.direction, args.amount, at);
+        const message = `Scrolled ${args.direction} (${args.amount}) on ${displayName(device)}.`;
+        return text(await appendSettledTree(hub, agent, device, args.then_ui_tree, message));
       }),
   );
 
@@ -187,12 +273,13 @@ export function buildMcpServer(agent: AgentSession, hub: AgentHub): McpServer {
     {
       title: "Type text",
       description: "Types text into the focused field. Tap the field first. Use key with 'enter' to submit.",
-      inputSchema: { serial, text: z.string().min(1).max(2000) },
+      inputSchema: { serial, text: z.string().min(1).max(2000), then_ui_tree: thenUiTree },
     },
     (args) =>
       run(async () => {
         const device = await hub.typeText(agent, args.serial, args.text);
-        return text(`Typed ${[...args.text].length} characters on ${displayName(device)}.`);
+        const message = `Typed ${[...args.text].length} characters on ${displayName(device)}.`;
+        return text(await appendSettledTree(hub, agent, device, args.then_ui_tree, message));
       }),
   );
 
@@ -215,12 +302,13 @@ export function buildMcpServer(agent: AgentSession, hub: AgentHub): McpServer {
     {
       title: "Press a key",
       description: "Presses an Android key: back, home, recents (the app switcher), enter, backspace and others.",
-      inputSchema: { serial, key: z.enum(AGENT_KEY_NAMES) },
+      inputSchema: { serial, key: z.enum(AGENT_KEY_NAMES), then_ui_tree: thenUiTree },
     },
     (args) =>
       run(async () => {
         const device = await hub.key(agent, args.serial, args.key);
-        return text(`Pressed ${args.key} on ${displayName(device)}.`);
+        const message = `Pressed ${args.key} on ${displayName(device)}.`;
+        return text(await appendSettledTree(hub, agent, device, args.then_ui_tree, message));
       }),
   );
 
@@ -229,12 +317,45 @@ export function buildMcpServer(agent: AgentSession, hub: AgentHub): McpServer {
     {
       title: "Open an app",
       description: "Opens an app by package name (see list_packages). Take a screenshot afterwards to see it.",
-      inputSchema: { serial, package: z.string().regex(/^[A-Za-z][\w]*(\.[A-Za-z][\w]*)+$/, "a package name such as com.android.chrome") },
+      inputSchema: {
+        serial,
+        package: z.string().regex(/^[A-Za-z][\w]*(\.[A-Za-z][\w]*)+$/, "a package name such as com.android.chrome"),
+        then_ui_tree: thenUiTree,
+      },
     },
     (args) =>
       run(async () => {
         const device = await hub.launchApp(agent, args.serial, args.package);
-        return text(`Asked ${displayName(device)} to open ${args.package}.`);
+        const message = `Asked ${displayName(device)} to open ${args.package}.`;
+        return text(await appendSettledTree(hub, agent, device, args.then_ui_tree, message));
+      }),
+  );
+
+  server.registerTool(
+    "open_uri",
+    {
+      title: "Open a link",
+      description: "Opens a deep link or web URL on the device with Android's VIEW intent.",
+      inputSchema: { serial, uri: uriSchema },
+    },
+    (args) =>
+      run(async () => {
+        const device = await hub.openUri(agent, args.serial, args.uri);
+        return text(`Asked ${displayName(device)} to open ${args.uri}.`);
+      }),
+  );
+
+  server.registerTool(
+    "open_settings",
+    {
+      title: "Open a settings page",
+      description: "Opens one of Android's common Settings pages.",
+      inputSchema: { serial, page: settingsPageSchema },
+    },
+    (args) =>
+      run(async () => {
+        const device = await hub.openSettings(agent, args.serial, args.page);
+        return text(`Asked ${displayName(device)} to open settings page ${args.page}.`);
       }),
   );
 

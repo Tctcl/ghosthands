@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { deviceSizeOf, extractDumpXml, formatUiTree, isInteresting, parseUiDump } from "./ui-tree.js";
+import { deviceSizeOf, extractDumpXml, formatUiTree, formatUiTreeListing, isInteresting, parseUiDump } from "./ui-tree.js";
 
 const dump = `<?xml version='1.0' encoding='UTF-8' standalone='yes' ?><hierarchy rotation="0">
 <node index="0" text="" resource-id="" class="android.widget.FrameLayout" package="com.example" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[0,0][1080,2400]">
@@ -28,6 +28,28 @@ describe("formatUiTree", () => {
       '1. Button "Sign in" id=login at (270, 600) [clickable]',
       '2. ImageButton desc="Settings & privacy" at (505, 65) [clickable]',
       '3. CheckBox "Remember me" at (175, 720) [clickable, checked, disabled]',
+    ]);
+  });
+
+  it("returns the centre point for each numbered element", () => {
+    const nodes = parseUiDump(dump);
+    const listing = formatUiTreeListing(nodes, { width: 1080, height: 2400 }, { width: 540, height: 1200 });
+    expect(listing.centres).toEqual([
+      { x: 270, y: 600 },
+      { x: 505, y: 65 },
+      { x: 175, y: 720 },
+    ]);
+    expect(listing.text).toBe(formatUiTree(nodes, { width: 1080, height: 2400 }, { width: 540, height: 1200 }));
+  });
+
+  it("keeps centres in line with the numbering when the list is cut", () => {
+    const nodes = parseUiDump(dump);
+    const listing = formatUiTreeListing(nodes, { width: 1080, height: 2400 }, { width: 540, height: 1200 }, 2);
+    expect(listing.centres).toHaveLength(2);
+    expect(listing.text.split("\n")).toEqual([
+      '1. Button "Sign in" id=login at (270, 600) [clickable]',
+      '2. ImageButton desc="Settings & privacy" at (505, 65) [clickable]',
+      "(cut at 2 elements)",
     ]);
   });
 

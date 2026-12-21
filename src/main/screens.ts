@@ -9,6 +9,22 @@ export interface ScreenManagerHooks {
   readonly onDeviceClipboard: (serial: string, text: string) => void;
 }
 
+/** The parts of a session ScreenManager drives, so tests can use fakes. */
+export interface ManagedSession {
+  start(): void | Promise<void>;
+  stop(): void;
+  input(input: ScreenInput): void;
+  startApp(name: string): void;
+  setClipboard(text: string, paste: boolean): void;
+  wake(): void;
+  size(): Size | undefined;
+}
+
+export type SessionFactory = (serial: string, onEvent: (event: SessionEvent) => void) => ManagedSession;
+
+/** Waits before reconnecting after a screen errors, then gives up after the last one. */
+export const RECONNECT_DELAYS_MS = [1_000, 3_000, 10_000] as const;
+
 interface Waiter {
   readonly resolve: () => void;
   readonly reject: (error: Error) => void;
@@ -16,24 +32,49 @@ interface Waiter {
 
 /** Keeps at most one main-screen session per device and forwards its events. */
 export class ScreenManager {
-  private readonly sessions = new Map<string, ScrcpySession>();
+  private readonly sessions = new Map<string, ManagedSession>();
   private readonly running = new Set<string>();
+  private readonly wanted = new Set<string>();
   private readonly waiters = new Map<string, Waiter[]>();
+  private readonly reconnectAttempts = new Map<string, number>();
+  private readonly retryTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
   constructor(
     private readonly deps: SessionDeps,
     private readonly hooks: ScreenManagerHooks,
+    private readonly sessionFactory?: SessionFactory,
   ) {}
 
   start(serial: string): void {
+    this.wanted.add(serial);
     if (this.sessions.has(serial)) return;
-    const session = new ScrcpySession(serial, this.deps, (event) => this.onSessionEvent(serial, session, event));
-    this.sessions.set(serial, session);
-    void session.start();
+    const timer = this.retryTimers.get(serial);
+    if (timer !== undefined) {
+      clearTimeout(timer);
+      this.retryTimers.delete(serial);
+    }
+    this.reconnectAttempts.delete(serial);
+    this.openSession(serial);
   }
 
   stop(serial: string): void {
-    this.sessions.get(serial)?.stop();
+    const wasWanted = this.wanted.delete(serial);
+    this.reconnectAttempts.delete(serial);
+    const timer = this.retryTimers.get(serial);
+    if (timer !== undefined) {
+      clearTimeout(timer);
+      this.retryTimers.delete(serial);
+    }
+    const session = this.sessions.get(serial);
+    if (session !== undefined) {
+      session.stop();
+      return;
+    }
+    if (wasWanted) {
+      this.running.delete(serial);
+      this.rejectWaiters(serial, "The screen was closed in Ghosthands.");
+      this.emitStatus(serial, "stopped");
+    }
   }
 
   isRunning(serial: string): boolean {
@@ -75,6 +116,10 @@ export class ScreenManager {
     this.sessions.get(serial)?.startApp(name);
   }
 
+  wake(serial: string): void {
+    this.sessions.get(serial)?.wake();
+  }
+
   /** Puts PC clipboard text on the device and pastes it. Called only for the user's own paste. */
   paste(serial: string, text: string): void {
     if (text === "") return;
@@ -88,27 +133,82 @@ export class ScreenManager {
   }
 
   stopAll(): void {
-    for (const session of this.sessions.values()) session.stop();
+    const serials = new Set([...this.sessions.keys(), ...this.wanted]);
+    for (const serial of serials) this.stop(serial);
   }
 
-  private onSessionEvent(serial: string, session: ScrcpySession, event: SessionEvent): void {
+  private openSession(serial: string): void {
+    const create =
+      this.sessionFactory ??
+      ((createSerial: string, onEvent: (event: SessionEvent) => void): ManagedSession =>
+        new ScrcpySession(createSerial, this.deps, onEvent));
+    const session = create(serial, (event) => this.onSessionEvent(serial, session, event));
+    this.sessions.set(serial, session);
+    void session.start();
+  }
+
+  private onSessionEvent(serial: string, session: ManagedSession, event: SessionEvent): void {
     if (event.type === "clipboard") {
       this.hooks.onDeviceClipboard(serial, event.text);
       return;
     }
     if (event.type === "status") {
+      if (this.sessions.get(serial) !== session) return;
       if (event.status === "running") {
         this.running.add(serial);
+        this.reconnectAttempts.delete(serial);
         for (const waiter of this.takeWaiters(serial)) waiter.resolve();
-      } else if (event.status === "stopped" || event.status === "error") {
+      } else if (event.status === "error") {
         this.running.delete(serial);
-        if (this.sessions.get(serial) === session) this.sessions.delete(serial);
-        const reason =
-          event.status === "error" ? (event.message ?? "The screen stopped.") : "The screen was closed in Ghosthands.";
-        for (const waiter of this.takeWaiters(serial)) waiter.reject(new Error(reason));
+        this.sessions.delete(serial);
+        this.onSessionError(serial, event.message);
+        return;
+      } else if (event.status === "stopped") {
+        this.running.delete(serial);
+        this.sessions.delete(serial);
+        this.reconnectAttempts.delete(serial);
+        const reason = "The screen was closed in Ghosthands.";
+        this.rejectWaiters(serial, reason);
       }
     }
     this.hooks.emit(toScreenEvent(serial, event));
+  }
+
+  private onSessionError(serial: string, message: string | undefined): void {
+    if (!this.wanted.has(serial)) {
+      this.rejectWaiters(serial, message ?? "The screen stopped.");
+      this.emitStatus(serial, "error", message);
+      return;
+    }
+    const attempts = this.reconnectAttempts.get(serial) ?? 0;
+    if (attempts >= RECONNECT_DELAYS_MS.length) {
+      this.wanted.delete(serial);
+      this.reconnectAttempts.delete(serial);
+      this.rejectWaiters(serial, message ?? "The screen stopped.");
+      this.emitStatus(serial, "error", message);
+      return;
+    }
+    const delay = RECONNECT_DELAYS_MS[attempts] ?? 10_000;
+    this.reconnectAttempts.set(serial, attempts + 1);
+    this.emitStatus(serial, "starting");
+    const timer = setTimeout(() => {
+      this.retryTimers.delete(serial);
+      if (!this.wanted.has(serial) || this.sessions.has(serial)) return;
+      this.openSession(serial);
+    }, delay);
+    this.retryTimers.set(serial, timer);
+  }
+
+  private emitStatus(serial: string, status: "starting" | "running" | "stopped" | "error", message?: string): void {
+    this.hooks.emit(
+      message === undefined
+        ? { serial, kind: "status", status }
+        : { serial, kind: "status", status, message },
+    );
+  }
+
+  private rejectWaiters(serial: string, reason: string): void {
+    for (const waiter of this.takeWaiters(serial)) waiter.reject(new Error(reason));
   }
 
   private takeWaiters(serial: string): Waiter[] {

@@ -20,6 +20,7 @@ import {
   type ClientInfo,
   type ClientResult,
 } from "./clients/configure.js";
+import { forwardFile, ForwardStore } from "./forwards.js";
 import { startMcpHttp } from "./mcp/http.js";
 import { buildMcpServer } from "./mcp/tools.js";
 import { ScreenManager } from "./screens.js";
@@ -58,6 +59,9 @@ function sendToWindows(event: ScreenEvent): void {
   }
 }
 
+const dataDir = app.getPath("userData");
+const forwards = new ForwardStore(forwardFile(join(dataDir, "forwards.json")));
+
 const screens = new ScreenManager(
   {
     runAdb,
@@ -66,6 +70,7 @@ const screens = new ScreenManager(
     serverPath,
     serverVersion: scrcpyServer.version,
     log: (line) => console.error(line),
+    forwards,
   },
   {
     emit: sendToWindows,
@@ -164,6 +169,7 @@ ipcMain.on(IPC.screenInput, (event, rawSerial: unknown, rawInput: unknown) => {
 });
 
 void app.whenReady().then(() => {
+  void forwards.cleanup(runAdb).catch((error: unknown) => console.error("Could not clean up adb forwards:", error));
   openTokens();
   createWindow();
   app.on("activate", () => {
@@ -189,7 +195,6 @@ function sendAgentsEvent(event: AgentsEvent): void {
   }
 }
 
-const dataDir = app.getPath("userData");
 const tokenFile = join(dataDir, "token");
 const logDir = join(dataDir, "logs");
 

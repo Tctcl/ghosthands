@@ -15,6 +15,9 @@ export const MessageType = {
 export const KeyAction = { down: 0, up: 1 } as const;
 export const MotionAction = { down: 0, up: 1, move: 2 } as const;
 
+/** KEYCODE_WAKEUP: turns the screen on without unlocking it. */
+export const KEYCODE_WAKEUP = 224;
+
 /** scrcpy's pointer id for a generic finger (as opposed to the mouse, -1). */
 export const POINTER_ID_GENERIC_FINGER = -2n;
 

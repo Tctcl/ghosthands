@@ -1,4 +1,4 @@
-import type { Point } from "../../shared/geometry.js";
+import type { Point, Size } from "../../shared/geometry.js";
 
 export interface TimedPoint extends Point {
   /** Milliseconds after the gesture starts. */
@@ -14,6 +14,58 @@ export function linePath(from: Point, to: Point, durationMs: number, stepMs = 16
     points.push({ x: Math.round(from.x + (to.x - from.x) * t), y: Math.round(from.y + (to.y - from.y) * t), at: Math.round(durationMs * t) });
   }
   return points;
+}
+
+export const SCROLL_DIRECTIONS = ["up", "down", "left", "right"] as const;
+export type ScrollDirection = (typeof SCROLL_DIRECTIONS)[number];
+export const SCROLL_AMOUNTS = ["small", "page"] as const;
+export type ScrollAmount = (typeof SCROLL_AMOUNTS)[number];
+export const SCROLL_DURATION_MS = 300;
+
+export interface ScrollSwipe {
+  readonly from: Point;
+  readonly to: Point;
+}
+
+function clampPoint(point: Point, screen: Size): Point {
+  return {
+    x: Math.min(Math.max(Math.round(point.x), 0), Math.max(0, screen.width - 1)),
+    y: Math.min(Math.max(Math.round(point.y), 0), Math.max(0, screen.height - 1)),
+  };
+}
+
+/**
+ * Finger gesture for scrolling content. `direction` is the way the content moves:
+ * "down" shows what is below, so the finger swipes up. The swipe starts at the
+ * screen centre or `at`, and both endpoints stay inside `screen`.
+ */
+export function scrollGesture(
+  direction: ScrollDirection,
+  amount: ScrollAmount,
+  screen: Size,
+  at?: Point,
+): ScrollSwipe {
+  const from = clampPoint(at ?? { x: screen.width / 2, y: screen.height / 2 }, screen);
+  const fraction = amount === "page" ? 0.6 : 0.25;
+  const horizontal = direction === "left" || direction === "right";
+  const distance = (horizontal ? screen.width : screen.height) * fraction;
+  let dx = 0;
+  let dy = 0;
+  switch (direction) {
+    case "up":
+      dy = distance;
+      break;
+    case "down":
+      dy = -distance;
+      break;
+    case "left":
+      dx = distance;
+      break;
+    case "right":
+      dx = -distance;
+      break;
+  }
+  return { from, to: clampPoint({ x: from.x + dx, y: from.y + dy }, screen) };
 }
 
 /** Android key names agents may press, and their key codes. */

@@ -56,7 +56,7 @@ oder einen Chat ein.
 - **Name.** Jede neue Verbindung ist ein eigener Agent. Er startet mit dem Namen des MCP-Clients und kann mit
   `set_nickname` einen klareren wählen. Ghosthands zeigt den Namen in Rechte-Abfragen, in der Aktivitätsliste und am
   Cursor des Agenten und gibt jedem Agenten eine Farbe.
-- **Rechte.** Erteilt wird pro Agent und pro Gerät, für zwei Fähigkeiten: **view** (screenshot, ui_tree, list_packages)
+- **Rechte.** Erteilt wird pro Agent und pro Gerät, für zwei Fähigkeiten: **view** (screenshot, screen_state, ui_tree, list_packages)
   und **control** (Eingaben und Apps starten). Control schließt view ein. Beim ersten Mal fragt dich die App. Deine
   Antwort gilt, bis die App beendet wird. Ein wartender Aufruf wartet etwa 50 Sekunden auf deine Antwort, gibt dann
   zurück und bittet den Agenten, es neu zu versuchen. Die Abfrage bleibt offen.
@@ -81,16 +81,23 @@ abgelehnt.
 | --------------- | ------------------------------------------------------------------------------------------- |
 | `list_devices`  | Listet die Android-Geräte, die adb erreicht, mit Status, Modell und Verbindung.             |
 | `screenshot`    | Gibt das neueste Bild des Gerätebildschirms als Bild zurück, längste Seite höchstens 1280 px. |
+| `screen_state`  | Meldet Vordergrund-App und Activity, Tastatur, Aufwachzustand, Sperrbildschirm, Ausrichtung und ob Screenshots blockiert sind. |
 | `ui_tree`       | Gibt den Bedienbaum des Bildschirms mit Text, IDs, Beschreibungen und Element-Mittelpunkten zurück. |
 | `list_packages` | Listet die Paketnamen installierter Apps.                                                   |
 | `tap`           | Tippt auf eine Pixelposition.                                                               |
+| `tap_element`   | Tippt auf die Mitte eines Elements aus dem letzten `ui_tree` des Agenten.                   |
 | `long_press`    | Drückt und hält auf einer Pixelposition.                                                    |
 | `swipe`         | Wischt zwischen zwei Pixelpositionen; ein langsamer Wisch zieht.                            |
+| `scroll`        | Scrollt nach oben, unten, links oder rechts um 25% oder 60% des Bildschirms, optional ab einem angegebenen Punkt. |
 | `type_text`     | Schreibt Text in das fokussierte Feld.                                                      |
 | `clear_text`    | Leert den Text im fokussierten Feld.                                                        |
 | `key`           | Sendet eine Taste wie Back, Home, Enter oder Delete.                                        |
 | `launch_app`    | Startet eine App über ihren Paketnamen.                                                     |
+| `open_uri`      | Öffnet einen Deep Link oder eine Web-URL mit Androids VIEW-Intent.                          |
+| `open_settings` | Öffnet eine häufige Einstellungsseite von Android.                                          |
 | `set_nickname`  | Legt den Namen fest, der in Abfragen, Aktivitätsliste und am Cursor erscheint.              |
+
+`tap`, `tap_element`, `swipe`, `scroll`, `type_text`, `key` und `launch_app` akzeptieren ein optionales `then_ui_tree: true`: Sie warten 400 ms und hängen dann eine frische `ui_tree`-Liste an das Ergebnis an.
 
 Es gibt kein Roh-Shell-Tool, und Agenten haben keinen Zugriff auf die Zwischenablage.
 

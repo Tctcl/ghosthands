@@ -1,7 +1,8 @@
 import { Duplex } from "node:stream";
 import { describe, expect, it, vi, type Mock } from "vitest";
 import type { AdbProcess, AdbRunner, AdbSpawner } from "../adb.js";
-import { encodeInput, ScrcpySession, type SessionEvent } from "./session.js";
+import type { ForwardTracker } from "../forwards.js";
+import { encodeInput, ScrcpySession, type SessionDeps, type SessionEvent } from "./session.js";
 import { CODEC_H264 } from "./stream.js";
 
 function u32(n: number): number[] {
@@ -24,7 +25,7 @@ function fakeSocket(written: Buffer[] = []): Duplex {
   });
 }
 
-function setup() {
+function setup(options: { forwards?: ForwardTracker } = {}) {
   const adbCalls: string[][] = [];
   const runAdb = vi.fn<AdbRunner>(async (args) => {
     adbCalls.push([...args]);
@@ -56,11 +57,16 @@ function setup() {
     return fakeSocket(controlWrites);
   });
   const events: SessionEvent[] = [];
-  const s = new ScrcpySession(
-    "SERIAL",
-    { runAdb, spawnAdb, connect, serverPath: "/tmp/scrcpy-server", serverVersion: "5.1", sleep: async () => undefined },
-    (event) => events.push(event),
-  );
+  const deps: SessionDeps = {
+    runAdb,
+    spawnAdb,
+    connect,
+    serverPath: "/tmp/scrcpy-server",
+    serverVersion: "5.1",
+    sleep: async () => undefined,
+    ...(options.forwards === undefined ? {} : { forwards: options.forwards }),
+  };
+  const s = new ScrcpySession("SERIAL", deps, (event) => events.push(event));
   return { s, events, adbCalls, server, spawnAdb, controlWrites, pushVideo: (bytes: number[]) => video?.push(Buffer.from(bytes)) };
 }
 
@@ -92,6 +98,57 @@ describe("ScrcpySession", () => {
     expect(server.kill).toHaveBeenCalled();
     expect(adbCalls.at(-1)).toEqual(["-s", "SERIAL", "forward", "--remove", "tcp:27183"]);
     expect(events.at(-1)).toEqual({ type: "status", status: "stopped" });
+  });
+
+  it("wakes the device with KEYCODE_WAKEUP down then up", async () => {
+    const { s, controlWrites } = setup();
+    await s.start();
+    s.wake();
+    expect(controlWrites).toHaveLength(2);
+    const [down, up] = controlWrites;
+    expect(down?.subarray(0, 2)).toEqual(Buffer.from([0, 0]));
+    expect(up?.subarray(0, 2)).toEqual(Buffer.from([0, 1]));
+    expect(down?.readInt32BE(2)).toBe(224);
+    expect(up?.readInt32BE(2)).toBe(224);
+  });
+
+  it("records its port forward and removes it on stop", async () => {
+    const add = vi.fn<(serial: string, port: number) => void>();
+    const remove = vi.fn<(serial: string, port: number) => void>();
+    const { s } = setup({ forwards: { add, remove } });
+    await s.start();
+    expect(add).toHaveBeenCalledWith("SERIAL", 27183);
+    s.stop();
+    expect(remove).toHaveBeenCalledWith("SERIAL", 27183);
+  });
+
+  it("removes its port forward when the session fails", async () => {
+    const add = vi.fn<(serial: string, port: number) => void>();
+    const remove = vi.fn<(serial: string, port: number) => void>();
+    const server: AdbProcess = {
+      stdout: null,
+      stderr: null,
+      once: () => server,
+      kill: () => true,
+    };
+    const failing = new ScrcpySession(
+      "SERIAL",
+      {
+        runAdb: async (args) => Buffer.from(args.includes("tcp:0") ? "27184\n" : ""),
+        spawnAdb: () => server,
+        connect: () => {
+          throw new Error("no socket");
+        },
+        serverPath: "x",
+        serverVersion: "5.1",
+        sleep: async () => undefined,
+        forwards: { add, remove },
+      },
+      () => undefined,
+    );
+    await failing.start();
+    expect(add).toHaveBeenCalledWith("SERIAL", 27184);
+    expect(remove).toHaveBeenCalledWith("SERIAL", 27184);
   });
 
   it("reports an error when adb fails", async () => {

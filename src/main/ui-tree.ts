@@ -1,4 +1,4 @@
-import { mapPoint, type Size } from "../shared/geometry.js";
+import { mapPoint, type Point, type Size } from "../shared/geometry.js";
 
 /** One node of a `uiautomator dump`, with what agents need. Bounds are device pixels. */
 export interface UiNode {
@@ -80,12 +80,20 @@ export function isInteresting(node: UiNode, device: Size): boolean {
   return visible && onScreen && (node.text !== "" || node.description !== "" || node.clickable || node.scrollable || node.focused);
 }
 
+export interface UiTreeListing {
+  /** The text shown to the agent. */
+  readonly text: string;
+  /** The centre of each numbered element, in screenshot coordinates. */
+  readonly centres: readonly Point[];
+}
+
 /**
  * A compact, one-line-per-element listing for agents, with each element's centre in
- * screenshot coordinates, so it can be tapped directly.
+ * screenshot coordinates, so it can be tapped directly. `centres[i]` is element `i + 1`.
  */
-export function formatUiTree(nodes: readonly UiNode[], device: Size, shot: Size, maxLines = 250): string {
+export function formatUiTreeListing(nodes: readonly UiNode[], device: Size, shot: Size, maxLines = 250): UiTreeListing {
   const lines: string[] = [];
+  const centres: Point[] = [];
   for (const node of nodes.filter((candidate) => isInteresting(candidate, device))) {
     const centre = mapPoint(
       { x: (node.bounds.left + node.bounds.right) / 2, y: (node.bounds.top + node.bounds.bottom) / 2 },
@@ -106,12 +114,22 @@ export function formatUiTree(nodes: readonly UiNode[], device: Size, shot: Size,
     ].filter((f) => f !== "");
     if (flags.length > 0) parts.push(`[${flags.join(", ")}]`);
     lines.push(`${lines.length + 1}. ${parts.join(" ")}`);
+    centres.push(centre);
     if (lines.length >= maxLines) {
       lines.push(`(cut at ${maxLines} elements)`);
       break;
     }
   }
-  return lines.length === 0 ? "No elements found. The screen may be showing a game, video or web canvas: use a screenshot." : lines.join("\n");
+  const text =
+    lines.length === 0
+      ? "No elements found. The screen may be showing a game, video or web canvas: use a screenshot."
+      : lines.join("\n");
+  return { text, centres };
+}
+
+/** A compact, one-line-per-element listing for agents, with each element's centre in screenshot coordinates. */
+export function formatUiTree(nodes: readonly UiNode[], device: Size, shot: Size, maxLines = 250): string {
+  return formatUiTreeListing(nodes, device, shot, maxLines).text;
 }
 
 function truncate(text: string, max: number): string {

@@ -1,5 +1,6 @@
 import type { Duplex } from "node:stream";
 import type { AdbProcess, AdbRunner, AdbSpawner } from "../adb.js";
+import type { ForwardTracker } from "../forwards.js";
 import {
   CopyKey,
   encodeGetClipboard,
@@ -9,6 +10,7 @@ import {
   encodeStartApp,
   encodeText,
   encodeTouch,
+  KEYCODE_WAKEUP,
   KeyAction,
   META_CTRL,
   MotionAction,
@@ -49,6 +51,8 @@ export interface SessionDeps {
   /** Waits between attempts to reach the server while it starts. */
   readonly sleep?: (ms: number) => Promise<void>;
   readonly log?: (line: string) => void;
+  /** Remembers port forwards so leftovers of a crash can be removed on the next start. */
+  readonly forwards?: ForwardTracker;
 }
 
 const CONNECT_ATTEMPTS = 100;
@@ -109,6 +113,13 @@ export class ScrcpySession {
     this.control?.write(encodeStartApp(name));
   }
 
+  /** Turns the screen on without unlocking the device. */
+  wake(): void {
+    if (this.stopping) return;
+    this.control?.write(encodeKeycode(KeyAction.down, KEYCODE_WAKEUP));
+    this.control?.write(encodeKeycode(KeyAction.up, KEYCODE_WAKEUP));
+  }
+
   stop(): void {
     this.shutdown();
     this.onEvent({ type: "status", status: "stopped" });
@@ -120,7 +131,11 @@ export class ScrcpySession {
     const scid = randomScid();
     const forward = await runAdb(["-s", this.serial, "forward", "tcp:0", `localabstract:${socketName(scid)}`]);
     this.port = parseForwardPort(forward.toString("utf8"));
-    if (this.stopping) return;
+    this.deps.forwards?.add(this.serial, this.port);
+    if (this.stopping) {
+      this.removeForward();
+      return;
+    }
 
     const server = spawnAdb([
       "-s",
@@ -250,9 +265,15 @@ export class ScrcpySession {
     this.video?.destroy();
     this.control?.destroy();
     this.server?.kill();
-    if (this.port !== undefined) {
-      this.deps.runAdb(["-s", this.serial, "forward", "--remove", `tcp:${this.port}`]).catch(() => undefined);
-    }
+    this.removeForward();
+  }
+
+  private removeForward(): void {
+    const port = this.port;
+    if (port === undefined) return;
+    this.port = undefined;
+    this.deps.forwards?.remove(this.serial, port);
+    this.deps.runAdb(["-s", this.serial, "forward", "--remove", `tcp:${port}`]).catch(() => undefined);
   }
 }
 

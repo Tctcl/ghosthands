@@ -10,6 +10,7 @@ import {
   encodeText,
   encodeTouch,
   INJECT_TEXT_MAX_BYTES,
+  KEYCODE_WAKEUP,
   KeyAction,
   MotionAction,
   toI16FixedPoint,
@@ -35,6 +36,11 @@ describe("fixed point", () => {
 describe("encodeKeycode", () => {
   it("writes type, action, keycode, repeat and meta state", () => {
     expect(hex(encodeKeycode(KeyAction.up, 4, 1, 0x41))).toBe(fields("00", "01", "00000004", "00000001", "00000041"));
+  });
+
+  it("encodes KEYCODE_WAKEUP as Android's 224", () => {
+    expect(KEYCODE_WAKEUP).toBe(224);
+    expect(hex(encodeKeycode(KeyAction.down, KEYCODE_WAKEUP))).toBe(fields("00", "00", "000000e0", "00000000", "00000000"));
   });
 });
 

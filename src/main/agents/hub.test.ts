@@ -2,16 +2,31 @@ import { describe, expect, it, vi } from "vitest";
 import type { AgentsEvent } from "../../shared/agents.js";
 import type { ScreenInput } from "../../shared/screen.js";
 import type { AdbRunner } from "../adb.js";
-import { AgentHub, AsyncMutex, summarize, type ScreenControl } from "./hub.js";
+import { AgentHub, AsyncMutex, isAsleepFromPowerDump, parseWakefulness, summarize, type ScreenControl } from "./hub.js";
 import { createSession } from "./identity.js";
 
 const DEVICES = "List of devices attached\nSERIAL1  device model:Pixel_8\n";
+const AWAKE = "Power Manager State:\n  mWakefulness=Awake\n  mIsPowered=true\n";
+const ASLEEP = "Power Manager State:\n  mWakefulness=Asleep\n  mIsPowered=true\n";
 
-function setup(options: { running?: boolean; devices?: string; allow?: boolean; tokenStored?: "encrypted" | "plain" } = {}) {
+function setup(
+  options: {
+    running?: boolean;
+    devices?: string;
+    allow?: boolean;
+    tokenStored?: "encrypted" | "plain";
+    adb?: (args: readonly string[]) => string | undefined;
+    power?: string;
+  } = {},
+) {
   const events: AgentsEvent[] = [];
   const inputs: ScreenInput[] = [];
   const pasted: Array<{ serial: string; text: string }> = [];
+  const wakes: string[] = [];
+  const sleeps: number[] = [];
   let running = options.running ?? true;
+  let power = options.power ?? AWAKE;
+  let time = Date.parse("2026-01-01T00:00:00Z");
   const screens: ScreenControl = {
     isRunning: () => running,
     size: () => (running ? { width: 1080, height: 2400 } : undefined),
@@ -20,11 +35,20 @@ function setup(options: { running?: boolean; devices?: string; allow?: boolean; 
     },
     input: (_serial, input) => inputs.push(input),
     startApp: vi.fn<(serial: string, name: string) => void>(),
+    wake: (serial) => wakes.push(serial),
     pasteText: (serial, value) => {
       pasted.push({ serial, text: value });
     },
   };
-  const runAdb = vi.fn<AdbRunner>(async (args) => Buffer.from(args[0] === "devices" ? (options.devices ?? DEVICES) : ""));
+  const runAdb = vi.fn<AdbRunner>(async (args) => {
+    if (args[0] === "devices") return Buffer.from(options.devices ?? DEVICES);
+    if (args.includes("power")) {
+      if (options.power !== undefined) return Buffer.from(power);
+      if (options.adb) return Buffer.from(options.adb(args) ?? "");
+      return Buffer.from(power);
+    }
+    return Buffer.from(options.adb?.(args) ?? "");
+  });
   const log: string[] = [];
   const hub = new AgentHub({
     screens,
@@ -39,10 +63,42 @@ function setup(options: { running?: boolean; devices?: string; allow?: boolean; 
     },
     appendLog: (line) => log.push(line),
     screenshotMaxSide: 1280,
-    sleep: async () => undefined,
+    sleep: async (ms) => {
+      sleeps.push(ms);
+    },
+    now: () => new Date(time),
   });
   const agent = hub.openSession(createSession("session-1"), "claude-code");
-  return { hub, agent, events, inputs, log, screens, pasted };
+  const powerChecks = () => runAdb.mock.calls.filter((call) => call[0].includes("power")).length;
+  return {
+    hub,
+    agent,
+    events,
+    inputs,
+    log,
+    screens,
+    pasted,
+    wakes,
+    sleeps,
+    runAdb,
+    powerChecks,
+    setPower: (value: string) => {
+      power = value;
+    },
+    advanceTime: (ms: number) => {
+      time += ms;
+    },
+  };
+}
+
+const ONE_BUTTON_DUMP = `<?xml version='1.0' encoding='UTF-8' standalone='yes' ?><hierarchy rotation="0">
+<node index="0" text="" resource-id="" class="android.widget.FrameLayout" package="com.example" content-desc="" clickable="false" enabled="true" focused="false" scrollable="false" bounds="[0,0][1080,2400]">
+<node index="0" text="Sign in" resource-id="com.example:id/login" class="android.widget.Button" package="com.example" content-desc="" clickable="true" enabled="true" focused="false" scrollable="false" bounds="[100,1100][980,1300]" />
+</node></hierarchy>UI hierchary dumped to: /dev/tty
+`;
+
+function dumpReply(args: readonly string[]): string | undefined {
+  return args.includes("uiautomator") ? ONE_BUTTON_DUMP : undefined;
 }
 
 describe("AsyncMutex", () => {
@@ -82,6 +138,30 @@ describe("summarize", () => {
     expect(summarize("type_text", { text: "a" })).toBe("typed 1 character");
     expect(summarize("key", { key: "back" })).toBe("pressed back");
     expect(summarize("clear_text", {})).toBe("cleared the focused field");
+    expect(summarize("screen_state", {})).toBe("read the screen state");
+    expect(summarize("tap_element", { index: 2 })).toBe("tapped element 2");
+    expect(summarize("scroll", { direction: "down", amount: "page" })).toBe("scrolled down a page");
+    expect(summarize("scroll", { direction: "up", amount: "small" })).toBe("scrolled up a little");
+    expect(summarize("open_uri", { uri: "https://example.com" })).toBe("opened https://example.com");
+    expect(summarize("open_settings", { page: "WIFI_SETTINGS" })).toBe("opened settings page WIFI_SETTINGS");
+  });
+});
+
+describe("wakefulness", () => {
+  it("reads mWakefulness from dumpsys power output", () => {
+    expect(parseWakefulness(AWAKE)).toBe("Awake");
+    expect(parseWakefulness(ASLEEP)).toBe("Asleep");
+    expect(parseWakefulness("  mWakefulness=Dozing\r\n")).toBe("Dozing");
+    expect(parseWakefulness("Power Manager State:\n  mIsPowered=true\n")).toBeUndefined();
+    expect(parseWakefulness("")).toBeUndefined();
+  });
+
+  it("treats states other than Awake as asleep", () => {
+    expect(isAsleepFromPowerDump(AWAKE)).toBe(false);
+    expect(isAsleepFromPowerDump(ASLEEP)).toBe(true);
+    expect(isAsleepFromPowerDump("mWakefulness=Dozing\n")).toBe(true);
+    expect(isAsleepFromPowerDump("mWakefulness=Dreaming\n")).toBe(true);
+    expect(isAsleepFromPowerDump("error: no devices/emulators found\n")).toBe(false);
   });
 });
 
@@ -220,6 +300,95 @@ describe("AgentHub", () => {
     expect(shot.jpeg).toEqual(new Uint8Array([0xff, 0xd8]));
   });
 
+  it("warns in a screenshot when the focused window blocks screenshots", async () => {
+    const secureWindow = `WINDOW MANAGER WINDOWS (dumpsys window windows)
+  Window #0: Window{abc123 u0 com.example.bank/com.example.bank.MainActivity}:
+    mAttrs={(0,0)(fillxfill) ty=BASE_APPLICATION
+      fl=LAYOUT_IN_SCREEN SECURE HARDWARE_ACCELERATED}
+    mHasSurface=true
+  mCurrentFocus=Window{abc123 u0 com.example.bank/com.example.bank.MainActivity}
+  mFocusedApp=ActivityRecord{def456 u0 com.example.bank/.MainActivity t42}
+`;
+    const { hub, agent, log } = setup({ adb: (args) => (args[4] === "window" ? secureWindow : "") });
+    const shot = await hub.screenshot(agent, undefined);
+    expect(shot.warning).toBe("The app blocks screenshots, so the image is black. Use ui_tree to read the screen instead.");
+    expect(JSON.parse(log[0] ?? "{}")).toMatchObject({ summary: "took a screenshot", ok: true });
+  });
+
+  it("leaves out the screenshot warning when the window is not secure or the check fails", async () => {
+    const insecureWindow = `WINDOW MANAGER WINDOWS (dumpsys window windows)
+  Window #0: Window{abc123 u0 com.example.app/com.example.app.MainActivity}:
+    mAttrs={(0,0)(fillxfill) ty=BASE_APPLICATION
+      fl=LAYOUT_IN_SCREEN HARDWARE_ACCELERATED}
+  mCurrentFocus=Window{abc123 u0 com.example.app/com.example.app.MainActivity}
+`;
+    const insecure = setup({ adb: (args) => (args[4] === "window" ? insecureWindow : "") });
+    const shot = await insecure.hub.screenshot(insecure.agent, undefined);
+    expect(shot.warning).toBeUndefined();
+    expect("warning" in shot).toBe(false);
+
+    const failing = setup({
+      adb: () => {
+        throw new Error("dumpsys failed");
+      },
+    });
+    const failedShot = await failing.hub.screenshot(failing.agent, undefined);
+    expect(failedShot.warning).toBeUndefined();
+  });
+
+  it("reports screen state from parallel dumpsys calls with view permission", async () => {
+    const window = `WINDOW MANAGER WINDOWS (dumpsys window windows)
+  Window #0: Window{abc123 u0 com.example.bank/com.example.bank.MainActivity}:
+    mAttrs={(0,0)(fillxfill) ty=BASE_APPLICATION
+      fl=LAYOUT_IN_SCREEN SECURE HARDWARE_ACCELERATED}
+  mCurrentFocus=Window{abc123 u0 com.example.bank/com.example.bank.MainActivity}
+  mFocusedApp=ActivityRecord{def456 u0 com.example.bank/.MainActivity t42}
+  isKeyguardShowing=false
+`;
+    const outputs: Record<string, string> = {
+      window,
+      input_method: "INPUT METHOD MANAGER\n  mInputShown=true\n",
+      power: "POWER MANAGER\n  mWakefulness=Awake\n",
+      input: "INPUT MANAGER STATE\n  SurfaceOrientation: 1\n",
+    };
+    const { hub, agent, events, runAdb } = setup({ adb: (args) => outputs[args[4] ?? ""] ?? "" });
+    const state = await hub.screenState(agent, undefined);
+    expect(state).toEqual({
+      app: "com.example.bank",
+      activity: "com.example.bank.MainActivity",
+      keyboardShown: true,
+      wakefulness: "Awake",
+      locked: false,
+      orientation: "landscape",
+      secure: true,
+    });
+    expect(events.some((e) => e.kind === "permission" && e.prompt.capability === "view")).toBe(true);
+    for (const service of ["window", "input_method", "power", "input"]) {
+      expect(runAdb).toHaveBeenCalledWith(["-s", "SERIAL1", "shell", "dumpsys", service], { timeoutMs: 4000 });
+    }
+  });
+
+  it("returns what it can when a screen state dumpsys call fails", async () => {
+    const { hub, agent } = setup({
+      adb: (args) => {
+        const service = args[4];
+        if (service === "power") throw new Error("dumpsys failed");
+        if (service === "input_method") return "  mInputShown=false\n";
+        return "";
+      },
+    });
+    const state = await hub.screenState(agent, undefined);
+    expect(state).toEqual({
+      app: undefined,
+      activity: undefined,
+      keyboardShown: false,
+      wakefulness: undefined,
+      locked: undefined,
+      orientation: undefined,
+      secure: undefined,
+    });
+  });
+
   it("asks for a serial when several devices are ready", async () => {
     const { hub, agent } = setup({ devices: `${DEVICES}SERIAL2  device model:Pixel_9\n` });
     await expect(hub.tap(agent, undefined, { x: 1, y: 1 })).rejects.toThrow(/Several devices.*Pass a serial/);
@@ -231,6 +400,166 @@ describe("AgentHub", () => {
     expect(inputs[0]).toMatchObject({ action: "down" });
     expect(inputs.at(-1)).toMatchObject({ action: "up" });
     expect(inputs.slice(1, -1).every((i) => i.kind === "touch" && i.action === "move")).toBe(true);
+  });
+
+  it("wakes a sleeping device before every control action", async () => {
+    const { hub, agent, wakes } = setup({ power: ASLEEP });
+    await hub.tap(agent, undefined, { x: 10, y: 10 });
+    await hub.key(agent, undefined, "back");
+    expect(wakes).toEqual(["SERIAL1", "SERIAL1"]);
+  });
+
+  it("does not wake an awake device for control actions and caches the check", async () => {
+    const { hub, agent, wakes, powerChecks, advanceTime } = setup();
+    await hub.tap(agent, undefined, { x: 10, y: 10 });
+    advanceTime(1_500);
+    await hub.tap(agent, undefined, { x: 10, y: 10 });
+    expect(wakes).toEqual([]);
+    expect(powerChecks()).toBe(1);
+  });
+
+  it("caches a sleeping check for two seconds", async () => {
+    const { hub, agent, wakes, powerChecks, advanceTime, setPower } = setup({ power: ASLEEP });
+    await hub.tap(agent, undefined, { x: 10, y: 10 });
+    advanceTime(1_000);
+    await hub.tap(agent, undefined, { x: 10, y: 10 });
+    expect(powerChecks()).toBe(1);
+    expect(wakes).toEqual(["SERIAL1", "SERIAL1"]);
+
+    setPower(AWAKE);
+    advanceTime(1_001);
+    await hub.tap(agent, undefined, { x: 10, y: 10 });
+    expect(powerChecks()).toBe(2);
+    expect(wakes).toEqual(["SERIAL1", "SERIAL1"]);
+  });
+
+  it("wakes a sleeping device when the screen is just opened", async () => {
+    const { hub, agent, wakes } = setup({ running: false, power: ASLEEP });
+    await hub.screenshot(agent, undefined);
+    expect(wakes).toEqual(["SERIAL1"]);
+  });
+
+  it("does not wake for view tools on an awake device", async () => {
+    const running = setup();
+    await running.hub.screenshot(running.agent, undefined);
+    expect(running.wakes).toEqual([]);
+
+    const opened = setup({ running: false });
+    await opened.hub.screenshot(opened.agent, undefined);
+    expect(opened.wakes).toEqual([]);
+  });
+
+  it("wakes a sleeping device before the new control tools too", async () => {
+    const { hub, agent, wakes } = setup({ power: ASLEEP, adb: dumpReply });
+    await hub.uiTree(agent, undefined);
+    await hub.tapElement(agent, undefined, 1);
+    await hub.scroll(agent, undefined, "down", "small");
+    await hub.openUri(agent, undefined, "https://example.com");
+    await hub.openSettings(agent, undefined, "WIFI_SETTINGS");
+    expect(wakes).toEqual(["SERIAL1", "SERIAL1", "SERIAL1", "SERIAL1"]);
+  });
+
+  it("taps the centre of an element from the latest ui_tree", async () => {
+    const { hub, agent, inputs, events, log } = setup({ adb: dumpReply });
+    await expect(hub.tapElement(agent, undefined, 1)).rejects.toThrow(/Call ui_tree first/);
+    const tree = await hub.uiTree(agent, undefined);
+    expect(tree.text).toContain('1. Button "Sign in"');
+    inputs.length = 0;
+    log.length = 0;
+    await hub.tapElement(agent, undefined, 1);
+    expect(inputs).toEqual([
+      { kind: "touch", action: "down", x: 540, y: 1200, pointerId: 1 },
+      { kind: "touch", action: "up", x: 540, y: 1200, pointerId: 1 },
+    ]);
+    expect(events.some((e) => e.kind === "action" && e.action.kind === "tap" && e.action.points[0]?.x === 540)).toBe(true);
+    expect(JSON.parse(log[0] ?? "{}")).toMatchObject({ tool: "tap_element", summary: "tapped element 1", ok: true });
+  });
+
+  it("rejects an element number outside the latest ui_tree and keeps lists per agent", async () => {
+    const { hub, agent } = setup({ adb: dumpReply });
+    await hub.uiTree(agent, undefined);
+    await expect(hub.tapElement(agent, undefined, 2)).rejects.toThrow(/Call ui_tree again/);
+    const other = hub.openSession(createSession("session-2"), "other-agent");
+    await expect(hub.tapElement(other, undefined, 1)).rejects.toThrow(/Call ui_tree first/);
+    hub.setNickname(agent, "navigator");
+    await hub.tapElement(agent, undefined, 1);
+  });
+
+  it("scrolls the screen in the opposite finger direction", async () => {
+    const { hub, agent, inputs, log } = setup();
+    await hub.scroll(agent, undefined, "down", "page");
+    expect(inputs[0]).toMatchObject({ kind: "touch", action: "down", x: 540, y: 1200 });
+    expect(inputs.at(-1)).toMatchObject({ kind: "touch", action: "up", x: 540, y: 0 });
+    expect(JSON.parse(log[0] ?? "{}")).toMatchObject({ summary: "scrolled down a page", ok: true });
+  });
+
+  it("scrolls from a given point with a small gesture", async () => {
+    const { hub, agent, inputs, log, sleeps } = setup();
+    await hub.scroll(agent, undefined, "up", "small", { x: 100, y: 300 });
+    expect(inputs[0]).toMatchObject({ kind: "touch", action: "down" });
+    expect(inputs.at(-1)).toMatchObject({ kind: "touch", action: "up" });
+    const down = inputs[0];
+    const up = inputs.at(-1);
+    expect(down?.kind === "touch" && up?.kind === "touch" && up.y > down.y).toBe(true);
+    expect(sleeps.at(-1)).toBeGreaterThan(0);
+    expect(JSON.parse(log[0] ?? "{}")).toMatchObject({ tool: "scroll", summary: "scrolled up a little", ok: true });
+  });
+
+  it("waits 400 ms and reads a fresh ui_tree after an action", async () => {
+    let xml = ONE_BUTTON_DUMP;
+    const { hub, agent, sleeps } = setup({ adb: (args) => (args.includes("uiautomator") ? xml : undefined) });
+    await hub.uiTree(agent, undefined);
+    xml = ONE_BUTTON_DUMP.replace(
+      "</node></hierarchy>",
+      '<node index="1" text="Help" resource-id="" class="android.widget.Button" package="com.example" content-desc="" clickable="true" enabled="true" focused="false" scrollable="false" bounds="[100,1500][980,1700]" /></node></hierarchy>',
+    );
+    const device = await hub.tap(agent, undefined, { x: 288, y: 640 });
+    sleeps.length = 0;
+    const text = await hub.settleUiTree(agent, device);
+    expect(sleeps).toEqual([400]);
+    expect(text).toContain('2. Button "Help"');
+    await hub.tapElement(agent, undefined, 2);
+  });
+
+  it("opens a URI with the VIEW intent and logs only the URI", async () => {
+    const { hub, agent, runAdb, log, events } = setup();
+    await hub.openUri(agent, undefined, "https://example.com/path?a=1#top");
+    expect(runAdb).toHaveBeenCalledWith([
+      "-s",
+      "SERIAL1",
+      "shell",
+      "am",
+      "start",
+      "-a",
+      "android.intent.action.VIEW",
+      "-d",
+      "https://example.com/path?a=1#top",
+    ]);
+    expect(JSON.parse(log[0] ?? "{}")).toMatchObject({
+      tool: "open_uri",
+      summary: "opened https://example.com/path?a=1#top",
+      ok: true,
+    });
+    expect(events.some((e) => e.kind === "permission" && e.prompt.capability === "control")).toBe(true);
+    expect(events.some((e) => e.kind === "action" && e.action.kind === "launch")).toBe(true);
+  });
+
+  it("rejects an invalid URI before running adb", async () => {
+    const { hub, agent, runAdb } = setup();
+    await expect(hub.openUri(agent, undefined, "https://example.com/a b")).rejects.toThrow(/valid URI/);
+    await expect(hub.openUri(agent, undefined, "javascript:\"alert(1)\"")).rejects.toThrow(/valid URI/);
+    expect(runAdb).not.toHaveBeenCalledWith(expect.arrayContaining(["am", "start"]));
+  });
+
+  it("opens a settings page and logs the page", async () => {
+    const { hub, agent, runAdb, log } = setup();
+    await hub.openSettings(agent, undefined, "WIFI_SETTINGS");
+    expect(runAdb).toHaveBeenCalledWith(["-s", "SERIAL1", "shell", "am", "start", "-a", "android.settings.WIFI_SETTINGS"]);
+    expect(JSON.parse(log[0] ?? "{}")).toMatchObject({
+      tool: "open_settings",
+      summary: "opened settings page WIFI_SETTINGS",
+      ok: true,
+    });
   });
 
   it("serializes concurrent taps on one device and gives each agent its slot as pointer id", async () => {

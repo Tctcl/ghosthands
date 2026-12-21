@@ -7,7 +7,8 @@
 
 <h1 align="center">Ghosthands</h1>
 
-<p align="center"><strong>Watch your agents use your phone.</strong></p>
+<p align="center"><strong>Your phone, on your PC.</strong></p>
+<p align="center">Use, automate and play your Android phone from your PC.</p>
 
 <p align="center">
   <a href="https://github.com/Tctcl/ghosthands/actions/workflows/gates.yml"><img src="https://github.com/Tctcl/ghosthands/actions/workflows/gates.yml/badge.svg" alt="gates"></a>

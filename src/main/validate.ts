@@ -31,6 +31,38 @@ export const screenInputSchema: z.ZodType<ScreenInput> = z.discriminatedUnion("k
   z.object({ kind: z.literal("clipboard"), action: z.enum(["paste", "copy", "cut"]) }),
 ]);
 
+/** A deep link or web URL: a lowercase scheme, no whitespace or quotes, at most 2000 characters. */
+export const uriSchema = z
+  .string()
+  .min(1)
+  .max(2000)
+  .regex(
+    /^[a-z][a-z0-9+.-]*:[^\s"'`]+$/,
+    "a URI with a lowercase scheme and no spaces or quotes, such as https://example.com",
+  )
+  .refine(
+    (value) => !Array.from(value).some((char) => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127),
+    "a URI with no control characters",
+  );
+
+export const SETTINGS_PAGES = [
+  "SETTINGS",
+  "WIFI_SETTINGS",
+  "BLUETOOTH_SETTINGS",
+  "APPLICATION_SETTINGS",
+  "DISPLAY_SETTINGS",
+  "SOUND_SETTINGS",
+  "LOCATION_SOURCE_SETTINGS",
+  "SECURITY_SETTINGS",
+  "DATE_SETTINGS",
+  "ACCESSIBILITY_SETTINGS",
+  "DEVELOPMENT_SETTINGS",
+  "INTERNAL_STORAGE_SETTINGS",
+] as const;
+
+export const settingsPageSchema = z.enum(SETTINGS_PAGES);
+export type SettingsPage = z.infer<typeof settingsPageSchema>;
+
 export const promptIdSchema = z.string().uuid();
 export const copyTextSchema = z.string().min(1).max(10_000);
 export const clientIdSchema = z.enum(CLIENT_IDS);

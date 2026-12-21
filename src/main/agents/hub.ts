@@ -5,8 +5,26 @@ import { inside, mapPoint, shotSize, type Point, type Size } from "../../shared/
 import { listDevices, type AdbRunner } from "../adb.js";
 import { AndroidKey, type ScreenInput } from "../../shared/screen.js";
 import { deviceSizeFrom } from "../device-size.js";
-import { deviceSizeOf, extractDumpXml, formatUiTree, parseUiDump } from "../ui-tree.js";
-import { AGENT_KEYS, linePath, type AgentKey } from "./gestures.js";
+import {
+  parseFocusedWindowSecure,
+  parseForegroundApp,
+  parseKeyguardShowing,
+  parseKeyboardShown,
+  parseOrientation,
+  parseWakefulness as parseScreenWakefulness,
+  type ScreenState,
+} from "../screen-state.js";
+import { deviceSizeOf, extractDumpXml, formatUiTreeListing, parseUiDump } from "../ui-tree.js";
+import { uriSchema, type SettingsPage } from "../validate.js";
+import {
+  AGENT_KEYS,
+  linePath,
+  scrollGesture,
+  SCROLL_DURATION_MS,
+  type AgentKey,
+  type ScrollAmount,
+  type ScrollDirection,
+} from "./gestures.js";
 import { connectedAgents, nextSlot, slugNickname, uniqueNickname, type AgentSession } from "./identity.js";
 import { PermissionBroker, type Answer, type Capability } from "./permissions.js";
 
@@ -22,6 +40,8 @@ export interface ScreenControl {
   waitRunning(serial: string, timeoutMs: number): Promise<void>;
   input(serial: string, input: ScreenInput): void;
   startApp(serial: string, name: string): void;
+  /** Turns a sleeping device's screen on before an agent acts on it. */
+  wake?(serial: string): void;
   /** Puts text on the device clipboard and pastes it where the cursor is. */
   pasteText(serial: string, text: string): void;
 }
@@ -44,6 +64,28 @@ export interface HubDeps {
 }
 
 const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+const WAKE_CACHE_MS = 2_000;
+
+/** Reads mWakefulness from `adb shell dumpsys power` output. */
+export function parseWakefulness(output: string): string | undefined {
+  for (const line of output.split(/\r?\n/)) {
+    const match = /^\s*mWakefulness\s*=\s*([A-Za-z]+)\s*$/.exec(line);
+    if (match?.[1] !== undefined) return match[1];
+  }
+  return undefined;
+}
+
+/** True when `dumpsys power` reports a state other than Awake. */
+export function isAsleepFromPowerDump(output: string): boolean {
+  const wakefulness = parseWakefulness(output);
+  return wakefulness !== undefined && wakefulness !== "Awake";
+}
+
+const SETTLE_MS = 400;
+
+function elementKey(nickname: string, serial: string): string {
+  return `${nickname}\u0000${serial}`;
+}
 
 /** Plain printable ASCII (0x20-0x7E), which scrcpy text injection handles reliably. */
 function isPlainAscii(text: string): boolean {
@@ -59,16 +101,24 @@ export function summarize(tool: string, args: Readonly<Record<string, unknown>>)
   switch (tool) {
     case "screenshot":
       return "took a screenshot";
+    case "screen_state":
+      return "read the screen state";
     case "ui_tree":
       return "read the screen's elements";
     case "list_packages":
       return "listed installed apps";
     case "tap":
       return `tapped at ${pointText(args["x"], args["y"])}`;
+    case "tap_element":
+      return `tapped element ${String(args["index"])}`;
     case "long_press":
       return `long-pressed at ${pointText(args["x"], args["y"])}`;
     case "swipe":
       return `swiped from ${pointText(args["x1"], args["y1"])} to ${pointText(args["x2"], args["y2"])}`;
+    case "scroll": {
+      const amount = args["amount"] === "page" ? "a page" : "a little";
+      return `scrolled ${String(args["direction"])} ${amount}`;
+    }
     case "type_text": {
       const text = args["text"];
       const length = typeof text === "string" ? [...text].length : 0;
@@ -80,6 +130,10 @@ export function summarize(tool: string, args: Readonly<Record<string, unknown>>)
       return `pressed ${String(args["key"])}`;
     case "launch_app":
       return `opened ${String(args["package"])}`;
+    case "open_uri":
+      return `opened ${String(args["uri"])}`;
+    case "open_settings":
+      return `opened settings page ${String(args["page"])}`;
     default:
       return tool;
   }
@@ -137,6 +191,10 @@ export class AgentHub {
   private readonly names = new Map<string, string>();
   /** One action lock per device serial, so touches never interleave. */
   private readonly deviceLocks = new Map<string, AsyncMutex>();
+  /** Last wakefulness check by serial, kept briefly so control actions stay cheap. */
+  private readonly wakeCache = new Map<string, { readonly asleep: boolean; readonly at: number }>();
+  /** Elements from each agent's latest ui_tree call, keyed by nickname and serial. */
+  private readonly uiElements = new Map<string, readonly Point[]>();
 
   constructor(private readonly deps: HubDeps) {
     this.sleep = deps.sleep ?? defaultSleep;
@@ -213,7 +271,14 @@ export class AgentHub {
       others.map((s) => s.nickname),
     );
     if (next === current.nickname) return current;
-    this.permissions.forgetAgent(current.nickname);
+    const oldName = current.nickname;
+    const prefix = `${oldName}\u0000`;
+    this.permissions.forgetAgent(oldName);
+    const moved = Array.from(this.uiElements.entries()).filter(([key]) => key.startsWith(prefix));
+    for (const [key, elements] of moved) {
+      this.uiElements.delete(key);
+      this.uiElements.set(elementKey(next, key.slice(prefix.length)), elements);
+    }
     current.nickname = next;
     current.slot = nextSlot(others.map((s) => s.slot));
     this.pushState();
@@ -225,6 +290,9 @@ export class AgentHub {
     if (current === undefined) return;
     this.sessions.delete(session.id);
     this.permissions.forgetAgent(current.nickname);
+    for (const key of Array.from(this.uiElements.keys())) {
+      if (key.startsWith(`${current.nickname}\u0000`)) this.uiElements.delete(key);
+    }
     this.pushState();
   }
 
@@ -253,26 +321,75 @@ export class AgentHub {
     return devices;
   }
 
-  async screenshot(agent: AgentSession, serial: string | undefined): Promise<{ device: Device; jpeg: Uint8Array; size: Size }> {
+  async screenshot(
+    agent: AgentSession,
+    serial: string | undefined,
+  ): Promise<{ device: Device; jpeg: Uint8Array; size: Size; warning?: string }> {
     return this.act(agent, serial, "view", "screenshot", {}, async (device) => {
       const size = await this.ensureShotSize(device.serial);
       const result = await this.capture(device.serial, size);
-      return { device, jpeg: result, size };
+      const windowOutput = await this.readWindowDump(device.serial);
+      const warning =
+        windowOutput !== undefined && parseFocusedWindowSecure(windowOutput) === true
+          ? "The app blocks screenshots, so the image is black. Use ui_tree to read the screen instead."
+          : undefined;
+      return { device, jpeg: result, size, ...(warning === undefined ? {} : { warning }) };
+    });
+  }
+
+  async screenState(agent: AgentSession, serial: string | undefined): Promise<ScreenState> {
+    return this.act(agent, serial, "view", "screen_state", {}, async (device) => {
+      const [windowResult, inputMethodResult, powerResult, inputResult] = await Promise.allSettled([
+        this.dumpSystem(device.serial, "window"),
+        this.dumpSystem(device.serial, "input_method"),
+        this.dumpSystem(device.serial, "power"),
+        this.dumpSystem(device.serial, "input"),
+      ]);
+      const windowOutput = windowResult.status === "fulfilled" ? windowResult.value : "";
+      const inputMethodOutput = inputMethodResult.status === "fulfilled" ? inputMethodResult.value : "";
+      const powerOutput = powerResult.status === "fulfilled" ? powerResult.value : "";
+      const inputOutput = inputResult.status === "fulfilled" ? inputResult.value : "";
+      const foreground = parseForegroundApp(windowOutput);
+      return {
+        app: foreground?.app,
+        activity: foreground?.activity,
+        keyboardShown: parseKeyboardShown(inputMethodOutput),
+        wakefulness: parseScreenWakefulness(powerOutput),
+        locked: parseKeyguardShowing(windowOutput),
+        orientation: parseOrientation(inputOutput),
+        secure: parseFocusedWindowSecure(windowOutput),
+      };
     });
   }
 
   async uiTree(agent: AgentSession, serial: string | undefined): Promise<{ device: Device; text: string; size: Size }> {
     return this.act(agent, serial, "view", "ui_tree", {}, async (device) => {
-      const size = await this.ensureShotSize(device.serial);
-      const xml = await this.dumpUi(device.serial);
-      if (xml === undefined) {
-        throw new AgentError("uiautomator couldn't read the screen (it fails while animations run). Try again, or use a screenshot.");
-      }
-      const nodes = parseUiDump(xml);
-      const deviceSize = (await this.readDeviceSize(device.serial)) ?? deviceSizeOf(nodes);
-      if (deviceSize === undefined) throw new AgentError("The UI tree was empty. Use a screenshot instead.");
-      return { device, text: formatUiTree(nodes, deviceSize, size), size };
+      const { text, size } = await this.readUiTree(agent, device);
+      return { device, text, size };
     });
+  }
+
+  /** Waits for the screen to settle after an action, then reads a fresh ui_tree without a second log entry. */
+  async settleUiTree(agent: AgentSession, device: Device): Promise<string> {
+    return this.lockFor(device.serial).run(async () => {
+      await this.sleep(SETTLE_MS);
+      return (await this.readUiTree(agent, device)).text;
+    });
+  }
+
+  /** Cuts the current UI tree, remembers its numbered elements and returns the text for the agent. */
+  private async readUiTree(agent: AgentSession, device: Device): Promise<{ text: string; size: Size }> {
+    const size = await this.ensureShotSize(device.serial);
+    const xml = await this.dumpUi(device.serial);
+    if (xml === undefined) {
+      throw new AgentError("uiautomator couldn't read the screen (it fails while animations run). Try again, or use a screenshot.");
+    }
+    const nodes = parseUiDump(xml);
+    const deviceSize = (await this.readDeviceSize(device.serial)) ?? deviceSizeOf(nodes);
+    if (deviceSize === undefined) throw new AgentError("The UI tree was empty. Use a screenshot instead.");
+    const listing = formatUiTreeListing(nodes, deviceSize, size);
+    this.uiElements.set(elementKey(agent.nickname, device.serial), listing.centres);
+    return { text: listing.text, size };
   }
 
   async listPackages(agent: AgentSession, serial: string | undefined, thirdPartyOnly: boolean): Promise<{ device: Device; packages: string[] }> {
@@ -290,13 +407,36 @@ export class AgentHub {
 
   async tap(agent: AgentSession, serial: string | undefined, at: Point): Promise<Device> {
     return this.act(agent, serial, "control", "tap", { ...at }, async (device) => {
-      const p = this.toVideo(device.serial, at);
-      this.cursor(agent, device, "tap", [p], 0);
-      this.deps.screens.input(device.serial, { kind: "touch", action: "down", ...p, pointerId: agent.slot });
-      await this.sleep(50);
-      this.deps.screens.input(device.serial, { kind: "touch", action: "up", ...p, pointerId: agent.slot });
+      await this.tapPoint(agent, device, at);
       return device;
     });
+  }
+
+  async tapElement(agent: AgentSession, serial: string | undefined, index: number): Promise<Device> {
+    return this.act(agent, serial, "control", "tap_element", { index }, async (device) => {
+      const elements = this.uiElements.get(elementKey(agent.nickname, device.serial));
+      if (elements === undefined) {
+        throw new AgentError("There is no ui_tree for this device yet. Call ui_tree first, then pass an element number to tap_element.");
+      }
+      const at = elements[index - 1];
+      if (at === undefined) {
+        throw new AgentError(
+          elements.length === 0
+            ? "The latest ui_tree found no elements on this device. Call ui_tree again, or use a screenshot."
+            : `Element ${index} is not in the latest ui_tree for ${displayName(device)}, which has ${elements.length} element${elements.length === 1 ? "" : "s"}. Call ui_tree again and use a number from the new list.`,
+        );
+      }
+      await this.tapPoint(agent, device, at);
+      return device;
+    });
+  }
+
+  private async tapPoint(agent: AgentSession, device: Device, at: Point): Promise<void> {
+    const p = this.toVideo(device.serial, at);
+    this.cursor(agent, device, "tap", [p], 0);
+    this.deps.screens.input(device.serial, { kind: "touch", action: "down", ...p, pointerId: agent.slot });
+    await this.sleep(50);
+    this.deps.screens.input(device.serial, { kind: "touch", action: "up", ...p, pointerId: agent.slot });
   }
 
   async longPress(agent: AgentSession, serial: string | undefined, at: Point, durationMs: number): Promise<Device> {
@@ -313,25 +453,47 @@ export class AgentHub {
   async swipe(agent: AgentSession, serial: string | undefined, from: Point, to: Point, durationMs: number): Promise<Device> {
     const args = { x1: from.x, y1: from.y, x2: to.x, y2: to.y };
     return this.act(agent, serial, "control", "swipe", args, async (device) => {
-      const a = this.toVideo(device.serial, from);
-      const b = this.toVideo(device.serial, to);
-      this.cursor(agent, device, "swipe", [a, b], durationMs);
-      const path = linePath(a, b, durationMs);
-      let elapsed = 0;
-      for (const [i, point] of path.entries()) {
-        await this.sleep(point.at - elapsed);
-        elapsed = point.at;
-        const action = i === 0 ? "down" : i === path.length - 1 ? "up" : "move";
-        this.deps.screens.input(device.serial, {
-          kind: "touch",
-          action,
-          x: point.x,
-          y: point.y,
-          pointerId: agent.slot,
-        });
-      }
+      await this.swipePoints(agent, device, from, to, durationMs);
       return device;
     });
+  }
+
+  async scroll(
+    agent: AgentSession,
+    serial: string | undefined,
+    direction: ScrollDirection,
+    amount: ScrollAmount,
+    at?: Point,
+  ): Promise<Device> {
+    const args: Record<string, unknown> = at === undefined ? { direction, amount } : { direction, amount, x: at.x, y: at.y };
+    return this.act(agent, serial, "control", "scroll", args, async (device) => {
+      const video = this.deps.screens.size(device.serial);
+      if (video === undefined) throw new AgentError("Take a screenshot first, so the screen is open.");
+      const shot = shotSize(video, this.deps.screenshotMaxSide);
+      const { from, to } = scrollGesture(direction, amount, shot, at);
+      await this.swipePoints(agent, device, from, to, SCROLL_DURATION_MS);
+      return device;
+    });
+  }
+
+  private async swipePoints(agent: AgentSession, device: Device, from: Point, to: Point, durationMs: number): Promise<void> {
+    const a = this.toVideo(device.serial, from);
+    const b = this.toVideo(device.serial, to);
+    this.cursor(agent, device, "swipe", [a, b], durationMs);
+    const path = linePath(a, b, durationMs);
+    let elapsed = 0;
+    for (const [i, point] of path.entries()) {
+      await this.sleep(point.at - elapsed);
+      elapsed = point.at;
+      const action = i === 0 ? "down" : i === path.length - 1 ? "up" : "move";
+      this.deps.screens.input(device.serial, {
+        kind: "touch",
+        action,
+        x: point.x,
+        y: point.y,
+        pointerId: agent.slot,
+      });
+    }
   }
 
   async typeText(agent: AgentSession, serial: string | undefined, text: string): Promise<Device> {
@@ -371,6 +533,25 @@ export class AgentHub {
     });
   }
 
+  async openUri(agent: AgentSession, serial: string | undefined, uri: string): Promise<Device> {
+    if (!uriSchema.safeParse(uri).success) {
+      throw new AgentError("That is not a valid URI. Use a lowercase scheme such as https://example.com, with no spaces or quotes.");
+    }
+    return this.act(agent, serial, "control", "open_uri", { uri }, async (device) => {
+      this.cursor(agent, device, "launch", [], 0, uri);
+      await this.deps.runAdb(["-s", device.serial, "shell", "am", "start", "-a", "android.intent.action.VIEW", "-d", uri]);
+      return device;
+    });
+  }
+
+  async openSettings(agent: AgentSession, serial: string | undefined, page: SettingsPage): Promise<Device> {
+    return this.act(agent, serial, "control", "open_settings", { page }, async (device) => {
+      this.cursor(agent, device, "launch", [], 0, `settings: ${page}`);
+      await this.deps.runAdb(["-s", device.serial, "shell", "am", "start", "-a", `android.settings.${page}`]);
+      return device;
+    });
+  }
+
   // ---- Internals ----
 
   /** Runs one tool call: pause check, device choice, permission, the work, and the activity record. */
@@ -400,7 +581,10 @@ export class AgentHub {
       if (this.paused) throw new AgentError("The user paused all agents in Ghosthands. Wait until they resume.");
       const result =
         capability === "control"
-          ? await this.lockFor(device.serial).run(() => work(device))
+          ? await this.lockFor(device.serial).run(async () => {
+              await this.wakeIfAsleep(device.serial);
+              return work(device);
+            })
           : await work(device);
       ok = true;
       return result;
@@ -435,6 +619,21 @@ export class AgentHub {
     return only;
   }
 
+  /** Runs `adb shell dumpsys` for one service with a short timeout. */
+  private async dumpSystem(serial: string, service: string): Promise<string> {
+    const output = await this.deps.runAdb(["-s", serial, "shell", "dumpsys", service], { timeoutMs: 4000 });
+    return output.toString("utf8");
+  }
+
+  /** Reads `dumpsys window`, returning undefined if it fails so callers can skip optional hints. */
+  private async readWindowDump(serial: string): Promise<string | undefined> {
+    try {
+      return await this.dumpSystem(serial, "window");
+    } catch {
+      return undefined;
+    }
+  }
+
   /** Runs uiautomator's dump, retrying once because it often fails while animations run. */
   private async dumpUi(serial: string): Promise<string | undefined> {
     let xml: string | undefined;
@@ -464,13 +663,34 @@ export class AgentHub {
 
   /** Opens the device's screen in the window if needed (an agent never acts unseen), then returns the screenshot size. */
   private async ensureShotSize(serial: string): Promise<Size> {
-    if (!this.deps.screens.isRunning(serial)) {
+    const opened = !this.deps.screens.isRunning(serial);
+    if (opened) {
       this.deps.send({ kind: "openScreen", serial });
       await this.deps.screens.waitRunning(serial, this.deps.screenStartTimeoutMs ?? 45_000);
     }
     const video = this.deps.screens.size(serial);
     if (video === undefined) throw new AgentError("The screen isn't running. Try again.");
+    if (opened) await this.wakeIfAsleep(serial);
     return shotSize(video, this.deps.screenshotMaxSide);
+  }
+
+  /** Wakes a sleeping device before an agent acts on it; skips the check for a moment after the last one. */
+  private async wakeIfAsleep(serial: string): Promise<void> {
+    const at = this.now().getTime();
+    const cached = this.wakeCache.get(serial);
+    let asleep: boolean;
+    if (cached !== undefined && at - cached.at < WAKE_CACHE_MS) {
+      asleep = cached.asleep;
+    } else {
+      try {
+        const output = await this.deps.runAdb(["-s", serial, "shell", "dumpsys", "power"]);
+        asleep = isAsleepFromPowerDump(output.toString("utf8"));
+      } catch {
+        asleep = false;
+      }
+      this.wakeCache.set(serial, { asleep, at });
+    }
+    if (asleep) this.deps.screens.wake?.(serial);
   }
 
   /** Maps a screenshot point to video pixels, refusing points outside the screenshot. */
