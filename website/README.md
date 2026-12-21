@@ -37,5 +37,5 @@ output directory beyond this folder.
 
 Only claim what works in the app today. Anything not built yet is marked
 Planned. No hype words, no emoji, no exclamation marks, no numbers or
-benchmarks, no download buttons or installers. The footer's Impressum and
-Datenschutz links point at `#impressum-todo` until the real pages are linked.
+benchmarks, no download buttons or installers. The footer links the Impressum and
+Datenschutz pages on tctcl.de.
