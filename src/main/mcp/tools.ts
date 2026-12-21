@@ -6,6 +6,14 @@ import { macroStepSchema } from "../../shared/macros.js";
 import { AGENT_KEY_NAMES, SCROLL_AMOUNTS, SCROLL_DIRECTIONS } from "../agents/gestures.js";
 import type { AgentHub } from "../agents/hub.js";
 import type { AgentSession } from "../agents/identity.js";
+import {
+  describeFoundElement,
+  describeSelector,
+  hasSelector,
+  pathBasename,
+  type ElementSelector,
+  type FoundElement,
+} from "../qa.js";
 import { formatScreenState } from "../screen-state.js";
 import { settingsPageSchema, uriSchema } from "../validate.js";
 
@@ -33,6 +41,33 @@ const thenUiTree = z
 const packageName = z
   .string()
   .regex(/^[A-Za-z][\w]*(\.[A-Za-z][\w]*)+$/, "a package name such as com.android.chrome");
+const selectorFields = {
+  text: z.string().min(1).max(500).optional().describe("Element text to match exactly."),
+  resource_id: z.string().min(1).max(500).optional().describe("Android resource id, such as com.example:id/login or login."),
+  content_description: z.string().min(1).max(500).optional().describe("Content description to match exactly."),
+  class: z.string().min(1).max(200).optional().describe("Android class, such as android.widget.Button or Button."),
+};
+const logcatTag = z
+  .string()
+  .regex(/^[A-Za-z0-9._:-]{1,64}$/, "a tag of letters, digits, dots, colons, underscores or hyphens");
+
+function selectorOf(args: {
+  readonly text?: string | undefined;
+  readonly resource_id?: string | undefined;
+  readonly content_description?: string | undefined;
+  readonly class?: string | undefined;
+}): ElementSelector {
+  return {
+    ...(args.text === undefined ? {} : { text: args.text }),
+    ...(args.resource_id === undefined ? {} : { resourceId: args.resource_id }),
+    ...(args.content_description === undefined ? {} : { description: args.content_description }),
+    ...(args.class === undefined ? {} : { className: args.class }),
+  };
+}
+
+function foundElementsText(elements: readonly FoundElement[]): string {
+  return elements.map((element, index) => `${index + 1}. ${describeFoundElement(element)}`).join("\n");
+}
 
 const COORDINATES =
   "Coordinates are pixels of the latest screenshot (the same numbers ui_tree shows), with (0, 0) at the top left.";
@@ -78,6 +113,10 @@ export function buildMcpServer(agent: AgentSession, hub: AgentHub): McpServer {
         "Rooms are virtual displays for one agent: open_room starts an app in one, list_rooms shows them, close_room closes one. " +
         "Every action tool accepts an optional display set to the room id to act in that room instead of the main screen. " +
         "Macros replay saved sequences of steps: list_macros, then run_macro instead of repeating every tap. " +
+        "find_element and wait_for_element find UI elements by text, resource id, content description or class, with bounds; " +
+        "tap_element can tap an element by number or by those fields. " +
+        "install_apk, clear_app_data and logcat help with QA; logcat returns a bounded snapshot, never a stream. " +
+        "Clipboard tools read and set the phone's clipboard only, behind a separate permission. " +
         "Use set_nickname to choose the name the user sees for you. " +
         "The first time you look at or control a device, the user is asked to allow it; the call waits for the answer. " +
         COORDINATES,
@@ -255,6 +294,67 @@ export function buildMcpServer(agent: AgentSession, hub: AgentHub): McpServer {
   );
 
   server.registerTool(
+    "find_element",
+    {
+      title: "Find a UI element",
+      description:
+        "Finds elements on screen by text, resource id, content description or class. " +
+        "Returns each match with its bounds and centre in screenshot pixels. Needs only view permission.",
+      inputSchema: { serial, ...displayFields, ...selectorFields },
+      annotations: { readOnlyHint: true },
+    },
+    (args) =>
+      run(async () => {
+        const selector = selectorOf(args);
+        if (!hasSelector(selector)) {
+          throw new Error("Give at least one of text, resource_id, content_description or class.");
+        }
+        const result = await hub.findElements(agent, args.serial, selector, displayOf(args));
+        if (!result.found) {
+          return text(`No element matching ${describeSelector(selector)} was found on ${displayName(result.device)}.`);
+        }
+        return text(
+          `Found ${result.elements.length} element${result.elements.length === 1 ? "" : "s"} on ${displayName(result.device)} (${result.size.width}x${result.size.height}):\n${foundElementsText(result.elements)}`,
+        );
+      }),
+  );
+
+  server.registerTool(
+    "wait_for_element",
+    {
+      title: "Wait for a UI element",
+      description:
+        "Waits until an element matching text, resource id, content description or class appears, up to timeout_ms (default 5000 ms). " +
+        "Returns the match with bounds and centre, or says it did not appear. Needs only view permission.",
+      inputSchema: {
+        serial,
+        ...displayFields,
+        ...selectorFields,
+        timeout_ms: z.number().int().min(100).max(30_000).optional().describe("How long to wait in milliseconds. Defaults to 5000."),
+        timeout: z.number().int().min(100).max(30_000).optional().describe("Alias for timeout_ms."),
+      },
+      annotations: { readOnlyHint: true },
+    },
+    (args) =>
+      run(async () => {
+        const selector = selectorOf(args);
+        if (!hasSelector(selector)) {
+          throw new Error("Give at least one of text, resource_id, content_description or class.");
+        }
+        const timeoutMs = args.timeout_ms ?? args.timeout ?? 5000;
+        const result = await hub.waitForElement(agent, args.serial, selector, timeoutMs, displayOf(args));
+        if (!result.found) {
+          return text(
+            `No element matching ${describeSelector(selector)} appeared on ${displayName(result.device)} within ${timeoutMs} ms.`,
+          );
+        }
+        return text(
+          `Found an element on ${displayName(result.device)} (${result.size.width}x${result.size.height}):\n${foundElementsText(result.elements)}`,
+        );
+      }),
+  );
+
+  server.registerTool(
     "list_packages",
     {
       title: "List installed apps",
@@ -294,20 +394,32 @@ export function buildMcpServer(agent: AgentSession, hub: AgentHub): McpServer {
     {
       title: "Tap an element",
       description:
-        "Taps the centre of element N from this agent's latest ui_tree call for the device. " +
-        "Call ui_tree first; numbers change when the screen changes.",
+        "Taps the centre of element N from this agent's latest ui_tree call for the device, " +
+        "or of the first element matching text, resource_id, content_description or class. " +
+        "Call ui_tree first when using an element number; numbers change when the screen changes.",
       inputSchema: {
         serial,
         ...displayFields,
-        index: z.number().int().min(1).describe("Element number from the latest ui_tree list."),
+        index: z.number().int().min(1).optional().describe("Element number from the latest ui_tree list."),
+        ...selectorFields,
         then_ui_tree: thenUiTree,
       },
     },
     (args) =>
       run(async () => {
         const display = displayOf(args);
-        const device = await hub.tapElement(agent, args.serial, args.index, display);
-        const message = `Tapped element ${args.index} on ${displayName(device)}.`;
+        const selector = selectorOf(args);
+        let device: Device;
+        let message: string;
+        if (args.index !== undefined) {
+          device = await hub.tapElement(agent, args.serial, args.index, display);
+          message = `Tapped element ${args.index} on ${displayName(device)}.`;
+        } else if (hasSelector(selector)) {
+          device = await hub.tapElementBySelector(agent, args.serial, selector, display);
+          message = `Tapped the element matching ${describeSelector(selector)} on ${displayName(device)}.`;
+        } else {
+          throw new Error("Pass index from the latest ui_tree, or text, resource_id, content_description or class.");
+        }
         return text(await appendSettledTree(hub, agent, device, args.then_ui_tree, message, display));
       }),
   );
@@ -492,6 +604,105 @@ export function buildMcpServer(agent: AgentSession, hub: AgentHub): McpServer {
       run(async () => {
         const device = await hub.openSettings(agent, args.serial, args.page, displayOf(args));
         return text(`Asked ${displayName(device)} to open settings page ${args.page}.`);
+      }),
+  );
+
+  server.registerTool(
+    "install_apk",
+    {
+      title: "Install an APK",
+      description:
+        "Installs an APK file from a full path on this PC with adb install -r. Needs control permission and is logged.",
+      inputSchema: {
+        serial,
+        path: z.string().min(1).max(4096).describe("Full path to an .apk file on this PC, such as C:\\Users\\you\\Downloads\\app.apk."),
+      },
+    },
+    (args) =>
+      run(async () => {
+        const device = await hub.installApk(agent, args.serial, args.path);
+        return text(`Installed ${pathBasename(args.path)} on ${displayName(device)}.`);
+      }),
+  );
+
+  server.registerTool(
+    "clear_app_data",
+    {
+      title: "Clear app data",
+      description:
+        "Clears an app's data with Android's pm clear. Needs control permission and is logged in the activity list.",
+      inputSchema: { serial, package: packageName.describe("App package name, such as com.example.app.") },
+    },
+    (args) =>
+      run(async () => {
+        const device = await hub.clearAppData(agent, args.serial, args.package);
+        return text(`Cleared the data of ${args.package} on ${displayName(device)}.`);
+      }),
+  );
+
+  server.registerTool(
+    "logcat",
+    {
+      title: "Read logcat",
+      description:
+        "Returns the last N logcat lines once (never streams forever). Optionally filter by tag or by running app package. Needs view permission.",
+      inputSchema: {
+        serial,
+        ...displayFields,
+        lines: z.number().int().min(1).max(5000).default(200).describe("How many of the latest lines to return. Defaults to 200."),
+        tag: logcatTag.optional().describe("Only show logs with this tag."),
+        package: packageName.optional().describe("Only show logs from this running app's processes."),
+      },
+      annotations: { readOnlyHint: true },
+    },
+    (args) =>
+      run(async () => {
+        const result = await hub.logcat(
+          agent,
+          args.serial,
+          {
+            lines: args.lines,
+            ...(args.tag === undefined ? {} : { tag: args.tag }),
+            ...(args.package === undefined ? {} : { package: args.package }),
+          },
+          displayOf(args),
+        );
+        if (result.lines.length === 0) return text(`No log lines returned from ${displayName(result.device)}.`);
+        return text(result.lines.join("\n"));
+      }),
+  );
+
+  server.registerTool(
+    "get_clipboard",
+    {
+      title: "Read the phone's clipboard",
+      description: "Reads the phone's own clipboard through the open screen. Needs the separate clipboard permission; the PC clipboard is never read.",
+      inputSchema: { serial, ...displayFields },
+      annotations: { readOnlyHint: true },
+    },
+    (args) =>
+      run(async () => {
+        const result = await hub.getClipboard(agent, args.serial, displayOf(args));
+        if (result.text === "") return text(`The clipboard of ${displayName(result.device)} is empty.`);
+        return text(`The clipboard of ${displayName(result.device)} contains:\n${result.text}`);
+      }),
+  );
+
+  server.registerTool(
+    "set_clipboard",
+    {
+      title: "Set the phone's clipboard",
+      description: "Puts text on the phone's clipboard without pasting it. Needs the separate clipboard permission; the PC clipboard is never touched.",
+      inputSchema: {
+        serial,
+        ...displayFields,
+        text: z.string().max(100_000).describe("Text to place on the phone's clipboard."),
+      },
+    },
+    (args) =>
+      run(async () => {
+        const device = await hub.setClipboard(agent, args.serial, args.text, displayOf(args));
+        return text(`Updated the clipboard of ${displayName(device)}.`);
       }),
   );
 

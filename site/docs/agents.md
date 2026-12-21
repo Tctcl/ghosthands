@@ -11,21 +11,28 @@ goes through a cloud service.
 
 ## The Agents card
 
-Open **Agents** in Ghosthands. The info card shows the two things a client needs:
+Open **Agents** in Ghosthands. The info card shows what a client needs:
 
 - **MCP URL:** `http://127.0.0.1:47110/mcp`. Set `GHOSTHANDS_MCP_PORT` before starting Ghosthands to use another port.
-- **Token:** one token for every agent. Use **Show** and **Copy** to read it, and **Regenerate** to replace it. The
-  old token stops working right away. Ghosthands keeps the token in its app data folder, encrypted with the operating
-  system's secure storage when available. Keep it private: anyone with the token can act as an agent.
+- **Shared token:** one token for every agent. Use **Show** and **Copy** to read it, and **Regenerate** to replace it. The
+  old token stops working right away; named tokens keep working. Ghosthands keeps the token in its app data folder,
+  encrypted with the operating system's secure storage when available. Keep it private: anyone with the token can act as
+  an agent.
+- **Named tokens:** create a token with a name, such as `nightly-check`. Each gets its own colour, creation date and
+  secret, and is stored like the shared token. Use **Show**, **Copy** and **Revoke** on each one. A request with a named
+  token uses that fixed name and colour instead of `X-Ghosthands-Agent` or `set_nickname`, and the agent shows as
+  **verified** in the Agents list, permission prompts and activity.
 
 ## Configure agents
 
-Click **Configure agents** and pick your client: Claude Code, Codex, OpenCode, Cursor, VS Code or Gemini CLI.
-Ghosthands adds its MCP server to that client's configuration. Before it changes an existing file, it saves a backup
-next to it as `<file>.ghosthands-backup`.
+Click **Configure agents** and pick your client: Claude Code, Codex, OpenCode, Cursor, VS Code, Gemini CLI or Claude
+Desktop. Ghosthands adds its MCP server to that client's configuration. Before it changes an existing file, it saves a
+backup next to it as `<file>.ghosthands-backup`.
 
-Claude Desktop is not supported yet. It only starts local commands, and the stdio bridge that would let it reach the
-running app is not built yet. Use one of the clients above for now.
+Claude Desktop only starts local commands, so Ghosthands writes a stdio bridge entry that runs `npx -y ghosthands-mcp`
+with `GHOSTHANDS_TOKEN` and `GHOSTHANDS_MCP_URL`. The bridge package lives in `packages/mcp-bridge` and is not published
+to npm yet. Until it is, build it there and point the command at `packages/mcp-bridge/dist/index.js`, or install it with
+`npm install -g ./packages/mcp-bridge`. The bridge forwards to the running app on `127.0.0.1` and needs the app running.
 
 ## Manual setup
 
@@ -48,20 +55,44 @@ Other clients that speak Streamable HTTP with custom headers can connect by hand
 Replace `<your token>` with the value behind **Show**. Don't put a real token in a shared file, an issue or a chat
 message.
 
+Clients that only start stdio servers can use the bridge instead:
+
+```json
+{
+  "mcpServers": {
+    "ghosthands": {
+      "command": "npx",
+      "args": ["-y", "ghosthands-mcp"],
+      "env": {
+        "GHOSTHANDS_TOKEN": "<your token>"
+      }
+    }
+  }
+}
+```
+
+Set `GHOSTHANDS_MCP_URL` when Ghosthands uses another port.
+
 ## Names, permissions and presence
 
-- **Name.** Every new connection is its own agent. It starts with the MCP client's name and can call `set_nickname`
-  to choose a clearer one. Ghosthands shows the name in permission prompts, the activity list and on the agent's
+- **Name.** Every new connection with the shared token is its own agent. It starts with the MCP client's name and can
+  call `set_nickname` to choose a clearer one. A named token sets the name and colour itself and cannot be renamed; the
+  agent shows as **verified**. Ghosthands shows the name in permission prompts, the activity list and on the agent's
   cursor, and gives each agent a colour.
-- **Permissions.** Granting happens per agent and per device, for two capabilities: **view** (screenshot, screen_state, ui_tree,
-  list_packages) and **control** (input and launching apps). Control includes view. The first time an agent uses one,
-  the app asks you. Your answer lasts until the app quits. A pending call waits about 50 seconds for your answer, then
+- **Permissions.** Granting happens per agent and per device, for **view** (screenshot, screen_state, ui_tree, find_element,
+  wait_for_element, list_packages and logcat), **control** (input, launching apps, install_apk and clear_app_data) and a
+  separate **clipboard** permission for reading and setting the phone's clipboard. Control includes view. The first time
+  an agent uses one, the app asks you. **Allow** lasts until the app quits; **Always allow for this device** is remembered
+  across restarts and appears in the Agents card under **Saved permissions**, where you can revoke it. You can use this to
+  pre-authorize a script running headless with a named token. A pending call waits about 50 seconds for your answer, then
   returns and asks the agent to retry. The prompt stays open.
 - **Cursors and badges.** While an agent works, its cursor draws on the device tile in its colour: a ripple for a tap,
   a trail for a swipe. Presence badges on the tile show which agents were active in the last two minutes.
-- **Pause.** Press **Ctrl+Alt+P** or the Pause button to pause every agent at once. Calls wait until you resume.
+- **Pause.** Press **Ctrl+Alt+P** or the Pause button to pause every agent at once, including remembered permissions.
+  Calls wait until you resume.
 - **Action log.** Every action is written to `logs/actions.jsonl` in Ghosthands' app data folder, with the agent,
-  device, time, tool and arguments. Typed text is never logged, only its length.
+  device, time, tool and arguments. Typed text is never logged, only its length; clipboard changes log only that the
+  clipboard changed, never its content.
 
 ## Coordinates
 
@@ -77,9 +108,11 @@ points back to the screen. Points outside the screenshot are refused.
 | `screenshot`    | Returns the latest frame of a device's screen as an image, longest side at most 1280 px.  |
 | `screen_state`  | Reports the foreground app and activity, keyboard, wakefulness, lock screen, orientation and whether screenshots are blocked. |
 | `ui_tree`       | Returns the screen's accessibility tree with text, ids, descriptions and element centres. |
+| `find_element`  | Finds elements by text, resource id, content description or class, with bounds in screenshot pixels. |
+| `wait_for_element` | Waits up to a timeout for an element to appear.                                        |
 | `list_packages` | Lists installed app package names.                                                        |
 | `tap`           | Taps at a pixel position.                                                                 |
-| `tap_element`   | Taps the centre of an element number from the agent's latest `ui_tree`.                   |
+| `tap_element`   | Taps an element by its number from the agent's latest `ui_tree`, or by text, resource id, content description or class. |
 | `long_press`    | Presses and holds at a pixel position.                                                    |
 | `swipe`         | Swipes between two pixel positions; a slow swipe drags.                                   |
 | `scroll`        | Scrolls up, down, left or right by 25% or 60% of the screen, optionally from a given point. |
@@ -89,10 +122,14 @@ points back to the screen. Points outside the screenshot are refused.
 | `launch_app`    | Starts an app by package name.                                                            |
 | `open_uri`      | Opens a deep link or web URL with Android's VIEW intent.                                  |
 | `open_settings` | Opens a common Android Settings page.                                                     |
-| `set_nickname`  | Sets the name shown in prompts, the activity list and on the cursor.                      |
+| `install_apk`   | Installs an APK from a full path on this PC with adb install. Needs control permission and is logged. |
+| `clear_app_data` | Clears an app's data with `pm clear`. Needs control permission and is logged.            |
+| `logcat`        | Returns the last N logcat lines once, optionally filtered by tag or app package. Needs view permission and never streams forever. |
+| `get_clipboard` / `set_clipboard` | Reads or sets the phone's clipboard, behind the clipboard permission. The PC clipboard is never read or changed. |
+| `set_nickname`  | Sets the name shown in prompts, the activity list and on the cursor (shared token only).  |
 
 `tap`, `tap_element`, `swipe`, `scroll`, `type_text`, `key` and `launch_app` accept an optional `then_ui_tree: true`: they wait 400 ms, then append a fresh `ui_tree` list to the result.
 
-There is no raw shell tool, and agents have no clipboard access.
+There is no raw shell tool. `install_apk`, `clear_app_data` and `logcat` are fixed tools with validated arguments, control or view permission, and an entry in the action log. Clipboard access is limited to the phone's clipboard behind its own permission.
 
 Next: [Architecture](../architecture/).

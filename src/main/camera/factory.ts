@@ -12,6 +12,7 @@ import { LinuxPipeWireAudioBackend, LinuxVirtualCameraBackend, nodeLinuxAudioEnv
 import type { SpawnCommand } from "./process.js";
 import { spawnCommand } from "./process.js";
 import { WindowsVbCableAudioBackend, queryWindowsSoundDevices, type WindowsAudioEnvironment } from "./windows.js";
+import { WindowsHelperCameraBackend } from "./windows-helper.js";
 
 export interface CameraBackendPlatform {
   readonly platform: string;
@@ -22,6 +23,8 @@ export interface CameraBackendPlatform {
   readonly linuxCamera?: LinuxCameraEnvironment;
   readonly linuxAudio?: LinuxAudioEnvironment;
   readonly windowsAudio?: WindowsAudioEnvironment;
+  /** Path to ghosthands-camera-helper.exe (resources when packaged, Cargo release output in development). */
+  readonly windowsHelperPath?: string | undefined;
 }
 
 /** Picks the virtual camera and microphone backends for this platform. */
@@ -36,6 +39,13 @@ export function createCameraBackends(platform: CameraBackendPlatform): {
     virtualCamera = new LinuxVirtualCameraBackend(
       platform.linuxCamera ?? nodeLinuxCameraEnvironment(platform.pathEnv, spawner),
     );
+  } else if (cameraKind === "mf" || cameraKind === "directshow") {
+    virtualCamera = new WindowsHelperCameraBackend({
+      kind: cameraKind,
+      helperPath: platform.windowsHelperPath,
+      exists: platform.exists,
+      spawn: spawner,
+    });
   } else {
     virtualCamera = new UnavailableCameraBackend(cameraKind);
   }

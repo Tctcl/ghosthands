@@ -13,6 +13,7 @@ import { panelId } from "./ModeSwitch";
 import { PermissionDialog } from "./PermissionDialog";
 import { ConfigureDialog } from "./ConfigureDialog";
 import { presenceOn } from "./presence";
+import { RescuePage } from "./RescuePage";
 import { Sidebar } from "./Sidebar";
 import { TopBar } from "./TopBar";
 import { useAgents } from "./useAgents";
@@ -291,11 +292,13 @@ export function App() {
         ? "main-body grid-body"
         : mode === "use"
           ? "main-body use-body"
-          : mode === "camera"
-            ? "main-body camera-body"
-            : mode === "games"
-              ? "main-body use-body games-body"
-              : "main-body placeholder-body";
+          : mode === "rescue"
+            ? "main-body rescue-body"
+            : mode === "camera"
+              ? "main-body camera-body"
+              : mode === "games"
+                ? "main-body use-body games-body"
+                : "main-body placeholder-body";
   const noScreens = (mode === "agents" || mode === "grid") && openScreens.length === 0;
 
   return (
@@ -413,6 +416,7 @@ export function App() {
             </div>
           )}
           <div className={bodyClass} style={gridStyle}>
+            {mode === "rescue" && <RescuePage devices={devices} result={result} macros={macros} />}
             <CameraPage devices={devices} result={result} camera={camera} hidden={mode !== "camera"} />
             {result === undefined && <p className="muted">Looking for devices.</p>}
             {result !== undefined &&
@@ -517,7 +521,7 @@ export function App() {
           </div>
         </main>
       </div>
-      {prompt !== undefined && <PermissionDialog prompt={prompt} onAnswer={(allow) => agents.answer(prompt.id, allow)} />}
+      {prompt !== undefined && <PermissionDialog prompt={prompt} onAnswer={(answer) => agents.answer(prompt.id, answer)} />}
       {configureClients !== undefined && (
         <ConfigureDialog
           clients={configureClients}

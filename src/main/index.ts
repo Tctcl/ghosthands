@@ -1,4 +1,5 @@
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { spawn, type ChildProcess } from "node:child_process";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { createConnection } from "node:net";
 import { homedir, release } from "node:os";
 import { join } from "node:path";
@@ -30,12 +31,43 @@ import {
   type MacroTarget,
 } from "../shared/macros.js";
 import type { ScreenEvent } from "../shared/screen.js";
+import type {
+  EmulatorCreateResult,
+  EmulatorInfo,
+  FastbootIdentifyResult,
+  FastbootRebootResult,
+  PullFolderResult,
+  RescueActionResult,
+  SdcardListResult,
+  ChooseFolderResult,
+  SpeechInfo,
+} from "../shared/rescue.js";
 import { resolveAdbPath } from "./adb-path.js";
 import { createAdbRunner, createAdbSpawner, listDevices, type AdbRunner, type AdbSpawner } from "./adb.js";
 import { parseConfig, readPathEnv } from "./config.js";
+import {
+  buildEmulatorInfo,
+  planTwin,
+  readInstalledImages,
+  resolveSdkRoot,
+  resolveSdkTools,
+  runSdkTool,
+} from "./emulator.js";
+import {
+  createFastbootRunner,
+  fastbootPathFor,
+  identifyFastboot,
+  rebootFromFastboot,
+} from "./fastboot.js";
+import { formatBytes, localFolderName, parseAdbPullOutput, parseSdcardFolders } from "./rescue/files.js";
+import { detectSpeech, speakText } from "./speech.js";
+import { pairAndConnect } from "./wifi.js";
 import { AgentHub } from "./agents/hub.js";
 import { createCameraBackends } from "./camera/factory.js";
+import { resolveWindowsCameraHelperPath } from "./camera/windows-helper.js";
 import { CameraManager } from "./camera/manager.js";
+import { NamedTokenStore } from "./agents/named-tokens.js";
+import { PermissionStore } from "./agents/permission-store.js";
 import { TokenStore, type TokenCipher } from "./agents/store.js";
 import type { ClientEnv, ClientPlatform, McpConnection } from "./clients/clients.js";
 import {
@@ -61,15 +93,25 @@ import {
   configureClientsSchema,
   copyTextSchema,
   createMacroSchema,
+  emulatorCreateSchema,
+  fastbootIdentifySchema,
+  fastbootRebootSchema,
   macroTargetAtSchema,
+  namedTokenIdSchema,
+  permissionAnswerSchema,
   promptIdSchema,
+  pullFolderSchema,
+  rescueSerialSchema,
   roomIdSchema,
   runMacroManySchema,
   runMacroSchema,
   screenInputSchema,
   screenQualitySchema,
   serialSchema,
+  speakSchema,
+  tokenNameSchema,
   updateMacroSchema,
+  wifiPairSchema,
 } from "./validate.js";
 
 /** Longest side of screenshots agents get, in pixels. */
@@ -79,6 +121,13 @@ const PAUSE_SHORTCUT = "CommandOrControl+Alt+P";
 
 const config = parseConfig(process.env);
 const dataDir = app.getPath("userData");
+const speechDetection = detectSpeech({
+  platform: process.platform,
+  pathEnv: readPathEnv(),
+  exists: (path) => existsSync(path),
+});
+let pullDestination: string | undefined;
+const emulatorChildren = new Set<ChildProcess>();
 const macroStore = new MacroStore(nodeMacroFiles(join(dataDir, "macros")));
 const gameStore = new GameProfileStore(nodeGameProfileFiles(join(dataDir, "games")));
 const adbLookup = { platform: process.platform, homeDir: homedir(), exists: existsSync, userDataDir: dataDir };
@@ -133,11 +182,18 @@ function sendCameraEvent(event: CameraEvent): void {
   }
 }
 
+const cameraHelperPath = resolveWindowsCameraHelperPath({
+  packaged: app.isPackaged,
+  resourcesPath: process.resourcesPath,
+  appPath: app.getAppPath(),
+});
+
 const cameraBackends = createCameraBackends({
   platform: process.platform,
   osRelease: release(),
   pathEnv: readPathEnv(),
   exists: (path) => existsSync(path),
+  windowsHelperPath: cameraHelperPath,
 });
 
 const camera = new CameraManager({
@@ -354,19 +410,41 @@ function sendAgentsEvent(event: AgentsEvent): void {
 }
 
 const tokenFile = join(dataDir, "token");
+const namedTokenFile = join(dataDir, "named-tokens.json");
+const permissionsFile = join(dataDir, "permissions.json");
 const logDir = join(dataDir, "logs");
 
 let tokens: TokenStore | undefined;
+let namedTokensStore: NamedTokenStore | undefined;
 
-/** Opens (and on first start creates) the single MCP token after the app is ready. */
-function openTokens(): TokenStore {
-  if (tokens !== undefined) return tokens;
-  const cipher: TokenCipher | undefined = safeStorage.isEncryptionAvailable()
+function secureTokenCipher(): TokenCipher | undefined {
+  return safeStorage.isEncryptionAvailable()
     ? {
         encrypt: (text) => safeStorage.encryptString(text),
         decrypt: (encrypted) => safeStorage.decryptString(encrypted),
       }
     : undefined;
+}
+
+function openNamedTokens(): NamedTokenStore {
+  if (namedTokensStore !== undefined) return namedTokensStore;
+  namedTokensStore = new NamedTokenStore(
+    {
+      read: () => (existsSync(namedTokenFile) ? readFileSync(namedTokenFile) : undefined),
+      write: (data, mode) => {
+        mkdirSync(dataDir, { recursive: true });
+        writeFileSync(namedTokenFile, data, { mode });
+      },
+    },
+    secureTokenCipher(),
+  );
+  return namedTokensStore;
+}
+
+/** Opens (and on first start creates) the shared token and named tokens after the app is ready. */
+function openTokens(): TokenStore {
+  if (tokens !== undefined) return tokens;
+  openNamedTokens();
   tokens = new TokenStore(
     {
       read: () => (existsSync(tokenFile) ? readFileSync(tokenFile) : undefined),
@@ -375,7 +453,7 @@ function openTokens(): TokenStore {
         writeFileSync(tokenFile, data, { mode });
       },
     },
-    cipher,
+    secureTokenCipher(),
   );
   return tokens;
 }
@@ -383,6 +461,14 @@ function openTokens(): TokenStore {
 function tokenStorage(): TokenStorage {
   return tokens?.storage ?? "plain";
 }
+
+const permissionStore = new PermissionStore({
+  read: () => (existsSync(permissionsFile) ? readFileSync(permissionsFile, "utf8") : undefined),
+  write: (text) => {
+    mkdirSync(dataDir, { recursive: true });
+    writeFileSync(permissionsFile, text, { encoding: "utf8", mode: 0o600 });
+  },
+});
 
 const hub = new AgentHub({
   screens,
@@ -400,6 +486,17 @@ const hub = new AgentHub({
   },
   screenshotMaxSide: SCREENSHOT_MAX_SIDE,
   macros: macroStore,
+  permissionStore,
+  namedTokens: () => namedTokensStore?.metadata() ?? [],
+  apkStat: (path) => {
+    try {
+      const stat = statSync(path);
+      return { isFile: stat.isFile(), size: stat.size };
+    } catch {
+      return undefined;
+    }
+  },
+  speak: (text) => speakText(speechDetection, text),
 });
 
 ipcMain.handle(IPC.agentsState, (event) => (isTrusted(event) ? hub.state() : undefined));
@@ -410,13 +507,43 @@ ipcMain.handle(IPC.regenerateToken, (event) => {
   if (isTrusted(event)) openTokens().regenerate();
 });
 
+ipcMain.handle(IPC.namedTokens, (event) => (isTrusted(event) ? openNamedTokens().list() : []));
+
+ipcMain.handle(IPC.createNamedToken, (event, rawName: unknown) => {
+  if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
+  const name = tokenNameSchema.safeParse(rawName);
+  if (!name.success) return { ok: false, error: firstIssue(name.error) };
+  try {
+    const token = openNamedTokens().create(name.data);
+    hub.notifyState();
+    return { ok: true, token };
+  } catch (error) {
+    return { ok: false, error: errorText(error) };
+  }
+});
+
+ipcMain.handle(IPC.revokeNamedToken, (event, rawId: unknown) => {
+  if (!isTrusted(event)) return;
+  const id = namedTokenIdSchema.safeParse(rawId);
+  if (!id.success) return;
+  const removed = openNamedTokens().revoke(id.data);
+  if (removed !== undefined) hub.revokeNamedToken(removed.name);
+});
+
+ipcMain.handle(IPC.revokePermission, (event, rawId: unknown) => {
+  if (!isTrusted(event)) return;
+  const id = promptIdSchema.safeParse(rawId);
+  if (id.success) hub.revokePermission(id.data);
+});
+
 ipcMain.handle(IPC.setPaused, (event, paused: unknown) => {
   if (isTrusted(event) && typeof paused === "boolean") hub.setPaused(paused);
 });
 
-ipcMain.on(IPC.answerPermission, (event, rawId: unknown, allow: unknown) => {
+ipcMain.on(IPC.answerPermission, (event, rawId: unknown, rawAnswer: unknown) => {
   const id = promptIdSchema.safeParse(rawId);
-  if (isTrusted(event) && id.success && typeof allow === "boolean") hub.answerPermission(id.data, allow);
+  const answer = permissionAnswerSchema.safeParse(rawAnswer);
+  if (isTrusted(event) && id.success && answer.success) hub.answerPermission(id.data, answer.data);
 });
 
 ipcMain.on(IPC.captureResult, (event, raw: unknown) => {
@@ -719,6 +846,193 @@ ipcMain.handle(IPC.gamesForegroundApp, async (event, rawSerial: unknown): Promis
     return { ok: false, error: errorText(error) };
   }
 });
+
+// ---- Rescue a phone with a dead screen ----
+
+ipcMain.handle(IPC.wifiPair, async (event, raw: unknown): Promise<RescueActionResult> => {
+  if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
+  const parsed = wifiPairSchema.safeParse(raw);
+  if (!parsed.success) return { ok: false, error: firstIssue(parsed.error) };
+  return pairAndConnect(runAdb, parsed.data);
+});
+
+ipcMain.handle(IPC.fastbootIdentify, async (event, raw: unknown): Promise<FastbootIdentifyResult> => {
+  if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
+  const parsed = fastbootIdentifySchema.safeParse(raw);
+  if (!parsed.success) return { ok: false, error: firstIssue(parsed.error) };
+  try {
+    const runFastboot = createFastbootRunner(fastbootPathFor(adbPath));
+    return { ok: true, info: await identifyFastboot(runFastboot, parsed.data.serial) };
+  } catch (error) {
+    return { ok: false, error: errorText(error) };
+  }
+});
+
+ipcMain.handle(IPC.fastbootReboot, async (event, raw: unknown): Promise<FastbootRebootResult> => {
+  if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
+  const parsed = fastbootRebootSchema.safeParse(raw);
+  if (!parsed.success) return { ok: false, error: firstIssue(parsed.error) };
+  try {
+    await rebootFromFastboot(createFastbootRunner(fastbootPathFor(adbPath)), parsed.data.serial);
+    return { ok: true, message: `Rebooted ${parsed.data.serial}. The phone leaves the bootloader and starts Android.` };
+  } catch (error) {
+    return { ok: false, error: errorText(error) };
+  }
+});
+
+function sdkToolsForCurrentPlatform(): {
+  readonly root: string | undefined;
+  readonly tools: ReturnType<typeof resolveSdkTools>;
+  readonly images: ReturnType<typeof readInstalledImages>;
+} {
+  const root = resolveSdkRoot(config, { platform: process.platform, homeDir: homedir(), exists: existsSync });
+  const tools = root === undefined ? {} : resolveSdkTools(root, process.platform, existsSync);
+  const images = root === undefined ? [] : readInstalledImages(root);
+  return { root, tools, images };
+}
+
+ipcMain.handle(IPC.emulatorInfo, (event, raw: unknown): EmulatorInfo => {
+  const parsed = emulatorCreateSchema.safeParse(raw);
+  if (!isTrusted(event) || !parsed.success) {
+    return buildEmulatorInfo(undefined, {}, [], undefined);
+  }
+  const { root, tools, images } = sdkToolsForCurrentPlatform();
+  return buildEmulatorInfo(root, tools, images, parsed.data.product);
+});
+
+ipcMain.handle(IPC.emulatorCreate, async (event, raw: unknown): Promise<EmulatorCreateResult> => {
+  if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
+  const parsed = emulatorCreateSchema.safeParse(raw);
+  if (!parsed.success) return { ok: false, error: firstIssue(parsed.error) };
+  const { root, tools, images } = sdkToolsForCurrentPlatform();
+  if (root === undefined) {
+    return {
+      ok: false,
+      error: "Android SDK was not found. Install Android Studio, or set ANDROID_HOME to the Android SDK folder.",
+    };
+  }
+  if (tools.avdmanagerPath === undefined) {
+    return {
+      ok: false,
+      error: "avdmanager was not found in the SDK. Install Android SDK command-line tools (cmdline-tools;latest) with sdkmanager.",
+    };
+  }
+  if (tools.emulatorPath === undefined) {
+    return { ok: false, error: "The Android emulator was not found in the SDK. Install it with sdkmanager \"emulator\"." };
+  }
+  const plan = planTwin(images, parsed.data.product);
+  if (!plan.ok) return { ok: false, error: plan.error, sdkmanagerCommand: plan.sdkmanagerCommand };
+  try {
+    try {
+      await runSdkTool(tools.avdmanagerPath, plan.createArgs, { platform: process.platform });
+    } catch (error) {
+      if (plan.profile.id === "pixel") throw error;
+      const fallbackArgs = plan.createArgs.map((arg) => (arg === plan.profile.id ? "pixel" : arg));
+      await runSdkTool(tools.avdmanagerPath, fallbackArgs, { platform: process.platform });
+    }
+    const child = spawn(tools.emulatorPath, [...plan.emulatorArgs], { windowsHide: true, stdio: "ignore" });
+    emulatorChildren.add(child);
+    child.once("exit", () => emulatorChildren.delete(child));
+    child.once("error", (error) => {
+      emulatorChildren.delete(child);
+      console.error("Could not start the Android emulator:", error);
+    });
+    child.unref();
+    return {
+      ok: true,
+      avdName: plan.avdName,
+      message: `Created ${plan.avdName} with Android ${plan.image.apiLevel} (${plan.profile.name}) and started it. It appears in the device list as emulator-5554 after it boots.`,
+    };
+  } catch (error) {
+    return { ok: false, error: `Could not create the emulator twin: ${errorText(error)}` };
+  }
+});
+
+ipcMain.handle(IPC.rescueFolders, async (event, raw: unknown): Promise<SdcardListResult> => {
+  if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
+  const parsed = rescueSerialSchema.safeParse(raw);
+  if (!parsed.success) return { ok: false, error: firstIssue(parsed.error) };
+  const serial = parsed.data.serial;
+  try {
+    const listing = await runAdb(["-s", serial, "shell", "ls", "-1p", "/sdcard"], { timeoutMs: 15_000 });
+    let whatsapp = false;
+    try {
+      await runAdb(
+        ["-s", serial, "shell", "ls", "-1", "/sdcard/Android/media/com.whatsapp/WhatsApp/Media"],
+        { timeoutMs: 10_000 },
+      );
+      whatsapp = true;
+    } catch {
+      whatsapp = false;
+    }
+    return { ok: true, folders: parseSdcardFolders(listing.toString("utf8"), whatsapp) };
+  } catch (error) {
+    return { ok: false, error: errorText(error) };
+  }
+});
+
+ipcMain.handle(IPC.rescueChooseFolder, async (event): Promise<ChooseFolderResult> => {
+  if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
+  const parent = BrowserWindow.fromWebContents(event.sender);
+  const options = {
+    title: "Choose a folder for copied phone files",
+    properties: ["openDirectory", "createDirectory"] as ("openDirectory" | "createDirectory")[],
+  };
+  const picked = parent === null ? await dialog.showOpenDialog(options) : await dialog.showOpenDialog(parent, options);
+  const chosen = picked.filePaths[0];
+  if (picked.canceled || chosen === undefined) {
+    return { ok: false, error: "No folder was chosen.", cancelled: true };
+  }
+  pullDestination = chosen;
+  return { ok: true, path: chosen };
+});
+
+ipcMain.handle(IPC.rescuePullFolder, async (event, raw: unknown): Promise<PullFolderResult> => {
+  const parsed = pullFolderSchema.safeParse(raw);
+  if (!isTrusted(event)) return { ok: false, folder: "", error: "Not allowed." };
+  if (!parsed.success) return { ok: false, folder: "", error: firstIssue(parsed.error) };
+  const { serial, folder } = parsed.data;
+  const destination = pullDestination;
+  if (destination === undefined) {
+    return { ok: false, folder, error: "Choose a PC folder before copying files." };
+  }
+  try {
+    const output = await runAdb(["-s", serial, "pull", `/sdcard/${folder}`, destination], {
+      timeoutMs: 10 * 60_000,
+    });
+    const summary = parseAdbPullOutput(output.toString("utf8"));
+    const sizeText = summary.bytes === undefined ? "" : ` (${formatBytes(summary.bytes)})`;
+    const copiedTo = join(destination, localFolderName(folder));
+    return {
+      ok: true,
+      folder,
+      filesPulled: summary.filesPulled,
+      filesSkipped: summary.filesSkipped,
+      ...(summary.bytes === undefined ? {} : { bytes: summary.bytes }),
+      message: `Copied ${summary.filesPulled} file${summary.filesPulled === 1 ? "" : "s"}${sizeText} from /sdcard/${folder} to ${copiedTo}.`,
+    };
+  } catch (error) {
+    return { ok: false, folder, error: errorText(error) };
+  }
+});
+
+ipcMain.handle(IPC.rescueSpeechInfo, (event): SpeechInfo => {
+  if (!isTrusted(event)) return { available: false, backend: "none", reason: "Not allowed." };
+  return speechDetection.info;
+});
+
+ipcMain.handle(IPC.rescueSpeak, async (event, raw: unknown): Promise<RescueActionResult> => {
+  if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
+  const parsed = speakSchema.safeParse(raw);
+  if (!parsed.success) return { ok: false, error: firstIssue(parsed.error) };
+  try {
+    await speakText(speechDetection, parsed.data.text);
+    return { ok: true, message: "Spoke the voice step on the PC." };
+  } catch (error) {
+    return { ok: false, error: errorText(error) };
+  }
+});
+
 void app.whenReady().then(async () => {
   globalShortcut.register(PAUSE_SHORTCUT, () => hub.setPaused(!hub.isPaused()));
   openTokens();
@@ -726,7 +1040,13 @@ void app.whenReady().then(async () => {
     await startMcpHttp({
       port: config.mcpPort,
       hub,
-      checkToken: (token) => openTokens().matches(token),
+      checkToken: (token) => {
+        if (openTokens().matches(token)) return { kind: "shared" };
+        const named = openNamedTokens().resolve(token);
+        return named === undefined
+          ? undefined
+          : { kind: "named", id: named.id, name: named.name, slot: named.slot };
+      },
       buildServer: (session) => buildMcpServer(session, hub),
       openSession: (session, clientName) => {
         hub.openSession(session, clientName);
@@ -741,4 +1061,8 @@ void app.whenReady().then(async () => {
   }
 });
 
-app.on("will-quit", () => globalShortcut.unregisterAll());
+app.on("will-quit", () => {
+  globalShortcut.unregisterAll();
+  for (const child of emulatorChildren) child.kill();
+  emulatorChildren.clear();
+});

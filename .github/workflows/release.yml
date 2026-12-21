@@ -52,6 +52,12 @@ jobs:
       - name: Install rpm tools
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y rpm libarchive-tools
+      - name: Install Rust
+        if: runner.os == 'Windows'
+        uses: dtolnay/rust-toolchain@stable
+      - name: Build the Windows camera helper
+        if: runner.os == 'Windows'
+        run: cargo build --release --manifest-path native/camera-helper/Cargo.toml
       - run: pnpm install --frozen-lockfile
       # TODO: Sign the Windows installer and executable with SignPath Foundation once approved
       # (QUESTIONS.md #2). Until then Windows builds are unsigned and SmartScreen warns.

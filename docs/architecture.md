@@ -1,6 +1,6 @@
 # Architecture
 
-Status: design for Ghosthands. The **Phase** column in section 12 says what is
+Status: design for Ghosthands. The **Phase** column in section 13 says what is
 built. Everything else is the plan, and it will change as I learn.
 
 Ghosthands is a desktop app that sits between Android devices and the AI
@@ -95,7 +95,9 @@ download. Still open: see [QUESTIONS.md](../QUESTIONS.md).
   connection (USB, Wi-Fi, emulator).
 - The UI lists every device. Ready devices get a live tile. Unauthorized or
   offline devices say what to do next.
-- Wireless pairing (`adb pair` / `adb connect`) gets a small UI later.
+- Wireless pairing (`adb pair` / `adb connect`) is built in Rescue mode as a
+  small dialog, along with Wi-Fi serials in the device list. Untested on
+  hardware.
 
 ---
 
@@ -173,6 +175,10 @@ Then the agent works on the **main screen** instead, and the UI says so.
 - **Tokens:** "Add an agent" creates `gh_` + 32 random bytes, shows it once
   with a ready Claude Code command and JSON, and stores only its SHA-256 in
   `agents.json` in the app's data folder.
+- **Named tokens:** the Agents card can create named tokens with their own
+  colour and creation date, stored encrypted with safeStorage like the shared
+  token. Requests with a named token use that fixed name and are shown as
+  verified. They can be revoked at any time.
 - **Coordinates:** agents only see screenshot pixels. Screenshots are the
   video scaled so the longest side is at most 1280 px, `ui_tree` gives each
   element's centre in the same pixels, and input tools map them back to the
@@ -180,8 +186,12 @@ Then the agent works on the **main screen** instead, and the UI says so.
 - **Never hidden:** an agent can only act on a device whose screen is open in
   the window. When it needs one, the screen opens by itself. Screenshots come
   from that window (it keeps decoding when minimised).
-- **Stdio bridge:** not built yet. Clients that only start local commands
-  can't connect until it is.
+- **Stdio bridge:** built in `packages/mcp-bridge` as `ghosthands-mcp`. It
+  forwards stdio MCP calls to the running app on `127.0.0.1` with
+  `GHOSTHANDS_TOKEN`, and Configure agents writes it for Claude Desktop.
+- **QA and clipboard tools:** `find_element`, `wait_for_element`, selector
+  `tap_element`, `install_apk`, `clear_app_data`, bounded `logcat`, and phone
+  clipboard get/set behind the separate clipboard permission.
 
 ---
 
@@ -198,14 +208,18 @@ Then the agent works on the **main screen** instead, and the UI says so.
 - An **audit log** records every action with agent, device, time and
   arguments (text input is redacted unless the user turns that off).
 - A device can be marked **read-only**: agents can look but not act.
-- **As built (phase 3):** two capabilities, *view* (screenshot, ui_tree,
-  list_packages) and *control* (input, launch_app); control implies view.
-  Answers last until the app quits. A call waits up to 50 s for the prompt,
-  then tells the agent to retry; the prompt stays open. Ctrl+Alt+P (or the
-  Pause button) pauses all agents. The action log is
-  `logs/actions.jsonl` in the app's data folder, and never contains typed
-  text, only its length. Presence badges show agents active in the last two
-  minutes.
+- **As built (phase 3, extended):** capabilities are *view* (screenshot,
+  ui_tree, find_element, wait_for_element, list_packages, logcat), *control*
+  (input, launch_app, install_apk, clear_app_data), *clipboard* (phone
+  clipboard only), plus camera and audio. Control implies view. Answers last
+  until the app quits, or can be remembered for a device with "Always allow
+  for this device" and revoked in the Agents card. A call waits up to 50 s
+  for the prompt, then tells the agent to retry; the prompt stays open.
+  Ctrl+Alt+P (or the Pause button) pauses all agents, including remembered
+  permissions. The action log
+  is `logs/actions.jsonl` in the app's data folder, and never contains typed
+  text or clipboard contents, only their lengths. Presence badges show agents
+  active in the last two minutes.
 
 ---
 
@@ -336,11 +350,42 @@ with the macro list.
 | 3     | MCP server, agent tokens, screenshot/ui_tree/input tools, agent cursors, permissions, action log | built, testing |
 | 4     | Macros: record, edit and replay; run_macro and save_macro for agents                    | built       |
 | 5     | Rooms (virtual displays) with main-screen fallback, auto-opening tiles                  | built, untested on real hardware |
-| 6     | Cameras, mic, device audio for agents; presence badges                                  | camera and audio mode built, untested on real hardware; Windows virtual camera comes with the native helper; agent streams planned |
+| 6     | Cameras, mic, device audio for agents; presence badges                                  | camera and audio mode built, untested on real hardware; Windows virtual camera built (compiles, unit tests), untested with real apps; agent streams planned |
 | 7     | Installers and releases (unsigned); OBS output                                          | installers configured, first release pending; OBS planned |
 | later | Script API and typed SDKs (unpublished), Use mode, Games mode                           | built; Games mode untested on real hardware |
 | later | Multi-phone grid and bulk macro runs                                                     | built, untested on real hardware |
-| later | Windows virtual camera, game tools for agents, wireless pairing UI                      | planned       |
+| later | Rescue: Wi-Fi pairing and devices, fastboot identify, emulator twin, rehearsal with speech, file rescue | built, untested on hardware |
+| later | Named tokens, always-allow permissions, QA tools, agent clipboard, stdio bridge         | built, untested on hardware |
+| later | Windows virtual camera (Media Foundation on Windows 11, DirectShow on Windows 10)       | built (compiles, unit tests); untested with real apps |
+| later | Game tools for agents                                                                    | planned       |
+| 1.1   | Bootloader and recovery wizard for Pixels                                                | planned       |
+| 2.0   | More device kinds via drivers                                                            | planned       |
+| post-1.0 | Rescue extras and Ghosthands for Android on-device app                                | planned       |
+
+### Roadmap
+
+- **1.1: bootloader and recovery wizard for Pixels.** Checks bootloader
+  state; unlocks with a typed confirmation and a full-wipe warning; downloads
+  factory images after showing Google's terms; installs Magisk from official
+  releases; restores stock; re-roots after an OTA. Repair path: `adb sideload`
+  of a signed OTA on locked phones keeping data, and factory flash without
+  wipe on unlocked phones. Agents read state only. Every flash, unlock or wipe
+  needs a user click every time, never always-allow.
+- **2.0: more device kinds via drivers.** Each driver provides a video source
+  and an input sink, with an optional UI tree:
+  - adb devices: Android TV, Meta Quest, retro handhelds.
+  - PCs via a small device agent.
+  - PlayStation via chiaki-ng as a separate process (AGPL).
+  - Xbox via Greenlight.
+  - Nintendo Switch on Atmosphere using sys-botbase and SysDVR, with
+    automatic install and update of Atmosphere and Hekate from official
+    releases; never sigpatches, key handling or game installers.
+  - Nintendo 3DS, PlayStation Vita, and HDMI capture plus an RP2040 HID kit.
+  - Online-play automation carries a ban warning.
+- **Post-1.0 rescue extras:** Pico HID playback and microphone speech-to-text
+  feedback.
+- **Ghosthands for Android:** an on-device app using an accessibility
+  service, post-1.0. There is no iOS app.
 
 ---
 
@@ -354,7 +399,7 @@ layout. Underneath they share the same hub, sessions and permissions.
 | **Agents**                   | Built: today's tile grid with agent cursors, presence badges, the activity list and permission prompts. |
 | **Grid**                     | Built, untested on real hardware: reduced tiles for every open phone screen and room, pick a tile to focus it, and run a macro on selected screens at once. |
 | **Use**                      | Built: one large screen for using the phone yourself, with keyboard, mouse and clipboard.               |
-| **Camera, mic, speaker**     | Camera core built, untested on real hardware: live preview, the Linux virtual camera (v4l2loopback with ffmpeg), and audio through VB-Cable on Windows and PipeWire on Linux. The Windows virtual camera comes with the native helper: `MFCreateVirtualCamera` on Windows 11, and a DirectShow filter on Windows 10 (registered with admin rights once at install; Media Foundation-only apps such as the Windows Camera app will not see it). |
+| **Camera, mic, speaker**     | Camera core built, untested on real hardware: live preview, the Linux virtual camera (v4l2loopback with ffmpeg), and audio through VB-Cable on Windows and PipeWire on Linux. The Windows virtual camera is built (compiles, unit tests) and untested with real apps: `MFCreateVirtualCamera` on Windows 11, and a DirectShow filter on Windows 10 (registered with admin rights once at install; Media Foundation-only apps such as the Windows Camera app will not see it). |
 | **Games**                    | Built, untested on real hardware: playing phone games from the PC with key, mouse and gamepad mapping and profiles per app. Game macros and MCP tools for game-playing agents are planned. |
 
 **Rule for every mode:** the "agent is never hidden" guarantees don't depend

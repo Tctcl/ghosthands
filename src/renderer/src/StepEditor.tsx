@@ -1,4 +1,5 @@
 import type { MacroStep, MacroTarget } from "../../shared/macros.js";
+import { keyStepLabel } from "../../shared/rescue.js";
 
 function percent(value: number): string {
   return `${Math.round(value * 100)}%`;
@@ -28,11 +29,19 @@ export function describeMacroStep(step: MacroStep): string {
       return `Type ${JSON.stringify(shown)}`;
     }
     case "key":
-      return `Press ${step.key}`;
+      return `Press ${keyStepLabel(step.key, step.modifiers)}`;
     case "wait":
       return `Wait ${step.ms} ms`;
     case "launch_app":
       return `Open ${step.package}`;
+    case "checkpoint": {
+      const shown = step.text.length > 60 ? `${step.text.slice(0, 59)}…` : step.text;
+      return `Check for ${JSON.stringify(shown)}`;
+    }
+    case "voice": {
+      const shown = step.text.length > 60 ? `${step.text.slice(0, 59)}…` : step.text;
+      return `Say ${JSON.stringify(shown)}`;
+    }
   }
 }
 

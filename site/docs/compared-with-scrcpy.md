@@ -1,9 +1,9 @@
 ---
-title: Compared with scrcpy
-description: An honest comparison of Ghosthands and scrcpy: what scrcpy does better, what Ghosthands adds, and which to choose.
+title: Compared with other tools
+description: An honest comparison of Ghosthands with scrcpy, Vysor, Microsoft Phone Link, DroidCam, Appium and mobile-mcp, based on their official documentation.
 sidebar:
   order: 13
-  label: Compared with scrcpy
+  label: Compared with other tools
 ---
 
 Ghosthands is not a replacement for the scrcpy desktop app, and it is not a fork of it. Ghosthands bundles
@@ -34,20 +34,91 @@ includes its licence with releases. The pinned server is checked against a SHA-2
 | Script API | Works today | Local HTTP API on `127.0.0.1` for cron jobs, scripts and CI. |
 | TypeScript and Python SDKs | In the repository, not published | Typed clients for the script API. Install from the repository until they reach npm and PyPI. |
 | Games mode | Works today, untested on real hardware | Key, mouse and gamepad mapping for phone games, with a profile per app. Game tools for agents are coming. |
-| Camera, mic and speaker mode | Camera core works today, untested on real hardware | Live phone camera preview, the Linux virtual camera (v4l2loopback with ffmpeg), and audio through VB-Cable on Windows and PipeWire on Linux. Phone camera as a PC camera. The Windows virtual camera comes with the native helper. |
+| Camera, mic and speaker mode | Camera core works today, untested on real hardware | Live phone camera preview, the Linux virtual camera (v4l2loopback with ffmpeg), and audio through VB-Cable on Windows and PipeWire on Linux. Phone camera as a PC camera. The Windows virtual camera is built (compiles, unit tests) and untested with real apps. |
 | Many phones | Works today, untested on real hardware | Multi-phone grid and rooms, where one agent gets a virtual display instead of taking over the main screen, plus bulk macro runs. |
+| Rescue and Wi-Fi | Works today, untested on hardware | Pair and connect over Wi-Fi, identify a phone in fastboot, rehearse the dead-screen route on an emulator twin with speech, and copy files off. |
+| Named tokens, always-allow permissions, QA tools and agent clipboard | Works today, untested on hardware | Named tokens with their own colour and verified status, remembered per-device grants that can be revoked, element search and wait tools, install and clear tools, bounded logcat, and phone clipboard access behind its own permission. |
 | Agent camera, mic and audio streams | Coming | Permission-gated streams for agents, with live presence badges. |
 | OBS output | Later | A local browser source per stream, with no driver needed. |
-| Stdio bridge | Later | Lets MCP clients that only start local commands connect to the running app. |
+| Stdio bridge | Works today, untested on hardware | Lets MCP clients that only start local commands connect to the running app. |
 
 The short version: scrcpy is lighter and has more video options. Ghosthands adds agents, permissions, macros,
-scripts, the script API, Games mode, rooms and the multi-phone grid, and the camera core, with the Windows virtual
-camera and game tools for agents still coming.
+scripts, the script API, Games mode, rooms and the multi-phone grid, the camera core and Rescue mode, with game tools
+for agents still coming.
+
+## Full comparison
+
+The table was compiled on 2026-12-21 from each tool's official documentation. Sources are listed below.
+
+- **Yes:** available in the free or standard version.
+- **Partial:** limited, platform-specific, built but untested on real hardware, or not yet published.
+- **Paid:** available only in a paid tier.
+- **No:** not offered, or not found in the official sources reviewed.
+
+For Ghosthands, **Partial** marks a feature that is built but untested on real hardware, only partly available, or
+not yet published.
+
+| Feature | Ghosthands | scrcpy | Vysor | Microsoft Phone Link | DroidCam | Appium | mobile-mcp |
+| ------- | ---------- | ------ | ----- | -------------------- | -------- | ------- | ---------- |
+| Price and licence | Yes. Free, MIT licence. Installers configured; first release pending. | Yes. Free, Apache-2.0. | Partial. Free tier; Pro is paid (monthly, annual or lifetime). Proprietary. | Yes. Free with Windows 10 or 11. Proprietary. | Partial. Free standard definition; HD and Pro are paid. Proprietary. | Yes. Free, Apache-2.0. | Yes. Free, Apache-2.0. Optional paid cloud service. |
+| Open source | Yes. MIT. | Yes. Apache-2.0. | No. Proprietary. | No. Proprietary. | No. Proprietary. | Yes. Apache-2.0. | Yes. Apache-2.0. |
+| Windows, Linux and macOS | Partial. Windows 10, 11 and Linux (x64). macOS not built yet. | Yes. Linux, Windows and macOS. | Yes. Windows, macOS, Linux and web. | Partial. Windows 10 and 11 only. | Partial. Windows 10, 11 and Linux client. No macOS client. | Yes. Cross-platform server. iOS driver needs macOS and Xcode. | Partial. Android on Windows, Linux and macOS. iOS needs macOS and Xcode. |
+| Screen mirroring and control | Yes. Use mode: live screen, mouse, keyboard and explicit clipboard keys. | Yes. Mirrors and controls Android over USB or TCP/IP. | Yes. Mirrors and controls Android and iOS. | Partial. Phone screen on supported Android 10+ devices with Link to Windows. | No. Camera feed only; no screen mirroring. | No. Automation framework; no live mirror window. | Partial. Screenshots, accessibility tree and input tools. Live pane through a Claude Code plugin, not a desktop mirror. |
+| Keyboard and clipboard | Yes. Keyboard and mouse; explicit Ctrl+C, Ctrl+V and Ctrl+X clipboard. Tested on a Pixel 7 Pro. | Yes. Keyboard and mouse; copy and paste both ways. | Yes. Keyboard and mouse; copy and paste both ways. | Partial. Mouse and keyboard control; cross-device copy and paste on select devices only. | No. Not offered. | Partial. Text input and clipboard commands through WebDriver; no interactive mirror keyboard. | Yes. Types text, presses buttons and reads or replaces the device clipboard. |
+| Audio forwarding | Partial. Built, untested on real hardware. Phone mic and device audio routing through VB-Cable on Windows or PipeWire on Linux. | Yes. Android 11+ by default. Microphone source available. | Paid. Audio mirroring in Vysor Pro. Android 10+ or iOS. | Partial. Audio player for linked device media; no general screen audio stream documented. | Partial. Phone microphone audio capture; not device audio playback. | No. Not offered. | No. Not offered. |
+| Phone camera as webcam | Partial. Linux virtual camera built, untested on real hardware. Windows virtual camera built (compiles, unit tests), untested with real apps. | Partial. Camera mirroring on Android 12+. Webcam through V4L2 on Linux only. | No. Not offered. | Yes. Windows 11 connected camera. Android 10+ and Link to Windows 1.24022+. | Yes. Main feature. Standard definition free; HD paid. | No. Not offered. | No. Not offered. |
+| Phone mic as PC mic | Partial. Built, untested on real hardware. Needs VB-Cable on Windows or PipeWire on Linux, installed by you. | Partial. Captures the phone mic with `--audio-source=mic`; no virtual mic device built in. | No. Not documented. | No. Not offered. | Yes. Audio capture from the phone microphone. | No. Not offered. | No. Not offered. |
+| Game key mapping and gamepad | Partial. Games mode built, untested on real hardware. Keys, mouse, gamepad and profiles per app. Game tools for agents planned. | Partial. Gamepad simulation and keyboard or mouse input; no game key-mapping profiles. | No. Not documented. | No. Mouse and keyboard only; some games may not respond. | No. Not offered. | No. Not offered. | No. Not offered. |
+| Macros | Yes. Record, edit and replay steps in the app, over MCP or through the script API. | No. Not offered. | No. Not documented. | No. Not offered. | No. Not offered. | No. No macro recorder; tests are code. | Partial. Batch tool sequences in one call; no saved macro library. |
+| Scripting API and SDKs | Partial. Local HTTP script API works today. TypeScript and Python SDKs are in the repository, not published to npm or PyPI. | No. Command-line flags only; no API or SDK. | No. MCP and embedded viewer only; no scripting API or SDK documented. | No. Not offered. | No. Windows client command-line options only; no SDK. | Yes. W3C WebDriver API and official Java, Python, Ruby and .NET clients. | Partial. MCP server plus companion mobilecli CLI and JSON-RPC API and mobilewright test library. |
+| AI agent support (MCP) | Yes. MCP server on 127.0.0.1:47110 with a token. Stdio bridge built and untested on hardware. | No. No built-in MCP server. | Paid. MCP server in the desktop app, Vysor Pro only. One secret URL for all devices. | No. Not offered. | No. Not offered. | Yes. Official Appium MCP server maintained by the Appium team. | Yes. MCP server for Android and iOS. Optional bearer token on the HTTP mode. |
+| Visible agent actions and permissions | Yes. Agent cursors, presence badges, permission prompts, pause all with Ctrl+Alt+P and an action log. No shell tool. | No. Not offered. | No. No on-screen cursors or per-action approval documented. | No. Not offered. | No. Not offered. | No. No built-in cursors or approval prompts. | No. No on-screen cursors or approval prompts; optional bearer token in HTTP mode. |
+| Many phones at once | Partial. Multi-phone Grid view and bulk macro runs built, untested on real hardware. | Partial. One phone per window; run more instances with `--serial`. | Partial. One MCP server lists all connected devices; Pro shows all Android displays. | Partial. Links several Android devices and switches between them; not side by side. | Yes. Windows client connects up to 3 phones at once. | Yes. Parallel server processes and driver sessions. | Partial. Lists multiple devices; no grid or parallel control documented. |
+| Virtual displays | Partial. Rooms built, untested on real hardware. Falls back to the main screen if an app refuses. | Yes. With `--new-display`. | Partial. Pro mirrors all Android displays; no virtual display creation documented. | No. Not offered. | No. Not offered. | No. Not offered. | No. Not offered. |
+| Works offline and no account | Yes. Local app, no account. Windows can download adb after showing Google's terms; Linux uses your installed adb. | Yes. No account, no ads, no internet required. | Partial. Free USB mirroring runs locally; Pro licence is tied to a Vysor account. | No. Needs a Microsoft account on both devices and the same Wi-Fi network. | Yes. Local Wi-Fi or USB; no account for the free version. Pro bought through the app store. | Yes. Runs locally; no account. Cloud services optional. | Partial. Runs locally, no account. Anonymous telemetry on by default, can be turned off; cloud service optional. |
+| Data rescue for broken screens | Partial. Rescue mode built, untested on real hardware. Wi-Fi pairing, fastboot identify, emulator twin, speech and file copy off, without bypassing the lock screen. | No. No rescue mode. Needs USB debugging and authorization; OTG mode controls without USB debugging but does not mirror. | No. No rescue mode. Needs USB debugging or Developer Mode and approval on the phone. | No. No rescue mode. Pairing needs the phone screen on and a QR scan or code. | No. Camera stream only. | No. No rescue feature; needs a working, authorized device. | No. No rescue feature; needs adb or Xcode and an authorized device. |
+
+## Sources
+
+Facts were taken from these official pages and documentation on 2026-12-21. Absence of a feature in the table means
+it was not found in these sources, not that no third-party add-on exists.
+
+- **Ghosthands:** [Architecture](../architecture/) and the pages in these docs. The website has the same table and a
+  coverage chart.
+- **scrcpy:** [README](https://github.com/Genymobile/scrcpy),
+  [audio](https://github.com/Genymobile/scrcpy/blob/master/doc/audio.md),
+  [camera](https://github.com/Genymobile/scrcpy/blob/master/doc/camera.md),
+  [V4L2](https://github.com/Genymobile/scrcpy/blob/master/doc/v4l2.md),
+  [gamepad](https://github.com/Genymobile/scrcpy/blob/master/doc/gamepad.md),
+  [virtual display](https://github.com/Genymobile/scrcpy/blob/master/doc/virtual-display.md) and
+  [FAQ](https://github.com/Genymobile/scrcpy/blob/master/FAQ.md).
+- **Vysor:** [product page](https://www.vysor.io/), [docs](https://docs.vysor.io/),
+  [Vysor Pro](https://docs.vysor.io/pro.html), [FAQ](https://docs.vysor.io/faq.html),
+  [audio](https://docs.vysor.io/manual/audio.html),
+  [copy and paste](https://docs.vysor.io/manual/copy-paste.html) and
+  [MCP](https://docs.vysor.io/manual/mcp.html).
+- **Microsoft Phone Link:** [sync page](https://www.microsoft.com/en-us/windows/sync-across-your-devices),
+  [requirements](https://support.microsoft.com/en-us/windows/apps/phonelink/phone-link-requirements-and-setup),
+  [supported devices](https://support.microsoft.com/en-us/windows/apps/phonelink/supported-devices-for-phone-link-experiences),
+  [phone screen](https://support.microsoft.com/en-us/windows/apps/phonelink/setting-up-and-using-phone-screen-in-the-phone-link),
+  [phone camera as webcam](https://support.microsoft.com/en-us/windows/apps/phonelink/use-your-mobile-device-s-camera),
+  [FAQ](https://support.microsoft.com/en-us/windows/apps/phonelink/frequently-asked-questions-about-the-phone-link) and
+  [copy and paste](https://support.microsoft.com/en-us/windows/apps/phonelink/seamlessly-transfer-content-between-your-devices).
+- **DroidCam:** [classic page](https://www.dev47apps.com/), [current app](https://droidcam.app/),
+  [help and FAQ](https://www.dev47apps.com/droidcam/help/),
+  [HD mode](https://www.dev47apps.com/droidcam/hd-mode/) and
+  [connect](https://www.dev47apps.com/droidcam/connect/).
+- **Appium:** [docs](https://appium.io/docs/en/latest/), [repository](https://github.com/appium/appium),
+  [tools](https://appium.io/docs/en/latest/ecosystem/tools/),
+  [Appium MCP](https://github.com/appium/appium-mcp),
+  [set clipboard](https://appium.github.io/appium.io/docs/en/commands/device/clipboard/set-clipboard/) and
+  [UiAutomator2 endpoints](https://appium.github.io/appium-uiautomator2-driver/latest/reference/endpoints/).
+- **mobile-mcp:** [repository](https://github.com/mobile-next/mobile-mcp).
 
 ## Same base, different goals
 
 Both tools need adb and USB debugging on the Android phone, and neither needs root. Both use scrcpy-server on the
-phone, so ghosthands still does not need scrcpy installed on your PC.
+phone, so Ghosthands still does not need scrcpy installed on your PC.
 
 scrcpy aims to be a small, focused mirroring and control tool. Ghosthands aims to be a hub where you use the phone
 yourself, run macros and scripts, and let agents act while you watch. That extra layer is why Ghosthands is heavier.

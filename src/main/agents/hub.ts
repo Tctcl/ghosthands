@@ -1,5 +1,13 @@
 import { randomUUID } from "node:crypto";
-import type { ActivityEntry, AgentsEvent, AgentsState, CaptureResult, TokenStorage } from "../../shared/agents.js";
+import type {
+  ActivityEntry,
+  AgentsEvent,
+  AgentsState,
+  CaptureResult,
+  NamedTokenInfo,
+  PermissionAnswer,
+  TokenStorage,
+} from "../../shared/agents.js";
 import { displayName, isReady, type Device } from "../../shared/devices.js";
 import { inside, mapPoint, shotSize, type Point, type Size } from "../../shared/geometry.js";
 import { listDevices, type AdbRunner } from "../adb.js";
@@ -20,6 +28,7 @@ import {
   type MacroTarget,
   type NormalizedPoint,
 } from "../../shared/macros.js";
+import { keyStepLabel } from "../../shared/rescue.js";
 import { runMacroBulk } from "../macros/bulk.js";
 import type { ScreenStartOptions } from "../screens.js";
 import {
@@ -37,6 +46,21 @@ import type { MacroStore } from "../macros/store.js";
 import { deviceSizeOf, extractDumpXml, formatUiTreeListing, isInteresting, parseUiDump, type UiNode } from "../ui-tree.js";
 import { uriSchema, type SettingsPage } from "../validate.js";
 import {
+  buildLogcatArgs,
+  describeSelector,
+  findElementsInNodes,
+  hasSelector,
+  parseInstallOutput,
+  parseLogcatLines,
+  parsePidofOutput,
+  parsePmClearOutput,
+  pathBasename,
+  validateApkPath,
+  type ElementSelector,
+  type FoundElement,
+} from "../qa.js";
+import { PermissionStore } from "./permission-store.js";
+import {
   AGENT_KEYS,
   linePath,
   scrollGesture,
@@ -46,7 +70,7 @@ import {
   type ScrollDirection,
 } from "./gestures.js";
 import { connectedAgents, nextSlot, slugNickname, uniqueNickname, type AgentSession } from "./identity.js";
-import { PermissionBroker, type Answer, type Capability } from "./permissions.js";
+import { PermissionBroker, type Answer, type Capability, type PermissionRequest } from "./permissions.js";
 
 /** An error whose message is meant for the agent. */
 export class AgentError extends Error {
@@ -104,6 +128,10 @@ export interface ScreenControl {
   wake?(serial: string, display?: string): void;
   /** Puts text on the device clipboard and pastes it where the cursor is. */
   pasteText(serial: string, text: string, display?: string): void;
+  /** Reads the phone's own clipboard through scrcpy, for an agent or script with clipboard permission. */
+  getClipboard?(serial: string, display?: string): Promise<string>;
+  /** Sets the phone's own clipboard through scrcpy, without touching the PC clipboard. */
+  setClipboard?(serial: string, text: string, display?: string): void;
   /** Starts a session in main. Optional: rooms and fallback use it when ScreenManager is available. */
   start?(serial: string, display?: string, options?: ScreenStartOptions): void;
   /** Stops one display's session without stopping the device's other screens. */
@@ -140,6 +168,27 @@ export interface HubDeps {
   readonly now?: () => Date;
   /** Saved macros, stored as one JSON file per macro. */
   readonly macros?: MacroStore;
+  /** Persistent "always allow" grants, stored in the app data folder. */
+  readonly permissionStore?: PermissionStore;
+  /** Named script tokens shown in the Agents card. */
+  readonly namedTokens?: () => readonly NamedTokenInfo[];
+  /** Checks an APK on the PC before adb installs it. */
+  readonly apkStat?: (path: string) => { readonly isFile: boolean; readonly size: number } | undefined;
+  /** Speaks a voice step on the PC, when speech is available. */
+  readonly speak?: (text: string) => Promise<void>;
+}
+
+export interface LogcatOptions {
+  readonly lines: number;
+  readonly tag?: string;
+  readonly package?: string;
+}
+
+export interface ElementSearchResult {
+  readonly device: Device;
+  readonly size: Size;
+  readonly found: boolean;
+  readonly elements: readonly FoundElement[];
 }
 
 const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -161,6 +210,7 @@ export function isAsleepFromPowerDump(output: string): boolean {
 }
 
 const SETTLE_MS = 400;
+const WAIT_FOR_ELEMENT_POLL_MS = 300;
 
 function elementKey(nickname: string, serial: string, display: string = MAIN_DISPLAY): string {
   return `${nickname}\u0000${serial}\u0000${display}`;
@@ -180,6 +230,8 @@ function capabilityLabel(capability: Capability): string {
       return "the microphone";
     case "device_audio":
       return "the device audio";
+    case "clipboard":
+      return "the clipboard";
   }
 }
 
@@ -201,12 +253,26 @@ export function summarize(tool: string, args: Readonly<Record<string, unknown>>)
       return "read the screen state";
     case "ui_tree":
       return "read the screen's elements";
+    case "find_element":
+      return "searched for an element";
+    case "wait_for_element":
+      return "waited for an element";
     case "list_packages":
       return "listed installed apps";
     case "tap":
       return `tapped at ${pointText(args["x"], args["y"])}`;
     case "tap_element":
-      return `tapped element ${String(args["index"])}`;
+      return typeof args["index"] === "number" ? `tapped element ${String(args["index"])}` : "tapped an element";
+    case "install_apk":
+      return `installed ${String(args["apk"] ?? "an APK")}`;
+    case "clear_app_data":
+      return `cleared the data of ${String(args["package"])}`;
+    case "logcat":
+      return `read the last ${String(args["lines"])} log lines`;
+    case "get_clipboard":
+      return "read the phone's clipboard";
+    case "set_clipboard":
+      return "changed the phone's clipboard";
     case "long_press":
       return `long-pressed at ${pointText(args["x"], args["y"])}`;
     case "swipe":
@@ -280,13 +346,20 @@ export class AsyncMutex {
   }
 }
 
+interface PendingPrompt {
+  readonly resolve: (answer: Answer) => void;
+  readonly request: PermissionRequest;
+  readonly deviceName: string;
+}
+
 export class AgentHub {
   private paused = false;
   private listening = false;
   private error: string | undefined;
-  private readonly prompts = new Map<string, (answer: Answer) => void>();
+  private readonly prompts = new Map<string, PendingPrompt>();
   private readonly captures = new Map<string, (result: CaptureResult) => void>();
   private readonly permissions: PermissionBroker;
+  private readonly permissionStore: PermissionStore;
   private readonly sleep: (ms: number) => Promise<void>;
   private readonly now: () => Date;
   /** Live MCP sessions by session id. */
@@ -306,24 +379,39 @@ export class AgentHub {
   constructor(private readonly deps: HubDeps) {
     this.sleep = deps.sleep ?? defaultSleep;
     this.now = deps.now ?? (() => new Date());
-    this.permissions = new PermissionBroker((request) => {
-      const session = this.findByNickname(request.agentId);
-      return new Promise<Answer>((resolve) => {
-        const id = randomUUID();
-        this.prompts.set(id, resolve);
-        this.deps.send({
-          kind: "permission",
-          prompt: {
-            id,
-            agentName: request.agentId,
-            slot: session?.slot ?? 1,
-            serial: request.serial,
-            deviceName: this.names.get(request.serial) ?? request.serial,
-            capability: request.capability,
-          },
+    this.permissionStore =
+      deps.permissionStore ??
+      new PermissionStore(
+        {
+          read: () => undefined,
+          write: () => undefined,
+        },
+        this.now,
+      );
+    this.permissions = new PermissionBroker(
+      (request) => {
+        const session = this.findByNickname(request.agentId);
+        return new Promise<Answer>((resolve) => {
+          const id = randomUUID();
+          const deviceName = this.names.get(request.serial) ?? request.serial;
+          this.prompts.set(id, { resolve, request, deviceName });
+          this.deps.send({
+            kind: "permission",
+            prompt: {
+              id,
+              agentName: request.agentId,
+              slot: session?.slot ?? 1,
+              ...(session?.verified === true ? { verified: true } : {}),
+              serial: request.serial,
+              deviceName,
+              capability: request.capability,
+            },
+          });
         });
-      });
-    });
+      },
+      undefined,
+      (request) => this.permissionStore.allows(request.agentId, request.serial, request.capability),
+    );
   }
 
   // ---- State shown in the window ----
@@ -336,8 +424,15 @@ export class AgentHub {
       paused: this.paused,
       connected: connectedAgents(this.sessions.values()),
       tokenStored: this.deps.tokenStored?.() ?? "plain",
+      namedTokens: this.deps.namedTokens?.() ?? [],
+      permissions: this.permissionStore.list(),
       rooms: this.listRooms(),
     };
+  }
+
+  /** Pushes a fresh state event after named tokens or permissions change. */
+  notifyState(): void {
+    this.pushState();
   }
 
   setListening(listening: boolean, error?: string): void {
@@ -359,6 +454,12 @@ export class AgentHub {
   openSession(session: AgentSession, clientName?: string): AgentSession {
     if (this.sessions.has(session.id)) return session;
     const others = [...this.sessions.values()];
+    if (session.verified === true && session.nameLocked === true) {
+      session.nickname = slugNickname(session.nickname);
+      this.sessions.set(session.id, session);
+      this.pushState();
+      return session;
+    }
     session.nickname = uniqueNickname(
       slugNickname(clientName),
       others.map((s) => s.nickname),
@@ -373,6 +474,9 @@ export class AgentHub {
   setNickname(session: AgentSession, nickname: string): AgentSession {
     const current = this.sessions.get(session.id);
     if (current === undefined) throw new AgentError("This session is no longer connected. Reconnect to Ghosthands.");
+    if (current.nameLocked === true) {
+      throw new AgentError("This token's name is set in the Ghosthands Agents card, so it can't be changed. Create another named token to use a different name.");
+    }
     const others = [...this.sessions.values()].filter((s) => s.id !== current.id);
     const next = uniqueNickname(
       slugNickname(nickname),
@@ -409,10 +513,54 @@ export class AgentHub {
     return undefined;
   }
 
-  answerPermission(id: string, allow: boolean): void {
-    const resolve = this.prompts.get(id);
+  answerPermission(id: string, answer: boolean | PermissionAnswer): void {
+    const entry = this.prompts.get(id);
     this.prompts.delete(id);
-    resolve?.(allow ? "allow" : "deny");
+    if (entry === undefined) return;
+    const decision: PermissionAnswer =
+      typeof answer === "boolean" ? (answer ? "allow" : "deny") : answer;
+    if (decision === "always") {
+      this.permissionStore.grant(
+        entry.request.agentId,
+        entry.request.serial,
+        entry.deviceName,
+        entry.request.capability,
+      );
+      this.pushState();
+      entry.resolve("allow");
+      return;
+    }
+    entry.resolve(decision === "allow" ? "allow" : "deny");
+  }
+
+  /** Removes a persistent "always allow" grant. The next call asks again. */
+  revokePermission(id: string): boolean {
+    const grant = this.permissionStore.revoke(id);
+    if (grant === undefined) return false;
+    this.permissions.forget({
+      agentId: grant.agentName,
+      serial: grant.serial,
+      capability: grant.capability,
+    });
+    this.pushState();
+    return true;
+  }
+
+  /** Removes a revoked named token's sessions, remembered permissions and UI state. */
+  revokeNamedToken(name: string): void {
+    const normalized = slugNickname(name);
+    const currentSessions = Array.from(this.sessions.values());
+    for (const session of currentSessions) {
+      if (session.verified === true && session.nickname === normalized) {
+        this.sessions.delete(session.id);
+      }
+    }
+    this.permissions.forgetAgent(normalized);
+    this.permissionStore.revokeAgent(normalized);
+    for (const key of Array.from(this.uiElements.keys())) {
+      if (key.startsWith(`${normalized}\u0000`)) this.uiElements.delete(key);
+    }
+    this.pushState();
   }
 
   captureResult(result: CaptureResult): void {
@@ -695,12 +843,91 @@ export class AgentHub {
     });
   }
 
+  /** Finds UI elements by text, resource id, content description or class; returns bounds in screenshot pixels. */
+  async findElements(
+    agent: AgentSession,
+    serial: string | undefined,
+    selector: ElementSelector,
+    display?: string,
+  ): Promise<ElementSearchResult> {
+    if (!hasSelector(selector)) {
+      throw new AgentError("Give at least one of text, resource_id, content_description or class to find an element.");
+    }
+    return this.act(
+      agent,
+      serial,
+      "view",
+      "find_element",
+      { ...selector },
+      async (device, activeDisplay) => {
+        const snapshot = await this.readUiSnapshot(agent, device, activeDisplay);
+        const elements = findElementsInNodes(snapshot.nodes, selector, snapshot.deviceSize, snapshot.size);
+        return { device, size: snapshot.size, found: elements.length > 0, elements };
+      },
+      display === undefined ? undefined : { display },
+    );
+  }
+
+  /** Polls the UI tree until an element matches or the timeout runs out, always bounded. */
+  async waitForElement(
+    agent: AgentSession,
+    serial: string | undefined,
+    selector: ElementSelector,
+    timeoutMs: number,
+    display?: string,
+  ): Promise<ElementSearchResult> {
+    if (!hasSelector(selector)) {
+      throw new AgentError("Give at least one of text, resource_id, content_description or class to wait for.");
+    }
+    return this.act(
+      agent,
+      serial,
+      "view",
+      "wait_for_element",
+      { ...selector, timeout_ms: timeoutMs },
+      async (device, activeDisplay) => {
+        let elapsed = 0;
+        for (;;) {
+          if (this.paused) throw new AgentError("The user paused all agents in Ghosthands. Wait until they resume.");
+          const snapshot = await this.readUiSnapshot(agent, device, activeDisplay);
+          const elements = findElementsInNodes(snapshot.nodes, selector, snapshot.deviceSize, snapshot.size);
+          if (elements.length > 0) {
+            return { device, size: snapshot.size, found: true, elements };
+          }
+          const remaining = timeoutMs - elapsed;
+          if (remaining <= 0) {
+            return { device, size: snapshot.size, found: false, elements: [] };
+          }
+          const wait = Math.min(WAIT_FOR_ELEMENT_POLL_MS, remaining);
+          await this.sleep(wait);
+          elapsed += wait;
+        }
+      },
+      { ok: (result) => result.found, ...(display === undefined ? {} : { display }) },
+    );
+  }
+
   /** Cuts the current UI tree, remembers its numbered elements and returns the text for the agent. */
   private async readUiTree(
     agent: AgentSession,
     device: Device,
     display: string = MAIN_DISPLAY,
   ): Promise<{ text: string; size: Size; elements: readonly UiTreeElement[] }> {
+    const snapshot = await this.readUiSnapshot(agent, device, display);
+    return { text: snapshot.text, size: snapshot.size, elements: snapshot.elements };
+  }
+
+  private async readUiSnapshot(
+    agent: AgentSession,
+    device: Device,
+    display: string = MAIN_DISPLAY,
+  ): Promise<{
+    readonly size: Size;
+    readonly deviceSize: Size;
+    readonly nodes: readonly UiNode[];
+    readonly text: string;
+    readonly elements: readonly UiTreeElement[];
+  }> {
     const size = await this.ensureShotSize(device.serial, display);
     const xml = await this.dumpUi(device.serial);
     if (xml === undefined) {
@@ -711,7 +938,13 @@ export class AgentHub {
     if (deviceSize === undefined) throw new AgentError("The UI tree was empty. Use a screenshot instead.");
     const listing = formatUiTreeListing(nodes, deviceSize, size);
     this.uiElements.set(elementKey(agent.nickname, device.serial, display), listing.centres);
-    return { text: listing.text, size, elements: uiTreeElementsFrom(nodes, deviceSize, listing.centres) };
+    return {
+      size,
+      deviceSize,
+      nodes,
+      text: listing.text,
+      elements: uiTreeElementsFrom(nodes, deviceSize, listing.centres),
+    };
   }
 
   async listPackages(
@@ -776,6 +1009,198 @@ export class AgentHub {
           );
         }
         await this.tapPoint(agent, device, activeDisplay, at);
+        return device;
+      },
+      display === undefined ? undefined : { display },
+    );
+  }
+
+  /** Taps the first element matching a selector from a fresh UI tree. */
+  async tapElementBySelector(
+    agent: AgentSession,
+    serial: string | undefined,
+    selector: ElementSelector,
+    display?: string,
+  ): Promise<Device> {
+    if (!hasSelector(selector)) {
+      throw new AgentError("Give at least one of text, resource_id, content_description or class to tap an element.");
+    }
+    return this.act(
+      agent,
+      serial,
+      "control",
+      "tap_element",
+      { ...selector },
+      async (device, activeDisplay) => {
+        const snapshot = await this.readUiSnapshot(agent, device, activeDisplay);
+        const found = findElementsInNodes(snapshot.nodes, selector, snapshot.deviceSize, snapshot.size);
+        const first = found[0];
+        if (first === undefined) {
+          throw new AgentError(
+            `No element matching ${describeSelector(selector)} was found on ${displayName(device)}. Take a screenshot or call find_element to see what is on screen.`,
+          );
+        }
+        await this.tapPoint(agent, device, activeDisplay, first.center);
+        return device;
+      },
+      display === undefined ? undefined : { display },
+    );
+  }
+
+  /** Installs an APK from a validated path on this PC using adb install with an argument array. */
+  async installApk(agent: AgentSession, serial: string | undefined, rawPath: string): Promise<Device> {
+    const checked = validateApkPath(rawPath);
+    if (!checked.ok) throw new AgentError(checked.error);
+    const path = checked.path;
+    if (this.deps.apkStat === undefined) {
+      throw new AgentError("APK installation isn't available in this Ghosthands build.");
+    }
+    const stat = this.deps.apkStat(path);
+    if (stat === undefined) {
+      throw new AgentError(`The APK file was not found: ${path}. Check the path and try again.`);
+    }
+    if (!stat.isFile) {
+      throw new AgentError(`That APK path is not a file: ${path}. Choose an .apk file and try again.`);
+    }
+    if (stat.size <= 0) {
+      throw new AgentError(`The APK file is empty: ${path}. Pick the full app file and try again.`);
+    }
+    return this.act(
+      agent,
+      serial,
+      "control",
+      "install_apk",
+      { apk: pathBasename(path) },
+      async (device) => {
+        const output = await this.deps.runAdb(["-s", device.serial, "install", "-r", path], { timeoutMs: 120_000 });
+        const result = parseInstallOutput(output.toString("utf8"));
+        if (!result.ok) {
+          throw new AgentError(
+            `Android could not install ${pathBasename(path)}: ${result.reason}. Check that the APK is valid for this device and try again.`,
+          );
+        }
+        return device;
+      },
+    );
+  }
+
+  /** Clears an app's data with `pm clear`; needs control permission and is logged. */
+  async clearAppData(agent: AgentSession, serial: string | undefined, packageName: string): Promise<Device> {
+    if (!PACKAGE_NAME.test(packageName)) {
+      throw new AgentError("That is not an app package name. Use a name such as com.android.chrome.");
+    }
+    return this.act(
+      agent,
+      serial,
+      "control",
+      "clear_app_data",
+      { package: packageName },
+      async (device) => {
+        const output = await this.deps.runAdb(["-s", device.serial, "shell", "pm", "clear", packageName], {
+          timeoutMs: 20_000,
+        });
+        const result = parsePmClearOutput(output.toString("utf8"));
+        if (!result.ok) {
+          throw new AgentError(
+            `Could not clear the data of ${packageName} on ${displayName(device)}: ${result.reason}. Check that the app is installed, then try again.`,
+          );
+        }
+        return device;
+      },
+    );
+  }
+
+  /** Reads the last N lines of logcat once; never streams forever. */
+  async logcat(
+    agent: AgentSession,
+    serial: string | undefined,
+    options: LogcatOptions,
+    display?: string,
+  ): Promise<{ device: Device; lines: string[] }> {
+    const validation = buildLogcatArgs("serial", {
+      lines: options.lines,
+      ...(options.tag === undefined ? {} : { tag: options.tag }),
+    });
+    if (!validation.ok) throw new AgentError(validation.error);
+    if (options.package !== undefined && !PACKAGE_NAME.test(options.package)) {
+      throw new AgentError("That is not an app package name. Use a name such as com.android.chrome.");
+    }
+    return this.act(
+      agent,
+      serial,
+      "view",
+      "logcat",
+      { lines: options.lines },
+      async (device) => {
+        let pids: string[] | undefined;
+        if (options.package !== undefined) {
+          try {
+            const pidOutput = await this.deps.runAdb(["-s", device.serial, "shell", "pidof", options.package], {
+              timeoutMs: 4000,
+            });
+            pids = parsePidofOutput(pidOutput.toString("utf8"));
+          } catch {
+            pids = [];
+          }
+          if (pids.length === 0) return { device, lines: [] };
+        }
+        const command = buildLogcatArgs(device.serial, {
+          lines: options.lines,
+          ...(options.tag === undefined ? {} : { tag: options.tag }),
+          ...(pids === undefined ? {} : { pids }),
+        });
+        if (!command.ok) throw new AgentError(command.error);
+        const output = await this.deps.runAdb(command.args, { timeoutMs: 8000 });
+        return { device, lines: parseLogcatLines(output.toString("utf8"), options.lines) };
+      },
+      display === undefined ? undefined : { display },
+    );
+  }
+
+  /** Reads the phone's own clipboard, behind the separate clipboard permission. */
+  async getClipboard(
+    agent: AgentSession,
+    serial: string | undefined,
+    display?: string,
+  ): Promise<{ device: Device; text: string }> {
+    return this.act(
+      agent,
+      serial,
+      "clipboard",
+      "get_clipboard",
+      {},
+      async (device, activeDisplay) => {
+        await this.ensureShotSize(device.serial, activeDisplay);
+        const getter = this.deps.screens.getClipboard;
+        if (getter === undefined) throw new AgentError("The device clipboard isn't available in this Ghosthands build.");
+        const text = await getter(device.serial, activeDisplay);
+        return { device, text };
+      },
+      display === undefined ? undefined : { display },
+    );
+  }
+
+  /** Sets the phone's own clipboard, behind the separate clipboard permission. Never touches the PC clipboard. */
+  async setClipboard(
+    agent: AgentSession,
+    serial: string | undefined,
+    text: string,
+    display?: string,
+  ): Promise<Device> {
+    if (text.length > 100_000) {
+      throw new AgentError("That clipboard text is too long. Keep it under 100,000 characters.");
+    }
+    return this.act(
+      agent,
+      serial,
+      "clipboard",
+      "set_clipboard",
+      { length: [...text].length },
+      async (device, activeDisplay) => {
+        await this.ensureShotSize(device.serial, activeDisplay);
+        const setter = this.deps.screens.setClipboard;
+        if (setter === undefined) throw new AgentError("The device clipboard isn't available in this Ghosthands build.");
+        setter(device.serial, text, activeDisplay);
         return device;
       },
       display === undefined ? undefined : { display },
@@ -1189,9 +1614,36 @@ export class AgentHub {
           this.pasteTextOn(device.serial, display, text);
         }
       },
-      pressKey: async (key) => {
-        this.cursor(agent, device, display, "key", [], 0, `${macro.name}: ${key}`);
-        this.sendInput(device.serial, display, { kind: "key", keycode: MACRO_KEY_CODES[key], ctrl: false });
+      pressKey: async (key, modifiers) => {
+        this.cursor(agent, device, display, "key", [], 0, `${macro.name}: ${keyStepLabel(key, modifiers)}`);
+        if (modifiers !== undefined && Object.values(modifiers).some((on) => on === true)) {
+          this.sendInput(device.serial, display, { kind: "hidKey", key, modifiers });
+        } else {
+          this.sendInput(device.serial, display, { kind: "key", keycode: MACRO_KEY_CODES[key], ctrl: false });
+        }
+      },
+      checkCheckpoint: async (expected) => {
+        const xml = await this.dumpUi(device.serial);
+        if (xml === undefined) {
+          throw new Error(`Could not read the screen to check for "${expected}". Try again, or check the phone yourself.`);
+        }
+        const wanted = expected.toLocaleLowerCase();
+        const nodes = parseUiDump(xml);
+        const found = nodes.some(
+          (node) =>
+            node.text.toLocaleLowerCase().includes(wanted) ||
+            node.description.toLocaleLowerCase().includes(wanted),
+        );
+        if (!found) {
+          throw new Error(`Checkpoint failed: "${expected}" is not visible on the screen. Check the phone and try again.`);
+        }
+      },
+      speak: async (text) => {
+        if (this.deps.speak === undefined) {
+          throw new Error("PC speech is not available. Read the voice step out loud yourself, or export the instructions.");
+        }
+        this.cursor(agent, device, display, "key", [], 0, `${macro.name}: saying ${JSON.stringify(text)}`);
+        await this.deps.speak(text);
       },
       launchApp: async (packageName) => {
         this.cursor(agent, device, display, "launch", [], 0, `${macro.name}: ${packageName}`);
@@ -1245,13 +1697,13 @@ export class AgentHub {
     try {
       if (options?.permission !== false) await this.permit(agent, device, capability, tool);
       if (this.paused) throw new AgentError("The user paused all agents in Ghosthands. Wait until they resume.");
-      const result =
-        capability === "control"
-          ? await this.lockFor(device.serial, display).run(async () => {
-              await this.wakeIfAsleep(device.serial, display);
-              return work(device, display);
-            })
-          : await work(device, display);
+      const serialized = capability === "control" || capability === "clipboard";
+      const result = serialized
+        ? await this.lockFor(device.serial, display).run(async () => {
+            if (capability === "control") await this.wakeIfAsleep(device.serial, display);
+            return work(device, display);
+          })
+        : await work(device, display);
       ok = options?.ok === undefined ? true : options.ok(result);
       return result;
     } finally {
@@ -1267,9 +1719,15 @@ export class AgentHub {
       );
     }
     if (answer === "deny") {
-      throw new AgentError(
-        `The user did not allow ${agent.nickname} to ${capability === "view" ? "see" : "control"} ${displayName(device)}.`,
-      );
+      const verb =
+        capability === "view"
+          ? "see"
+          : capability === "control"
+            ? "control"
+            : capability === "clipboard"
+              ? "use the clipboard of"
+              : `use ${capabilityLabel(capability)} of`;
+      throw new AgentError(`The user did not allow ${agent.nickname} to ${verb} ${displayName(device)}.`);
     }
   }
 
@@ -1490,6 +1948,7 @@ export class AgentHub {
       time: this.now().toISOString(),
       agentName: agent.nickname,
       slot: agent.slot,
+      ...(agent.verified === true ? { verified: true } : {}),
       serial: device.serial,
       display,
       deviceName: displayName(device),

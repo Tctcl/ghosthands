@@ -1,7 +1,31 @@
 import { useState } from "react";
-import type { AgentsState } from "../../shared/agents.js";
+import type { AgentCapability, AgentsState, NamedToken } from "../../shared/agents.js";
 
 const MASKED_TOKEN = `gh_${"•".repeat(43)}`;
+
+function capabilityWords(capability: AgentCapability): string {
+  switch (capability) {
+    case "view":
+      return "see the screen";
+    case "control":
+      return "control";
+    case "front_camera":
+      return "front camera";
+    case "back_camera":
+      return "back camera";
+    case "mic":
+      return "microphone";
+    case "device_audio":
+      return "device audio";
+    case "clipboard":
+      return "clipboard";
+  }
+}
+
+function formatDate(iso: string): string {
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime()) ? iso : date.toISOString().slice(0, 10);
+}
 
 export function AgentsPanel({
   state,
@@ -15,6 +39,15 @@ export function AgentsPanel({
   const [shown, setShown] = useState(false);
   const [copied, setCopied] = useState<string>();
   const [confirmingRegenerate, setConfirmingRegenerate] = useState(false);
+
+  const [newName, setNewName] = useState("");
+  const [creating, setCreating] = useState(false);
+  const [createError, setCreateError] = useState<string>();
+  const [createdToken, setCreatedToken] = useState<NamedToken>();
+  const [namedSecrets, setNamedSecrets] = useState<Readonly<Record<string, string>>>({});
+  const [shownNamedId, setShownNamedId] = useState<string>();
+  const [confirmingRevokeId, setConfirmingRevokeId] = useState<string>();
+  const [confirmingPermissionId, setConfirmingPermissionId] = useState<string>();
 
   const url = state === undefined ? undefined : `http://127.0.0.1:${state.port}/mcp`;
 
@@ -52,6 +85,67 @@ export function AgentsPanel({
     setCopied(undefined);
     setConfirmingRegenerate(false);
   };
+
+  const secretFor = async (id: string): Promise<string | undefined> => {
+    const existing = namedSecrets[id];
+    if (existing !== undefined) return existing;
+    const list = await window.ghosthands.namedTokens();
+    const next: Record<string, string> = {};
+    for (const entry of list) next[entry.id] = entry.token;
+    setNamedSecrets((current) => ({ ...current, ...next }));
+    return next[id];
+  };
+
+  const createNamed = async (): Promise<void> => {
+    if (newName.trim() === "" || creating) return;
+    setCreating(true);
+    setCreateError(undefined);
+    try {
+      const result = await window.ghosthands.createNamedToken(newName);
+      if (result.ok) {
+        setCreatedToken(result.token);
+        setNamedSecrets((current) => ({ ...current, [result.token.id]: result.token.token }));
+        setNewName("");
+      } else {
+        setCreateError(result.error);
+      }
+    } catch {
+      setCreateError("Could not create the token. Try again.");
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  const toggleNamed = (id: string): void => {
+    if (shownNamedId === id) {
+      setShownNamedId(undefined);
+      return;
+    }
+    void secretFor(id).then((secret) => {
+      if (secret !== undefined) setShownNamedId(id);
+    });
+  };
+
+  const copyNamed = (id: string): void => {
+    void secretFor(id).then((secret) => {
+      if (secret !== undefined) copy(`named-${id}`, secret);
+    });
+  };
+
+  const revokeNamed = async (id: string): Promise<void> => {
+    await window.ghosthands.revokeNamedToken(id);
+    setConfirmingRevokeId(undefined);
+    if (shownNamedId === id) setShownNamedId(undefined);
+    if (createdToken?.id === id) setCreatedToken(undefined);
+  };
+
+  const revokePermission = async (id: string): Promise<void> => {
+    await window.ghosthands.revokePermission(id);
+    setConfirmingPermissionId(undefined);
+  };
+
+  const namedTokens = state?.namedTokens ?? [];
+  const permissions = state?.permissions ?? [];
 
   return (
     <div className="panel-section">
@@ -97,7 +191,7 @@ export function AgentsPanel({
 
           {state.tokenStored === "plain" && (
             <p className="small muted token-note">
-              Secure storage isn't available on this computer, so the token is saved in a plain file that only your user
+              Secure storage isn't available on this computer, so tokens are saved in a plain file that only your user
               can read.
             </p>
           )}
@@ -105,7 +199,8 @@ export function AgentsPanel({
           {confirmingRegenerate ? (
             <div className="confirm-row">
               <p className="small muted">
-                Replace the token? The old token stops working right away, so every agent needs the new one.
+                Replace the shared token? The old token stops working right away, so every agent using it needs the new
+                one. Named tokens keep working.
               </p>
               <div className="confirm-actions">
                 <button type="button" className="button compact" onClick={() => setConfirmingRegenerate(false)}>
@@ -121,6 +216,179 @@ export function AgentsPanel({
               Regenerate
             </button>
           )}
+
+          <div className="named-tokens">
+            <div className="server-head">
+              <span className="label">Named tokens</span>
+              <span className="small muted">{namedTokens.length}</span>
+            </div>
+            <p className="small muted token-note">
+              A named token gives a script or agent a fixed name and colour, shown as verified.
+            </p>
+
+            {createdToken !== undefined && (
+              <div className="token-reveal">
+                <span className="small">
+                  New token <strong className="code">{createdToken.name}</strong>. Copy it now and keep it private.
+                </span>
+                <div className="token-row">
+                  <code className="code token-value">{createdToken.token}</code>
+                  <button
+                    type="button"
+                    className="button compact"
+                    onClick={() => copy(`named-${createdToken.id}`, createdToken.token)}
+                  >
+                    {copied === `named-${createdToken.id}` ? "Copied" : "Copy"}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {namedTokens.length > 0 && (
+              <ul className="named-token-list">
+                {namedTokens.map((entry) => {
+                  const shownSecret = shownNamedId === entry.id ? namedSecrets[entry.id] : undefined;
+                  return (
+                    <li key={entry.id} className="named-token-row">
+                      <div className="named-token-head">
+                        <span className="swatch" style={{ background: `var(--agent-${entry.slot})` }} />
+                        <span className="code agent-name">{entry.name}</span>
+                        <span className="small muted">{formatDate(entry.created)}</span>
+                      </div>
+                      {shownSecret !== undefined && (
+                        <div className="token-row">
+                          <code className="code token-value">{shownSecret}</code>
+                        </div>
+                      )}
+                      {confirmingRevokeId === entry.id ? (
+                        <div className="confirm-row">
+                          <p className="small muted">
+                            Revoke {entry.name}? Scripts using it stop working right away.
+                          </p>
+                          <div className="confirm-actions">
+                            <button
+                              type="button"
+                              className="button compact"
+                              onClick={() => setConfirmingRevokeId(undefined)}
+                            >
+                              Cancel
+                            </button>
+                            <button
+                              type="button"
+                              className="button compact"
+                              onClick={() => void revokeNamed(entry.id)}
+                            >
+                              Revoke token
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="compact-actions">
+                          <button
+                            type="button"
+                            className="button compact"
+                            aria-pressed={shownNamedId === entry.id}
+                            onClick={() => toggleNamed(entry.id)}
+                          >
+                            {shownNamedId === entry.id ? "Hide" : "Show"}
+                          </button>
+                          <button type="button" className="button compact" onClick={() => copyNamed(entry.id)}>
+                            {copied === `named-${entry.id}` ? "Copied" : "Copy"}
+                          </button>
+                          <button
+                            type="button"
+                            className="button compact"
+                            onClick={() => setConfirmingRevokeId(entry.id)}
+                          >
+                            Revoke
+                          </button>
+                        </div>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+
+            <div className="name-form">
+              <input
+                className="panel-input"
+                type="text"
+                value={newName}
+                placeholder="Name, such as nightly-check"
+                aria-label="Named token name"
+                maxLength={64}
+                disabled={creating}
+                onChange={(event) => setNewName(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") {
+                    event.preventDefault();
+                    void createNamed();
+                  }
+                }}
+              />
+              <button
+                type="button"
+                className="button compact"
+                disabled={creating || newName.trim() === ""}
+                onClick={() => void createNamed()}
+              >
+                {creating ? "Adding" : "Add token"}
+              </button>
+            </div>
+            {createError !== undefined && <p className="small error-text">{createError}</p>}
+          </div>
+
+          <div className="saved-permissions">
+            <div className="server-head">
+              <span className="label">Saved permissions</span>
+              <span className="small muted">{permissions.length}</span>
+            </div>
+            {permissions.length === 0 ? (
+              <p className="small muted token-note">
+                No saved permissions. Use Always allow for this device on a prompt to remember one.
+              </p>
+            ) : (
+              <ul className="permission-list">
+                {permissions.map((grant) => (
+                  <li key={grant.id} className="permission-row">
+                    <div className="permission-text">
+                      <span className="code agent-name">{grant.agentName}</span>
+                      <span className="small muted">
+                        {capabilityWords(grant.capability)} on {grant.deviceName}
+                      </span>
+                    </div>
+                    {confirmingPermissionId === grant.id ? (
+                      <div className="confirm-actions">
+                        <button
+                          type="button"
+                          className="button compact"
+                          onClick={() => setConfirmingPermissionId(undefined)}
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="button"
+                          className="button compact"
+                          onClick={() => void revokePermission(grant.id)}
+                        >
+                          Revoke
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        className="button compact"
+                        onClick={() => setConfirmingPermissionId(grant.id)}
+                      >
+                        Revoke
+                      </button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
         </div>
       )}
 
@@ -128,10 +396,11 @@ export function AgentsPanel({
         <span className="label muted">Connected</span>
         {state !== undefined && state.connected.length > 0 ? (
           <ul className="agent-list">
-            {state.connected.map((agent) => (
-              <li key={agent.nickname} className="agent-row">
+            {state.connected.map((agent, index) => (
+              <li key={`${agent.nickname}-${index}`} className="agent-row">
                 <span className="swatch" style={{ background: `var(--agent-${agent.slot})` }} />
                 <span className="code agent-name">{agent.nickname}</span>
+                {agent.verified === true && <span className="chip label">verified</span>}
               </li>
             ))}
           </ul>

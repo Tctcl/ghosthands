@@ -233,6 +233,69 @@ describe("Ghosthands TypeScript SDK", () => {
     expect(JSON.parse(fake.calls[10]?.body ?? "")).toEqual({ page: "WIFI_SETTINGS" });
   });
 
+  it("calls QA, clipboard and selector tap endpoints", async () => {
+    const fake = recordingFetch((call) => {
+      if (call.url.includes("/find-element")) {
+        return jsonResponse({ device: DEVICE, width: 576, height: 1280, found: false, elements: [] });
+      }
+      if (call.url.endsWith("/wait-for-element")) {
+        return jsonResponse({
+          device: DEVICE,
+          width: 576,
+          height: 1280,
+          found: true,
+          elements: [
+            {
+              text: "Sign in",
+              desc: "",
+              id: "com.example:id/login",
+              class: "android.widget.Button",
+              bounds: { left: 53, top: 587, right: 523, bottom: 693 },
+              center: { x: 288, y: 640 },
+              flags: ["clickable"],
+            },
+          ],
+        });
+      }
+      if (call.url.includes("/logcat")) return jsonResponse({ device: DEVICE, lines: ["one", "two"] });
+      if (call.url.includes("/clipboard") && call.method === "GET") {
+        return jsonResponse({ device: DEVICE, text: "phone text" });
+      }
+      return jsonResponse({ device: DEVICE });
+    });
+    const gh = new Ghosthands({ token: "gh_test", fetch: fake.fetch });
+
+    await gh.tapElement({ text: "Sign in" });
+    const found = await gh.findElement({ serial: "SERIAL1", text: "Sign in", class: "Button" });
+    const waited = await gh.waitForElement({ text: "Sign in", timeout_ms: 500 });
+    await gh.installApk({ path: "C:\\apps\\app.apk" });
+    await gh.clearAppData({ package: "com.example.app" });
+    const logs = await gh.logcat({ serial: "SERIAL1", lines: 2, tag: "MyTag", package: "com.example.app" });
+    const clip = await gh.getClipboard({ serial: "SERIAL1" });
+    await gh.setClipboard({ serial: "SERIAL1", text: "new text" });
+
+    expect(found.found).toBe(false);
+    expect(waited.found).toBe(true);
+    expect(waited.elements[0]?.bounds).toEqual({ left: 53, top: 587, right: 523, bottom: 693 });
+    expect(logs.lines).toEqual(["one", "two"]);
+    expect(clip.text).toBe("phone text");
+    expect(fake.calls.map((call) => `${call.method} ${call.url}`)).toEqual([
+      "POST http://127.0.0.1:47110/api/v1/tap-element",
+      "GET http://127.0.0.1:47110/api/v1/find-element?serial=SERIAL1&text=Sign+in&class=Button",
+      "POST http://127.0.0.1:47110/api/v1/wait-for-element",
+      "POST http://127.0.0.1:47110/api/v1/install-apk",
+      "POST http://127.0.0.1:47110/api/v1/clear-app-data",
+      "GET http://127.0.0.1:47110/api/v1/logcat?serial=SERIAL1&lines=2&tag=MyTag&package=com.example.app",
+      "GET http://127.0.0.1:47110/api/v1/clipboard?serial=SERIAL1",
+      "POST http://127.0.0.1:47110/api/v1/clipboard",
+    ]);
+    expect(JSON.parse(fake.calls[0]?.body ?? "")).toEqual({ text: "Sign in" });
+    expect(JSON.parse(fake.calls[2]?.body ?? "")).toEqual({ text: "Sign in", timeout_ms: 500 });
+    expect(JSON.parse(fake.calls[3]?.body ?? "")).toEqual({ path: "C:\\apps\\app.apk" });
+    expect(JSON.parse(fake.calls[4]?.body ?? "")).toEqual({ package: "com.example.app" });
+    expect(JSON.parse(fake.calls[7]?.body ?? "")).toEqual({ serial: "SERIAL1", text: "new text" });
+  });
+
   it("explains when the app is not running", async () => {
     const gh = new Ghosthands({ token: "gh_test", fetch: refusedFetch });
 

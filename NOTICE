@@ -21,3 +21,15 @@ This product includes or will include third-party software:
   Copyright 2022 The Bricolage Grotesque Project Authors (https://github.com/ateliertriay/bricolage)
   Licensed under the SIL Open Font License, Version 1.1.
   Bundled in the app through @fontsource-variable/bricolage-grotesque.
+
+- windows and windows-core (windows-rs)
+  Copyright (c) Microsoft Corporation.
+  Licensed under the MIT License OR the Apache License, Version 2.0.
+  Used by the native Windows camera helper (native/camera-helper) for Win32, COM,
+  Media Foundation and DirectShow bindings. Its transitive windows-* crates
+  from the same project are under the same licences.
+
+- The Rust standard library, linked into the native Windows camera helper
+  executable and DLL by rustc.
+  Copyright the Rust Project Developers.
+  Licensed under the MIT License OR the Apache License, Version 2.0.

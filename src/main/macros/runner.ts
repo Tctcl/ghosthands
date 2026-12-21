@@ -3,6 +3,7 @@ import {
   renderMacroText,
   type Macro,
   type MacroKey,
+  type MacroKeyModifiers,
   type MacroParams,
   type MacroRunResult,
   type MacroStep,
@@ -28,7 +29,11 @@ export interface MacroHost {
   tap(point: NormalizedPoint): Promise<void>;
   swipe(from: NormalizedPoint, to: NormalizedPoint, durationMs: number): Promise<void>;
   typeText(text: string): Promise<void>;
-  pressKey(key: MacroKey): Promise<void>;
+  pressKey(key: MacroKey, modifiers?: MacroKeyModifiers): Promise<void>;
+  /** Checks that the expected visible text is on screen; the hub reads the UI tree. */
+  checkCheckpoint?(text: string): Promise<void>;
+  /** Speaks a voice command on the PC, for a phone with a dead screen. */
+  speak?(text: string): Promise<void>;
   launchApp(packageName: string): Promise<void>;
   sleep(ms: number): Promise<void>;
   /** Throws when the user has paused agents. Checked before every step. */
@@ -88,7 +93,7 @@ export class MacroRunner {
         await this.host.typeText(renderMacroText(step.text, params));
         return;
       case "key":
-        await this.host.pressKey(step.key);
+        await this.host.pressKey(step.key, step.modifiers);
         return;
       case "wait":
         await this.host.sleep(step.ms);
@@ -96,6 +101,20 @@ export class MacroRunner {
       case "launch_app":
         await this.host.launchApp(step.package);
         return;
+      case "checkpoint": {
+        if (this.host.checkCheckpoint === undefined) {
+          throw new Error("This build cannot check a screen checkpoint. Check the phone's screen yourself and continue.");
+        }
+        await this.host.checkCheckpoint(step.text);
+        return;
+      }
+      case "voice": {
+        if (this.host.speak === undefined) {
+          throw new Error("PC speech is not available. Read the voice step out loud yourself, or export the instructions.");
+        }
+        await this.host.speak(step.text);
+        return;
+      }
     }
   }
 

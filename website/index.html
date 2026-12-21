@@ -35,9 +35,11 @@
         <a href="#automate">Automate</a>
         <a href="#agents">Agents</a>
         <a href="#phones">Many phones</a>
+        <a href="#compare">Compare</a>
         <a href="#download">Download</a>
         <a href="#faq">FAQ</a>
         <a class="site-nav__github" href="https://github.com/Tctcl/ghosthands">GitHub</a>
+        <button class="theme-toggle js-only" type="button" data-theme-toggle>Light theme</button>
       </nav>
     </div>
   </header>
@@ -160,7 +162,7 @@
         <header class="section__head">
           <p class="eyebrow">Camera and mic</p>
           <h2 id="camera-title">Use your phone camera in Discord.</h2>
-          <p class="section__lead">The camera core works today: a live preview of the phone's front or back camera, the Linux virtual camera through v4l2loopback and ffmpeg, and audio through VB-Cable on Windows and PipeWire on Linux. It is untested on real hardware. The Windows virtual camera comes with the native helper.</p>
+          <p class="section__lead">The camera core works today: a live preview of the phone's front or back camera, the Linux virtual camera through v4l2loopback and ffmpeg, and audio through VB-Cable on Windows and PipeWire on Linux. It is untested on real hardware. The Windows virtual camera is built (compiles, unit tests) and untested with real apps.</p>
         </header>
 
         <div class="mode-grid">
@@ -172,12 +174,12 @@
             <p>Open Camera and audio mode, pick a phone, a camera, resolution, frame rate, microphone and phone speaker options, and see the live preview. A Linux virtual camera is built on v4l2loopback with ffmpeg. Untested on real hardware.</p>
           </article>
 
-          <article class="card mode-card--planned">
+          <article class="card">
             <div class="mode-card__head">
-              <span class="badge badge--planned">Coming with the native helper</span>
+              <span class="badge badge--now">Built, untested with real apps</span>
             </div>
             <h3>Windows virtual camera</h3>
-            <p>Windows 11 will use the built-in virtual camera API with no third-party driver. Windows 10 will use a DirectShow filter registered once with admin rights, so Media Foundation-only apps such as the Windows Camera app will not see it. Until the helper ships, the mode shows the Windows virtual camera as unavailable.</p>
+            <p>Windows 11 uses the built-in virtual camera API with no third-party driver. Windows 10 uses a DirectShow filter registered once with admin rights, so Media Foundation-only apps such as the Windows Camera app will not see it. The helper compiles and has unit tests, but no real app has been confirmed to see the camera yet.</p>
           </article>
 
           <article class="card">
@@ -310,7 +312,7 @@ gh.tap_element(1, serial=devices.devices[0].serial)</code></pre>
                 </div>
                 <pre tabindex="0"><code id="mcp-command">claude mcp add --transport http ghosthands http://127.0.0.1:47110/mcp --header "Authorization: Bearer &lt;token&gt;"</code></pre>
               </div>
-              <p class="fine">Clients that only start local commands, such as Claude Desktop, need a stdio bridge. It is not built yet.</p>
+              <p class="fine">Clients that only start local commands, such as Claude Desktop, use the stdio bridge. It is built and untested on hardware.</p>
             </article>
           </div>
         </div>
@@ -355,6 +357,250 @@ gh.tap_element(1, serial=devices.devices[0].serial)</code></pre>
             <figcaption class="shot__caption">A grid of phones, with rooms and bulk macro runs. Placeholder until a real screenshot is ready.</figcaption>
           </figure>
         </div>
+      </div>
+    </section>
+
+    <section class="section" id="compare" aria-labelledby="compare-title">
+      <div class="wrap">
+        <header class="section__head">
+          <p class="eyebrow">Compare</p>
+          <h2 id="compare-title">How it compares</h2>
+          <p class="section__lead">Ghosthands uses scrcpy's device server, so the two overlap on mirroring and control. This table also compares Vysor, Microsoft Phone Link, DroidCam, Appium and mobile-mcp, based on their official documentation on 2026-12-21.</p>
+        </header>
+
+        <figure class="compare-chart" aria-labelledby="compare-chart-title">
+          <h3 id="compare-chart-title">Coverage out of 17 rows</h3>
+          <ul class="compare-chart__list">
+            <li class="compare-chart__row compare-chart__row--ghosthands">
+              <span class="compare-chart__name">Ghosthands</span>
+              <span class="compare-chart__track" aria-hidden="true"><span class="compare-chart__fill" style="--coverage: 70.6%"></span></span>
+              <span class="compare-chart__value">12 / 17</span>
+            </li>
+            <li class="compare-chart__row">
+              <span class="compare-chart__name">scrcpy</span>
+              <span class="compare-chart__track" aria-hidden="true"><span class="compare-chart__fill" style="--coverage: 58.8%"></span></span>
+              <span class="compare-chart__value">10 / 17</span>
+            </li>
+            <li class="compare-chart__row">
+              <span class="compare-chart__name">Appium</span>
+              <span class="compare-chart__track" aria-hidden="true"><span class="compare-chart__fill" style="--coverage: 44.1%"></span></span>
+              <span class="compare-chart__value">7.5 / 17</span>
+            </li>
+            <li class="compare-chart__row">
+              <span class="compare-chart__name">mobile-mcp</span>
+              <span class="compare-chart__track" aria-hidden="true"><span class="compare-chart__fill" style="--coverage: 41.2%"></span></span>
+              <span class="compare-chart__value">7 / 17</span>
+            </li>
+            <li class="compare-chart__row">
+              <span class="compare-chart__name">Vysor</span>
+              <span class="compare-chart__track" aria-hidden="true"><span class="compare-chart__fill" style="--coverage: 35.3%"></span></span>
+              <span class="compare-chart__value">6 / 17</span>
+            </li>
+            <li class="compare-chart__row">
+              <span class="compare-chart__name">DroidCam</span>
+              <span class="compare-chart__track" aria-hidden="true"><span class="compare-chart__fill" style="--coverage: 32.4%"></span></span>
+              <span class="compare-chart__value">5.5 / 17</span>
+            </li>
+            <li class="compare-chart__row">
+              <span class="compare-chart__name">Phone Link</span>
+              <span class="compare-chart__track" aria-hidden="true"><span class="compare-chart__fill" style="--coverage: 26.5%"></span></span>
+              <span class="compare-chart__value">4.5 / 17</span>
+            </li>
+          </ul>
+          <figcaption class="fine">Method: yes counts 1, partial counts 0.5, paid counts 0.5, and no counts 0, across the 17 rows in the table below. A higher score is not a recommendation; it only shows how many of these rows a tool covers.</figcaption>
+        </figure>
+
+        <p class="fine compare-scroll-hint">On a narrow screen, scroll the table sideways.</p>
+        <div class="compare-table-wrap" role="region" aria-label="Feature comparison table" tabindex="0">
+          <table class="compare-table">
+            <caption id="compare-table-caption">Feature comparison on 2026-12-21. Yes means available; Partial means limited, platform-specific, built but untested on real hardware, or not yet published; Paid means only in a paid tier; No means not offered or not documented in the sources reviewed. For Ghosthands, Partial marks features that are built but untested on real hardware, only partly available, or not yet published.</caption>
+            <thead>
+              <tr>
+                <th scope="col">Feature</th>
+                <th scope="col">Ghosthands</th>
+                <th scope="col">scrcpy</th>
+                <th scope="col">Vysor</th>
+                <th scope="col">Microsoft Phone Link</th>
+                <th scope="col">DroidCam</th>
+                <th scope="col">Appium</th>
+                <th scope="col">mobile-mcp</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">Price and licence</th>
+                <td><span class="cell-tag cell-tag--yes">Yes</span><span class="cell-note">Free, MIT licence. Installers configured; first release pending.</span></td>
+                <td><span class="cell-tag cell-tag--yes">Yes</span><span class="cell-note">Free, Apache-2.0.</span></td>
+                <td><span class="cell-tag cell-tag--partial">Partial</span><span class="cell-note">Free tier; Pro is paid (monthly, annual or lifetime). Proprietary.</span></td>
+                <td><span class="cell-tag cell-tag--yes">Yes</span><span class="cell-note">Free with Windows 10 or 11. Proprietary.</span></td>
+                <td><span class="cell-tag cell-tag--partial">Partial</span><span class="cell-note">Free standard definition; HD and Pro are paid. Proprietary.</span></td>
+                <td><span class="cell-tag cell-tag--yes">Yes</span><span class="cell-note">Free, Apache-2.0.</span></td>
+                <td><span class="cell-tag cell-tag--yes">Yes</span><span class="cell-note">Free, Apache-2.0. Optional paid cloud service.</span></td>
+              </tr>
+              <tr>
+                <th scope="row">Open source</th>
+                <td><span class="cell-tag cell-tag--yes">Yes</span><span class="cell-note">MIT.</span></td>
+                <td><span class="cell-tag cell-tag--yes">Yes</span><span class="cell-note">Apache-2.0.</span></td>
+                <td><span class="cell-tag cell-tag--no">No</span><span class="cell-note">Proprietary.</span></td>
+                <td><span class="cell-tag cell-tag--no">No</span><span class="cell-note">Proprietary.</span></td>
+                <td><span class="cell-tag cell-tag--no">No</span><span class="cell-note">Proprietary.</span></td>
+                <td><span class="cell-tag cell-tag--yes">Yes</span><span class="cell-note">Apache-2.0.</span></td>
+                <td><span class="cell-tag cell-tag--yes">Yes</span><span class="cell-note">Apache-2.0.</span></td>
+              </tr>
+              <tr>
+                <th scope="row">Windows, Linux and macOS</th>
+                <td><span class="cell-tag cell-tag--partial">Partial</span><span class="cell-note">Windows 10, 11 and Linux (x64). macOS not built yet.</span></td>
+                <td><span class="cell-tag cell-tag--yes">Yes</span><span class="cell-note">Linux, Windows and macOS.</span></td>
+                <td><span class="cell-tag cell-tag--yes">Yes</span><span class="cell-note">Windows, macOS, Linux and web.</span></td>
+                <td><span class="cell-tag cell-tag--partial">Partial</span><span class="cell-note">Windows 10 and 11 only.</span></td>
+                <td><span class="cell-tag cell-tag--partial">Partial</span><span class="cell-note">Windows 10, 11 and Linux client. No macOS client.</span></td>
+                <td><span class="cell-tag cell-tag--yes">Yes</span><span class="cell-note">Cross-platform server. iOS driver needs macOS and Xcode.</span></td>
+                <td><span class="cell-tag cell-tag--partial">Partial</span><span class="cell-note">Android on Windows, Linux and macOS. iOS needs macOS and Xcode.</span></td>
+              </tr>
+              <tr>
+                <th scope="row">Screen mirroring and control</th>
+                <td><span class="cell-tag cell-tag--yes">Yes</span><span class="cell-note">Use mode: live screen, mouse, keyboard and explicit clipboard keys.</span></td>
+                <td><span class="cell-tag cell-tag--yes">Yes</span><span class="cell-note">Mirrors and controls Android over USB or TCP/IP.</span></td>
+                <td><span class="cell-tag cell-tag--yes">Yes</span><span class="cell-note">Mirrors and controls Android and iOS.</span></td>
+                <td><span class="cell-tag cell-tag--partial">Partial</span><span class="cell-note">Phone screen on supported Android 10+ devices with Link to Windows.</span></td>
+                <td><span class="cell-tag cell-tag--no">No</span><span class="cell-note">Camera feed only; no screen mirroring.</span></td>
+                <td><span class="cell-tag cell-tag--no">No</span><span class="cell-note">Automation framework; no live mirror window.</span></td>
+                <td><span class="cell-tag cell-tag--partial">Partial</span><span class="cell-note">Screenshots, accessibility tree and input tools. Live pane through a Claude Code plugin, not a desktop mirror.</span></td>
+              </tr>
+              <tr>
+                <th scope="row">Keyboard and clipboard</th>
+                <td><span class="cell-tag cell-tag--yes">Yes</span><span class="cell-note">Keyboard and mouse; explicit Ctrl+C, Ctrl+V and Ctrl+X clipboard. Tested on a Pixel 7 Pro.</span></td>
+                <td><span class="cell-tag cell-tag--yes">Yes</span><span class="cell-note">Keyboard and mouse; copy and paste both ways.</span></td>
+                <td><span class="cell-tag cell-tag--yes">Yes</span><span class="cell-note">Keyboard and mouse; copy and paste both ways.</span></td>
+                <td><span class="cell-tag cell-tag--partial">Partial</span><span class="cell-note">Mouse and keyboard control; cross-device copy and paste on select devices only.</span></td>
+                <td><span class="cell-tag cell-tag--no">No</span><span class="cell-note">Not offered.</span></td>
+                <td><span class="cell-tag cell-tag--partial">Partial</span><span class="cell-note">Text input and clipboard commands through WebDriver; no interactive mirror keyboard.</span></td>
+                <td><span class="cell-tag cell-tag--yes">Yes</span><span class="cell-note">Types text, presses buttons and reads or replaces the device clipboard.</span></td>
+              </tr>
+              <tr>
+                <th scope="row">Audio forwarding</th>
+                <td><span class="cell-tag cell-tag--partial">Partial</span><span class="cell-note">Built, untested on real hardware. Phone mic and device audio routing through VB-Cable on Windows or PipeWire on Linux.</span></td>
+                <td><span class="cell-tag cell-tag--yes">Yes</span><span class="cell-note">Android 11+ by default. Microphone source available.</span></td>
+                <td><span class="cell-tag cell-tag--paid">Paid</span><span class="cell-note">Audio mirroring in Vysor Pro. Android 10+ or iOS.</span></td>
+                <td><span class="cell-tag cell-tag--partial">Partial</span><span class="cell-note">Audio player for linked device media; no general screen audio stream documented.</span></td>
+                <td><span class="cell-tag cell-tag--partial">Partial</span><span class="cell-note">Phone microphone audio capture; not device audio playback.</span></td>
+                <td><span class="cell-tag cell-tag--no">No</span><span class="cell-note">Not offered.</span></td>
+                <td><span class="cell-tag cell-tag--no">No</span><span class="cell-note">Not offered.</span></td>
+              </tr>
+              <tr>
+                <th scope="row">Phone camera as webcam</th>
+                <td><span class="cell-tag cell-tag--partial">Partial</span><span class="cell-note">Linux virtual camera built, untested on real hardware. Windows virtual camera built (compiles, unit tests), untested with real apps.</span></td>
+                <td><span class="cell-tag cell-tag--partial">Partial</span><span class="cell-note">Camera mirroring on Android 12+. Webcam through V4L2 on Linux only.</span></td>
+                <td><span class="cell-tag cell-tag--no">No</span><span class="cell-note">Not offered.</span></td>
+                <td><span class="cell-tag cell-tag--yes">Yes</span><span class="cell-note">Windows 11 connected camera. Android 10+ and Link to Windows 1.24022+.</span></td>
+                <td><span class="cell-tag cell-tag--yes">Yes</span><span class="cell-note">Main feature. Standard definition free; HD paid.</span></td>
+                <td><span class="cell-tag cell-tag--no">No</span><span class="cell-note">Not offered.</span></td>
+                <td><span class="cell-tag cell-tag--no">No</span><span class="cell-note">Not offered.</span></td>
+              </tr>
+              <tr>
+                <th scope="row">Phone mic as PC mic</th>
+                <td><span class="cell-tag cell-tag--partial">Partial</span><span class="cell-note">Built, untested on real hardware. Needs VB-Cable on Windows or PipeWire on Linux, installed by you.</span></td>
+                <td><span class="cell-tag cell-tag--partial">Partial</span><span class="cell-note">Captures the phone mic with --audio-source=mic; no virtual mic device built in.</span></td>
+                <td><span class="cell-tag cell-tag--no">No</span><span class="cell-note">Not documented.</span></td>
+                <td><span class="cell-tag cell-tag--no">No</span><span class="cell-note">Not offered.</span></td>
+                <td><span class="cell-tag cell-tag--yes">Yes</span><span class="cell-note">Audio capture from the phone microphone.</span></td>
+                <td><span class="cell-tag cell-tag--no">No</span><span class="cell-note">Not offered.</span></td>
+                <td><span class="cell-tag cell-tag--no">No</span><span class="cell-note">Not offered.</span></td>
+              </tr>
+              <tr>
+                <th scope="row">Game key mapping and gamepad</th>
+                <td><span class="cell-tag cell-tag--partial">Partial</span><span class="cell-note">Games mode built, untested on real hardware. Keys, mouse, gamepad and profiles per app. Game tools for agents planned.</span></td>
+                <td><span class="cell-tag cell-tag--partial">Partial</span><span class="cell-note">Gamepad simulation and keyboard or mouse input; no game key-mapping profiles.</span></td>
+                <td><span class="cell-tag cell-tag--no">No</span><span class="cell-note">Not documented.</span></td>
+                <td><span class="cell-tag cell-tag--no">No</span><span class="cell-note">Mouse and keyboard only; some games may not respond.</span></td>
+                <td><span class="cell-tag cell-tag--no">No</span><span class="cell-note">Not offered.</span></td>
+                <td><span class="cell-tag cell-tag--no">No</span><span class="cell-note">Not offered.</span></td>
+                <td><span class="cell-tag cell-tag--no">No</span><span class="cell-note">Not offered.</span></td>
+              </tr>
+              <tr>
+                <th scope="row">Macros</th>
+                <td><span class="cell-tag cell-tag--yes">Yes</span><span class="cell-note">Record, edit and replay steps in the app, over MCP or through the script API.</span></td>
+                <td><span class="cell-tag cell-tag--no">No</span><span class="cell-note">Not offered.</span></td>
+                <td><span class="cell-tag cell-tag--no">No</span><span class="cell-note">Not documented.</span></td>
+                <td><span class="cell-tag cell-tag--no">No</span><span class="cell-note">Not offered.</span></td>
+                <td><span class="cell-tag cell-tag--no">No</span><span class="cell-note">Not offered.</span></td>
+                <td><span class="cell-tag cell-tag--no">No</span><span class="cell-note">No macro recorder; tests are code.</span></td>
+                <td><span class="cell-tag cell-tag--partial">Partial</span><span class="cell-note">Batch tool sequences in one call; no saved macro library.</span></td>
+              </tr>
+              <tr>
+                <th scope="row">Scripting API and SDKs</th>
+                <td><span class="cell-tag cell-tag--partial">Partial</span><span class="cell-note">Local HTTP script API works today. TypeScript and Python SDKs are in the repository, not published to npm or PyPI.</span></td>
+                <td><span class="cell-tag cell-tag--no">No</span><span class="cell-note">Command-line flags only; no API or SDK.</span></td>
+                <td><span class="cell-tag cell-tag--no">No</span><span class="cell-note">MCP and embedded viewer only; no scripting API or SDK documented.</span></td>
+                <td><span class="cell-tag cell-tag--no">No</span><span class="cell-note">Not offered.</span></td>
+                <td><span class="cell-tag cell-tag--no">No</span><span class="cell-note">Windows client command-line options only; no SDK.</span></td>
+                <td><span class="cell-tag cell-tag--yes">Yes</span><span class="cell-note">W3C WebDriver API and official Java, Python, Ruby and .NET clients.</span></td>
+                <td><span class="cell-tag cell-tag--partial">Partial</span><span class="cell-note">MCP server plus companion mobilecli CLI and JSON-RPC API and mobilewright test library.</span></td>
+              </tr>
+              <tr>
+                <th scope="row">AI agent support (MCP)</th>
+                <td><span class="cell-tag cell-tag--yes">Yes</span><span class="cell-note">MCP server on 127.0.0.1:47110 with a token. Stdio bridge built and untested on hardware.</span></td>
+                <td><span class="cell-tag cell-tag--no">No</span><span class="cell-note">No built-in MCP server.</span></td>
+                <td><span class="cell-tag cell-tag--paid">Paid</span><span class="cell-note">MCP server in the desktop app, Vysor Pro only. One secret URL for all devices.</span></td>
+                <td><span class="cell-tag cell-tag--no">No</span><span class="cell-note">Not offered.</span></td>
+                <td><span class="cell-tag cell-tag--no">No</span><span class="cell-note">Not offered.</span></td>
+                <td><span class="cell-tag cell-tag--yes">Yes</span><span class="cell-note">Official Appium MCP server maintained by the Appium team.</span></td>
+                <td><span class="cell-tag cell-tag--yes">Yes</span><span class="cell-note">MCP server for Android and iOS. Optional bearer token on the HTTP mode.</span></td>
+              </tr>
+              <tr>
+                <th scope="row">Visible agent actions and permissions</th>
+                <td><span class="cell-tag cell-tag--yes">Yes</span><span class="cell-note">Agent cursors, presence badges, permission prompts, pause all with Ctrl+Alt+P and an action log. No shell tool.</span></td>
+                <td><span class="cell-tag cell-tag--no">No</span><span class="cell-note">Not offered.</span></td>
+                <td><span class="cell-tag cell-tag--no">No</span><span class="cell-note">No on-screen cursors or per-action approval documented.</span></td>
+                <td><span class="cell-tag cell-tag--no">No</span><span class="cell-note">Not offered.</span></td>
+                <td><span class="cell-tag cell-tag--no">No</span><span class="cell-note">Not offered.</span></td>
+                <td><span class="cell-tag cell-tag--no">No</span><span class="cell-note">No built-in cursors or approval prompts.</span></td>
+                <td><span class="cell-tag cell-tag--no">No</span><span class="cell-note">No on-screen cursors or approval prompts; optional bearer token in HTTP mode.</span></td>
+              </tr>
+              <tr>
+                <th scope="row">Many phones at once</th>
+                <td><span class="cell-tag cell-tag--partial">Partial</span><span class="cell-note">Multi-phone Grid view and bulk macro runs built, untested on real hardware.</span></td>
+                <td><span class="cell-tag cell-tag--partial">Partial</span><span class="cell-note">One phone per window; run more instances with --serial.</span></td>
+                <td><span class="cell-tag cell-tag--partial">Partial</span><span class="cell-note">One MCP server lists all connected devices; Pro shows all Android displays.</span></td>
+                <td><span class="cell-tag cell-tag--partial">Partial</span><span class="cell-note">Links several Android devices and switches between them; not side by side.</span></td>
+                <td><span class="cell-tag cell-tag--yes">Yes</span><span class="cell-note">Windows client connects up to 3 phones at once.</span></td>
+                <td><span class="cell-tag cell-tag--yes">Yes</span><span class="cell-note">Parallel server processes and driver sessions.</span></td>
+                <td><span class="cell-tag cell-tag--partial">Partial</span><span class="cell-note">Lists multiple devices; no grid or parallel control documented.</span></td>
+              </tr>
+              <tr>
+                <th scope="row">Virtual displays</th>
+                <td><span class="cell-tag cell-tag--partial">Partial</span><span class="cell-note">Rooms built, untested on real hardware. Falls back to the main screen if an app refuses.</span></td>
+                <td><span class="cell-tag cell-tag--yes">Yes</span><span class="cell-note">With --new-display.</span></td>
+                <td><span class="cell-tag cell-tag--partial">Partial</span><span class="cell-note">Pro mirrors all Android displays; no virtual display creation documented.</span></td>
+                <td><span class="cell-tag cell-tag--no">No</span><span class="cell-note">Not offered.</span></td>
+                <td><span class="cell-tag cell-tag--no">No</span><span class="cell-note">Not offered.</span></td>
+                <td><span class="cell-tag cell-tag--no">No</span><span class="cell-note">Not offered.</span></td>
+                <td><span class="cell-tag cell-tag--no">No</span><span class="cell-note">Not offered.</span></td>
+              </tr>
+              <tr>
+                <th scope="row">Works offline and no account</th>
+                <td><span class="cell-tag cell-tag--yes">Yes</span><span class="cell-note">Local app, no account. Windows can download adb after showing Google's terms; Linux uses your installed adb.</span></td>
+                <td><span class="cell-tag cell-tag--yes">Yes</span><span class="cell-note">No account, no ads, no internet required.</span></td>
+                <td><span class="cell-tag cell-tag--partial">Partial</span><span class="cell-note">Free USB mirroring runs locally; Pro licence is tied to a Vysor account.</span></td>
+                <td><span class="cell-tag cell-tag--no">No</span><span class="cell-note">Needs a Microsoft account on both devices and the same Wi-Fi network.</span></td>
+                <td><span class="cell-tag cell-tag--yes">Yes</span><span class="cell-note">Local Wi-Fi or USB; no account for the free version. Pro bought through the app store.</span></td>
+                <td><span class="cell-tag cell-tag--yes">Yes</span><span class="cell-note">Runs locally; no account. Cloud services optional.</span></td>
+                <td><span class="cell-tag cell-tag--partial">Partial</span><span class="cell-note">Runs locally, no account. Anonymous telemetry on by default, can be turned off; cloud service optional.</span></td>
+              </tr>
+              <tr>
+                <th scope="row">Data rescue for broken screens</th>
+                <td><span class="cell-tag cell-tag--partial">Partial</span><span class="cell-note">Rescue mode built, untested on real hardware. Wi-Fi pairing, fastboot identify, emulator twin, speech and file copy off, without bypassing the lock screen.</span></td>
+                <td><span class="cell-tag cell-tag--no">No</span><span class="cell-note">No rescue mode. Needs USB debugging and authorization; OTG mode controls without USB debugging but does not mirror.</span></td>
+                <td><span class="cell-tag cell-tag--no">No</span><span class="cell-note">No rescue mode. Needs USB debugging or Developer Mode and approval on the phone.</span></td>
+                <td><span class="cell-tag cell-tag--no">No</span><span class="cell-note">No rescue mode. Pairing needs the phone screen on and a QR scan or code.</span></td>
+                <td><span class="cell-tag cell-tag--no">No</span><span class="cell-note">Camera stream only.</span></td>
+                <td><span class="cell-tag cell-tag--no">No</span><span class="cell-note">No rescue feature; needs a working, authorized device.</span></td>
+                <td><span class="cell-tag cell-tag--no">No</span><span class="cell-note">No rescue feature; needs adb or Xcode and an authorized device.</span></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="fine">Sources for each tool are listed in the docs page, <a href="https://tctcl.de/apps/ghosthands/docs/compared-with-scrcpy/">Compared with other tools</a>.</p>
       </div>
     </section>
 
@@ -420,7 +666,7 @@ gh.tap_element(1, serial=devices.devices[0].serial)</code></pre>
 
         <div class="roadmap" id="roadmap">
           <h3>Roadmap</h3>
-          <p class="section__lead">Status is what works today, not a schedule. No dates are promised. Games mode, rooms and the many-phone grid, and the camera core (Linux virtual camera, VB-Cable/PipeWire audio) work today but are untested on real hardware. The Windows virtual camera comes with the native helper.</p>
+          <p class="section__lead">Status is what works today, not a schedule. No dates are promised. Rescue tools, Wi-Fi devices, named tokens, QA tools and the stdio bridge are built and untested on hardware. The Windows virtual camera is built (compiles, unit tests) and untested with real apps. Games mode, rooms and the many-phone grid, and the camera core (Linux virtual camera, VB-Cable/PipeWire audio) work today but are untested on real hardware.</p>
           <div class="mode-grid">
             <article class="card">
               <div class="mode-card__head">
@@ -433,6 +679,10 @@ gh.tap_element(1, serial=devices.devices[0].serial)</code></pre>
                 <li>Macros: record, edit and replay</li>
                 <li>Script API, and TypeScript and Python SDKs in the repository (not published yet)</li>
                 <li>One-click adb download on Windows</li>
+                <li>Rescue mode: Wi-Fi pairing, fastboot identify, emulator twin, speech and file copy off (untested on hardware)</li>
+                <li>Named tokens and always-allow permissions (untested on hardware)</li>
+                <li>QA tools, agent clipboard access and the stdio bridge (untested on hardware)</li>
+                <li>Windows virtual camera (compiles, unit tests; untested with real apps)</li>
                 <li>Games mode: key, mouse and gamepad mapping with profiles per app (untested on real hardware)</li>
                 <li>Rooms and the multi-phone grid, with bulk macro runs (untested on real hardware)</li>
                 <li>Camera core: live preview, Linux virtual camera and VB-Cable or PipeWire audio (untested on real hardware)</li>
@@ -446,10 +696,8 @@ gh.tap_element(1, serial=devices.devices[0].serial)</code></pre>
               </div>
               <ul class="plain-list">
                 <li>First installer release for Windows 10, 11 and Linux</li>
-                <li>Windows virtual camera, which comes with the native helper</li>
                 <li>Game macros and MCP tools for game-playing agents</li>
                 <li>Camera, microphone and device audio streams for agents</li>
-                <li>Stdio bridge for MCP clients that only start local commands</li>
               </ul>
             </article>
 
@@ -460,7 +708,6 @@ gh.tap_element(1, serial=devices.devices[0].serial)</code></pre>
               </div>
               <ul class="plain-list">
                 <li>OBS browser source output</li>
-                <li>Wireless pairing screen in the app</li>
                 <li>Export and import for macro files</li>
                 <li>Send and receive files in Use mode</li>
                 <li>Per-device read-only mode</li>
@@ -502,7 +749,7 @@ gh.tap_element(1, serial=devices.devices[0].serial)</code></pre>
 
           <details>
             <summary>Can I use a phone over Wi-Fi?</summary>
-            <p>Yes, once adb on your PC can reach the phone. Use <code>adb pair</code> and <code>adb connect</code> on Android 11 or newer, or <code>adb tcpip 5555</code> and <code>adb connect</code> on older phones. Ghosthands marks it with a Wi-Fi chip. There is no pairing screen in the app yet, and screens over Wi-Fi have not been tested yet.</p>
+            <p>Yes, once adb on your PC can reach the phone. Use <code>adb pair</code> and <code>adb connect</code> on Android 11 or newer, or <code>adb tcpip 5555</code> and <code>adb connect</code> on older phones. Ghosthands marks it with a Wi-Fi chip. Rescue mode has a pairing dialog that runs both commands for you. Wi-Fi devices are built but untested on hardware.</p>
           </details>
 
           <details>
@@ -512,12 +759,12 @@ gh.tap_element(1, serial=devices.devices[0].serial)</code></pre>
 
           <details>
             <summary>What about the camera on Windows 10?</summary>
-            <p>The camera core works today but is untested on real hardware: live phone camera preview, the Linux virtual camera through v4l2loopback and ffmpeg, and audio through VB-Cable on Windows or PipeWire on Linux. The Windows virtual camera comes with the native helper. On Windows 11 it will use the built-in virtual camera API. On Windows 10 it will use a DirectShow virtual camera filter registered once with admin rights, so Media Foundation-only apps such as the Windows Camera app will not see it. Audio needs VB-Cable, which you install yourself. See the <a href="https://tctcl.de/apps/ghosthands/docs/camera-and-audio/">camera and audio guide</a>.</p>
+            <p>The camera core works today but is untested on real hardware: live phone camera preview, the Linux virtual camera through v4l2loopback and ffmpeg, and audio through VB-Cable on Windows or PipeWire on Linux. The Windows virtual camera is built (compiles, unit tests) and untested with real apps. On Windows 11 it uses the built-in virtual camera API. On Windows 10 it uses a DirectShow virtual camera filter registered once with admin rights, so Media Foundation-only apps such as the Windows Camera app will not see it. Audio needs VB-Cable, which you install yourself. See the <a href="https://tctcl.de/apps/ghosthands/docs/camera-and-audio/">camera and audio guide</a>.</p>
           </details>
 
           <details>
             <summary>How is Ghosthands different from scrcpy?</summary>
-            <p>Ghosthands uses scrcpy's server on the phone. scrcpy is lighter and has more video options. Ghosthands adds Use mode, agents with permissions, cursors, pause and the action log, macros, Games mode, rooms and the multi-phone grid, the camera core and the script API and SDKs. The Windows virtual camera, game tools for agents, camera streams for agents and installers are still coming. Read the <a href="https://tctcl.de/apps/ghosthands/docs/compared-with-scrcpy/">full comparison</a>.</p>
+            <p>Ghosthands uses scrcpy's server on the phone. scrcpy is lighter and has more video options. Ghosthands adds Use mode, agents with permissions, cursors, pause and the action log, macros, Games mode, rooms and the multi-phone grid, the camera core, Rescue mode and the script API and SDKs. Game tools for agents, camera streams for agents and installers are still coming. Read the <a href="https://tctcl.de/apps/ghosthands/docs/compared-with-scrcpy/">full comparison</a>.</p>
           </details>
 
           <details>
@@ -548,7 +795,7 @@ gh.tap_element(1, serial=devices.devices[0].serial)</code></pre>
           <a href="https://github.com/Tctcl/ghosthands">GitHub</a>
           <a href="https://tctcl.de/apps/ghosthands/">Docs</a>
           <a href="https://tctcl.de/apps/ghosthands/docs/security/">Security</a>
-          <a href="https://tctcl.de/apps/ghosthands/docs/compared-with-scrcpy/">Compared with scrcpy</a>
+          <a href="https://tctcl.de/apps/ghosthands/docs/compared-with-scrcpy/">How it compares</a>
           <a href="https://tctcl.de/apps/ghosthands/docs/faq/">FAQ</a>
         </nav>
       </div>

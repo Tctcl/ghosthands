@@ -1,0 +1,35 @@
+{
+  "name": "ghosthands-mcp",
+  "version": "0.1.0",
+  "description": "Stdio MCP bridge that forwards to the running Ghosthands app's local HTTP MCP endpoint.",
+  "license": "MIT",
+  "author": "Luke Hohlin (tctcl)",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Tctcl/ghosthands.git",
+    "directory": "packages/mcp-bridge"
+  },
+  "homepage": "https://tctcl.de/apps/ghosthands/docs/agents/",
+  "bugs": {
+    "url": "https://github.com/Tctcl/ghosthands/issues"
+  },
+  "type": "module",
+  "bin": {
+    "ghosthands-mcp": "./dist/index.js"
+  },
+  "main": "./dist/index.js",
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.3"
+  }
+}

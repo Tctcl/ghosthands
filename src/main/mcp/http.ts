@@ -3,7 +3,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { isInitializeRequest } from "@modelcontextprotocol/sdk/types.js";
-import { createSession, type AgentSession } from "../agents/identity.js";
+import { createSession, type AgentSession, type TokenIdentity } from "../agents/identity.js";
 import type { AgentHub } from "../agents/hub.js";
 import { createScriptApi, sendApiError } from "../api/router.js";
 import { guardRequest } from "./guard.js";
@@ -12,8 +12,8 @@ export interface McpHttpOptions {
   readonly port: number;
   /** The shared hub the script API calls; MCP sessions come from it through openSession. */
   readonly hub?: AgentHub;
-  /** Compares a bearer token with the current token in constant time. */
-  readonly checkToken: (token: string) => boolean;
+  /** Resolves a bearer token: false when unknown, true for the shared token, or a named identity. */
+  readonly checkToken: (token: string) => boolean | TokenIdentity | undefined;
   /** Registers a session after its initialize request named the client. */
   readonly openSession: (session: AgentSession, clientName: string | undefined) => void;
   readonly closeSession: (session: AgentSession) => void;
@@ -65,6 +65,12 @@ function header(req: IncomingMessage, name: string): string | undefined {
   return Array.isArray(value) ? value[0] : value;
 }
 
+function identityFrom(check: boolean | TokenIdentity | undefined): TokenIdentity | undefined {
+  if (check === true) return { kind: "shared" };
+  if (check === false || check === undefined) return undefined;
+  return check;
+}
+
 /**
  * The MCP endpoint at http://127.0.0.1:<port>/mcp. Stateful Streamable HTTP:
  * each initialize creates a session (one agent), and POST, GET and DELETE carry its
@@ -114,7 +120,8 @@ export function startMcpHttp(options: McpHttpOptions): Promise<Server> {
       else reply(res, guard.status, guard.message);
       return;
     }
-    if (!options.checkToken(guard.token)) {
+    const identity = identityFrom(options.checkToken(guard.token));
+    if (identity === undefined) {
       const message = "The token is not valid. Copy the current token from the Agents panel in Ghosthands.";
       if (isApi) sendApiError(res, 401, message);
       else reply(res, 401, message);
@@ -122,7 +129,7 @@ export function startMcpHttp(options: McpHttpOptions): Promise<Server> {
     }
     if (isApi) {
       if (api === undefined) sendApiError(res, 500, "The script API is not available in this server.");
-      else await api.handle(req, res, url);
+      else await api.handle(req, res, url, identity);
       return;
     }
     const method = req.method;
@@ -149,7 +156,7 @@ export function startMcpHttp(options: McpHttpOptions): Promise<Server> {
         reply(res, 400, "Send initialize first, then include the Mcp-Session-Id header.");
         return;
       }
-      const session = createSession(randomUUID());
+      const session = createSession(randomUUID(), identity);
       const mcp = options.buildServer(session);
       let entry: SessionEntry | undefined;
       const transport = new StreamableHTTPServerTransport({

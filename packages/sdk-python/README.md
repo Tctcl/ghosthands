@@ -56,10 +56,14 @@ Every endpoint in `docs/api/openapi.yaml` has a method:
 | `list_devices()`                         | `GET /api/v1/devices`        |
 | `screenshot(serial=None)`                | `GET /api/v1/screenshot`     |
 | `ui_tree(serial=None)`                   | `GET /api/v1/ui-tree`        |
+| `find_element(...)`                      | `GET /api/v1/find-element`   |
 | `screen_state(serial=None)`              | `GET /api/v1/screen-state`   |
 | `list_packages(serial=None, ...)`        | `GET /api/v1/packages`       |
+| `logcat(...)`                            | `GET /api/v1/logcat`         |
+| `get_clipboard(serial=None)`             | `GET /api/v1/clipboard`      |
 | `tap(x, y, ...)`                         | `POST /api/v1/tap`           |
-| `tap_element(index, ...)`                | `POST /api/v1/tap-element`   |
+| `tap_element(index=None, ...)`           | `POST /api/v1/tap-element`   |
+| `wait_for_element(...)`                  | `POST /api/v1/wait-for-element` |
 | `long_press(x, y, ...)`                  | `POST /api/v1/long-press`    |
 | `swipe(x1, y1, x2, y2, ...)`             | `POST /api/v1/swipe`         |
 | `scroll(direction, amount, ...)`         | `POST /api/v1/scroll`        |
@@ -69,10 +73,14 @@ Every endpoint in `docs/api/openapi.yaml` has a method:
 | `launch_app(package, ...)`               | `POST /api/v1/launch-app`    |
 | `open_uri(uri, ...)`                     | `POST /api/v1/open-uri`      |
 | `open_settings(page, ...)`               | `POST /api/v1/open-settings` |
+| `install_apk(path, ...)`                 | `POST /api/v1/install-apk`   |
+| `clear_app_data(package, ...)`           | `POST /api/v1/clear-app-data` |
+| `set_clipboard(text, ...)`               | `POST /api/v1/clipboard`     |
 
 Action methods use keyword arguments for optional fields, such as
 `then_ui_tree`, `duration_ms`, `serial` and `third_party_only`. Responses are
-dataclasses from `ghosthands.types`.
+dataclasses from `ghosthands.types`. A named token from the Agents card fixes
+the caller name and colour; `agent` is ignored for it.
 
 ## Options
 

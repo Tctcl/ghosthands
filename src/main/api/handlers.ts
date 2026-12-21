@@ -5,6 +5,7 @@ import type { ScreenState } from "../screen-state.js";
 import { AGENT_KEY_NAMES, SCROLL_AMOUNTS, SCROLL_DIRECTIONS } from "../agents/gestures.js";
 import { AgentError, type AgentHub, type UiTreeElement } from "../agents/hub.js";
 import { slugNickname, type AgentSession } from "../agents/identity.js";
+import { hasSelector, type ElementSelector } from "../qa.js";
 import { settingsPageSchema, serialSchema, uriSchema } from "../validate.js";
 
 /** Request header that names the script acting as an agent. */
@@ -105,9 +106,33 @@ const displayFields = { display, room: display };
 const coordinate = z.number().int().min(0).max(16384);
 const thenUiTree = z.boolean().optional();
 const packageName = z.string().regex(/^[A-Za-z][\w]*(\.[A-Za-z][\w]*)+$/, "a package name such as com.android.chrome");
+const selectorFields = {
+  text: z.string().min(1).max(500).optional(),
+  resource_id: z.string().min(1).max(500).optional(),
+  content_description: z.string().min(1).max(500).optional(),
+  class: z.string().min(1).max(200).optional(),
+};
+const selectorRefine = {
+  message: "give at least one of text, resource_id, content_description or class",
+  path: ["text"],
+};
 
 function targetDisplay(value: { readonly display?: string | undefined; readonly room?: string | undefined }): string | undefined {
   return value.display ?? value.room;
+}
+
+function selectorOf(value: {
+  readonly text?: string | undefined;
+  readonly resource_id?: string | undefined;
+  readonly content_description?: string | undefined;
+  readonly class?: string | undefined;
+}): ElementSelector {
+  return {
+    ...(value.text === undefined ? {} : { text: value.text }),
+    ...(value.resource_id === undefined ? {} : { resourceId: value.resource_id }),
+    ...(value.content_description === undefined ? {} : { description: value.content_description }),
+    ...(value.class === undefined ? {} : { className: value.class }),
+  };
 }
 
 const serialQuerySchema = z.object({ serial, ...displayFields }).strict();
@@ -158,8 +183,65 @@ const tapElementBodySchema = z
   .object({
     serial,
     ...displayFields,
-    index: z.number().int().min(1),
+    index: z.number().int().min(1).optional(),
+    ...selectorFields,
     then_ui_tree: thenUiTree,
+  })
+  .strict()
+  .refine((value) => value.index !== undefined || hasSelector(selectorOf(value)), selectorRefine);
+
+const findElementQuerySchema = z
+  .object({
+    serial,
+    ...displayFields,
+    ...selectorFields,
+  })
+  .strict()
+  .refine((value) => hasSelector(selectorOf(value)), selectorRefine);
+
+const waitForElementBodySchema = z
+  .object({
+    serial,
+    ...displayFields,
+    ...selectorFields,
+    timeout_ms: z.number().int().min(100).max(30_000).optional(),
+    timeout: z.number().int().min(100).max(30_000).optional(),
+  })
+  .strict()
+  .refine((value) => hasSelector(selectorOf(value)), selectorRefine);
+
+const installApkBodySchema = z
+  .object({
+    serial,
+    path: z.string().min(1).max(4096),
+  })
+  .strict();
+
+const clearAppDataBodySchema = z
+  .object({
+    serial,
+    package: packageName,
+  })
+  .strict();
+
+const logcatQuerySchema = z
+  .object({
+    serial,
+    ...displayFields,
+    lines: z.coerce.number().int().min(1).max(5000).default(200),
+    tag: z
+      .string()
+      .regex(/^[A-Za-z0-9._:-]{1,64}$/, "a tag of letters, digits, dots, colons, underscores or hyphens")
+      .optional(),
+    package: packageName.optional(),
+  })
+  .strict();
+
+const setClipboardBodySchema = z
+  .object({
+    serial,
+    ...displayFields,
+    text: z.string().max(100_000),
   })
   .strict();
 
@@ -366,6 +448,49 @@ const ROUTES: readonly RouteDefinition[] = [
   },
   {
     method: "GET",
+    path: "/api/v1/find-element",
+    run: async (deps, request) => {
+      const query = parse(findElementQuerySchema, queryRecord(request.query), "query");
+      const agent = deps.agentFor(request.caller);
+      const result = await deps.hub.findElements(
+        agent,
+        query.serial,
+        selectorOf(query),
+        targetDisplay(query),
+      );
+      return jsonResponse(200, {
+        device: result.device,
+        width: result.size.width,
+        height: result.size.height,
+        found: result.found,
+        elements: result.elements,
+      });
+    },
+  },
+  {
+    method: "POST",
+    path: "/api/v1/wait-for-element",
+    run: async (deps, request) => {
+      const body = parse(waitForElementBodySchema, request.body, "body");
+      const agent = deps.agentFor(request.caller);
+      const result = await deps.hub.waitForElement(
+        agent,
+        body.serial,
+        selectorOf(body),
+        body.timeout_ms ?? body.timeout ?? 5000,
+        targetDisplay(body),
+      );
+      return jsonResponse(200, {
+        device: result.device,
+        width: result.size.width,
+        height: result.size.height,
+        found: result.found,
+        elements: result.elements,
+      });
+    },
+  },
+  {
+    method: "GET",
     path: "/api/v1/screen-state",
     run: async (deps, request) => {
       const query = parse(serialQuerySchema, queryRecord(request.query), "query");
@@ -401,7 +526,10 @@ const ROUTES: readonly RouteDefinition[] = [
     run: async (deps, request) => {
       const body = parse(tapElementBodySchema, request.body, "body");
       const agent = deps.agentFor(request.caller);
-      const device = await deps.hub.tapElement(agent, body.serial, body.index, targetDisplay(body));
+      const device =
+        body.index !== undefined
+          ? await deps.hub.tapElement(agent, body.serial, body.index, targetDisplay(body))
+          : await deps.hub.tapElementBySelector(agent, body.serial, selectorOf(body), targetDisplay(body));
       return jsonResponse(200, await actionResult(deps, agent, device, body.then_ui_tree, targetDisplay(body)));
     },
   },
@@ -510,6 +638,65 @@ const ROUTES: readonly RouteDefinition[] = [
     },
   },
   {
+    method: "POST",
+    path: "/api/v1/install-apk",
+    run: async (deps, request) => {
+      const body = parse(installApkBodySchema, request.body, "body");
+      const agent = deps.agentFor(request.caller);
+      const device = await deps.hub.installApk(agent, body.serial, body.path);
+      return jsonResponse(200, { device });
+    },
+  },
+  {
+    method: "POST",
+    path: "/api/v1/clear-app-data",
+    run: async (deps, request) => {
+      const body = parse(clearAppDataBodySchema, request.body, "body");
+      const agent = deps.agentFor(request.caller);
+      const device = await deps.hub.clearAppData(agent, body.serial, body.package);
+      return jsonResponse(200, { device });
+    },
+  },
+  {
+    method: "GET",
+    path: "/api/v1/logcat",
+    run: async (deps, request) => {
+      const query = parse(logcatQuerySchema, queryRecord(request.query), "query");
+      const agent = deps.agentFor(request.caller);
+      const result = await deps.hub.logcat(
+        agent,
+        query.serial,
+        {
+          lines: query.lines,
+          ...(query.tag === undefined ? {} : { tag: query.tag }),
+          ...(query.package === undefined ? {} : { package: query.package }),
+        },
+        targetDisplay(query),
+      );
+      return jsonResponse(200, { device: result.device, lines: result.lines });
+    },
+  },
+  {
+    method: "GET",
+    path: "/api/v1/clipboard",
+    run: async (deps, request) => {
+      const query = parse(serialQuerySchema, queryRecord(request.query), "query");
+      const agent = deps.agentFor(request.caller);
+      const result = await deps.hub.getClipboard(agent, query.serial, targetDisplay(query));
+      return jsonResponse(200, { device: result.device, text: result.text });
+    },
+  },
+  {
+    method: "POST",
+    path: "/api/v1/clipboard",
+    run: async (deps, request) => {
+      const body = parse(setClipboardBodySchema, request.body, "body");
+      const agent = deps.agentFor(request.caller);
+      const device = await deps.hub.setClipboard(agent, body.serial, body.text, targetDisplay(body));
+      return jsonResponse(200, { device });
+    },
+  },
+  {
     method: "GET",
     path: "/api/v1/macros",
     run: (deps, request) => {
@@ -558,12 +745,15 @@ export function apiErrorResponse(error: unknown): ApiResponse {
 }
 
 export async function handleApiRequest(deps: ApiDeps, request: ApiRequest): Promise<ApiResponse> {
-  const route = ROUTES.find((candidate) => candidate.path === request.pathname);
-  if (route === undefined) {
+  const method = request.method.toUpperCase();
+  const matching = ROUTES.filter((candidate) => candidate.path === request.pathname);
+  if (matching.length === 0) {
     return jsonResponse(404, { error: "Not found. The script API is under /api/v1/." });
   }
-  if (route.method !== request.method.toUpperCase()) {
-    return jsonResponse(405, { error: `Method not allowed. Use ${route.method} ${route.path}.` }, { Allow: route.method });
+  const route = matching.find((candidate) => candidate.method === method);
+  if (route === undefined) {
+    const allow = [...new Set(matching.map((candidate) => candidate.method))].join(", ");
+    return jsonResponse(405, { error: `Method not allowed. Use ${allow} ${request.pathname}.` }, { Allow: allow });
   }
   try {
     return await route.run(deps, request);

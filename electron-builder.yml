@@ -12,6 +12,11 @@ extraResources:
     to: scrcpy-server
 win:
   icon: build/icon.ico
+  extraResources:
+    - from: native/camera-helper/target/release/ghosthands-camera-helper.exe
+      to: camera-helper/ghosthands-camera-helper.exe
+    - from: native/camera-helper/target/release/ghosthands_camera_helper.dll
+      to: camera-helper/ghosthands_camera_helper.dll
   target:
     - target: nsis
       arch:
@@ -21,6 +26,7 @@ win:
         - x64
   artifactName: ${productName}-${version}-win-${arch}.${ext}
 nsis:
+  include: build/installer.nsh
   oneClick: false
   perMachine: false
   allowToChangeInstallationDirectory: true

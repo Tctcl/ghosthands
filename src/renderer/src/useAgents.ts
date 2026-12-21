@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { ActivityEntry, AgentsState, PermissionPrompt } from "../../shared/agents.js";
+import type { ActivityEntry, AgentsState, PermissionAnswer, PermissionPrompt } from "../../shared/agents.js";
 import type { Room } from "../../shared/rooms.js";
 import { MAIN_DISPLAY } from "../../shared/screen.js";
 import { captureJpeg } from "./capture";
@@ -11,7 +11,7 @@ export interface AgentsView {
   readonly activity: readonly ActivityEntry[];
   readonly prompts: readonly PermissionPrompt[];
   readonly rooms: readonly Room[];
-  readonly answer: (id: string, allow: boolean) => void;
+  readonly answer: (id: string, answer: PermissionAnswer) => void;
 }
 
 /**
@@ -73,8 +73,8 @@ export function useAgents(
     });
   }, [openScreen, closeScreen, onAction]);
 
-  const answer = (id: string, allow: boolean) => {
-    window.ghosthands.answerPermission(id, allow);
+  const answer = (id: string, reply: PermissionAnswer) => {
+    window.ghosthands.answerPermission(id, reply);
     setPrompts((list) => list.filter((p) => p.id !== id));
   };
 

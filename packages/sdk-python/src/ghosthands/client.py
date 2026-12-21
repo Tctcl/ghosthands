@@ -13,9 +13,14 @@ from typing import Callable, Mapping, Protocol, TypeVar, cast
 from .errors import ErrorCode, GhosthandsError
 from .types import (
     ActionResult,
+    ClipboardResponse,
     Device,
     DevicesResponse,
+    ElementBounds,
+    FindElementResponse,
+    FoundElement,
     KeyName,
+    LogcatResponse,
     Orientation,
     PackagesResponse,
     Point,
@@ -305,6 +310,53 @@ def _parse_action_result(value: object) -> ActionResult:
     return ActionResult(device=_parse_device(data.get("device")), ui_tree=_optional_str(data, "ui_tree"))
 
 
+def _parse_element_bounds(value: object) -> ElementBounds:
+    data = _as_object(value)
+    return ElementBounds(
+        left=_as_int(data.get("left"), "left"),
+        top=_as_int(data.get("top"), "top"),
+        right=_as_int(data.get("right"), "right"),
+        bottom=_as_int(data.get("bottom"), "bottom"),
+    )
+
+
+def _parse_found_element(value: object) -> FoundElement:
+    data = _as_object(value)
+    flags = [cast(UiFlag, _as_str(flag, "flag")) for flag in _as_list(data.get("flags"), "flags")]
+    return FoundElement(
+        text=_required_str(data, "text"),
+        desc=_required_str(data, "desc"),
+        id=_required_str(data, "id"),
+        class_name=_required_str(data, "class"),
+        bounds=_parse_element_bounds(data.get("bounds")),
+        center=_parse_point(data.get("center")),
+        flags=flags,
+    )
+
+
+def _parse_find_element_response(value: object) -> FindElementResponse:
+    data = _as_object(value)
+    elements = [_parse_found_element(item) for item in _as_list(data.get("elements"), "elements")]
+    return FindElementResponse(
+        device=_parse_device(data.get("device")),
+        width=_as_int(data.get("width"), "width"),
+        height=_as_int(data.get("height"), "height"),
+        found=_as_bool(data.get("found"), "found"),
+        elements=elements,
+    )
+
+
+def _parse_logcat_response(value: object) -> LogcatResponse:
+    data = _as_object(value)
+    lines = [_as_str(item, "line") for item in _as_list(data.get("lines"), "lines")]
+    return LogcatResponse(device=_parse_device(data.get("device")), lines=lines)
+
+
+def _parse_clipboard_response(value: object) -> ClipboardResponse:
+    data = _as_object(value)
+    return ClipboardResponse(device=_parse_device(data.get("device")), text=_required_str(data, "text"))
+
+
 def _compact(fields: Mapping[str, object | None]) -> dict[str, object]:
     return {key: value for key, value in fields.items() if value is not None}
 
@@ -383,15 +435,122 @@ class Ghosthands:
 
     def tap_element(
         self,
-        index: int,
+        index: int | None = None,
         *,
         serial: str | None = None,
         then_ui_tree: bool = False,
+        text: str | None = None,
+        resource_id: str | None = None,
+        content_description: str | None = None,
+        class_name: str | None = None,
     ) -> ActionResult:
         return self._action(
             "/api/v1/tap-element",
-            _compact({"serial": serial, "index": index, "then_ui_tree": then_ui_tree}),
+            _compact(
+                {
+                    "serial": serial,
+                    "index": index,
+                    "text": text,
+                    "resource_id": resource_id,
+                    "content_description": content_description,
+                    "class": class_name,
+                    "then_ui_tree": then_ui_tree,
+                }
+            ),
         )
+
+    def find_element(
+        self,
+        *,
+        serial: str | None = None,
+        display: str | None = None,
+        room: str | None = None,
+        text: str | None = None,
+        resource_id: str | None = None,
+        content_description: str | None = None,
+        class_name: str | None = None,
+    ) -> FindElementResponse:
+        response = self._request(
+            "GET",
+            "/api/v1/find-element",
+            query={
+                "serial": serial,
+                "display": display,
+                "room": room,
+                "text": text,
+                "resource_id": resource_id,
+                "content_description": content_description,
+                "class": class_name,
+            },
+        )
+        return self._parse(response, _parse_find_element_response)
+
+    def wait_for_element(
+        self,
+        *,
+        serial: str | None = None,
+        display: str | None = None,
+        room: str | None = None,
+        text: str | None = None,
+        resource_id: str | None = None,
+        content_description: str | None = None,
+        class_name: str | None = None,
+        timeout_ms: int = 5000,
+    ) -> FindElementResponse:
+        response = self._request(
+            "POST",
+            "/api/v1/wait-for-element",
+            body=_compact(
+                {
+                    "serial": serial,
+                    "display": display,
+                    "room": room,
+                    "text": text,
+                    "resource_id": resource_id,
+                    "content_description": content_description,
+                    "class": class_name,
+                    "timeout_ms": timeout_ms,
+                }
+            ),
+        )
+        return self._parse(response, _parse_find_element_response)
+
+    def install_apk(self, path: str, *, serial: str | None = None) -> ActionResult:
+        return self._action("/api/v1/install-apk", _compact({"serial": serial, "path": path}))
+
+    def clear_app_data(self, package: str, *, serial: str | None = None) -> ActionResult:
+        return self._action("/api/v1/clear-app-data", _compact({"serial": serial, "package": package}))
+
+    def logcat(
+        self,
+        *,
+        serial: str | None = None,
+        display: str | None = None,
+        room: str | None = None,
+        lines: int | None = None,
+        tag: str | None = None,
+        package: str | None = None,
+    ) -> LogcatResponse:
+        response = self._request(
+            "GET",
+            "/api/v1/logcat",
+            query={
+                "serial": serial,
+                "display": display,
+                "room": room,
+                "lines": lines,
+                "tag": tag,
+                "package": package,
+            },
+        )
+        return self._parse(response, _parse_logcat_response)
+
+    def get_clipboard(self, serial: str | None = None) -> ClipboardResponse:
+        response = self._request("GET", "/api/v1/clipboard", query={"serial": serial})
+        return self._parse(response, _parse_clipboard_response)
+
+    def set_clipboard(self, text: str, *, serial: str | None = None) -> ActionResult:
+        return self._action("/api/v1/clipboard", _compact({"serial": serial, "text": text}))
 
     def long_press(
         self,

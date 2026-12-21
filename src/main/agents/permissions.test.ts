@@ -63,4 +63,25 @@ describe("PermissionBroker", () => {
     expect(await broker.check({ ...view, capability: "mic" })).toBe("allow");
     expect(ask).toHaveBeenCalledTimes(3);
   });
+
+  it("skips the prompt for a remembered grant and forgets one answer on revoke", async () => {
+    const ask = vi.fn<(r: PermissionRequest) => Promise<Answer>>(async () => "allow");
+    const saved = new Set(["a1\nS\ncontrol"]);
+    const broker = new PermissionBroker(
+      ask,
+      50_000,
+      (request) =>
+        saved.has(`${request.agentId}\n${request.serial}\n${request.capability}`) ||
+        (request.capability === "view" && saved.has(`${request.agentId}\n${request.serial}\ncontrol`)),
+    );
+    expect(await broker.check(control)).toBe("allow");
+    expect(await broker.check(view)).toBe("allow");
+    expect(ask).not.toHaveBeenCalled();
+
+    const other: PermissionRequest = { ...view, agentId: "a2" };
+    expect(await broker.check(other)).toBe("allow");
+    broker.forget(other);
+    expect(await broker.check(other)).toBe("allow");
+    expect(ask).toHaveBeenCalledTimes(2);
+  });
 });

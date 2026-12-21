@@ -1,3 +1,5 @@
+import type { MacroKey, MacroKeyModifiers } from "./macros.js";
+
 /** The display id of the device's own main screen. */
 export const MAIN_DISPLAY = "main";
 
@@ -21,6 +23,14 @@ export type ScreenInput =
   | { readonly kind: "scroll"; readonly x: number; readonly y: number; readonly dx: number; readonly dy: number }
   | { readonly kind: "key"; readonly keycode: number; readonly ctrl: boolean }
   | { readonly kind: "text"; readonly text: string }
+  /** A key sent through a scrcpy UHID keyboard, which works on the lock screen and with modifiers. */
+  | {
+      readonly kind: "hidKey";
+      readonly key: MacroKey;
+      readonly modifiers?: MacroKeyModifiers | undefined;
+    }
+  /** Plain ASCII text typed through a scrcpy UHID keyboard, such as a PIN on the lock screen. */
+  | { readonly kind: "hidText"; readonly text: string }
   /** Paste sends the PC clipboard to the phone and pastes it; copy and cut bring the phone's selection to the PC. */
   | { readonly kind: "clipboard"; readonly action: "paste" | "copy" | "cut" };
 

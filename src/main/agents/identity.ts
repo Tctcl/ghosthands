@@ -1,15 +1,33 @@
 import type { ConnectedAgent } from "../../shared/agents.js";
 
+/** What the bearer token of a request identifies. Named tokens fix the name and colour. */
+export type TokenIdentity =
+  | { readonly kind: "shared" }
+  | { readonly kind: "named"; readonly id: string; readonly name: string; readonly slot: number };
+
 /** A live MCP session as the hub sees it. The nickname and colour slot follow the session. */
 export interface AgentSession {
   readonly id: string;
   nickname: string;
   /** Cursor colour: agent-1 .. agent-4. */
   slot: number;
+  /** True when a named token identifies this session, not a self-chosen nickname. */
+  verified?: boolean;
+  /** True when set_nickname must not rename this session. */
+  nameLocked?: boolean;
 }
 
-/** A new session before the hub has given it a nickname and colour. */
-export function createSession(id: string): AgentSession {
+/** A new session before the hub has given it a nickname and colour, or a named token's session. */
+export function createSession(id: string, identity?: TokenIdentity): AgentSession {
+  if (identity?.kind === "named") {
+    return {
+      id,
+      nickname: slugNickname(identity.name),
+      slot: identity.slot,
+      verified: true,
+      nameLocked: true,
+    };
+  }
   return { id, nickname: "agent", slot: 1 };
 }
 
@@ -42,5 +60,9 @@ export function nextSlot(used: readonly number[]): number {
 }
 
 export function connectedAgents(sessions: Iterable<AgentSession>): ConnectedAgent[] {
-  return [...sessions].map((session) => ({ nickname: session.nickname, slot: session.slot }));
+  return [...sessions].map((session) => ({
+    nickname: session.nickname,
+    slot: session.slot,
+    ...(session.verified === true ? { verified: true } : {}),
+  }));
 }

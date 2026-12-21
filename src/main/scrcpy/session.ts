@@ -4,6 +4,9 @@ import type { ForwardTracker } from "../forwards.js";
 import {
   CopyKey,
   encodeGetClipboard,
+  encodeHidKey,
+  encodeHidText,
+  encodeKeyboardCreate,
   encodeKeycode,
   encodeScroll,
   encodeSetClipboard,
@@ -74,6 +77,12 @@ const PUSH_TIMEOUT_MS = 30_000;
 
 const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
+interface ClipboardWaiter {
+  readonly resolve: (text: string) => void;
+  readonly reject: (error: Error) => void;
+  readonly timer: ReturnType<typeof setTimeout> | undefined;
+}
+
 /**
  * One scrcpy session showing a device's main screen, with control.
  * Started once, stopped once; make a new one to reconnect.
@@ -88,6 +97,8 @@ export class ScrcpySession {
   private height = 0;
   private lastServerLine = "";
   private appStarted = false;
+  private readonly clipboardWaiters: ClipboardWaiter[] = [];
+  private uhidKeyboardCreated = false;
 
   constructor(
     readonly serial: string,
@@ -115,12 +126,36 @@ export class ScrcpySession {
     const control = this.control;
     const size = this.size();
     if (control === undefined || size === undefined) return;
+    if (input.kind === "hidKey" || input.kind === "hidText") {
+      if (!this.uhidKeyboardCreated) {
+        this.uhidKeyboardCreated = true;
+        control.write(encodeKeyboardCreate());
+      }
+    }
     for (const message of encodeInput(input, size)) control.write(message);
   }
 
   /** Puts text on the device clipboard; with `paste`, also pastes it where the cursor is. */
   setClipboard(text: string, paste: boolean): void {
     this.control?.write(encodeSetClipboard(text, paste));
+  }
+
+  /** Asks the device for its clipboard text and waits a bounded time for the answer. */
+  getClipboard(timeoutMs = 3000): Promise<string> {
+    const control = this.control;
+    if (this.stopping || control === undefined) {
+      return Promise.reject(new Error("The screen is not ready. Open the device screen and try again."));
+    }
+    return new Promise<string>((resolve, reject) => {
+      const entry: ClipboardWaiter = { resolve, reject, timer: undefined };
+      const timer = setTimeout(() => {
+        const index = this.clipboardWaiters.indexOf(entry);
+        if (index !== -1) this.clipboardWaiters.splice(index, 1);
+        reject(new Error("The device did not answer the clipboard request. Check that the phone is unlocked, then try again."));
+      }, timeoutMs);
+      this.clipboardWaiters.push({ resolve, reject, timer });
+      control.write(encodeGetClipboard(CopyKey.none));
+    });
   }
 
   /** Starts an app by package name. The device gives no answer if it can't. */
@@ -206,7 +241,15 @@ export class ScrcpySession {
     this.control.on("data", (chunk: Buffer) => {
       try {
         for (const message of deviceMessages.feed(chunk)) {
-          if (message.type === "clipboard") this.onEvent({ type: "clipboard", text: message.text });
+          if (message.type === "clipboard") {
+            const waiter = this.clipboardWaiters.shift();
+            if (waiter !== undefined) {
+              clearTimeout(waiter.timer);
+              waiter.resolve(message.text);
+            } else {
+              this.onEvent({ type: "clipboard", text: message.text });
+            }
+          }
         }
       } catch (error) {
         this.fail(error instanceof Error ? error.message : String(error));
@@ -291,6 +334,10 @@ export class ScrcpySession {
   private shutdown(): void {
     if (this.stopping) return;
     this.stopping = true;
+    for (const waiter of this.clipboardWaiters.splice(0)) {
+      clearTimeout(waiter.timer);
+      waiter.reject(new Error("The screen stopped before the clipboard request was answered."));
+    }
     this.video?.destroy();
     this.control?.destroy();
     this.server?.kill();
@@ -324,6 +371,10 @@ export function encodeInput(input: ScreenInput, size: { width: number; height: n
     }
     case "text":
       return encodeText(input.text);
+    case "hidKey":
+      return encodeHidKey(input.key, input.modifiers);
+    case "hidText":
+      return encodeHidText(input.text);
     case "clipboard":
       // Paste needs the PC clipboard, which only the main process reads: see ScreenManager.paste.
       return input.action === "paste" ? [] : [encodeGetClipboard(input.action === "copy" ? CopyKey.copy : CopyKey.cut)];

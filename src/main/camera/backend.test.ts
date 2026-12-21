@@ -41,24 +41,23 @@ describe("platform selection", () => {
 });
 
 describe("unavailable backends", () => {
-  it("explains that the Windows virtual camera helper is not in Ghosthands yet", async () => {
+  it("explains that the Windows virtual camera helper is unavailable", async () => {
     const mf = await new UnavailableCameraBackend("mf").available();
     expect(mf.available).toBe(false);
     expect(mf.backend).toBe("mf");
-    expect(mf.reason).toMatch(/not in Ghosthands yet/);
-    expect(mf.reason).toMatch(/MFCreateVirtualCamera/);
+    expect(mf.reason).toMatch(/helper is not available/);
+    expect(mf.reason).toMatch(/camera-helper/);
     expect(mf.guideUrl).toBe(CAMERA_GUIDE_URL);
 
     const directshow = await new UnavailableCameraBackend("directshow").available();
     expect(directshow.available).toBe(false);
-    expect(directshow.reason).toMatch(/DirectShow/);
-    expect(directshow.reason).toMatch(/Windows Camera/);
+    expect(directshow.reason).toMatch(/helper is not available/);
     expect(directshow.guideUrl).toBe(CAMERA_GUIDE_URL);
   });
 
   it("refuses to start a backend that is not available", async () => {
     const camera = new UnavailableCameraBackend("mf");
-    await expect(camera.start({ width: 1280, height: 720, fps: 30, pixelFormat: "nv12" })).rejects.toThrow(/not in Ghosthands/);
+    await expect(camera.start({ width: 1280, height: 720, fps: 30, pixelFormat: "nv12" })).rejects.toThrow(/helper is not available/);
     const audio = new UnavailableAudioBackend("vb-cable");
     await expect(audio.start({ sampleRate: 48_000, channels: 2, encoding: "s16le" })).rejects.toThrow(/VB-Cable/);
   });

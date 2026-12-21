@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { AgentHub } from "../agents/hub.js";
-import { createSession, type AgentSession } from "../agents/identity.js";
+import { createSession, type AgentSession, type TokenIdentity } from "../agents/identity.js";
 import {
   apiErrorResponse,
   CALLER_HEADER,
@@ -13,7 +13,7 @@ import {
 
 export interface ScriptApi {
   /** Handles one /api/v1/* request after the host, origin and token checks passed. */
-  handle(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void>;
+  handle(req: IncomingMessage, res: ServerResponse, url: URL, identity?: TokenIdentity): Promise<void>;
 }
 
 export interface ScriptApiOptions {
@@ -83,7 +83,15 @@ export function sendApiError(res: ServerResponse, status: number, message: strin
 export function createScriptApi(options: ScriptApiOptions): ScriptApi {
   const sessions = new Map<string, AgentSession>();
 
-  const agentFor = (caller: string): AgentSession => {
+  const agentFor = (identity: TokenIdentity | undefined, caller: string): AgentSession => {
+    if (identity?.kind === "named") {
+      const key = `named:${identity.id}`;
+      const existing = sessions.get(key);
+      if (existing !== undefined) return existing;
+      const session = options.hub.openSession(createSession(key, identity), identity.name);
+      sessions.set(key, session);
+      return session;
+    }
     const existing = sessions.get(caller);
     if (existing !== undefined) return existing;
     const session = options.hub.openSession(createSession(`script:${caller}`), caller);
@@ -92,13 +100,14 @@ export function createScriptApi(options: ScriptApiOptions): ScriptApi {
   };
 
   return {
-    async handle(req, res, url): Promise<void> {
+    async handle(req, res, url, identity): Promise<void> {
       try {
-        const caller = callerName(header(req, CALLER_HEADER));
+        const headerCaller = callerName(header(req, CALLER_HEADER));
+        const caller = identity?.kind === "named" ? identity.name : headerCaller;
         const method = (req.method ?? "GET").toUpperCase();
         const body = method === "POST" ? await parseBody(req) : undefined;
         const response = await handleApiRequest(
-          { hub: options.hub, agentFor },
+          { hub: options.hub, agentFor: (name) => agentFor(identity, name) },
           { method, pathname: url.pathname, query: url.searchParams, caller, body },
         );
         sendApiResponse(res, response);

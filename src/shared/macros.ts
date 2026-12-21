@@ -91,6 +91,16 @@ export const macroPackageSchema = z
   .regex(/^[A-Za-z][\w]*(\.[A-Za-z][\w]*)+$/, "a package name such as com.android.chrome");
 export const macroKeySchema = z.enum(MACRO_KEYS);
 
+/** Modifier keys held with a key step, such as Alt+Right arrow for TalkBack. */
+export const macroKeyModifiersSchema = z
+  .object({
+    alt: z.boolean().optional(),
+    ctrl: z.boolean().optional(),
+    shift: z.boolean().optional(),
+  })
+  .strict();
+export type MacroKeyModifiers = z.infer<typeof macroKeyModifiersSchema>;
+
 const tapStepSchema = z
   .object({
     kind: z.literal("tap"),
@@ -120,6 +130,7 @@ const keyStepSchema = z
   .object({
     kind: z.literal("key"),
     key: macroKeySchema,
+    modifiers: macroKeyModifiersSchema.optional(),
   })
   .strict();
 
@@ -137,6 +148,22 @@ const launchAppStepSchema = z
   })
   .strict();
 
+/** A checkpoint: the expected visible or spoken text that confirms the step before it worked. */
+const checkpointStepSchema = z
+  .object({
+    kind: z.literal("checkpoint"),
+    text: z.string().trim().min(1).max(500),
+  })
+  .strict();
+
+/** A voice step: a command spoken out loud to the phone, such as "Hey Google, open developer options". */
+const voiceStepSchema = z
+  .object({
+    kind: z.literal("voice"),
+    text: z.string().trim().min(1).max(500),
+  })
+  .strict();
+
 export const macroStepSchema = z.discriminatedUnion("kind", [
   tapStepSchema,
   swipeStepSchema,
@@ -144,6 +171,8 @@ export const macroStepSchema = z.discriminatedUnion("kind", [
   keyStepSchema,
   waitStepSchema,
   launchAppStepSchema,
+  checkpointStepSchema,
+  voiceStepSchema,
 ]);
 export type MacroStep = z.infer<typeof macroStepSchema>;
 

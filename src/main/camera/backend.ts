@@ -86,7 +86,7 @@ export class UnavailableCameraBackend implements VirtualCameraBackend {
       return Promise.resolve(
         unavailable(
           "mf",
-          "The Windows 11 virtual camera helper is not in Ghosthands yet. It will use Media Foundation (MFCreateVirtualCamera) without a driver.",
+          "The Windows virtual camera helper is not available on this computer. Reinstall Ghosthands, or build native/camera-helper.",
         ),
       );
     }
@@ -94,7 +94,7 @@ export class UnavailableCameraBackend implements VirtualCameraBackend {
       return Promise.resolve(
         unavailable(
           "directshow",
-          "The Windows 10 virtual camera helper is not in Ghosthands yet. It will use a DirectShow filter. Media Foundation-only apps such as the Windows Camera app will not see it.",
+          "The Windows virtual camera helper is not available on this computer. Reinstall Ghosthands, or build native/camera-helper.",
         ),
       );
     }

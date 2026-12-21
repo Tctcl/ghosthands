@@ -41,22 +41,29 @@ Frühe Phase: API und App ändern sich ohne Vorankündigung.
 - [SDKs](./docs/sdks/): typisierte TypeScript- und Python-Clients für die Script-API.
 - [Makros](./docs/macros/): Schritte aufzeichnen, bearbeiten und abspielen, für dich und für Agenten.
 - [adb](./docs/adb/): wie Ghosthands adb findet und wie du Platform-Tools aus der App herunterlädst.
+- [Ein Handy mit defektem Bildschirm retten](./docs/rescue/): über WLAN koppeln, das Handy im Fastboot erkennen, auf einem Emulator-Zwilling üben und Dateien herunterkopieren.
 
 ## Stand
 
 | Läuft heute | Noch nicht |
 | ----------- | ---------- |
 | Bildschirme, Eingaben und Zwischenablage | Installer (konfiguriert, erste Veröffentlichung steht aus) |
-| Agenten über MCP und Rechte | Virtuelle Kamera unter Windows (kommt mit dem nativen Helfer) |
-| Script-API | Spiel-Makros und MCP-Tools für spielende Agenten |
-| SDKs (unveröffentlicht) | Kamera-, Mikrofon- und Geräteaudio-Streams für Agenten |
-| Makros | Stdio-Bridge für MCP-Clients, die nur lokale Befehle starten |
+| Agenten über MCP und Rechte | Spiel-Makros und MCP-Tools für spielende Agenten |
+| Benannte Tokens und dauerhafte Freigaben (auf Hardware ungetestet) | Kamera-, Mikrofon- und Geräteaudio-Streams für Agenten |
+| QA-Werkzeuge und Zwischenablage für Agenten (auf Hardware ungetestet) | |
+| Script-API | |
+| SDKs (unveröffentlicht) | |
+| Makros | |
 | Nutzungsmodus | |
 | adb mit einem Klick | |
+| Stdio-Bridge (auf Hardware ungetestet) | |
+| Rettungswerkzeuge und WLAN-Geräte (auf Hardware ungetestet) | |
+| Virtuelle Kamera unter Windows (kompiliert, Unit-Tests; mit echten Apps ungetestet) | |
 | Spiele-Modus (auf echter Hardware ungetestet) | |
 | Rooms und das Multi-Phone-Raster (auf echter Hardware ungetestet) | |
 | Kamera-Kern: Live-Vorschau, virtuelle Linux-Kamera und VB-Cable-/PipeWire-Audio (auf echter Hardware ungetestet) | |
 
-Spiele-Modus, Rooms und das Multi-Phone-Raster sowie der Kamera-Kern (virtuelle Linux-Kamera, VB-Cable-/PipeWire-Audio)
-laufen heute, sind aber auf echter Hardware noch ungetestet. Die virtuelle Kamera unter Windows kommt mit dem nativen
-Helfer.
+Rettungswerkzeuge, WLAN-Geräte, benannte Tokens, QA-Werkzeuge und die Stdio-Bridge sind gebaut und auf Hardware
+ungetestet. Die virtuelle Kamera unter Windows ist gebaut (sie kompiliert und hat Unit-Tests) und mit echten Apps
+ungetestet. Spiele-Modus, Rooms und das Multi-Phone-Raster sowie der Kamera-Kern (virtuelle Linux-Kamera,
+VB-Cable-/PipeWire-Audio) laufen heute, sind aber auf echter Hardware noch ungetestet.

@@ -44,14 +44,20 @@ function stop(server: { close(callback: () => void): void }): () => Promise<void
   return () => new Promise<void>((resolve) => server.close(() => resolve()));
 }
 
-function setup(options: { allow?: boolean; devices?: string } = {}) {
+function setup(options: { allow?: boolean; devices?: string; apkStat?: (path: string) => { readonly isFile: boolean; readonly size: number } | undefined } = {}) {
   const events: AgentsEvent[] = [];
   const inputs: ScreenInput[] = [];
+  const clips: Array<{ readonly serial: string; readonly text: string; readonly display: string | undefined }> = [];
   const log: string[] = [];
   const sleeps: number[] = [];
+  let clipboardText = "phone copy";
   const runAdb = vi.fn<AdbRunner>(async (args) => {
     if (args[0] === "devices") return Buffer.from(options.devices ?? DEVICES);
     if (args.includes("uiautomator")) return Buffer.from(DUMP);
+    if (args.includes("install")) return Buffer.from("Success\n");
+    if (args.includes("pidof")) return Buffer.from("123\n");
+    if (args.includes("logcat")) return Buffer.from("line one\nline two\n");
+    if (args.includes("pm") && args.includes("clear")) return Buffer.from("Success\n");
     if (args.includes("pm")) return Buffer.from(PACKAGES);
     const service = args[4];
     if (service === "window") return Buffer.from(WINDOW_DUMP);
@@ -68,6 +74,11 @@ function setup(options: { allow?: boolean; devices?: string } = {}) {
     startApp: vi.fn<(serial: string, name: string) => void>(),
     wake: () => undefined,
     pasteText: () => undefined,
+    getClipboard: async () => clipboardText,
+    setClipboard: (serial, text, display) => {
+      clips.push({ serial, text, display });
+      clipboardText = text;
+    },
   };
   const hub = new AgentHub({
     screens,
@@ -84,8 +95,9 @@ function setup(options: { allow?: boolean; devices?: string } = {}) {
     sleep: async (ms) => {
       sleeps.push(ms);
     },
+    ...(options.apkStat === undefined ? {} : { apkStat: options.apkStat }),
   });
-  return { hub, events, inputs, log, sleeps, runAdb, screens };
+  return { hub, events, inputs, clips, log, sleeps, runAdb, screens };
 }
 
 async function startApi(fixture: ReturnType<typeof setup>) {
@@ -328,5 +340,160 @@ describe("script API action endpoints", () => {
     const outside = await postJson(otherBase, "/tap", { x: 600, y: 100 });
     expect(outside.status).toBe(500);
     expect(await outside.json()).toMatchObject({ error: expect.stringContaining("outside the screen") });
+  });
+});
+
+describe("script API QA and clipboard endpoints", () => {
+  it("finds and waits for elements, and taps a selector", async () => {
+    const fixture = setup();
+    const base = await startApi(fixture);
+
+    const found = await apiFetch(base, "/find-element?text=Sign%20in");
+    expect(found.status).toBe(200);
+    expect(await found.json()).toMatchObject({
+      device: { serial: "SERIAL1" },
+      width: 576,
+      height: 1280,
+      found: true,
+      elements: [
+        {
+          text: "Sign in",
+          id: "com.example:id/login",
+          class: "android.widget.Button",
+          bounds: { left: 53, top: 587, right: 523, bottom: 693 },
+          center: { x: 288, y: 640 },
+          flags: ["clickable"],
+        },
+      ],
+    });
+
+    expect((await apiFetch(base, "/find-element?class=Button")).status).toBe(200);
+    const none = await apiFetch(base, "/find-element?text=Missing");
+    expect(await none.json()).toMatchObject({ found: false, elements: [] });
+    expect((await apiFetch(base, "/find-element")).status).toBe(400);
+
+    const waited = await postJson(base, "/wait-for-element", { text: "Sign in", timeout_ms: 100 });
+    expect(waited.status).toBe(200);
+    expect(await waited.json()).toMatchObject({ found: true });
+    const timedOut = await postJson(base, "/wait-for-element", { text: "Missing", timeout_ms: 100 });
+    expect(await timedOut.json()).toMatchObject({ found: false, elements: [] });
+
+    fixture.inputs.length = 0;
+    const tapped = await postJson(base, "/tap-element", { text: "Sign in" });
+    expect(tapped.status).toBe(200);
+    expect(fixture.inputs).toEqual([
+      { kind: "touch", action: "down", x: 540, y: 1200, pointerId: 1 },
+      { kind: "touch", action: "up", x: 540, y: 1200, pointerId: 1 },
+    ]);
+  });
+
+  it("installs APKs, clears app data and returns bounded logcat", async () => {
+    const fixture = setup({ apkStat: (path) => (path === "/tmp/demo.apk" ? { isFile: true, size: 100 } : undefined) });
+    const base = await startApi(fixture);
+
+    const installed = await postJson(base, "/install-apk", { path: "/tmp/demo.apk" });
+    expect(installed.status).toBe(200);
+    expect(await installed.json()).toMatchObject({ device: { serial: "SERIAL1" } });
+    expect(fixture.runAdb).toHaveBeenCalledWith(["-s", "SERIAL1", "install", "-r", "/tmp/demo.apk"], {
+      timeoutMs: 120_000,
+    });
+    const badPath = await postJson(base, "/install-apk", { path: "relative.apk" });
+    expect(badPath.status).toBe(500);
+    expect(await badPath.json()).toMatchObject({ error: expect.stringContaining("full path") });
+
+    const cleared = await postJson(base, "/clear-app-data", { package: "com.example.app" });
+    expect(cleared.status).toBe(200);
+    expect(fixture.runAdb).toHaveBeenCalledWith(["-s", "SERIAL1", "shell", "pm", "clear", "com.example.app"], {
+      timeoutMs: 20_000,
+    });
+
+    const logs = await apiFetch(base, "/logcat?lines=2");
+    expect(logs.status).toBe(200);
+    expect(await logs.json()).toMatchObject({ lines: ["line one", "line two"] });
+    expect(fixture.runAdb).toHaveBeenCalledWith(["-s", "SERIAL1", "shell", "logcat", "-d", "-t", "2"], {
+      timeoutMs: 8000,
+    });
+
+    const filtered = await apiFetch(base, "/logcat?lines=5&tag=MyTag&package=com.example.app");
+    expect(filtered.status).toBe(200);
+    expect(fixture.runAdb).toHaveBeenCalledWith(["-s", "SERIAL1", "shell", "pidof", "com.example.app"], {
+      timeoutMs: 4000,
+    });
+    expect(fixture.runAdb).toHaveBeenCalledWith(
+      ["-s", "SERIAL1", "shell", "logcat", "-d", "-t", "5", "-s", "MyTag:V", "--pid=123"],
+      { timeoutMs: 8000 },
+    );
+    expect(fixture.log.map((line) => JSON.parse(line)).map((entry: { tool: string }) => entry.tool)).toEqual(
+      expect.arrayContaining(["install_apk", "clear_app_data", "logcat"]),
+    );
+  });
+
+  it("reads and sets the phone clipboard behind the clipboard permission", async () => {
+    const fixture = setup();
+    const base = await startApi(fixture);
+
+    const got = await apiFetch(base, "/clipboard");
+    expect(got.status).toBe(200);
+    expect(await got.json()).toEqual({
+      device: { serial: "SERIAL1", state: "device", model: "Pixel_8" },
+      text: "phone copy",
+    });
+    expect(fixture.events.some((event) => event.kind === "permission" && event.prompt.capability === "clipboard")).toBe(
+      true,
+    );
+
+    const set = await postJson(base, "/clipboard", { text: "new copy" });
+    expect(set.status).toBe(200);
+    expect(fixture.clips).toEqual([{ serial: "SERIAL1", text: "new copy", display: "main" }]);
+    expect(fixture.log.join("")).not.toContain("new copy");
+    expect(fixture.log.join("")).not.toContain("phone copy");
+  });
+});
+
+describe("script API named tokens", () => {
+  it("uses the token name and colour and ignores the caller header", async () => {
+    const fixture = setup();
+    const port = await freePort();
+    const namedToken = "gh_named_abcdefghijklmnopqrstuvwxyz0123456789ABCDEF";
+    const server = await startMcpHttp({
+      port,
+      hub: fixture.hub,
+      checkToken: (candidate) =>
+        candidate === namedToken ? { kind: "named", id: "token-1", name: "Nightly Check", slot: 3 } : false,
+      openSession: (session, clientName) => {
+        fixture.hub.openSession(session, clientName);
+      },
+      closeSession: (session) => fixture.hub.closeSession(session),
+      buildServer: (session) => buildMcpServer(session, fixture.hub),
+    });
+    servers.push(stop(server));
+    const base = `http://127.0.0.1:${port}/api/v1`;
+
+    const devices = await fetch(`${base}/devices`, {
+      headers: { Authorization: `Bearer ${namedToken}`, "X-Ghosthands-Agent": "spoofed-name" },
+    });
+    expect(devices.status).toBe(200);
+    expect(fixture.hub.state().connected).toEqual([{ nickname: "nightly-check", slot: 3, verified: true }]);
+
+    const tap = await fetch(`${base}/tap`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${namedToken}`,
+        "X-Ghosthands-Agent": "spoofed-name",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ x: 288, y: 640 }),
+    });
+    expect(tap.status).toBe(200);
+    expect(
+      fixture.events.some(
+        (event) =>
+          event.kind === "permission" &&
+          event.prompt.agentName === "nightly-check" &&
+          event.prompt.slot === 3 &&
+          event.prompt.verified === true,
+      ),
+    ).toBe(true);
+    expect(fixture.log.map((line) => JSON.parse(line)).every((entry: { agentName: string; verified?: boolean }) => entry.agentName === "nightly-check" && entry.verified === true)).toBe(true);
   });
 });

@@ -121,3 +121,43 @@ class Screenshot:
     width: int
     height: int
     warning: str | None = None
+
+
+@dataclass(frozen=True)
+class ElementBounds:
+    left: int
+    top: int
+    right: int
+    bottom: int
+
+
+@dataclass(frozen=True)
+class FoundElement:
+    text: str
+    desc: str
+    id: str
+    class_name: str
+    bounds: ElementBounds
+    center: Point
+    flags: list[UiFlag]
+
+
+@dataclass(frozen=True)
+class FindElementResponse:
+    device: Device
+    width: int
+    height: int
+    found: bool
+    elements: list[FoundElement]
+
+
+@dataclass(frozen=True)
+class LogcatResponse:
+    device: Device
+    lines: list[str]
+
+
+@dataclass(frozen=True)
+class ClipboardResponse:
+    device: Device
+    text: str

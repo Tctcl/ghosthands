@@ -60,20 +60,24 @@ Query-Werte werden abgelehnt, bevor ein Gerät berührt wird.
 
 ## Rechte und der Pending-Ablauf
 
-Rechte werden pro Agent, pro Gerät und pro Fähigkeit erteilt. Es gibt heute zwei Fähigkeiten:
+Rechte werden pro Agent, pro Gerät und pro Fähigkeit erteilt. Die Fähigkeiten sind:
 
-- **view** umfasst `screenshot`, `screen_state`, `ui_tree` und `list_packages`.
-- **control** umfasst Eingaben und das Starten von Apps: `tap`, `tap_element`, `long_press`, `swipe`, `scroll`,
-  `type_text`, `clear_text`, `key`, `launch_app`, `open_uri`, `open_settings` und `run_macro`. Control schließt view
-  ein.
+- **view** umfasst `screenshot`, `screen_state`, `ui_tree`, `find_element`, `wait_for_element`, `list_packages` und
+  `logcat`.
+- **control** umfasst Eingaben, das Starten von Apps, `install_apk` und `clear_app_data`: `tap`, `tap_element`,
+  `long_press`, `swipe`, `scroll`, `type_text`, `clear_text`, `key`, `launch_app`, `open_uri`, `open_settings`,
+  `install_apk`, `clear_app_data` und `run_macro`. Control schließt view ein.
+- **clipboard** umfasst `get_clipboard` und `set_clipboard` nur auf dem Smartphone. Die PC-Zwischenablage wird nie
+  gelesen oder geändert.
+- Kamera, Mikrofon und Geräteaudio haben eigene Fähigkeiten.
 
 Skripte werden unter ihrem Aufrufernamen genauso geprüft. Ein Makro, das ein Agent oder Skript startet, braucht die
 Steuerungs-Berechtigung des Aufrufers auf diesem Gerät.
 
-Beim ersten Mal, wenn ein Agent eine Fähigkeit anfragt, zeigt Ghosthands einen Dialog im Fenster. Er sagt, ob der
-Agent den Bildschirm sehen oder das Gerät steuern will, mit den Buttons **Deny** und **Allow**. **Deny** hat den
-Fokus, damit Enter nicht versehentlich zustimmt. Die Antwort gilt bis zum Beenden von Ghosthands. Sie bleibt im
-Speicher und wird nicht auf die Festplatte geschrieben; nach einem Neustart wird erneut gefragt.
+Beim ersten Mal, wenn ein Agent eine Fähigkeit anfragt, zeigt Ghosthands einen Dialog im Fenster. Er hat die Buttons
+**Deny** und **Allow** sowie **Always allow for this device** für gemerkte Freigaben. **Deny** hat den Fokus, damit
+Enter nicht versehentlich zustimmt. **Allow** gilt bis zum Beenden von Ghosthands. **Always allow for this device**
+wird über Neustarts hinweg gespeichert und lässt sich in der Agents-Karte unter **Saved permissions** widerrufen.
 
 Ein Aufruf wartet etwa 50 Sekunden auf deine Antwort. Hast du dann noch nicht geantwortet, gibt der Aufruf an den
 Agenten zurück, dass die Abfrage noch offen ist und er warten und es erneut versuchen soll. Die Abfrage bleibt
@@ -118,8 +122,9 @@ Agenten, stoppt kein Makro und erteilt kein Recht.
 
 ## Warum es kein Shell-Tool gibt
 
-Agenten und Skripte bekommen eine feste Liste von Tools. Es gibt kein Roh-Shell-Tool, kein `adb shell`-Tool, keinen
-Dateizugriff und kein Clipboard-Tool.
+Agenten und Skripte bekommen eine feste Liste von Tools. Es gibt kein Roh-Shell-Tool, kein `adb shell`-Tool und keinen
+Dateizugriff. Clipboard-Tools berühren nur die Zwischenablage des Smartphones und stehen hinter einer eigenen
+Berechtigung.
 
 Ein Shell-Tool würde einem Agenten alles erlauben, was adb kann: Dateien lesen, Apps installieren, Systemeinstellungen
 ändern oder Prozesse auf dem Smartphone starten. Das meiste davon ließe sich nicht als Cursor zeichnen, passte
@@ -141,6 +146,6 @@ Auswahl des Smartphones in die PC-Zwischenablage. Das Fenster bekommt den Inhalt
 Die Zwischenablagen von Smartphone und PC werden nicht automatisch synchronisiert; nichts bewegt sich, solange du
 diese Tasten nicht drückst.
 
-Agenten und Skripte haben heute keinen Zugriff auf die Zwischenablage. Wenn er später kommt, steht er hinter einer
-eigenen **clipboard**-Berechtigung mit eigener Abfrage. Die PC-Zwischenablage wird Agenten und Skripten auch dann
-nicht offengelegt.
+Agenten und Skripte können die Zwischenablage des Smartphones mit `get_clipboard` und `set_clipboard` oder den
+Clipboard-Endpunkten der Script-API lesen und setzen, hinter einer eigenen **clipboard**-Berechtigung mit eigener
+Abfrage. Die PC-Zwischenablage wird Agenten und Skripten weiterhin nie offengelegt.

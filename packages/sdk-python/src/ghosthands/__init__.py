@@ -10,9 +10,14 @@ from .client import (
 from .errors import ErrorCode, GhosthandsError
 from .types import (
     ActionResult,
+    ClipboardResponse,
     Device,
     DevicesResponse,
+    ElementBounds,
+    FindElementResponse,
+    FoundElement,
     KeyName,
+    LogcatResponse,
     Orientation,
     PackagesResponse,
     Point,
@@ -29,13 +34,18 @@ from .types import (
 
 __all__ = [
     "ActionResult",
+    "ClipboardResponse",
     "DEFAULT_BASE_URL",
     "Device",
     "DevicesResponse",
+    "ElementBounds",
     "ErrorCode",
+    "FindElementResponse",
+    "FoundElement",
     "Ghosthands",
     "GhosthandsError",
     "KeyName",
+    "LogcatResponse",
     "Orientation",
     "PackagesResponse",
     "Point",

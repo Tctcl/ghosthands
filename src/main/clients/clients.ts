@@ -235,8 +235,28 @@ function claudeDesktopFolder(platform: ClientPlatform, env: ClientEnv): string {
   return joinPath("linux", env.homeDir, ".config", "Claude");
 }
 
-export const CLAUDE_DESKTOP_REASON =
-  "Claude Desktop only starts stdio servers, not HTTP servers, so it is not supported yet.";
+function claudeDesktopUpdate(existing: string | undefined, connection: McpConnection): ConfigEdit {
+  const parsed = parseJsonConfig(existing, "Claude Desktop");
+  if (!parsed.ok) return parsed;
+  const current = parsed.value["mcpServers"];
+  if (current !== undefined && !isRecord(current)) {
+    return {
+      ok: false,
+      error: `The existing Claude Desktop config has a "mcpServers" value that is not an object. Fix or remove the file, then try again.`,
+    };
+  }
+  const container: Record<string, unknown> = current === undefined ? {} : { ...current };
+  container["ghosthands"] = {
+    command: "npx",
+    args: ["-y", "ghosthands-mcp"],
+    env: {
+      GHOSTHANDS_TOKEN: connection.token,
+      GHOSTHANDS_MCP_URL: connection.url,
+    },
+  };
+  const next: Record<string, unknown> = { ...parsed.value, mcpServers: container };
+  return { ok: true, text: `${JSON.stringify(next, null, 2)}\n` };
+}
 
 export const clients: readonly ClientDefinition[] = [
   {
@@ -310,11 +330,10 @@ export const clients: readonly ClientDefinition[] = [
   {
     id: "claude-desktop",
     name: "Claude Desktop",
-    supported: false,
-    reason: CLAUDE_DESKTOP_REASON,
+    supported: true,
     configPath: (platform, env) => joinPath(platform, claudeDesktopFolder(platform, env), "claude_desktop_config.json"),
     configFolder: claudeDesktopFolder,
-    update: () => ({ ok: false, error: CLAUDE_DESKTOP_REASON }),
+    update: claudeDesktopUpdate,
   },
 ];
 

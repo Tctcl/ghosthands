@@ -3,8 +3,12 @@ import {
   cameraSettingsSchema,
   clientIdSchema,
   configureClientsSchema,
+  emulatorCreateSchema,
+  pullFolderSchema,
+  rescueFolderSchema,
   screenInputSchema,
   serialSchema,
+  wifiPairSchema,
 } from "./validate.js";
 
 describe("serialSchema", () => {
@@ -28,6 +32,9 @@ describe("screenInputSchema", () => {
       { kind: "key", keycode: 4, ctrl: false },
       { kind: "clipboard", action: "paste" },
       { kind: "text", text: "hello" },
+      { kind: "hidKey", key: "right", modifiers: { alt: true } },
+      { kind: "hidKey", key: "enter" },
+      { kind: "hidText", text: "1234" },
     ]) {
       expect(screenInputSchema.safeParse(input).success).toBe(true);
     }
@@ -47,6 +54,9 @@ describe("screenInputSchema", () => {
       { kind: "key", keycode: 4 },
       { kind: "clipboard", action: "read" },
       { kind: "text", text: "" },
+      { kind: "hidKey", key: "volume" },
+      { kind: "hidKey", key: "right", modifiers: { meta: true } },
+      { kind: "hidText", text: "" },
       { kind: "shell", command: "reboot" },
       "touch",
     ]) {
@@ -84,6 +94,45 @@ describe("cameraSettingsSchema", () => {
     ]) {
       expect(cameraSettingsSchema.safeParse(input).success).toBe(false);
     }
+  });
+});
+
+describe("rescue schemas", () => {
+  it("accepts a valid Wi-Fi pairing request and rejects bad hosts, ports and codes", () => {
+    const valid = { host: "192.168.1.20", pairingPort: 37099, code: "123456", connectPort: 5555 };
+    expect(wifiPairSchema.safeParse(valid).success).toBe(true);
+    expect(wifiPairSchema.safeParse({ ...valid, host: "router.local" }).success).toBe(true);
+    for (const bad of [
+      { ...valid, host: "192.168.1.20;reboot" },
+      { ...valid, host: "" },
+      { ...valid, pairingPort: 0 },
+      { ...valid, connectPort: 70000 },
+      { ...valid, pairingPort: "5555" },
+      { ...valid, code: "12345" },
+      { ...valid, code: "12ab56" },
+      { ...valid, extra: true },
+    ]) {
+      expect(wifiPairSchema.safeParse(bad).success).toBe(false);
+    }
+  });
+
+  it("accepts safe sdcard folders and rejects paths that try to escape /sdcard", () => {
+    for (const folder of ["DCIM", "Download", "Android/media/com.whatsapp/WhatsApp/Media", "My Folder"]) {
+      expect(rescueFolderSchema.safeParse(folder).success).toBe(true);
+    }
+    for (const bad of ["", "/sdcard/DCIM", "../secret", "DCIM/../..", "a//b", "a\\b", "a;rm -rf /", "DCIM/."]) {
+      expect(rescueFolderSchema.safeParse(bad).success).toBe(false);
+    }
+    expect(pullFolderSchema.safeParse({ serial: "192.168.1.20:5555", folder: "DCIM" }).success).toBe(true);
+    expect(pullFolderSchema.safeParse({ serial: "bad serial", folder: "DCIM" }).success).toBe(false);
+  });
+
+  it("validates emulator product codenames", () => {
+    expect(emulatorCreateSchema.safeParse({}).success).toBe(true);
+    expect(emulatorCreateSchema.safeParse({ product: "cheetah" }).success).toBe(true);
+    expect(emulatorCreateSchema.safeParse({ product: "CHEETAH" }).success).toBe(true);
+    expect(emulatorCreateSchema.safeParse({ product: "../x" }).success).toBe(false);
+    expect(emulatorCreateSchema.safeParse({ product: "pixel 8" }).success).toBe(false);
   });
 });
 

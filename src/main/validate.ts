@@ -1,7 +1,10 @@
 import { z } from "zod";
 import type { CameraSettings, CameraSource } from "../shared/camera.js";
+import type { PermissionAnswer } from "../shared/agents.js";
 import {
   macroIdSchema,
+  macroKeyModifiersSchema,
+  macroKeySchema,
   macroNameSchema,
   macroStepListSchema,
   normalizedPointSchema,
@@ -42,6 +45,14 @@ export const screenInputSchema: z.ZodType<ScreenInput> = z.discriminatedUnion("k
   }),
   z.object({ kind: z.literal("key"), keycode: z.number().int().min(0).max(400), ctrl: z.boolean() }),
   z.object({ kind: z.literal("text"), text: z.string().min(1).max(2000) }),
+  z
+    .object({
+      kind: z.literal("hidKey"),
+      key: macroKeySchema,
+      modifiers: macroKeyModifiersSchema.optional(),
+    })
+    .strict(),
+  z.object({ kind: z.literal("hidText"), text: z.string().min(1).max(2000) }).strict(),
   z.object({ kind: z.literal("clipboard"), action: z.enum(["paste", "copy", "cut"]) }),
 ]);
 
@@ -79,6 +90,12 @@ export type SettingsPage = z.infer<typeof settingsPageSchema>;
 
 export const promptIdSchema = z.string().uuid();
 export const copyTextSchema = z.string().min(1).max(10_000);
+export const tokenNameSchema = z.string().min(1).max(64);
+export const namedTokenIdSchema = z.string().uuid();
+export const permissionAnswerSchema: z.ZodType<PermissionAnswer | boolean> = z.union([
+  z.boolean(),
+  z.enum(["allow", "deny", "always"]),
+]);
 export const clientIdSchema = z.enum(CLIENT_IDS);
 export const configureClientsSchema = z.array(clientIdSchema).max(CLIENT_IDS.length);
 
@@ -137,6 +154,90 @@ export const macroTargetAtSchema = z
   .object({
     serial: serialSchema,
     point: normalizedPointSchema,
+  })
+  .strict();
+
+// ---- Rescue ----
+
+const wifiHostSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(253)
+  .regex(/^[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?$/, "an IP address or host name such as 192.168.1.20");
+
+const portSchema = z.number().int().min(1).max(65535);
+
+export const wifiPairSchema = z
+  .object({
+    host: wifiHostSchema,
+    pairingPort: portSchema,
+    code: z.string().regex(/^\d{6}$/, "the 6-digit pairing code shown on the phone"),
+    connectPort: portSchema,
+  })
+  .strict();
+
+export const fastbootIdentifySchema = z
+  .object({
+    serial: serialSchema.optional(),
+  })
+  .strict();
+
+export const fastbootRebootSchema = z
+  .object({
+    serial: serialSchema,
+  })
+  .strict();
+
+export const emulatorCreateSchema = z
+  .object({
+    product: z
+      .string()
+      .trim()
+      .toLowerCase()
+      .regex(/^[a-z0-9_]{1,32}$/, "a codename such as cheetah")
+      .optional(),
+  })
+  .strict();
+
+/** A safe folder path under /sdcard, such as DCIM or Android/media/com.whatsapp/WhatsApp/Media. */
+export const rescueFolderSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(200)
+  .refine(
+    (value) =>
+      !value.startsWith("/") &&
+      !value.includes("\\") &&
+      value
+        .split("/")
+        .every(
+          (segment) =>
+            segment !== "" &&
+            segment !== "." &&
+            segment !== ".." &&
+            /^[A-Za-z0-9 ._+-]{1,100}$/.test(segment),
+        ),
+    "a folder name under /sdcard with no .. or leading slash",
+  );
+
+export const rescueSerialSchema = z
+  .object({
+    serial: serialSchema,
+  })
+  .strict();
+
+export const pullFolderSchema = z
+  .object({
+    serial: serialSchema,
+    folder: rescueFolderSchema,
+  })
+  .strict();
+
+export const speakSchema = z
+  .object({
+    text: z.string().trim().min(1).max(500),
   })
   .strict();
 

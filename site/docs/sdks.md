@@ -24,12 +24,13 @@ pip install ./packages/sdk-python
 
 ## Token and caller name
 
-The SDK cannot read the token from Ghosthands' encrypted store. Copy the token from the **Agents** card in the app and
-pass it to the client, or set the `GHOSTHANDS_TOKEN` environment variable.
+The SDK cannot read the token from Ghosthands' encrypted store. Copy the shared token or a named token from the
+**Agents** card in the app and pass it to the client, or set the `GHOSTHANDS_TOKEN` environment variable. A named token
+fixes the caller name and colour and shows as verified; the `agent` option is ignored for it.
 
-Set the caller name with the `agent` option (TypeScript) or `agent` argument (Python). The client sends it as
-`X-Ghosthands-Agent`. Ghosthands treats each name like an agent: it gets its own colour, cursor, permission prompts,
-activity entries and action log lines. It defaults to `script`.
+Set the caller name for a shared token with the `agent` option (TypeScript) or `agent` argument (Python). The client
+sends it as `X-Ghosthands-Agent`. Ghosthands treats each name like an agent: it gets its own colour, cursor, permission
+prompts, activity entries and action log lines. It defaults to `script`.
 
 The default server address is `http://127.0.0.1:47110`. Set `GHOSTHANDS_MCP_PORT` before starting Ghosthands if the
 app listens on another port, and pass the new address as `baseUrl` (TypeScript) or `base_url` (Python).
@@ -53,9 +54,12 @@ const signIn = tree.elements.find((element) => element.text === "Sign in");
 if (signIn !== undefined) await gh.tapElement({ serial: device.serial, index: signIn.index });
 ```
 
-The client has one method per endpoint: `listDevices`, `screenshot`, `uiTree`, `screenState`, `listPackages`, `tap`,
-`tapElement`, `longPress`, `swipe`, `scroll`, `typeText`, `clearText`, `key`, `launchApp`, `openUri` and
-`openSettings`. Action methods take the OpenAPI body fields, such as `then_ui_tree` and `duration_ms`.
+The client has one method per endpoint: `listDevices`, `screenshot`, `uiTree`, `findElement`, `screenState`,
+`listPackages`, `logcat`, `tap`, `tapElement`, `waitForElement`, `longPress`, `swipe`, `scroll`, `typeText`,
+`clearText`, `key`, `launchApp`, `openUri`, `openSettings`, `installApk`, `clearAppData`, `getClipboard` and
+`setClipboard`. Action methods take the OpenAPI body fields, such as `then_ui_tree` and `duration_ms`. `findElement`
+and `waitForElement` accept `text`, `resource_id`, `content_description` or `class` and return matched elements with
+`bounds`; `tapElement` accepts an `index` or the same selector fields.
 
 ## Python
 
@@ -80,10 +84,11 @@ if sign_in is not None:
     gh.tap_element(sign_in.index, serial=ready.serial)
 ```
 
-The Python client has the same methods in snake case: `list_devices`, `screenshot`, `ui_tree`, `screen_state`,
-`list_packages`, `tap`, `tap_element`, `long_press`, `swipe`, `scroll`, `type_text`, `clear_text`, `key`,
-`launch_app`, `open_uri` and `open_settings`. Responses are typed dataclasses, and optional action arguments are
-keyword arguments.
+The Python client has the same methods in snake case: `list_devices`, `screenshot`, `ui_tree`, `find_element`,
+`screen_state`, `list_packages`, `logcat`, `tap`, `tap_element`, `wait_for_element`, `long_press`, `swipe`, `scroll`,
+`type_text`, `clear_text`, `key`, `launch_app`, `open_uri`, `open_settings`, `install_apk`, `clear_app_data`,
+`get_clipboard` and `set_clipboard`. Responses are typed dataclasses, and optional action arguments are keyword
+arguments. Use `class_name` where the API calls the field `class`.
 
 ## Errors
 

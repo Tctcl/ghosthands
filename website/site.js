@@ -5,6 +5,44 @@
   root.classList.remove("no-js");
   root.classList.add("js");
 
+  var themeKey = "ghosthands-theme";
+  var themeToggle = document.querySelector("[data-theme-toggle]");
+  var themeMeta = document.querySelector('meta[name="theme-color"]');
+
+  function applyTheme(theme) {
+    if (theme === "light") {
+      root.setAttribute("data-theme", "light");
+    } else {
+      root.removeAttribute("data-theme");
+    }
+    if (themeToggle) {
+      themeToggle.textContent = theme === "light" ? "Dark theme" : "Light theme";
+    }
+    if (themeMeta) {
+      themeMeta.setAttribute("content", theme === "light" ? "#f6f5f1" : "#0f1115");
+    }
+  }
+
+  var savedTheme = null;
+  try {
+    savedTheme = window.localStorage.getItem(themeKey);
+  } catch {
+    savedTheme = null;
+  }
+  applyTheme(savedTheme === "light" ? "light" : "dark");
+
+  if (themeToggle) {
+    themeToggle.addEventListener("click", function () {
+      var nextTheme = root.getAttribute("data-theme") === "light" ? "dark" : "light";
+      applyTheme(nextTheme);
+      try {
+        window.localStorage.setItem(themeKey, nextTheme);
+      } catch {
+        return;
+      }
+    });
+  }
+
   var status = document.getElementById("copy-status");
 
   function announce(message) {

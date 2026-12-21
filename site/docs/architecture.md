@@ -78,14 +78,15 @@ tools and the setup.
 - Macros: record, edit and replay steps, with MCP tools and script API endpoints for agents and scripts.
 - Modes: Agents, Grid, Use, Camera and audio, and Games are built. Games mode, rooms and the multi-phone grid,
   and the camera core (Linux virtual camera, VB-Cable/PipeWire audio) work today but are untested on real hardware.
-  The Windows virtual camera comes with the native helper.
+  The Windows virtual camera is built (it compiles and has unit tests) and untested with real apps.
+- Rescue mode: pair and connect over Wi-Fi, identify a phone in fastboot, rehearse the dead-screen route on an
+  emulator twin with speech, and copy files off. Built and untested on hardware.
+- Named tokens, always-allow permissions, QA tools, agent clipboard access and the stdio bridge are built and
+  untested on hardware.
 
 ## Planned
 
-- A stdio bridge for MCP clients that only start local commands, such as Claude Desktop.
 - Installers: configured for Windows 10, Windows 11 and Linux; the first release is pending.
-- The Windows virtual camera, which comes with the native helper: Windows 11 uses `MFCreateVirtualCamera`, and
-  Windows 10 uses a DirectShow virtual camera filter.
 - Game macros and MCP tools for game-playing agents.
 - Cameras, microphone and device audio streams for agents.
 

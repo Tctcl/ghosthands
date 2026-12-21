@@ -12,7 +12,13 @@ info:
 
     The X-Ghosthands-Agent header names the caller. Ghosthands treats each caller name like an
     agent session: it gets a colour, permission prompts, a cursor and activity entries. The
-    header is slugged like agent nicknames and defaults to "script".
+    header is slugged like agent nicknames and defaults to "script". When the bearer token is a
+    named token created in the Agents card, its fixed name and colour replace the header, and the
+    caller is shown as verified.
+
+    Permissions can be answered once for the session or remembered with "always allow for this
+    device" and revoked in the Agents card. Clipboard endpoints touch only the phone's clipboard
+    and need the separate clipboard permission; the PC clipboard is never exposed.
 
     Errors are JSON objects with an "error" message. Status codes: 400 bad input, 401 missing
     or invalid token, 403 wrong Host or browser Origin, 404 unknown route, 405 wrong method,
@@ -27,6 +33,10 @@ tags:
     description: Read devices, screens, apps and screen state.
   - name: control
     description: Send input to a device, the same way the MCP tools do.
+  - name: qa
+    description: Find elements, wait for them, inspect logcat, install APKs and clear app data.
+  - name: clipboard
+    description: Read and set the phone's own clipboard behind the clipboard permission.
   - name: rooms
     description: Open, list and close virtual displays (rooms) and their fallback.
   - name: macros
@@ -200,6 +210,103 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/UiTreeResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/ServerError'
+  /api/v1/find-element:
+    get:
+      operationId: findElement
+      summary: Find a UI element
+      description: |
+        Finds elements on screen by text, resource id, content description or class. Every given
+        field must match. Returns matches with bounds and centre in screenshot pixels. Needs view
+        permission. Give at least one selector field.
+      tags: [qa]
+      parameters:
+        - $ref: '#/components/parameters/AgentHeader'
+        - $ref: '#/components/parameters/SerialQuery'
+        - $ref: '#/components/parameters/DisplayQuery'
+        - $ref: '#/components/parameters/RoomQuery'
+        - name: text
+          in: query
+          required: false
+          description: Element text to match exactly.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 500
+        - name: resource_id
+          in: query
+          required: false
+          description: Android resource id, such as com.example:id/login or login.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 500
+        - name: content_description
+          in: query
+          required: false
+          description: Content description to match exactly.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 500
+        - name: class
+          in: query
+          required: false
+          description: Android class, such as android.widget.Button or Button.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 200
+      responses:
+        '200':
+          description: Matching elements with bounds in screenshot pixels.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FindElementResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/ServerError'
+  /api/v1/wait-for-element:
+    post:
+      operationId: waitForElement
+      summary: Wait for a UI element
+      description: |
+        Polls the screen until an element matching text, resource id, content description or class
+        appears, up to timeout_ms (default 5000, maximum 30000). Returns found true with the match
+        or found false when the timeout runs out. Needs view permission.
+      tags: [qa]
+      parameters:
+        - $ref: '#/components/parameters/AgentHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WaitForElementRequest'
+      responses:
+        '200':
+          description: Whether the element appeared, with matches and bounds.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FindElementResponse'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -558,6 +665,174 @@ paths:
           $ref: '#/components/responses/Conflict'
         '500':
           $ref: '#/components/responses/ServerError'
+  /api/v1/install-apk:
+    post:
+      operationId: installApk
+      summary: Install an APK
+      description: |
+        Installs an APK from a full path on this PC with adb install -r. The path must be absolute
+        and end in .apk, and the file must exist and not be empty. Needs control permission and is
+        logged in the action log.
+      tags: [qa, control]
+      parameters:
+        - $ref: '#/components/parameters/AgentHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InstallApkRequest'
+      responses:
+        '200':
+          $ref: '#/components/responses/ActionOk'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/ServerError'
+  /api/v1/clear-app-data:
+    post:
+      operationId: clearAppData
+      summary: Clear app data
+      description: Clears an app's data with Android's pm clear. Needs control permission and is logged.
+      tags: [qa, control]
+      parameters:
+        - $ref: '#/components/parameters/AgentHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClearAppDataRequest'
+      responses:
+        '200':
+          $ref: '#/components/responses/ActionOk'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/ServerError'
+  /api/v1/logcat:
+    get:
+      operationId: logcat
+      summary: Read logcat
+      description: |
+        Returns the last N logcat lines once and exits; it never streams forever. Optionally filter
+        by tag or by a running app package. Needs view permission.
+      tags: [qa, read]
+      parameters:
+        - $ref: '#/components/parameters/AgentHeader'
+        - $ref: '#/components/parameters/SerialQuery'
+        - $ref: '#/components/parameters/DisplayQuery'
+        - $ref: '#/components/parameters/RoomQuery'
+        - name: lines
+          in: query
+          required: false
+          description: How many of the latest lines to return.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 5000
+            default: 200
+        - name: tag
+          in: query
+          required: false
+          description: Only show logs with this tag.
+          schema:
+            type: string
+            pattern: '^[A-Za-z0-9._:-]{1,64}$'
+        - name: package
+          in: query
+          required: false
+          description: Only show logs from this running app's processes.
+          schema:
+            type: string
+            pattern: '^[A-Za-z][\w]*(\.[A-Za-z][\w]*)+$'
+      responses:
+        '200':
+          description: The latest log lines.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LogcatResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/ServerError'
+  /api/v1/clipboard:
+    get:
+      operationId: getClipboard
+      summary: Read the phone's clipboard
+      description: |
+        Reads the phone's own clipboard through the open screen. Needs the separate clipboard
+        permission. The PC clipboard is never exposed.
+      tags: [clipboard]
+      parameters:
+        - $ref: '#/components/parameters/AgentHeader'
+        - $ref: '#/components/parameters/SerialQuery'
+        - $ref: '#/components/parameters/DisplayQuery'
+        - $ref: '#/components/parameters/RoomQuery'
+      responses:
+        '200':
+          description: The phone's clipboard text.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClipboardResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/ServerError'
+    post:
+      operationId: setClipboard
+      summary: Set the phone's clipboard
+      description: |
+        Sets the phone's own clipboard without pasting and without touching the PC clipboard.
+        Needs the separate clipboard permission.
+      tags: [clipboard]
+      parameters:
+        - $ref: '#/components/parameters/AgentHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SetClipboardRequest'
+      responses:
+        '200':
+          $ref: '#/components/responses/ActionOk'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/ServerError'
   /api/v1/macros:
     get:
       operationId: listMacros
@@ -644,7 +919,7 @@ components:
     bearerAuth:
       type: http
       scheme: bearer
-      description: The token shown in the Agents panel in Ghosthands. One token covers MCP and the script API.
+      description: A token shown in the Agents panel in Ghosthands, either the shared token or a named token. One token covers MCP and the script API.
   parameters:
     AgentHeader:
       name: X-Ghosthands-Agent
@@ -958,7 +1233,7 @@ components:
           type: boolean
     TapElementRequest:
       type: object
-      required: [index]
+      description: Give index from the latest ui-tree, or at least one selector field to tap the first match.
       additionalProperties: false
       properties:
         serial:
@@ -970,6 +1245,22 @@ components:
         index:
           type: integer
           minimum: 1
+        text:
+          type: string
+          minLength: 1
+          maxLength: 500
+        resource_id:
+          type: string
+          minLength: 1
+          maxLength: 500
+        content_description:
+          type: string
+          minLength: 1
+          maxLength: 500
+        class:
+          type: string
+          minLength: 1
+          maxLength: 200
         then_ui_tree:
           type: boolean
     LongPressRequest:
@@ -1384,3 +1675,151 @@ components:
       properties:
         macro:
           $ref: '#/components/schemas/Macro'
+    ElementBounds:
+      type: object
+      required: [left, top, right, bottom]
+      additionalProperties: false
+      description: Bounds in screenshot pixels.
+      properties:
+        left:
+          type: integer
+        top:
+          type: integer
+        right:
+          type: integer
+        bottom:
+          type: integer
+    FoundElement:
+      type: object
+      required: [text, desc, id, class, bounds, center, flags]
+      additionalProperties: false
+      properties:
+        text:
+          type: string
+        desc:
+          type: string
+          description: Content description.
+        id:
+          type: string
+          description: Android resource id.
+        class:
+          type: string
+          description: Android class name.
+        bounds:
+          $ref: '#/components/schemas/ElementBounds'
+        center:
+          $ref: '#/components/schemas/Point'
+        flags:
+          type: array
+          items:
+            type: string
+            enum: [clickable, scrollable, focused, checked, unchecked, disabled]
+    FindElementResponse:
+      type: object
+      required: [device, width, height, found, elements]
+      properties:
+        device:
+          $ref: '#/components/schemas/Device'
+        width:
+          type: integer
+          description: Screenshot width in pixels.
+        height:
+          type: integer
+          description: Screenshot height in pixels.
+        found:
+          type: boolean
+          description: True when at least one element matched.
+        elements:
+          type: array
+          items:
+            $ref: '#/components/schemas/FoundElement'
+    WaitForElementRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        serial:
+          $ref: '#/components/schemas/Serial'
+        display:
+          $ref: '#/components/schemas/DisplayId'
+        room:
+          $ref: '#/components/schemas/DisplayId'
+        text:
+          type: string
+          minLength: 1
+          maxLength: 500
+        resource_id:
+          type: string
+          minLength: 1
+          maxLength: 500
+        content_description:
+          type: string
+          minLength: 1
+          maxLength: 500
+        class:
+          type: string
+          minLength: 1
+          maxLength: 200
+        timeout_ms:
+          type: integer
+          minimum: 100
+          maximum: 30000
+          default: 5000
+        timeout:
+          type: integer
+          minimum: 100
+          maximum: 30000
+          description: Alias for timeout_ms.
+    InstallApkRequest:
+      type: object
+      required: [path]
+      additionalProperties: false
+      properties:
+        serial:
+          $ref: '#/components/schemas/Serial'
+        path:
+          type: string
+          minLength: 1
+          maxLength: 4096
+          description: Full path to an .apk file on this PC.
+    ClearAppDataRequest:
+      type: object
+      required: [package]
+      additionalProperties: false
+      properties:
+        serial:
+          $ref: '#/components/schemas/Serial'
+        package:
+          type: string
+          pattern: '^[A-Za-z][\w]*(\.[A-Za-z][\w]*)+$'
+    LogcatResponse:
+      type: object
+      required: [device, lines]
+      properties:
+        device:
+          $ref: '#/components/schemas/Device'
+        lines:
+          type: array
+          items:
+            type: string
+    ClipboardResponse:
+      type: object
+      required: [device, text]
+      properties:
+        device:
+          $ref: '#/components/schemas/Device'
+        text:
+          type: string
+    SetClipboardRequest:
+      type: object
+      required: [text]
+      additionalProperties: false
+      properties:
+        serial:
+          $ref: '#/components/schemas/Serial'
+        display:
+          $ref: '#/components/schemas/DisplayId'
+        room:
+          $ref: '#/components/schemas/DisplayId'
+        text:
+          type: string
+          maxLength: 100000

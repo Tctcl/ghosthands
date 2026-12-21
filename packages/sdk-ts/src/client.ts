@@ -1,10 +1,17 @@
 import { GhosthandsError } from "./errors.js";
 import type {
   ActionResult,
+  ClearAppDataRequest,
   ClearTextRequest,
+  ClipboardResponse,
   DevicesResponse,
+  FindElementQuery,
+  FindElementResponse,
+  InstallApkRequest,
   KeyRequest,
   LaunchAppRequest,
+  LogcatQuery,
+  LogcatResponse,
   LongPressRequest,
   OpenSettingsRequest,
   OpenUriRequest,
@@ -14,11 +21,13 @@ import type {
   ScreenState,
   ScrollRequest,
   SerialQuery,
+  SetClipboardRequest,
   SwipeRequest,
   TapElementRequest,
   TapRequest,
   TypeTextRequest,
   UiTreeResponse,
+  WaitForElementRequest,
 } from "./types.js";
 
 /** Default address of the Ghosthands script API. Set GHOSTHANDS_MCP_PORT in Ghosthands to change the port. */
@@ -252,6 +261,49 @@ export class Ghosthands {
 
   openSettings(request: OpenSettingsRequest): Promise<ActionResult> {
     return this.postJson<ActionResult>("/api/v1/open-settings", request);
+  }
+
+  findElement(options: FindElementQuery = {}): Promise<FindElementResponse> {
+    return this.getJson<FindElementResponse>("/api/v1/find-element", {
+      serial: options.serial,
+      display: options.display,
+      room: options.room,
+      text: options.text,
+      resource_id: options.resource_id,
+      content_description: options.content_description,
+      class: options.class,
+    });
+  }
+
+  waitForElement(request: WaitForElementRequest): Promise<FindElementResponse> {
+    return this.postJson<FindElementResponse>("/api/v1/wait-for-element", request);
+  }
+
+  installApk(request: InstallApkRequest): Promise<ActionResult> {
+    return this.postJson<ActionResult>("/api/v1/install-apk", request);
+  }
+
+  clearAppData(request: ClearAppDataRequest): Promise<ActionResult> {
+    return this.postJson<ActionResult>("/api/v1/clear-app-data", request);
+  }
+
+  logcat(options: LogcatQuery = {}): Promise<LogcatResponse> {
+    return this.getJson<LogcatResponse>("/api/v1/logcat", {
+      serial: options.serial,
+      display: options.display,
+      room: options.room,
+      lines: options.lines,
+      tag: options.tag,
+      package: options.package,
+    });
+  }
+
+  getClipboard(options: SerialQuery = {}): Promise<ClipboardResponse> {
+    return this.getJson<ClipboardResponse>("/api/v1/clipboard", { serial: options.serial });
+  }
+
+  setClipboard(request: SetClipboardRequest): Promise<ActionResult> {
+    return this.postJson<ActionResult>("/api/v1/clipboard", request);
   }
 
   private async getJson<T>(path: string, query: Readonly<Record<string, QueryValue>> = {}): Promise<T> {

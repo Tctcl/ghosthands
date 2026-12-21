@@ -102,4 +102,58 @@ describe("MCP HTTP sessions", () => {
     expect(response.status).toBe(401);
     await response.body?.cancel();
   });
+
+  it("binds a named token to its fixed name, colour and verified mark", async () => {
+    const port = await freePort();
+    const token = "gh_named_abcdefghijklmnopqrstuvwxyz0123456789ABCDE";
+    const screens: ScreenControl = {
+      isRunning: () => false,
+      size: () => undefined,
+      waitRunning: async () => undefined,
+      input: () => undefined,
+      startApp: () => undefined,
+      pasteText: () => undefined,
+    };
+    const runAdb = vi.fn<AdbRunner>(async () => Buffer.from("List of devices attached\n"));
+    const hub = new AgentHub({
+      screens,
+      runAdb,
+      port,
+      tokenStored: () => "encrypted",
+      send: () => undefined,
+      appendLog: () => undefined,
+      screenshotMaxSide: 1280,
+    });
+    const server = await startMcpHttp({
+      port,
+      hub,
+      checkToken: (candidate) =>
+        candidate === token ? { kind: "named", id: "token-1", name: "Nightly Check", slot: 3 } : false,
+      openSession: (session, clientName) => {
+        hub.openSession(session, clientName);
+      },
+      closeSession: (session) => hub.closeSession(session),
+      buildServer: (session) => buildMcpServer(session, hub),
+    });
+    servers.push(stop(server));
+
+    const client = new Client({ name: "Claude Desktop", version: "1.0.0" });
+    const transport = new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${port}/mcp`), {
+      requestInit: { headers: { Authorization: `Bearer ${token}` } },
+    });
+    await client.connect(transport);
+    expect(hub.state().connected).toEqual([{ nickname: "nightly-check", slot: 3, verified: true }]);
+
+    const rename = await client.callTool({ name: "set_nickname", arguments: { nickname: "other" } });
+    expect(rename.isError).toBe(true);
+    expect(JSON.stringify(rename.content)).toContain("Agents card");
+    expect(hub.state().connected).toEqual([{ nickname: "nightly-check", slot: 3, verified: true }]);
+
+    const devices = await client.callTool({ name: "list_devices", arguments: {} });
+    expect(devices.isError).toBeUndefined();
+
+    await transport.terminateSession();
+    await client.close();
+    expect(hub.state().connected).toEqual([]);
+  });
 });

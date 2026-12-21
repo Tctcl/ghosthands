@@ -81,16 +81,17 @@ die Einrichtung stehen unter [Agent verbinden](../agents/).
   und Aktionsprotokoll. Die TypeScript- und Python-SDKs liegen in `packages/` und sind noch nicht veröffentlicht.
 - Makros: Schritte aufzeichnen, bearbeiten und abspielen, mit MCP-Tools und Script-API-Endpunkten für Agenten und
   Skripte.
-- Modi: Agents, Raster, Nutzung, Kamera und Audio sowie Spiele sind gebaut. Der Spiele-Modus, Rooms und das
-  Multi-Phone-Raster sowie der Kamera-Kern (virtuelle Linux-Kamera, VB-Cable-/PipeWire-Audio) laufen heute, sind aber
-  auf echter Hardware noch ungetestet. Die virtuelle Kamera unter Windows kommt mit dem nativen Helfer.
+- Modes: Agents, Grid, Use, Camera and audio, and Games are built. Games mode, rooms and the multi-phone grid,
+  and the camera core (Linux virtual camera, VB-Cable/PipeWire audio) work today but are untested on real hardware.
+  The Windows virtual camera is built (it compiles and has unit tests) and untested with real apps.
+- Rescue mode: pair and connect over Wi-Fi, identify a phone in fastboot, rehearse the dead-screen route on an
+  emulator twin with speech, and copy files off. Built and untested on hardware.
+- Named tokens, always-allow permissions, QA tools, agent clipboard access and the stdio bridge are built and
+  untested on hardware.
 
 ## Geplant
 
-- Eine stdio-Brücke für MCP-Clients, die nur lokale Befehle starten, etwa Claude Desktop.
 - Installer: konfiguriert für Windows 10, Windows 11 und Linux; die erste Veröffentlichung steht aus.
-- Die virtuelle Kamera unter Windows, die mit dem nativen Helfer kommt: Windows 11 nutzt `MFCreateVirtualCamera`,
-  Windows 10 einen DirectShow-Filter für virtuelle Kameras.
 - Spiel-Makros und MCP-Tools für spielende Agenten.
 - Kamera-, Mikrofon- und Geräte-Audio-Streams für Agenten.
 

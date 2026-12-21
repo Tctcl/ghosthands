@@ -72,8 +72,7 @@ describe("detectClients", () => {
     expect(byId.get("opencode")?.detected).toBe(false);
     expect(byId.get("vscode")?.detected).toBe(false);
     expect(byId.get("claude-desktop")?.detected).toBe(true);
-    expect(byId.get("claude-desktop")?.supported).toBe(false);
-    expect(byId.get("claude-desktop")?.reason).toContain("not supported yet");
+    expect(byId.get("claude-desktop")?.supported).toBe(true);
   });
 
   it("detects Claude Code from its user config file", () => {
@@ -138,16 +137,22 @@ describe("configureClients", () => {
     expect(fs.writes).toEqual([]);
   });
 
-  it("refuses Claude Desktop and unknown clients without writing", () => {
-    const fs = memoryFs();
+  it("writes Claude Desktop's stdio bridge config and refuses unknown clients without writing", () => {
+    const fs = memoryFs({ dirs: ["/home/ada/.config/Claude"] });
     const results = configureClients(["claude-desktop", "nope"], { platform, env, connection, fs });
     expect(results.map((result) => [result.id, result.ok])).toEqual([
-      ["claude-desktop", false],
+      ["claude-desktop", true],
       ["nope", false],
     ]);
-    expect(results[0]?.message).toContain("not supported yet");
+    const file = "/home/ada/.config/Claude/claude_desktop_config.json";
+    expect(parseObject(fileText(fs.files, file))["mcpServers"]).toEqual({
+      ghosthands: {
+        command: "npx",
+        args: ["-y", "ghosthands-mcp"],
+        env: { GHOSTHANDS_TOKEN: connection.token, GHOSTHANDS_MCP_URL: connection.url },
+      },
+    });
     expect(results[1]?.message).toContain("Unknown MCP client");
-    expect(fs.writes).toEqual([]);
   });
 
   it("handles several clients and reports each result", () => {
@@ -160,7 +165,7 @@ describe("configureClients", () => {
     });
     expect(results.map((result) => [result.id, result.ok])).toEqual([
       ["cursor", true],
-      ["claude-desktop", false],
+      ["claude-desktop", true],
       ["gemini-cli", true],
     ]);
     expect(fs.files.has(cursorFile)).toBe(true);

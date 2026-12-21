@@ -12,8 +12,8 @@ test. It runs inside the app on `127.0.0.1` only. Nothing goes through a cloud s
 ## Address and token
 
 The base URL is `http://127.0.0.1:47110/api/v1`. Set `GHOSTHANDS_MCP_PORT` before starting Ghosthands to use another
-port. Use the same token as MCP from the Agents card (see [Connect an agent](../agents/)). Send it as
-`Authorization: Bearer <token>`.
+port. Use the shared token from the Agents card (see [Connect an agent](../agents/)), or a named token created there,
+as `Authorization: Bearer <token>`.
 
 As with MCP, the request must go to `127.0.0.1` or `localhost`, and it must not carry an `Origin` header. Web pages
 cannot call the API. Keep the token private: anyone with it can act as an agent.
@@ -23,51 +23,64 @@ cannot call the API. Keep the token private: anyone with it can act as an agent.
 Send `X-Ghosthands-Agent` with a name such as `nightly-check`. Ghosthands lowercases it and turns everything else into
 single hyphens, at most 32 characters, like agent nicknames. If the header is missing or empty, the name is `script`.
 
-Each caller name is an agent identity. It gets its own colour, cursor, permission prompts, activity entries and action
-log lines, and it appears in the Agents list while Ghosthands runs. Its permissions are remembered per name and device
-until the app quits, and its latest `ui-tree` is used by `tap-element` on later requests. The pause button and
-Ctrl+Alt+P stop script calls too.
+A named token replaces the header: its fixed name and colour identify the caller, the script shows as **verified**, and
+the token cannot be renamed. Each caller name is an agent identity. It gets its own colour, cursor, permission prompts,
+activity entries and action log lines, and it appears in the Agents list while Ghosthands runs. Its permissions are
+remembered per name and device until the app quits, or across restarts when you choose **Always allow for this device**
+on a prompt; you can revoke saved permissions in the Agents card. That lets you pre-authorize a headless script with a
+named token. Its latest `ui-tree` is used by `tap-element` on later requests. The pause button and Ctrl+Alt+P stop
+script calls too, including remembered permissions.
 
 ## Reading
 
-| Endpoint                    | What it returns                                                                              |
-| --------------------------- | -------------------------------------------------------------------------------------------- |
-| `GET /devices`              | `{ "devices": [...] }` with serial, state, model and connection fields.                      |
-| `GET /screenshot?serial=`   | A JPEG body with `X-Screen-Width` and `X-Screen-Height` headers in pixels.                   |
-| `GET /ui-tree?serial=`      | `{ "device", "width", "height", "elements": [...] }` with the elements on screen.            |
-| `GET /screen-state?serial=` | Foreground app and activity, keyboard, wakefulness, lock screen, orientation and screenshot blocking. |
-| `GET /packages?serial=`     | `{ "device", "packages": [...] }`. Pass `third_party_only=false` to include system apps.     |
+| Endpoint                                   | What it returns                                                                              |
+| ------------------------------------------ | -------------------------------------------------------------------------------------------- |
+| `GET /devices`                             | `{ "devices": [...] }` with serial, state, model and connection fields.                      |
+| `GET /screenshot?serial=`                  | A JPEG body with `X-Screen-Width` and `X-Screen-Height` headers in pixels.                   |
+| `GET /ui-tree?serial=`                     | `{ "device", "width", "height", "elements": [...] }` with the elements on screen.            |
+| `GET /find-element?serial=&text=`          | `{ "device", "width", "height", "found", "elements": [...] }` matched by `text`, `resource_id`, `content_description` or `class`, with bounds. |
+| `GET /screen-state?serial=`                | Foreground app and activity, keyboard, wakefulness, lock screen, orientation and screenshot blocking. |
+| `GET /packages?serial=`                    | `{ "device", "packages": [...] }`. Pass `third_party_only=false` to include system apps.     |
+| `GET /logcat?serial=&lines=&tag=&package=` | `{ "device", "lines": [...] }` with the last N logcat lines once. Never streams forever.     |
+| `GET /clipboard?serial=`                   | `{ "device", "text": "..." }` with the phone's clipboard. Needs the clipboard permission.     |
 
 `serial` is optional when exactly one ready device is connected. The screenshot opens the device screen in Ghosthands
 if it is not open. When the focused app blocks screenshots, the screenshot response has an
 `X-Ghosthands-Warning` header.
 
 Each element from `ui-tree` has `index`, `text`, `desc`, `id`, `class`, `center` (`{ "x", "y" }` in screenshot
-pixels) and `flags`. The index matches `tap-element` and the MCP `ui_tree` list.
+pixels) and `flags`. The index matches `tap-element` and the MCP `ui_tree` list. Each element from `find-element` also
+has `bounds` (`left`, `top`, `right`, `bottom` in screenshot pixels).
 
 ## Acting
 
 Send JSON with `POST`. The body fields match the MCP tool arguments.
 
-| Endpoint              | Body fields                                                                          |
-| --------------------- | ------------------------------------------------------------------------------------ |
-| `POST /tap`           | `x`, `y`, optional `serial`, `then_ui_tree`.                                         |
-| `POST /tap-element`   | `index`, optional `serial`, `then_ui_tree`.                                          |
-| `POST /long-press`    | `x`, `y`, optional `serial`, `duration_ms` (default 600).                            |
-| `POST /swipe`         | `x1`, `y1`, `x2`, `y2`, optional `serial`, `duration_ms` (default 300), `then_ui_tree`. |
-| `POST /scroll`        | `direction`, `amount`, optional `serial`, `x` and `y` together, `then_ui_tree`.      |
-| `POST /type-text`     | `text`, optional `serial`, `then_ui_tree`.                                           |
-| `POST /clear-text`    | Optional `serial`.                                                                   |
-| `POST /key`           | `key`, optional `serial`, `then_ui_tree`.                                            |
-| `POST /launch-app`    | `package`, optional `serial`, `then_ui_tree`.                                        |
-| `POST /open-uri`      | `uri`, optional `serial`.                                                            |
-| `POST /open-settings` | `page`, optional `serial`.                                                           |
+| Endpoint               | Body fields                                                                          |
+| ---------------------- | ------------------------------------------------------------------------------------ |
+| `POST /tap`            | `x`, `y`, optional `serial`, `then_ui_tree`.                                         |
+| `POST /tap-element`    | `index` from the latest `ui-tree`, or selector fields `text`, `resource_id`, `content_description`, `class`; optional `serial`, `then_ui_tree`. |
+| `POST /wait-for-element` | Selector fields, optional `serial`, `timeout_ms` (default 5000, max 30000).       |
+| `POST /long-press`     | `x`, `y`, optional `serial`, `duration_ms` (default 600).                            |
+| `POST /swipe`          | `x1`, `y1`, `x2`, `y2`, optional `serial`, `duration_ms` (default 300), `then_ui_tree`. |
+| `POST /scroll`         | `direction`, `amount`, optional `serial`, `x` and `y` together, `then_ui_tree`.      |
+| `POST /type-text`      | `text`, optional `serial`, `then_ui_tree`.                                           |
+| `POST /clear-text`     | Optional `serial`.                                                                   |
+| `POST /key`            | `key`, optional `serial`, `then_ui_tree`.                                            |
+| `POST /launch-app`     | `package`, optional `serial`, `then_ui_tree`.                                        |
+| `POST /open-uri`       | `uri`, optional `serial`.                                                            |
+| `POST /open-settings`  | `page`, optional `serial`.                                                           |
+| `POST /install-apk`    | `path`, optional `serial`. Path must be absolute on the PC, end in `.apk` and exist. Needs control permission and is logged. |
+| `POST /clear-app-data` | `package`, optional `serial`. Runs `pm clear`. Needs control permission and is logged. |
+| `POST /clipboard`      | `text`, optional `serial`. Sets the phone's clipboard without pasting. Needs the clipboard permission. |
 
 Coordinates are pixels of the latest screenshot, with `(0, 0)` at the top left. Points outside the screenshot are
 refused. Each action returns `{ "device": ... }`. With `then_ui_tree: true`, it also returns `ui_tree` with a fresh
-MCP-style list after a 400 ms settle.
+MCP-style list after a 400 ms settle. `wait-for-element` returns `found` plus any matching elements, with bounds.
 
-Scripts have no raw shell tool and no clipboard access.
+Scripts have no raw shell tool. `install-apk`, `clear-app-data` and `logcat` are fixed tools with validated arguments
+and permissions. The clipboard endpoints touch only the phone's clipboard behind the separate clipboard permission and
+never read or change the PC clipboard.
 
 ## Errors
 

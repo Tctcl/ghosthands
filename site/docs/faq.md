@@ -38,8 +38,8 @@ Yes, as long as adb on your PC can reach the phone. Pair and connect with adb fi
 - On older phones, connect by USB once and run `adb tcpip 5555`, then `adb connect <phone-ip>:5555`.
 
 Ghosthands lists the phone with a **Wi-Fi** chip and starts its screen like a USB device. The same Wi-Fi network is
-needed for both devices. There is no wireless pairing screen in the app yet; use the adb commands for now. I have
-tested USB and emulators but not a screen over Wi-Fi yet. If the connection drops, run `adb connect` again.
+needed for both devices. Rescue mode has **Pair over Wi-Fi**, which runs `adb pair` and `adb connect` for you. Wi-Fi
+devices are built but untested on hardware. If the connection drops, run `adb connect` again.
 
 ## Why does Windows show a SmartScreen warning?
 
@@ -51,19 +51,18 @@ Installers stay unsigned until that is approved.
 
 The camera core works today but is untested on real hardware: a live phone camera preview, the Linux virtual camera
 with v4l2loopback and ffmpeg, and audio through VB-Cable on Windows and PipeWire virtual devices on Linux. The
-Windows virtual camera comes with the native helper. On Windows 11 that helper will use the built-in virtual camera
-API (`MFCreateVirtualCamera`), with no third-party driver. On Windows 10 it will use a DirectShow virtual camera
-filter, registered once with admin rights at install. Apps that only use Media Foundation, such as the Windows
-Camera app, will not see it. Apps that support DirectShow, such as OBS and many chat apps, can. Until the helper
-ships, the mode shows the Windows virtual camera as unavailable. Audio uses VB-Cable on Windows and PipeWire virtual
-devices on Linux. Ghosthands never bundles or installs a driver. See [Camera, mic and speaker](../camera-and-audio/)
-for the guide.
+Windows virtual camera is built (it compiles and has unit tests) and untested with real apps. On Windows 11 the helper
+uses the built-in virtual camera API (`MFCreateVirtualCamera`), with no third-party driver. On Windows 10 it uses a
+DirectShow virtual camera filter, registered once with admin rights at install. Apps that only use Media Foundation,
+such as the Windows Camera app, will not see it. Apps that support DirectShow, such as OBS and many chat apps, can.
+Audio uses VB-Cable on Windows and PipeWire virtual devices on Linux. Ghosthands never bundles or installs a driver.
+See [Camera, mic and speaker](../camera-and-audio/) for the guide.
 
 ## How is Ghosthands different from scrcpy?
 
 Ghosthands uses scrcpy's server on the phone. scrcpy is lighter and has more video options. Ghosthands adds Use
 mode, agents over MCP with permissions, cursors, pause and the action log, macros, Games mode, rooms and the
-multi-phone grid, the camera core, and the script API and SDKs. The Windows virtual camera, game tools for agents,
+multi-phone grid, the camera core, Rescue mode, and the script API and SDKs. Game tools for agents,
 camera streams for agents and installers are still coming. The full comparison is on
 [Compared with scrcpy](../compared-with-scrcpy/).
 

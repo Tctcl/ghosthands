@@ -1,8 +1,11 @@
 # Camera helper protocol
 
-Status: specification for the native Windows camera helper. The helper itself is
-not built yet. Ghosthands reports the Windows virtual camera as unavailable
-until it ships, and Linux uses ffmpeg with v4l2loopback without this helper.
+Status: specification and current implementation of the native Windows camera
+helper (`native/camera-helper`). The crate compiles and its protocol and frame
+ring have unit tests. A real Windows 11 Frame Server activation, a real
+DirectShow graph, elevated registration and apps seeing the camera have not
+been verified on hardware yet. Linux uses ffmpeg with v4l2loopback without this
+helper.
 
 Windows 11 uses Media Foundation (`MFCreateVirtualCamera`) for its virtual
 camera. Windows 10 uses a DirectShow virtual camera filter, registered once
@@ -97,3 +100,52 @@ pending `start` or `stop` request.
 
 Setup instructions for users are at
 <https://tctcl.de/apps/ghosthands/docs/camera-and-audio/>.
+
+## As built
+
+- **Crate:** `native/camera-helper` builds the executable
+  `ghosthands-camera-helper.exe` and the COM server DLL
+  `ghosthands_camera_helper.dll`. Dependencies are `windows` and `windows-core`
+  from Microsoft (listed in NOTICE).
+- **Frame bridge:** after `start`, the helper creates a named shared-memory ring
+  (`Global\GhosthandsCameraRingV1`, falling back to
+  `Local\GhosthandsCameraRingV1`) with four NV12 slots and lock-free sequence
+  markers. Each stdin frame is copied into the next slot. The Media Foundation
+  media source and the DirectShow filter both run in other processes (the frame
+  server or the consuming app), open the same ring and read the newest complete
+  frame. The source DLL does not sit in the helper process.
+- **Windows 11 (`mf`):** the helper loads `MFCreateVirtualCamera` from
+  `mfsensorgroup.dll` at run time, creates a session-lifetime virtual camera for
+  the current user with friendly name "Ghosthands Camera" and `sourceId` equal to
+  the media source CLSID, and removes it on stop or when stdin closes. The
+  media source is the COM class in the helper DLL, registered under HKLM.
+- **Windows 10 (`directshow`):** the helper only creates the shared-memory ring
+  and writes frames. The DirectShow filter in the helper DLL enumerates one NV12
+  output pin, reads the ring on a worker thread while running and pushes
+  `IMediaSample` frames to the connected input pin.
+- **Registration:** `ghosthands-camera-helper register` writes the Media
+  Foundation source CLSID, the DirectShow filter CLSID and the video input
+  device category instance under HKLM;
+  `ghosthands-camera-helper unregister` removes them. Both need administrator
+  rights and are called by the NSIS include `build/installer.nsh` on install and
+  uninstall. The DLL also exports `DllGetClassObject`, `DllCanUnloadNow`,
+  `DllRegisterServer` and `DllUnregisterServer`.
+- **Ghosthands wiring:** `src/main/camera/windows-helper.ts` resolves the
+  helper under `resources/camera-helper` when packaged and under
+  `native/camera-helper/target/release` in development, starts it with an
+  argument array (`--backend mf` or `--backend directshow`), and reports the
+  backend available only when the executable, the DLL and the backend's HKLM
+  CLSID registration are present.
+- **Verified locally:** `cargo test` (14 tests covering control-line JSON
+  parsing and validation, NV12 size limits, stream framing, ring layout, slot
+  wrapping, header validation, incomplete slots and a frame passing through
+  the named shared memory), `cargo build --release`,
+  a directshow start/frame/stop exchange with the built helper over
+  stdin/stdout, and `pnpm typecheck`, `pnpm lint`, `pnpm test` and `pnpm build`.
+- **Not verified:** a Windows 11 app or Frame Server actually activating the
+  media source and showing the camera; a Windows 10 DirectShow graph or app
+  showing the filter; the elevated `register`/`unregister` commands or the NSIS
+  installer running them; delivering camera frames end to end through
+  Ghosthands (the protocol carries NV12, and the camera session output still
+  has to be provided in that format). Some optional COM methods (pause, seek
+  and sample media type) return `E_NOTIMPL`.

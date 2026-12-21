@@ -3,6 +3,7 @@ import {
   macroKeyFromCode,
   pointToNormalized,
   type MacroKey,
+  type MacroKeyModifiers,
   type MacroStep,
 } from "../../shared/macros.js";
 import { AndroidKey, MAIN_DISPLAY, toVideoPosition, type ScreenInput } from "../../shared/screen.js";
@@ -46,6 +47,15 @@ function ctrlShortcut(key: string): ScreenInput | undefined {
   return undefined;
 }
 
+function keyModifiers(alt: boolean, ctrl: boolean, shift: boolean): MacroKeyModifiers | undefined {
+  if (!alt && !ctrl && !shift) return undefined;
+  return {
+    ...(alt ? { alt: true } : {}),
+    ...(ctrl ? { ctrl: true } : {}),
+    ...(shift ? { shift: true } : {}),
+  };
+}
+
 /** Wheel delta in pixels to scroll notches, within the protocol's -16..16. */
 function scrollSteps(delta: number): number {
   return Math.max(-16, Math.min(16, -delta / 100));
@@ -64,6 +74,7 @@ export function ScreenView({
   record,
   onStatus,
   game,
+  uhidKeyboard = false,
 }: {
   serial: string;
   display?: string;
@@ -71,6 +82,8 @@ export function ScreenView({
   record?: ScreenRecordControl;
   onStatus?: (status: ScreenStatus) => void;
   game?: ScreenGameProps;
+  /** Sends keys through scrcpy's UHID keyboard, which also works on the lock screen and with Alt shortcuts. */
+  uhidKeyboard?: boolean;
 }) {
   // Each attempt is a fresh stream: retrying remounts LiveScreen.
   const [attempt, setAttempt] = useState(0);
@@ -81,6 +94,7 @@ export function ScreenView({
       display={display}
       name={name}
       onRetry={() => setAttempt((n) => n + 1)}
+      uhidKeyboard={uhidKeyboard}
       {...(record === undefined ? {} : { record })}
       {...(onStatus === undefined ? {} : { onStatus })}
       {...(game === undefined ? {} : { game })}
@@ -96,6 +110,7 @@ function LiveScreen({
   record,
   onStatus,
   game,
+  uhidKeyboard,
 }: {
   serial: string;
   display: string;
@@ -104,6 +119,7 @@ function LiveScreen({
   record?: ScreenRecordControl;
   onStatus?: (status: ScreenStatus) => void;
   game?: ScreenGameProps;
+  uhidKeyboard: boolean;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const phoneRef = useRef<HTMLDivElement>(null);
@@ -229,7 +245,19 @@ function LiveScreen({
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (game !== undefined) return;
-    if (event.altKey) return;
+    const keycode = KEY_MAP[event.key];
+    if (event.altKey) {
+      if (!uhidKeyboard || keycode === undefined) return;
+      const macroKey = macroKeyFromCode(keycode);
+      if (macroKey === undefined) return;
+      const modifiers = keyModifiers(true, event.ctrlKey || event.metaKey, event.shiftKey);
+      event.preventDefault();
+      send({ kind: "hidKey", key: macroKey, ...(modifiers === undefined ? {} : { modifiers }) });
+      if (record?.active === true) {
+        record.onStep({ kind: "key", key: macroKey, ...(modifiers === undefined ? {} : { modifiers }) });
+      }
+      return;
+    }
     if (event.ctrlKey || event.metaKey) {
       const shortcut = ctrlShortcut(event.key);
       if (shortcut !== undefined) {
@@ -238,17 +266,21 @@ function LiveScreen({
       }
       return;
     }
-    const keycode = KEY_MAP[event.key];
     if (keycode !== undefined) {
+      const macroKey = macroKeyFromCode(keycode);
+      const modifiers = keyModifiers(false, false, event.shiftKey && uhidKeyboard);
       event.preventDefault();
-      send({ kind: "key", keycode, ctrl: false });
-      if (record?.active === true) {
-        const macroKey = macroKeyFromCode(keycode);
-        if (macroKey !== undefined) record.onStep({ kind: "key", key: macroKey });
+      if (uhidKeyboard && macroKey !== undefined) {
+        send({ kind: "hidKey", key: macroKey, ...(modifiers === undefined ? {} : { modifiers }) });
+      } else {
+        send({ kind: "key", keycode, ctrl: false });
+      }
+      if (record?.active === true && macroKey !== undefined) {
+        record.onStep({ kind: "key", key: macroKey, ...(modifiers === undefined ? {} : { modifiers }) });
       }
     } else if (event.key.length === 1) {
       event.preventDefault();
-      send({ kind: "text", text: event.key });
+      send(uhidKeyboard ? { kind: "hidText", text: event.key } : { kind: "text", text: event.key });
       if (record?.active === true) record.onStep({ kind: "type", text: event.key });
     }
   };

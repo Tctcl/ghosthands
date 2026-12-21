@@ -28,9 +28,12 @@ export class PermissionBroker {
   constructor(
     private readonly ask: (request: PermissionRequest) => Promise<Answer>,
     private readonly waitMs = 50_000,
+    /** Checks persistent "always allow" grants stored between runs. */
+    private readonly isAllowed?: (request: PermissionRequest) => boolean,
   ) {}
 
   async check(request: PermissionRequest): Promise<CheckResult> {
+    if (this.isAllowed?.(request) === true) return "allow";
     if (request.capability === "view" && this.answers.get(key({ ...request, capability: "control" })) === "allow") {
       return "allow";
     }
@@ -54,6 +57,11 @@ export class PermissionBroker {
   /** Forgets everything an agent was allowed, e.g. when it is removed. */
   forgetAgent(agentId: string): void {
     for (const k of this.answers.keys()) if (k.startsWith(`${agentId}\n`)) this.answers.delete(k);
+  }
+
+  /** Forgets one agent, device and capability answer after a persistent grant is revoked. */
+  forget(request: PermissionRequest): void {
+    this.answers.delete(key(request));
   }
 }
 

@@ -48,4 +48,16 @@ describe("connectedAgents", () => {
     session.slot = 2;
     expect(connectedAgents([session])).toEqual([{ nickname: "codex", slot: 2 }]);
   });
+
+  it("creates a verified, locked session from a named token", () => {
+    const session = createSession("s1", { kind: "named", id: "t1", name: "Nightly Check", slot: 3 });
+    expect(session).toMatchObject({
+      nickname: "nightly-check",
+      slot: 3,
+      verified: true,
+      nameLocked: true,
+    });
+    expect(connectedAgents([session])).toEqual([{ nickname: "nightly-check", slot: 3, verified: true }]);
+    expect(createSession("s2", { kind: "shared" })).toEqual({ id: "s2", nickname: "agent", slot: 1 });
+  });
 });

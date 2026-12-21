@@ -124,6 +124,18 @@ describe("ScrcpySession", () => {
     expect(events.at(-1)).toEqual({ type: "status", status: "stopped" });
   });
 
+  it("creates a UHID keyboard once and sends HID key reports", async () => {
+    const { s, controlWrites } = setup();
+    await s.start();
+    s.input({ kind: "hidKey", key: "right", modifiers: { alt: true } });
+    expect(controlWrites[0]?.[0]).toBe(12);
+    expect(controlWrites[1]?.[0]).toBe(13);
+    expect(controlWrites[2]?.[0]).toBe(13);
+    s.input({ kind: "hidText", text: "12" });
+    expect(controlWrites.filter((message) => message[0] === 12)).toHaveLength(1);
+    expect(controlWrites.filter((message) => message[0] === 13)).toHaveLength(6);
+  });
+
   it("wakes the device with KEYCODE_WAKEUP down then up", async () => {
     const { s, controlWrites } = setup();
     await s.start();

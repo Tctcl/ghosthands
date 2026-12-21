@@ -40,8 +40,15 @@ function setup(options: { snapshot?: MacroUiSnapshot | undefined; throwOnRead?: 
     typeText: async (text) => {
       calls.push(`type ${text}`);
     },
-    pressKey: async (key) => {
-      calls.push(`key ${key}`);
+    pressKey: async (key, modifiers) => {
+      const held = modifiers === undefined ? "" : ` [${Object.entries(modifiers).filter(([, on]) => on === true).map(([name]) => name).join("+")}]`;
+      calls.push(`key ${key}${held}`);
+    },
+    checkCheckpoint: async (text) => {
+      calls.push(`check ${text}`);
+    },
+    speak: async (text) => {
+      calls.push(`say ${text}`);
     },
     launchApp: async (packageName) => {
       calls.push(`launch ${packageName}`);
@@ -146,6 +153,45 @@ describe("MacroRunner", () => {
     });
     expect(calls).toEqual(["tap 0.1000,0.1000"]);
     expect("failedStep" in result).toBe(true);
+  });
+
+  it("runs checkpoint, voice and modified key steps in order", async () => {
+    const { runner, calls } = setup();
+    const result = await runner.run(
+      macro([
+        { kind: "key", key: "right", modifiers: { alt: true } },
+        { kind: "voice", text: "Hey Google, open developer options" },
+        { kind: "checkpoint", text: "Developer options" },
+      ]),
+    );
+    expect(result.completed).toBe(true);
+    expect(calls).toEqual([
+      "key right [alt]",
+      "say Hey Google, open developer options",
+      "check Developer options",
+    ]);
+  });
+
+  it("fails a checkpoint as the step that failed when the text is not there", async () => {
+    const calls: string[] = [];
+    const host: MacroHost = {
+      readUi: async () => undefined,
+      tap: async () => undefined,
+      swipe: async () => undefined,
+      typeText: async () => undefined,
+      pressKey: async () => undefined,
+      checkCheckpoint: async (text) => {
+        calls.push(`check ${text}`);
+        throw new Error(`Checkpoint failed: "${text}" is not visible on the screen.`);
+      },
+      launchApp: async () => undefined,
+      sleep: async () => undefined,
+      assertRunning: () => undefined,
+    };
+    const result = await new MacroRunner(host).run(macro([{ kind: "checkpoint", text: "Developer options" }]));
+    expect(result.completed).toBe(false);
+    expect(result.failedStep).toMatchObject({ index: 1, kind: "checkpoint" });
+    expect(calls).toEqual(["check Developer options"]);
   });
 
   it("checks pause before each step and stops the run", async () => {

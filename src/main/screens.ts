@@ -27,6 +27,7 @@ export interface ManagedSession {
   input(input: ScreenInput): void;
   startApp(name: string): void;
   setClipboard(text: string, paste: boolean): void;
+  getClipboard?(): Promise<string>;
   wake(): void;
   size(): Size | undefined;
 }
@@ -187,6 +188,20 @@ export class ScreenManager {
   pasteText(serial: string, text: string, display: string = MAIN_DISPLAY): void {
     if (text === "") return;
     this.sessions.get(screenKey(serial, display))?.setClipboard(text, true);
+  }
+
+  /** Sets the phone's own clipboard without pasting and without touching the PC clipboard. */
+  setClipboard(serial: string, text: string, display: string = MAIN_DISPLAY): void {
+    this.sessions.get(screenKey(serial, display))?.setClipboard(text, false);
+  }
+
+  /** Reads the phone's own clipboard for an agent or script with clipboard permission. */
+  async getClipboard(serial: string, display: string = MAIN_DISPLAY): Promise<string> {
+    const session = this.sessions.get(screenKey(serial, display));
+    if (session?.getClipboard === undefined) {
+      throw new Error("The screen is not running. Open the device screen and try again.");
+    }
+    return session.getClipboard();
   }
 
   /**

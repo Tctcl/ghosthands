@@ -7,8 +7,9 @@ sidebar:
 ---
 
 :::caution
-Die Windows-Kamera kommt mit dem nativen Helfer. Ghosthands liefert ihn noch nicht mit, deshalb zeigt der Modus unter
-Windows 10 und Windows 11 **Virtuelle Kamera** als nicht verfügbar an.
+Der Windows-Kamera-Helfer ist gebaut und durch Unit-Tests abgedeckt, aber noch keine echte Windows-11- oder
+Windows-10-App wurde darauf geprüft, ob sie die Kamera sieht. Fehlt der Helfer, die DLL oder die Registrierung, nennt
+die Karte **Virtuelle Kamera** dies und verlinkt diese Seite.
 :::
 
 ## Was der Modus tut
@@ -27,14 +28,15 @@ verfügbar ist, warum nicht, wenn es fehlt, und verlinkt diese Anleitung.
 Der Modus hat vollen Funktionsumfang unter Windows 10, Windows 11 und Linux (x64). Das Backend der virtuellen Kamera
 hängt vom Betriebssystem ab:
 
-- **Windows 11 (Media Foundation, kommt mit dem nativen Helfer):** die eingebaute Virtual-Camera-API
-  (`MFCreateVirtualCamera`), daher kein Fremdtreiber für die Kamera. Der native Helfer ist noch nicht in Ghosthands.
-  Sobald er erscheint, stellt Windows 11 die virtuelle Kamera über Media Foundation bereit. Bis dahin zeigt die Karte
-  **Virtuelle Kamera**, dass sie nicht verfügbar ist.
-- **Windows 10 (DirectShow, kommt mit dem nativen Helfer):** ein DirectShow-Filter für virtuelle Kameras (im Stil von
-  OBS), der bei der Installation einmal mit Administratorrechten registriert wird. Apps, die nur Media Foundation
-  nutzen, etwa die Windows-Kamera-App, sehen ihn nicht. Der native Helfer ist noch nicht in Ghosthands, deshalb zeigt
-  die Karte **Virtuelle Kamera** auch unter Windows 10, dass sie nicht verfügbar ist.
+- **Windows 11 (Media Foundation):** der native Helfer registriert eine virtuelle Kamera mit der eingebauten
+  Virtual-Camera-API (`MFCreateVirtualCamera`) und liefert Bilder über eine Media-Foundation-Media-Source, daher kein
+  Fremdtreiber für die Kamera. Helfer und COM-DLL kommen mit dem Windows-Installer, die Registrierung passiert einmal
+  bei der Installation mit Administratorrechten. Ob Apps die Kamera sehen, ist noch nicht auf echter Hardware geprüft.
+  Fehlt der Helfer oder die Registrierung, nennt die Karte **Virtuelle Kamera** dies.
+- **Windows 10 (DirectShow):** ein DirectShow-Filter für virtuelle Kameras (im Stil von OBS), der bei der Installation
+  einmal mit Administratorrechten registriert wird. Apps, die nur Media Foundation nutzen, etwa die Windows-Kamera-App,
+  sehen ihn nicht. Helfer und DLL kommen mit dem Windows-Installer; ob Apps die Kamera sehen, ist noch nicht auf echter
+  Hardware geprüft. Fehlt der Helfer oder die Registrierung, nennt die Karte **Virtuelle Kamera** dies.
 - **Linux (v4l2loopback und ffmpeg):** Ghosthands startet `ffmpeg` als Kindprozess und schreibt in ein
   v4l2loopback-Gerät. v4l2loopback und ffmpeg installierst du selbst. Fehlt eines davon oder gibt es kein
   `/dev/videoN`-Gerät mit der Bezeichnung `Ghosthands`, nennt die Karte **Virtuelle Kamera**, was fehlt, und verlinkt
@@ -78,10 +80,17 @@ Seite.
 
 ## Der Windows-Kamera-Helfer
 
-Die virtuellen Windows-Kameras nutzen einen nativen Helferprozess mit einem kleinen stdin/stdout-Protokoll:
-JSON-Steuerzeilen und längenpräfixierte rohe NV12-Bilder. Das Protokoll steht in `docs/camera-helper.md` im Repository.
-Der Helfer ist noch nicht Teil von Ghosthands; der Modus markiert die virtuelle Windows-Kamera bis dahin als nicht
-verfügbar.
+Die virtuellen Windows-Kameras nutzen einen nativen Helfer und eine COM-DLL (`ghosthands-camera-helper.exe` und
+`ghosthands_camera_helper.dll`) mit einem kleinen stdin/stdout-Protokoll: JSON-Steuerzeilen und längenpräfixierte rohe
+NV12-Bilder. Das Protokoll steht in `docs/camera-helper.md` im Repository. Ghosthands startet den Helfer unter
+Windows 11 mit `--backend mf` und unter Windows 10 mit `--backend directshow`. Der Helfer schreibt die Bilder in einen
+benannten Shared-Memory-Ring, den die Media-Foundation-Media-Source oder der DirectShow-Filter liest.
+
+Der Windows-Installer registriert die Kamera einmal mit Administratorrechten. Von Hand registrierst du sie mit
+`ghosthands-camera-helper register` in einer Eingabeaufforderung als Administrator; `unregister` entfernt sie wieder.
+Der Helfer kompiliert und Protokoll und Frame-Ring sind durch Unit-Tests abgedeckt. Ob Apps die Kamera sehen, der
+Frame-Server-Pfad, der DirectShow-Pfad und die Registrierung durch den Installer sind noch nicht auf echter Hardware
+geprüft. Fehlt der Helfer oder die Registrierung, nennt die Karte **Virtuelle Kamera** dies und verlinkt diese Seite.
 
 Fehlt VB-Cable, v4l2loopback, ffmpeg oder eines der PipeWire-Werkzeuge, zeigt der Modus einen Hinweis mit einem Link
 zu dieser Seite.

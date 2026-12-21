@@ -3,8 +3,20 @@ import {
   CopyKey,
   encodeStartApp,
   encodeGetClipboard,
+  encodeHidKey,
+  encodeHidKeyboardReport,
+  encodeHidText,
+  encodeKeyboardCreate,
   encodeKeycode,
   encodeSetClipboard,
+  encodeUhidCreate,
+  encodeUhidDestroy,
+  encodeUhidInput,
+  HID_KEYBOARD_ID,
+  HID_KEYBOARD_NAME,
+  HID_KEYBOARD_REPORT_DESCRIPTOR,
+  HID_MODIFIER,
+  hidUsageForChar,
   utf8Truncated,
   encodeScroll,
   encodeText,
@@ -114,5 +126,52 @@ describe("clipboard messages", () => {
 describe("encodeStartApp", () => {
   it("writes the type, a one-byte length and the name", () => {
     expect(hex(encodeStartApp("com.android.chrome"))).toBe(`1012${Buffer.from("com.android.chrome").toString("hex")}`);
+  });
+});
+
+describe("UHID keyboard messages", () => {
+  it("creates a UHID keyboard with id, vendor, product, name and report descriptor", () => {
+    const bytes = encodeKeyboardCreate();
+    expect(bytes[0]).toBe(12);
+    expect(Buffer.from(bytes).readUInt16BE(1)).toBe(HID_KEYBOARD_ID);
+    expect(bytes[7]).toBe(HID_KEYBOARD_NAME.length);
+    expect(Buffer.from(bytes).subarray(8, 8 + HID_KEYBOARD_NAME.length).toString("utf8")).toBe(HID_KEYBOARD_NAME);
+    const descAt = 8 + HID_KEYBOARD_NAME.length;
+    expect(Buffer.from(bytes).readUInt16BE(descAt)).toBe(HID_KEYBOARD_REPORT_DESCRIPTOR.length);
+    expect([...bytes.subarray(descAt + 2)]).toEqual([...HID_KEYBOARD_REPORT_DESCRIPTOR]);
+  });
+
+  it("truncates long names and encodes input and destroy messages", () => {
+    const created = encodeUhidCreate(2, 0x18d1, 0x0002, "x".repeat(200), [0x05, 0x01]);
+    expect(created[7]).toBe(127);
+    expect(hex(encodeUhidInput(1, [0x02, 0, 0x04, 0, 0, 0, 0, 0]))).toBe(
+      fields("0d", "0001", "0008", "0200040000000000"),
+    );
+    expect(hex(encodeUhidDestroy(1))).toBe(fields("0e", "0001"));
+  });
+
+  it("writes 8-byte HID reports with modifiers, keys and rollover", () => {
+    expect(hex(encodeHidKeyboardReport(0, []))).toBe("0000000000000000");
+    expect(hex(encodeHidKeyboardReport(HID_MODIFIER.alt, [0x53]))).toBe("0400530000000000");
+    expect(hex(encodeHidKeyboardReport(0, [1, 2, 3, 4, 5, 6, 7]))).toBe("0000010101010101");
+  });
+
+  it("encodes Alt+Right arrow and digits for a PIN as UHID input messages", () => {
+    expect(encodeHidKey("right", { alt: true }).map(hex)).toEqual([
+      "0d000100080400500000000000",
+      "0d000100080000000000000000",
+    ]);
+    expect(encodeHidText("12aA").map(hex)).toEqual([
+      "0d0001000800001e0000000000",
+      "0d000100080000000000000000",
+      "0d0001000800001f0000000000",
+      "0d000100080000000000000000",
+      "0d000100080000040000000000",
+      "0d000100080000000000000000",
+      "0d000100080200040000000000",
+      "0d000100080000000000000000",
+    ]);
+    expect(hidUsageForChar("?")).toEqual({ usage: 0x38, shift: true });
+    expect(hidUsageForChar("€")).toBeUndefined();
   });
 });

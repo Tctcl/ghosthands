@@ -54,10 +54,14 @@ Every endpoint in `docs/api/openapi.yaml` has a method:
 | `listDevices()`              | `GET /api/v1/devices`       |
 | `screenshot({ serial? })`    | `GET /api/v1/screenshot`    |
 | `uiTree({ serial? })`        | `GET /api/v1/ui-tree`       |
+| `findElement(query)`         | `GET /api/v1/find-element`  |
 | `screenState({ serial? })`   | `GET /api/v1/screen-state`  |
 | `listPackages(options)`      | `GET /api/v1/packages`      |
+| `logcat(query)`              | `GET /api/v1/logcat`        |
+| `getClipboard(options)`      | `GET /api/v1/clipboard`     |
 | `tap(request)`               | `POST /api/v1/tap`          |
 | `tapElement(request)`        | `POST /api/v1/tap-element`  |
+| `waitForElement(request)`    | `POST /api/v1/wait-for-element` |
 | `longPress(request)`         | `POST /api/v1/long-press`   |
 | `swipe(request)`             | `POST /api/v1/swipe`        |
 | `scroll(request)`            | `POST /api/v1/scroll`       |
@@ -67,9 +71,14 @@ Every endpoint in `docs/api/openapi.yaml` has a method:
 | `launchApp(request)`         | `POST /api/v1/launch-app`   |
 | `openUri(request)`           | `POST /api/v1/open-uri`     |
 | `openSettings(request)`      | `POST /api/v1/open-settings`|
+| `installApk(request)`        | `POST /api/v1/install-apk`  |
+| `clearAppData(request)`      | `POST /api/v1/clear-app-data` |
+| `setClipboard(request)`      | `POST /api/v1/clipboard`    |
 
 Action methods take the JSON body fields from the OpenAPI file directly, such
-as `then_ui_tree`, `duration_ms` and `third_party_only`.
+as `then_ui_tree`, `duration_ms` and `third_party_only`. A named token from the
+Agents card fixes the caller name and colour; the `agent` option is ignored for
+it.
 
 ## Options
 

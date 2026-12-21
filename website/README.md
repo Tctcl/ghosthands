@@ -21,13 +21,14 @@ output directory beyond this folder.
 ## Files
 
 - `index.html` — the page, people first: Use, Play, Camera and mic, Automate,
-  Agents, Many phones, Download and FAQ. The headline and descriptive line live
-  in `.hero__title` and `.hero__tagline`.
+  Agents, Many phones, Compare, Download and FAQ. The headline and descriptive
+  line live in `.hero__title` and `.hero__tagline`.
 - `styles.css` — brand tokens from `src/renderer/src/styles/tokens.css`,
-  self-hosted `@font-face` rules and layout. Motion is disabled under
-  `prefers-reduced-motion: reduce`.
-- `site.js` — progressive enhancement only: adds the `js` class and wires the
-  copy buttons for commands. The page reads fine without it.
+  including the light theme, self-hosted `@font-face` rules and layout. Motion
+  is disabled under `prefers-reduced-motion: reduce`.
+- `site.js` — progressive enhancement only: adds the `js` class, wires the
+  copy buttons for commands and switches between the dark and light themes.
+  The page reads fine without it.
 - `assets/` — copies of the logo SVGs from `docs/brand/`. The app icon is also
   the favicon and Open Graph image.
 - `assets/screens/` — placeholders for real screenshots and a short video. The

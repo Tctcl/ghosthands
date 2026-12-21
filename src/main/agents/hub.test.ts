@@ -1,9 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
-import type { AgentsEvent } from "../../shared/agents.js";
+import type { AgentsEvent, PermissionAnswer } from "../../shared/agents.js";
 import type { ScreenInput } from "../../shared/screen.js";
 import type { AdbRunner } from "../adb.js";
 import { AgentHub, AsyncMutex, isAsleepFromPowerDump, parseWakefulness, summarize, type ScreenControl } from "./hub.js";
 import { createSession } from "./identity.js";
+import { PermissionStore } from "./permission-store.js";
 
 const DEVICES = "List of devices attached\nSERIAL1  device model:Pixel_8\n";
 const AWAKE = "Power Manager State:\n  mWakefulness=Awake\n  mIsPowered=true\n";
@@ -14,18 +15,24 @@ function setup(
     running?: boolean;
     devices?: string;
     allow?: boolean;
+    answer?: PermissionAnswer;
     tokenStored?: "encrypted" | "plain";
     adb?: (args: readonly string[]) => string | undefined;
     power?: string;
+    permissionStore?: PermissionStore;
+    apkStat?: (path: string) => { readonly isFile: boolean; readonly size: number } | undefined;
+    clipboard?: string;
   } = {},
 ) {
   const events: AgentsEvent[] = [];
   const inputs: ScreenInput[] = [];
   const pasted: Array<{ serial: string; text: string }> = [];
+  const clips: Array<{ serial: string; text: string; display: string | undefined }> = [];
   const wakes: string[] = [];
   const sleeps: number[] = [];
   let running = options.running ?? true;
   let power = options.power ?? AWAKE;
+  let clipboardText = options.clipboard ?? "phone clipboard";
   let time = Date.parse("2026-01-01T00:00:00Z");
   const screens: ScreenControl = {
     isRunning: () => running,
@@ -38,6 +45,11 @@ function setup(
     wake: (serial) => wakes.push(serial),
     pasteText: (serial, value) => {
       pasted.push({ serial, text: value });
+    },
+    getClipboard: async () => clipboardText,
+    setClipboard: (serial, text, display) => {
+      clips.push({ serial, text, display });
+      clipboardText = text;
     },
   };
   const runAdb = vi.fn<AdbRunner>(async (args) => {
@@ -58,7 +70,9 @@ function setup(
     send: (event) => {
       events.push(event);
       // Answer permission prompts and screenshot requests like the window would.
-      if (event.kind === "permission") hub.answerPermission(event.prompt.id, options.allow ?? true);
+      if (event.kind === "permission") {
+        hub.answerPermission(event.prompt.id, options.answer ?? options.allow ?? true);
+      }
       if (event.kind === "capture") hub.captureResult({ id: event.id, ok: true, data: new Uint8Array([0xff, 0xd8]) });
     },
     appendLog: (line) => log.push(line),
@@ -67,6 +81,8 @@ function setup(
       sleeps.push(ms);
     },
     now: () => new Date(time),
+    ...(options.permissionStore === undefined ? {} : { permissionStore: options.permissionStore }),
+    ...(options.apkStat === undefined ? {} : { apkStat: options.apkStat }),
   });
   const agent = hub.openSession(createSession("session-1"), "claude-code");
   const powerChecks = () => runAdb.mock.calls.filter((call) => call[0].includes("power")).length;
@@ -78,6 +94,8 @@ function setup(
     log,
     screens,
     pasted,
+    clips,
+    getClipboardText: () => clipboardText,
     wakes,
     sleeps,
     runAdb,
@@ -597,5 +615,246 @@ describe("AgentHub", () => {
   it("refuses camera access when the user denies it", async () => {
     const { hub, agent } = setup({ allow: false });
     await expect(hub.requireCameraAccess(agent, undefined, "front_camera")).rejects.toThrow(/did not allow/);
+  });
+});
+
+describe("persistent permissions", () => {
+  it("remembers always allow across hubs, still stops when paused, and can be revoked", async () => {
+    let saved = "";
+    const file = {
+      read: () => (saved === "" ? undefined : saved),
+      write: (text: string) => {
+        saved = text;
+      },
+    };
+    const store = new PermissionStore(file);
+    const first = setup({ answer: "always", permissionStore: store });
+    await first.hub.tap(first.agent, undefined, { x: 288, y: 640 });
+    const prompts = first.events.filter((event) => event.kind === "permission");
+    expect(prompts).toHaveLength(1);
+    expect(first.hub.state().permissions).toHaveLength(1);
+    expect(saved).toContain("claude-code");
+
+    // A second call, including a view call covered by control, asks nothing again.
+    await first.hub.tap(first.agent, undefined, { x: 288, y: 640 });
+    await first.hub.screenshot(first.agent, undefined);
+    expect(first.events.filter((event) => event.kind === "permission")).toHaveLength(1);
+
+    // A fresh hub reading the same file allows without any prompt, even with deny answers configured.
+    const restarted = setup({ answer: "deny", permissionStore: new PermissionStore(file) });
+    await restarted.hub.tap(restarted.agent, undefined, { x: 288, y: 640 });
+    expect(restarted.events.some((event) => event.kind === "permission")).toBe(false);
+
+    // Pause still stops everything, even a remembered grant.
+    restarted.hub.setPaused(true);
+    await expect(restarted.hub.tap(restarted.agent, undefined, { x: 288, y: 640 })).rejects.toThrow(/paused/);
+    restarted.hub.setPaused(false);
+
+    const grant = first.hub.state().permissions[0];
+    if (grant === undefined) throw new Error("expected a saved permission");
+    expect(first.hub.revokePermission("missing")).toBe(false);
+    expect(first.hub.revokePermission(grant.id)).toBe(true);
+    expect(first.hub.state().permissions).toEqual([]);
+    await first.hub.tap(first.agent, undefined, { x: 288, y: 640 });
+    expect(first.events.filter((event) => event.kind === "permission")).toHaveLength(2);
+  });
+});
+
+describe("named tokens in the hub", () => {
+  it("fixes the session name and colour, marks it verified and cleans up on revoke", async () => {
+    const { hub, agent, events, log } = setup();
+    hub.closeSession(agent);
+    const session = hub.openSession(
+      createSession("named-1", { kind: "named", id: "token-1", name: "Nightly Check", slot: 3 }),
+      "ignored client",
+    );
+    expect(session).toMatchObject({ nickname: "nightly-check", slot: 3, verified: true, nameLocked: true });
+    expect(hub.state().connected).toEqual([{ nickname: "nightly-check", slot: 3, verified: true }]);
+    expect(() => hub.setNickname(session, "other")).toThrow(/Agents card/);
+
+    await hub.tap(session, undefined, { x: 288, y: 640 });
+    const prompt = events.find((event) => event.kind === "permission");
+    expect(prompt).toMatchObject({
+      kind: "permission",
+      prompt: { agentName: "nightly-check", slot: 3, verified: true },
+    });
+    expect(JSON.parse(log[0] ?? "{}")).toMatchObject({
+      agentName: "nightly-check",
+      verified: true,
+      summary: "tapped at (288, 640)",
+    });
+
+    hub.revokeNamedToken("nightly-check");
+    expect(hub.state().connected).toEqual([]);
+  });
+});
+
+describe("QA tools through the hub", () => {
+  it("finds elements by text, id, description and class with bounds in screenshot pixels", async () => {
+    const { hub, agent, log } = setup({ adb: dumpReply });
+    const byText = await hub.findElements(agent, undefined, { text: "Sign in" });
+    expect(byText).toMatchObject({
+      found: true,
+      size: { width: 576, height: 1280 },
+      elements: [
+        {
+          text: "Sign in",
+          id: "com.example:id/login",
+          class: "android.widget.Button",
+          bounds: { left: 53, top: 587, right: 523, bottom: 693 },
+          center: { x: 288, y: 640 },
+          flags: ["clickable"],
+        },
+      ],
+    });
+    expect((await hub.findElements(agent, undefined, { resourceId: "login" })).found).toBe(true);
+    expect((await hub.findElements(agent, undefined, { className: "android.widget.Button" })).found).toBe(true);
+    expect((await hub.findElements(agent, undefined, { description: "missing" })).found).toBe(false);
+    await expect(hub.findElements(agent, undefined, {})).rejects.toThrow(/at least one/);
+    expect(JSON.parse(log[0] ?? "{}")).toMatchObject({ tool: "find_element", summary: "searched for an element" });
+  });
+
+  it("waits for an element with a bounded timeout and can tap it by selector", async () => {
+    let dumps = 0;
+    const { hub, agent, inputs, sleeps } = setup({
+      adb: (args) => {
+        if (!args.includes("uiautomator")) return undefined;
+        dumps++;
+        return dumps === 1 ? ONE_BUTTON_DUMP.replace("Sign in", "Loading") : ONE_BUTTON_DUMP;
+      },
+    });
+    const appeared = await hub.waitForElement(agent, undefined, { text: "Sign in" }, 1000);
+    expect(appeared.found).toBe(true);
+    expect(sleeps).toEqual([300]);
+    expect(appeared.elements[0]?.center).toEqual({ x: 288, y: 640 });
+
+    const missing = setup({ adb: dumpReply });
+    const timedOut = await missing.hub.waitForElement(missing.agent, undefined, { text: "Nope" }, 500);
+    expect(timedOut.found).toBe(false);
+    expect(timedOut.elements).toEqual([]);
+    expect(missing.sleeps).toEqual([300, 200]);
+
+    inputs.length = 0;
+    await hub.tapElementBySelector(agent, undefined, { text: "Sign in" });
+    expect(inputs).toEqual([
+      { kind: "touch", action: "down", x: 540, y: 1200, pointerId: 1 },
+      { kind: "touch", action: "up", x: 540, y: 1200, pointerId: 1 },
+    ]);
+    await expect(hub.tapElementBySelector(agent, undefined, { text: "Missing" })).rejects.toThrow(/No element matching/);
+  });
+
+  it("installs an APK from a validated file path with adb install arguments", async () => {
+    const apkStat = vi.fn<(path: string) => { readonly isFile: boolean; readonly size: number } | undefined>(
+      (path) =>
+        path === "C:\\apps\\app.apk"
+          ? { isFile: true, size: 1234 }
+          : path === "C:\\apps\\empty.apk"
+            ? { isFile: true, size: 0 }
+            : path === "C:\\apps\\folder.apk"
+              ? { isFile: false, size: 0 }
+              : undefined,
+    );
+    const { hub, agent, runAdb, log, events } = setup({
+      apkStat,
+      adb: (args) => (args.includes("install") ? "Performing Streamed Install\nSuccess\n" : undefined),
+    });
+    await hub.installApk(agent, undefined, "C:\\apps\\app.apk");
+    expect(runAdb).toHaveBeenCalledWith(
+      ["-s", "SERIAL1", "install", "-r", "C:\\apps\\app.apk"],
+      { timeoutMs: 120_000 },
+    );
+    expect(events.some((event) => event.kind === "permission" && event.prompt.capability === "control")).toBe(true);
+    expect(JSON.parse(log[0] ?? "{}")).toMatchObject({
+      tool: "install_apk",
+      summary: "installed app.apk",
+      ok: true,
+    });
+
+    await expect(hub.installApk(agent, undefined, "relative.apk")).rejects.toThrow(/full path/i);
+    await expect(hub.installApk(agent, undefined, "C:\\apps\\missing.apk")).rejects.toThrow(/not found/);
+    await expect(hub.installApk(agent, undefined, "C:\\apps\\folder.apk")).rejects.toThrow(/not a file/);
+    await expect(hub.installApk(agent, undefined, "C:\\apps\\empty.apk")).rejects.toThrow(/empty/);
+
+    const failed = setup({ apkStat, adb: (args) => (args.includes("install") ? "Failure [INSTALL_FAILED_INVALID_APK]\n" : undefined) });
+    await expect(failed.hub.installApk(failed.agent, undefined, "C:\\apps\\app.apk")).rejects.toThrow(/invalid apk/);
+  });
+
+  it("clears app data with control permission and logs it", async () => {
+    const { hub, agent, runAdb, log, events } = setup({
+      adb: (args) => (args.includes("pm") ? "Success\n" : undefined),
+    });
+    await hub.clearAppData(agent, undefined, "com.example.app");
+    expect(runAdb).toHaveBeenCalledWith(
+      ["-s", "SERIAL1", "shell", "pm", "clear", "com.example.app"],
+      { timeoutMs: 20_000 },
+    );
+    expect(events.some((event) => event.kind === "permission" && event.prompt.capability === "control")).toBe(true);
+    expect(JSON.parse(log[0] ?? "{}")).toMatchObject({
+      tool: "clear_app_data",
+      summary: "cleared the data of com.example.app",
+      ok: true,
+    });
+    await expect(hub.clearAppData(agent, undefined, "not a package")).rejects.toThrow(/not an app package/);
+
+    const failed = setup({ adb: (args) => (args.includes("pm") ? "Failed\n" : undefined) });
+    await expect(failed.hub.clearAppData(failed.agent, undefined, "com.example.app")).rejects.toThrow(/Could not clear/);
+  });
+
+  it("reads a bounded logcat with optional tag and package filters", async () => {
+    const { hub, agent, runAdb, events, log } = setup({
+      adb: (args) => {
+        if (args.includes("pidof")) return "123 456\n";
+        if (args.includes("logcat")) return "one\ntwo\nthree\n";
+        return undefined;
+      },
+    });
+    const last = await hub.logcat(agent, undefined, { lines: 2 });
+    expect(last.lines).toEqual(["two", "three"]);
+    expect(runAdb).toHaveBeenCalledWith(
+      ["-s", "SERIAL1", "shell", "logcat", "-d", "-t", "2"],
+      { timeoutMs: 8000 },
+    );
+
+    await hub.logcat(agent, undefined, { lines: 5, tag: "MyTag" });
+    expect(runAdb).toHaveBeenCalledWith(
+      ["-s", "SERIAL1", "shell", "logcat", "-d", "-t", "5", "-s", "MyTag:V"],
+      { timeoutMs: 8000 },
+    );
+
+    await hub.logcat(agent, undefined, { lines: 5, package: "com.example.app" });
+    expect(runAdb).toHaveBeenCalledWith(["-s", "SERIAL1", "shell", "pidof", "com.example.app"], { timeoutMs: 4000 });
+    expect(runAdb).toHaveBeenCalledWith(
+      ["-s", "SERIAL1", "shell", "logcat", "-d", "-t", "5", "--pid=123,456"],
+      { timeoutMs: 8000 },
+    );
+    expect(events.some((event) => event.kind === "permission" && event.prompt.capability === "view")).toBe(true);
+    expect(JSON.parse(log[0] ?? "{}")).toMatchObject({ tool: "logcat", summary: "read the last 2 log lines" });
+
+    const stopped = setup({ adb: (args) => (args.includes("pidof") ? "" : "one\n") });
+    expect((await stopped.hub.logcat(stopped.agent, undefined, { lines: 5, package: "com.example.app" })).lines).toEqual([]);
+    await expect(hub.logcat(agent, undefined, { lines: 5, tag: "bad tag" })).rejects.toThrow(/logcat tag/);
+    await expect(hub.logcat(agent, undefined, { lines: 5, package: "bad" })).rejects.toThrow(/not an app package/);
+  });
+
+  it("reads and sets the phone clipboard behind the clipboard permission", async () => {
+    const { hub, agent, events, clips, log } = setup({ clipboard: "phone secret" });
+    const got = await hub.getClipboard(agent, undefined);
+    expect(got.text).toBe("phone secret");
+    expect(events.some((event) => event.kind === "permission" && event.prompt.capability === "clipboard")).toBe(true);
+
+    await hub.setClipboard(agent, undefined, "new secret");
+    expect(clips).toEqual([{ serial: "SERIAL1", text: "new secret", display: "main" }]);
+    expect(log).toHaveLength(2);
+    expect(log.join("")).not.toContain("new secret");
+    expect(log.join("")).not.toContain("phone secret");
+    expect(JSON.parse(log[1] ?? "{}")).toMatchObject({
+      tool: "set_clipboard",
+      summary: "changed the phone's clipboard",
+      ok: true,
+    });
+
+    hub.setPaused(true);
+    await expect(hub.getClipboard(agent, undefined)).rejects.toThrow(/paused/);
+    await expect(hub.setClipboard(agent, undefined, "x")).rejects.toThrow(/paused/);
   });
 });

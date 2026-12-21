@@ -25,6 +25,23 @@ const validMacro = {
 };
 
 describe("macro schema", () => {
+  it("accepts keyboard rescue steps: modifiers, checkpoints and voice", () => {
+    const macro = macroSchema.parse({
+      ...validMacro,
+      steps: [
+        { kind: "key", key: "right", modifiers: { alt: true } },
+        { kind: "voice", text: "Hey Google, open developer options" },
+        { kind: "checkpoint", text: "Developer options" },
+      ],
+    });
+    expect(macro.steps[0]).toEqual({ kind: "key", key: "right", modifiers: { alt: true } });
+    expect(macroSchema.safeParse({ ...validMacro, steps: [{ kind: "voice", text: "  " }] }).success).toBe(false);
+    expect(macroSchema.safeParse({ ...validMacro, steps: [{ kind: "checkpoint", text: "" }] }).success).toBe(false);
+    expect(macroSchema.safeParse({ ...validMacro, steps: [{ kind: "key", key: "enter", modifiers: { meta: true } }] }).success).toBe(
+      false,
+    );
+  });
+
   it("accepts a macro and fills in schema version and swipe duration defaults", () => {
     const macro = macroSchema.parse(validMacro);
     expect(macro.schemaVersion).toBe(1);

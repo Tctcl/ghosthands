@@ -11,23 +11,32 @@ HTTP. Über einen Cloud-Dienst läuft dabei nichts.
 
 ## Die Agents-Karte
 
-Öffne in Ghosthands **Agents**. Die Infokarte zeigt die zwei Dinge, die ein Client braucht:
+Öffne in Ghosthands **Agents**. Die Infokarte zeigt, was ein Client braucht:
 
 - **MCP-URL:** `http://127.0.0.1:47110/mcp`. Setze `GHOSTHANDS_MCP_PORT` vor dem Start von Ghosthands, um einen
   anderen Port zu nutzen.
-- **Token:** ein Token für alle Agenten. Mit **Show** und **Copy** liest du es aus, mit **Regenerate** ersetzt du es.
-  Das alte Token funktioniert danach sofort nicht mehr. Ghosthands bewahrt das Token im Datenordner der App auf,
-  verschlüsselt mit dem sicheren Speicher des Betriebssystems, wenn es ihn gibt. Gib es nicht weiter: Wer das Token
-  hat, kann als Agent handeln.
+- **Gemeinsames Token:** ein Token für alle Agenten. Mit **Show** und **Copy** liest du es aus, mit **Regenerate**
+  ersetzt du es. Das alte Token funktioniert danach sofort nicht mehr; benannte Tokens funktionieren weiter.
+  Ghosthands bewahrt das Token im Datenordner der App auf, verschlüsselt mit dem sicheren Speicher des
+  Betriebssystems, wenn es ihn gibt. Gib es nicht weiter: Wer das Token hat, kann als Agent handeln.
+- **Benannte Tokens:** Lege ein Token mit einem Namen wie `nightly-check` an. Jedes bekommt eine eigene Farbe, ein
+  Erstelldatum und ein eigenes Geheimnis und wird wie das gemeinsame Token gespeichert. Pro Token gibt es **Show**,
+  **Copy** und **Revoke**. Eine Anfrage mit einem benannten Token nutzt diesen festen Namen und diese Farbe statt
+  `X-Ghosthands-Agent` oder `set_nickname` und erscheint in der Agentenliste, in Rechte-Abfragen und in der Aktivität
+  als **verified**.
 
 ## Configure agents
 
-Klick auf **Configure agents** und wähle deinen Client: Claude Code, Codex, OpenCode, Cursor, VS Code oder Gemini CLI.
-Ghosthands trägt seinen MCP server in die Konfiguration des Clients ein. Bevor es eine vorhandene Datei ändert, legt
-es daneben eine Sicherung als `<file>.ghosthands-backup` an.
+Klick auf **Configure agents** und wähle deinen Client: Claude Code, Codex, OpenCode, Cursor, VS Code, Gemini CLI
+oder Claude Desktop. Ghosthands trägt seinen MCP server in die Konfiguration des Clients ein. Bevor es eine
+vorhandene Datei ändert, legt es daneben eine Sicherung als `<file>.ghosthands-backup` an.
 
-Claude Desktop wird noch nicht unterstützt. Es startet nur lokale Befehle, und die stdio-Brücke, mit der es die
-laufende App erreichen würde, ist noch nicht gebaut. Nutze vorerst einen der Clients oben.
+Claude Desktop startet nur lokale Befehle, deshalb schreibt Ghosthands einen Eintrag für die stdio-Brücke, die
+`npx -y ghosthands-mcp` mit `GHOSTHANDS_TOKEN` und `GHOSTHANDS_MCP_URL` startet. Das Brücken-Paket liegt unter
+`packages/mcp-bridge` und ist noch nicht auf npm veröffentlicht. Baue es dort, bis es veröffentlicht ist, und
+verweise den Befehl auf `packages/mcp-bridge/dist/index.js`, oder installiere es mit
+`npm install -g ./packages/mcp-bridge`. Die Brücke leitet an die laufende App auf `127.0.0.1` weiter; die App muss
+also laufen.
 
 ## Von Hand einrichten
 
@@ -51,22 +60,46 @@ Form:
 Ersetze `<your token>` durch den Wert hinter **Show**. Trag ein echtes Token nicht in eine geteilte Datei, ein Issue
 oder einen Chat ein.
 
+Clients, die nur stdio-Server starten, können die Brücke nutzen:
+
+```json
+{
+  "mcpServers": {
+    "ghosthands": {
+      "command": "npx",
+      "args": ["-y", "ghosthands-mcp"],
+      "env": {
+        "GHOSTHANDS_TOKEN": "<your token>"
+      }
+    }
+  }
+}
+```
+
+Setze `GHOSTHANDS_MCP_URL`, wenn Ghosthands einen anderen Port nutzt.
+
 ## Namen, Rechte und Präsenz
 
-- **Name.** Jede neue Verbindung ist ein eigener Agent. Er startet mit dem Namen des MCP-Clients und kann mit
-  `set_nickname` einen klareren wählen. Ghosthands zeigt den Namen in Rechte-Abfragen, in der Aktivitätsliste und am
-  Cursor des Agenten und gibt jedem Agenten eine Farbe.
-- **Rechte.** Erteilt wird pro Agent und pro Gerät, für zwei Fähigkeiten: **view** (screenshot, screen_state, ui_tree, list_packages)
-  und **control** (Eingaben und Apps starten). Control schließt view ein. Beim ersten Mal fragt dich die App. Deine
-  Antwort gilt, bis die App beendet wird. Ein wartender Aufruf wartet etwa 50 Sekunden auf deine Antwort, gibt dann
-  zurück und bittet den Agenten, es neu zu versuchen. Die Abfrage bleibt offen.
+- **Name.** Jede neue Verbindung mit dem gemeinsamen Token ist ein eigener Agent. Er startet mit dem Namen des
+  MCP-Clients und kann mit `set_nickname` einen klareren wählen. Ein benanntes Token setzt Name und Farbe selbst, lässt
+  sich nicht umbenennen und erscheint als **verified**. Ghosthands zeigt den Namen in Rechte-Abfragen, in der
+  Aktivitätsliste und am Cursor des Agenten und gibt jedem Agenten eine Farbe.
+- **Rechte.** Erteilt wird pro Agent und pro Gerät, für **view** (screenshot, screen_state, ui_tree, find_element,
+  wait_for_element, list_packages und logcat), **control** (Eingaben, Apps starten, install_apk und clear_app_data) und
+  eine eigene **clipboard**-Berechtigung für Lesen und Setzen der Zwischenablage des Smartphones. Control schließt
+  view ein. Beim ersten Mal fragt dich die App. **Allow** gilt, bis die App beendet wird; **Always allow for this
+  device** wird über Neustarts hinweg gespeichert und steht in der Agents-Karte unter **Saved permissions**, wo du es
+  widerrufen kannst. So kannst du ein Skript mit benanntem Token ohne Fenster vorab erlauben. Ein wartender Aufruf
+  wartet etwa 50 Sekunden auf deine Antwort, gibt dann zurück und bittet den Agenten, es neu zu versuchen. Die Abfrage
+  bleibt offen.
 - **Cursor und Badges.** Während ein Agent arbeitet, zeichnet sein Cursor in seiner Farbe auf der Gerätekachel: ein
   Ring für einen Tap, eine Spur für einen Wisch. Präsenz-Badges auf der Kachel zeigen, welche Agenten in den letzten
   zwei Minuten aktiv waren.
-- **Pause.** Drück **Strg+Alt+P** oder den Pause-Button, um alle Agenten auf einmal zu pausieren. Aufrufe warten, bis
-  du fortsetzt.
+- **Pause.** Drück **Strg+Alt+P** oder den Pause-Button, um alle Agenten auf einmal zu pausieren, auch gespeicherte
+  Rechte. Aufrufe warten, bis du fortsetzt.
 - **Aktionsprotokoll.** Jede Aktion landet in `logs/actions.jsonl` im Datenordner von Ghosthands, mit Agent, Gerät,
-  Zeit, Tool und Argumenten. Getippter Text wird nie protokolliert, nur seine Länge.
+  Zeit, Tool und Argumenten. Getippter Text wird nie protokolliert, nur seine Länge; Änderungen an der
+  Zwischenablage protokollieren nur die Änderung, nie den Inhalt.
 
 ## Koordinaten
 
@@ -83,9 +116,11 @@ abgelehnt.
 | `screenshot`    | Gibt das neueste Bild des Gerätebildschirms als Bild zurück, längste Seite höchstens 1280 px. |
 | `screen_state`  | Meldet Vordergrund-App und Activity, Tastatur, Aufwachzustand, Sperrbildschirm, Ausrichtung und ob Screenshots blockiert sind. |
 | `ui_tree`       | Gibt den Bedienbaum des Bildschirms mit Text, IDs, Beschreibungen und Element-Mittelpunkten zurück. |
+| `find_element`  | Findet Elemente per Text, Ressourcen-ID, Beschreibung oder Klasse, mit Grenzen in Screenshot-Pixeln. |
+| `wait_for_element` | Wartet bis zu einem Timeout darauf, dass ein Element erscheint.                                  |
 | `list_packages` | Listet die Paketnamen installierter Apps.                                                   |
 | `tap`           | Tippt auf eine Pixelposition.                                                               |
-| `tap_element`   | Tippt auf die Mitte eines Elements aus dem letzten `ui_tree` des Agenten.                   |
+| `tap_element`   | Tippt auf ein Element per Nummer aus dem letzten `ui_tree` des Agenten oder per Text, Ressourcen-ID, Beschreibung oder Klasse. |
 | `long_press`    | Drückt und hält auf einer Pixelposition.                                                    |
 | `swipe`         | Wischt zwischen zwei Pixelpositionen; ein langsamer Wisch zieht.                            |
 | `scroll`        | Scrollt nach oben, unten, links oder rechts um 25% oder 60% des Bildschirms, optional ab einem angegebenen Punkt. |
@@ -95,10 +130,14 @@ abgelehnt.
 | `launch_app`    | Startet eine App über ihren Paketnamen.                                                     |
 | `open_uri`      | Öffnet einen Deep Link oder eine Web-URL mit Androids VIEW-Intent.                          |
 | `open_settings` | Öffnet eine häufige Einstellungsseite von Android.                                          |
-| `set_nickname`  | Legt den Namen fest, der in Abfragen, Aktivitätsliste und am Cursor erscheint.              |
+| `install_apk`   | Installiert eine APK von einem vollständigen Pfad auf diesem PC mit adb install. Braucht control und wird protokolliert. |
+| `clear_app_data` | Löscht die Daten einer App mit `pm clear`. Braucht control und wird protokolliert.          |
+| `logcat`        | Gibt einmalig die letzten N Logcat-Zeilen zurück, optional gefiltert nach Tag oder App-Paket. Braucht view und streamt nie endlos. |
+| `get_clipboard` / `set_clipboard` | Liest oder setzt die Zwischenablage des Smartphones, hinter der clipboard-Berechtigung. Die PC-Zwischenablage wird nie gelesen oder geändert. |
+| `set_nickname`  | Legt den Namen fest, der in Abfragen, Aktivitätsliste und am Cursor erscheint (nur mit gemeinsamem Token). |
 
 `tap`, `tap_element`, `swipe`, `scroll`, `type_text`, `key` und `launch_app` akzeptieren ein optionales `then_ui_tree: true`: Sie warten 400 ms und hängen dann eine frische `ui_tree`-Liste an das Ergebnis an.
 
-Es gibt kein Roh-Shell-Tool, und Agenten haben keinen Zugriff auf die Zwischenablage.
+Es gibt kein Roh-Shell-Tool. `install_apk`, `clear_app_data` und `logcat` sind feste Tools mit geprüften Argumenten, control- oder view-Berechtigung und einem Eintrag im Aktionsprotokoll. Der Zugriff auf die Zwischenablage beschränkt sich auf die des Smartphones und hat eine eigene Berechtigung.
 
 Weiter mit: [Architektur](../architecture/).

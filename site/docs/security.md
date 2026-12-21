@@ -55,19 +55,24 @@ rejected before a device is touched.
 
 ## Permissions and the pending flow
 
-Permissions are granted per agent, per device and per capability. There are two capabilities today:
+Permissions are granted per agent, per device and per capability. The capabilities are:
 
-- **view** covers `screenshot`, `screen_state`, `ui_tree` and `list_packages`.
-- **control** covers input and launching apps: `tap`, `tap_element`, `long_press`, `swipe`, `scroll`, `type_text`,
-  `clear_text`, `key`, `launch_app`, `open_uri`, `open_settings` and `run_macro`. Control includes view.
+- **view** covers `screenshot`, `screen_state`, `ui_tree`, `find_element`, `wait_for_element`, `list_packages` and
+  `logcat`.
+- **control** covers input, launching apps, `install_apk` and `clear_app_data`: `tap`, `tap_element`, `long_press`,
+  `swipe`, `scroll`, `type_text`, `clear_text`, `key`, `launch_app`, `open_uri`, `open_settings`, `install_apk`,
+  `clear_app_data` and `run_macro`. Control includes view.
+- **clipboard** covers `get_clipboard` and `set_clipboard` on the phone only. The PC clipboard is never read or
+  changed.
+- Camera, microphone and device audio have their own capabilities.
 
 Scripts get the same checks under their caller name. A macro run by an agent or script needs the runner's control
 permission on that device.
 
-The first time an agent asks for a capability, Ghosthands shows a dialog in the window. It says whether the agent
-wants to see the screen or control the device, with **Deny** and **Allow** buttons. **Deny** has focus, so pressing
-Enter does not grant access by accident. The answer lasts until Ghosthands quits. It is kept in memory, not written
-to disk, and a restart asks again.
+The first time an agent asks for a capability, Ghosthands shows a dialog in the window. It has **Deny** and **Allow**
+buttons, plus **Always allow for this device** for remembered grants. **Deny** has focus, so pressing Enter does not
+grant access by accident. **Allow** lasts until Ghosthands quits. **Always allow for this device** is remembered
+across restarts and can be revoked in the Agents card under **Saved permissions**.
 
 A call may wait up to about 50 seconds for your answer. If you have not answered by then, the call returns to the
 agent, which is told that the prompt is still pending and to wait and try again. The prompt stays open. When you
@@ -107,8 +112,8 @@ shortcut again or the button to resume. Changing modes does not pause an agent, 
 
 ## Why there is no shell tool
 
-Agents and scripts get a fixed list of tools. There is no raw shell tool, no `adb shell` tool, no file access and
-no clipboard tool.
+Agents and scripts get a fixed list of tools. There is no raw shell tool, no `adb shell` tool and no file access.
+Clipboard tools touch only the phone's clipboard behind a separate permission.
 
 A shell tool would let an agent run anything adb can run: read files, install apps, change system settings or
 start processes on the phone. Most of that could not be drawn as a cursor, would not fit one permission prompt and
@@ -128,6 +133,6 @@ pastes it on the phone. Ctrl+C and Ctrl+X copy or cut the phone's selection to t
 receives the PC clipboard content. The phone and PC clipboards are not synced automatically, so nothing moves
 unless you press those keys.
 
-Agents and scripts have no clipboard access today. If clipboard access is added later, it will sit behind a
-separate **clipboard** permission with its own prompt. The PC clipboard still will not be exposed to agents or
-scripts.
+Agents and scripts can read and set the phone's clipboard with `get_clipboard` and `set_clipboard`, or the clipboard
+endpoints of the script API, behind a separate **clipboard** permission with its own prompt. The PC clipboard is still
+never exposed to agents or scripts.

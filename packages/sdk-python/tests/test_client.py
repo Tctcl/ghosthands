@@ -198,6 +198,81 @@ class GhosthandsTestCase(unittest.TestCase):
         self.assertEqual(bodies[8], {"package": "com.example.app", "then_ui_tree": False})
         self.assertEqual(bodies[10], {"page": "WIFI_SETTINGS"})
 
+    def test_calls_qa_clipboard_and_selector_tap_endpoints(self) -> None:
+        def respond(request: TransportRequest) -> TransportResponse:
+            if "/find-element" in request.url:
+                return json_response(
+                    {"device": DEVICE, "width": 576, "height": 1280, "found": False, "elements": []}
+                )
+            if request.url.endswith("/wait-for-element"):
+                return json_response(
+                    {
+                        "device": DEVICE,
+                        "width": 576,
+                        "height": 1280,
+                        "found": True,
+                        "elements": [
+                            {
+                                "text": "Sign in",
+                                "desc": "",
+                                "id": "com.example:id/login",
+                                "class": "android.widget.Button",
+                                "bounds": {"left": 53, "top": 587, "right": 523, "bottom": 693},
+                                "center": {"x": 288, "y": 640},
+                                "flags": ["clickable"],
+                            }
+                        ],
+                    }
+                )
+            if "/logcat" in request.url:
+                return json_response({"device": DEVICE, "lines": ["one", "two"]})
+            if "/clipboard" in request.url and request.method == "GET":
+                return json_response({"device": DEVICE, "text": "phone text"})
+            return json_response({"device": DEVICE})
+
+        fake = FakeTransport(respond)
+        client = Ghosthands(token="gh_test", transport=fake)
+
+        client.tap_element(text="Sign in")
+        found = client.find_element(serial="SERIAL1", text="Sign in", class_name="Button")
+        waited = client.wait_for_element(text="Sign in", timeout_ms=500)
+        client.install_apk("C:\\apps\\app.apk")
+        client.clear_app_data("com.example.app")
+        logs = client.logcat(serial="SERIAL1", lines=2, tag="MyTag", package="com.example.app")
+        clip = client.get_clipboard("SERIAL1")
+        client.set_clipboard("new text", serial="SERIAL1")
+
+        self.assertFalse(found.found)
+        self.assertTrue(waited.found)
+        self.assertEqual(waited.elements[0].bounds.left, 53)
+        self.assertEqual(logs.lines, ["one", "two"])
+        self.assertEqual(clip.text, "phone text")
+        self.assertEqual(
+            [(request.method, request.url) for request in fake.requests],
+            [
+                ("POST", "http://127.0.0.1:47110/api/v1/tap-element"),
+                (
+                    "GET",
+                    "http://127.0.0.1:47110/api/v1/find-element?serial=SERIAL1&text=Sign+in&class=Button",
+                ),
+                ("POST", "http://127.0.0.1:47110/api/v1/wait-for-element"),
+                ("POST", "http://127.0.0.1:47110/api/v1/install-apk"),
+                ("POST", "http://127.0.0.1:47110/api/v1/clear-app-data"),
+                (
+                    "GET",
+                    "http://127.0.0.1:47110/api/v1/logcat?serial=SERIAL1&lines=2&tag=MyTag&package=com.example.app",
+                ),
+                ("GET", "http://127.0.0.1:47110/api/v1/clipboard?serial=SERIAL1"),
+                ("POST", "http://127.0.0.1:47110/api/v1/clipboard"),
+            ],
+        )
+        bodies = [json.loads(request.body.decode("utf-8")) for request in fake.requests if request.body is not None]
+        self.assertEqual(bodies[0], {"text": "Sign in", "then_ui_tree": False})
+        self.assertEqual(bodies[1], {"text": "Sign in", "timeout_ms": 500})
+        self.assertEqual(bodies[2], {"path": "C:\\apps\\app.apk"})
+        self.assertEqual(bodies[3], {"package": "com.example.app"})
+        self.assertEqual(bodies[4], {"serial": "SERIAL1", "text": "new text"})
+
     def test_explains_unreachable_app_and_wrong_token(self) -> None:
         def refuse(_request: TransportRequest) -> TransportResponse:
             raise ConnectionRefusedError("refused")

@@ -1,4 +1,11 @@
-import type { AgentsEvent, AgentsState, CaptureResult } from "./agents.js";
+import type {
+  AgentsEvent,
+  AgentsState,
+  CaptureResult,
+  NamedToken,
+  NamedTokenResult,
+  PermissionAnswer,
+} from "./agents.js";
 import type {
   CameraActionResult,
   CameraEvent,
@@ -27,6 +34,19 @@ import type {
   MacroTarget,
   NormalizedPoint,
 } from "./macros.js";
+import type {
+  ChooseFolderResult,
+  EmulatorCreateInput,
+  EmulatorCreateResult,
+  EmulatorInfo,
+  FastbootIdentifyResult,
+  FastbootRebootResult,
+  PullFolderResult,
+  RescueActionResult,
+  SdcardListResult,
+  SpeechInfo,
+  WifiPairInput,
+} from "./rescue.js";
 import type { ScreenEvent, ScreenInput, ScreenQuality } from "./screen.js";
 
 /** Result of asking the main process for devices. adb problems come back as data, not as thrown errors. */
@@ -92,11 +112,17 @@ export interface GhosthandsApi {
   closeRoom(roomId: string): Promise<void>;
 
   agentsState(): Promise<AgentsState>;
-  /** The single MCP token. Only the app's own window gets it. */
+  /** The single shared MCP token. Only the app's own window gets it. */
   agentsToken(): Promise<string | undefined>;
   regenerateToken(): Promise<void>;
+  /** Named script tokens with their secrets, for Show and Copy in the Agents card. */
+  namedTokens(): Promise<NamedToken[]>;
+  createNamedToken(name: string): Promise<NamedTokenResult>;
+  revokeNamedToken(id: string): Promise<void>;
+  /** Removes a remembered "always allow for this device" permission. */
+  revokePermission(id: string): Promise<void>;
   setPaused(paused: boolean): Promise<void>;
-  answerPermission(id: string, allow: boolean): void;
+  answerPermission(id: string, answer: PermissionAnswer): void;
   sendCapture(result: CaptureResult): void;
   /** Copies text (the MCP URL or token) to the PC clipboard. */
   copyText(text: string): Promise<void>;
@@ -139,6 +165,27 @@ export interface GhosthandsApi {
   sendGameInput(serial: string, touches: readonly GameTouch[]): void;
   /** Reads the foreground app package on a device, for picking its game profile. */
   gameForegroundApp(serial: string): Promise<GameForegroundResult>;
+
+  /** Pairs with a phone over Wi-Fi using its pairing port and code, then connects on the connect port. */
+  pairWifi(input: WifiPairInput): Promise<RescueActionResult>;
+  /** Reads a phone in fastboot through `fastboot devices` and `fastboot getvar all`. */
+  fastbootIdentify(serial?: string): Promise<FastbootIdentifyResult>;
+  /** Reboots a phone out of fastboot with `fastboot reboot`. */
+  fastbootReboot(serial: string): Promise<FastbootRebootResult>;
+  /** Lists the Android SDK, emulator and installed system images for an emulator twin. */
+  emulatorInfo(product?: string): Promise<EmulatorInfo>;
+  /** Creates an AVD from the matching image and Pixel profile, then starts it. */
+  emulatorCreate(input: EmulatorCreateInput): Promise<EmulatorCreateResult>;
+  /** Lists folders on /sdcard that can be copied to the PC. Never changes the phone. */
+  rescueListFolders(serial: string): Promise<SdcardListResult>;
+  /** Lets the user choose the PC folder that pulls go into. */
+  rescueChooseFolder(): Promise<ChooseFolderResult>;
+  /** Pulls one folder from /sdcard into the chosen PC folder. Never deletes anything on the phone. */
+  rescuePullFolder(serial: string, folder: string): Promise<PullFolderResult>;
+  /** Detects optional PC text-to-speech for voice steps. */
+  speechInfo(): Promise<SpeechInfo>;
+  /** Speaks text on the PC for a voice step, or returns why it cannot. */
+  speak(text: string): Promise<RescueActionResult>;
 }
 
 export const IPC = {
@@ -154,6 +201,10 @@ export const IPC = {
   agentsState: "agents:state",
   agentsToken: "agents:token",
   regenerateToken: "agents:regenerate",
+  namedTokens: "agents:named-tokens",
+  createNamedToken: "agents:named-token-create",
+  revokeNamedToken: "agents:named-token-revoke",
+  revokePermission: "agents:permission-revoke",
   setPaused: "agents:pause",
   answerPermission: "agents:permission",
   captureResult: "agents:capture",
@@ -181,4 +232,14 @@ export const IPC = {
   gamesExportProfile: "games:export-profile",
   gamesInput: "games:input",
   gamesForegroundApp: "games:foreground-app",
+  wifiPair: "rescue:wifi-pair",
+  fastbootIdentify: "rescue:fastboot-identify",
+  fastbootReboot: "rescue:fastboot-reboot",
+  emulatorInfo: "rescue:emulator-info",
+  emulatorCreate: "rescue:emulator-create",
+  rescueFolders: "rescue:folders",
+  rescueChooseFolder: "rescue:choose-folder",
+  rescuePullFolder: "rescue:pull-folder",
+  rescueSpeechInfo: "rescue:speech-info",
+  rescueSpeak: "rescue:speak",
 } as const;

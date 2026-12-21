@@ -36,6 +36,7 @@ function setup(options: { allow?: boolean; dump?: boolean } = {}) {
   const pasted: string[] = [];
   const log: string[] = [];
   const sleeps: number[] = [];
+  const spoken: string[] = [];
   const startApp = vi.fn<(serial: string, name: string) => void>();
   const screens: ScreenControl = {
     isRunning: () => true,
@@ -70,9 +71,12 @@ function setup(options: { allow?: boolean; dump?: boolean } = {}) {
     },
     now: () => new Date("2026-01-01T00:00:00Z"),
     macros: store,
+    speak: async (text) => {
+      spoken.push(text);
+    },
   });
   const agent = hub.openSession(createSession("session-1"), "claude-code");
-  return { hub, agent, events, inputs, pasted, log, sleeps, startApp };
+  return { hub, agent, events, inputs, pasted, log, sleeps, startApp, spoken };
 }
 
 const STEPS: readonly MacroStep[] = [
@@ -123,6 +127,27 @@ describe("macros through the hub", () => {
     expect(entry).toMatchObject({ agentName: "claude-code", tool: "run_macro", summary: "ran macro Order coffee", ok: true });
     expect(log.join("")).not.toContain("latte large");
     expect(JSON.stringify(events)).not.toContain("latte large");
+  });
+
+  it("runs a rescue macro with a modified key, a voice step and a visible checkpoint", async () => {
+    const { hub, inputs, spoken } = setup();
+    hub.saveMacro("user", "Dead screen rescue", [
+      { kind: "key", key: "right", modifiers: { alt: true } },
+      { kind: "voice", text: "Hey Google, open developer options" },
+      { kind: "checkpoint", text: "search" },
+    ]);
+    const result = await hub.runMacroAsUser(undefined, "Dead screen rescue");
+    expect(result.completed).toBe(true);
+    expect(inputs).toContainEqual({ kind: "hidKey", key: "right", modifiers: { alt: true } });
+    expect(spoken).toEqual(["Hey Google, open developer options"]);
+  });
+
+  it("stops at a checkpoint when the expected text is not on screen", async () => {
+    const { hub } = setup();
+    hub.saveMacro("user", "Dead screen rescue", [{ kind: "checkpoint", text: "Developer options" }]);
+    const result = await hub.runMacroAsUser(undefined, "Dead screen rescue");
+    expect(result.completed).toBe(false);
+    expect(result.failedStep).toMatchObject({ index: 1, kind: "checkpoint" });
   });
 
   it("refuses everything while paused", async () => {

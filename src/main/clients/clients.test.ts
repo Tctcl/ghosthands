@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  CLAUDE_DESKTOP_REASON,
   clientById,
   clients,
   type ClientDefinition,
@@ -91,7 +90,7 @@ const jsonClients: readonly {
 ];
 
 describe("client definitions", () => {
-  it("lists every supported client and marks Claude Desktop as not supported yet", () => {
+  it("lists every client, with Claude Desktop supported through the stdio bridge", () => {
     expect(clients.map((client) => client.id)).toEqual([
       "claude-code",
       "codex",
@@ -110,10 +109,7 @@ describe("client definitions", () => {
       "Gemini CLI",
       "Claude Desktop",
     ]);
-    const desktop = mustClient("claude-desktop");
-    expect(desktop.supported).toBe(false);
-    expect(desktop.reason).toBe(CLAUDE_DESKTOP_REASON);
-    expect(CLAUDE_DESKTOP_REASON).toContain("not supported yet");
+    expect(clients.every((client) => client.supported)).toBe(true);
   });
 
   it("finds config files on Windows, macOS and Linux", () => {
@@ -278,8 +274,36 @@ describe("Codex TOML editor", () => {
 });
 
 describe("Claude Desktop", () => {
-  it("refuses to edit because it only supports stdio servers", () => {
+  const desktopEntry = {
+    command: "npx",
+    args: ["-y", "ghosthands-mcp"],
+    env: {
+      GHOSTHANDS_TOKEN: connection.token,
+      GHOSTHANDS_MCP_URL: connection.url,
+    },
+  };
+
+  it("writes a stdio bridge command and token into its JSON config", () => {
     const desktop = mustClient("claude-desktop");
-    expect(desktop.update(undefined, connection)).toEqual({ ok: false, error: CLAUDE_DESKTOP_REASON });
+    const created = editedText(desktop, undefined);
+    expect(parseObject(created)).toEqual({ mcpServers: { ghosthands: desktopEntry } });
+
+    const existing = `${JSON.stringify(
+      { mcpServers: { other: { command: "other" }, ghosthands: { command: "old" } }, theme: "dark" },
+      null,
+      2,
+    )}\n`;
+    const updated = parseObject(editedText(desktop, existing));
+    expect(updated["theme"]).toBe("dark");
+    expect(updated["mcpServers"]).toEqual({
+      other: { command: "other" },
+      ghosthands: desktopEntry,
+    });
+  });
+
+  it("refuses broken JSON", () => {
+    const edit = mustClient("claude-desktop").update("{ broken", connection);
+    expect(edit.ok).toBe(false);
+    expect(errorOf(edit)).toMatch(/not valid JSON/);
   });
 });

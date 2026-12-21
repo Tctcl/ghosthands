@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron";
-import type { AgentsEvent, AgentsState } from "../shared/agents.js";
+import type { AgentsEvent, AgentsState, NamedToken, NamedTokenResult, PermissionAnswer } from "../shared/agents.js";
 import {
   IPC,
   type AdbDownloadResult,
@@ -33,6 +33,19 @@ import type {
   MacroTarget,
 } from "../shared/macros.js";
 import type { ScreenEvent, ScreenQuality } from "../shared/screen.js";
+import type {
+  ChooseFolderResult,
+  EmulatorCreateInput,
+  EmulatorCreateResult,
+  EmulatorInfo,
+  FastbootIdentifyResult,
+  FastbootRebootResult,
+  PullFolderResult,
+  RescueActionResult,
+  SdcardListResult,
+  SpeechInfo,
+  WifiPairInput,
+} from "../shared/rescue.js";
 
 function subscribe<T>(channel: string, listener: (event: T) => void): () => void {
   const handler = (_event: IpcRendererEvent, payload: T) => listener(payload);
@@ -66,10 +79,18 @@ const api: GhosthandsApi = {
   regenerateToken: async () => {
     await ipcRenderer.invoke(IPC.regenerateToken);
   },
+  namedTokens: async () => (await ipcRenderer.invoke(IPC.namedTokens)) as NamedToken[],
+  createNamedToken: async (name) => (await ipcRenderer.invoke(IPC.createNamedToken, name)) as NamedTokenResult,
+  revokeNamedToken: async (id) => {
+    await ipcRenderer.invoke(IPC.revokeNamedToken, id);
+  },
+  revokePermission: async (id) => {
+    await ipcRenderer.invoke(IPC.revokePermission, id);
+  },
   setPaused: async (paused) => {
     await ipcRenderer.invoke(IPC.setPaused, paused);
   },
-  answerPermission: (id, allow) => ipcRenderer.send(IPC.answerPermission, id, allow),
+  answerPermission: (id, answer: PermissionAnswer) => ipcRenderer.send(IPC.answerPermission, id, answer),
   sendCapture: (result) => ipcRenderer.send(IPC.captureResult, result),
   copyText: async (text) => {
     await ipcRenderer.invoke(IPC.copyText, text);
@@ -107,6 +128,23 @@ const api: GhosthandsApi = {
   sendGameInput: (serial, touches) => ipcRenderer.send(IPC.gamesInput, serial, touches),
   gameForegroundApp: async (serial) =>
     (await ipcRenderer.invoke(IPC.gamesForegroundApp, serial)) as GameForegroundResult,
+
+  pairWifi: async (input: WifiPairInput) => (await ipcRenderer.invoke(IPC.wifiPair, input)) as RescueActionResult,
+  fastbootIdentify: async (serial?: string) =>
+    (await ipcRenderer.invoke(IPC.fastbootIdentify, serial === undefined ? {} : { serial })) as FastbootIdentifyResult,
+  fastbootReboot: async (serial: string) =>
+    (await ipcRenderer.invoke(IPC.fastbootReboot, { serial })) as FastbootRebootResult,
+  emulatorInfo: async (product?: string) =>
+    (await ipcRenderer.invoke(IPC.emulatorInfo, product === undefined ? {} : { product })) as EmulatorInfo,
+  emulatorCreate: async (input: EmulatorCreateInput) =>
+    (await ipcRenderer.invoke(IPC.emulatorCreate, input)) as EmulatorCreateResult,
+  rescueListFolders: async (serial: string) =>
+    (await ipcRenderer.invoke(IPC.rescueFolders, { serial })) as SdcardListResult,
+  rescueChooseFolder: async () => (await ipcRenderer.invoke(IPC.rescueChooseFolder)) as ChooseFolderResult,
+  rescuePullFolder: async (serial: string, folder: string) =>
+    (await ipcRenderer.invoke(IPC.rescuePullFolder, { serial, folder })) as PullFolderResult,
+  speechInfo: async () => (await ipcRenderer.invoke(IPC.rescueSpeechInfo)) as SpeechInfo,
+  speak: async (text: string) => (await ipcRenderer.invoke(IPC.rescueSpeak, { text })) as RescueActionResult,
 };
 
 contextBridge.exposeInMainWorld("ghosthands", api);

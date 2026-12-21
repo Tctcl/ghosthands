@@ -123,7 +123,11 @@ export interface TapRequest {
 
 export interface TapElementRequest {
   readonly serial?: string;
-  readonly index: number;
+  readonly index?: number;
+  readonly text?: string;
+  readonly resource_id?: string;
+  readonly content_description?: string;
+  readonly class?: string;
   readonly then_ui_tree?: boolean;
 }
 
@@ -183,4 +187,75 @@ export interface OpenUriRequest {
 export interface OpenSettingsRequest {
   readonly serial?: string;
   readonly page: SettingsPage;
+}
+
+export interface ElementBounds {
+  readonly left: number;
+  readonly top: number;
+  readonly right: number;
+  readonly bottom: number;
+}
+
+export interface FoundElement {
+  readonly text: string;
+  readonly desc: string;
+  readonly id: string;
+  readonly class: string;
+  readonly bounds: ElementBounds;
+  readonly center: Point;
+  readonly flags: readonly UiFlag[];
+}
+
+export interface FindElementResponse {
+  readonly device: Device;
+  readonly width: number;
+  readonly height: number;
+  readonly found: boolean;
+  readonly elements: readonly FoundElement[];
+}
+
+export interface FindElementQuery extends SerialQuery {
+  readonly display?: string;
+  readonly room?: string;
+  readonly text?: string;
+  readonly resource_id?: string;
+  readonly content_description?: string;
+  readonly class?: string;
+}
+
+export interface WaitForElementRequest extends FindElementQuery {
+  readonly timeout_ms?: number;
+  readonly timeout?: number;
+}
+
+export interface InstallApkRequest extends SerialQuery {
+  readonly path: string;
+}
+
+export interface ClearAppDataRequest extends SerialQuery {
+  readonly package: string;
+}
+
+export interface LogcatQuery extends SerialQuery {
+  readonly display?: string;
+  readonly room?: string;
+  readonly lines?: number;
+  readonly tag?: string;
+  readonly package?: string;
+}
+
+export interface LogcatResponse {
+  readonly device: Device;
+  readonly lines: readonly string[];
+}
+
+export interface ClipboardResponse {
+  readonly device: Device;
+  readonly text: string;
+}
+
+export interface SetClipboardRequest extends SerialQuery {
+  readonly display?: string;
+  readonly room?: string;
+  readonly text: string;
 }

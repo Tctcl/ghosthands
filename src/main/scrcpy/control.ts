@@ -1,3 +1,5 @@
+import type { MacroKey, MacroKeyModifiers } from "../../shared/macros.js";
+
 /**
  * Encoders for scrcpy control messages (protocol of scrcpy 5.1), big-endian.
  * Positions are in video pixels; width and height must be the current video size,
@@ -10,6 +12,9 @@ export const MessageType = {
   injectTouch: 2,
   injectScroll: 3,
   backOrScreenOn: 4,
+  uhidCreate: 12,
+  uhidInput: 13,
+  uhidDestroy: 14,
 } as const;
 
 export const KeyAction = { down: 0, up: 1 } as const;
@@ -171,4 +176,213 @@ export function encodeStartApp(name: string): Uint8Array {
   bytes[1] = utf8.length;
   bytes.set(utf8, 2);
   return bytes;
+}
+
+// ---- UHID keyboard ----
+
+/** Scrcpy's HID id for a keyboard. */
+export const HID_KEYBOARD_ID = 1;
+export const HID_KEYBOARD_VENDOR_ID = 0x18d1;
+export const HID_KEYBOARD_PRODUCT_ID = 0x0001;
+export const HID_KEYBOARD_NAME = "Ghosthands keyboard";
+
+/** HID modifier bits in the first byte of a keyboard report. */
+export const HID_MODIFIER = { ctrl: 0x01, shift: 0x02, alt: 0x04, gui: 0x08 } as const;
+
+/** The standard boot-keyboard HID report descriptor used by scrcpy. */
+export const HID_KEYBOARD_REPORT_DESCRIPTOR: readonly number[] = [
+  0x05, 0x01, 0x09, 0x06, 0xa1, 0x01, 0x05, 0x07, 0x19, 0xe0, 0x29, 0xe7, 0x15, 0x00, 0x25, 0x01,
+  0x75, 0x01, 0x95, 0x08, 0x81, 0x02, 0x75, 0x08, 0x95, 0x01, 0x81, 0x01, 0x05, 0x08, 0x19, 0x01,
+  0x29, 0x05, 0x75, 0x01, 0x95, 0x05, 0x91, 0x02, 0x75, 0x03, 0x95, 0x01, 0x91, 0x01, 0x05, 0x07,
+  0x19, 0x00, 0x29, 0x65, 0x15, 0x00, 0x25, 0x65, 0x75, 0x08, 0x95, 0x06, 0x81, 0x00, 0xc0,
+];
+
+const HID_MAX_KEYS = 6;
+const HID_KEYBOARD_INPUT_SIZE = 8;
+
+/** Creates a UHID device on the phone; the server forwards it to Android's kernel as a real keyboard. */
+export function encodeUhidCreate(
+  id: number,
+  vendorId: number,
+  productId: number,
+  name: string,
+  reportDesc: readonly number[],
+): Uint8Array {
+  const nameBytes = utf8Truncated(name, 127);
+  const desc = Uint8Array.from(reportDesc);
+  const bytes = new Uint8Array(1 + 2 + 2 + 2 + 1 + nameBytes.length + 2 + desc.length);
+  const view = new DataView(bytes.buffer);
+  view.setUint8(0, MessageType.uhidCreate);
+  view.setUint16(1, id);
+  view.setUint16(3, vendorId);
+  view.setUint16(5, productId);
+  view.setUint8(7, nameBytes.length);
+  bytes.set(nameBytes, 8);
+  const descLengthAt = 8 + nameBytes.length;
+  view.setUint16(descLengthAt, desc.length);
+  bytes.set(desc, descLengthAt + 2);
+  return bytes;
+}
+
+/** Sends one raw HID input report to a UHID device. */
+export function encodeUhidInput(id: number, data: readonly number[]): Uint8Array {
+  const bytes = new Uint8Array(5 + data.length);
+  const view = new DataView(bytes.buffer);
+  view.setUint8(0, MessageType.uhidInput);
+  view.setUint16(1, id);
+  view.setUint16(3, data.length);
+  bytes.set(data, 5);
+  return bytes;
+}
+
+export function encodeUhidDestroy(id: number): Uint8Array {
+  const bytes = new Uint8Array(3);
+  const view = new DataView(bytes.buffer);
+  view.setUint8(0, MessageType.uhidDestroy);
+  view.setUint16(1, id);
+  return bytes;
+}
+
+/** Creates Ghosthands' standard UHID keyboard. */
+export function encodeKeyboardCreate(): Uint8Array {
+  return encodeUhidCreate(
+    HID_KEYBOARD_ID,
+    HID_KEYBOARD_VENDOR_ID,
+    HID_KEYBOARD_PRODUCT_ID,
+    HID_KEYBOARD_NAME,
+    HID_KEYBOARD_REPORT_DESCRIPTOR,
+  );
+}
+
+/**
+ * One 8-byte HID keyboard report: modifiers, reserved byte, then up to six key usages.
+ * More than six pressed keys become the USB rollover error state.
+ */
+export function encodeHidKeyboardReport(modifiers: number, usages: readonly number[]): Uint8Array {
+  const bytes = new Uint8Array(HID_KEYBOARD_INPUT_SIZE);
+  bytes[0] = modifiers & 0xff;
+  if (usages.length > HID_MAX_KEYS) {
+    for (let i = 2; i < HID_KEYBOARD_INPUT_SIZE; i++) bytes[i] = 0x01;
+    return bytes;
+  }
+  for (const [i, usage] of usages.entries()) {
+    bytes[2 + i] = usage & 0xff;
+  }
+  return bytes;
+}
+
+export function hidModifierByte(modifiers?: MacroKeyModifiers): number {
+  let value = 0;
+  if (modifiers?.ctrl === true) value |= HID_MODIFIER.ctrl;
+  if (modifiers?.alt === true) value |= HID_MODIFIER.alt;
+  if (modifiers?.shift === true) value |= HID_MODIFIER.shift;
+  return value;
+}
+
+const HID_KEY_USAGE: Readonly<Record<MacroKey, number>> = {
+  back: 0x29,
+  home: 0x4b,
+  recents: 0x65,
+  enter: 0x28,
+  backspace: 0x2a,
+  delete: 0x4d,
+  tab: 0x2b,
+  escape: 0x29,
+  up: 0x53,
+  down: 0x52,
+  left: 0x51,
+  right: 0x50,
+  page_up: 0x4c,
+  page_down: 0x4f,
+  move_home: 0x4b,
+  move_end: 0x4e,
+  search: 0x65,
+  menu: 0x65,
+};
+
+export function hidUsageForKey(key: MacroKey): number {
+  return HID_KEY_USAGE[key];
+}
+
+const HID_SHIFTED_SYMBOLS: Readonly<Record<string, string>> = {
+  "!": "1",
+  "@": "2",
+  "#": "3",
+  $: "4",
+  "%": "5",
+  "^": "6",
+  "&": "7",
+  "*": "8",
+  "(": "9",
+  ")": "0",
+  _: "-",
+  "+": "=",
+  "{": "[",
+  "}": "]",
+  "|": "\\",
+  ":": ";",
+  '"': "'",
+  "~": "`",
+  "<": ",",
+  ">": ".",
+  "?": "/",
+};
+
+const HID_PLAIN_SYMBOLS: Readonly<Record<string, number>> = {
+  "-": 0x2d,
+  "=": 0x2e,
+  "[": 0x2f,
+  "]": 0x30,
+  "\\": 0x31,
+  ";": 0x33,
+  "'": 0x34,
+  "`": 0x35,
+  ",": 0x36,
+  ".": 0x37,
+  "/": 0x38,
+};
+
+/** HID usage and Shift for one printable ASCII character, or undefined when there is none. */
+export function hidUsageForChar(char: string): { readonly usage: number; readonly shift: boolean } | undefined {
+  if (char.length !== 1) return undefined;
+  if (char >= "a" && char <= "z") return { usage: 0x04 + char.charCodeAt(0) - 97, shift: false };
+  if (char >= "A" && char <= "Z") return { usage: 0x04 + char.charCodeAt(0) - 65, shift: true };
+  if (char >= "1" && char <= "9") return { usage: 0x1e + char.charCodeAt(0) - 49, shift: false };
+  if (char === "0") return { usage: 0x27, shift: false };
+  if (char === " ") return { usage: 0x2c, shift: false };
+  if (char === "\n" || char === "\r") return { usage: 0x28, shift: false };
+  if (char === "\t") return { usage: 0x2b, shift: false };
+  const plain = HID_PLAIN_SYMBOLS[char];
+  if (plain !== undefined) return { usage: plain, shift: false };
+  const shiftedBase = HID_SHIFTED_SYMBOLS[char];
+  if (shiftedBase !== undefined) {
+    const base = hidUsageForChar(shiftedBase);
+    return base === undefined ? undefined : { usage: base.usage, shift: true };
+  }
+  return undefined;
+}
+
+/** UHID input messages pressing and releasing one key, with optional modifiers. */
+export function encodeHidKey(key: MacroKey, modifiers?: MacroKeyModifiers): Uint8Array[] {
+  const mod = hidModifierByte(modifiers);
+  return [
+    encodeUhidInput(HID_KEYBOARD_ID, [...encodeHidKeyboardReport(mod, [hidUsageForKey(key)])]),
+    encodeUhidInput(HID_KEYBOARD_ID, [...encodeHidKeyboardReport(0, [])]),
+  ];
+}
+
+/** UHID input messages typing printable ASCII text, one character at a time. Unsupported characters are skipped. */
+export function encodeHidText(text: string): Uint8Array[] {
+  const messages: Uint8Array[] = [];
+  for (const char of text) {
+    const mapped = hidUsageForChar(char);
+    if (mapped === undefined) continue;
+    messages.push(
+      encodeUhidInput(HID_KEYBOARD_ID, [
+        ...encodeHidKeyboardReport(mapped.shift ? HID_MODIFIER.shift : 0, [mapped.usage]),
+      ]),
+    );
+    messages.push(encodeUhidInput(HID_KEYBOARD_ID, [...encodeHidKeyboardReport(0, [])]));
+  }
+  return messages;
 }

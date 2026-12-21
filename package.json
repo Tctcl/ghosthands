@@ -38,7 +38,7 @@
     "preview": "install-electron && node scripts/fetch-scrcpy-server.ts && electron-vite preview",
     "dist:win": "pnpm icons && pnpm fetch:scrcpy && pnpm build && electron-builder --win --publish never",
     "dist:linux": "pnpm icons && pnpm fetch:scrcpy && pnpm build && electron-builder --linux --publish never",
-    "typecheck": "tsc -p tsconfig.node.json && tsc -p tsconfig.web.json && tsc -p packages/sdk-ts/tsconfig.json",
+    "typecheck": "tsc -p tsconfig.node.json && tsc -p tsconfig.web.json && tsc -p packages/sdk-ts/tsconfig.json && tsc -p packages/mcp-bridge/tsconfig.json",
     "lint": "oxlint",
     "test": "vitest run",
     "test:watch": "vitest"

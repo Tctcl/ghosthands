@@ -7,8 +7,8 @@ sidebar:
 ---
 
 :::caution
-The Windows virtual camera is coming with the native helper. Ghosthands does not ship it yet, so the mode shows
-**Virtual camera** as unavailable on Windows 10 and Windows 11.
+The Windows virtual camera helper is built and covered by unit tests, but no real Windows 11 or Windows 10 app has been confirmed to see the camera
+yet. If the helper, DLL or registration is missing, the **Virtual camera** card says so and links to this page.
 :::
 
 ## What it does
@@ -27,14 +27,15 @@ available, why it is unavailable when it is not, and links to this guide.
 The mode has full feature parity on Windows 10, Windows 11 and Linux (x64). The virtual camera backend depends on the
 operating system:
 
-- **Windows 11 (Media Foundation, coming with the native helper):** the built-in virtual camera API
-  (`MFCreateVirtualCamera`), so there is no third-party camera driver. The native helper is not in Ghosthands yet. When
-  it ships, Windows 11 will expose the virtual camera through Media Foundation. Until then the **Virtual camera** card
-  says it is unavailable.
-- **Windows 10 (DirectShow, coming with the native helper):** a DirectShow virtual camera filter (OBS-style),
-  registered with admin rights once at install. Media Foundation-only apps such as the Windows Camera app will not see
-  it. The native helper is not in Ghosthands yet, so the **Virtual camera** card says it is unavailable on Windows 10
-  too.
+- **Windows 11 (Media Foundation):** the native helper registers a virtual camera with the built-in virtual camera API
+  (`MFCreateVirtualCamera`) and serves frames through a Media Foundation media source, so there is no third-party camera
+  driver. The helper and its COM DLL ship with the Windows installer, and registration happens once at install with
+  administrator rights. Apps seeing the camera has not been verified on hardware yet. If the helper or registration is
+  missing, the **Virtual camera** card says so.
+- **Windows 10 (DirectShow):** a DirectShow virtual camera filter (OBS-style), registered once with administrator rights
+  at install. Media Foundation-only apps such as the Windows Camera app will not see it. The helper and its DLL ship with
+  the Windows installer; apps seeing the camera has not been verified on hardware yet. If the helper or registration is
+  missing, the **Virtual camera** card says so.
 - **Linux (v4l2loopback and ffmpeg):** Ghosthands runs `ffmpeg` as a child process and writes to a v4l2loopback device.
   You install v4l2loopback and ffmpeg yourself. If either is missing, or no `/dev/videoN` device is labelled
   `Ghosthands`, the **Virtual camera** card says what is missing and links to this guide.
@@ -75,9 +76,17 @@ Ghosthands checks for them and shows a notice with a link to this page if they a
 
 ## The Windows camera helper
 
-The Windows virtual cameras use a native helper process that speaks a small stdin/stdout protocol: JSON control lines
-and length-prefixed raw NV12 frames. The protocol is specified in `docs/camera-helper.md` in the repository. The helper
-is not part of Ghosthands yet; the mode marks the Windows virtual camera as unavailable until it ships.
+The Windows virtual cameras use a native helper executable and COM DLL (`ghosthands-camera-helper.exe` and
+`ghosthands_camera_helper.dll`) that speak a small stdin/stdout protocol: JSON control lines and length-prefixed raw
+NV12 frames. The protocol is specified in `docs/camera-helper.md` in the repository. Ghosthands starts the helper with
+`--backend mf` on Windows 11 or `--backend directshow` on Windows 10. The helper writes frames into a named
+shared-memory ring that the Media Foundation media source or the DirectShow filter reads.
+
+The Windows installer registers the camera once with administrator rights. To register it by hand, run
+`ghosthands-camera-helper register` from an administrator command prompt; `unregister` removes it again. The helper
+compiles and its protocol and frame ring are unit-tested. Apps seeing the camera, the Frame Server path, the DirectShow
+path and the registration run by the installer have not been verified on hardware yet. If the helper or registration is
+missing, the **Virtual camera** card says so and links to this page.
 
 If VB-Cable, v4l2loopback, ffmpeg or the PipeWire tools are missing, the mode shows a notice with a link to this
 page.

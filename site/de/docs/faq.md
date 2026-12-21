@@ -42,9 +42,9 @@ Ja, solange adb auf deinem PC das Smartphone erreicht. Verbinde zuerst mit adb:
   `adb connect <phone-ip>:<port>`.
 
 Ghosthands listet das Smartphone mit dem Chip **Wi-Fi** und startet den Bildschirm wie bei einem USB-Gerät. Beide
-Geräte müssen im selben WLAN sein. Einen Bildschirm zum drahtlosen Koppeln gibt es in der App noch nicht; nutze
-vorerst die adb-Befehle. Ich habe USB und Emulatoren getestet, aber noch keinen Bildschirm über WLAN. Bricht die
-Verbindung ab, führe `adb connect` erneut aus.
+Geräte müssen im selben WLAN sein. Der Rescue-Modus hat **Pair over Wi-Fi**, das `adb pair` und `adb connect` für dich
+ausführt. WLAN-Geräte sind gebaut, aber auf Hardware ungetestet. Bricht die Verbindung ab, führe `adb connect`
+erneut aus.
 
 ## Warum zeigt Windows eine SmartScreen-Warnung?
 
@@ -56,21 +56,21 @@ ist für das Open-Source-Projekt geplant. Bis sie freigegeben ist, bleiben die I
 
 Der Kamera-Kern läuft heute, ist aber auf echter Hardware noch ungetestet: eine Live-Vorschau der Smartphone-Kamera,
 die virtuelle Linux-Kamera mit v4l2loopback und ffmpeg sowie Audio über VB-Cable unter Windows und virtuelle
-PipeWire-Geräte unter Linux. Die virtuelle Kamera unter Windows kommt mit dem nativen Helfer. Unter Windows 11 nutzt
-dieser Helfer die eingebaute API für virtuelle Kameras (`MFCreateVirtualCamera`), ohne Fremdtreiber. Unter Windows 10
-nutzt er einen DirectShow-Filter für virtuelle Kameras, bei der Installation einmal mit Admin-Rechten registriert.
-Apps, die nur Media Foundation nutzen, wie die Windows-Kamera-App, sehen ihn nicht. Apps mit
-DirectShow-Unterstützung, etwa OBS und viele Chat-Apps, können ihn nutzen. Bis der Helfer verfügbar ist, zeigt der
-Modus die virtuelle Kamera unter Windows als nicht verfügbar. Audio nutzt VB-Cable unter Windows und virtuelle
-PipeWire-Geräte unter Linux. Ghosthands bündelt oder installiert nie einen Treiber. Die Anleitung steht unter
+PipeWire-Geräte unter Linux. Die virtuelle Kamera unter Windows ist gebaut (sie kompiliert und hat Unit-Tests) und mit
+echten Apps ungetestet. Unter Windows 11 nutzt der Helfer die eingebaute API für virtuelle Kameras
+(`MFCreateVirtualCamera`), ohne Fremdtreiber. Unter Windows 10 nutzt er einen DirectShow-Filter für virtuelle Kameras,
+bei der Installation einmal mit Admin-Rechten registriert. Apps, die nur Media Foundation nutzen, wie die
+Windows-Kamera-App, sehen ihn nicht. Apps mit DirectShow-Unterstützung, etwa OBS und viele Chat-Apps, können ihn
+nutzen. Audio nutzt VB-Cable unter Windows und virtuelle PipeWire-Geräte unter Linux. Ghosthands bündelt oder
+installiert nie einen Treiber. Die Anleitung steht unter
 [Kamera, Mikrofon und Lautsprecher](../camera-and-audio/).
 
 ## Worin unterscheidet sich Ghosthands von scrcpy?
 
 Ghosthands nutzt den Server von scrcpy auf dem Smartphone. scrcpy ist leichter und hat mehr Video-Optionen.
 Ghosthands ergänzt den Nutzungsmodus, Agenten über MCP mit Rechten, Cursorn, Pause und Aktionsprotokoll, Makros,
-den Spiele-Modus, Rooms und das Multi-Phone-Raster, den Kamera-Kern sowie die Script-API und SDKs. Die virtuelle
-Kamera unter Windows, Spiel-Tools für Agenten, Kamera-Streams für Agenten und Installer stehen noch aus. Der ganze
+den Spiele-Modus, Rooms und das Multi-Phone-Raster, den Kamera-Kern, den Rescue-Modus sowie die Script-API und SDKs.
+Spiel-Tools für Agenten, Kamera-Streams für Agenten und Installer stehen noch aus. Der ganze
 Vergleich steht unter [Vergleich mit scrcpy](../compared-with-scrcpy/).
 
 ## Wie verhindere ich, dass Agenten unsichtbar handeln?
