@@ -18,8 +18,12 @@ The design is in [docs/architecture.md](docs/architecture.md), the brand in
   `nodeIntegration: false`, a strict CSP. The renderer reaches the main
   process only through the typed `window.ghosthands` API from the preload
   script. Validate every IPC message in main.
-- **Only the main process runs adb or opens sockets**, and adb runs through
-  `execFile` with an argument array and a timeout. Never a shell string.
+- **Only the main process runs adb or opens sockets.** adb runs through
+  `execFile` with an argument array and a timeout, or, for the long-running
+  scrcpy server, `spawn` with an argument array that the session kills when
+  it stops. Never a shell string. Validate every serial with `serialSchema`.
+- **Screens start only when the user asks**, or later when an agent with
+  permission does. Never on their own because a phone is plugged in.
 - **The MCP server listens on `127.0.0.1` only** and every agent needs its own
   token.
 - **`src/main/config.ts` is the only module that reads `process.env`.**

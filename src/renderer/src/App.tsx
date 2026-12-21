@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { connectionKind, displayName, isReady, type Device } from "../../shared/devices.js";
 import mark from "./assets/mark.svg";
+import { ScreenView } from "./ScreenView";
 import { useDevices } from "./useDevices";
 
 const CONNECTION_LABEL = { usb: "USB", wifi: "Wi-Fi", emulator: "Emulator" } as const;
@@ -48,7 +49,8 @@ export function App() {
   const result = useDevices();
   const [selectedSerial, setSelectedSerial] = useState<string>();
   const devices = result?.ok === true ? result.devices : [];
-  const selected = devices.find((d) => d.serial === selectedSerial) ?? devices[0];
+  // Nothing is selected until the user picks a device: a screen never starts on its own.
+  const selected = devices.find((d) => d.serial === selectedSerial);
 
   return (
     <div className="shell">
@@ -82,12 +84,16 @@ export function App() {
       </aside>
       <main className="main">
         <header className="main-head">
-          <h1 className="heading">{selected === undefined ? "No device" : displayName(selected)}</h1>
+          <h1 className="heading">{selected === undefined ? "Devices" : displayName(selected)}</h1>
           {selected !== undefined && <span className="code muted">{selected.serial}</span>}
         </header>
         <div className="main-body">
           {result === undefined ? (
             <p className="muted">Looking for devices.</p>
+          ) : selected === undefined && devices.length > 0 ? (
+            <EmptyState title="Pick a device">
+              <p className="body">Choose a device on the left to see its screen and use it from here.</p>
+            </EmptyState>
           ) : selected === undefined ? (
             <EmptyState title="No phone connected">
               <p className="body">
@@ -96,12 +102,7 @@ export function App() {
               </p>
             </EmptyState>
           ) : isReady(selected) ? (
-            <EmptyState title="Ready">
-              <p className="body">
-                Live screens and agent access arrive in the next phase. For now Ghosthands shows which devices adb can
-                reach.
-              </p>
-            </EmptyState>
+            <ScreenView key={selected.serial} serial={selected.serial} name={displayName(selected)} />
           ) : (
             <EmptyState title={selected.state === "unauthorized" ? "Allow USB debugging" : "Device not ready"}>
               <p className="body">

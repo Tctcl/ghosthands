@@ -4,7 +4,7 @@ body { background: var(--ground); color: var(--ink); font-family: var(--font-san
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 button { font: inherit; color: inherit; }
 
-.shell { display: grid; grid-template-columns: 280px 1fr; height: 100%; }
+.shell { display: grid; grid-template-columns: 280px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); height: 100%; overflow: hidden; }
 
 .sidebar { display: flex; flex-direction: column; gap: var(--space-6); padding: var(--space-4); background: var(--surface); border-right: 1px solid var(--line); }
 .brand { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-1) var(--space-2); }
@@ -25,10 +25,10 @@ button { font: inherit; color: inherit; }
 .dot.ready { background: var(--ecto); }
 .dot.warn { background: var(--lantern); }
 
-.main { display: flex; flex-direction: column; min-width: 0; }
+.main { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; }
 .main-head { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-4) var(--space-6); border-bottom: 1px solid var(--line); }
 .main-head h1 { margin: 0; }
-.main-body { flex: 1; display: grid; place-items: center; padding: var(--space-8); }
+.main-body { flex: 1; display: flex; align-items: center; justify-content: center; min-height: 0; padding: var(--space-6); }
 
 .empty { max-width: 440px; text-align: center; }
 .empty img { width: 64px; height: 87px; margin-bottom: var(--space-4); }
@@ -39,3 +39,14 @@ button { font: inherit; color: inherit; }
 .notice { margin: 0 var(--space-2); padding: var(--space-3); border-radius: var(--radius-md); background: var(--raised); color: var(--ink); }
 .notice strong { color: var(--live); font-weight: 500; }
 .muted { color: var(--muted); }
+
+.screen { display: flex; flex-direction: column; align-items: center; gap: var(--space-4); align-self: stretch; flex: 1; min-height: 0; min-width: 0; }
+.phone { position: relative; flex: 1; min-height: 0; max-width: 100%; display: flex; align-items: center; justify-content: center; padding: 10px; background: var(--raised); border-radius: var(--radius-lg); outline-offset: 4px; }
+.phone .display { display: block; max-width: 100%; max-height: 100%; border-radius: var(--radius-md); background: var(--ground); touch-action: none; cursor: default; }
+.phone .display.hidden { visibility: hidden; position: absolute; }
+.screen-status { display: flex; flex-direction: column; align-items: center; gap: var(--space-3); width: 280px; padding: var(--space-6); text-align: center; }
+.screen-status p { margin: 0; }
+.nav-keys { display: flex; gap: var(--space-2); }
+.button { padding: var(--space-2) var(--space-4); border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface); color: var(--ink); cursor: pointer; transition: background 150ms; }
+.button:hover { background: var(--raised); }
+@media (prefers-reduced-motion: reduce) { .button, .device { transition: none; } }

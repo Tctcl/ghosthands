@@ -74,8 +74,9 @@ support and test. The user's own scrcpy install isn't needed.
 
 Options:
 
-- **Use an adb the user already has** (on PATH, in the Android SDK, or
-  `ADB_PATH`). Phase 1 does this.
+- **Use an adb the user already has.** Built: `ADB_PATH`, then
+  `ANDROID_HOME` / `ANDROID_SDK_ROOT`, then Android Studio's default SDK
+  folder on each OS, then `adb` on PATH.
 - **Download platform-tools on first run** from Google, after showing
   Google's licence terms, into the app's data folder. This is what Android
   Studio does. It's one click, not one download.
@@ -89,7 +90,7 @@ download. Still open: see [QUESTIONS.md](../QUESTIONS.md).
 
 ## 4. Devices
 
-- The device manager follows `adb track-devices` (phase 1 polls
+- The device manager follows `adb track-devices` (phases 1 and 2 poll
   `adb devices -l` every 2 s) and keeps a list: serial, state, model,
   connection (USB, Wi-Fi, emulator).
 - The UI lists every device. Ready devices get a live tile. Unauthorized or
@@ -133,10 +134,13 @@ Then the agent works on the **main screen** instead, and the UI says so.
 
 ## 6. Video pipeline
 
-1. A session's video socket delivers H.264 packets (scrcpy's 12-byte frame
-   header + Annex-B data).
-2. Main forwards packets to the decoder window over a `MessagePort`,
-   transferring the buffers without copying.
+1. A session's video socket delivers H.264 (scrcpy 5.1: a dummy byte, the
+   device name, the codec id, then 12-byte headers that are either a
+   *session* header with the frame size or a frame header with its size).
+   Main parses it and prepends SPS/PPS to the next frame after each config.
+2. Main forwards frames to the window over IPC. (Phase 2 copies them; at
+   a few MB/s that's fine. A transferred `MessagePort` comes with the
+   hidden decoder window.)
 3. WebCodecs `VideoDecoder` decodes them (hardware where available).
 4. Frames go to the visible tiles, and the decoder keeps the latest frame of
    each stream for agents.
@@ -191,7 +195,65 @@ Then the agent works on the **main screen** instead, and the UI says so.
 
 ---
 
-## 10. Outputs for other programs (later)
+## 10. Macros
+
+A macro is a saved sequence of steps that replays on a device. Users record
+one to automate a chore. Agents run one instead of spending a screenshot and
+a decision on every tap of a task they've done before.
+
+### What a step is
+
+The obvious design is to record raw taps at pixel positions and replay them.
+That breaks as soon as anything moves: another screen size, a notification,
+an app update, a slow network. So steps aim at **what** to touch, with the
+position only as a fallback:
+
+| Step                | Meaning                                                                     |
+| ------------------- | --------------------------------------------------------------------------- |
+| `launch_app`        | Start an app by package name.                                               |
+| `tap`               | Tap an element found by text, resource id or content description (from `ui_tree`), else a position stored as a fraction of the screen (0..1). |
+| `swipe` / `scroll`  | Gestures, positions as fractions of the screen.                             |
+| `type_text`         | Type text. May hold parameters: `Search for {{query}}`.                     |
+| `key`               | Back, Home, Enter and so on.                                                |
+| `wait_for`          | Wait until an element appears (or disappears), with a timeout.              |
+| `wait`              | A fixed pause. Discouraged: `wait_for` is more reliable.                    |
+
+No shell commands, no file access, no clipboard reads. A macro can't do
+anything its runner isn't allowed to do by hand.
+
+### Making macros
+
+- **Recording (user):** a Record button on a tile. Each tap also captures the
+  `ui_tree` element under the finger, so the step stores a selector plus the
+  position. After recording, the user sees the steps, can rename, delete or
+  reorder them, turn a typed text into a `{{parameter}}`, and add waits.
+- **From an agent:** every agent action is already in the audit log. An agent
+  can save its last successful actions as a macro (`save_macro`). Macros
+  saved by an agent show up in the app as **drafts** and run only after the
+  user approves them once.
+
+### Running macros
+
+- In the app: a macro list per device, with Run and parameter fields.
+- For agents: MCP tools `list_macros`, `run_macro(name, params, device)` and
+  `save_macro`. `run_macro` returns which steps ran and, when it stops early,
+  the step that failed with a screenshot, so the agent can take over from
+  there.
+- **Never hidden:** a running macro draws its cursor like an agent does,
+  labelled with the macro's name and who started it ("Order coffee, run by
+  claude-code"). The pause-all hotkey stops macros too.
+- Permissions are the runner's: an agent without input permission on a
+  device can't run macros there.
+
+### Storage
+
+One JSON file per macro in the app's data folder, with a schema version, so
+macros can be backed up, shared and edited by hand. Export and import come
+with the macro list.
+
+---
+
+## 11. Outputs for other programs (later)
 
 - **OBS:** a local page per stream (camera, screen) that OBS adds as a
   Browser Source. No driver needed.
@@ -205,7 +267,7 @@ Then the agent works on the **main screen** instead, and the UI says so.
 
 ---
 
-## 11. Packaging and releases
+## 12. Packaging and releases
 
 - electron-builder makes the installers: Windows (NSIS), macOS (dmg),
   Linux (AppImage). The build fetches the pinned scrcpy-server.
@@ -216,14 +278,15 @@ Then the agent works on the **main screen** instead, and the UI says so.
 
 ---
 
-## 12. Phases
+## 13. Phases
 
 | Phase | Scope                                                                                   | Status      |
 | ----- | --------------------------------------------------------------------------------------- | ----------- |
 | 1     | App shell in the brand's style, device list from adb, CI                                | built       |
-| 2     | Bundled scrcpy-server, main-screen sessions, live tiles (WebCodecs), user input         | next        |
-| 3     | MCP server, agent tokens, screenshot/ui_tree/input tools, agent cursors, permissions    | planned     |
-| 4     | Rooms (virtual displays) with main-screen fallback, auto-opening tiles                  | planned     |
-| 5     | Cameras, mic, device audio for agents; presence badges; audit log                       | planned     |
-| 6     | Installers and releases; OBS output                                                     | planned     |
+| 2     | Bundled scrcpy-server, main-screen sessions, live tiles (WebCodecs), user input         | built       |
+| 3     | MCP server, agent tokens, screenshot/ui_tree/input tools, agent cursors, permissions, action log | next |
+| 4     | Macros: record, edit and replay; run_macro and save_macro for agents                    | planned     |
+| 5     | Rooms (virtual displays) with main-screen fallback, auto-opening tiles                  | planned     |
+| 6     | Cameras, mic, device audio for agents; presence badges                                  | planned     |
+| 7     | Installers and releases; OBS output                                                     | planned     |
 | later | Virtual camera, virtual mic, game key mapping, wireless pairing UI                      | maybe       |

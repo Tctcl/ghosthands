@@ -1,0 +1,129 @@
+import { Duplex } from "node:stream";
+import { describe, expect, it, vi, type Mock } from "vitest";
+import type { AdbProcess, AdbRunner, AdbSpawner } from "../adb.js";
+import { encodeInput, ScrcpySession, type SessionEvent } from "./session.js";
+import { CODEC_H264 } from "./stream.js";
+
+function u32(n: number): number[] {
+  return [(n >>> 24) & 0xff, (n >>> 16) & 0xff, (n >>> 8) & 0xff, n & 0xff];
+}
+
+const sps = [0, 0, 0, 1, 0x67, 0x64, 0x00, 0x28];
+const handshake = [0, ...Array.from({ length: 64 }, () => 0), ...u32(CODEC_H264)];
+const session = [...u32(0x8000_0000), ...u32(1080), ...u32(2400)];
+const config = [0x40, 0, 0, 0, 0, 0, 0, 0, ...u32(sps.length), ...sps];
+const keyFrame = [0x20, 0, 0, 0, 0, 0, 0, 1, ...u32(1), 0xaa];
+
+function fakeSocket(written: Buffer[] = []): Duplex {
+  return new Duplex({
+    read() {},
+    write(chunk: Buffer, _encoding, callback) {
+      written.push(chunk);
+      callback();
+    },
+  });
+}
+
+function setup() {
+  const adbCalls: string[][] = [];
+  const runAdb = vi.fn<AdbRunner>(async (args) => {
+    adbCalls.push([...args]);
+    return Buffer.from(args.includes("tcp:0") ? "27183\n" : "");
+  });
+  const server: AdbProcess & { kill: Mock<() => boolean> } = {
+    stdout: null,
+    stderr: null,
+    once: () => server,
+    kill: vi.fn<() => boolean>(() => true),
+  };
+  const spawnAdb = vi.fn<AdbSpawner>(() => server);
+  const controlWrites: Buffer[] = [];
+  let connects = 0;
+  let video: Duplex | undefined;
+  const connect = vi.fn<(port: number) => Duplex>(() => {
+    connects++;
+    if (connects === 1) {
+      // The server isn't listening yet: adb accepts, then closes at once.
+      const early = fakeSocket();
+      setImmediate(() => early.destroy());
+      return early;
+    }
+    if (connects === 2) {
+      video = fakeSocket();
+      video.push(Buffer.from([...handshake, ...session, ...config]));
+      return video;
+    }
+    return fakeSocket(controlWrites);
+  });
+  const events: SessionEvent[] = [];
+  const s = new ScrcpySession(
+    "SERIAL",
+    { runAdb, spawnAdb, connect, serverPath: "/tmp/scrcpy-server", serverVersion: "5.1", sleep: async () => undefined },
+    (event) => events.push(event),
+  );
+  return { s, events, adbCalls, server, spawnAdb, controlWrites, pushVideo: (bytes: number[]) => video?.push(Buffer.from(bytes)) };
+}
+
+describe("ScrcpySession", () => {
+  it("pushes the server, forwards a port, starts it and streams video", async () => {
+    const { s, events, adbCalls, spawnAdb, pushVideo } = setup();
+    await s.start();
+    expect(adbCalls[0]).toEqual(["-s", "SERIAL", "push", "/tmp/scrcpy-server", "/data/local/tmp/ghosthands-scrcpy-server.jar"]);
+    expect(adbCalls[1]?.slice(0, 4)).toEqual(["-s", "SERIAL", "forward", "tcp:0"]);
+    expect(spawnAdb.mock.calls[0]?.[0]).toContain("5.1");
+
+    pushVideo(keyFrame);
+    await new Promise((resolve) => setImmediate(resolve));
+
+    expect(events.map((e) => e.type)).toEqual(["status", "status", "config", "frame"]);
+    expect(events[1]).toEqual({ type: "status", status: "running" });
+    expect(events[2]).toEqual({ type: "config", codec: "avc1.640028", width: 1080, height: 2400 });
+    expect(s.size()).toEqual({ width: 1080, height: 2400 });
+  });
+
+  it("sends input on the control socket and cleans up on stop", async () => {
+    const { s, events, adbCalls, server, controlWrites } = setup();
+    await s.start();
+    s.input({ kind: "touch", action: "down", x: 10, y: 20 });
+    expect(controlWrites).toHaveLength(1);
+    expect(controlWrites[0]?.[0]).toBe(2);
+
+    s.stop();
+    expect(server.kill).toHaveBeenCalled();
+    expect(adbCalls.at(-1)).toEqual(["-s", "SERIAL", "forward", "--remove", "tcp:27183"]);
+    expect(events.at(-1)).toEqual({ type: "status", status: "stopped" });
+  });
+
+  it("reports an error when adb fails", async () => {
+    const events: SessionEvent[] = [];
+    const s = new ScrcpySession(
+      "SERIAL",
+      {
+        runAdb: async () => {
+          throw new Error("adb: device offline");
+        },
+        spawnAdb: vi.fn<AdbSpawner>(),
+        connect: vi.fn<(port: number) => Duplex>(),
+        serverPath: "x",
+        serverVersion: "5.1",
+      },
+      (event) => events.push(event),
+    );
+    await s.start();
+    expect(events.at(-1)).toEqual({ type: "status", status: "error", message: "adb: device offline" });
+  });
+});
+
+describe("encodeInput", () => {
+  const size = { width: 1080, height: 2400 };
+
+  it("sends a key as down then up", () => {
+    const messages = encodeInput({ kind: "key", keycode: 4, ctrl: false }, size);
+    expect(messages.map((m) => m[1])).toEqual([0, 1]);
+  });
+
+  it("sends zero pressure when a touch ends", () => {
+    const [up] = encodeInput({ kind: "touch", action: "up", x: 1, y: 1 }, size);
+    expect(up === undefined ? undefined : Buffer.from(up.subarray(22, 24)).toString("hex")).toBe("0000");
+  });
+});

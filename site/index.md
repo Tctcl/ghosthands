@@ -16,7 +16,7 @@ app that sits between your phones and your agents. It opens a live view of every
 each agent's cursor in its own colour, and shows exactly what each agent has access to.
 
 :::caution
-This is early. Right now Ghosthands lists the devices adb can reach. Live screens come next, then agents.
+This is early. Right now you can see and use your phones from Ghosthands. Agents come next.
 :::
 
 ## What it will do
@@ -27,6 +27,8 @@ This is early. Right now Ghosthands lists the devices adb can reach. Live screen
   displays run on the main screen, and the app says so.
 - **Screen, cameras, microphone and device audio** for agents over MCP. The first use asks you, and a badge stays
   visible while it's in use.
+- **Macros.** Record a sequence once and replay it, with parameters like `{{query}}`. Agents can run a macro instead
+  of spending a screenshot on every tap of a task they've done before, and the macro's cursor shows while it runs.
 - **Live tiles open by themselves** when an agent starts working on a device.
 - **One download.** I bundle scrcpy's device server, so you don't need scrcpy installed. adb is still needed.
 - Later: your phone as a camera or microphone for OBS, and phone games on your PC.
@@ -49,8 +51,9 @@ and permissions per agent. The details are in the
 | Phase | What                                                              | State   |
 | ----- | ----------------------------------------------------------------- | ------- |
 | 1     | App shell, device list                                            | done    |
-| 2     | Live screens, using the phone from the app                        | next    |
-| 3     | Agents over MCP, cursors, permissions                             | planned |
-| 4     | Rooms                                                             | planned |
-| 5     | Cameras, microphone, device audio                                 | planned |
-| 6     | Installers, OBS output                                            | planned |
+| 2     | Live screens, using the phone from the app                        | done    |
+| 3     | Agents over MCP, cursors, permissions                             | next    |
+| 4     | Macros: record and replay, for you and for agents                 | planned |
+| 5     | Rooms                                                             | planned |
+| 6     | Cameras, microphone, device audio                                 | planned |
+| 7     | Installers, OBS output                                            | planned |

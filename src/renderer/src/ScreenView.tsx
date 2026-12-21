@@ -1,0 +1,218 @@
+import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type WheelEvent } from "react";
+import { AndroidKey, toVideoPosition, type ScreenInput } from "../../shared/screen.js";
+
+type Status =
+  | { readonly state: "starting" }
+  | { readonly state: "running" }
+  | { readonly state: "stopped" }
+  | { readonly state: "error"; readonly message: string };
+
+/** Browser keys that map to an Android key instead of typed text. */
+const KEY_MAP: Readonly<Record<string, number>> = {
+  Enter: AndroidKey.enter,
+  Backspace: AndroidKey.del,
+  Delete: AndroidKey.forwardDel,
+  Tab: AndroidKey.tab,
+  Escape: AndroidKey.escape,
+  ArrowUp: AndroidKey.dpadUp,
+  ArrowDown: AndroidKey.dpadDown,
+  ArrowLeft: AndroidKey.dpadLeft,
+  ArrowRight: AndroidKey.dpadRight,
+  Home: AndroidKey.moveHome,
+  End: AndroidKey.moveEnd,
+  PageUp: AndroidKey.pageUp,
+  PageDown: AndroidKey.pageDown,
+};
+
+/**
+ * Ctrl (or Cmd) shortcuts: V pastes the PC clipboard on the phone, C and X copy or cut the
+ * phone's selection to the PC, and other letters go to the phone as Ctrl+letter (Ctrl+A, Ctrl+Z).
+ */
+function ctrlShortcut(key: string): ScreenInput | undefined {
+  const letter = key.toLowerCase();
+  if (letter === "v") return { kind: "clipboard", action: "paste" };
+  if (letter === "c") return { kind: "clipboard", action: "copy" };
+  if (letter === "x") return { kind: "clipboard", action: "cut" };
+  if (/^[a-z]$/.test(letter)) return { kind: "key", keycode: AndroidKey.a + letter.charCodeAt(0) - 97, ctrl: true };
+  return undefined;
+}
+
+/** Wheel delta in pixels to scroll notches, within the protocol's -16..16. */
+function scrollSteps(delta: number): number {
+  return Math.max(-16, Math.min(16, -delta / 100));
+}
+
+/** A device's main screen, live, with touch, scroll and keyboard input from the user. */
+export function ScreenView({ serial, name }: { serial: string; name: string }) {
+  // Each attempt is a fresh stream: retrying remounts LiveScreen.
+  const [attempt, setAttempt] = useState(0);
+  return <LiveScreen key={attempt} serial={serial} name={name} onRetry={() => setAttempt((n) => n + 1)} />;
+}
+
+function LiveScreen({ serial, name, onRetry }: { serial: string; name: string; onRetry: () => void }) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const sizeRef = useRef<{ width: number; height: number } | undefined>(undefined);
+  const pressedRef = useRef(false);
+  const [status, setStatus] = useState<Status>({ state: "starting" });
+
+  useEffect(() => {
+    let decoder: VideoDecoder | undefined;
+    let waitingForKey = true;
+
+    const draw = (frame: VideoFrame) => {
+      const canvas = canvasRef.current;
+      const context = canvas?.getContext("2d");
+      if (canvas !== null && canvas !== undefined && context !== null && context !== undefined) {
+        if (canvas.width !== frame.displayWidth || canvas.height !== frame.displayHeight) {
+          canvas.width = frame.displayWidth;
+          canvas.height = frame.displayHeight;
+        }
+        context.drawImage(frame, 0, 0, canvas.width, canvas.height);
+      }
+      frame.close();
+    };
+
+    const unsubscribe = window.ghosthands.onScreenEvent((event) => {
+      if (event.serial !== serial) return;
+      switch (event.kind) {
+        case "status":
+          if (event.status === "error") {
+            setStatus({ state: "error", message: event.message ?? "The screen stopped." });
+          } else if (event.status === "running" || event.status === "stopped") {
+            setStatus({ state: event.status });
+          }
+          break;
+        case "config":
+          sizeRef.current = { width: event.width, height: event.height };
+          if (decoder !== undefined && decoder.state !== "closed") decoder.close();
+          decoder = new VideoDecoder({
+            output: draw,
+            error: (error) => setStatus({ state: "error", message: `Video decoding failed: ${error.message}` }),
+          });
+          decoder.configure({ codec: event.codec, optimizeForLatency: true });
+          waitingForKey = true;
+          break;
+        case "frame":
+          if (decoder === undefined || decoder.state !== "configured") return;
+          if (waitingForKey && !event.key) return;
+          waitingForKey = false;
+          decoder.decode(new EncodedVideoChunk({ type: event.key ? "key" : "delta", timestamp: event.pts, data: event.data }));
+          break;
+      }
+    });
+    void window.ghosthands.startScreen(serial);
+
+    return () => {
+      unsubscribe();
+      void window.ghosthands.stopScreen(serial);
+      if (decoder !== undefined && decoder.state !== "closed") decoder.close();
+      sizeRef.current = undefined;
+    };
+  }, [serial]);
+
+  const send = (input: ScreenInput) => window.ghosthands.sendInput(serial, input);
+
+  const position = (event: { clientX: number; clientY: number }) => {
+    const canvas = canvasRef.current;
+    const size = sizeRef.current;
+    if (canvas === null || size === undefined) return undefined;
+    return toVideoPosition(event.clientX, event.clientY, canvas.getBoundingClientRect(), size);
+  };
+
+  const onPointerDown = (event: PointerEvent<HTMLCanvasElement>) => {
+    const at = position(event);
+    if (at === undefined || event.button !== 0) return;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    event.currentTarget.parentElement?.focus();
+    pressedRef.current = true;
+    send({ kind: "touch", action: "down", ...at });
+  };
+
+  const onPointerMove = (event: PointerEvent<HTMLCanvasElement>) => {
+    if (!pressedRef.current) return;
+    const at = position(event);
+    if (at !== undefined) send({ kind: "touch", action: "move", ...at });
+  };
+
+  const onPointerUp = (event: PointerEvent<HTMLCanvasElement>) => {
+    if (!pressedRef.current) return;
+    pressedRef.current = false;
+    const at = position(event);
+    if (at !== undefined) send({ kind: "touch", action: "up", ...at });
+  };
+
+  const onWheel = (event: WheelEvent<HTMLCanvasElement>) => {
+    const at = position(event);
+    if (at === undefined) return;
+    send({ kind: "scroll", ...at, dx: scrollSteps(event.deltaX), dy: scrollSteps(event.deltaY) });
+  };
+
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.altKey) return;
+    if (event.ctrlKey || event.metaKey) {
+      const shortcut = ctrlShortcut(event.key);
+      if (shortcut !== undefined) {
+        event.preventDefault();
+        send(shortcut);
+      }
+      return;
+    }
+    const keycode = KEY_MAP[event.key];
+    if (keycode !== undefined) {
+      event.preventDefault();
+      send({ kind: "key", keycode, ctrl: false });
+    } else if (event.key.length === 1) {
+      event.preventDefault();
+      send({ kind: "text", text: event.key });
+    }
+  };
+
+  return (
+    <div className="screen">
+      <div
+        className="phone"
+        tabIndex={0}
+        role="application"
+        aria-label={`Screen of ${name}. Click to use it; typing goes to the phone.`}
+        onKeyDown={onKeyDown}
+      >
+        <canvas
+          ref={canvasRef}
+          className={status.state === "running" ? "display" : "display hidden"}
+          onPointerDown={onPointerDown}
+          onPointerMove={onPointerMove}
+          onPointerUp={onPointerUp}
+          onPointerCancel={onPointerUp}
+          onWheel={onWheel}
+        />
+        {status.state !== "running" && (
+          <div className="screen-status">
+            {status.state === "error" ? (
+              <>
+                <p className="body">{status.message}</p>
+                <button type="button" className="button" onClick={onRetry}>
+                  Try again
+                </button>
+              </>
+            ) : status.state === "stopped" ? (
+              <p className="body muted">The screen stopped.</p>
+            ) : (
+              <p className="body muted">Connecting to {name}.</p>
+            )}
+          </div>
+        )}
+      </div>
+      <div className="nav-keys" role="group" aria-label="Android navigation">
+        <button type="button" className="button" onClick={() => send({ kind: "key", keycode: AndroidKey.back, ctrl: false })}>
+          Back
+        </button>
+        <button type="button" className="button" onClick={() => send({ kind: "key", keycode: AndroidKey.home, ctrl: false })}>
+          Home
+        </button>
+        <button type="button" className="button" onClick={() => send({ kind: "key", keycode: AndroidKey.appSwitch, ctrl: false })}>
+          Recents
+        </button>
+      </div>
+    </div>
+  );
+}

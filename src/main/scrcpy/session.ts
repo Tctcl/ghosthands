@@ -1,0 +1,271 @@
+import type { Duplex } from "node:stream";
+import type { AdbProcess, AdbRunner, AdbSpawner } from "../adb.js";
+import {
+  CopyKey,
+  encodeGetClipboard,
+  encodeKeycode,
+  encodeScroll,
+  encodeSetClipboard,
+  encodeText,
+  encodeTouch,
+  KeyAction,
+  META_CTRL,
+  MotionAction,
+} from "./control.js";
+import { DeviceMessageParser } from "./device-messages.js";
+import { VideoAssembler, type VideoEvent } from "./h264.js";
+import {
+  DEFAULT_VIDEO_OPTIONS,
+  DEVICE_SERVER_PATH,
+  parseForwardPort,
+  randomScid,
+  serverShellArgs,
+  socketName,
+  type VideoOptions,
+} from "./server.js";
+import { CODEC_H264, VideoStreamParser } from "./stream.js";
+import type { ScreenInput } from "../../shared/screen.js";
+
+export type SessionStatus = "starting" | "running" | "stopped" | "error";
+
+export type SessionEvent =
+  | { readonly type: "status"; readonly status: SessionStatus; readonly message?: string }
+  | VideoEvent
+  /** The device's clipboard text, sent after a copy or cut the user asked for. */
+  | { readonly type: "clipboard"; readonly text: string };
+
+export interface SessionDeps {
+  readonly runAdb: AdbRunner;
+  readonly spawnAdb: AdbSpawner;
+  /** Opens a TCP connection to 127.0.0.1:port. */
+  readonly connect: (port: number) => Duplex;
+  /** Local path of the pinned scrcpy-server file. */
+  readonly serverPath: string;
+  /** Its version, sent to the server, which refuses any other. */
+  readonly serverVersion: string;
+  readonly video?: VideoOptions;
+  /** Waits between attempts to reach the server while it starts. */
+  readonly sleep?: (ms: number) => Promise<void>;
+  readonly log?: (line: string) => void;
+}
+
+const CONNECT_ATTEMPTS = 100;
+const CONNECT_DELAY_MS = 100;
+const PUSH_TIMEOUT_MS = 30_000;
+
+const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/**
+ * One scrcpy session showing a device's main screen, with control.
+ * Started once, stopped once; make a new one to reconnect.
+ */
+export class ScrcpySession {
+  private stopping = false;
+  private port: number | undefined;
+  private server: AdbProcess | undefined;
+  private video: Duplex | undefined;
+  private control: Duplex | undefined;
+  private width = 0;
+  private height = 0;
+  private lastServerLine = "";
+
+  constructor(
+    readonly serial: string,
+    private readonly deps: SessionDeps,
+    private readonly onEvent: (event: SessionEvent) => void,
+  ) {}
+
+  async start(): Promise<void> {
+    this.onEvent({ type: "status", status: "starting" });
+    try {
+      await this.startServer();
+      await this.connectSockets();
+    } catch (error) {
+      this.fail(error instanceof Error ? error.message : String(error));
+    }
+  }
+
+  /** Current video size, which touch positions are relative to. */
+  size(): { width: number; height: number } | undefined {
+    return this.width > 0 && this.height > 0 ? { width: this.width, height: this.height } : undefined;
+  }
+
+  input(input: ScreenInput): void {
+    const control = this.control;
+    const size = this.size();
+    if (control === undefined || size === undefined) return;
+    for (const message of encodeInput(input, size)) control.write(message);
+  }
+
+  /** Puts text on the device clipboard; with `paste`, also pastes it where the cursor is. */
+  setClipboard(text: string, paste: boolean): void {
+    this.control?.write(encodeSetClipboard(text, paste));
+  }
+
+  stop(): void {
+    this.shutdown();
+    this.onEvent({ type: "status", status: "stopped" });
+  }
+
+  private async startServer(): Promise<void> {
+    const { runAdb, spawnAdb, serverPath, serverVersion } = this.deps;
+    await runAdb(["-s", this.serial, "push", serverPath, DEVICE_SERVER_PATH], { timeoutMs: PUSH_TIMEOUT_MS });
+    const scid = randomScid();
+    const forward = await runAdb(["-s", this.serial, "forward", "tcp:0", `localabstract:${socketName(scid)}`]);
+    this.port = parseForwardPort(forward.toString("utf8"));
+    if (this.stopping) return;
+
+    const server = spawnAdb([
+      "-s",
+      this.serial,
+      "shell",
+      ...serverShellArgs(serverVersion, scid, this.deps.video ?? DEFAULT_VIDEO_OPTIONS),
+    ]);
+    this.server = server;
+    const onLine = (chunk: Buffer) => {
+      for (const line of chunk.toString("utf8").split(/\r?\n/)) {
+        if (line.trim() === "") continue;
+        this.lastServerLine = line.trim();
+        this.deps.log?.(`[scrcpy ${this.serial}] ${line.trim()}`);
+      }
+    };
+    server.stdout?.on("data", onLine);
+    server.stderr?.on("data", onLine);
+    server.once("error", (error) => this.fail(`Could not start adb: ${error.message}`));
+    server.once("exit", (code) => {
+      if (!this.stopping) {
+        const detail = this.lastServerLine === "" ? "" : ` ${this.lastServerLine}`;
+        this.fail(`scrcpy-server stopped (exit code ${code ?? "none"}).${detail}`);
+      }
+    });
+  }
+
+  private async connectSockets(): Promise<void> {
+    const port = this.port;
+    if (port === undefined || this.stopping) return;
+    const sleep = this.deps.sleep ?? defaultSleep;
+
+    // Through `adb forward`, a connection opens even before the server listens and then
+    // closes at once. The server's dummy byte tells a real connection apart.
+    let first: { socket: Duplex; data: Buffer } | undefined;
+    for (let attempt = 0; attempt < CONNECT_ATTEMPTS && first === undefined; attempt++) {
+      if (this.stopping) return;
+      first = await this.tryConnect(port);
+      if (first === undefined) await sleep(CONNECT_DELAY_MS);
+    }
+    if (first === undefined) {
+      throw new Error("Could not reach scrcpy-server on the device. Check that the phone is unlocked and try again.");
+    }
+    this.video = first.socket;
+    this.control = this.deps.connect(port);
+    // The device answers clipboard requests on the control socket. Other messages are dropped.
+    const deviceMessages = new DeviceMessageParser();
+    this.control.on("data", (chunk: Buffer) => {
+      try {
+        for (const message of deviceMessages.feed(chunk)) {
+          if (message.type === "clipboard") this.onEvent({ type: "clipboard", text: message.text });
+        }
+      } catch (error) {
+        this.fail(error instanceof Error ? error.message : String(error));
+      }
+    });
+    this.control.on("error", () => undefined);
+
+    const parser = new VideoStreamParser({ dummyByte: true, deviceMeta: true });
+    const assembler = new VideoAssembler();
+    let running = false;
+    const handle = (chunk: Buffer) => {
+      for (const event of parser.feed(chunk)) {
+        switch (event.type) {
+          case "codec":
+            if (event.codecId !== CODEC_H264) this.fail("The device sent a video codec other than H.264.");
+            break;
+          case "disabled":
+            this.fail(event.error ? "scrcpy-server reported a configuration error." : "The device disabled video.");
+            break;
+          case "session":
+            this.width = event.width;
+            this.height = event.height;
+            assembler.session(event.width, event.height);
+            break;
+          case "packet":
+            for (const video of assembler.packet(event)) {
+              if (!running && video.type === "config") {
+                running = true;
+                this.onEvent({ type: "status", status: "running" });
+              }
+              this.onEvent(video);
+            }
+            break;
+          case "deviceName":
+            break;
+        }
+      }
+    };
+    handle(first.data);
+    this.video.on("data", handle);
+    this.video.on("close", () => {
+      if (!this.stopping) this.fail("The connection to the device closed.");
+    });
+    this.video.on("error", () => undefined);
+    this.video.resume();
+  }
+
+  private tryConnect(port: number): Promise<{ socket: Duplex; data: Buffer } | undefined> {
+    return new Promise((resolve) => {
+      const socket = this.deps.connect(port);
+      const onData = (data: Buffer) => {
+        socket.pause();
+        socket.off("close", onClose);
+        socket.off("error", onClose);
+        resolve({ socket, data });
+      };
+      const onClose = () => {
+        socket.off("data", onData);
+        socket.destroy();
+        resolve(undefined);
+      };
+      socket.once("data", onData);
+      socket.once("close", onClose);
+      socket.once("error", onClose);
+    });
+  }
+
+  private fail(message: string): void {
+    if (this.stopping) return;
+    this.shutdown();
+    this.onEvent({ type: "status", status: "error", message });
+  }
+
+  private shutdown(): void {
+    if (this.stopping) return;
+    this.stopping = true;
+    this.video?.destroy();
+    this.control?.destroy();
+    this.server?.kill();
+    if (this.port !== undefined) {
+      this.deps.runAdb(["-s", this.serial, "forward", "--remove", `tcp:${this.port}`]).catch(() => undefined);
+    }
+  }
+}
+
+/** Turns one validated input from the UI into control messages for the current video size. */
+export function encodeInput(input: ScreenInput, size: { width: number; height: number }): Uint8Array[] {
+  switch (input.kind) {
+    case "touch": {
+      const action = MotionAction[input.action];
+      return [encodeTouch(action, { x: input.x, y: input.y, ...size }, input.action === "up" ? 0 : 1)];
+    }
+    case "scroll":
+      return [encodeScroll({ x: input.x, y: input.y, ...size }, input.dx, input.dy)];
+    case "key": {
+      const meta = input.ctrl ? META_CTRL : 0;
+      return [encodeKeycode(KeyAction.down, input.keycode, 0, meta), encodeKeycode(KeyAction.up, input.keycode, 0, meta)];
+    }
+    case "text":
+      return encodeText(input.text);
+    case "clipboard":
+      // Paste needs the PC clipboard, which only the main process reads: see ScreenManager.paste.
+      return input.action === "paste" ? [] : [encodeGetClipboard(input.action === "copy" ? CopyKey.copy : CopyKey.cut)];
+  }
+}

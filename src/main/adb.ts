@@ -1,4 +1,5 @@
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
+import type { Readable } from "node:stream";
 import { parseDevices, type Device } from "../shared/devices.js";
 
 /** Thrown when adb exits with an error, times out, or cannot be started. */
@@ -6,17 +7,25 @@ export class AdbError extends Error {
   override name = "AdbError";
 }
 
+export interface RunOptions {
+  /** Defaults to the runner's timeout. Pushing over Wi-Fi can need longer. */
+  readonly timeoutMs?: number;
+}
+
 /** Runs adb with the given arguments and resolves with stdout. */
-export type AdbRunner = (args: readonly string[]) => Promise<Buffer>;
+export type AdbRunner = (args: readonly string[], options?: RunOptions) => Promise<Buffer>;
+
+const NOT_FOUND = "adb was not found. Install Android platform tools, or set ADB_PATH to adb's full path.";
 
 /** A runner that calls adb through execFile (never a shell), with a timeout. */
-export function createAdbRunner(adbPath: string, timeoutMs = 10_000): AdbRunner {
-  return (args) =>
+export function createAdbRunner(adbPath: string, defaultTimeoutMs = 10_000): AdbRunner {
+  return (args, options) =>
     new Promise<Buffer>((resolve, reject) => {
+      const timeout = options?.timeoutMs ?? defaultTimeoutMs;
       execFile(
         adbPath,
         [...args],
-        { encoding: "buffer", timeout: timeoutMs, maxBuffer: 64 * 1024 * 1024, windowsHide: true },
+        { encoding: "buffer", timeout, maxBuffer: 64 * 1024 * 1024, windowsHide: true },
         (error, stdout, stderr) => {
           if (error === null) {
             resolve(stdout);
@@ -25,9 +34,9 @@ export function createAdbRunner(adbPath: string, timeoutMs = 10_000): AdbRunner 
           const detail = stderr.toString("utf8").trim();
           let reason: string;
           if (error.code === "ENOENT") {
-            reason = "adb was not found. Install Android platform tools, or set ADB_PATH to adb's full path.";
+            reason = NOT_FOUND;
           } else if (error.killed === true) {
-            reason = `adb timed out after ${timeoutMs} ms.`;
+            reason = `adb timed out after ${timeout} ms.`;
           } else {
             reason = `adb ${args.join(" ")} failed${typeof error.code === "number" ? ` with code ${error.code}` : ""}.`;
           }
@@ -35,6 +44,22 @@ export function createAdbRunner(adbPath: string, timeoutMs = 10_000): AdbRunner 
         },
       );
     });
+}
+
+/** A long-running adb process, such as the scrcpy server started through `adb shell`. */
+export interface AdbProcess {
+  readonly stdout: Readable | null;
+  readonly stderr: Readable | null;
+  once(event: "exit", listener: (code: number | null) => void): unknown;
+  once(event: "error", listener: (error: Error) => void): unknown;
+  kill(): boolean;
+}
+
+/** Starts adb with an argument array (never a shell). It runs until it exits or is killed. */
+export type AdbSpawner = (args: readonly string[]) => AdbProcess;
+
+export function createAdbSpawner(adbPath: string): AdbSpawner {
+  return (args) => spawn(adbPath, [...args], { windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
 }
 
 export async function listDevices(run: AdbRunner): Promise<Device[]> {

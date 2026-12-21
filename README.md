@@ -23,9 +23,10 @@ agents: it opens a live view of every device an agent is using, draws each
 agent's cursor in its own colour, and shows exactly what it has access to
 (screen, cameras, microphone, device audio).
 
-> **Status: early, the API will change.** Right now Ghosthands lists the devices
-> adb can reach. Live screens come next, then agents. See the
-> [phases](docs/architecture.md#12-phases).
+> **Status: early, the API will change.** Right now you can see and use your
+> phones from Ghosthands: live screen, touch, scroll, keyboard, and Back, Home
+> and Recents. Agents come next. See the
+> [phases](docs/architecture.md#13-phases).
 
 ## What it will do
 
@@ -35,6 +36,9 @@ agent's cursor in its own colour, and shows exactly what it has access to
   the phone. Apps that refuse virtual displays run on the main screen.
 - **Screen, cameras, microphone, device audio** for agents, over MCP, with a
   permission prompt the first time and a visible badge while in use.
+- **Macros.** Record a sequence once and replay it, with parameters. Agents can
+  run a macro instead of spending a screenshot on every tap of a task they've
+  done before. The macro's cursor shows while it runs.
 - **Live tiles open by themselves** when an agent starts working on a device.
 - **One download.** scrcpy's device server is bundled. You need adb for now.
 - Later: your phone as a camera or mic for OBS, and playing phone games from
@@ -51,7 +55,9 @@ server on `localhost`. The design is in [docs/architecture.md](docs/architecture
 
 - Windows, macOS or Linux
 - An Android phone with USB debugging on, or an emulator
-- `adb` (Android platform tools) on your `PATH`, or set `ADB_PATH`
+- `adb` (Android platform tools). Ghosthands finds it in the Android SDK
+  (`ANDROID_HOME` or Android Studio's default folder) or on your `PATH`; set
+  `ADB_PATH` to use another one.
 
 There are no installers yet. To try it, run it from source.
 
@@ -66,7 +72,8 @@ pnpm install
 pnpm dev
 ```
 
-The first `pnpm dev` downloads Electron's binary (about 100 MB).
+The first `pnpm dev` downloads Electron's binary (about 100 MB) and the pinned
+scrcpy-server (about 700 KB, SHA-256 checked).
 
 ## Contributing
 

@@ -31,9 +31,10 @@
   },
   "scripts": {
     "prepare": "husky",
-    "dev": "install-electron && electron-vite dev",
+    "fetch:scrcpy": "node scripts/fetch-scrcpy-server.ts",
+    "dev": "install-electron && node scripts/fetch-scrcpy-server.ts && electron-vite dev",
     "build": "electron-vite build",
-    "preview": "install-electron && electron-vite preview",
+    "preview": "install-electron && node scripts/fetch-scrcpy-server.ts && electron-vite preview",
     "typecheck": "tsc -p tsconfig.node.json && tsc -p tsconfig.web.json",
     "lint": "oxlint",
     "test": "vitest run",

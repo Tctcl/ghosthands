@@ -4,3 +4,5 @@ dist
 *.tsbuildinfo
 .env*
 coverage
+resources/scrcpy-server
+resources/*.tmp

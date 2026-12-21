@@ -1,0 +1,61 @@
+/** Input the user sends to a device's screen. Positions are in video pixels. */
+export type ScreenInput =
+  | { readonly kind: "touch"; readonly action: "down" | "move" | "up"; readonly x: number; readonly y: number }
+  | { readonly kind: "scroll"; readonly x: number; readonly y: number; readonly dx: number; readonly dy: number }
+  | { readonly kind: "key"; readonly keycode: number; readonly ctrl: boolean }
+  | { readonly kind: "text"; readonly text: string }
+  /** Paste sends the PC clipboard to the phone and pastes it; copy and cut bring the phone's selection to the PC. */
+  | { readonly kind: "clipboard"; readonly action: "paste" | "copy" | "cut" };
+
+/** What the main process tells the window about a device's screen. */
+export type ScreenEvent =
+  | {
+      readonly serial: string;
+      readonly kind: "status";
+      readonly status: "starting" | "running" | "stopped" | "error";
+      readonly message?: string;
+    }
+  | { readonly serial: string; readonly kind: "config"; readonly codec: string; readonly width: number; readonly height: number }
+  | { readonly serial: string; readonly kind: "frame"; readonly key: boolean; readonly pts: number; readonly data: Uint8Array };
+
+/** Android key codes the UI sends. */
+export const AndroidKey = {
+  home: 3,
+  /** KEYCODE_A; the letters follow in order up to KEYCODE_Z (54). */
+  a: 29,
+  back: 4,
+  dpadUp: 19,
+  dpadDown: 20,
+  dpadLeft: 21,
+  dpadRight: 22,
+  tab: 61,
+  enter: 66,
+  del: 67,
+  pageUp: 92,
+  pageDown: 93,
+  escape: 111,
+  forwardDel: 112,
+  moveHome: 122,
+  moveEnd: 123,
+  appSwitch: 187,
+} as const;
+
+/**
+ * Maps a pointer position on the displayed video to video pixels, clamped to the frame.
+ * `rect` is the element's box on screen; the video fills it exactly (same aspect ratio).
+ */
+function clamp(value: number, max: number): number {
+  return Math.min(Math.max(value, 0), max - 1);
+}
+
+export function toVideoPosition(
+  clientX: number,
+  clientY: number,
+  rect: { left: number; top: number; width: number; height: number },
+  video: { width: number; height: number },
+): { x: number; y: number } {
+  return {
+    x: clamp(Math.round(((clientX - rect.left) / rect.width) * video.width), video.width),
+    y: clamp(Math.round(((clientY - rect.top) / rect.height) * video.height), video.height),
+  };
+}

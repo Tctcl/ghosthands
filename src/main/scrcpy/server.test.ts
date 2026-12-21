@@ -1,0 +1,37 @@
+import { describe, expect, it } from "vitest";
+import { DEFAULT_VIDEO_OPTIONS, parseForwardPort, randomScid, serverShellArgs, socketName } from "./server.js";
+
+describe("server helpers", () => {
+  it("names the socket with the scid as 8 hex digits", () => {
+    expect(socketName(0x1a2b)).toBe("scrcpy_00001a2b");
+  });
+
+  it("keeps random scids within 31 bits", () => {
+    for (let i = 0; i < 100; i++) {
+      const scid = randomScid();
+      expect(scid).toBeGreaterThanOrEqual(0);
+      expect(scid).toBeLessThan(0x80000000);
+    }
+  });
+
+  it("builds the server command with the pinned version first", () => {
+    const args = serverShellArgs("5.1", 0xabc, DEFAULT_VIDEO_OPTIONS);
+    expect(args.slice(0, 6)).toEqual([
+      "CLASSPATH=/data/local/tmp/ghosthands-scrcpy-server.jar",
+      "app_process",
+      "/",
+      "com.genymobile.scrcpy.Server",
+      "5.1",
+      "scid=00000abc",
+    ]);
+    expect(args).toContain("tunnel_forward=true");
+    expect(args).toContain("audio=false");
+    expect(args).toContain("max_size=1920");
+  });
+
+  it("reads the port adb forward picked", () => {
+    expect(parseForwardPort("27183\n")).toBe(27183);
+    expect(() => parseForwardPort("")).toThrow(/no port/);
+    expect(() => parseForwardPort("error: device offline")).toThrow(/no port/);
+  });
+});

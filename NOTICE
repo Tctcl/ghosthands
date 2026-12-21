@@ -8,7 +8,9 @@ This product includes or will include third-party software:
   Copyright (C) 2018 Genymobile
   Copyright (C) 2018-2026 Romain Vimont
   Licensed under the Apache License, Version 2.0.
-  Not bundled yet. When it is, the installer includes its licence text.
+  Pinned to version 5.1 (scrcpy-server.json, SHA-256 checked) and pushed to
+  the device at run time. Licence text: licenses/scrcpy-LICENSE.txt.
+  Installers will include both.
 
 - Geist and Geist Mono
   Copyright 2024 The Geist Project Authors (https://github.com/vercel/geist-font)

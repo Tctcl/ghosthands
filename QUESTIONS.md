@@ -7,7 +7,7 @@ for now.
 
 1. **Bundling adb.** scrcpy's Windows release ships adb, but Google's
    platform-tools terms restrict redistribution. **For now:** use the user's
-   adb (`PATH` or `ADB_PATH`). **Lean:** if none is found, offer to download
+   adb, found through `ADB_PATH`, the Android SDK or `PATH` (phase 2). **Lean:** if none is found, offer to download
    platform-tools from Google on first run after showing Google's terms, like
    Android Studio does. Worth checking the terms properly before choosing.
 2. **Code signing.** Unsigned Windows installers trigger SmartScreen warnings,
@@ -42,9 +42,55 @@ for now.
    (about 100 MB) and skips it after that. CI never needs it.
    `pnpm-workspace.yaml` only denies esbuild's install script, which isn't
    needed.
-10. **Device list polls** `adb devices -l` every 2 s in phase 1. Phase 2 moves
-    to `adb track-devices`.
+10. **Device list polls** `adb devices -l` every 2 s. Phase 2 kept polling;
+    `adb track-devices` can come with phase 3, when agents need instant
+    connect and disconnect events.
 11. **Release workflow** only runs release-please (changelog, tags) for now.
     Installer builds come with packaging in phase 6.
 12. **Engines:** `"node": ">=26.15.0"` because this is an app, not a library,
     so only contributors need Node.
+
+## Phase 2
+
+13. **scrcpy version.** Pinned to 5.1 (released 2026-12-11), the latest. Its
+    protocol has a *session* header (frame size on every encoder restart)
+    that older versions don't have, so the parser follows 5.1 exactly.
+    Updating scrcpy means updating `scrcpy-server.json` and checking the
+    protocol in `src/main/scrcpy/`.
+14. **Leftover port forwards after a crash.** On a normal quit every session
+    removes its `adb forward`. If the app is killed, the forward stays in the
+    adb server (the scrcpy server on the phone still exits). It's harmless,
+    but it piles up. Option: remember the ports in the app's data folder and
+    remove them on the next start.
+15. **Tested so far:** on an Android 17 emulator, the live screen, fitting it
+    to the window, Back, Home, Recents, and cleanup on quit. **Not tested by
+    me, tested by Luke on a Pixel 7 Pro:** touch, drag, scroll and typing.
+    **Not tested yet:** rotation. The
+    encoders for those messages are unit-tested against scrcpy 5.1's
+    byte layout.
+16. **Slow first frame on the emulator.** The emulator took about 20 s to
+    show the first frame (software encoding). Real phones are usually
+    under a second. If it's slow on phones too, show progress or lower the
+    first-frame size.
+17. **Your phone was attached during testing** (Pixel 7 Pro). The app no
+    longer starts a screen by itself, so it wasn't touched: nothing was
+    pushed to it.
+
+## Clipboard and macros
+
+18. **Clipboard is explicit, both ways.** Ctrl+V in a screen reads the PC
+    clipboard (in the main process, never the window) and pastes it on the
+    phone. Ctrl+C and Ctrl+X copy or cut the phone's selection to the PC.
+    Automatic clipboard sync stays off, so nothing on either clipboard moves
+    unless the user presses the keys. Agents (phase 3) get no clipboard access
+    unless we decide otherwise. **Tested:** works on a Pixel 7 Pro
+    (confirmed by Luke, 2026-12-21).
+19. **Macros come after phase 3**, because their reliable form needs
+    `ui_tree` (to tap elements by text or id instead of position) and the
+    action log (so agents can save what they just did). **Could ship
+    earlier:** position-only recording and replay by the user. It's simpler,
+    but it breaks when the screen layout changes. **Lean:** wait and do it
+    properly.
+20. **Agent-saved macros are drafts** that the user approves once before they
+    can run. **Alternative:** let them run at once but mark them. **Lean:**
+    approval, since a macro replays input without the agent looking.
