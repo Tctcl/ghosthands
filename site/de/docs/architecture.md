@@ -2,7 +2,7 @@
 title: Architektur
 description: Die Teile von Ghosthands und wie sie miteinander reden.
 sidebar:
-  order: 3
+  order: 4
   label: Architektur
 ---
 
@@ -28,6 +28,8 @@ der einzige Teil, der adb startet oder Sockets öffnet.
   anlegen, Server per `adb shell` starten, dann einen Video-Socket und einen Control-Socket verbinden.
 - Zerlegt den Videostream (im Format von scrcpy 5.1) in H.264-Frames und schickt sie ans Fenster.
 - Übersetzt deine Klicks und Tasten in Control-Nachrichten von scrcpy.
+- Betreibt den MCP server auf `127.0.0.1` und die Agenten-Zentrale: ein Token, Rechte, Pause, Aktionsprotokoll und
+  eine Sperre, damit pro Gerät immer nur eine Agenten-Aktion läuft.
 - Liest die PC-Zwischenablage, wenn du Strg+V drückst, und schreibt sie, wenn das Smartphone auf Strg+C oder Strg+X
   antwortet.
 - Prüft jede Nachricht aus dem Fenster (Seriennummern, Form und Wertebereich der Eingaben), bevor es etwas tut.
@@ -55,8 +57,29 @@ der Nutzung den SHA-256-Hash.
 6. Deine Eingaben gehen den umgekehrten Weg: Fenster, Main, Control-Socket.
 7. Beim Schließen stoppt Main den Server und entfernt die Portweiterleitung.
 
-## Noch nicht gebaut
+## Agenten und MCP
 
-Das Design sieht einen MCP server im Main-Prozess vor, nur auf `127.0.0.1`, mit Token und Rechten pro Agent, und
-Agenten-Cursor im Fenster. Davon existiert noch nichts. Den Plan findest du im
-[Design-Dokument](https://github.com/Tctcl/ghosthands/blob/main/docs/architecture.md).
+Der MCP server läuft im Main-Prozess als zustandsbehaftetes Streamable HTTP auf `127.0.0.1`, standardmäßig unter
+`http://127.0.0.1:47110/mcp` (`GHOSTHANDS_MCP_PORT` ändert den Port). Ein Token schützt den Server. Jede MCP-Session
+wird vom Client benannt: Ein Agent startet mit dem Namen des Clients und kann ihn mit `set_nickname` ändern. Bei
+jeder Anfrage prüft der Server das Token, den Host-Header und dass kein Browser-Origin sie geschickt hat.
+
+Die Zentrale kümmert sich um den Rest rund um diese Sessions: Rechte pro Agent und Gerät (view und control),
+Strg+Alt+P zum Pausieren, Agenten-Cursor und Präsenz-Badges im Fenster sowie das Aktionsprotokoll unter
+`logs/actions.jsonl` im Datenordner der App. Eine Sperre pro Gerät sorgt dafür, dass immer nur eine Agenten-Aktion
+gleichzeitig auf einem Gerät läuft.
+
+Screenshots kommen aus dem dekodierten Video des Fensters, nicht aus adb: Das Fenster dekodiert auch weiter, wenn es
+minimiert ist, und Main skaliert das neueste Bild so, dass die längste Seite höchstens 1280 Pixel misst. Die Tools und
+die Einrichtung stehen unter [Agent verbinden](../agents/).
+
+## Geplant
+
+- Eine stdio-Brücke für MCP-Clients, die nur lokale Befehle starten, etwa Claude Desktop.
+- Eine schlichte HTTP-Script-API und typisierte SDKs für Skripte in TypeScript und Python.
+- Modi: Nutzung, Kamera/Mikro/Lautsprecher und Spiele.
+- Rooms: ein virtuelles Display pro Agent mit dem Hauptbildschirm als Rückfall.
+- Kamera-, Mikrofon- und Geräte-Audio-Streams für Agenten.
+
+Das komplette Design steht im
+[Design-Dokument](https://github.com/Tctcl/ghosthands/blob/main/docs/architecture.md) (auf Englisch).

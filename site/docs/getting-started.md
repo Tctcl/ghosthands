@@ -74,4 +74,10 @@ stops the server on the phone and removes the adb port forward it made.
 Found a bug? Open an [issue](https://github.com/Tctcl/ghosthands/issues) with the app version or commit, your OS,
 the phone model and the steps to reproduce.
 
-Next: [Architecture](../architecture/).
+## 6. Connect an agent
+
+To let an MCP client use the phone, open **Agents** in Ghosthands, copy the URL and token, and use **Configure
+agents** or add the client by hand. The [Connect an agent](../agents/) page covers setup, permissions and the tools
+the agent gets.
+
+Next: [Connect an agent](../agents/).

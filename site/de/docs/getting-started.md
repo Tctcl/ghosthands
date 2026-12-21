@@ -74,4 +74,10 @@ stoppt Ghosthands den Server auf dem Smartphone und entfernt die adb-Portweiterl
 Einen Fehler gefunden? Leg ein [Issue](https://github.com/Tctcl/ghosthands/issues) an, mit App-Version oder Commit,
 Betriebssystem, Smartphone-Modell und den Schritten, mit denen sich der Fehler wiederholen lässt.
 
-Weiter mit: [Architektur](../architecture/).
+## 6. Agent verbinden
+
+Wenn ein MCP-Client das Smartphone nutzen soll, öffne in Ghosthands **Agents**, kopiere URL und Token und nutze
+**Configure agents** oder trag den Client von Hand ein. Auf der Seite [Agent verbinden](../agents/) stehen
+Einrichtung, Rechte und die Tools, die der Agent bekommt.
+
+Weiter mit: [Agent verbinden](../agents/).
