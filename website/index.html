@@ -1,0 +1,362 @@
+<!doctype html>
+<html lang="en" class="no-js">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ghosthands: Android automation you can watch</title>
+  <meta name="description" content="Ghosthands is a free, open-source desktop app for using, automating and playing your Android phone from your PC. AI agents connect over MCP, and you see every touch.">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#0f1115">
+  <link rel="icon" type="image/svg+xml" href="assets/ghosthands-app-icon.svg">
+  <link rel="preload" href="fonts/bricolage-grotesque-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/geist-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Ghosthands">
+  <meta property="og:title" content="Ghosthands: Android automation you can watch">
+  <meta property="og:description" content="A free, open-source desktop app for using, automating and playing your Android phone from your PC. AI agents connect over MCP, and you see every touch.">
+  <meta property="og:image" content="assets/ghosthands-app-icon.svg">
+  <meta name="twitter:card" content="summary">
+  <link rel="stylesheet" href="styles.css">
+  <script src="site.js" defer></script>
+</head>
+<body>
+  <svg class="svg-sprite" aria-hidden="true" focusable="false">
+    <symbol id="ghosthand-cursor" viewBox="0 0 64 64">
+      <g fill="currentColor">
+        <rect x="20" y="5" width="10" height="30" rx="5"/>
+        <circle cx="37.5" cy="22.5" r="5.5"/>
+        <circle cx="46" cy="27.5" r="5"/>
+        <path d="M14 38A18 18 0 0 1 50 38V52A6 6 0 0 1 38 52A6 6 0 0 1 26 52A6 6 0 0 1 14 52Z"/>
+      </g>
+      <ellipse class="ghost-eyes" cx="27" cy="40" rx="2.6" ry="3.6"/>
+      <ellipse class="ghost-eyes" cx="37" cy="40" rx="2.6" ry="3.6"/>
+    </symbol>
+  </svg>
+
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="wrap site-header__inner">
+      <a class="brand" href="#top">
+        <img class="brand__mark" src="assets/ghosthands-mark-on-dark.svg" alt="" width="32" height="32">
+        <span class="brand__name">Ghosthands</span>
+      </a>
+      <nav class="site-nav" aria-label="Main">
+        <a href="#modes">Modes</a>
+        <a href="#unseen">Nothing unseen</a>
+        <a href="#agents">Agents and scripts</a>
+        <a href="#open-source">Open source</a>
+        <a class="site-nav__github" href="https://github.com/Tctcl/ghosthands">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero" id="top" aria-labelledby="hero-title">
+      <div class="hero__grid" aria-hidden="true"></div>
+      <div class="wrap hero__inner">
+        <div class="hero__copy">
+          <p class="eyebrow">Free and open-source desktop app</p>
+          <h1 class="hero__wordmark" id="hero-title">Ghosthands</h1>
+          <p class="hero__tagline">Your phone, on your PC.</p>
+          <p class="hero__lead">Control your Android phone from your PC with mouse and keyboard, or connect AI agents over MCP and watch every touch they make. Nothing acts on your phone unseen.</p>
+          <p class="status-line"><span class="status-line__dot" aria-hidden="true"></span>Early: the app changes without notice.</p>
+          <div class="hero__actions">
+            <a class="btn btn--primary" href="https://github.com/Tctcl/ghosthands">Get it on GitHub</a>
+            <a class="btn btn--ghost" href="https://tctcl.de/apps/ghosthands/">Docs</a>
+          </div>
+          <ul class="hero__facts" aria-label="At a glance">
+            <li>Runs on Windows today</li>
+            <li>MIT licence</li>
+            <li>No installer yet: run from source</li>
+          </ul>
+        </div>
+
+        <div class="hero__mock">
+          <figure class="phone-scene">
+            <div class="phone" role="img" aria-label="A phone screen showing a sign-in page. A mint ghost-hand cursor labelled claude-code taps Sign in, and an amber ghost-hand cursor labelled codex taps Continue as guest.">
+              <div class="phone__screen" aria-hidden="true">
+                <div class="mock-status">
+                  <span class="mock-status__dot"></span>
+                  <span class="mock-status__notch"></span>
+                  <span class="mock-status__dot"></span>
+                </div>
+
+                <div class="mock-app">
+                  <div class="mock-app__badge">
+                    <svg viewBox="0 0 64 64" width="26" height="26" aria-hidden="true" focusable="false"><use href="#ghosthand-cursor"/></svg>
+                  </div>
+                  <p class="mock-app__title">Welcome back</p>
+                  <div class="mock-field"><span></span></div>
+                  <div class="mock-field mock-field--short"><span></span></div>
+                  <div class="mock-btn mock-btn--primary">
+                    Sign in
+                    <span class="ripple ripple--mint"></span>
+                  </div>
+                  <div class="mock-btn mock-btn--quiet">
+                    Continue as guest
+                    <span class="ripple ripple--amber"></span>
+                  </div>
+                </div>
+
+                <div class="mock-tabbar">
+                  <span class="is-active"></span>
+                  <span></span>
+                  <span></span>
+                </div>
+
+                <div class="mock-cursor mock-cursor--mint">
+                  <svg class="mock-cursor__hand" viewBox="0 0 64 64" aria-hidden="true" focusable="false"><use href="#ghosthand-cursor"/></svg>
+                  <span class="mock-cursor__label">claude-code</span>
+                </div>
+                <div class="mock-cursor mock-cursor--amber">
+                  <svg class="mock-cursor__hand" viewBox="0 0 64 64" aria-hidden="true" focusable="false"><use href="#ghosthand-cursor"/></svg>
+                  <span class="mock-cursor__label">codex</span>
+                </div>
+              </div>
+            </div>
+            <figcaption class="phone-scene__caption">Agents on one phone. Each keeps its own colour and cursor.</figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="modes" aria-labelledby="modes-title">
+      <div class="wrap">
+        <header class="section__head">
+          <p class="eyebrow">Modes</p>
+          <h2 id="modes-title">One app for you and your agents.</h2>
+          <p class="section__lead">Ghosthands is organised around four modes. Use and Agents are what the early app does today. Camera, mic, speaker and Games are planned and not built yet.</p>
+        </header>
+
+        <div class="mode-grid">
+          <article class="card mode-card">
+            <div class="mode-card__head">
+              <span class="mode-card__icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" focusable="false"><rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/></svg>
+              </span>
+              <span class="badge badge--now">Works today</span>
+            </div>
+            <h3>Use</h3>
+            <p>Your phone on your PC, live. Tap and scroll with the mouse, type with the keyboard, paste with Ctrl+V, and copy or cut back to the PC with Ctrl+C or Ctrl+X. Back, Home and Recents are in the window.</p>
+          </article>
+
+          <article class="card mode-card">
+            <div class="mode-card__head">
+              <span class="mode-card__icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M5 3l13 6.5-5.5 1.8L10.5 17z"/><circle cx="17.5" cy="17.5" r="2.5"/></svg>
+              </span>
+              <span class="badge badge--now">Works today</span>
+            </div>
+            <h3>Agents</h3>
+            <p>AI agents connect over MCP, each with its own name and colour. They can see the screen, read the UI tree, tap, swipe, type, press keys and launch apps. The first time an agent looks at or controls a device, it asks you.</p>
+          </article>
+
+          <article class="card mode-card mode-card--planned">
+            <div class="mode-card__head">
+              <span class="mode-card__icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M4 7h3l1.5-2h7L17 7h3v12H4z"/><circle cx="12" cy="13" r="3.5"/></svg>
+              </span>
+              <span class="badge badge--planned">Planned</span>
+            </div>
+            <h3>Camera, mic, speaker</h3>
+            <p>Send the phone's cameras and microphone to your PC and to OBS, and play device audio on the PC. Agents can ask for the same streams, with a permission prompt and a live badge while they are in use.</p>
+          </article>
+
+          <article class="card mode-card mode-card--planned">
+            <div class="mode-card__head">
+              <span class="mode-card__icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M7 8h10a5 5 0 0 1 4.5 7.2l-.8 2a2.5 2.5 0 0 1-4.5.4L15 16H9l-1.2 1.6a2.5 2.5 0 0 1-4.5-.4l-.8-2A5 5 0 0 1 7 8z"/><path d="M8 11v4M6 13h4"/><circle cx="16.5" cy="12" r=".8"/></svg>
+              </span>
+              <span class="badge badge--planned">Planned</span>
+            </div>
+            <h3>Games</h3>
+            <p>Play phone games from your PC with key and gamepad mapping. Macros and MCP tools for game-playing agents are planned alongside it.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section--alt" id="unseen" aria-labelledby="unseen-title">
+      <div class="wrap">
+        <header class="section__head">
+          <p class="eyebrow">The core rule</p>
+          <h2 id="unseen-title">Nothing acts unseen.</h2>
+          <p class="section__lead">An agent can tap, swipe and type on your phone. You see all of it while it happens, and you can stop it at any time.</p>
+        </header>
+
+        <div class="unseen-grid">
+          <article class="unseen-card">
+            <div class="demo demo--cursors" aria-hidden="true">
+              <div class="cursor-sample cursor-sample--mint">
+                <svg viewBox="0 0 64 64" width="26" height="26" focusable="false"><use href="#ghosthand-cursor"/></svg>
+                <span class="cursor-sample__label">claude-code</span>
+              </div>
+              <div class="cursor-sample cursor-sample--amber">
+                <svg viewBox="0 0 64 64" width="26" height="26" focusable="false"><use href="#ghosthand-cursor"/></svg>
+                <span class="cursor-sample__label">codex</span>
+              </div>
+            </div>
+            <div class="unseen-card__text">
+              <h3>Cursors in each agent's colour</h3>
+              <p>Each agent gets a name and its own colour. Its ghost-hand cursor is drawn on the phone tile, with a ripple for a tap and a fading trail for a swipe. You can tell agents apart at a glance.</p>
+            </div>
+          </article>
+
+          <article class="unseen-card">
+            <div class="demo demo--prompt" aria-hidden="true">
+              <p class="prompt__line"><span class="agent-chip agent-chip--mint">claude-code</span> wants to control</p>
+              <p class="prompt__device">Pixel phone</p>
+              <div class="prompt__buttons">
+                <span class="demo-btn demo-btn--primary">Allow once</span>
+                <span class="demo-btn">Allow for this session</span>
+                <span class="demo-btn">Deny</span>
+              </div>
+            </div>
+            <div class="unseen-card__text">
+              <h3>They ask before they act</h3>
+              <p>The first time an agent looks at or controls a device, Ghosthands asks you. Choose Allow once, Allow for this session or Deny. Answers last until the app quits.</p>
+            </div>
+          </article>
+
+          <article class="unseen-card">
+            <div class="demo demo--pause" aria-hidden="true">
+              <span class="key">Ctrl</span>
+              <span class="key__plus">+</span>
+              <span class="key">Alt</span>
+              <span class="key__plus">+</span>
+              <span class="key key--accent">P</span>
+            </div>
+            <div class="unseen-card__text">
+              <h3>One shortcut stops every agent</h3>
+              <p>Press Ctrl+Alt+P, or the Pause button, and every agent stops at once. The shortcut is registered system-wide while Ghosthands runs, so it works even when the app is not focused.</p>
+            </div>
+          </article>
+
+          <article class="unseen-card">
+            <div class="demo demo--log" aria-hidden="true">
+              <p class="log-line"><span class="log-agent log-agent--mint">claude-code</span> tap</p>
+              <p class="log-line"><span class="log-agent log-agent--amber">codex</span> screenshot</p>
+              <p class="log-line"><span class="log-agent log-agent--mint">claude-code</span> type_text <span class="log-note">length only</span></p>
+            </div>
+            <div class="unseen-card__text">
+              <h3>Every action is written down</h3>
+              <p>The action log records the agent, device, time and arguments of each action in <code>logs/actions.jsonl</code>. Typed text is never written to it, only its length.</p>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="agents" aria-labelledby="agents-title">
+      <div class="wrap">
+        <header class="section__head">
+          <p class="eyebrow">For agents, scripts and you</p>
+          <h2 id="agents-title">Connect an agent, or write a script.</h2>
+          <p class="section__lead">Agents talk to Ghosthands over MCP today. Scripts, a plain HTTP API and SDKs are planned, and they will follow the same rules: permissions, cursors, pause and the action log.</p>
+        </header>
+
+        <div class="agents-grid">
+          <article class="panel panel--now">
+            <div class="panel__head">
+              <h3>MCP for agents</h3>
+              <span class="badge badge--now">Works today</span>
+            </div>
+            <p>Ghosthands runs an MCP server on your PC at <code>http://127.0.0.1:47110/mcp</code>. The Agents panel in the app shows the address and token; give both to your MCP client.</p>
+            <p>Agents can list devices, take screenshots, read the UI tree, tap, swipe, type, press keys and launch apps. There is no raw shell tool.</p>
+            <div class="code">
+              <div class="code__bar">
+                <span class="code__label">Claude Code</span>
+                <button class="copy-btn js-only" type="button" data-copy="mcp-command">Copy</button>
+              </div>
+              <pre tabindex="0"><code id="mcp-command">claude mcp add --transport http ghosthands http://127.0.0.1:47110/mcp --header "Authorization: Bearer &lt;token&gt;"</code></pre>
+            </div>
+          </article>
+
+          <article class="panel panel--planned">
+            <div class="panel__head">
+              <h3>Script API and SDKs</h3>
+              <span class="badge badge--planned">Planned</span>
+            </div>
+            <p>Planned: a local HTTP API next to MCP for scripts, with the same token, permission prompts, cursors, pause and action log. TypeScript and Python SDKs are planned on top of it.</p>
+            <div class="code code--planned">
+              <div class="code__bar">
+                <span class="code__label">Planned API sketch (not built yet)</span>
+              </div>
+              <pre tabindex="0"><code><span class="tok-kw">from</span> ghosthands <span class="tok-kw">import</span> Ghosthands
+
+gh = Ghosthands()
+phone = gh.device()
+phone.tap_element(<span class="tok-str">"Sign in"</span>)</code></pre>
+            </div>
+            <p class="fine">This snippet shows the kind of code the planned Python SDK may offer. It does not run today.</p>
+          </article>
+        </div>
+
+        <p class="agents-note">When an agent is working, you stay in charge: click into a phone tile to take over, and Ctrl+Alt+P pauses every agent. Macros that record a sequence once and replay it, with a visible cursor while they run, are planned.</p>
+        <p class="visually-hidden" role="status" aria-live="polite" id="copy-status"></p>
+      </div>
+    </section>
+
+    <section class="section section--alt" id="open-source" aria-labelledby="open-source-title">
+      <div class="wrap open-source">
+        <div class="open-source__copy">
+          <p class="eyebrow">Open source</p>
+          <h2 id="open-source-title">Free, MIT licensed, built on scrcpy.</h2>
+          <p>I built Ghosthands in the open and released it under the MIT licence. It runs scrcpy's small server on the phone, so it stands on scrcpy by Genymobile and Romain Vimont, licensed under Apache-2.0.</p>
+          <p>No installers yet. To try it, clone the repository and run it from source with pnpm. The README has the steps, including what you need for adb.</p>
+          <div class="hero__actions">
+            <a class="btn btn--primary" href="https://github.com/Tctcl/ghosthands">Get it on GitHub</a>
+            <a class="btn btn--ghost" href="https://tctcl.de/apps/ghosthands/">Docs</a>
+          </div>
+        </div>
+
+        <aside class="credits" aria-labelledby="credits-title">
+          <h3 id="credits-title">Credits and licences</h3>
+          <dl>
+            <div>
+              <dt>Ghosthands</dt>
+              <dd>MIT licence. Free to use, change and share.</dd>
+            </div>
+            <div>
+              <dt>scrcpy</dt>
+              <dd>Genymobile and Romain Vimont, Apache-2.0. Ghosthands runs the bundled scrcpy server on the phone.</dd>
+            </div>
+            <div>
+              <dt>Fonts</dt>
+              <dd>Bricolage Grotesque and Geist, SIL Open Font License. Self-hosted here, with no third-party requests.</dd>
+            </div>
+          </dl>
+          <p class="fine">Third-party notices are in the repository's NOTICE file.</p>
+        </aside>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <div class="site-footer__inner">
+        <div class="site-footer__left">
+          <a class="brand" href="#top">
+            <img class="brand__mark" src="assets/ghosthands-mark-on-dark.svg" alt="" width="32" height="32">
+            <span class="brand__name">Ghosthands</span>
+          </a>
+          <p class="fine">Free and open source under the MIT licence.</p>
+        </div>
+        <nav class="site-footer__links" aria-label="Footer">
+          <a href="https://github.com/Tctcl/ghosthands">GitHub</a>
+          <a href="https://tctcl.de/apps/ghosthands/">Docs</a>
+        </nav>
+      </div>
+      <div class="site-footer__bottom">
+        <div class="site-footer__legal">
+          <!-- TODO(Luke): link the real Impressum and privacy pages -->
+          <a href="#impressum-todo">Impressum</a>
+          <a href="#impressum-todo">Datenschutz</a>
+        </div>
+        <p class="fine">© 2026 Luke Hohlin (tctcl)</p>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>
