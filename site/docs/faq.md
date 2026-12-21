@@ -1,6 +1,6 @@
 ---
 title: FAQ
-description: Answers to common questions about Ghosthands: platforms, iPhone, macOS, Wi-Fi adb, Windows 10 camera limits, SmartScreen, scrcpy and the roadmap.
+description: "Answers to common questions about Ghosthands: platforms, iPhone, macOS, Wi-Fi adb, Windows 10 camera limits, SmartScreen, scrcpy and the roadmap."
 sidebar:
   order: 14
   label: FAQ

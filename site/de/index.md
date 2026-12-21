@@ -1,6 +1,6 @@
 ---
 title: Ghosthands
-description: Dokumentation für Ghosthands: Dein Android-Smartphone vom PC aus nutzen, automatisieren und bespielen, mit KI-Agenten über MCP vor deinen Augen.
+description: "Dokumentation für Ghosthands: Dein Android-Smartphone vom PC aus nutzen, automatisieren und bespielen, mit KI-Agenten über MCP vor deinen Augen."
 hero:
   tagline: Sieh zu, wie deine Agenten dein Smartphone bedienen.
   image:

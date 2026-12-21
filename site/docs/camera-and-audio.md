@@ -1,6 +1,6 @@
 ---
 title: Camera, mic and speaker
-description: Camera and audio mode for Ghosthands on Windows 10, Windows 11 and Linux: phone cameras as a virtual camera, the phone mic as a PC microphone, and audio routing.
+description: "Camera and audio mode for Ghosthands on Windows 10, Windows 11 and Linux: phone cameras as a virtual camera, the phone mic as a PC microphone, and audio routing."
 sidebar:
   order: 5
   label: Camera, mic and speaker

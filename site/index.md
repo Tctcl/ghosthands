@@ -1,6 +1,6 @@
 ---
 title: Ghosthands
-description: Documentation for Ghosthands: use, automate and play your Android phone from your PC, with AI agents over MCP in plain sight.
+description: "Documentation for Ghosthands: use, automate and play your Android phone from your PC, with AI agents over MCP in plain sight."
 hero:
   tagline: Watch your agents use your phone.
   image:

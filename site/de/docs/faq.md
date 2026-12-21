@@ -1,6 +1,6 @@
 ---
 title: FAQ
-description: Antworten auf häufige Fragen zu Ghosthands: Plattformen, iPhone, macOS, WLAN-adb, Kamera-Grenzen unter Windows 10, SmartScreen, scrcpy und Roadmap.
+description: "Antworten auf häufige Fragen zu Ghosthands: Plattformen, iPhone, macOS, WLAN-adb, Kamera-Grenzen unter Windows 10, SmartScreen, scrcpy und Roadmap."
 sidebar:
   order: 14
   label: FAQ

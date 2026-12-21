@@ -1,6 +1,6 @@
 ---
 title: Kamera, Mikrofon und Lautsprecher
-description: Kamera- und Audio-Modus für Ghosthands unter Windows 10, Windows 11 und Linux: Smartphone-Kameras als virtuelle Kamera, das Smartphone-Mikrofon als PC-Mikrofon und Audio-Routing.
+description: "Kamera- und Audio-Modus für Ghosthands unter Windows 10, Windows 11 und Linux: Smartphone-Kameras als virtuelle Kamera, das Smartphone-Mikrofon als PC-Mikrofon und Audio-Routing."
 sidebar:
   order: 5
   label: Kamera, Mikrofon und Lautsprecher
