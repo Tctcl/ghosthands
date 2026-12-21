@@ -1,0 +1,736 @@
+import { z } from "zod";
+import {
+  macroIdSchema,
+  macroKeyModifiersSchema,
+  macroKeySchema,
+  macroNameSchema,
+  macroSchema,
+  macroStepListSchema,
+  normalizedPointSchema,
+} from "../macros.js";
+import { isWifiAddress } from "../wifi.js";
+
+/** adb serials: USB serials, host:port, emulator-NNNN, mDNS names with dots and underscores. */
+export const serialSchema = z
+  .string()
+  .min(1)
+  .max(200)
+  .regex(/^[A-Za-z0-9._:-]+$/, "not an adb serial");
+
+/** A room id or display id: "main" or a room such as room-1. */
+export const roomIdSchema = z
+  .string()
+  .min(1)
+  .max(64)
+  .regex(/^[A-Za-z0-9._:-]+$/, "not a room or display id");
+
+export const coordinateSchema = z.number().int().min(0).max(16384);
+export const thenUiTreeSchema = z.boolean().optional();
+export const packageNameSchema = z
+  .string()
+  .regex(/^[A-Za-z][\w]*(\.[A-Za-z][\w]*)+$/, "a package name such as com.android.chrome");
+
+export const selectorFields = {
+  text: z.string().min(1).max(500).optional(),
+  resource_id: z.string().min(1).max(500).optional(),
+  content_description: z.string().min(1).max(500).optional(),
+  class: z.string().min(1).max(200).optional(),
+};
+
+export const selectorRefine = {
+  message: "give at least one of text, resource_id, content_description or class",
+  path: ["text"],
+};
+
+export function hasSelector(value: {
+  readonly text?: string | undefined;
+  readonly resource_id?: string | undefined;
+  readonly content_description?: string | undefined;
+  readonly class?: string | undefined;
+}): boolean {
+  return (
+    value.text !== undefined ||
+    value.resource_id !== undefined ||
+    value.content_description !== undefined ||
+    value.class !== undefined
+  );
+}
+
+/** A deep link or web URL: a lowercase scheme, no whitespace or quotes, at most 2000 characters. */
+export const uriSchema = z
+  .string()
+  .min(1)
+  .max(2000)
+  .regex(
+    /^[a-z][a-z0-9+.-]*:[^\s"'`]+$/,
+    "a URI with a lowercase scheme and no spaces or quotes, such as https://example.com",
+  )
+  .refine(
+    (value) => !Array.from(value).some((char) => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127),
+    "a URI with no control characters",
+  );
+
+export const SETTINGS_PAGES = [
+  "SETTINGS",
+  "WIFI_SETTINGS",
+  "BLUETOOTH_SETTINGS",
+  "APPLICATION_SETTINGS",
+  "DISPLAY_SETTINGS",
+  "SOUND_SETTINGS",
+  "LOCATION_SOURCE_SETTINGS",
+  "SECURITY_SETTINGS",
+  "DATE_SETTINGS",
+  "ACCESSIBILITY_SETTINGS",
+  "DEVELOPMENT_SETTINGS",
+  "INTERNAL_STORAGE_SETTINGS",
+] as const;
+
+export const settingsPageSchema = z.enum(SETTINGS_PAGES);
+export type SettingsPage = z.infer<typeof settingsPageSchema>;
+
+export const SCROLL_DIRECTIONS = ["up", "down", "left", "right"] as const;
+export type ScrollDirection = (typeof SCROLL_DIRECTIONS)[number];
+export const SCROLL_AMOUNTS = ["small", "page"] as const;
+export type ScrollAmount = (typeof SCROLL_AMOUNTS)[number];
+
+export const AGENT_KEY_NAMES = [
+  "back",
+  "home",
+  "recents",
+  "enter",
+  "backspace",
+  "delete",
+  "tab",
+  "escape",
+  "up",
+  "down",
+  "left",
+  "right",
+  "page_up",
+  "page_down",
+  "move_home",
+  "move_end",
+  "search",
+  "menu",
+] as const;
+export type AgentKeyName = (typeof AGENT_KEY_NAMES)[number];
+
+export const logcatTagSchema = z
+  .string()
+  .regex(/^[A-Za-z0-9._:-]{1,64}$/, "a tag of letters, digits, dots, colons, underscores or hyphens");
+
+/** Accepts either a JSON boolean or the query-string spelling true/false. */
+export const booleanishSchema = z.union([z.boolean(), z.literal("true"), z.literal("false")]);
+export function booleanish(value: boolean | "true" | "false" | undefined, fallback: boolean): boolean {
+  if (value === undefined) return fallback;
+  if (typeof value === "boolean") return value;
+  return value === "true";
+}
+
+/** Accepts either a JSON number or its query-string spelling. */
+export const numberishSchema = z.union([
+  z.number().int(),
+  z.string().regex(/^\d{1,10}$/, "a whole number"),
+]);
+export function numberish(value: number | string | undefined): number | undefined {
+  if (value === undefined) return undefined;
+  return typeof value === "number" ? value : Number.parseInt(value, 10);
+}
+
+// ---- Shared device action inputs ----
+
+export const serialInputSchema = z
+  .object({
+    serial: serialSchema.optional(),
+  })
+  .strict();
+
+export const deviceDisplayInputSchema = z
+  .object({
+    serial: serialSchema.optional(),
+    device: serialSchema.optional(),
+    display: roomIdSchema.optional(),
+    room: roomIdSchema.optional(),
+  })
+  .strict();
+
+export const tapInputSchema = z
+  .object({
+    serial: serialSchema.optional(),
+    device: serialSchema.optional(),
+    display: roomIdSchema.optional(),
+    room: roomIdSchema.optional(),
+    x: coordinateSchema,
+    y: coordinateSchema,
+    then_ui_tree: thenUiTreeSchema,
+  })
+  .strict();
+
+export const tapElementInputSchema = z
+  .object({
+    serial: serialSchema.optional(),
+    device: serialSchema.optional(),
+    display: roomIdSchema.optional(),
+    room: roomIdSchema.optional(),
+    index: z.number().int().min(1).optional(),
+    ...selectorFields,
+    then_ui_tree: thenUiTreeSchema,
+  })
+  .strict()
+  .refine((value) => value.index !== undefined || hasSelector(value), selectorRefine);
+
+export const longPressInputSchema = z
+  .object({
+    serial: serialSchema.optional(),
+    device: serialSchema.optional(),
+    display: roomIdSchema.optional(),
+    room: roomIdSchema.optional(),
+    x: coordinateSchema,
+    y: coordinateSchema,
+    duration_ms: z.number().int().min(100).max(10_000).default(600),
+  })
+  .strict();
+
+export const swipeInputSchema = z
+  .object({
+    serial: serialSchema.optional(),
+    device: serialSchema.optional(),
+    display: roomIdSchema.optional(),
+    room: roomIdSchema.optional(),
+    x1: coordinateSchema,
+    y1: coordinateSchema,
+    x2: coordinateSchema,
+    y2: coordinateSchema,
+    duration_ms: z.number().int().min(50).max(10_000).default(300),
+    then_ui_tree: thenUiTreeSchema,
+  })
+  .strict();
+
+export const scrollInputSchema = z
+  .object({
+    serial: serialSchema.optional(),
+    device: serialSchema.optional(),
+    display: roomIdSchema.optional(),
+    room: roomIdSchema.optional(),
+    direction: z.enum(SCROLL_DIRECTIONS),
+    amount: z.enum(SCROLL_AMOUNTS),
+    x: coordinateSchema.optional(),
+    y: coordinateSchema.optional(),
+    then_ui_tree: thenUiTreeSchema,
+  })
+  .strict()
+  .refine((value) => (value.x === undefined) === (value.y === undefined), {
+    message: "give both x and y, or neither",
+    path: ["x"],
+  });
+
+export const typeTextInputSchema = z
+  .object({
+    serial: serialSchema.optional(),
+    device: serialSchema.optional(),
+    display: roomIdSchema.optional(),
+    room: roomIdSchema.optional(),
+    text: z.string().min(1).max(2000),
+    then_ui_tree: thenUiTreeSchema,
+  })
+  .strict();
+
+export const clearTextInputSchema = z
+  .object({
+    serial: serialSchema.optional(),
+    device: serialSchema.optional(),
+    display: roomIdSchema.optional(),
+    room: roomIdSchema.optional(),
+  })
+  .strict();
+
+export const keyInputSchema = z
+  .object({
+    serial: serialSchema.optional(),
+    device: serialSchema.optional(),
+    display: roomIdSchema.optional(),
+    room: roomIdSchema.optional(),
+    key: z.enum(AGENT_KEY_NAMES),
+    then_ui_tree: thenUiTreeSchema,
+  })
+  .strict();
+
+export const launchAppInputSchema = z
+  .object({
+    serial: serialSchema.optional(),
+    device: serialSchema.optional(),
+    display: roomIdSchema.optional(),
+    room: roomIdSchema.optional(),
+    package: packageNameSchema,
+    then_ui_tree: thenUiTreeSchema,
+  })
+  .strict();
+
+export const openUriInputSchema = z
+  .object({
+    serial: serialSchema.optional(),
+    device: serialSchema.optional(),
+    display: roomIdSchema.optional(),
+    room: roomIdSchema.optional(),
+    uri: uriSchema,
+  })
+  .strict();
+
+export const openSettingsInputSchema = z
+  .object({
+    serial: serialSchema.optional(),
+    device: serialSchema.optional(),
+    display: roomIdSchema.optional(),
+    room: roomIdSchema.optional(),
+    page: settingsPageSchema,
+  })
+  .strict();
+
+export const findElementInputSchema = z
+  .object({
+    serial: serialSchema.optional(),
+    device: serialSchema.optional(),
+    display: roomIdSchema.optional(),
+    room: roomIdSchema.optional(),
+    ...selectorFields,
+  })
+  .strict()
+  .refine((value) => hasSelector(value), selectorRefine);
+
+export const waitForElementInputSchema = z
+  .object({
+    serial: serialSchema.optional(),
+    device: serialSchema.optional(),
+    display: roomIdSchema.optional(),
+    room: roomIdSchema.optional(),
+    ...selectorFields,
+    timeout_ms: z.number().int().min(100).max(30_000).optional(),
+    timeout: z.number().int().min(100).max(30_000).optional(),
+  })
+  .strict()
+  .refine((value) => hasSelector(value), selectorRefine);
+
+export const listPackagesInputSchema = z
+  .object({
+    serial: serialSchema.optional(),
+    device: serialSchema.optional(),
+    display: roomIdSchema.optional(),
+    room: roomIdSchema.optional(),
+    third_party_only: booleanishSchema.optional(),
+  })
+  .strict();
+
+export const logcatInputSchema = z
+  .object({
+    serial: serialSchema.optional(),
+    device: serialSchema.optional(),
+    display: roomIdSchema.optional(),
+    room: roomIdSchema.optional(),
+    lines: numberishSchema.optional(),
+    tag: logcatTagSchema.optional(),
+    package: packageNameSchema.optional(),
+  })
+  .strict();
+
+export const installApkInputSchema = z
+  .object({
+    serial: serialSchema.optional(),
+    path: z.string().min(1).max(4096),
+  })
+  .strict();
+
+export const clearAppDataInputSchema = z
+  .object({
+    serial: serialSchema.optional(),
+    package: packageNameSchema,
+  })
+  .strict();
+
+export const setClipboardInputSchema = z
+  .object({
+    serial: serialSchema.optional(),
+    device: serialSchema.optional(),
+    display: roomIdSchema.optional(),
+    room: roomIdSchema.optional(),
+    text: z.string().max(100_000),
+  })
+  .strict();
+
+export const startCameraInputSchema = z
+  .object({
+    serial: serialSchema.optional(),
+    camera: z.enum(["front", "back"]).optional(),
+    audio_only: z.boolean().optional(),
+    audio_source: z.enum(["mic", "output", "none"]).optional(),
+    width: z.number().int().min(160).max(7680).optional(),
+    height: z.number().int().min(120).max(4320).optional(),
+    fps: z.number().int().min(1).max(120).optional(),
+    sample_rate: z.union([z.literal(48_000), z.literal(44_100), z.literal(32_000), z.literal(16_000)]).optional(),
+    channels: z.union([z.literal(1), z.literal(2)]).optional(),
+    buffer_ms: z.union([z.literal(40), z.literal(80), z.literal(160)]).optional(),
+  })
+  .strict();
+
+export const stopCameraInputSchema = z
+  .object({
+    serial: serialSchema.optional(),
+  })
+  .strict();
+
+// ---- Rooms ----
+
+export const openRoomInputSchema = z
+  .object({
+    serial: serialSchema.optional(),
+    device: serialSchema.optional(),
+    package: packageNameSchema.optional(),
+    app: packageNameSchema.optional(),
+    width: z.number().int().min(200).max(4096).optional(),
+    height: z.number().int().min(200).max(4096).optional(),
+    dpi: z.number().int().min(72).max(1000).optional(),
+  })
+  .strict()
+  .refine((value) => (value.package ?? value.app) !== undefined, {
+    message: "give package (or app) with an app package name",
+    path: ["package"],
+  });
+
+export const closeRoomInputSchema = z
+  .object({
+    room: roomIdSchema.optional(),
+    display: roomIdSchema.optional(),
+  })
+  .strict()
+  .refine((value) => (value.room ?? value.display) !== undefined, {
+    message: "give a room id from /rooms",
+    path: ["room"],
+  });
+
+// ---- Screens and grid ----
+
+export const startScreenInputSchema = z
+  .object({
+    serial: serialSchema,
+    display: roomIdSchema.optional(),
+  })
+  .strict();
+
+export const stopScreenInputSchema = z
+  .object({
+    serial: serialSchema,
+    display: roomIdSchema.optional(),
+  })
+  .strict();
+
+export const screenQualityInputSchema = z
+  .object({
+    serial: serialSchema,
+    display: roomIdSchema.optional(),
+    quality: z.enum(["full", "grid"]),
+  })
+  .strict();
+
+export const broadcastInputSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("tap"), point: normalizedPointSchema }).strict(),
+  z
+    .object({
+      kind: z.literal("swipe"),
+      from: normalizedPointSchema,
+      to: normalizedPointSchema,
+      durationMs: z.number().int().min(50).max(10_000),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal("scroll"),
+      point: normalizedPointSchema,
+      dx: z.number().finite().min(-16).max(16),
+      dy: z.number().finite().min(-16).max(16),
+    })
+    .strict(),
+  z.object({ kind: z.literal("key"), keycode: z.number().int().min(0).max(400), ctrl: z.boolean() }).strict(),
+  z.object({ kind: z.literal("text"), text: z.string().min(1).max(2000) }).strict(),
+  z
+    .object({
+      kind: z.literal("hidKey"),
+      key: macroKeySchema,
+      modifiers: macroKeyModifiersSchema.optional(),
+    })
+    .strict(),
+  z.object({ kind: z.literal("hidText"), text: z.string().min(1).max(2000) }).strict(),
+]);
+
+export const broadcastRequestSchema = z
+  .object({
+    targets: z
+      .array(
+        z
+          .object({
+            serial: serialSchema,
+            display: roomIdSchema.optional(),
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(32),
+    input: broadcastInputSchema,
+  })
+  .strict();
+
+// ---- Macros ----
+
+export const runMacroInputSchema = z
+  .object({
+    name: z.string().trim().min(1).max(100),
+    serial: serialSchema.optional(),
+    device: serialSchema.optional(),
+    display: roomIdSchema.optional(),
+    room: roomIdSchema.optional(),
+    params: z.record(z.string(), z.string()).optional(),
+  })
+  .strict();
+
+export const saveMacroInputSchema = z
+  .object({
+    name: macroNameSchema,
+    steps: macroStepListSchema,
+  })
+  .strict();
+
+export const updateMacroInputSchema = z
+  .object({
+    id: macroIdSchema,
+    name: macroNameSchema.optional(),
+    steps: macroStepListSchema.optional(),
+  })
+  .strict()
+  .refine((value) => value.name !== undefined || value.steps !== undefined, {
+    message: "give a new name or new steps",
+  });
+
+export const deleteMacroInputSchema = z
+  .object({
+    id: macroIdSchema,
+  })
+  .strict();
+
+export const exportMacroInputSchema = z
+  .object({
+    name: macroNameSchema.optional(),
+    id: macroIdSchema.optional(),
+  })
+  .strict()
+  .refine((query) => query.name !== undefined || query.id !== undefined, {
+    message: "give a macro name or id",
+    path: ["name"],
+  });
+
+export const importMacroInputSchema = macroSchema;
+
+// ---- Admin and tokens ----
+
+export const setNicknameInputSchema = z
+  .object({
+    nickname: z.string().min(1).max(64),
+  })
+  .strict();
+
+export const createNamedTokenInputSchema = z
+  .object({
+    name: z.string().min(1).max(64),
+  })
+  .strict();
+
+export const revokeNamedTokenInputSchema = z
+  .object({
+    id: z.string().uuid(),
+  })
+  .strict();
+
+export const revokePermissionInputSchema = z
+  .object({
+    id: z.string().uuid(),
+  })
+  .strict();
+
+// ---- Rescue ----
+
+const wifiHostSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(253)
+  .regex(/^[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?$/, "an IP address or host name such as 192.168.1.20");
+
+const portSchema = z.number().int().min(1).max(65535);
+
+export const wifiPairSchema = z
+  .object({
+    host: wifiHostSchema,
+    pairingPort: portSchema,
+    code: z.string().regex(/^\d{6}$/, "the 6-digit pairing code shown on the phone"),
+    connectPort: portSchema,
+  })
+  .strict();
+
+export const wifiConnectInputSchema = z
+  .object({
+    host: wifiHostSchema,
+    port: portSchema,
+  })
+  .strict();
+
+export const fastbootIdentifySchema = z
+  .object({
+    serial: serialSchema.optional(),
+  })
+  .strict();
+
+export const fastbootRebootSchema = z
+  .object({
+    serial: serialSchema,
+  })
+  .strict();
+
+export const emulatorCreateSchema = z
+  .object({
+    product: z
+      .string()
+      .trim()
+      .toLowerCase()
+      .regex(/^[a-z0-9_]{1,32}$/, "a codename such as cheetah")
+      .optional(),
+  })
+  .strict();
+
+/** A safe folder path under /sdcard, such as DCIM or Android/media/com.whatsapp/WhatsApp/Media. */
+export const rescueFolderSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(200)
+  .refine(
+    (value) =>
+      !value.startsWith("/") &&
+      !value.includes("\\") &&
+      value
+        .split("/")
+        .every(
+          (segment) =>
+            segment !== "" &&
+            segment !== "." &&
+            segment !== ".." &&
+            /^[A-Za-z0-9 ._+-]{1,100}$/.test(segment),
+        ),
+    "a folder name under /sdcard with no .. or leading slash",
+  );
+
+export const getTokenInputSchema = z.object({}).strict();
+
+export const rescueSerialSchema = z
+  .object({
+    serial: serialSchema,
+  })
+  .strict();
+
+export const rescueListFoldersInputSchema = rescueSerialSchema;
+
+export const pullFolderSchema = z
+  .object({
+    serial: serialSchema,
+    folder: rescueFolderSchema,
+  })
+  .strict();
+
+export const speechInfoInputSchema = z.object({}).strict();
+
+export const speakSchema = z
+  .object({
+    text: z.string().trim().min(1).max(500),
+  })
+  .strict();
+
+export const rehearsalRecordInputSchema = z
+  .object({
+    name: macroNameSchema,
+    steps: macroStepListSchema,
+  })
+  .strict();
+
+export const rehearsalRunInputSchema = z
+  .object({
+    name: z.string().trim().min(1).max(100),
+    serial: serialSchema.optional(),
+    display: roomIdSchema.optional(),
+    room: roomIdSchema.optional(),
+    params: z.record(z.string(), z.string()).optional(),
+  })
+  .strict();
+
+export const rehearsalExportInputSchema = z
+  .object({
+    name: macroNameSchema.optional(),
+    id: macroIdSchema.optional(),
+  })
+  .strict()
+  .refine((value) => value.name !== undefined || value.id !== undefined, {
+    message: "give a macro name or id",
+    path: ["name"],
+  });
+
+export const rescueProgressInputSchema = z.object({}).strict();
+
+// ---- Connect wizard ----
+
+export const connectAdbInfoInputSchema = z.object({}).strict();
+
+export const connectUsbDevicesInputSchema = z.object({}).strict();
+
+export const connectMdnsServicesInputSchema = z.object({}).strict();
+
+export const qrPairSchema = z
+  .object({
+    name: z
+      .string()
+      .trim()
+      .min(1)
+      .max(64)
+      .regex(/^[A-Za-z0-9._-]+$/, "a QR service name with letters, digits, dots, dashes or underscores"),
+    password: z
+      .string()
+      .min(1)
+      .max(64)
+      .regex(/^[A-Za-z0-9._-]+$/, "a QR password with letters, digits, dots, dashes or underscores"),
+  })
+  .strict();
+
+export const connectSerialSchema = z
+  .object({
+    serial: serialSchema,
+  })
+  .strict();
+
+export const wifiDeviceAddressSchema = z
+  .string()
+  .trim()
+  .max(300)
+  .refine(isWifiAddress, "a Wi-Fi device address such as 192.168.1.20:5555");
+
+export const manualConnectSchema = z
+  .object({
+    address: wifiDeviceAddressSchema,
+  })
+  .strict();
+
+export const wifiDeviceEnabledInputSchema = z
+  .object({
+    address: wifiDeviceAddressSchema,
+    enabled: z.boolean(),
+  })
+  .strict();
+
+export const wifiDeviceAddressInputSchema = z
+  .object({
+    address: wifiDeviceAddressSchema,
+  })
+  .strict();

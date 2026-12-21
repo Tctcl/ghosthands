@@ -11,7 +11,8 @@ This guide is for a phone whose screen and touch are broken and whose USB debugg
 Ghosthands helps with pairing, identifying the phone in fastboot, rehearsing the key sequence on an emulator twin and copying files off. It does not bypass the lock screen, remove a Google account or decrypt a phone without its PIN, pattern or password.
 
 :::note
-Status: the Rescue tools are **Built, not yet tested on hardware**.
+Status: the Rescue tools are **Built, not yet tested on hardware**. The seven-step Rescue panel and QR pairing in the
+Connect wizard are built, not yet tested on hardware.
 :::
 
 ## What you need
@@ -67,18 +68,43 @@ Voice can open apps and start settings pages, but it is not a reliable screen re
 - If the phone's microphone is broken, PC text-to-speech in Ghosthands can speak voice steps through the PC speaker near the phone. PC speech is optional and detected only when Windows PowerShell or Linux espeak-ng or spd-say is present.
 - Voice is a helper, not a guarantee. Keyboard navigation with TalkBack is the part you can record and repeat.
 
+## The Rescue panel
+
+Rescue mode is a seven-step panel beside the centre stage. One step shows at a time, with its checkpoint text, **Back**
+and **Next** buttons and a progress bar. Click any step in the list to jump to it.
+
+1. **What is wrong.** Check that the phone charges, wakes on a key and still responds. Pattern locks and encrypted phones
+   still need the phone's PIN or password.
+2. **Identify via fastboot.** Power the phone off, hold Power and Volume down, connect it by USB and click **Identify**.
+3. **Build the twin.** Create the Android emulator twin from the SDK and Play Store image that matches the phone.
+4. **Rehearse.** Record keys and checkpoints on the twin's screen on the centre stage.
+5. **Type it on your phone.** Pick the phone to work on, run the saved macro and export printable instructions.
+6. **Pair over Wi-Fi.** Pair with the phone's IP address, pairing port, 6-digit code and connect port.
+7. **Copy files.** Pick folders under `/sdcard`, choose a PC folder and copy with progress.
+
+The centre stage shows the twin's screen during rehearsal and the real phone once it is ready. With no screen yet, it
+shows a phone outline with the current step. The Rescue panel reuses the same main-process pairing, fastboot, emulator,
+speech and file-copy code as before.
+
 ## Pair over Wi-Fi in Ghosthands
 
-1. Open **Rescue** mode in Ghosthands. The mode is also the place for the emulator twin, the rehearsal recorder and the file copy view.
-2. Click **Pair over Wi-Fi**.
+The easiest way is the **Connect** wizard's **Wireless** tab, which shows a QR code for Android's wireless debugging
+pairing. On Android 11 or later, open Wireless debugging, choose **Pair device with QR code** and scan the screen with
+the phone. Ghosthands watches `adb mdns services` for the `_adb-tls-pairing` service that matches the QR name, pairs with
+the QR password, then connects through `_adb-tls-connect`.
+
+You can also pair with a code from either the Connect wizard or Rescue step 6:
+
+1. Open the **Connect** wizard's **Wireless** tab, or **Rescue** mode in Ghosthands.
+2. Click **Pair over Wi-Fi** in Rescue, or open **Use a pairing code instead** in the Connect wizard.
 3. Enter the IP address shown on the phone, the pairing port and the 6-digit pairing code from Pair with code.
 4. Enter the connect port from the main Wireless debugging screen. Android usually shows a different port from the pairing port.
 5. Click **Pair and connect**. Ghosthands runs `adb pair` with an argument array and a timeout, then `adb connect` on the connect port. On success the phone appears in the device list as a Wi-Fi device.
 
 Ghosthands remembers each Wi-Fi device it connects and reconnects it automatically when the connection drops. Open
-**Check connection** in the sidebar or Grid view to turn reconnect off or on, forget a device, or see its last
-connection time and last error. Remembered Wi-Fi devices and automatic reconnect are built, not yet tested on
-hardware.
+**Check connection** in the sidebar or Grid view, or the Remembered Wi-Fi devices list in the Connect wizard, to turn
+reconnect off or on, forget a device, or see its last connection time and last error. Remembered Wi-Fi devices and
+automatic reconnect are built, not yet tested on hardware.
 
 If pairing fails, check that both devices are on the same network, that the code has not expired and that you used the pairing port for the code and the connect port for the connection. A Wi-Fi router that isolates clients blocks this.
 
@@ -96,7 +122,7 @@ You can read the model, codename, bootloader version and slot without the screen
 1. Power the phone off.
 2. Hold Power and Volume down together until the bootloader screen appears. Android may show a small menu or a logo.
 3. Connect the phone to the PC by USB and click **Identify** in Rescue mode. Ghosthands runs `fastboot devices` and `fastboot getvar all` with the fastboot binary that sits next to adb in the same platform-tools folder.
-4. The Rescue page shows the model for common Pixel codenames, the bootloader version and the current slot.
+4. The Rescue panel shows the model for common Pixel codenames, the bootloader version and the current slot.
 
 To leave the bootloader and start Android again, run `fastboot reboot` or click **Reboot phone**. If fastboot is not next to adb, install the full Android SDK Platform-Tools package, or set `ADB_PATH` to platform-tools' adb so fastboot is found in the same folder.
 
@@ -112,8 +138,8 @@ Trying the route on the dead phone by memory is slow. Ghosthands can create an A
    ```
 
 3. Click **Create and start twin**. Ghosthands finds the Android SDK from `ANDROID_HOME`, `ANDROID_SDK_ROOT`, `%LOCALAPPDATA%\Android\Sdk` on Windows or `~/Android/Sdk` on Linux, runs `avdmanager create avd` with the Pixel profile and the `google_apis_playstore` image, and starts the emulator with the emulator binary.
-4. In **Rehearse the keyboard route**, pick the emulator and press **Record**. Use the live screen with the keyboard. The keys go through scrcpy's UHID keyboard, which also works on the lock screen. Press **Add checkpoint** to record the text you expect to see or hear, such as `Developer options`, and **Add voice step** for a command such as `Hey Google, open developer options`.
-5. Save the macro, then click **Export instructions** to get printable Markdown or HTML. Take that printout to the dead phone and type the same keys.
+4. In **Rehearse**, press **Record** and use the twin's screen on the centre stage with the keyboard. The keys go through scrcpy's UHID keyboard, which also works on the lock screen. Press **Add checkpoint** to record the text you expect to see or hear, such as `Developer options`, and **Add voice step** for a command such as `Hey Google, open developer options`.
+5. Save the macro, then in **Type it on your phone** click **Export instructions** to get printable Markdown or HTML. Take that printout to the dead phone and type the same keys.
 
 Checkpoints are checked against the screen's accessibility tree when a macro runs. If the expected text is not visible, the macro stops and reports which step failed. Voice steps are spoken on the PC when text-to-speech is available; otherwise the exported instructions tell you what to say.
 
@@ -121,8 +147,8 @@ Checkpoints are checked against the screen's accessibility tree when a macro run
 
 Once the phone is connected over USB or Wi-Fi with debugging authorized:
 
-1. In Rescue mode, pick the phone under **Phone to work on**.
-2. Under **Copy files off**, select folders such as DCIM, Pictures, Download, Documents or WhatsApp media under `/sdcard`.
+1. In Rescue step 7, **Copy files**, use the phone picked in **Type it on your phone**.
+2. Select folders such as DCIM, Pictures, Download, Documents or WhatsApp media under `/sdcard`.
 3. Click **Choose PC folder** and pick where the copy should go.
 4. Click **Copy files off**. Ghosthands runs `adb pull` for each selected folder, shows progress folder by folder and finishes with a summary of pulled files and any failures.
 

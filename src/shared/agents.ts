@@ -1,3 +1,4 @@
+import type { ControlState } from "./control.js";
 import type { Point } from "./geometry.js";
 import type { Room } from "./rooms.js";
 
@@ -54,12 +55,16 @@ export interface AgentsState {
   readonly rooms: readonly Room[];
 }
 
+export type ActivityActor = "you" | "agent" | "script";
+
 export interface ActivityEntry {
   readonly time: string;
-  /** The agent's nickname. */
+  /** The agent's nickname. "you" for the user's own actions. */
   readonly agentName: string;
   readonly slot: number;
   readonly verified?: boolean;
+  /** Who acted. Older entries without this field are classified from the name. */
+  readonly actor?: ActivityActor;
   readonly serial: string;
   /** The display acted on: "main" or a room id, when known. */
   readonly display?: string;
@@ -68,6 +73,10 @@ export interface ActivityEntry {
   /** What happened, in plain words. Typed text is never included. */
   readonly summary: string;
   readonly ok: boolean;
+  /** True when agents on the device were held by the user for this step. */
+  readonly held?: boolean;
+  /** True when the global pause blocked this step. */
+  readonly paused?: boolean;
 }
 
 /** What an agent may use on a device. Control implies view; camera, audio and clipboard are separate. */
@@ -78,7 +87,9 @@ export type AgentCapability =
   | "back_camera"
   | "mic"
   | "device_audio"
-  | "clipboard";
+  | "clipboard"
+  | "rescue"
+  | "admin";
 
 export interface PermissionPrompt {
   readonly id: string;
@@ -89,6 +100,10 @@ export interface PermissionPrompt {
   readonly serial: string;
   readonly deviceName: string;
   readonly capability: AgentCapability;
+  /** True for one-shot actions that need a click from the user every time (pairing, file copy). */
+  readonly needsUserClick?: boolean;
+  /** Plain title of the action when needsUserClick is true. */
+  readonly requestTitle?: string;
 }
 
 /** An agent's input, for drawing its cursor. Points are in video pixels. */
@@ -113,6 +128,7 @@ export type AgentsEvent =
   | { readonly kind: "openScreen"; readonly serial: string; readonly display: string; readonly room?: Room }
   | { readonly kind: "closeScreen"; readonly serial: string; readonly display: string }
   | { readonly kind: "rooms"; readonly rooms: readonly Room[] }
+  | { readonly kind: "control"; readonly state: ControlState }
   | { readonly kind: "action"; readonly action: AgentAction }
   | {
       readonly kind: "capture";

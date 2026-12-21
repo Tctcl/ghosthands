@@ -5,9 +5,11 @@ import type {
   AgentsState,
   CaptureResult,
   NamedTokenInfo,
+  NamedTokenResult,
   PermissionAnswer,
   TokenStorage,
 } from "../../shared/agents.js";
+import type { ControlMode, ControlState, DeviceControl } from "../../shared/control.js";
 import {
   DEFAULT_CAMERA_SETTINGS,
   type AudioBufferSize,
@@ -18,6 +20,15 @@ import {
   type CameraSettings,
 } from "../../shared/camera.js";
 import { displayName, isReady, type Device } from "../../shared/devices.js";
+import type {
+  ConnectActionOutcome,
+  ConnectAdbInfo,
+  MdnsServicesResult,
+  QrPairInput,
+  QrPairResult,
+  UsbDetectResult,
+} from "../../shared/connect.js";
+import type { WifiDevice } from "../../shared/wifi.js";
 import { inside, mapPoint, shotSize, type Point, type Size } from "../../shared/geometry.js";
 import type { DeviceHealth } from "../../shared/health.js";
 import { listDevices, type AdbRunner } from "../adb.js";
@@ -46,7 +57,26 @@ import {
   type MacroTarget,
   type NormalizedPoint,
 } from "../../shared/macros.js";
-import { keyStepLabel } from "../../shared/rescue.js";
+import {
+  keyStepLabel,
+  macroToHtml,
+  macroToMarkdown,
+  type ChooseFolderResult,
+  type EmulatorCreateResult,
+  type EmulatorInfo,
+  type FastbootIdentifyResult,
+  type FastbootRebootResult,
+  type PullFolderResult,
+  type RehearsalExportResult,
+  type RehearsalRunResult,
+  type RescueActionResult,
+  type RescueProgress,
+  type SdcardListResult,
+  type SpeechInfo,
+  type WifiConnectInput,
+  type WifiPairInput,
+} from "../../shared/rescue.js";
+import { ControlManager } from "../control.js";
 import { runMacroBulk } from "../macros/bulk.js";
 import type { ScreenStartOptions } from "../screens.js";
 import {
@@ -142,6 +172,8 @@ export interface ScreenControl {
   waitRunning(serial: string, timeoutMs: number, display?: string): Promise<void>;
   input(serial: string, input: ScreenInput, display?: string): void;
   startApp(serial: string, name: string, display?: string): void;
+  /** Asks scrcpy for a lower max_size and max_fps while the screen is shown as a grid tile. */
+  setQuality?(serial: string, display: string, quality: "full" | "grid"): void;
   /** Turns a sleeping device's screen on before an agent acts on it. */
   wake?(serial: string, display?: string): void;
   /** Puts text on the device clipboard and pastes it where the cursor is. */
@@ -221,6 +253,49 @@ export interface HubDeps {
   readonly speak?: (text: string) => Promise<void>;
   /** Camera and audio mode, for camera_status, start_camera and stop_camera. */
   readonly camera?: CameraControl | undefined;
+  /** Per-device control state. Defaults to a fresh manager using now. */
+  readonly control?: ControlManager;
+  /** Admin operations behind the token actions. */
+  readonly admin?: AdminControl | undefined;
+  /** Rescue operations behind the rescue actions. */
+  readonly rescue?: RescueControl | undefined;
+  /** How long a needs-user action waits for a click before returning needs_user. */
+  readonly userClickWaitMs?: number;
+}
+
+/** Token and permission administration behind the admin actions. */
+export interface AdminControl {
+  token(): string;
+  regenerateToken(): void;
+  listNamedTokens(): readonly NamedTokenInfo[];
+  createNamedToken(name: string): NamedTokenResult;
+  revokeNamedToken(id: string): void;
+}
+
+/** PC-side rescue operations behind the rescue actions. */
+export interface RescueControl {
+  fastbootIdentify(serial?: string): Promise<FastbootIdentifyResult>;
+  fastbootReboot(serial: string): Promise<FastbootRebootResult>;
+  emulatorInfo(product?: string): EmulatorInfo;
+  emulatorCreate(product?: string): Promise<EmulatorCreateResult>;
+  listFolders(serial: string): Promise<SdcardListResult>;
+  chooseFolder(): Promise<ChooseFolderResult>;
+  pullFolder(serial: string, folder: string): Promise<PullFolderResult>;
+  speechInfo(): SpeechInfo;
+  speak(text: string): Promise<RescueActionResult>;
+  wifiPair(input: WifiPairInput): Promise<RescueActionResult>;
+  wifiConnect(input: WifiConnectInput): Promise<RescueActionResult>;
+  progress(): RescueProgress;
+  recordRehearsal(result: MacroRunResult): void;
+  connectAdbInfo?(): Promise<ConnectAdbInfo>;
+  detectUsbDevices?(): Promise<UsbDetectResult>;
+  listMdnsServices?(): Promise<MdnsServicesResult>;
+  pairWithQr?(input: QrPairInput): Promise<QrPairResult>;
+  switchWiredToWifi?(serial: string): Promise<ConnectActionOutcome>;
+  connectManual?(address: string): Promise<ConnectActionOutcome>;
+  listWifiDevices?(): WifiDevice[];
+  setWifiDeviceEnabled?(address: string, enabled: boolean): WifiDevice[];
+  forgetWifiDevice?(address: string): WifiDevice[];
 }
 
 export interface LogcatOptions {
@@ -277,6 +352,10 @@ function capabilityLabel(capability: Capability): string {
       return "the device audio";
     case "clipboard":
       return "the clipboard";
+    case "rescue":
+      return "rescue tools";
+    case "admin":
+      return "the admin tools";
   }
 }
 
@@ -386,6 +465,52 @@ export function summarize(tool: string, args: Readonly<Record<string, unknown>>)
     }
     case "stop_camera":
       return "stopped camera mode";
+    case "start_screen":
+      return "opened a screen";
+    case "stop_screen":
+      return "closed a screen";
+    case "set_screen_quality":
+      return "changed the screen quality";
+    case "fastboot_identify":
+      return "identified the phone in fastboot";
+    case "fastboot_reboot":
+      return "rebooted the phone out of fastboot";
+    case "emulator_info":
+      return "checked the emulator twin setup";
+    case "emulator_create":
+      return "created and started the emulator twin";
+    case "rescue_list_folders":
+      return "listed folders on /sdcard";
+    case "rescue_choose_folder":
+      return "chose a PC folder for copied files";
+    case "rescue_pull_folder":
+      return `copied /sdcard/${String(args["folder"] ?? "a folder")}`;
+    case "speech_info":
+      return "checked PC speech";
+    case "speak":
+      return "spoke a voice step";
+    case "wifi_pair":
+      return "paired a phone over Wi-Fi";
+    case "wifi_connect":
+      return "connected to a phone over Wi-Fi";
+    case "rehearsal_record":
+      return `recorded rehearsal ${String(args["name"] ?? "")}`;
+    case "rehearsal_export":
+      return `exported rehearsal steps for ${String(args["name"] ?? args["id"] ?? "")}`;
+    case "rescue_progress":
+      return "read rescue progress";
+    case "list_named_tokens":
+      return "listed named tokens";
+    case "create_named_token":
+      return `created named token ${String(args["name"] ?? "")}`;
+    case "revoke_named_token":
+      return "revoked a named token";
+    case "regenerate_token":
+      return "regenerated the shared token";
+    case "get_token":
+      return "read the shared token";
+    case "revoke_permission":
+      return "revoked a saved permission";
     default:
       return tool;
   }
@@ -434,16 +559,23 @@ interface PendingPrompt {
   readonly deviceName: string;
 }
 
+interface PendingConfirmation {
+  readonly resolve: (allow: boolean) => void;
+}
+
 export class AgentHub {
   private paused = false;
   private listening = false;
   private error: string | undefined;
   private readonly prompts = new Map<string, PendingPrompt>();
+  private readonly confirmations = new Map<string, PendingConfirmation>();
   private readonly captures = new Map<string, (result: CaptureResult) => void>();
   private readonly permissions: PermissionBroker;
   private readonly permissionStore: PermissionStore;
   private readonly sleep: (ms: number) => Promise<void>;
   private readonly now: () => Date;
+  private readonly control: ControlManager;
+  private readonly userClickWaitMs: number;
   private readonly health: DeviceHealthMonitor;
   /** Live MCP sessions by session id. */
   private readonly sessions = new Map<string, AgentSession>();
@@ -462,6 +594,8 @@ export class AgentHub {
   constructor(private readonly deps: HubDeps) {
     this.sleep = deps.sleep ?? defaultSleep;
     this.now = deps.now ?? (() => new Date());
+    this.control = deps.control ?? new ControlManager(() => undefined, () => this.now().getTime());
+    this.userClickWaitMs = deps.userClickWaitMs ?? 50_000;
     this.health = new DeviceHealthMonitor(deps.runAdb);
     this.permissionStore =
       deps.permissionStore ??
@@ -477,7 +611,8 @@ export class AgentHub {
         const session = this.findByNickname(request.agentId);
         return new Promise<Answer>((resolve) => {
           const id = randomUUID();
-          const deviceName = this.names.get(request.serial) ?? request.serial;
+          const deviceName =
+            request.serial === "pc" ? "this PC" : (this.names.get(request.serial) ?? request.serial);
           this.prompts.set(id, { resolve, request, deviceName });
           this.deps.send({
             kind: "permission",
@@ -532,6 +667,44 @@ export class AgentHub {
 
   isPaused(): boolean {
     return this.paused;
+  }
+
+  /** Changes who may control a device and returns the new state. */
+  setControlMode(serial: string, mode: ControlMode): ControlState {
+    const state = this.control.setModeFor(serial, mode);
+    this.deps.send({ kind: "control", state });
+    return state;
+  }
+
+  /** Reads the control state for one device. */
+  controlState(serial: string): DeviceControl {
+    return this.control.device(serial);
+  }
+
+  /** Records user input on a device, holding agents for two seconds after the last input. */
+  noteUserInput(serial: string): ControlState {
+    const state = this.control.noteUserInput(serial);
+    this.deps.send({ kind: "control", state });
+    return state;
+  }
+
+  /** The control manager, for the window's input IPC and tests. */
+  controlManager(): ControlManager {
+    return this.control;
+  }
+
+  /** Throws a clear held-by-user error when agents must wait to control this device. */
+  private assertControlAvailable(agent: AgentSession, device: Device): void {
+    const reason = this.control.heldReason(device.serial);
+    if (reason === undefined) return;
+    if (reason === "user-only") {
+      throw new AgentError(
+        `${displayName(device)} is in user-only control mode and is held by user. Ask the user to release it, then try again.`,
+      );
+    }
+    throw new AgentError(
+      `${displayName(device)} is held by user while the user is using it. Wait a moment, then try again.`,
+    );
   }
 
   /** Registers a new MCP session under its default nickname and colour slot. */
@@ -598,6 +771,13 @@ export class AgentHub {
   }
 
   answerPermission(id: string, answer: boolean | PermissionAnswer): void {
+    const confirmation = this.confirmations.get(id);
+    if (confirmation !== undefined) {
+      this.confirmations.delete(id);
+      const allow = typeof answer === "boolean" ? answer : answer !== "deny";
+      confirmation.resolve(allow);
+      return;
+    }
     const entry = this.prompts.get(id);
     this.prompts.delete(id);
     if (entry === undefined) return;
@@ -778,6 +958,459 @@ export class AgentHub {
     }
   }
 
+  // ---- Control, user clicks, screens, rescue and admin ----
+
+  /**
+   * Asks the user for a click before a one-shot sensitive action (pairing, file copy,
+   * token changes). The prompt is never remembered as always-allow.
+   */
+  async requireUserClick(
+    agent: AgentSession,
+    actionId: string,
+    title: string,
+    capability: Capability,
+    serial?: string,
+  ): Promise<void> {
+    if (this.paused) throw new AgentError("The user paused all agents in Ghosthands. Wait until they resume.");
+    const promptSerial = serial ?? "pc";
+    const deviceName =
+      serial === undefined ? "this PC" : (this.names.get(serial) ?? serial);
+    const id = randomUUID();
+    const answer = await new Promise<"allow" | "deny" | "pending">((resolve) => {
+      const timer = setTimeout(() => {
+        this.confirmations.delete(id);
+        resolve("pending");
+      }, this.userClickWaitMs);
+      this.confirmations.set(id, {
+        resolve: (allow) => {
+          clearTimeout(timer);
+          resolve(allow ? "allow" : "deny");
+        },
+      });
+      this.deps.send({
+        kind: "permission",
+        prompt: {
+          id,
+          agentName: agent.nickname,
+          slot: agent.slot,
+          ...(agent.verified === true ? { verified: true } : {}),
+          serial: promptSerial,
+          deviceName,
+          capability,
+          needsUserClick: true,
+          requestTitle: title,
+        },
+      });
+    });
+    if (answer === "allow") return;
+    if (answer === "deny") {
+      throw new AgentError(`The user did not approve ${title} for ${agent.nickname}.`);
+    }
+    throw new AgentError(
+      `needs_user: ${title} needs a click from the user in Ghosthands (${actionId}). Ask the user to click it, then try again.`,
+    );
+  }
+
+  private pcDevice(serial?: string): Device {
+    if (serial === undefined) return { serial: "pc", state: "device", model: "this PC" };
+    const name = this.names.get(serial);
+    return name === undefined
+      ? { serial, state: "device" }
+      : { serial, state: "device", model: name };
+  }
+
+  private requireRescue(): RescueControl {
+    if (this.deps.rescue === undefined) throw new AgentError("Rescue actions aren't available in this Ghosthands build.");
+    return this.deps.rescue;
+  }
+
+  private requireAdmin(): AdminControl {
+    if (this.deps.admin === undefined) throw new AgentError("Token actions aren't available in this Ghosthands build.");
+    return this.deps.admin;
+  }
+
+  private async actPc<T>(
+    agent: AgentSession,
+    capability: Capability,
+    tool: string,
+    args: Readonly<Record<string, unknown>>,
+    work: () => Promise<T>,
+    options: { readonly permit?: boolean; readonly serial?: string; readonly ok?: (result: T) => boolean } = {},
+  ): Promise<T> {
+    if (this.paused) throw new AgentError("The user paused all agents in Ghosthands. Wait until they resume.");
+    const device = this.pcDevice(options.serial);
+    let ok = false;
+    try {
+      if (options.permit !== false) await this.permit(agent, device, capability, tool);
+      if (this.paused) throw new AgentError("The user paused all agents in Ghosthands. Wait until they resume.");
+      const result = await work();
+      ok = options.ok === undefined ? true : options.ok(result);
+      return result;
+    } finally {
+      this.record(agent, device, tool, summarize(tool, args), ok);
+    }
+  }
+
+  async startScreen(agent: AgentSession, serial: string, display?: string): Promise<Device> {
+    return this.act(
+      agent,
+      serial,
+      "view",
+      "start_screen",
+      {},
+      async (device, activeDisplay) => {
+        if (!this.isRunning(device.serial, activeDisplay)) {
+          const room = this.rooms.get(activeDisplay);
+          this.deps.send({
+            kind: "openScreen",
+            serial: device.serial,
+            display: activeDisplay,
+            ...(room === undefined ? {} : { room }),
+          });
+          this.deps.screens.start?.(device.serial, activeDisplay);
+          await this.waitRunningOn(device.serial, this.deps.screenStartTimeoutMs ?? 45_000, activeDisplay);
+        }
+        return device;
+      },
+      display === undefined ? undefined : { display },
+    );
+  }
+
+  async stopScreen(agent: AgentSession, serial: string, display?: string): Promise<{ readonly ok: true }> {
+    return this.act(
+      agent,
+      serial,
+      "view",
+      "stop_screen",
+      {},
+      async (device, activeDisplay) => {
+        if (activeDisplay === MAIN_DISPLAY) this.deps.screens.stop?.(device.serial);
+        else this.deps.screens.stop?.(device.serial, activeDisplay);
+        this.deps.send({ kind: "closeScreen", serial: device.serial, display: activeDisplay });
+        return { ok: true as const };
+      },
+      display === undefined ? undefined : { display },
+    );
+  }
+
+  async setScreenQuality(
+    agent: AgentSession,
+    serial: string,
+    display: string | undefined,
+    quality: "full" | "grid",
+  ): Promise<{ readonly ok: true }> {
+    return this.act(
+      agent,
+      serial,
+      "view",
+      "set_screen_quality",
+      { quality },
+      async (device, activeDisplay) => {
+        const setter = this.deps.screens.setQuality;
+        if (setter === undefined) throw new AgentError("Screen quality isn't available in this Ghosthands build.");
+        setter(device.serial, activeDisplay, quality);
+        return { ok: true as const };
+      },
+      display === undefined ? undefined : { display },
+    );
+  }
+
+  /** Sends one input to several screens as an agent; each target checks pause, hold and control permission. */
+  async broadcastInput(
+    agent: AgentSession,
+    targets: readonly BroadcastTarget[],
+    input: BroadcastInput,
+  ): Promise<BroadcastOutcome> {
+    if (this.paused) throw new AgentError("The user paused all agents in Ghosthands. Wait until they resume.");
+    const summary = broadcastSummary(input);
+    const results = await Promise.all(
+      targets.map(async (target) => {
+        const display = target.display ?? MAIN_DISPLAY;
+        let device = this.deviceForRecord(target.serial);
+        let ok = false;
+        let error: string | undefined;
+        try {
+          device = await this.resolveDevice(target.serial);
+          this.assertControlAvailable(agent, device);
+          await this.permit(agent, device, "control", "broadcast_input");
+          this.assertControlAvailable(agent, device);
+          await this.lockFor(target.serial, display).run(async () => {
+            if (this.paused) throw new AgentError("The user paused all agents in Ghosthands. Wait until they resume.");
+            await this.applyBroadcastInput(target.serial, display, input, agent, device);
+          });
+          ok = true;
+        } catch (caught) {
+          error = caught instanceof Error ? caught.message : String(caught);
+        }
+        this.record(agent, device, "broadcast_input", summary, ok, display);
+        return {
+          serial: target.serial,
+          display,
+          ok,
+          ...(error === undefined ? {} : { error }),
+        };
+      }),
+    );
+    return { results };
+  }
+
+  // ---- Rescue ----
+
+  async fastbootIdentify(agent: AgentSession, serial?: string): Promise<FastbootIdentifyResult> {
+    const rescue = this.requireRescue();
+    return this.actPc(
+      agent,
+      "rescue",
+      "fastboot_identify",
+      {},
+      () => rescue.fastbootIdentify(serial),
+      serial === undefined ? {} : { serial },
+    );
+  }
+
+  async fastbootReboot(agent: AgentSession, serial: string): Promise<FastbootRebootResult> {
+    const rescue = this.requireRescue();
+    return this.actPc(agent, "rescue", "fastboot_reboot", {}, () => rescue.fastbootReboot(serial), {
+      permit: false,
+      serial,
+    });
+  }
+
+  async emulatorInfo(agent: AgentSession, product?: string): Promise<EmulatorInfo> {
+    const rescue = this.requireRescue();
+    return this.actPc(agent, "rescue", "emulator_info", {}, () => Promise.resolve(rescue.emulatorInfo(product)));
+  }
+
+  async emulatorCreate(agent: AgentSession, product?: string): Promise<EmulatorCreateResult> {
+    const rescue = this.requireRescue();
+    return this.actPc(agent, "rescue", "emulator_create", {}, () => rescue.emulatorCreate(product));
+  }
+
+  async rescueListFolders(agent: AgentSession, serial: string): Promise<SdcardListResult> {
+    const rescue = this.requireRescue();
+    return this.actPc(agent, "rescue", "rescue_list_folders", {}, () => rescue.listFolders(serial), { serial });
+  }
+
+  async rescueChooseFolder(agent: AgentSession): Promise<ChooseFolderResult> {
+    const rescue = this.requireRescue();
+    return this.actPc(agent, "rescue", "rescue_choose_folder", {}, () => rescue.chooseFolder(), {
+      permit: false,
+    });
+  }
+
+  async rescuePullFolder(agent: AgentSession, serial: string, folder: string): Promise<PullFolderResult> {
+    const rescue = this.requireRescue();
+    return this.actPc(agent, "rescue", "rescue_pull_folder", { folder }, () => rescue.pullFolder(serial, folder), {
+      permit: false,
+      serial,
+    });
+  }
+
+  async speechInfo(agent: AgentSession): Promise<SpeechInfo> {
+    const rescue = this.requireRescue();
+    return this.actPc(agent, "rescue", "speech_info", {}, () => Promise.resolve(rescue.speechInfo()));
+  }
+
+  async speak(agent: AgentSession, text: string): Promise<RescueActionResult> {
+    const rescue = this.requireRescue();
+    return this.actPc(agent, "rescue", "speak", {}, () => rescue.speak(text));
+  }
+
+  async wifiPair(agent: AgentSession, input: WifiPairInput): Promise<RescueActionResult> {
+    const rescue = this.requireRescue();
+    return this.actPc(agent, "rescue", "wifi_pair", {}, () => rescue.wifiPair(input), { permit: false });
+  }
+
+  async wifiConnect(agent: AgentSession, input: WifiConnectInput): Promise<RescueActionResult> {
+    const rescue = this.requireRescue();
+    return this.actPc(agent, "rescue", "wifi_connect", {}, () => rescue.wifiConnect(input));
+  }
+
+  async connectAdbInfo(agent: AgentSession): Promise<ConnectAdbInfo> {
+    const rescue = this.requireRescue();
+    const run = rescue.connectAdbInfo;
+    if (run === undefined) throw new AgentError("Connect tools aren't available in this Ghosthands build.");
+    return this.actPc(agent, "rescue", "connect_adb_info", {}, () => run.call(rescue));
+  }
+
+  async detectUsbDevices(agent: AgentSession): Promise<UsbDetectResult> {
+    const rescue = this.requireRescue();
+    const run = rescue.detectUsbDevices;
+    if (run === undefined) throw new AgentError("Connect tools aren't available in this Ghosthands build.");
+    return this.actPc(agent, "rescue", "connect_usb_devices", {}, () => run.call(rescue));
+  }
+
+  async listMdnsServices(agent: AgentSession): Promise<MdnsServicesResult> {
+    const rescue = this.requireRescue();
+    const run = rescue.listMdnsServices;
+    if (run === undefined) throw new AgentError("Connect tools aren't available in this Ghosthands build.");
+    return this.actPc(agent, "rescue", "connect_mdns_services", {}, () => run.call(rescue));
+  }
+
+  async pairWithQr(agent: AgentSession, input: QrPairInput): Promise<QrPairResult> {
+    const rescue = this.requireRescue();
+    const run = rescue.pairWithQr;
+    if (run === undefined) throw new AgentError("Connect tools aren't available in this Ghosthands build.");
+    return this.actPc(agent, "rescue", "connect_qr_pair", {}, () => run.call(rescue, input), { permit: false });
+  }
+
+  async switchWiredToWifi(agent: AgentSession, serial: string): Promise<ConnectActionOutcome> {
+    const rescue = this.requireRescue();
+    const run = rescue.switchWiredToWifi;
+    if (run === undefined) throw new AgentError("Connect tools aren't available in this Ghosthands build.");
+    return this.actPc(agent, "rescue", "connect_switch_wifi", {}, () => run.call(rescue, serial), {
+      permit: false,
+      serial,
+    });
+  }
+
+  async connectManual(agent: AgentSession, address: string): Promise<ConnectActionOutcome> {
+    const rescue = this.requireRescue();
+    const run = rescue.connectManual;
+    if (run === undefined) throw new AgentError("Connect tools aren't available in this Ghosthands build.");
+    return this.actPc(agent, "rescue", "connect_manual", { address }, () => run.call(rescue, address));
+  }
+
+  async listWifiDevices(agent: AgentSession): Promise<WifiDevice[]> {
+    const rescue = this.requireRescue();
+    const run = rescue.listWifiDevices;
+    if (run === undefined) throw new AgentError("Connect tools aren't available in this Ghosthands build.");
+    return this.actPc(agent, "rescue", "list_wifi_devices", {}, () => Promise.resolve(run.call(rescue)));
+  }
+
+  async setWifiDeviceEnabled(agent: AgentSession, address: string, enabled: boolean): Promise<WifiDevice[]> {
+    const rescue = this.requireRescue();
+    const run = rescue.setWifiDeviceEnabled;
+    if (run === undefined) throw new AgentError("Connect tools aren't available in this Ghosthands build.");
+    return this.actPc(agent, "rescue", "set_wifi_device_enabled", { enabled }, () =>
+      Promise.resolve(run.call(rescue, address, enabled)),
+    );
+  }
+
+  async forgetWifiDevice(agent: AgentSession, address: string): Promise<WifiDevice[]> {
+    const rescue = this.requireRescue();
+    const run = rescue.forgetWifiDevice;
+    if (run === undefined) throw new AgentError("Connect tools aren't available in this Ghosthands build.");
+    return this.actPc(agent, "rescue", "forget_wifi_device", { address }, () =>
+      Promise.resolve(run.call(rescue, address)),
+    );
+  }
+
+  async rescueProgress(agent: AgentSession): Promise<RescueProgress> {
+    const rescue = this.requireRescue();
+    return this.actPc(agent, "rescue", "rescue_progress", {}, () => Promise.resolve(rescue.progress()));
+  }
+
+  rehearsalRecord(agent: AgentSession, name: string, steps: readonly MacroStep[]): Promise<Macro> {
+    return this.actPc(
+      agent,
+      "rescue",
+      "rehearsal_record",
+      { name },
+      () => Promise.resolve(this.saveMacro(agent.nickname, name, steps)),
+    );
+  }
+
+  async rehearsalRun(
+    agent: AgentSession,
+    serial: string | undefined,
+    reference: string,
+    params: MacroParams = {},
+    display?: string,
+  ): Promise<RehearsalRunResult> {
+    const rescue = this.requireRescue();
+    const result = await this.runMacro(agent, serial, reference, params, display);
+    rescue.recordRehearsal(result);
+    return { ...result, recorded: true };
+  }
+
+  async rehearsalExport(agent: AgentSession, reference: string): Promise<RehearsalExportResult> {
+    return this.actPc(
+      agent,
+      "rescue",
+      "rehearsal_export",
+      { name: reference },
+      () => {
+        const macro = this.exportMacro(reference);
+        return Promise.resolve({
+          id: macro.id,
+          name: macro.name,
+          markdown: macroToMarkdown(macro),
+          html: macroToHtml(macro),
+        });
+      },
+    );
+  }
+
+  // ---- Admin ----
+
+  async adminListNamedTokens(agent: AgentSession): Promise<{ readonly tokens: readonly NamedTokenInfo[] }> {
+    const admin = this.requireAdmin();
+    return this.actPc(
+      agent,
+      "admin",
+      "list_named_tokens",
+      {},
+      () => Promise.resolve({ tokens: admin.listNamedTokens() }),
+      { permit: false },
+    );
+  }
+
+  async adminCreateNamedToken(agent: AgentSession, name: string): Promise<NamedTokenResult> {
+    const admin = this.requireAdmin();
+    return this.actPc(agent, "admin", "create_named_token", { name }, () => Promise.resolve(admin.createNamedToken(name)), {
+      permit: false,
+    });
+  }
+
+  async adminRevokeNamedToken(agent: AgentSession, id: string): Promise<{ readonly ok: true }> {
+    const admin = this.requireAdmin();
+    return this.actPc(
+      agent,
+      "admin",
+      "revoke_named_token",
+      {},
+      () => {
+        admin.revokeNamedToken(id);
+        return Promise.resolve({ ok: true as const });
+      },
+      { permit: false },
+    );
+  }
+
+  async adminRegenerateToken(agent: AgentSession): Promise<{ readonly ok: true }> {
+    const admin = this.requireAdmin();
+    return this.actPc(
+      agent,
+      "admin",
+      "regenerate_token",
+      {},
+      () => {
+        admin.regenerateToken();
+        return Promise.resolve({ ok: true as const });
+      },
+      { permit: false },
+    );
+  }
+
+  async adminGetToken(agent: AgentSession): Promise<{ readonly token: string }> {
+    const admin = this.requireAdmin();
+    return this.actPc(agent, "admin", "get_token", {}, () => Promise.resolve({ token: admin.token() }), {
+      permit: false,
+    });
+  }
+
+  async adminRevokePermission(agent: AgentSession, id: string): Promise<{ readonly ok: boolean }> {
+    return this.actPc(
+      agent,
+      "admin",
+      "revoke_permission",
+      {},
+      () => Promise.resolve({ ok: this.revokePermission(id) }),
+      { permit: false },
+    );
+  }
+
   // ---- Tools ----
 
   async listDevices(): Promise<Device[]> {
@@ -848,6 +1481,7 @@ export class AgentHub {
       targets.map(async (target) => {
         const display = target.display ?? MAIN_DISPLAY;
         const device = this.deviceForRecord(target.serial);
+        this.noteUserInput(target.serial);
         let ok = false;
         let error: string | undefined;
         try {
@@ -1160,7 +1794,7 @@ export class AgentHub {
     agent: AgentSession,
     serial: string | undefined,
     display?: string,
-  ): Promise<{ device: Device; text: string; size: Size }> {
+  ): Promise<{ device: Device; text: string; size: Size; elements: readonly UiTreeElement[] }> {
     return this.act(
       agent,
       serial,
@@ -1168,8 +1802,8 @@ export class AgentHub {
       "ui_tree",
       {},
       async (device, activeDisplay) => {
-        const { text, size } = await this.readUiTree(agent, device, activeDisplay);
-        return { device, text, size };
+        const { text, size, elements } = await this.readUiTree(agent, device, activeDisplay);
+        return { device, text, size, elements };
       },
       display === undefined ? undefined : { display },
     );
@@ -2027,6 +2661,7 @@ export class AgentHub {
       sleep: (ms) => this.sleep(ms),
       assertRunning: () => {
         if (this.paused) throw new AgentError("The user paused all agents in Ghosthands. Wait until they resume.");
+        if (agent.id !== "user") this.assertControlAvailable(agent, device);
       },
     };
     const result = await new MacroRunner(host).run(macro, params);
@@ -2068,10 +2703,12 @@ export class AgentHub {
     if (this.paused) throw new AgentError("The user paused all agents in Ghosthands. Wait until they resume.");
     const device = await this.resolveDevice(serial);
     const display = this.resolveDisplay(device.serial, options?.display);
+    if (capability === "control") this.assertControlAvailable(agent, device);
     let ok = false;
     try {
       if (options?.permission !== false) await this.permit(agent, device, capability, tool);
       if (this.paused) throw new AgentError("The user paused all agents in Ghosthands. Wait until they resume.");
+      if (capability === "control") this.assertControlAvailable(agent, device);
       const serialized = capability === "control" || capability === "clipboard";
       const result = serialized
         ? await this.lockFor(device.serial, display).run(async () => {
@@ -2319,11 +2956,14 @@ export class AgentHub {
     ok: boolean,
     display: string = MAIN_DISPLAY,
   ): void {
+    const actor =
+      agent.id === "user" ? "you" : agent.id.startsWith("script:") || agent.id.startsWith("named:") ? "script" : "agent";
     const entry: ActivityEntry = {
       time: this.now().toISOString(),
       agentName: agent.nickname,
       slot: agent.slot,
       ...(agent.verified === true ? { verified: true } : {}),
+      actor,
       serial: device.serial,
       display,
       deviceName: displayName(device),

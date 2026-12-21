@@ -15,6 +15,8 @@ import type {
   CameraSettings,
 } from "./camera.js";
 import type { Device } from "./devices.js";
+import type { ConnectActionOutcome, ConnectAdbInfo, ManualConnectInput, MdnsServicesResult, QrPairInput, QrPairResult, UsbDetectResult } from "./connect.js";
+import type { ControlSetRequest, ControlState } from "./control.js";
 import type { DeviceHealth } from "./health.js";
 import type {
   GameForegroundResult,
@@ -113,6 +115,13 @@ export interface UpdateMacroInput {
   readonly steps?: readonly MacroStep[];
 }
 
+export interface PopoutStageRequest {
+  readonly serial: string;
+  readonly display?: string;
+}
+
+export type PopoutStageResult = { readonly ok: true } | { readonly ok: false; readonly error: string };
+
 export interface GhosthandsApi {
   listDevices(): Promise<DeviceListResult>;
   /** Checks whether the one-click adb download is available and whether Google's terms were accepted. */
@@ -134,12 +143,37 @@ export interface GhosthandsApi {
 
   /** Reads connection, screen and battery health for every device, or one serial. */
   checkHealth(serial?: string): Promise<DeviceHealth[]>;
+
+  /** Per-device control modes (You only, Shared, Agents) from the hub. */
+  controlState(): Promise<ControlState>;
+  /** Sets one device's control mode and returns the fresh state. */
+  setControl(request: ControlSetRequest): Promise<ControlState>;
+  /** Subscribes to control state changes; returns the unsubscribe function. */
+  onControlState(listener: (state: ControlState) => void): () => void;
+  /** Opens the selected screen in its own small window. */
+  popOutStage(request: PopoutStageRequest): Promise<PopoutStageResult>;
+  /** Puts the window into or out of fullscreen for the stage. */
+  setStageFullscreen(fullscreen: boolean): Promise<void>;
+
   /** Lists remembered Wi-Fi devices and whether each reconnects automatically. */
   listWifiDevices(): Promise<WifiDevice[]>;
   /** Turns automatic reconnection for one remembered Wi-Fi device on or off. */
   setWifiDeviceEnabled(address: string, enabled: boolean): Promise<WifiDevice[]>;
   /** Forgets a remembered Wi-Fi device. */
   forgetWifiDevice(address: string): Promise<WifiDevice[]>;
+
+  /** adb path and version for the Connect wizard's Advanced disclosure. */
+  connectAdbInfo(): Promise<ConnectAdbInfo>;
+  /** Finds phone-like USB devices before adb authorization. */
+  connectUsbDevices(): Promise<UsbDetectResult>;
+  /** Runs `adb mdns services` for the Connect wizard's wireless tab. */
+  connectMdnsServices(): Promise<MdnsServicesResult>;
+  /** Completes QR wireless debugging pairing and connects when the phone appears. */
+  connectQrPair(input: QrPairInput): Promise<QrPairResult>;
+  /** Switches an authorized USB phone to Wi-Fi with adb tcpip 5555 and connects. */
+  connectSwitchWifi(serial: string): Promise<ConnectActionOutcome>;
+  /** Connects to a manual ip:port address and remembers it. */
+  connectManual(input: ManualConnectInput): Promise<ConnectActionOutcome>;
 
   agentsState(): Promise<AgentsState>;
   /** The single shared MCP token. Only the app's own window gets it. */
@@ -241,9 +275,19 @@ export const IPC = {
   screenEvent: "screen:event",
   roomsClose: "rooms:close",
   healthCheck: "health:check",
+  controlState: "control:state",
+  controlSet: "control:set",
+  stagePopout: "stage:popout",
+  stageFullscreen: "stage:fullscreen",
   wifiDevices: "wifi:devices",
   wifiDeviceEnabled: "wifi:device-enabled",
   wifiDeviceForget: "wifi:device-forget",
+  connectAdbInfo: "connect:adb-info",
+  connectUsbDevices: "connect:usb-devices",
+  connectMdnsServices: "connect:mdns-services",
+  connectQrPair: "connect:qr-pair",
+  connectSwitchWifi: "connect:switch-wifi",
+  connectManual: "connect:manual",
   agentsState: "agents:state",
   agentsToken: "agents:token",
   regenerateToken: "agents:regenerate",

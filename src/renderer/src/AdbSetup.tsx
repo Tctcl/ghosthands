@@ -8,7 +8,7 @@ const PLATFORM_TOOLS_DOWNLOAD_URL = "https://dl.google.com/android/repository/pl
  * Shown beside the sidebar's "adb isn't working" notice. Offers the one-click download
  * of Google's platform-tools after showing Google's terms once.
  */
-export function AdbSetup({ error }: { error: string }) {
+export function AdbSetup({ error }: { error?: string | undefined }) {
   const [info, setInfo] = useState<AdbSetupInfo>();
   const [asking, setAsking] = useState(false);
   const [downloading, setDownloading] = useState(false);
@@ -56,9 +56,23 @@ export function AdbSetup({ error }: { error: string }) {
 
   return (
     <>
-      <p className="notice small">
-        <strong>adb isn't working.</strong> {error}
-      </p>
+      {error !== undefined ? (
+        <p className="notice small">
+          <strong>adb isn't working.</strong> {error}
+        </p>
+      ) : (
+        <p className="small muted">
+          adb is found from <code className="code">ADB_PATH</code>, <code className="code">ANDROID_HOME</code> or{" "}
+          <code className="code">PATH</code>. Ghosthands never bundles adb.
+        </p>
+      )}
+      {info !== undefined && !info.installed && !done && (
+        <p className="small muted">
+          {info.supported
+            ? "If adb is missing, Ghosthands can download Google's platform-tools after you accept Google's terms."
+            : "Automatic download works on Windows 10 and Windows 11 only. Install Android platform tools yourself, or set ADB_PATH."}
+        </p>
+      )}
       {info !== undefined && info.supported && !done && (
         <div className="confirm-row">
           {downloading ? (
@@ -72,12 +86,6 @@ export function AdbSetup({ error }: { error: string }) {
           )}
           {failure !== undefined && <p className="small error-text">{failure}</p>}
         </div>
-      )}
-      {info !== undefined && !info.supported && !done && (
-        <p className="small muted">
-          Automatic download works on Windows 10 and Windows 11. On Linux, install Android platform tools yourself, or
-          set ADB_PATH.
-        </p>
       )}
       {done && <p className="small muted">Platform-tools downloaded. Checking for devices again.</p>}
       {asking && (

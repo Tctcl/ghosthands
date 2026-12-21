@@ -95,6 +95,8 @@ Set `GHOSTHANDS_MCP_URL` when Ghosthands uses another port.
   returns and asks the agent to retry. The prompt stays open.
 - **Cursors and badges.** While an agent works, its cursor draws on the device tile in its colour: a ripple for a tap,
   a trail for a swipe. Presence badges on the tile show which agents were active in the last two minutes.
+- **Control modes.** Each device has a control mode: **Shared** (the default, where you and permitted agents can act), **You** (user only: agents are refused with `held by user` until you release it) and **Agent** (agents may act). When you tap, type, swipe or paste on a device, agents on that device wait for two seconds after your last input; reads such as screenshots and `ui_tree` continue. A refused call says `held by user` and asks the agent to try again. You can change the mode from the window or the `control:set` IPC message; `control:state` returns `{ serial, mode, holding }`.
+- **Actions that need your click.** Pairing a new phone over Wi-Fi, copying files to a PC folder, rebooting out of fastboot and token or permission changes always need a click from you every time. Agents and scripts see these actions in MCP, the script API and the SDKs, but a call returns `needs_user` and opens a prompt in Ghosthands. These actions never get **Always allow**.
 - **Pause.** Press **Ctrl+Alt+P** or the Pause button to pause every agent at once, including remembered permissions.
   Calls wait until you resume.
 - **Action log.** Every action is written to `logs/actions.jsonl` in Ghosthands' app data folder, with the agent,
@@ -137,6 +139,20 @@ points back to the screen. Points outside the screenshot are refused.
 | `start_camera`  | Starts the phone camera or audio-only mode, with camera facing, resolution, fps and audio options. Asks for camera or audio permission and shows a live badge naming the caller. |
 | `stop_camera`   | Stops the running camera or audio-only session. Needs camera permission and is logged.    |
 | `set_nickname`  | Sets the name shown in prompts, the activity list and on the cursor (shared token only).  |
+| `device_health` | Reads connection, screen and battery health for one device or all devices without opening a screen. |
+| `start_screen` / `stop_screen` / `set_screen_quality` | Opens or closes a device screen in the window, or asks scrcpy for lower grid-tile quality. |
+| `broadcast_input` | Sends one tap, swipe, scroll, key or text to several selected screens at once. |
+| `update_macro` / `delete_macro` / `export_macro` / `import_macro` | Edits, removes, exports and imports saved macros. |
+| `list_named_tokens` / `create_named_token` / `revoke_named_token` / `regenerate_token` / `get_token` / `revoke_permission` | Admin tools for named tokens, the shared token and saved permissions. Every call needs a click from you. |
+| `wifi_pair` / `wifi_connect` | Pairs with a new phone over Wi-Fi and connects to a paired phone. Pairing needs a click from you every time. |
+| `fastboot_identify` / `fastboot_reboot` | Reads a phone in fastboot, or reboots it out of the bootloader. Rebooting needs a click from you. |
+| `emulator_info` / `emulator_create` | Reads the Android SDK setup and creates and starts the emulator twin. |
+| `rescue_list_folders` / `rescue_choose_folder` / `rescue_pull_folder` | Lists `/sdcard` folders, lets you pick a PC folder, and copies a folder into it. Agents cannot choose a PC path, and every copy needs a click from you. |
+| `speech_info` / `speak` | Checks PC text-to-speech and speaks a voice step. |
+| `rehearsal_record` / `rehearsal_run` / `rehearsal_export` | Saves keyboard steps, runs and records a rehearsal on the twin or a device, and exports printable Markdown and HTML steps. |
+| `rescue_progress` | Reports copy, rehearsal and emulator progress. |
+
+The shared action registry in `src/shared/actions/` defines every action once (id, title, description, input schema, output shape, permission, modes and whether it needs a user click). MCP tools, script API routes, `docs/api/openapi.yaml` and the TypeScript and Python SDK methods are generated or checked from it, and a parity test fails when a surface drifts.
 
 `tap`, `tap_element`, `swipe`, `scroll`, `type_text`, `key` and `launch_app` accept an optional `then_ui_tree: true`: they wait 400 ms, then append a fresh `ui_tree` list to the result.
 

@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import type { PermissionAnswer, PermissionPrompt } from "../../shared/agents.js";
 
 /** Asks the user before an agent sees or controls a device. Deny has focus, so Enter never grants by accident. */
@@ -8,10 +9,37 @@ export function PermissionDialog({
   prompt: PermissionPrompt;
   onAnswer: (answer: PermissionAnswer) => void;
 }) {
-  const { title, body } = promptCopy(prompt);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (dialog === null) return;
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key !== "Tab") return;
+      const items = Array.from(dialog.querySelectorAll<HTMLElement>("button:not(:disabled)"));
+      const first = items[0];
+      const last = items[items.length - 1];
+      if (first === undefined || last === undefined) return;
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+    dialog.addEventListener("keydown", onKeyDown);
+    return () => dialog.removeEventListener("keydown", onKeyDown);
+  }, []);
+  const { title, body } =
+    prompt.needsUserClick === true
+      ? {
+          title: `${prompt.agentName} needs your click: ${prompt.requestTitle ?? "an action"}`,
+          body: "This action needs a click from you every time. Ghosthands never remembers it, and the agent waits for your answer.",
+        }
+      : promptCopy(prompt);
   return (
     <div className="dialog-backdrop" role="presentation">
-      <div className="dialog" role="alertdialog" aria-modal="true" aria-labelledby="permission-title">
+      <div ref={dialogRef} className="dialog" role="alertdialog" aria-modal="true" aria-labelledby="permission-title">
         <div className="dialog-agent">
           <span className="swatch" style={{ background: `var(--agent-${prompt.slot})` }} />
           <span className="label">{prompt.agentName}</span>
@@ -21,7 +49,9 @@ export function PermissionDialog({
           {title}
         </h2>
         <p className="body">{body}</p>
-        <p className="small muted">Always allow remembers this for this device until you revoke it in the Agents card.</p>
+        {prompt.needsUserClick !== true && (
+          <p className="small muted">Always allow remembers this for this device until you revoke it in the Agents card.</p>
+        )}
         <div className="dialog-actions">
           <button type="button" className="button" onClick={() => onAnswer("deny")} autoFocus>
             Deny
@@ -29,9 +59,11 @@ export function PermissionDialog({
           <button type="button" className="button primary" onClick={() => onAnswer("allow")}>
             Allow
           </button>
-          <button type="button" className="button" onClick={() => onAnswer("always")}>
-            Always allow for this device
-          </button>
+          {prompt.needsUserClick !== true && (
+            <button type="button" className="button" onClick={() => onAnswer("always")}>
+              Always allow for this device
+            </button>
+          )}
         </div>
       </div>
     </div>
@@ -70,6 +102,16 @@ function promptCopy(prompt: PermissionPrompt): { readonly title: string; readonl
       return {
         title: `${prompt.agentName} wants to use the clipboard of ${prompt.deviceName}`,
         body: "It can read and change the phone's clipboard, never your PC's. Allow lasts until Ghosthands quits.",
+      };
+    case "rescue":
+      return {
+        title: `${prompt.agentName} wants to use the rescue tools on ${prompt.deviceName}`,
+        body: "It can identify phones in fastboot, prepare an emulator twin, rehearse steps and read folders. Pairing a phone and copying files still need your click every time.",
+      };
+    case "admin":
+      return {
+        title: `${prompt.agentName} wants to change tokens or permissions`,
+        body: "Token and permission changes need a click from you every time and are never remembered.",
       };
   }
 }

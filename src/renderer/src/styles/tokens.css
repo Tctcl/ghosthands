@@ -18,6 +18,15 @@
   --focus: var(--ecto);
   --shadow-tile: 0 1px 0 #2c313c, 0 12px 32px rgba(0,0,0,0.45);
   --glow-ecto: 0 0 24px rgba(124,242,196,0.35);
+  --scrim: rgba(5, 7, 10, 0.66);
+  --wash: rgba(238, 241, 245, 0.045);
+  --wash-2: rgba(238, 241, 245, 0.08);
+  --line-soft: rgba(238, 241, 245, 0.07);
+  --shadow-pop: 0 18px 50px rgba(0, 0, 0, 0.55);
+  --stage-glow: rgba(124, 242, 196, 0.06);
+  --select-glow: rgba(124, 242, 196, 0.14);
+  --glass: rgba(15, 17, 21, 0.86);
+  --on-lantern: #0f1115;
 }
 [data-theme="light"] {
   --ground: #f6f5f1;
@@ -31,6 +40,15 @@
   --live: #c62828;
   --focus: var(--ecto);
   --shadow-tile: 0 1px 0 #dcd9d0, 0 12px 32px rgba(21,23,28,0.10);
+  --scrim: rgba(21, 23, 28, 0.46);
+  --wash: rgba(21, 23, 28, 0.04);
+  --wash-2: rgba(21, 23, 28, 0.07);
+  --line-soft: rgba(21, 23, 28, 0.08);
+  --shadow-pop: 0 18px 50px rgba(21, 23, 28, 0.18);
+  --stage-glow: rgba(14, 122, 90, 0.055);
+  --select-glow: rgba(14, 122, 90, 0.14);
+  --glass: rgba(255, 255, 255, 0.88);
+  --on-lantern: #0f1115;
 }
 :root {
   --space-1: 4px;

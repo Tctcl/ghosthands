@@ -1,60 +1,72 @@
 import type { KeyboardEvent } from "react";
-import { MODES, type Mode } from "./modes";
+import { modeLabel } from "./modes";
+import { visibleModes as orderedVisibleModes } from "./disclosure";
+import type { Mode } from "./modes";
 
-const tabId = (mode: Mode) => `mode-tab-${mode}`;
-const panelId = (mode: Mode) => `mode-panel-${mode}`;
+export const tabId = (mode: Mode) => `mode-tab-${mode}`;
+export const panelId = (mode: Mode) => `mode-panel-${mode}`;
 
-/** The window's mode switch, as an accessible tab list with arrow-key navigation. */
-export function ModeSwitch({ mode, onChange }: { mode: Mode; onChange: (mode: Mode) => void }) {
+/** The visible mode tabs, as an accessible tab list with arrow-key navigation and Ctrl+1..6 shortcuts. */
+export function ModeSwitch({
+  mode,
+  visible,
+  onChange,
+}: {
+  mode: Mode;
+  visible: readonly Mode[];
+  onChange: (mode: Mode) => void;
+}) {
+  const modes = orderedVisibleModes(visible);
   const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
+    if (modes.length === 0) return;
     let nextIndex: number;
     switch (event.key) {
       case "ArrowRight":
       case "ArrowDown":
-        nextIndex = (index + 1) % MODES.length;
+        nextIndex = (index + 1) % modes.length;
         break;
       case "ArrowLeft":
       case "ArrowUp":
-        nextIndex = (index - 1 + MODES.length) % MODES.length;
+        nextIndex = (index - 1 + modes.length) % modes.length;
         break;
       case "Home":
         nextIndex = 0;
         break;
       case "End":
-        nextIndex = MODES.length - 1;
+        nextIndex = modes.length - 1;
         break;
       default:
         return;
     }
-    const next = MODES[nextIndex];
+    const next = modes[nextIndex];
     if (next === undefined) return;
     event.preventDefault();
-    onChange(next.id);
-    document.getElementById(tabId(next.id))?.focus();
+    onChange(next);
+    document.getElementById(tabId(next))?.focus();
   };
 
   return (
-    <div className="mode-switch" role="tablist" aria-label="Mode">
-      {MODES.map((item, index) => {
-        const selected = item.id === mode;
+    <div className="mode-tabs" role="tablist" aria-label="Mode">
+      {modes.map((item, index) => {
+        const selected = item === mode;
         return (
           <button
-            key={item.id}
-            id={tabId(item.id)}
+            key={item}
+            id={tabId(item)}
             type="button"
             role="tab"
+            className="mode-tab"
             aria-selected={selected}
-            aria-controls={panelId(item.id)}
+            aria-controls={panelId(item)}
             tabIndex={selected ? 0 : -1}
-            onClick={() => onChange(item.id)}
+            title={`${modeLabel(item)} (Ctrl+${index + 1})`}
+            onClick={() => onChange(item)}
             onKeyDown={(event) => onKeyDown(event, index)}
           >
-            {item.label}
+            {modeLabel(item)}
           </button>
         );
       })}
     </div>
   );
 }
-
-export { panelId };

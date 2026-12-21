@@ -1,4 +1,3 @@
-import { spawn, type ChildProcess } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { createConnection } from "node:net";
 import { homedir, release } from "node:os";
@@ -7,7 +6,8 @@ import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, safeSto
 import { z } from "zod";
 import scrcpyServer from "../../scrcpy-server.json";
 import type { AgentsEvent, TokenStorage } from "../shared/agents.js";
-import { IPC, type AdbDownloadResult, type AdbSetupInfo, type DeviceListResult } from "../shared/api.js";
+import { IPC, type AdbDownloadResult, type AdbSetupInfo, type DeviceListResult, type PopoutStageResult } from "../shared/api.js";
+import { controlSetRequestSchema, type ControlState } from "../shared/control.js";
 import type { DeviceHealth } from "../shared/health.js";
 import type { WifiDevice } from "../shared/wifi.js";
 import type { CameraEvent, CameraModeInfo, CameraModeState } from "../shared/camera.js";
@@ -42,6 +42,7 @@ import {
   type ScheduleResult,
 } from "../shared/schedules.js";
 import type { BroadcastOutcome, ScreenEvent } from "../shared/screen.js";
+import type { ConnectActionOutcome, ConnectAdbInfo, QrPairResult } from "../shared/connect.js";
 import type {
   EmulatorCreateResult,
   EmulatorInfo,
@@ -55,27 +56,23 @@ import type {
 } from "../shared/rescue.js";
 import { resolveAdbPath } from "./adb-path.js";
 import { createAdbRunner, createAdbSpawner, listDevices, type AdbRunner, type AdbSpawner } from "./adb.js";
-import { parseConfig, readPathEnv } from "./config.js";
+import { loadConfig, readPathEnv } from "./config.js";
+import { ControlManager } from "./control.js";
 import {
   buildEmulatorInfo,
-  planTwin,
   readInstalledImages,
   resolveSdkRoot,
   resolveSdkTools,
-  runSdkTool,
 } from "./emulator.js";
-import {
-  createFastbootRunner,
-  fastbootPathFor,
-  identifyFastboot,
-  rebootFromFastboot,
-} from "./fastboot.js";
-import { formatBytes, localFolderName, parseAdbPullOutput, parseSdcardFolders } from "./rescue/files.js";
+import { RescueService } from "./rescue/service.js";
 import { detectSpeech, speakText } from "./speech.js";
-import { pairAndConnect } from "./wifi.js";
 import { WifiReconnector } from "./wifi-reconnect.js";
 import { nodeWifiDeviceFile, WifiDeviceStore } from "./wifi-store.js";
-import { AgentHub } from "./agents/hub.js";
+import { listMdnsServices } from "./connect/mdns.js";
+import { pairWithQr } from "./connect/pair-qr.js";
+import { connectManual as connectWifiManual, switchWiredToWifi } from "./connect/switch-wifi.js";
+import { detectUsbDevices } from "./connect/usb.js";
+import { AgentHub, type AdminControl } from "./agents/hub.js";
 import { createCameraBackends } from "./camera/factory.js";
 import { resolveWindowsCameraHelperPath } from "./camera/windows-helper.js";
 import { CameraManager } from "./camera/manager.js";
@@ -115,6 +112,7 @@ import {
   macroTargetAtSchema,
   namedTokenIdSchema,
   permissionAnswerSchema,
+  popoutStageSchema,
   promptIdSchema,
   pullFolderSchema,
   rescueSerialSchema,
@@ -125,11 +123,15 @@ import {
   screenQualitySchema,
   serialSchema,
   speakSchema,
+  stageFullscreenSchema,
   tokenNameSchema,
   updateMacroSchema,
   wifiDeviceAddressRequestSchema,
   wifiDeviceEnabledSchema,
   wifiPairSchema,
+  qrPairSchema,
+  manualConnectSchema,
+  connectSerialSchema,
 } from "./validate.js";
 
 /** Longest side of screenshots agents get, in pixels. */
@@ -137,15 +139,14 @@ const SCREENSHOT_MAX_SIDE = 1280;
 /** Pauses and resumes every agent, from anywhere. */
 const PAUSE_SHORTCUT = "CommandOrControl+Alt+P";
 
-const config = parseConfig(process.env);
+const config = loadConfig();
 const dataDir = app.getPath("userData");
 const speechDetection = detectSpeech({
   platform: process.platform,
   pathEnv: readPathEnv(),
   exists: (path) => existsSync(path),
 });
-let pullDestination: string | undefined;
-const emulatorChildren = new Set<ChildProcess>();
+let hub: AgentHub;
 const macroStore = new MacroStore(nodeMacroFiles(join(dataDir, "macros")));
 const scheduleStore = new ScheduleStore(nodeScheduleFile(join(dataDir, "schedules.json")));
 const gameStore = new GameProfileStore(nodeGameProfileFiles(join(dataDir, "games")));
@@ -173,6 +174,14 @@ function sendToWindows(event: ScreenEvent): void {
     if (!window.isDestroyed()) window.webContents.send(IPC.screenEvent, event);
   }
 }
+
+function sendControlState(state: ControlState): void {
+  for (const window of BrowserWindow.getAllWindows()) {
+    if (!window.isDestroyed()) window.webContents.send(IPC.controlState, state);
+  }
+}
+
+const control = new ControlManager(sendControlState);
 
 /** Screen errors feed the health view's last error, then go on to the window. */
 function handleScreenEvent(event: ScreenEvent): void {
@@ -246,7 +255,21 @@ function isTrusted(event: IpcMainEvent | IpcMainInvokeEvent): boolean {
   return BrowserWindow.fromWebContents(event.sender) !== null && event.senderFrame === event.sender.mainFrame;
 }
 
-function createWindow(): void {
+function loadRenderer(window: BrowserWindow, query?: Record<string, string>): void {
+  if (!app.isPackaged && config.rendererDevUrl !== undefined) {
+    const url = new URL(config.rendererDevUrl);
+    if (query !== undefined) {
+      for (const [key, value] of Object.entries(query)) url.searchParams.set(key, value);
+    }
+    void window.loadURL(url.toString());
+  } else if (query === undefined) {
+    void window.loadFile(join(import.meta.dirname, "../renderer/index.html"));
+  } else {
+    void window.loadFile(join(import.meta.dirname, "../renderer/index.html"), { query });
+  }
+}
+
+function createWindow(query?: Record<string, string>): BrowserWindow {
   const window = new BrowserWindow({
     width: 1280,
     height: 800,
@@ -276,11 +299,38 @@ function createWindow(): void {
     return { action: "deny" };
   });
 
-  if (!app.isPackaged && config.rendererDevUrl !== undefined) {
-    void window.loadURL(config.rendererDevUrl);
-  } else {
-    void window.loadFile(join(import.meta.dirname, "../renderer/index.html"));
-  }
+  loadRenderer(window, query);
+  return window;
+}
+
+/** A small separate window that only shows one device screen. The main window keeps the session alive. */
+function createPopoutWindow(serial: string, display: string): BrowserWindow {
+  const window = new BrowserWindow({
+    width: 420,
+    height: 860,
+    minWidth: 300,
+    minHeight: 420,
+    title: `Ghosthands stage · ${serial}`,
+    backgroundColor: "#0f1115",
+    show: false,
+    autoHideMenuBar: true,
+    webPreferences: {
+      preload: join(import.meta.dirname, "../preload/index.cjs"),
+      contextIsolation: true,
+      sandbox: true,
+      nodeIntegration: false,
+      backgroundThrottling: false,
+    },
+  });
+  window.once("ready-to-show", () => window.show());
+  window.webContents.setWindowOpenHandler(({ url }) => {
+    if (url.startsWith("https://")) {
+      void shell.openExternal(url);
+    }
+    return { action: "deny" };
+  });
+  loadRenderer(window, { popout: "1", serial, display });
+  return window;
 }
 
 ipcMain.handle(IPC.listDevices, async (event): Promise<DeviceListResult> => {
@@ -385,6 +435,7 @@ ipcMain.on(IPC.screenInput, (event, rawSerial: unknown, rawInput: unknown, rawDi
   const input = screenInputSchema.safeParse(rawInput);
   const display = optionalRoom(rawDisplay);
   if (!isTrusted(event) || !serial.success || !input.success || !display.success) return;
+  hub.noteUserInput(serial.data);
   if (input.data.kind === "clipboard" && input.data.action === "paste") {
     // The PC clipboard is read here, in main, and only for the user's own paste.
     clipboard
@@ -421,11 +472,43 @@ ipcMain.handle(IPC.healthCheck, async (event, raw: unknown): Promise<DeviceHealt
   }
 });
 
+// ---- Control modes, highlights and pop-out stage ----
+
+ipcMain.handle(IPC.controlState, (event): ControlState => (isTrusted(event) ? control.snapshot() : { devices: [] }));
+
+ipcMain.handle(IPC.controlSet, (event, raw: unknown): ControlState => {
+  if (!isTrusted(event)) return { devices: [] };
+  const parsed = controlSetRequestSchema.safeParse(raw);
+  if (!parsed.success) return control.snapshot();
+  return control.setMode(parsed.data);
+});
+
+ipcMain.handle(IPC.stagePopout, (event, raw: unknown): PopoutStageResult => {
+  if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
+  const parsed = popoutStageSchema.safeParse(raw);
+  if (!parsed.success) return { ok: false, error: firstIssue(parsed.error) };
+  try {
+    createPopoutWindow(parsed.data.serial, parsed.data.display ?? "main");
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, error: errorText(error) };
+  }
+});
+
+ipcMain.handle(IPC.stageFullscreen, (event, raw: unknown) => {
+  if (!isTrusted(event)) return;
+  const parsed = stageFullscreenSchema.safeParse(raw);
+  if (!parsed.success) return;
+  const window = BrowserWindow.fromWebContents(event.sender);
+  if (window !== null) window.setFullScreen(parsed.data);
+});
+
 // Games mode is the user's own input, sent as a batch of mapped touches per animation frame.
 ipcMain.on(IPC.gamesInput, (event, rawSerial: unknown, rawTouches: unknown) => {
   const serial = serialSchema.safeParse(rawSerial);
   const touches = gameTouchBatchSchema.safeParse(rawTouches);
   if (!isTrusted(event) || !serial.success || !touches.success) return;
+  hub.noteUserInput(serial.data);
   for (const touch of touches.data) {
     screens.input(serial.data, {
       kind: "touch",
@@ -533,7 +616,65 @@ const permissionStore = new PermissionStore({
 
 const wifiStore = new WifiDeviceStore(nodeWifiDeviceFile(join(dataDir, "wifi-devices.json")));
 
-const hub = new AgentHub({
+let handleWifiConnected: (serial: string) => void = () => undefined;
+let handleTokenCreated: () => void = () => undefined;
+let handleTokenRevoked: (name: string) => void = () => undefined;
+
+async function pickRescueFolder(): Promise<ChooseFolderResult> {
+  const parent = BrowserWindow.getFocusedWindow();
+  const options = {
+    title: "Choose a folder for copied phone files",
+    properties: ["openDirectory", "createDirectory"] as ("openDirectory" | "createDirectory")[],
+  };
+  const picked = parent === null ? await dialog.showOpenDialog(options) : await dialog.showOpenDialog(parent, options);
+  const chosen = picked.filePaths[0];
+  if (picked.canceled || chosen === undefined) {
+    return { ok: false, error: "No folder was chosen.", cancelled: true };
+  }
+  return { ok: true, path: chosen };
+}
+
+const rescueService = new RescueService({
+  runAdb,
+  getAdbPath: () => adbPath,
+  platform: process.platform,
+  sdk: () => sdkToolsForCurrentPlatform(),
+  speech: {
+    info: speechDetection.info,
+    speak: (text) => speakText(speechDetection, text),
+  },
+  chooseFolder: pickRescueFolder,
+  onWifiConnected: (serial) => handleWifiConnected(serial),
+  wifi: {
+    list: () => wifiStore.list(),
+    setEnabled: (address, enabled) => setWifiEnabledForAction(address, enabled),
+    forget: (address) => forgetWifiForAction(address),
+  },
+  log: (line) => console.error(line),
+});
+
+const adminControl: AdminControl = {
+  token: () => openTokens().token,
+  regenerateToken: () => {
+    openTokens().regenerate();
+  },
+  listNamedTokens: () => openNamedTokens().metadata(),
+  createNamedToken: (name) => {
+    try {
+      const token = openNamedTokens().create(name);
+      handleTokenCreated();
+      return { ok: true, token };
+    } catch (error) {
+      return { ok: false, error: errorText(error) };
+    }
+  },
+  revokeNamedToken: (id) => {
+    const removed = openNamedTokens().revoke(id);
+    if (removed !== undefined) handleTokenRevoked(removed.name);
+  },
+};
+
+hub = new AgentHub({
   screens,
   runAdb,
   port: config.mcpPort,
@@ -566,7 +707,13 @@ const hub = new AgentHub({
     start: (settings, startedBy) => camera.start(settings, startedBy),
     stop: () => camera.stop(),
   },
+  rescue: rescueService,
+  admin: adminControl,
+  control,
 });
+
+handleTokenCreated = () => hub.notifyState();
+handleTokenRevoked = (name) => hub.revokeNamedToken(name);
 
 const wifiReconnector = new WifiReconnector({
   runAdb,
@@ -575,6 +722,12 @@ const wifiReconnector = new WifiReconnector({
   onConnected: (address) => hub.clearDeviceError(address),
   log: (line) => console.error(line),
 });
+
+handleWifiConnected = (serial) => {
+  wifiStore.remember(serial);
+  hub.clearDeviceError(serial);
+  wifiReconnector.retryNow(serial);
+};
 
 ipcMain.handle(IPC.wifiDevices, (event): WifiDevice[] => (isTrusted(event) ? wifiStore.list() : []));
 
@@ -596,6 +749,88 @@ ipcMain.handle(IPC.wifiDeviceForget, (event, raw: unknown): WifiDevice[] => {
   wifiStore.remove(parsed.data.address);
   wifiReconnector.cancel(parsed.data.address);
   return wifiStore.list();
+});
+
+function rememberWifiDevice(address: string): void {
+  try {
+    wifiStore.remember(address);
+    hub.clearDeviceError(address);
+    wifiReconnector.retryNow(address);
+  } catch (error) {
+    console.error("Could not remember the Wi-Fi device:", error);
+  }
+}
+
+function setWifiEnabledForAction(address: string, enabled: boolean): WifiDevice[] {
+  const updated = wifiStore.setEnabled(address, enabled);
+  if (updated !== undefined) {
+    if (updated.enabled) wifiReconnector.retryNow(updated.address);
+    else wifiReconnector.cancel(updated.address);
+  }
+  return wifiStore.list();
+}
+
+function forgetWifiForAction(address: string): WifiDevice[] {
+  wifiStore.remove(address);
+  wifiReconnector.cancel(address);
+  return wifiStore.list();
+}
+
+ipcMain.handle(IPC.connectAdbInfo, async (event): Promise<ConnectAdbInfo> => {
+  if (!isTrusted(event)) return { adbPath: "", platform: "unknown", error: "Not allowed." };
+  try {
+    const version = (await runAdb(["version"], { timeoutMs: 4000 })).toString("utf8").trim();
+    return {
+      adbPath,
+      platform: process.platform,
+      ...(version === "" ? {} : { version }),
+    };
+  } catch (error) {
+    return { adbPath, platform: process.platform, error: errorText(error) };
+  }
+});
+
+ipcMain.handle(IPC.connectUsbDevices, async (event) => {
+  if (!isTrusted(event)) return { ok: false as const, error: "Not allowed.", raw: "" };
+  return detectUsbDevices({ platform: process.platform });
+});
+
+ipcMain.handle(IPC.connectMdnsServices, async (event) => {
+  if (!isTrusted(event)) return { ok: false as const, error: "Not allowed.", raw: "" };
+  return listMdnsServices(runAdb);
+});
+
+ipcMain.handle(IPC.connectQrPair, async (event, raw: unknown): Promise<QrPairResult> => {
+  if (!isTrusted(event)) return { status: "error", error: "Not allowed." };
+  const parsed = qrPairSchema.safeParse(raw);
+  if (!parsed.success) return { status: "error", error: firstIssue(parsed.error) };
+  try {
+    return await pairWithQr(runAdb, parsed.data, { remember: rememberWifiDevice });
+  } catch (error) {
+    return { status: "error", error: errorText(error) };
+  }
+});
+
+ipcMain.handle(IPC.connectSwitchWifi, async (event, raw: unknown): Promise<ConnectActionOutcome> => {
+  if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
+  const parsed = connectSerialSchema.safeParse(raw);
+  if (!parsed.success) return { ok: false, error: firstIssue(parsed.error) };
+  try {
+    return await switchWiredToWifi(runAdb, parsed.data.serial, { remember: rememberWifiDevice });
+  } catch (error) {
+    return { ok: false, error: errorText(error) };
+  }
+});
+
+ipcMain.handle(IPC.connectManual, async (event, raw: unknown): Promise<ConnectActionOutcome> => {
+  if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
+  const parsed = manualConnectSchema.safeParse(raw);
+  if (!parsed.success) return { ok: false, error: firstIssue(parsed.error) };
+  try {
+    return await connectWifiManual(runAdb, parsed.data.address, { remember: rememberWifiDevice });
+  } catch (error) {
+    return { ok: false, error: errorText(error) };
+  }
 });
 
 const scheduler = new MacroScheduler({
@@ -1081,43 +1316,6 @@ ipcMain.handle(IPC.gamesForegroundApp, async (event, rawSerial: unknown): Promis
 
 // ---- Rescue a phone with a dead screen ----
 
-ipcMain.handle(IPC.wifiPair, async (event, raw: unknown): Promise<RescueActionResult> => {
-  if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
-  const parsed = wifiPairSchema.safeParse(raw);
-  if (!parsed.success) return { ok: false, error: firstIssue(parsed.error) };
-  const result = await pairAndConnect(runAdb, parsed.data);
-  if (result.ok && result.serial !== undefined) {
-    wifiStore.remember(result.serial);
-    hub.clearDeviceError(result.serial);
-    wifiReconnector.retryNow(result.serial);
-  }
-  return result;
-});
-
-ipcMain.handle(IPC.fastbootIdentify, async (event, raw: unknown): Promise<FastbootIdentifyResult> => {
-  if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
-  const parsed = fastbootIdentifySchema.safeParse(raw);
-  if (!parsed.success) return { ok: false, error: firstIssue(parsed.error) };
-  try {
-    const runFastboot = createFastbootRunner(fastbootPathFor(adbPath));
-    return { ok: true, info: await identifyFastboot(runFastboot, parsed.data.serial) };
-  } catch (error) {
-    return { ok: false, error: errorText(error) };
-  }
-});
-
-ipcMain.handle(IPC.fastbootReboot, async (event, raw: unknown): Promise<FastbootRebootResult> => {
-  if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
-  const parsed = fastbootRebootSchema.safeParse(raw);
-  if (!parsed.success) return { ok: false, error: firstIssue(parsed.error) };
-  try {
-    await rebootFromFastboot(createFastbootRunner(fastbootPathFor(adbPath)), parsed.data.serial);
-    return { ok: true, message: `Rebooted ${parsed.data.serial}. The phone leaves the bootloader and starts Android.` };
-  } catch (error) {
-    return { ok: false, error: errorText(error) };
-  }
-});
-
 function sdkToolsForCurrentPlatform(): {
   readonly root: string | undefined;
   readonly tools: ReturnType<typeof resolveSdkTools>;
@@ -1129,146 +1327,71 @@ function sdkToolsForCurrentPlatform(): {
   return { root, tools, images };
 }
 
+ipcMain.handle(IPC.wifiPair, async (event, raw: unknown): Promise<RescueActionResult> => {
+  if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
+  const parsed = wifiPairSchema.safeParse(raw);
+  if (!parsed.success) return { ok: false, error: firstIssue(parsed.error) };
+  return rescueService.wifiPair(parsed.data);
+});
+
+ipcMain.handle(IPC.fastbootIdentify, async (event, raw: unknown): Promise<FastbootIdentifyResult> => {
+  if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
+  const parsed = fastbootIdentifySchema.safeParse(raw);
+  if (!parsed.success) return { ok: false, error: firstIssue(parsed.error) };
+  return rescueService.fastbootIdentify(parsed.data.serial);
+});
+
+ipcMain.handle(IPC.fastbootReboot, async (event, raw: unknown): Promise<FastbootRebootResult> => {
+  if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
+  const parsed = fastbootRebootSchema.safeParse(raw);
+  if (!parsed.success) return { ok: false, error: firstIssue(parsed.error) };
+  return rescueService.fastbootReboot(parsed.data.serial);
+});
+
 ipcMain.handle(IPC.emulatorInfo, (event, raw: unknown): EmulatorInfo => {
   const parsed = emulatorCreateSchema.safeParse(raw);
   if (!isTrusted(event) || !parsed.success) {
     return buildEmulatorInfo(undefined, {}, [], undefined);
   }
-  const { root, tools, images } = sdkToolsForCurrentPlatform();
-  return buildEmulatorInfo(root, tools, images, parsed.data.product);
+  return rescueService.emulatorInfo(parsed.data.product);
 });
 
 ipcMain.handle(IPC.emulatorCreate, async (event, raw: unknown): Promise<EmulatorCreateResult> => {
   if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
   const parsed = emulatorCreateSchema.safeParse(raw);
   if (!parsed.success) return { ok: false, error: firstIssue(parsed.error) };
-  const { root, tools, images } = sdkToolsForCurrentPlatform();
-  if (root === undefined) {
-    return {
-      ok: false,
-      error: "Android SDK was not found. Install Android Studio, or set ANDROID_HOME to the Android SDK folder.",
-    };
-  }
-  if (tools.avdmanagerPath === undefined) {
-    return {
-      ok: false,
-      error: "avdmanager was not found in the SDK. Install Android SDK command-line tools (cmdline-tools;latest) with sdkmanager.",
-    };
-  }
-  if (tools.emulatorPath === undefined) {
-    return { ok: false, error: "The Android emulator was not found in the SDK. Install it with sdkmanager \"emulator\"." };
-  }
-  const plan = planTwin(images, parsed.data.product);
-  if (!plan.ok) return { ok: false, error: plan.error, sdkmanagerCommand: plan.sdkmanagerCommand };
-  try {
-    try {
-      await runSdkTool(tools.avdmanagerPath, plan.createArgs, { platform: process.platform });
-    } catch (error) {
-      if (plan.profile.id === "pixel") throw error;
-      const fallbackArgs = plan.createArgs.map((arg) => (arg === plan.profile.id ? "pixel" : arg));
-      await runSdkTool(tools.avdmanagerPath, fallbackArgs, { platform: process.platform });
-    }
-    const child = spawn(tools.emulatorPath, [...plan.emulatorArgs], { windowsHide: true, stdio: "ignore" });
-    emulatorChildren.add(child);
-    child.once("exit", () => emulatorChildren.delete(child));
-    child.once("error", (error) => {
-      emulatorChildren.delete(child);
-      console.error("Could not start the Android emulator:", error);
-    });
-    child.unref();
-    return {
-      ok: true,
-      avdName: plan.avdName,
-      message: `Created ${plan.avdName} with Android ${plan.image.apiLevel} (${plan.profile.name}) and started it. It appears in the device list as emulator-5554 after it boots.`,
-    };
-  } catch (error) {
-    return { ok: false, error: `Could not create the emulator twin: ${errorText(error)}` };
-  }
+  return rescueService.emulatorCreate(parsed.data.product);
 });
 
 ipcMain.handle(IPC.rescueFolders, async (event, raw: unknown): Promise<SdcardListResult> => {
   if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
   const parsed = rescueSerialSchema.safeParse(raw);
   if (!parsed.success) return { ok: false, error: firstIssue(parsed.error) };
-  const serial = parsed.data.serial;
-  try {
-    const listing = await runAdb(["-s", serial, "shell", "ls", "-1p", "/sdcard"], { timeoutMs: 15_000 });
-    let whatsapp = false;
-    try {
-      await runAdb(
-        ["-s", serial, "shell", "ls", "-1", "/sdcard/Android/media/com.whatsapp/WhatsApp/Media"],
-        { timeoutMs: 10_000 },
-      );
-      whatsapp = true;
-    } catch {
-      whatsapp = false;
-    }
-    return { ok: true, folders: parseSdcardFolders(listing.toString("utf8"), whatsapp) };
-  } catch (error) {
-    return { ok: false, error: errorText(error) };
-  }
+  return rescueService.listFolders(parsed.data.serial);
 });
 
 ipcMain.handle(IPC.rescueChooseFolder, async (event): Promise<ChooseFolderResult> => {
   if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
-  const parent = BrowserWindow.fromWebContents(event.sender);
-  const options = {
-    title: "Choose a folder for copied phone files",
-    properties: ["openDirectory", "createDirectory"] as ("openDirectory" | "createDirectory")[],
-  };
-  const picked = parent === null ? await dialog.showOpenDialog(options) : await dialog.showOpenDialog(parent, options);
-  const chosen = picked.filePaths[0];
-  if (picked.canceled || chosen === undefined) {
-    return { ok: false, error: "No folder was chosen.", cancelled: true };
-  }
-  pullDestination = chosen;
-  return { ok: true, path: chosen };
+  return rescueService.chooseFolder();
 });
 
 ipcMain.handle(IPC.rescuePullFolder, async (event, raw: unknown): Promise<PullFolderResult> => {
   const parsed = pullFolderSchema.safeParse(raw);
   if (!isTrusted(event)) return { ok: false, folder: "", error: "Not allowed." };
   if (!parsed.success) return { ok: false, folder: "", error: firstIssue(parsed.error) };
-  const { serial, folder } = parsed.data;
-  const destination = pullDestination;
-  if (destination === undefined) {
-    return { ok: false, folder, error: "Choose a PC folder before copying files." };
-  }
-  try {
-    const output = await runAdb(["-s", serial, "pull", `/sdcard/${folder}`, destination], {
-      timeoutMs: 10 * 60_000,
-    });
-    const summary = parseAdbPullOutput(output.toString("utf8"));
-    const sizeText = summary.bytes === undefined ? "" : ` (${formatBytes(summary.bytes)})`;
-    const copiedTo = join(destination, localFolderName(folder));
-    return {
-      ok: true,
-      folder,
-      filesPulled: summary.filesPulled,
-      filesSkipped: summary.filesSkipped,
-      ...(summary.bytes === undefined ? {} : { bytes: summary.bytes }),
-      message: `Copied ${summary.filesPulled} file${summary.filesPulled === 1 ? "" : "s"}${sizeText} from /sdcard/${folder} to ${copiedTo}.`,
-    };
-  } catch (error) {
-    return { ok: false, folder, error: errorText(error) };
-  }
+  return rescueService.pullFolder(parsed.data.serial, parsed.data.folder);
 });
 
 ipcMain.handle(IPC.rescueSpeechInfo, (event): SpeechInfo => {
   if (!isTrusted(event)) return { available: false, backend: "none", reason: "Not allowed." };
-  return speechDetection.info;
+  return rescueService.speechInfo();
 });
 
 ipcMain.handle(IPC.rescueSpeak, async (event, raw: unknown): Promise<RescueActionResult> => {
   if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
   const parsed = speakSchema.safeParse(raw);
   if (!parsed.success) return { ok: false, error: firstIssue(parsed.error) };
-  try {
-    await speakText(speechDetection, parsed.data.text);
-    return { ok: true, message: "Spoke the voice step on the PC." };
-  } catch (error) {
-    return { ok: false, error: errorText(error) };
-  }
+  return rescueService.speak(parsed.data.text);
 });
 
 void app.whenReady().then(async () => {
@@ -1302,6 +1425,5 @@ void app.whenReady().then(async () => {
 
 app.on("will-quit", () => {
   globalShortcut.unregisterAll();
-  for (const child of emulatorChildren) child.kill();
-  emulatorChildren.clear();
+  rescueService.stop();
 });

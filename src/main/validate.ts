@@ -9,23 +9,28 @@ import {
   macroStepListSchema,
   normalizedPointSchema,
 } from "../shared/macros.js";
-import type { BroadcastInput, ScreenInput } from "../shared/screen.js";
+import type { ScreenInput } from "../shared/screen.js";
 import { isWifiAddress } from "../shared/wifi.js";
 import { CLIENT_IDS } from "./clients/clients.js";
+import { roomIdSchema, serialSchema } from "../shared/actions/schemas.js";
 
-/** adb serials: USB serials, host:port, emulator-NNNN, mDNS names with dots and underscores. */
-export const serialSchema = z
-  .string()
-  .min(1)
-  .max(200)
-  .regex(/^[A-Za-z0-9._:-]+$/, "not an adb serial");
-
-/** A room id or display id: "main" or a room such as room-1. */
-export const roomIdSchema = z
-  .string()
-  .min(1)
-  .max(64)
-  .regex(/^[A-Za-z0-9._:-]+$/, "not a room or display id");
+export {
+  broadcastInputSchema,
+  broadcastRequestSchema,
+  emulatorCreateSchema,
+  fastbootIdentifySchema,
+  fastbootRebootSchema,
+  pullFolderSchema,
+  rescueFolderSchema,
+  rescueSerialSchema,
+  roomIdSchema,
+  serialSchema,
+  settingsPageSchema,
+  speakSchema,
+  uriSchema,
+  wifiPairSchema,
+  type SettingsPage,
+} from "../shared/actions/schemas.js";
 
 const coordinate = z.number().finite().min(0).max(16384);
 
@@ -57,53 +62,6 @@ export const screenInputSchema: z.ZodType<ScreenInput> = z.discriminatedUnion("k
   z.object({ kind: z.literal("clipboard"), action: z.enum(["paste", "copy", "cut"]) }),
 ]);
 
-export const broadcastInputSchema: z.ZodType<BroadcastInput> = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("tap"), point: normalizedPointSchema }).strict(),
-  z
-    .object({
-      kind: z.literal("swipe"),
-      from: normalizedPointSchema,
-      to: normalizedPointSchema,
-      durationMs: z.number().int().min(50).max(10_000),
-    })
-    .strict(),
-  z
-    .object({
-      kind: z.literal("scroll"),
-      point: normalizedPointSchema,
-      dx: z.number().finite().min(-16).max(16),
-      dy: z.number().finite().min(-16).max(16),
-    })
-    .strict(),
-  z.object({ kind: z.literal("key"), keycode: z.number().int().min(0).max(400), ctrl: z.boolean() }).strict(),
-  z.object({ kind: z.literal("text"), text: z.string().min(1).max(2000) }).strict(),
-  z
-    .object({
-      kind: z.literal("hidKey"),
-      key: macroKeySchema,
-      modifiers: macroKeyModifiersSchema.optional(),
-    })
-    .strict(),
-  z.object({ kind: z.literal("hidText"), text: z.string().min(1).max(2000) }).strict(),
-]);
-
-export const broadcastRequestSchema = z
-  .object({
-    targets: z
-      .array(
-        z
-          .object({
-            serial: serialSchema,
-            display: roomIdSchema.optional(),
-          })
-          .strict(),
-      )
-      .min(1)
-      .max(32),
-    input: broadcastInputSchema,
-  })
-  .strict();
-
 export const wifiDeviceAddressSchema = z
   .string()
   .max(300)
@@ -121,38 +79,6 @@ export const wifiDeviceAddressRequestSchema = z
     address: wifiDeviceAddressSchema,
   })
   .strict();
-
-/** A deep link or web URL: a lowercase scheme, no whitespace or quotes, at most 2000 characters. */
-export const uriSchema = z
-  .string()
-  .min(1)
-  .max(2000)
-  .regex(
-    /^[a-z][a-z0-9+.-]*:[^\s"'`]+$/,
-    "a URI with a lowercase scheme and no spaces or quotes, such as https://example.com",
-  )
-  .refine(
-    (value) => !Array.from(value).some((char) => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127),
-    "a URI with no control characters",
-  );
-
-export const SETTINGS_PAGES = [
-  "SETTINGS",
-  "WIFI_SETTINGS",
-  "BLUETOOTH_SETTINGS",
-  "APPLICATION_SETTINGS",
-  "DISPLAY_SETTINGS",
-  "SOUND_SETTINGS",
-  "LOCATION_SOURCE_SETTINGS",
-  "SECURITY_SETTINGS",
-  "DATE_SETTINGS",
-  "ACCESSIBILITY_SETTINGS",
-  "DEVELOPMENT_SETTINGS",
-  "INTERNAL_STORAGE_SETTINGS",
-] as const;
-
-export const settingsPageSchema = z.enum(SETTINGS_PAGES);
-export type SettingsPage = z.infer<typeof settingsPageSchema>;
 
 export const promptIdSchema = z.string().uuid();
 export const copyTextSchema = z.string().min(1).max(10_000);
@@ -216,6 +142,15 @@ export const screenQualitySchema = z
   })
   .strict();
 
+export const popoutStageSchema = z
+  .object({
+    serial: serialSchema,
+    display: roomIdSchema.optional(),
+  })
+  .strict();
+
+export const stageFullscreenSchema = z.boolean();
+
 export const macroTargetAtSchema = z
   .object({
     serial: serialSchema,
@@ -223,87 +158,33 @@ export const macroTargetAtSchema = z
   })
   .strict();
 
-// ---- Rescue ----
+// ---- Rescue and Connect ----
 
-const wifiHostSchema = z
-  .string()
-  .trim()
-  .min(1)
-  .max(253)
-  .regex(/^[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?$/, "an IP address or host name such as 192.168.1.20");
-
-const portSchema = z.number().int().min(1).max(65535);
-
-export const wifiPairSchema = z
+export const qrPairSchema = z
   .object({
-    host: wifiHostSchema,
-    pairingPort: portSchema,
-    code: z.string().regex(/^\d{6}$/, "the 6-digit pairing code shown on the phone"),
-    connectPort: portSchema,
-  })
-  .strict();
-
-export const fastbootIdentifySchema = z
-  .object({
-    serial: serialSchema.optional(),
-  })
-  .strict();
-
-export const fastbootRebootSchema = z
-  .object({
-    serial: serialSchema,
-  })
-  .strict();
-
-export const emulatorCreateSchema = z
-  .object({
-    product: z
+    name: z
       .string()
       .trim()
-      .toLowerCase()
-      .regex(/^[a-z0-9_]{1,32}$/, "a codename such as cheetah")
-      .optional(),
+      .min(1)
+      .max(64)
+      .regex(/^[A-Za-z0-9._-]+$/, "a QR service name with letters, digits, dots, dashes or underscores"),
+    password: z
+      .string()
+      .min(1)
+      .max(64)
+      .regex(/^[A-Za-z0-9._-]+$/, "a QR password with letters, digits, dots, dashes or underscores"),
   })
   .strict();
 
-/** A safe folder path under /sdcard, such as DCIM or Android/media/com.whatsapp/WhatsApp/Media. */
-export const rescueFolderSchema = z
-  .string()
-  .trim()
-  .min(1)
-  .max(200)
-  .refine(
-    (value) =>
-      !value.startsWith("/") &&
-      !value.includes("\\") &&
-      value
-        .split("/")
-        .every(
-          (segment) =>
-            segment !== "" &&
-            segment !== "." &&
-            segment !== ".." &&
-            /^[A-Za-z0-9 ._+-]{1,100}$/.test(segment),
-        ),
-    "a folder name under /sdcard with no .. or leading slash",
-  );
+export const manualConnectSchema = z
+  .object({
+    address: wifiDeviceAddressSchema,
+  })
+  .strict();
 
-export const rescueSerialSchema = z
+export const connectSerialSchema = z
   .object({
     serial: serialSchema,
-  })
-  .strict();
-
-export const pullFolderSchema = z
-  .object({
-    serial: serialSchema,
-    folder: rescueFolderSchema,
-  })
-  .strict();
-
-export const speakSchema = z
-  .object({
-    text: z.string().trim().min(1).max(500),
   })
   .strict();
 

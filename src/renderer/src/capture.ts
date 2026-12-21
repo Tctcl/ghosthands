@@ -40,3 +40,24 @@ export async function captureJpeg(
   const blob = await target.convertToBlob({ type: "image/jpeg", quality: 0.8 });
   return new Uint8Array(await blob.arrayBuffer());
 }
+
+/** A full-size JPEG of the current frame, for the Use panel's Screenshot action. */
+export async function captureScreenshot(
+  serial: string,
+  display: string = MAIN_DISPLAY,
+): Promise<{ readonly data: Uint8Array; readonly width: number; readonly height: number }> {
+  const canvas = canvases.get(screenKey(serial, display));
+  if (canvas === undefined || canvas.width === 0 || canvas.height === 0) {
+    throw new Error("The screen isn't showing in Ghosthands yet. Try again in a moment.");
+  }
+  const target = new OffscreenCanvas(canvas.width, canvas.height);
+  const context = target.getContext("2d");
+  if (context === null) throw new Error("Could not draw the screenshot.");
+  context.drawImage(canvas, 0, 0);
+  const blob = await target.convertToBlob({ type: "image/jpeg", quality: 0.9 });
+  return {
+    data: new Uint8Array(await blob.arrayBuffer()),
+    width: canvas.width,
+    height: canvas.height,
+  };
+}

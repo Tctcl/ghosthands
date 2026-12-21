@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron";
 import type { AgentsEvent, AgentsState, NamedToken, NamedTokenResult, PermissionAnswer } from "../shared/agents.js";
+import type { ControlSetRequest, ControlState } from "../shared/control.js";
 import {
   IPC,
   type AdbDownloadResult,
@@ -8,6 +9,8 @@ import {
   type ConfigureClientResult,
   type DeviceListResult,
   type GhosthandsApi,
+  type PopoutStageRequest,
+  type PopoutStageResult,
 } from "../shared/api.js";
 import type {
   CameraActionResult,
@@ -43,6 +46,15 @@ import type {
 } from "../shared/schedules.js";
 import type { BroadcastInput, BroadcastOutcome, BroadcastTarget, ScreenEvent, ScreenQuality } from "../shared/screen.js";
 import type { WifiDevice } from "../shared/wifi.js";
+import type {
+  ConnectActionOutcome,
+  ConnectAdbInfo,
+  ManualConnectInput,
+  MdnsServicesResult,
+  QrPairInput,
+  QrPairResult,
+  UsbDetectResult,
+} from "../shared/connect.js";
 import type {
   ChooseFolderResult,
   EmulatorCreateInput,
@@ -88,11 +100,29 @@ const api: GhosthandsApi = {
 
   checkHealth: async (serial?: string) =>
     (await ipcRenderer.invoke(IPC.healthCheck, serial === undefined ? {} : { serial })) as DeviceHealth[],
+  controlState: async () => (await ipcRenderer.invoke(IPC.controlState)) as ControlState,
+  setControl: async (request: ControlSetRequest) =>
+    (await ipcRenderer.invoke(IPC.controlSet, request)) as ControlState,
+  onControlState: (listener) => subscribe<ControlState>(IPC.controlState, listener),
+  popOutStage: async (request: PopoutStageRequest) =>
+    (await ipcRenderer.invoke(IPC.stagePopout, request)) as PopoutStageResult,
+  setStageFullscreen: async (fullscreen: boolean) => {
+    await ipcRenderer.invoke(IPC.stageFullscreen, fullscreen);
+  },
   listWifiDevices: async () => (await ipcRenderer.invoke(IPC.wifiDevices)) as WifiDevice[],
   setWifiDeviceEnabled: async (address: string, enabled: boolean) =>
     (await ipcRenderer.invoke(IPC.wifiDeviceEnabled, { address, enabled })) as WifiDevice[],
   forgetWifiDevice: async (address: string) =>
     (await ipcRenderer.invoke(IPC.wifiDeviceForget, { address })) as WifiDevice[],
+
+  connectAdbInfo: async () => (await ipcRenderer.invoke(IPC.connectAdbInfo)) as ConnectAdbInfo,
+  connectUsbDevices: async () => (await ipcRenderer.invoke(IPC.connectUsbDevices)) as UsbDetectResult,
+  connectMdnsServices: async () => (await ipcRenderer.invoke(IPC.connectMdnsServices)) as MdnsServicesResult,
+  connectQrPair: async (input: QrPairInput) => (await ipcRenderer.invoke(IPC.connectQrPair, input)) as QrPairResult,
+  connectSwitchWifi: async (serial: string) =>
+    (await ipcRenderer.invoke(IPC.connectSwitchWifi, { serial })) as ConnectActionOutcome,
+  connectManual: async (input: ManualConnectInput) =>
+    (await ipcRenderer.invoke(IPC.connectManual, input)) as ConnectActionOutcome,
 
   agentsState: async () => (await ipcRenderer.invoke(IPC.agentsState)) as AgentsState,
   agentsToken: async () => (await ipcRenderer.invoke(IPC.agentsToken)) as string | undefined,

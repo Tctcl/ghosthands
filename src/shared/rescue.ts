@@ -1,4 +1,11 @@
-import type { Macro, MacroKey, MacroKeyModifiers, MacroStep } from "./macros.js";
+import type {
+  Macro,
+  MacroFailedStep,
+  MacroKey,
+  MacroKeyModifiers,
+  MacroRunResult,
+  MacroStep,
+} from "./macros.js";
 
 /** A request to pair with a phone over Wi-Fi and then connect to it. */
 export interface WifiPairInput {
@@ -6,6 +13,12 @@ export interface WifiPairInput {
   readonly pairingPort: number;
   readonly code: string;
   readonly connectPort: number;
+}
+
+/** A request to connect to an already paired phone over Wi-Fi. */
+export interface WifiConnectInput {
+  readonly host: string;
+  readonly port: number;
 }
 
 export type RescueActionResult =
@@ -93,6 +106,58 @@ export interface SpeechInfo {
   readonly available: boolean;
   readonly backend: SpeechBackend;
   readonly reason?: string;
+}
+
+/** Progress of a copy off the phone, shown in the Rescue panel and returned by rescue_progress. */
+export interface RescueCopyProgress {
+  readonly active: boolean;
+  readonly serial?: string;
+  readonly folder?: string;
+  readonly index: number;
+  readonly total: number;
+  readonly results: readonly PullFolderResult[];
+}
+
+/** The most recent recorded rehearsal run. */
+export interface RescueRehearsalRecord {
+  readonly macroName: string;
+  readonly serial?: string;
+  readonly completed: boolean;
+  readonly stepsRun: number;
+  readonly totalSteps: number;
+  readonly failedStep?: MacroFailedStep;
+  readonly at: string;
+}
+
+export interface RescueRehearsalProgress {
+  readonly active: boolean;
+  readonly last?: RescueRehearsalRecord;
+}
+
+export interface RescueEmulatorProgress {
+  readonly active: boolean;
+  readonly avdName?: string;
+  readonly message?: string;
+}
+
+/** Progress queries for rescue actions. */
+export interface RescueProgress {
+  readonly copy: RescueCopyProgress;
+  readonly rehearsal: RescueRehearsalProgress;
+  readonly emulator: RescueEmulatorProgress;
+}
+
+/** A rehearsal run plus the fact that its outcome was recorded for rescue_progress. */
+export interface RehearsalRunResult extends MacroRunResult {
+  readonly recorded: true;
+}
+
+/** Printable rehearsal steps exported for a phone with a dead screen. */
+export interface RehearsalExportResult {
+  readonly id: string;
+  readonly name: string;
+  readonly markdown: string;
+  readonly html: string;
 }
 
 const KEY_LABELS: Readonly<Record<MacroKey, string>> = {

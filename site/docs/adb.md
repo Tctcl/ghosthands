@@ -12,6 +12,7 @@ when you ask it to.
 
 :::note
 Status: finding an existing adb is tested. The one-click download on Windows is **Built, not yet tested on hardware**.
+The Connect wizard, USB vendor detection and QR pairing are built, not yet tested on hardware.
 :::
 
 ## Where Ghosthands looks for adb
@@ -25,6 +26,40 @@ Ghosthands checks these places, in order:
 5. `adb` on your `PATH`.
 
 If you have Android Studio, you probably already have adb in option 3.
+
+## Connect a phone with the wizard
+
+Click **Connect** in the top bar to open the Connect wizard. It has two tabs, **Wired** and **Wireless**, and both use
+adb on this computer. Nothing connects to a phone without your click.
+
+### Wired
+
+1. Pick your phone brand: Pixel, Samsung, Xiaomi / HyperOS, OnePlus / Oppo, Motorola, Sony, Huawei, Nothing or Generic.
+   The wizard follows the brand it detects from the USB vendor id when a phone is plugged in, even before adb is allowed
+   to talk to it.
+2. Follow the brand steps to turn on Developer options and USB debugging.
+3. Plug the phone in with a USB cable that carries data. The wizard watches adb and advances through **No device**,
+   **Unauthorized**, **Offline** and **Ready** on its own. When the phone is unauthorized, look at the phone and tap
+   **Allow USB debugging**; choose **Always allow from this computer** to skip the prompt next time.
+4. If the phone does not appear, the wizard says what to try: a data cable instead of a charge-only cable, another USB
+   port, or the maker's Windows USB driver. On Windows, non-Pixel brands show a link to the OEM driver page.
+
+### Wireless
+
+The Wireless tab shows a QR code for Android's wireless debugging pairing. On the phone, open Settings, Developer options,
+Wireless debugging, then **Pair device with QR code** and point the phone camera at the screen. Ghosthands generates a
+random service name and password for `WIFI:T:ADB;S:<name>;P:<password>;;`, watches `adb mdns services` for the matching
+`_adb-tls-pairing` service, runs `adb pair` with the QR password, then finds the `_adb-tls-connect` service and connects.
+
+- **Pairing code instead.** Open the pairing code fallback and enter the IP address, pairing port, 6-digit code and
+  connect port shown in Wireless debugging.
+- **Switch this wired phone to Wi-Fi.** If a phone is already plugged in and authorized, click the button to run
+  `adb tcpip 5555`, read the phone's Wi-Fi address and connect on port 5555. Ghosthands remembers the phone and
+  reconnects it when it drops.
+- **Remembered Wi-Fi devices.** Paired and switched phones appear in the list with a reconnect toggle and a Forget
+  button. Ghosthands also remembers the same devices under **Check connection**.
+- **Advanced options.** Show the adb path, platform and version, connect to a manual `ip:port`, and read the raw adb
+  output from the last pairing or connection attempt.
 
 ## Download adb from Ghosthands
 

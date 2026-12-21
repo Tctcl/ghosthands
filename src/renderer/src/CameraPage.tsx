@@ -35,7 +35,7 @@ const STATUS_TEXT: Readonly<Record<string, string>> = {
   unsupported: "Available on this computer.",
 };
 
-function backendDetail(availability: Availability): string {
+export function backendDetail(availability: Availability): string {
   if (!availability.available) return availability.reason ?? "This backend is not available on this computer.";
   return STATUS_TEXT[availability.backend] ?? "Available on this computer.";
 }
@@ -549,7 +549,7 @@ function BackendCard({
   );
 }
 
-function DriverChecklist({
+export function DriverChecklist({
   info,
   deviceName,
   onRecheck,
@@ -637,7 +637,7 @@ type PreviewStatus =
   | { readonly state: "idle" }
   | { readonly state: CameraStreamStatus; readonly message?: string };
 
-function CameraPreview({ running, audioOnly }: { running: boolean; audioOnly: boolean }) {
+export function CameraPreview({ running, audioOnly }: { running: boolean; audioOnly: boolean }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [status, setStatus] = useState<PreviewStatus>({ state: "idle" });
 

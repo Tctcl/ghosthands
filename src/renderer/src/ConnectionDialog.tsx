@@ -40,12 +40,15 @@ export function ConnectionDialog({
   health,
   onRefresh,
   onClose,
+  embedded = false,
 }: {
   devices: readonly Device[];
   result: DeviceListResult | undefined;
   health: readonly DeviceHealth[];
   onRefresh: () => void;
   onClose: () => void;
+  /** Rendered inside the settings page instead of as its own dialog. */
+  embedded?: boolean;
 }) {
   const [platform, setPlatform] = useState<string>();
   const [wifiDevices, setWifiDevices] = useState<readonly WifiDevice[]>();
@@ -114,9 +117,13 @@ export function ConnectionDialog({
     }
   };
 
-  return (
-    <div className="dialog-backdrop" role="presentation">
-      <div className="dialog connection-dialog" role="dialog" aria-modal="true" aria-labelledby="connection-title">
+  const body = (
+    <div
+      className={embedded ? "dialog embedded connection-dialog" : "dialog connection-dialog"}
+      role={embedded ? "region" : "dialog"}
+      aria-modal={embedded ? undefined : true}
+      aria-labelledby="connection-title"
+    >
         <div className="connection-head">
           <h2 id="connection-title" className="heading">
             Check connection
@@ -240,12 +247,14 @@ export function ConnectionDialog({
           )}
         </section>
 
-        <div className="dialog-actions">
-          <button type="button" className="button primary" onClick={onClose}>
-            Close
-          </button>
-        </div>
+        {!embedded && (
+          <div className="dialog-actions">
+            <button type="button" className="button primary" onClick={onClose}>
+              Close
+            </button>
+          </div>
+        )}
       </div>
-    </div>
   );
+  return embedded ? body : <div className="dialog-backdrop" role="presentation">{body}</div>;
 }

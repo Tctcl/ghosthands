@@ -1,14 +1,24 @@
 import { GhosthandsError } from "./errors.js";
 import type {
   ActionResult,
+  BroadcastInputRequest,
+  BroadcastOutcome,
+  CameraStatusResponse,
   ClearAppDataRequest,
   ClearTextRequest,
   ClipboardResponse,
+  CloseRoomRequest,
+  DeleteMacroRequest,
   DevicesResponse,
+  EmulatorCreateRequest,
+  EmulatorInfoQuery,
+  FastbootIdentifyRequest,
+  FastbootRebootRequest,
   FindElementQuery,
   FindElementResponse,
   ImportMacroResponse,
   InstallApkRequest,
+  JsonObject,
   KeyRequest,
   LaunchAppRequest,
   LogcatQuery,
@@ -18,24 +28,40 @@ import type {
   MacroReferenceQuery,
   MacroRunResult,
   MacrosResponse,
+  NamedTokenResult,
+  OpenRoomRequest,
+  OpenRoomResponse,
   OpenSettingsRequest,
   OpenUriRequest,
   PackagesQuery,
   PackagesResponse,
+  PullFolderRequest,
+  RehearsalRunRequest,
+  RoomsResponse,
   RunMacroRequest,
   SaveMacroRequest,
   SaveMacroResponse,
+  ScreenQualityRequest,
   Screenshot,
   ScreenState,
   ScrollRequest,
   SerialQuery,
   SetClipboardRequest,
+  StartCameraRequest,
+  StartCameraResponse,
+  StartScreenRequest,
+  StopCameraResponse,
+  StopScreenRequest,
   SwipeRequest,
   TapElementRequest,
   TapRequest,
+  TokenResponse,
   TypeTextRequest,
   UiTreeResponse,
+  UpdateMacroRequest,
   WaitForElementRequest,
+  WifiConnectRequest,
+  WifiPairRequest,
 } from "./types.js";
 
 /** Default address of the Ghosthands script API. Set GHOSTHANDS_MCP_PORT in Ghosthands to change the port. */
@@ -126,6 +152,18 @@ function errorForStatus(status: number, detail: string): GhosthandsError {
         detail,
       });
     case 409:
+      if (lower.includes("held by user")) {
+        return new GhosthandsError(
+          `The user is using this device. Wait a moment, then try again.${suffix}`,
+          { code: "held_by_user", status, detail },
+        );
+      }
+      if (lower.includes("needs_user") || lower.includes("needs a click")) {
+        return new GhosthandsError(
+          `This action needs a click from the user in Ghosthands. Ask the user to approve it, then try again.${suffix}`,
+          { code: "needs_user", status, detail },
+        );
+      }
       if (lower.includes("paused")) {
         return new GhosthandsError(
           `Ghosthands is paused. Resume agents in the app or press Ctrl+Alt+P, then try again.${suffix}`,
@@ -196,6 +234,182 @@ export class Ghosthands {
 
   listDevices(): Promise<DevicesResponse> {
     return this.getJson<DevicesResponse>("/api/v1/devices");
+  }
+
+  deviceHealth(options: SerialQuery = {}): Promise<{ readonly devices: readonly JsonObject[] }> {
+    return this.getJson("/api/v1/health", { serial: options.serial });
+  }
+
+  setNickname(nickname: string): Promise<{ readonly nickname: string }> {
+    return this.postJson("/api/v1/nickname", { nickname });
+  }
+
+  openRoom(request: OpenRoomRequest): Promise<OpenRoomResponse> {
+    return this.postJson<OpenRoomResponse>("/api/v1/open-room", request);
+  }
+
+  listRooms(): Promise<RoomsResponse> {
+    return this.getJson<RoomsResponse>("/api/v1/rooms");
+  }
+
+  closeRoom(request: CloseRoomRequest): Promise<{ readonly ok: true }> {
+    return this.postJson("/api/v1/close-room", request);
+  }
+
+  cameraStatus(): Promise<CameraStatusResponse> {
+    return this.getJson<CameraStatusResponse>("/api/v1/camera-status");
+  }
+
+  startCamera(request: StartCameraRequest = {}): Promise<StartCameraResponse> {
+    return this.postJson<StartCameraResponse>("/api/v1/start-camera", request);
+  }
+
+  stopCamera(request: SerialQuery = {}): Promise<StopCameraResponse> {
+    return this.postJson<StopCameraResponse>("/api/v1/stop-camera", request);
+  }
+
+  updateMacro(request: UpdateMacroRequest): Promise<SaveMacroResponse> {
+    return this.postJson<SaveMacroResponse>("/api/v1/update-macro", request);
+  }
+
+  deleteMacro(request: DeleteMacroRequest): Promise<{ readonly ok: true }> {
+    return this.postJson("/api/v1/delete-macro", request);
+  }
+
+  startScreen(request: StartScreenRequest): Promise<ActionResult> {
+    return this.postJson<ActionResult>("/api/v1/start-screen", request);
+  }
+
+  stopScreen(request: StopScreenRequest): Promise<{ readonly ok: true }> {
+    return this.postJson("/api/v1/stop-screen", request);
+  }
+
+  setScreenQuality(request: ScreenQualityRequest): Promise<{ readonly ok: true }> {
+    return this.postJson("/api/v1/screen-quality", request);
+  }
+
+  broadcastInput(request: BroadcastInputRequest): Promise<BroadcastOutcome> {
+    return this.postJson<BroadcastOutcome>("/api/v1/broadcast-input", request);
+  }
+
+  listNamedTokens(): Promise<{ readonly tokens: readonly JsonObject[] }> {
+    return this.getJson("/api/v1/named-tokens");
+  }
+
+  createNamedToken(name: string): Promise<NamedTokenResult> {
+    return this.postJson<NamedTokenResult>("/api/v1/named-tokens", { name });
+  }
+
+  revokeNamedToken(id: string): Promise<{ readonly ok: true }> {
+    return this.postJson("/api/v1/named-tokens/revoke", { id });
+  }
+
+  regenerateToken(): Promise<{ readonly ok: true }> {
+    return this.postJson("/api/v1/token/regenerate", {});
+  }
+
+  getToken(): Promise<TokenResponse> {
+    return this.getJson<TokenResponse>("/api/v1/token");
+  }
+
+  revokePermission(id: string): Promise<{ readonly ok: boolean }> {
+    return this.postJson("/api/v1/permissions/revoke", { id });
+  }
+
+  wifiPair(request: WifiPairRequest): Promise<JsonObject> {
+    return this.postJson<JsonObject>("/api/v1/rescue/wifi-pair", request);
+  }
+
+  wifiConnect(request: WifiConnectRequest): Promise<JsonObject> {
+    return this.postJson<JsonObject>("/api/v1/rescue/wifi-connect", request);
+  }
+
+  fastbootIdentify(request: FastbootIdentifyRequest = {}): Promise<JsonObject> {
+    return this.postJson<JsonObject>("/api/v1/rescue/fastboot-identify", request);
+  }
+
+  fastbootReboot(request: FastbootRebootRequest): Promise<JsonObject> {
+    return this.postJson<JsonObject>("/api/v1/rescue/fastboot-reboot", request);
+  }
+
+  emulatorInfo(query: EmulatorInfoQuery = {}): Promise<JsonObject> {
+    return this.getJson<JsonObject>("/api/v1/rescue/emulator-info", { product: query.product });
+  }
+
+  emulatorCreate(request: EmulatorCreateRequest = {}): Promise<JsonObject> {
+    return this.postJson<JsonObject>("/api/v1/rescue/emulator-create", request);
+  }
+
+  rescueListFolders(serial: string): Promise<JsonObject> {
+    return this.getJson<JsonObject>("/api/v1/rescue/folders", { serial });
+  }
+
+  rescueChooseFolder(): Promise<JsonObject> {
+    return this.postJson<JsonObject>("/api/v1/rescue/choose-folder", {});
+  }
+
+  rescuePullFolder(request: PullFolderRequest): Promise<JsonObject> {
+    return this.postJson<JsonObject>("/api/v1/rescue/pull-folder", request);
+  }
+
+  speechInfo(): Promise<JsonObject> {
+    return this.getJson<JsonObject>("/api/v1/rescue/speech-info");
+  }
+
+  speak(text: string): Promise<JsonObject> {
+    return this.postJson<JsonObject>("/api/v1/rescue/speak", { text });
+  }
+
+  rehearsalRecord(request: SaveMacroRequest): Promise<SaveMacroResponse> {
+    return this.postJson<SaveMacroResponse>("/api/v1/rescue/rehearsal/record", request);
+  }
+
+  rehearsalRun(request: RehearsalRunRequest): Promise<JsonObject> {
+    return this.postJson<JsonObject>("/api/v1/rescue/rehearsal/run", request);
+  }
+
+  rehearsalExport(query: MacroReferenceQuery = {}): Promise<JsonObject> {
+    return this.getJson<JsonObject>("/api/v1/rescue/rehearsal/export", { name: query.name, id: query.id });
+  }
+
+  rescueProgress(): Promise<JsonObject> {
+    return this.getJson<JsonObject>("/api/v1/rescue/progress");
+  }
+
+  connectAdbInfo(): Promise<JsonObject> {
+    return this.getJson<JsonObject>("/api/v1/connect/adb-info");
+  }
+
+  connectUsbDevices(): Promise<JsonObject> {
+    return this.getJson<JsonObject>("/api/v1/connect/usb-devices");
+  }
+
+  connectMdnsServices(): Promise<JsonObject> {
+    return this.getJson<JsonObject>("/api/v1/connect/mdns-services");
+  }
+
+  connectQrPair(request: { readonly name: string; readonly password: string }): Promise<JsonObject> {
+    return this.postJson<JsonObject>("/api/v1/connect/qr-pair", request);
+  }
+
+  connectSwitchWifi(serial: string): Promise<JsonObject> {
+    return this.postJson<JsonObject>("/api/v1/connect/switch-wifi", { serial });
+  }
+
+  connectManual(address: string): Promise<JsonObject> {
+    return this.postJson<JsonObject>("/api/v1/connect/manual", { address });
+  }
+
+  listWifiDevices(): Promise<JsonObject[]> {
+    return this.getJson<JsonObject[]>("/api/v1/wifi-devices");
+  }
+
+  setWifiDeviceEnabled(address: string, enabled: boolean): Promise<JsonObject[]> {
+    return this.postJson<JsonObject[]>("/api/v1/wifi-devices/enabled", { address, enabled });
+  }
+
+  forgetWifiDevice(address: string): Promise<JsonObject[]> {
+    return this.postJson<JsonObject[]>("/api/v1/wifi-devices/forget", { address });
   }
 
   async screenshot(options: SerialQuery = {}): Promise<Screenshot> {

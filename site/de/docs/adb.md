@@ -12,7 +12,8 @@ eigenen Datenordner, wenn du es möchtest.
 
 :::note
 Status: Ein vorhandenes adb zu finden ist getestet. Der Download mit einem Klick unter Windows ist **Built, not yet
-tested on hardware**.
+tested on hardware**. Der Connect-Assistent, die USB-Erkennung und das QR-Koppeln sind gebaut, aber auf Hardware noch
+ungetestet.
 :::
 
 ## Wo Ghosthands nach adb sucht
@@ -26,6 +27,43 @@ Ghosthands prüft diese Stellen in dieser Reihenfolge:
 5. `adb` im `PATH`.
 
 Wenn du Android Studio installiert hast, ist adb sehr wahrscheinlich schon unter Punkt 3 dabei.
+
+## Ein Handy mit dem Assistenten verbinden
+
+Klick oben in der Leiste auf **Connect**, um den Verbindungsassistenten zu öffnen. Er hat zwei Tabs, **Wired** und
+**Wireless**, und beide nutzen adb auf diesem PC. Ohne deinen Klick verbindet sich nichts mit einem Handy.
+
+### Wired
+
+1. Wähle die Marke des Handys: Pixel, Samsung, Xiaomi / HyperOS, OnePlus / Oppo, Motorola, Sony, Huawei, Nothing oder
+   Generic. Der Assistent folgt der Marke, die er an der USB-Hersteller-ID erkennt, sobald ein Handy angesteckt ist,
+   noch bevor adb mit dem Handy sprechen darf.
+2. Folge den Schritten der Marke, um die Entwickleroptionen und USB-Debugging einzuschalten.
+3. Steck das Handy mit einem USB-Kabel an, das Daten überträgt. Der Assistent beobachtet adb und wechselt von selbst
+   durch **No device**, **Unauthorized**, **Offline** und **Ready**. Steht das Handy auf Unauthorized, schau auf das
+   Handy und tippe auf **Allow USB debugging**. Mit **Always allow from this computer** fragt Android nicht noch
+   einmal.
+4. Taucht das Handy nicht auf, nennt der Assistent die nächsten Schritte: ein Datenkabel statt eines reinen Ladekabels,
+   ein anderer USB-Anschluss oder der USB-Treiber des Herstellers. Unter Windows zeigen Marken außer Pixel einen Link
+   zur Treiber-Seite des Herstellers.
+
+### Wireless
+
+Der Tab **Wireless** zeigt einen QR-Code für das kabellose Debugging von Android. Öffne auf dem Handy Einstellungen,
+Entwickleroptionen, Wireless Debugging und dann **Pair device with QR code**, und halte die Kamera des Handys vor den
+Bildschirm. Ghosthands erzeugt einen zufälligen Dienstnamen und ein Passwort für
+`WIFI:T:ADB;S:<name>;P:<password>;;`, beobachtet `adb mdns services` nach dem passenden `_adb-tls-pairing`-Dienst,
+führt `adb pair` mit dem QR-Passwort aus, sucht danach den `_adb-tls-connect`-Dienst und verbindet sich damit.
+
+- **Stattdessen mit Code koppeln.** Öffne die Code-Eingabe und gib IP-Adresse, Kopplungsport, 6-stelligen Code und
+  Verbindungsport aus Wireless Debugging ein.
+- **Dieses angesteckte Handy auf WLAN umschalten.** Ist ein Handy schon per USB verbunden und erlaubt, startet der
+  Knopf `adb tcpip 5555`, liest die WLAN-Adresse des Handys und verbindet sich auf Port 5555. Ghosthands merkt sich das
+  Handy und verbindet es nach einem Abbruch automatisch neu.
+- **Gemerkte WLAN-Geräte.** Gekoppelte und umgeschaltete Handys stehen in der Liste mit Schalter für die automatische
+  Wiederverbindung und **Forget**. Dieselben Geräte stehen auch unter **Check connection**.
+- **Advanced options.** Zeigt adb-Pfad, Plattform und Version, verbindet mit einer manuellen `ip:port`-Adresse und zeigt
+  die rohe adb-Ausgabe des letzten Kopplungs- oder Verbindungsversuchs.
 
 ## adb über Ghosthands herunterladen
 

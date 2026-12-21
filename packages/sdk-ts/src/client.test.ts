@@ -336,6 +336,57 @@ describe("Ghosthands TypeScript SDK", () => {
     }
   });
 
+  it("explains held-by-user and needs-user conflicts", async () => {
+    const cases = [
+      [
+        "Pixel 8 is held by user while the user is using it. Wait a moment, then try again.",
+        "held_by_user",
+        "using this device",
+      ],
+      [
+        "needs_user: Pair over Wi-Fi needs a click from the user in Ghosthands (wifi_pair). Ask the user to click it, then try again.",
+        "needs_user",
+        "click from the user",
+      ],
+    ] as const;
+    for (const [serverMessage, code, expectedText] of cases) {
+      const fake = recordingFetch(() => jsonResponse({ error: serverMessage }, 409));
+      const gh = new Ghosthands({ token: "gh_test", fetch: fake.fetch });
+      const error = await rejected(gh.tap({ x: 10, y: 20 }));
+      expect(error.code).toBe(code);
+      expect(error.status).toBe(409);
+      expect(error.message).toContain(expectedText);
+    }
+  });
+
+  it("calls rescue endpoints with their paths and bodies", async () => {
+    const fake = recordingFetch((call) => {
+      if (call.url.includes("/rescue/progress")) {
+        return jsonResponse({ copy: { active: false, index: 0, total: 0, results: [] } });
+      }
+      return jsonResponse({ ok: true, message: "done" });
+    });
+    const gh = new Ghosthands({ token: "gh_test", fetch: fake.fetch });
+    const progress = await gh.rescueProgress();
+    await gh.wifiPair({ host: "192.168.1.20", pairingPort: 37099, code: "123456", connectPort: 5555 });
+    await gh.rescuePullFolder({ serial: "SERIAL1", folder: "DCIM" });
+    await gh.rehearsalRun({ name: "Dead screen", serial: "SERIAL1" });
+    expect(progress).toMatchObject({ copy: { active: false } });
+    expect(fake.calls.map((call) => `${call.method} ${call.url}`)).toEqual([
+      "GET http://127.0.0.1:47110/api/v1/rescue/progress",
+      "POST http://127.0.0.1:47110/api/v1/rescue/wifi-pair",
+      "POST http://127.0.0.1:47110/api/v1/rescue/pull-folder",
+      "POST http://127.0.0.1:47110/api/v1/rescue/rehearsal/run",
+    ]);
+    expect(JSON.parse(fake.calls[1]?.body ?? "")).toEqual({
+      host: "192.168.1.20",
+      pairingPort: 37099,
+      code: "123456",
+      connectPort: 5555,
+    });
+    expect(JSON.parse(fake.calls[2]?.body ?? "")).toEqual({ serial: "SERIAL1", folder: "DCIM" });
+  });
+
   it("shows the server message for other errors and bad responses", async () => {
     const server = recordingFetch(() => jsonResponse({ error: "No ready Android device is connected." }, 500));
     const gh = new Ghosthands({ token: "gh_test", fetch: server.fetch });

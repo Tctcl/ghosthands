@@ -10,6 +10,8 @@ export type GhosthandsErrorCode =
   | "permission_pending"
   | "paused"
   | "denied"
+  | "held_by_user"
+  | "needs_user"
   | "conflict"
   | "server_error"
   | "invalid_response"

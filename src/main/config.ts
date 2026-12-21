@@ -68,3 +68,8 @@ export function parseConfig(env: Readonly<Record<string, string | undefined>>): 
     mcpPort: data.GHOSTHANDS_MCP_PORT ?? 47110,
   };
 }
+
+/** Reads the app configuration from the environment. The only place config is loaded. */
+export function loadConfig(): Config {
+  return parseConfig(process.env);
+}

@@ -1,0 +1,536 @@
+import { AgentError, type AgentHub } from "../agents/hub.js";
+import type { AgentSession } from "../agents/identity.js";
+import type { ElementSelector } from "../qa.js";
+import {
+  booleanish,
+  broadcastRequestSchema,
+  clearAppDataInputSchema,
+  clearTextInputSchema,
+  closeRoomInputSchema,
+  connectAdbInfoInputSchema,
+  connectMdnsServicesInputSchema,
+  connectSerialSchema,
+  connectUsbDevicesInputSchema,
+  createNamedTokenInputSchema,
+  deleteMacroInputSchema,
+  emulatorCreateSchema,
+  exportMacroInputSchema,
+  fastbootIdentifySchema,
+  fastbootRebootSchema,
+  findElementInputSchema,
+  getTokenInputSchema,
+  importMacroInputSchema,
+  installApkInputSchema,
+  keyInputSchema,
+  launchAppInputSchema,
+  listPackagesInputSchema,
+  logcatInputSchema,
+  longPressInputSchema,
+  manualConnectSchema,
+  numberish,
+  openRoomInputSchema,
+  openSettingsInputSchema,
+  openUriInputSchema,
+  pullFolderSchema,
+  qrPairSchema,
+  rehearsalExportInputSchema,
+  rehearsalRecordInputSchema,
+  rehearsalRunInputSchema,
+  rescueListFoldersInputSchema,
+  rescueProgressInputSchema,
+  revokeNamedTokenInputSchema,
+  revokePermissionInputSchema,
+  runMacroInputSchema,
+  saveMacroInputSchema,
+  screenQualityInputSchema,
+  scrollInputSchema,
+  serialInputSchema,
+  setClipboardInputSchema,
+  setNicknameInputSchema,
+  speakSchema,
+  speechInfoInputSchema,
+  startCameraInputSchema,
+  startScreenInputSchema,
+  stopCameraInputSchema,
+  stopScreenInputSchema,
+  swipeInputSchema,
+  tapElementInputSchema,
+  tapInputSchema,
+  typeTextInputSchema,
+  updateMacroInputSchema,
+  waitForElementInputSchema,
+  wifiConnectInputSchema,
+  wifiDeviceAddressInputSchema,
+  wifiDeviceEnabledInputSchema,
+  wifiPairSchema,
+} from "../../shared/actions/schemas.js";
+import { actionById } from "../../shared/actions/registry.js";
+import type { Device } from "../../shared/devices.js";
+
+export interface ActionContext {
+  readonly hub: AgentHub;
+  readonly agent: AgentSession;
+  /** Internal user-driven calls skip the one-shot user-click gate. */
+  readonly skipUserClick?: boolean;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+interface DeviceDisplayInput {
+  readonly serial?: string | undefined;
+  readonly device?: string | undefined;
+  readonly display?: string | undefined;
+  readonly room?: string | undefined;
+}
+
+function displayOf(value: DeviceDisplayInput): string | undefined {
+  return value.display ?? value.room;
+}
+
+function serialOf(value: DeviceDisplayInput): string | undefined {
+  return value.serial ?? value.device;
+}
+
+function selectorOf(value: {
+  readonly text?: string | undefined;
+  readonly resource_id?: string | undefined;
+  readonly content_description?: string | undefined;
+  readonly class?: string | undefined;
+}): ElementSelector {
+  return {
+    ...(value.text === undefined ? {} : { text: value.text }),
+    ...(value.resource_id === undefined ? {} : { resourceId: value.resource_id }),
+    ...(value.content_description === undefined ? {} : { description: value.content_description }),
+    ...(value.class === undefined ? {} : { className: value.class }),
+  };
+}
+
+function serialFromInput(input: unknown): string | undefined {
+  if (!isRecord(input)) return undefined;
+  const value = input["serial"] ?? input["device"];
+  return typeof value === "string" ? value : undefined;
+}
+
+async function deviceResult(
+  hub: AgentHub,
+  agent: AgentSession,
+  device: Device,
+  settle: boolean | undefined,
+  display: string | undefined,
+): Promise<{ readonly device: Device; readonly ui_tree?: string }> {
+  if (settle !== true) return { device };
+  const tree = await hub.settleUiTree(agent, device, display);
+  return { device, ui_tree: tree };
+}
+
+/**
+ * Runs one registry action through the hub. Permissions, pause, user-input holds,
+ * cursors, locks and the action log all happen in the hub; this layer only checks the
+ * shared input schema, the one-shot user-click rule and routes to the hub method.
+ */
+export async function executeAction(ctx: ActionContext, id: string, rawInput: unknown): Promise<unknown> {
+  const action = actionById(id);
+  if (action === undefined) throw new AgentError(`Unknown action ${id}.`);
+  const input = action.input.parse(rawInput);
+  if (action.needsUserClick && ctx.skipUserClick !== true) {
+    await ctx.hub.requireUserClick(
+      ctx.agent,
+      action.id,
+      action.title,
+      action.permission === "admin" ? "admin" : "rescue",
+      serialFromInput(input),
+    );
+  }
+  const { hub, agent } = ctx;
+  switch (id) {
+    case "list_devices":
+      return { devices: await hub.listDevices() };
+    case "device_health": {
+      const data = serialInputSchema.parse(input);
+      return { devices: await hub.deviceHealth(agent, data.serial) };
+    }
+    case "set_nickname": {
+      const data = setNicknameInputSchema.parse(input);
+      const renamed = hub.setNickname(agent, data.nickname);
+      return { nickname: renamed.nickname };
+    }
+    case "open_room": {
+      const data = openRoomInputSchema.parse(input);
+      const app = data.package ?? data.app;
+      if (app === undefined) throw new AgentError("Pass package (or app) with an app package name such as com.android.chrome.");
+      const room = await hub.openRoom(agent, data.serial ?? data.device, app, {
+        ...(data.width === undefined ? {} : { width: data.width }),
+        ...(data.height === undefined ? {} : { height: data.height }),
+        ...(data.dpi === undefined ? {} : { dpi: data.dpi }),
+      });
+      return { room };
+    }
+    case "list_rooms":
+      getTokenInputSchema.parse(input);
+      return { rooms: hub.listRooms() };
+    case "close_room": {
+      const data = closeRoomInputSchema.parse(input);
+      const roomId = data.room ?? data.display;
+      if (roomId === undefined) throw new AgentError("Pass room with a room id from list_rooms.");
+      const room = await hub.closeRoom(agent, roomId);
+      return { ok: true as const, room };
+    }
+    case "screenshot": {
+      const data = tapInputSchema.pick({ serial: true, device: true, display: true, room: true }).parse(input);
+      const shot = await hub.screenshot(agent, serialOf(data), displayOf(data));
+      return shot;
+    }
+    case "screen_state": {
+      const data = tapInputSchema.pick({ serial: true, device: true, display: true, room: true }).parse(input);
+      return hub.screenState(agent, serialOf(data), displayOf(data));
+    }
+    case "ui_tree": {
+      const data = tapInputSchema.pick({ serial: true, device: true, display: true, room: true }).parse(input);
+      return hub.uiTree(agent, serialOf(data), displayOf(data));
+    }
+    case "find_element": {
+      const data = findElementInputSchema.parse(input);
+      return hub.findElements(agent, serialOf(data), selectorOf(data), displayOf(data));
+    }
+    case "wait_for_element": {
+      const data = waitForElementInputSchema.parse(input);
+      return hub.waitForElement(
+        agent,
+        serialOf(data),
+        selectorOf(data),
+        data.timeout_ms ?? data.timeout ?? 5000,
+        displayOf(data),
+      );
+    }
+    case "list_packages": {
+      const data = listPackagesInputSchema.parse(input);
+      const result = await hub.listPackages(
+        agent,
+        serialOf(data),
+        booleanish(data.third_party_only, true),
+        displayOf(data),
+      );
+      return { device: result.device, packages: result.packages };
+    }
+    case "tap": {
+      const data = tapInputSchema.parse(input);
+      const display = displayOf(data);
+      const device = await hub.tap(agent, serialOf(data), { x: data.x, y: data.y }, display);
+      return deviceResult(hub, agent, device, data.then_ui_tree, display);
+    }
+    case "tap_element": {
+      const data = tapElementInputSchema.parse(input);
+      const display = displayOf(data);
+      const serial = serialOf(data);
+      const device =
+        data.index !== undefined
+          ? await hub.tapElement(agent, serial, data.index, display)
+          : await hub.tapElementBySelector(agent, serial, selectorOf(data), display);
+      return deviceResult(hub, agent, device, data.then_ui_tree, display);
+    }
+    case "long_press": {
+      const data = longPressInputSchema.parse(input);
+      const display = displayOf(data);
+      const device = await hub.longPress(
+        agent,
+        serialOf(data),
+        { x: data.x, y: data.y },
+        data.duration_ms,
+        display,
+      );
+      return deviceResult(hub, agent, device, undefined, display);
+    }
+    case "swipe": {
+      const data = swipeInputSchema.parse(input);
+      const display = displayOf(data);
+      const device = await hub.swipe(
+        agent,
+        serialOf(data),
+        { x: data.x1, y: data.y1 },
+        { x: data.x2, y: data.y2 },
+        data.duration_ms,
+        display,
+      );
+      return deviceResult(hub, agent, device, data.then_ui_tree, display);
+    }
+    case "scroll": {
+      const data = scrollInputSchema.parse(input);
+      const display = displayOf(data);
+      const at = data.x !== undefined && data.y !== undefined ? { x: data.x, y: data.y } : undefined;
+      const device = await hub.scroll(agent, serialOf(data), data.direction, data.amount, at, display);
+      return deviceResult(hub, agent, device, data.then_ui_tree, display);
+    }
+    case "type_text": {
+      const data = typeTextInputSchema.parse(input);
+      const display = displayOf(data);
+      const device = await hub.typeText(agent, serialOf(data), data.text, display);
+      return deviceResult(hub, agent, device, data.then_ui_tree, display);
+    }
+    case "clear_text": {
+      const data = clearTextInputSchema.parse(input);
+      const display = displayOf(data);
+      const device = await hub.clearText(agent, serialOf(data), display);
+      return deviceResult(hub, agent, device, undefined, display);
+    }
+    case "key": {
+      const data = keyInputSchema.parse(input);
+      const display = displayOf(data);
+      const device = await hub.key(agent, serialOf(data), data.key, display);
+      return deviceResult(hub, agent, device, data.then_ui_tree, display);
+    }
+    case "launch_app": {
+      const data = launchAppInputSchema.parse(input);
+      const display = displayOf(data);
+      const device = await hub.launchApp(agent, serialOf(data), data.package, display);
+      return deviceResult(hub, agent, device, data.then_ui_tree, display);
+    }
+    case "open_uri": {
+      const data = openUriInputSchema.parse(input);
+      const display = displayOf(data);
+      const device = await hub.openUri(agent, serialOf(data), data.uri, display);
+      return deviceResult(hub, agent, device, undefined, display);
+    }
+    case "open_settings": {
+      const data = openSettingsInputSchema.parse(input);
+      const display = displayOf(data);
+      const device = await hub.openSettings(agent, serialOf(data), data.page, display);
+      return deviceResult(hub, agent, device, undefined, display);
+    }
+    case "install_apk": {
+      const data = installApkInputSchema.parse(input);
+      const device = await hub.installApk(agent, data.serial, data.path);
+      return deviceResult(hub, agent, device, undefined, undefined);
+    }
+    case "clear_app_data": {
+      const data = clearAppDataInputSchema.parse(input);
+      const device = await hub.clearAppData(agent, data.serial, data.package);
+      return deviceResult(hub, agent, device, undefined, undefined);
+    }
+    case "logcat": {
+      const data = logcatInputSchema.parse(input);
+      const lines = numberish(data.lines) ?? 200;
+      const result = await hub.logcat(
+        agent,
+        serialOf(data),
+        {
+          lines,
+          ...(data.tag === undefined ? {} : { tag: data.tag }),
+          ...(data.package === undefined ? {} : { package: data.package }),
+        },
+        displayOf(data),
+      );
+      return { device: result.device, lines: result.lines };
+    }
+    case "get_clipboard": {
+      const data = tapInputSchema.pick({ serial: true, device: true, display: true, room: true }).parse(input);
+      return hub.getClipboard(agent, serialOf(data), displayOf(data));
+    }
+    case "set_clipboard": {
+      const data = setClipboardInputSchema.parse(input);
+      const display = displayOf(data);
+      const device = await hub.setClipboard(agent, serialOf(data), data.text, display);
+      return deviceResult(hub, agent, device, undefined, display);
+    }
+    case "camera_status":
+      getTokenInputSchema.parse(input);
+      return hub.cameraStatus();
+    case "start_camera": {
+      const data = startCameraInputSchema.parse(input);
+      const result = await hub.startCamera(agent, data.serial, {
+        ...(data.camera === undefined ? {} : { camera: data.camera }),
+        ...(data.audio_only === undefined ? {} : { audioOnly: data.audio_only }),
+        ...(data.audio_source === undefined ? {} : { audioSource: data.audio_source }),
+        ...(data.width === undefined ? {} : { width: data.width }),
+        ...(data.height === undefined ? {} : { height: data.height }),
+        ...(data.fps === undefined ? {} : { fps: data.fps }),
+        ...(data.sample_rate === undefined ? {} : { audioSampleRate: data.sample_rate }),
+        ...(data.channels === undefined ? {} : { audioChannels: data.channels }),
+        ...(data.buffer_ms === undefined ? {} : { audioBufferMs: data.buffer_ms }),
+      });
+      return result;
+    }
+    case "stop_camera": {
+      const data = stopCameraInputSchema.parse(input);
+      return hub.stopCamera(agent, data.serial);
+    }
+    case "list_macros":
+      getTokenInputSchema.parse(input);
+      return { macros: hub.listMacros() };
+    case "run_macro": {
+      const data = runMacroInputSchema.parse(input);
+      return hub.runMacro(
+        agent,
+        serialOf(data),
+        data.name,
+        data.params ?? {},
+        displayOf(data),
+      );
+    }
+    case "save_macro": {
+      const data = saveMacroInputSchema.parse(input);
+      return { macro: hub.saveMacro(agent.nickname, data.name, data.steps) };
+    }
+    case "update_macro": {
+      const data = updateMacroInputSchema.parse(input);
+      const patch = {
+        ...(data.name === undefined ? {} : { name: data.name }),
+        ...(data.steps === undefined ? {} : { steps: data.steps }),
+      };
+      return { macro: hub.updateMacro(data.id, patch) };
+    }
+    case "delete_macro": {
+      const data = deleteMacroInputSchema.parse(input);
+      const deleted = hub.deleteMacro(data.id);
+      if (!deleted) throw new AgentError(`No macro with id ${data.id}. Refresh the list and try again.`);
+      return { ok: true as const };
+    }
+    case "export_macro": {
+      const data = exportMacroInputSchema.parse(input);
+      const reference = data.id ?? data.name;
+      if (reference === undefined) throw new AgentError("Give a macro name or id.");
+      return { macro: hub.exportMacro(reference) };
+    }
+    case "import_macro": {
+      const data = importMacroInputSchema.parse(input);
+      return { macro: hub.importMacro(data) };
+    }
+    case "start_screen": {
+      const data = startScreenInputSchema.parse(input);
+      const device = await hub.startScreen(agent, data.serial, data.display);
+      return { device };
+    }
+    case "stop_screen": {
+      const data = stopScreenInputSchema.parse(input);
+      return hub.stopScreen(agent, data.serial, data.display);
+    }
+    case "set_screen_quality": {
+      const data = screenQualityInputSchema.parse(input);
+      return hub.setScreenQuality(agent, data.serial, data.display, data.quality);
+    }
+    case "broadcast_input": {
+      const data = broadcastRequestSchema.parse(input);
+      const targets = data.targets.map((target) => ({
+        serial: target.serial,
+        ...(target.display === undefined ? {} : { display: target.display }),
+      }));
+      return hub.broadcastInput(agent, targets, data.input);
+    }
+    case "list_named_tokens":
+      getTokenInputSchema.parse(input);
+      return hub.adminListNamedTokens(agent);
+    case "create_named_token": {
+      const data = createNamedTokenInputSchema.parse(input);
+      return hub.adminCreateNamedToken(agent, data.name);
+    }
+    case "revoke_named_token": {
+      const data = revokeNamedTokenInputSchema.parse(input);
+      return hub.adminRevokeNamedToken(agent, data.id);
+    }
+    case "regenerate_token":
+      getTokenInputSchema.parse(input);
+      return hub.adminRegenerateToken(agent);
+    case "get_token":
+      getTokenInputSchema.parse(input);
+      return hub.adminGetToken(agent);
+    case "revoke_permission": {
+      const data = revokePermissionInputSchema.parse(input);
+      return hub.adminRevokePermission(agent, data.id);
+    }
+    case "wifi_pair": {
+      const data = wifiPairSchema.parse(input);
+      return hub.wifiPair(agent, data);
+    }
+    case "wifi_connect": {
+      const data = wifiConnectInputSchema.parse(input);
+      return hub.wifiConnect(agent, data);
+    }
+    case "fastboot_identify": {
+      const data = fastbootIdentifySchema.parse(input);
+      return hub.fastbootIdentify(agent, data.serial);
+    }
+    case "fastboot_reboot": {
+      const data = fastbootRebootSchema.parse(input);
+      return hub.fastbootReboot(agent, data.serial);
+    }
+    case "emulator_info": {
+      const data = emulatorCreateSchema.parse(input);
+      return hub.emulatorInfo(agent, data.product);
+    }
+    case "emulator_create": {
+      const data = emulatorCreateSchema.parse(input);
+      return hub.emulatorCreate(agent, data.product);
+    }
+    case "rescue_list_folders": {
+      const data = rescueListFoldersInputSchema.parse(input);
+      return hub.rescueListFolders(agent, data.serial);
+    }
+    case "rescue_choose_folder":
+      getTokenInputSchema.parse(input);
+      return hub.rescueChooseFolder(agent);
+    case "rescue_pull_folder": {
+      const data = pullFolderSchema.parse(input);
+      return hub.rescuePullFolder(agent, data.serial, data.folder);
+    }
+    case "speech_info":
+      speechInfoInputSchema.parse(input);
+      return hub.speechInfo(agent);
+    case "speak": {
+      const data = speakSchema.parse(input);
+      return hub.speak(agent, data.text);
+    }
+    case "rehearsal_record": {
+      const data = rehearsalRecordInputSchema.parse(input);
+      const macro = await hub.rehearsalRecord(agent, data.name, data.steps);
+      return { macro };
+    }
+    case "rehearsal_run": {
+      const data = rehearsalRunInputSchema.parse(input);
+      return hub.rehearsalRun(agent, data.serial, data.name, data.params ?? {}, displayOf(data));
+    }
+    case "rehearsal_export": {
+      const data = rehearsalExportInputSchema.parse(input);
+      const reference = data.id ?? data.name;
+      if (reference === undefined) throw new AgentError("Give a macro name or id.");
+      return hub.rehearsalExport(agent, reference);
+    }
+    case "rescue_progress":
+      rescueProgressInputSchema.parse(input);
+      return hub.rescueProgress(agent);
+    case "connect_adb_info":
+      connectAdbInfoInputSchema.parse(input);
+      return hub.connectAdbInfo(agent);
+    case "connect_usb_devices":
+      connectUsbDevicesInputSchema.parse(input);
+      return hub.detectUsbDevices(agent);
+    case "connect_mdns_services":
+      connectMdnsServicesInputSchema.parse(input);
+      return hub.listMdnsServices(agent);
+    case "connect_qr_pair": {
+      const data = qrPairSchema.parse(input);
+      return hub.pairWithQr(agent, data);
+    }
+    case "connect_switch_wifi": {
+      const data = connectSerialSchema.parse(input);
+      return hub.switchWiredToWifi(agent, data.serial);
+    }
+    case "connect_manual": {
+      const data = manualConnectSchema.parse(input);
+      return hub.connectManual(agent, data.address);
+    }
+    case "list_wifi_devices":
+      getTokenInputSchema.parse(input);
+      return hub.listWifiDevices(agent);
+    case "set_wifi_device_enabled": {
+      const data = wifiDeviceEnabledInputSchema.parse(input);
+      return hub.setWifiDeviceEnabled(agent, data.address, data.enabled);
+    }
+    case "forget_wifi_device": {
+      const data = wifiDeviceAddressInputSchema.parse(input);
+      return hub.forgetWifiDevice(agent, data.address);
+    }
+    default:
+      throw new AgentError(`Action ${id} is not implemented.`);
+  }
+}

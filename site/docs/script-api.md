@@ -81,6 +81,36 @@ Send JSON with `POST`. The body fields match the MCP tool arguments.
 | `POST /clipboard`      | `text`, optional `serial`. Sets the phone's clipboard without pasting. Needs the clipboard permission. |
 | `POST /start-camera`   | Optional `serial`, `camera` (`front` or `back`), `audio_only`, `audio_source` (`mic`, `output` or `none`), `width`, `height`, `fps`, `sample_rate`, `channels` and `buffer_ms`. Needs camera or audio permission. |
 | `POST /stop-camera`    | Optional `serial`. Stops the running camera or audio-only session.                     |
+| `POST /start-screen` / `POST /stop-screen` | `serial` and optional `display`. Opens or closes a screen in Ghosthands. |
+| `POST /screen-quality` | `serial`, optional `display`, and `quality` (`full` or `grid`).                         |
+| `POST /broadcast-input` | `targets` (each `serial` and optional `display`) and one `input` tap, swipe, scroll, key or text. |
+| `POST /nickname`       | `nickname`. Changes the caller's display name.                                         |
+| `POST /update-macro` / `POST /delete-macro` | `id` and optional `name` and `steps`; or `id` to delete a macro. |
+
+## Rescue actions
+
+Rescue endpoints use the same token, caller identity, activity log and permission rules. They are listed in MCP, the script API and both SDKs:
+
+| Endpoint | What it does |
+| -------- | ------------ |
+| `POST /rescue/fastboot-identify` | Reads a phone in fastboot (`fastboot devices` and `fastboot getvar all`). Optional `serial`. |
+| `POST /rescue/fastboot-reboot` | Reboots a phone out of fastboot. Needs a click from the user. |
+| `GET /rescue/emulator-info?product=` | Lists the Android SDK, emulator and images for the emulator twin. |
+| `POST /rescue/emulator-create` | Creates and starts the emulator twin. Optional `product` codename. |
+| `POST /rescue/wifi-pair` | Pairs with a new phone over Wi-Fi and connects. `host`, `pairingPort`, `code` and `connectPort`. Needs a click from the user every time. |
+| `POST /rescue/wifi-connect` | Connects to an already paired phone with `host` and `port`. |
+| `GET /rescue/folders?serial=` | Lists folders under `/sdcard`. Never changes the phone. |
+| `POST /rescue/choose-folder` | Opens the folder picker for the user. Agents cannot pass a PC path. Needs a click from the user. |
+| `POST /rescue/pull-folder` | Copies one `/sdcard` folder into the PC folder the user picked in the app. `serial` and `folder`; a `path` field is rejected. Needs a click from the user for every run. |
+| `GET /rescue/speech-info` / `POST /rescue/speak` | Checks optional PC text-to-speech and speaks `text` for a voice step. |
+| `POST /rescue/rehearsal/record` | Saves a rehearsal macro from `name` and `steps`. |
+| `POST /rescue/rehearsal/run` | Runs a saved rehearsal on the twin or a device with `name` (or id), optional `serial`, `display` and `params`, and records the result. |
+| `GET /rescue/rehearsal/export?name=` | Returns `markdown` and `html` instructions for a saved rehearsal. |
+| `GET /rescue/progress` | Reports copy, rehearsal and emulator progress. |
+
+## Control modes and holds
+
+Each device has a control mode: `shared` (default), `user` (user only) and `agents`. The window sets it with the `control:set` IPC message (`{ serial, mode }`) and reads it with `control:state` (`{ serial, mode, holding }`). When the user acts on a device, `holding` is true for two seconds after the last input; agent input actions on that device return 409 with a message containing `held by user`, while reads continue. A `needs_user` answer means a one-shot action needs a click in Ghosthands; answer the prompt or ask the user to do it, then retry. One-shot actions never get always-allow.
 
 Macro endpoints (`GET /api/v1/macros`, `POST /api/v1/run-macro`, `POST /api/v1/save-macro`, `GET /api/v1/export-macro`
 and `POST /api/v1/import-macro`) are described in [Macros](../macros/). Room endpoints are described in
@@ -105,7 +135,7 @@ Errors are JSON objects with an `error` message:
 | 403    | Wrong Host header, or a request from a web page Origin.                 |
 | 404    | Unknown endpoint.                                                       |
 | 405    | Wrong method for a known endpoint.                                      |
-| 409    | Ghosthands is paused, the user denied permission, or the prompt is still open. |
+| 409    | Ghosthands is paused, the user denied permission, the prompt is still open, a one-shot action needs a click (`needs_user`), or the user is using the device (`held by user`). |
 | 500    | Another error, such as no ready device or a point outside the screen.   |
 
 ## SDKs
@@ -114,7 +144,7 @@ Ready-to-use TypeScript and Python clients cover every endpoint: [SDKs](../sdks/
 
 ## OpenAPI
 
-The OpenAPI 3.1 file describes every endpoint, the bearer token and the caller header:
-[openapi.yaml](https://github.com/Tctcl/ghosthands/blob/main/docs/api/openapi.yaml).
+The OpenAPI 3.1 file is generated from the shared action registry and describes every endpoint, the bearer token and the caller header:
+[openapi.yaml](https://github.com/Tctcl/ghosthands/blob/main/docs/api/openapi.yaml). Run `pnpm openapi` after changing the registry; the parity test fails if the file is stale.
 
 Next: [Architecture](../architecture/).

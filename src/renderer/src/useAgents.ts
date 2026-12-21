@@ -47,7 +47,7 @@ export function useAgents(
           break;
         case "permission":
           setPrompts((list) => [...list, event.prompt]);
-          openScreen(event.prompt.serial, MAIN_DISPLAY);
+          if (event.prompt.serial !== "pc") openScreen(event.prompt.serial, MAIN_DISPLAY);
           break;
         case "openScreen":
           openScreen(event.serial, event.display, event.room);

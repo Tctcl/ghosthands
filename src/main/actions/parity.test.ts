@@ -1,0 +1,124 @@
+import { createServer } from "node:net";
+import type { AddressInfo } from "node:net";
+import { readFileSync } from "node:fs";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { ACTIONS, UI_ACTION_IDS, camelCaseActionId } from "../../shared/actions/registry.js";
+import { renderOpenApi } from "../../shared/actions/openapi.js";
+import type { AdbRunner } from "../adb.js";
+import { AgentHub, type ScreenControl } from "../agents/hub.js";
+import { API_ROUTES } from "../api/handlers.js";
+import { startMcpHttp } from "../mcp/http.js";
+import { buildMcpServer } from "../mcp/tools.js";
+
+async function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const probe = createServer();
+    probe.once("error", reject);
+    probe.listen(0, "127.0.0.1", () => {
+      const address = probe.address() as AddressInfo;
+      probe.close(() => resolve(address.port));
+    });
+  });
+}
+
+const servers: Array<() => Promise<void>> = [];
+
+afterEach(async () => {
+  await Promise.all(servers.splice(0).map((close) => close()));
+});
+
+function stop(server: { close(callback: () => void): void }): () => Promise<void> {
+  return () => new Promise<void>((resolve) => server.close(() => resolve()));
+}
+
+function fakeHub(port: number): AgentHub {
+  const screens: ScreenControl = {
+    isRunning: () => false,
+    size: () => undefined,
+    waitRunning: async () => undefined,
+    input: () => undefined,
+    startApp: () => undefined,
+    pasteText: () => undefined,
+  };
+  const runAdb = vi.fn<AdbRunner>(async () => Buffer.from("List of devices attached\n"));
+  return new AgentHub({
+    screens,
+    runAdb,
+    port,
+    send: () => undefined,
+    appendLog: () => undefined,
+    screenshotMaxSide: 1280,
+  });
+}
+
+describe("shared action registry parity", () => {
+  it("gives every UI action an MCP tool and a script API route, and the reverse", async () => {
+    const port = await freePort();
+    const hub = fakeHub(port);
+    const server = await startMcpHttp({
+      port,
+      hub,
+      checkToken: () => true,
+      openSession: (session, clientName) => {
+        hub.openSession(session, clientName);
+      },
+      closeSession: (session) => hub.closeSession(session),
+      buildServer: (session) => buildMcpServer(session, hub),
+    });
+    servers.push(stop(server));
+
+    const client = new Client({ name: "parity-test", version: "1.0.0" });
+    const transport = new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${port}/mcp`), {
+      requestInit: { headers: { Authorization: "Bearer test" } },
+    });
+    await client.connect(transport);
+    const tools = await client.listTools();
+    const mcpIds = tools.tools.map((tool) => tool.name).toSorted();
+    const registryIds = ACTIONS.map((action) => action.id).toSorted();
+    expect(mcpIds).toEqual(registryIds);
+    expect([...UI_ACTION_IDS].toSorted()).toEqual(registryIds);
+
+    const apiOperations = API_ROUTES.map((route) => `${route.method} ${route.path}`).toSorted();
+    const registryOperations = ACTIONS.map((action) => `${action.http.method} ${action.http.path}`).toSorted();
+    expect(apiOperations).toEqual(registryOperations);
+
+    await transport.terminateSession();
+    await client.close();
+  });
+
+  it("keeps docs/api/openapi.yaml exactly in sync with the registry", () => {
+    const onDisk = readFileSync(new URL("../../../docs/api/openapi.yaml", import.meta.url), "utf8");
+    expect(onDisk).toBe(renderOpenApi());
+  });
+
+  it("has a TypeScript and Python SDK method for every action and no extra public method", () => {
+    const tsClient = readFileSync(new URL("../../../packages/sdk-ts/src/client.ts", import.meta.url), "utf8");
+    const tsMethods = [...tsClient.matchAll(/^  (?:async )?(?!constructor\b)(?!private\b)([a-zA-Z][A-Za-z0-9_]*)\(/gm)].map(
+      (match) => match[1],
+    );
+    expect(tsMethods.toSorted()).toEqual(ACTIONS.map((action) => camelCaseActionId(action.id)).toSorted());
+
+    const pyClient = readFileSync(new URL("../../../packages/sdk-python/src/ghosthands/client.py", import.meta.url), "utf8");
+    const pyClass = pyClient.slice(pyClient.indexOf("class Ghosthands:"));
+    const pyMethods = [...pyClass.matchAll(/^    def ([a-zA-Z][A-Za-z0-9_]*)\(/gm)]
+      .map((match) => match[1])
+      .filter((name) => name !== undefined && !name.startsWith("_"));
+    expect(pyMethods.toSorted()).toEqual(ACTIONS.map((action) => action.id).toSorted());
+  });
+
+  it("declares the required fields on every action", () => {
+    for (const action of ACTIONS) {
+      expect(action.id).toMatch(/^[a-z][a-z0-9_]*$/);
+      expect(action.title.length).toBeGreaterThan(0);
+      expect(action.description.length).toBeGreaterThan(0);
+      expect(action.output.length).toBeGreaterThan(0);
+      expect(action.modes.length).toBeGreaterThan(0);
+      expect(typeof action.needsUserClick).toBe("boolean");
+      expect(action.http.path.startsWith("/api/v1/")).toBe(true);
+    }
+    expect(new Set(ACTIONS.map((action) => action.id)).size).toBe(ACTIONS.length);
+    expect(new Set(ACTIONS.map((action) => `${action.http.method} ${action.http.path}`)).size).toBe(ACTIONS.length);
+  });
+});

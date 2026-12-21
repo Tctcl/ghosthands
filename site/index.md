@@ -72,3 +72,6 @@ Everything under **Built, not yet tested on hardware** exists in the code but ha
 a real desktop app yet. Packaging is configured for Windows 10, Windows 11 and Linux (x64); no installers or package
 manager packages are published until the first release. Ghosthands is Android only, free and open source; iPhone is
 not supported.
+
+
+Support Ghosthands: [ko-fi.com/tctcl](https://ko-fi.com/tctcl)

@@ -33,6 +33,31 @@ export function parseConnectOutput(output: string): PairOutcome {
   return { ok: false, message: text };
 }
 
+/** Connects to an already paired phone over Wi-Fi with adb connect. */
+export async function connectWifi(
+  run: AdbRunner,
+  input: { readonly host: string; readonly port: number },
+): Promise<RescueActionResult> {
+  const address = `${input.host}:${input.port}`;
+  let output: string;
+  try {
+    output = (await run(["connect", address], { timeoutMs: 20_000 })).toString("utf8");
+  } catch (error) {
+    return {
+      ok: false,
+      error: `Connecting failed: ${error instanceof Error ? error.message : String(error)} Check the IP address and the connect port in Wireless debugging.`,
+    };
+  }
+  const connected = parseConnectOutput(output);
+  if (!connected.ok) {
+    return {
+      ok: false,
+      error: `Connecting failed: ${connected.message} Check the IP address and the connect port in Wireless debugging.`,
+    };
+  }
+  return { ok: true, message: `Connected to ${address}.`, serial: connected.serial ?? address };
+}
+
 /** Pairs over Wi-Fi, then connects on the connect port. All adb calls use argument arrays with timeouts. */
 export async function pairAndConnect(run: AdbRunner, input: WifiPairInput): Promise<RescueActionResult> {
   const pairingAddress = `${input.host}:${input.pairingPort}`;

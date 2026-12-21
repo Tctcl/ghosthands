@@ -11,7 +11,8 @@ Diese Anleitung ist für ein Handy, dessen Bildschirm und Touch nicht mehr funkt
 Ghosthands hilft beim Koppeln, beim Erkennen des Handys im Fastboot-Modus, beim Üben der Tastenfolge auf einem Emulator-Zwilling und beim Herunterkopieren der Dateien. Ghosthands umgeht keinen Sperrbildschirm, entfernt kein Google-Konto und entschlüsselt kein Handy ohne PIN, Muster oder Passwort.
 
 :::note
-Status: Die Rettungswerkzeuge sind **Built, not yet tested on hardware**.
+Status: Die Rettungswerkzeuge sind **Built, not yet tested on hardware**. Das siebenstufige Rescue-Panel und das
+QR-Koppeln im Connect-Assistenten sind gebaut, aber auf Hardware noch ungetestet.
 :::
 
 ## Was du brauchst
@@ -67,18 +68,46 @@ Sprache kann Apps öffnen und Einstellungsseiten starten, ist aber kein zuverlä
 - Ist das Mikrofon des Handys kaputt, kann die Sprachausgabe des PCs in Ghosthands Sprachschritte über den PC-Lautsprecher in der Nähe des Handys sprechen. Die PC-Sprachausgabe ist optional und wird nur erkannt, wenn Windows PowerShell oder unter Linux espeak-ng oder spd-say vorhanden ist.
 - Sprache ist eine Hilfe, keine Garantie. Die Tastaturnavigation mit TalkBack ist der Teil, den du aufnehmen und wiederholen kannst.
 
+## Das Rescue-Panel
+
+Der Rescue-Modus ist ein Panel mit sieben Schritten neben der Bühne in der Mitte. Es ist immer ein Schritt sichtbar, mit
+seinem Prüftext, **Back** und **Next** sowie einem Fortschrittsbalken. Klick in der Liste auf einen Schritt, um direkt
+dorthin zu springen.
+
+1. **What is wrong.** Prüfe, ob das Handy lädt, auf eine Taste aufwacht und noch reagiert. Mustersperren und
+   verschlüsselte Handys brauchen weiterhin die PIN oder das Passwort des Handys.
+2. **Identify via fastboot.** Schalte das Handy aus, halte Power und Lautstärke runter, verbinde es per USB und klick
+   auf **Identify**.
+3. **Build the twin.** Erstelle den Android-Emulator-Zwilling aus dem SDK und dem Play-Store-Abbild, das zum Handy passt.
+4. **Rehearse.** Nimm Tasten und Prüfpunkte auf dem Bildschirm des Zwillings in der Mitte auf.
+5. **Type it on your phone.** Wähle das Handy, führe das gespeicherte Makro aus und exportiere druckbare Anweisungen.
+6. **Pair over Wi-Fi.** Koppel mit IP-Adresse, Kopplungsport, 6-stelligem Code und Verbindungsport.
+7. **Copy files.** Wähle Ordner unter `/sdcard`, wähle einen PC-Ordner und kopiere mit Fortschrittsanzeige.
+
+Die Bühne in der Mitte zeigt beim Üben den Bildschirm des Zwillings und nach dem Verbinden das echte Handy. Ohne
+Bildschirm zeigt sie eine Handy-Skizze mit dem aktuellen Schritt. Das Rescue-Panel nutzt denselben Code im
+Hauptprozess für Koppeln, Fastboot, Emulator, Sprache und Dateikopieren wie vorher.
+
 ## Über WLAN in Ghosthands koppeln
 
-1. Öffne in Ghosthands den Modus **Rescue**. Dort findest du auch den Emulator-Zwilling, den Übungsrecorder und die Dateiansicht.
-2. Klick auf **Pair over Wi-Fi**.
+Am einfachsten ist der Tab **Wireless** im **Connect**-Assistenten. Er zeigt einen QR-Code für das kabellose Debugging
+von Android. Öffne ab Android 11 Wireless Debugging, wähle **Pair device with QR code** und scanne den Bildschirm mit
+dem Handy. Ghosthands beobachtet `adb mdns services` nach dem `_adb-tls-pairing`-Dienst mit dem QR-Namen, koppelt mit
+dem QR-Passwort und verbindet sich danach über `_adb-tls-connect`.
+
+Mit Code geht es im Connect-Assistenten oder in Rescue Schritt 6:
+
+1. Öffne in Ghosthands den Tab **Wireless** im **Connect**-Assistenten oder den Modus **Rescue**.
+2. Klick in Rescue auf **Pair over Wi-Fi** oder im Connect-Assistenten auf **Use a pairing code instead**.
 3. Gib die IP-Adresse vom Handy, den Kopplungsport und den 6-stelligen Kopplungscode aus Pair with code ein.
 4. Gib den Verbindungsport vom Hauptbildschirm von Wireless Debugging ein. Android zeigt dort meist einen anderen Port als beim Koppeln.
 5. Klick auf **Pair and connect**. Ghosthands führt `adb pair` mit einem Argument-Array und einer Zeitgrenze aus und danach `adb connect` auf dem Verbindungsport. Nach Erfolg erscheint das Handy als WLAN-Gerät in der Geräteliste.
 
 Ghosthands merkt sich jedes WLAN-Gerät, mit dem es sich verbindet, und verbindet es bei einem Abbruch automatisch neu.
-Öffne **Check connection** in der Seitenleiste oder Raster-Ansicht, um die Wiederverbindung aus- oder einzuschalten,
-ein Gerät zu vergessen oder die letzte Verbindungszeit und den letzten Fehler zu sehen. Gemerkte WLAN-Geräte und die
-automatische Wiederverbindung sind gebaut, aber auf Hardware noch ungetestet.
+Öffne **Check connection** in der Seitenleiste oder Raster-Ansicht oder die Liste der gemerkten WLAN-Geräte im
+Connect-Assistenten, um die Wiederverbindung aus- oder einzuschalten, ein Gerät zu vergessen oder die letzte
+Verbindungszeit und den letzten Fehler zu sehen. Gemerkte WLAN-Geräte und die automatische Wiederverbindung sind
+gebaut, aber auf Hardware noch ungetestet.
 
 Scheitert das Koppeln, prüfe ob beide Geräte im selben Netz sind, ob der Code noch gültig ist und ob du den Kopplungsport für den Code und den Verbindungsport für die Verbindung benutzt hast. Ein Router, der WLAN-Clients voneinander trennt, blockiert das.
 
@@ -96,7 +125,7 @@ Modell, Codename, Bootloader-Version und Slot lassen sich ohne Bildschirm ausles
 1. Schalte das Handy aus.
 2. Halte Power und Lautstärke runter zusammen gedrückt, bis der Bootloader-Bildschirm erscheint. Android zeigt oft ein kleines Menü oder ein Logo.
 3. Verbinde das Handy per USB mit dem PC und klick im Rescue-Modus auf **Identify**. Ghosthands führt `fastboot devices` und `fastboot getvar all` mit der fastboot-Datei aus, die neben adb im selben platform-tools-Ordner liegt.
-4. Die Rescue-Seite zeigt das Modell für gängige Pixel-Codenamen, die Bootloader-Version und den aktuellen Slot.
+4. Das Rescue-Panel zeigt das Modell für gängige Pixel-Codenamen, die Bootloader-Version und den aktuellen Slot.
 
 Um den Bootloader zu verlassen und Android zu starten, führ `fastboot reboot` aus oder klick auf **Reboot phone**. Liegt fastboot nicht neben adb, installiere das vollständige Android SDK Platform-Tools-Paket oder setze `ADB_PATH` auf die adb aus platform-tools, damit fastboot im selben Ordner gefunden wird.
 
@@ -112,8 +141,8 @@ Den Weg am defekten Handy aus dem Kopf zu tippen ist mühsam. Ghosthands kann ei
    ```
 
 3. Klick auf **Create and start twin**. Ghosthands findet das Android-SDK über `ANDROID_HOME`, `ANDROID_SDK_ROOT`, `%LOCALAPPDATA%\Android\Sdk` unter Windows oder `~/Android/Sdk` unter Linux, führt `avdmanager create avd` mit dem Pixel-Profil und dem Abbild `google_apis_playstore` aus und startet den Emulator mit der Emulator-Datei.
-4. Wähle im Abschnitt **Rehearse the keyboard route** den Emulator und drück **Record**. Benutze den Live-Bildschirm mit der Tastatur. Die Tasten gehen über die UHID-Tastatur von scrcpy, die auch auf dem Sperrbildschirm funktioniert. Mit **Add checkpoint** hältst du den Text fest, den du sehen oder hören erwartest, etwa `Developer options`, und mit **Add voice step** einen Befehl wie `Hey Google, open developer options`.
-5. Speichere das Makro und klick auf **Export instructions**, um druckbare Markdown- oder HTML-Anweisungen zu erhalten. Nimm den Ausdruck mit zum defekten Handy und tippe dieselben Tasten.
+4. Klick in **Rehearse** auf **Record** und nutze den Bildschirm des Zwillings in der Mitte mit der Tastatur. Die Tasten gehen über die UHID-Tastatur von scrcpy, die auch auf dem Sperrbildschirm funktioniert. Mit **Add checkpoint** hältst du den Text fest, den du sehen oder hören erwartest, etwa `Developer options`, und mit **Add voice step** einen Befehl wie `Hey Google, open developer options`.
+5. Speichere das Makro und klick in **Type it on your phone** auf **Export instructions**, um druckbare Markdown- oder HTML-Anweisungen zu erhalten. Nimm den Ausdruck mit zum defekten Handy und tippe dieselben Tasten.
 
 Checkpoints werden beim Ausführen eines Makros gegen den Bedienbaum des Bildschirms geprüft. Ist der erwartete Text nicht sichtbar, stoppt das Makro und meldet, welcher Schritt gescheitert ist. Sprachschritte werden auf dem PC über die Sprachausgabe gesprochen, wenn sie vorhanden ist. Sonst sagen dir die exportierten Anweisungen, was du sprechen sollst.
 
@@ -121,8 +150,8 @@ Checkpoints werden beim Ausführen eines Makros gegen den Bedienbaum des Bildsch
 
 Sobald das Handy per USB oder WLAN verbunden und Debugging erlaubt ist:
 
-1. Wähle im Rescue-Modus unter **Phone to work on** das Handy aus.
-2. Wähle unter **Copy files off** Ordner wie DCIM, Pictures, Download, Documents oder WhatsApp-Medien unter `/sdcard` aus.
+1. In Rescue Schritt 7, **Copy files**, nutzt du das Handy, das du in **Type it on your phone** gewählt hast.
+2. Wähle Ordner wie DCIM, Pictures, Download, Documents oder WhatsApp-Medien unter `/sdcard` aus.
 3. Klick auf **Choose PC folder** und wähle, wohin die Kopie soll.
 4. Klick auf **Copy files off**. Ghosthands führt `adb pull` für jeden gewählten Ordner aus, zeigt den Fortschritt Ordner für Ordner und fasst am Ende die kopierten Dateien und Fehler zusammen.
 

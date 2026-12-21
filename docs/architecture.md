@@ -389,18 +389,90 @@ with the macro list.
 
 ---
 
-## 14. Modes
+## 14. Unified app shell and modes
 
-A switch at the top of the window picks one of five modes. Each has its own
-layout. Underneath they share the same hub, sessions and permissions.
+The window is one shell for every mode. Modes change the centre stage and the
+right panel; sessions, permissions, holds and pause stay. Agent cursors,
+presence and permission prompts remain visible in every mode, and switching
+never pauses, stops or grants anything. The full UI model lives in
+[docs/design/ui-model.md](design/ui-model.md).
 
-| Mode                         | Layout and purpose                                                                                     |
-| ---------------------------- | ------------------------------------------------------------------------------------------------------ |
-| **Agents**                   | Built: today's tile grid with agent cursors, presence badges, the activity list and permission prompts. |
-| **Grid**                     | Built, untested on real hardware: reduced tiles for every open phone screen and room, pick a tile to focus it, and run a macro on selected screens at once. |
-| **Use**                      | Built: one large screen for using the phone yourself, with keyboard, mouse and clipboard.               |
-| **Camera, mic, speaker**     | Camera core built, untested on real hardware: live preview, the Linux virtual camera (v4l2loopback with ffmpeg), and audio through VB-Cable on Windows and PipeWire on Linux. The Windows virtual camera is built (compiles, unit tests) and untested with real apps: `MFCreateVirtualCamera` on Windows 11, and a DirectShow filter on Windows 10 (registered with admin rights once at install; Media Foundation-only apps such as the Windows Camera app will not see it). |
-| **Games**                    | Built, untested on real hardware: playing phone games from the PC with key, mouse and gamepad mapping and profiles per app. Game macros and MCP tools for game-playing agents are planned. |
+### Shell
+
+- **Top bar (56 px).** Wordmark; visible mode tabs; Modes control; device
+  picker; per-device control switch (You only, Shared, Agents); request chip;
+  global Pause; Connect; settings menu.
+- **Left sidebar (226 px, collapses to 56 px).** Devices with battery,
+  temperature, connection type and a live performance line (fps, bitrate,
+  latency where known), plus open rooms and live stats for the selected phone.
+- **Centre stage.** Main screen, agent grid, camera preview, Rescue slot or
+  Many phones grid. The header names the mode and device and holds Take over,
+  pause state, fit to window, fullscreen, pop-out window, rotate and panel
+  visibility. Pop-out opens a small validated main-process window that shows
+  the selected screen and leaves the main window's session running.
+- **Right mode panel (332 px).** Fits without inner scrolling at 1280 x 800:
+  Use, Agents, Camera and audio, Games, Rescue and Many phones. Extra detail
+  uses tabs or disclosures, with the primary action at the bottom.
+- **Activity timeline (148 px, collapses to one line).** One newest-first list
+  for you, agents and scripts. Rows use plain readable steps, filters run
+  across All, You, Agents and Scripts, and held or paused rows say so.
+
+### Progressive disclosure
+
+Use is the default view and always visible. The Modes control shows or hides
+Agents, Camera and audio, Games, Rescue and Many phones, and remembers the
+choice. A first-run notice says plainly that Ghosthands is free, open source
+and needs no account.
+
+### Control, takeover and pause
+
+- **Shared** is the default for each device. The user and permitted agents may
+  act. User input in Shared holds agents on that device until the user stops
+  for 2 s. Reads continue and other devices are unaffected.
+- **You only** holds agents on that device until the user releases it. Take
+  over sets You only without touching the phone; Release returns to Shared.
+- **Agents** allows agents on that device. User input still wins.
+- **Pause** is global and separate: Pause or Ctrl+Alt+P stops all agent, macro
+  and script input on every device, even with remembered permissions. The
+  user can still use every device. Hold and pause use text, not colour alone.
+- Control state uses IPC channels `control:set` and `control:state` with zod
+  schemas in `src/shared/control.ts`. The Shared hold is a pure reducer tested
+  without a device.
+
+### Modes
+
+| Mode | Centre stage | Right panel |
+| --- | --- | --- |
+| **Use** | One large phone screen for mouse, keyboard and clipboard; agent cursors drawn. | Quick actions (Back, Home, Recents, Wake, Rotate view, volume, Screenshot), typing, clipboard, and Macros with the recorder and step editor. |
+| **Agents** | Open screens and rooms with agent cursors, presence badges and waiting requests. | Connected agents, pending and saved permissions including always-allow, named tokens and the shared token card. |
+| **Camera and audio** | Live camera preview or audio-only state with Live badge and stream health. | Camera and audio-only settings, per-phone virtual device names, backend status, driver checklist and performance. |
+| **Games** | Main screen with mapped control circles and agent cursors. | Profiles per app, mapping editor, input tester and version history. Game macros and agent game tools are planned. |
+| **Rescue** | Slot for `RescuePanel` in `src/renderer/src/rescue/`. | Slot for `RescuePanel`; placeholder until that module lands. Rehearsal twin and file copy stay in the existing Rescue tools until then. |
+| **Many phones** | Grid of open screens filtered by group, with per-tile Stop, selection and broadcast input. | Selection, group filter, macro runner on selected screens, warnings for warm phones and low batteries, and the broadcast toggle. |
+
+The Connect wizard is a slot for `ConnectWizard` in
+`src/renderer/src/connect/`, with a plain placeholder until it lands.
+Settings holds Agents and MCP, Configure agents, Script API and SDKs, Devices
+and adb, Appearance and About (version, licences, data folder and shortcuts).
+
+### Settings and shortcuts
+
+Settings is a menu that opens a dialog with those six pages. Configure agents
+and Check connection use the existing dialogs embedded in their pages, and
+Devices and adb includes the platform-tools setup. About lists the shortcuts:
+
+| Keys | Action |
+| --- | --- |
+| Ctrl+Alt+P | Pause or resume agents, macros, scripts. |
+| Ctrl+Alt+T | Take over the selected device, or release it. |
+| Ctrl+1 to Ctrl+6 | Switch mode in tab order. |
+| Ctrl+B | Collapse or expand the sidebar. |
+| Ctrl+, | Open settings. |
+| Ctrl+Alt+N | Open Connect. |
+| Esc | Close a menu or dialog; otherwise goes to the phone. |
+
+Arrow keys move within tabs, filters, menus and steps. Pause and Take over
+work while typing; other shortcuts wait for focus to leave the field.
 
 **Rule for every mode:** the "agent is never hidden" guarantees don't depend
 on the mode. An agent acting while you're in Use or Games still shows its

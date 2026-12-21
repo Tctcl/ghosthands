@@ -30,6 +30,8 @@ cameras, microphone, device audio).
 
 Docs: <https://tctcl.de/apps/ghosthands/> · Website: <https://ghosthands.top>
 
+Support Ghosthands: [ko-fi.com/tctcl](https://ko-fi.com/tctcl)
+
 ## Status
 
 | Status | Features | Device and date |

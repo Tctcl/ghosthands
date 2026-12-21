@@ -68,6 +68,7 @@ export function DeviceScreen({
   record,
   live,
   game,
+  onUserInput,
 }: {
   serial: string;
   display?: string;
@@ -91,6 +92,7 @@ export function DeviceScreen({
     | { readonly mic: boolean; readonly audioOnly?: boolean; readonly startedBy?: string | undefined }
     | undefined;
   game?: ScreenGameProps;
+  onUserInput?: () => void;
 }) {
   const [screenStatus, setScreenStatus] = useState<ScreenStatus>({ state: "starting" });
   const [everRan, setEverRan] = useState(false);
@@ -129,15 +131,14 @@ export function DeviceScreen({
           <span className={`dot ${status.dot}`} />
           {status.label}
         </span>
-        {health !== undefined && isLowBattery(health) && health.battery.level !== undefined && (
-          <span className="chip tile-warning" title="The battery is low">
-            <span className="dot warn" />
-            Battery {health.battery.level}%
+        {health !== undefined && health.battery.level !== undefined && (
+          <span className={`chip tile-battery${isLowBattery(health) ? " tile-warning" : ""}`} title="Battery level">
+            <span className={`dot ${isLowBattery(health) ? "warn" : "ready"}`} />
+            {health.battery.level}%
           </span>
         )}
-        {health !== undefined && isHighTemperature(health) && health.battery.temperatureCelsius !== undefined && (
-          <span className="chip tile-warning" title="The battery is hot">
-            <span className="dot warn" />
+        {health !== undefined && health.battery.temperatureCelsius !== undefined && (
+          <span className={`chip tile-temp${isHighTemperature(health) ? " tile-warning" : ""}`} title="Battery temperature">
             {temperatureText(health.battery.temperatureCelsius)}
           </span>
         )}
@@ -193,9 +194,9 @@ export function DeviceScreen({
             event.stopPropagation();
             onClose();
           }}
-          aria-label={`Close the screen of ${title}`}
+          aria-label={`${mode === "many" ? "Stop the screen of" : "Close the screen of"} ${title}`}
         >
-          Close
+          {mode === "many" ? "Stop" : "Close"}
         </button>
       </header>
       <div className="tile-body">
@@ -213,6 +214,7 @@ export function DeviceScreen({
               {...(record === undefined ? {} : { record })}
               {...(game === undefined ? {} : { game })}
               {...(broadcast === undefined ? {} : { broadcast })}
+              {...(onUserInput === undefined ? {} : { onUserInput })}
             />
             {focusOverlay && onFocus !== undefined && (
               <button

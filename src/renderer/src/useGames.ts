@@ -6,6 +6,7 @@ import {
   type GameProfile,
 } from "../../shared/games.js";
 import { createDefaultControl } from "./gameDefaults";
+import { pushProfileVersion } from "./gameVersions";
 
 export interface GamesView {
   readonly profiles: readonly GameProfile[];
@@ -29,6 +30,7 @@ export interface GamesView {
   readonly selectControl: (id: string | undefined) => void;
   readonly updateControl: (control: GameControl) => void;
   readonly removeControl: (id: string) => void;
+  readonly restoreVersion: (profile: GameProfile, savedAt: string) => void;
 }
 
 function errorText(error: unknown): string {
@@ -170,6 +172,11 @@ export function useGames(serial: string | undefined, enabled: boolean): GamesVie
     setProfiles((previous) => sorted([...previous.filter((profile) => profile.package !== saved.package), saved]));
     setActive(saved);
     setBaseline(JSON.stringify(saved));
+    try {
+      pushProfileVersion(window.localStorage, saved);
+    } catch {
+      // Version history is optional.
+    }
     setError(undefined);
     setNotice(`Saved the profile for ${saved.package}.`);
     return true;
@@ -248,6 +255,16 @@ export function useGames(serial: string | undefined, enabled: boolean): GamesVie
     setSelectedControlId((current) => (current === id ? undefined : current));
   };
 
+  const restoreVersion = (profile: GameProfile, savedAt: string): void => {
+    const clone = cloneProfile(profile);
+    setActive(clone);
+    setBaseline(JSON.stringify(clone));
+    setEditing(true);
+    setSelectedControlId(undefined);
+    setError(undefined);
+    setNotice(`Restored the version from ${savedAt}.`);
+  };
+
   return {
     profiles,
     active,
@@ -270,5 +287,6 @@ export function useGames(serial: string | undefined, enabled: boolean): GamesVie
     selectControl: setSelectedControlId,
     updateControl,
     removeControl,
+    restoreVersion,
   };
 }

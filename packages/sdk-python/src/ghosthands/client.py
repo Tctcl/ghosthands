@@ -147,6 +147,21 @@ def _error_for_status(status: int, detail: str) -> GhosthandsError:
             detail=detail,
         )
     if status == 409:
+        if "held by user" in lower:
+            return GhosthandsError(
+                f"The user is using this device. Wait a moment, then try again.{suffix}",
+                code="held_by_user",
+                status=status,
+                detail=detail,
+            )
+        if "needs_user" in lower or "needs a click" in lower:
+            return GhosthandsError(
+                "This action needs a click from the user in Ghosthands. Ask the user to approve it, then try again."
+                f"{suffix}",
+                code="needs_user",
+                status=status,
+                detail=detail,
+            )
         if "paused" in lower:
             return GhosthandsError(
                 f"Ghosthands is paused. Resume agents in the app or press Ctrl+Alt+P, then try again.{suffix}",
@@ -350,6 +365,14 @@ def _parse_logcat_response(value: object) -> LogcatResponse:
     data = _as_object(value)
     lines = [_as_str(item, "line") for item in _as_list(data.get("lines"), "lines")]
     return LogcatResponse(device=_parse_device(data.get("device")), lines=lines)
+
+
+def _parse_object(value: object) -> dict[str, object]:
+    return _as_object(value)
+
+
+def _parse_object_list(value: object) -> list[dict[str, object]]:
+    return [_as_object(item) for item in _as_list(value, "items")]
 
 
 def _parse_clipboard_response(value: object) -> ClipboardResponse:
@@ -659,6 +682,324 @@ class Ghosthands:
 
     def open_settings(self, page: SettingsPage, *, serial: str | None = None) -> ActionResult:
         return self._action("/api/v1/open-settings", _compact({"serial": serial, "page": page}))
+
+    def device_health(self, *, serial: str | None = None) -> dict[str, object]:
+        response = self._request("GET", "/api/v1/health", query={"serial": serial})
+        return self._parse(response, _parse_object)
+
+    def set_nickname(self, nickname: str) -> dict[str, object]:
+        response = self._request("POST", "/api/v1/nickname", body={"nickname": nickname})
+        return self._parse(response, _parse_object)
+
+    def open_room(
+        self,
+        package: str | None = None,
+        *,
+        serial: str | None = None,
+        app: str | None = None,
+        width: int | None = None,
+        height: int | None = None,
+        dpi: int | None = None,
+    ) -> dict[str, object]:
+        response = self._request(
+            "POST",
+            "/api/v1/open-room",
+            body=_compact(
+                {
+                    "serial": serial,
+                    "package": package,
+                    "app": app,
+                    "width": width,
+                    "height": height,
+                    "dpi": dpi,
+                }
+            ),
+        )
+        return self._parse(response, _parse_object)
+
+    def list_rooms(self) -> dict[str, object]:
+        response = self._request("GET", "/api/v1/rooms")
+        return self._parse(response, _parse_object)
+
+    def close_room(self, *, room: str | None = None, display: str | None = None) -> dict[str, object]:
+        response = self._request("POST", "/api/v1/close-room", body=_compact({"room": room, "display": display}))
+        return self._parse(response, _parse_object)
+
+    def camera_status(self) -> dict[str, object]:
+        response = self._request("GET", "/api/v1/camera-status")
+        return self._parse(response, _parse_object)
+
+    def start_camera(
+        self,
+        *,
+        serial: str | None = None,
+        camera: str | None = None,
+        audio_only: bool | None = None,
+        audio_source: str | None = None,
+        width: int | None = None,
+        height: int | None = None,
+        fps: int | None = None,
+        sample_rate: int | None = None,
+        channels: int | None = None,
+        buffer_ms: int | None = None,
+    ) -> dict[str, object]:
+        response = self._request(
+            "POST",
+            "/api/v1/start-camera",
+            body=_compact(
+                {
+                    "serial": serial,
+                    "camera": camera,
+                    "audio_only": audio_only,
+                    "audio_source": audio_source,
+                    "width": width,
+                    "height": height,
+                    "fps": fps,
+                    "sample_rate": sample_rate,
+                    "channels": channels,
+                    "buffer_ms": buffer_ms,
+                }
+            ),
+        )
+        return self._parse(response, _parse_object)
+
+    def stop_camera(self, *, serial: str | None = None) -> dict[str, object]:
+        response = self._request("POST", "/api/v1/stop-camera", body=_compact({"serial": serial}))
+        return self._parse(response, _parse_object)
+
+    def list_macros(self) -> dict[str, object]:
+        response = self._request("GET", "/api/v1/macros")
+        return self._parse(response, _parse_object)
+
+    def run_macro(
+        self,
+        name: str,
+        *,
+        serial: str | None = None,
+        display: str | None = None,
+        room: str | None = None,
+        params: Mapping[str, str] | None = None,
+    ) -> dict[str, object]:
+        response = self._request(
+            "POST",
+            "/api/v1/run-macro",
+            body=_compact(
+                {
+                    "name": name,
+                    "serial": serial,
+                    "display": display,
+                    "room": room,
+                    "params": dict(params) if params is not None else None,
+                }
+            ),
+        )
+        return self._parse(response, _parse_object)
+
+    def save_macro(self, name: str, steps: list[object]) -> dict[str, object]:
+        response = self._request("POST", "/api/v1/save-macro", body={"name": name, "steps": steps})
+        return self._parse(response, _parse_object)
+
+    def update_macro(
+        self,
+        id: str,
+        *,
+        name: str | None = None,
+        steps: list[object] | None = None,
+    ) -> dict[str, object]:
+        response = self._request(
+            "POST",
+            "/api/v1/update-macro",
+            body=_compact({"id": id, "name": name, "steps": steps}),
+        )
+        return self._parse(response, _parse_object)
+
+    def delete_macro(self, id: str) -> dict[str, object]:
+        response = self._request("POST", "/api/v1/delete-macro", body={"id": id})
+        return self._parse(response, _parse_object)
+
+    def export_macro(self, *, name: str | None = None, id: str | None = None) -> dict[str, object]:
+        response = self._request("GET", "/api/v1/export-macro", query={"name": name, "id": id})
+        return self._parse(response, _parse_object)
+
+    def import_macro(self, macro: Mapping[str, object]) -> dict[str, object]:
+        response = self._request("POST", "/api/v1/import-macro", body=dict(macro))
+        return self._parse(response, _parse_object)
+
+    def start_screen(self, serial: str, *, display: str | None = None) -> dict[str, object]:
+        response = self._request("POST", "/api/v1/start-screen", body=_compact({"serial": serial, "display": display}))
+        return self._parse(response, _parse_object)
+
+    def stop_screen(self, serial: str, *, display: str | None = None) -> dict[str, object]:
+        response = self._request("POST", "/api/v1/stop-screen", body=_compact({"serial": serial, "display": display}))
+        return self._parse(response, _parse_object)
+
+    def set_screen_quality(self, serial: str, quality: str, *, display: str | None = None) -> dict[str, object]:
+        response = self._request(
+            "POST",
+            "/api/v1/screen-quality",
+            body=_compact({"serial": serial, "display": display, "quality": quality}),
+        )
+        return self._parse(response, _parse_object)
+
+    def broadcast_input(self, targets: list[Mapping[str, object]], input: Mapping[str, object]) -> dict[str, object]:
+        response = self._request(
+            "POST",
+            "/api/v1/broadcast-input",
+            body={"targets": [dict(target) for target in targets], "input": dict(input)},
+        )
+        return self._parse(response, _parse_object)
+
+    def list_named_tokens(self) -> dict[str, object]:
+        response = self._request("GET", "/api/v1/named-tokens")
+        return self._parse(response, _parse_object)
+
+    def create_named_token(self, name: str) -> dict[str, object]:
+        response = self._request("POST", "/api/v1/named-tokens", body={"name": name})
+        return self._parse(response, _parse_object)
+
+    def revoke_named_token(self, id: str) -> dict[str, object]:
+        response = self._request("POST", "/api/v1/named-tokens/revoke", body={"id": id})
+        return self._parse(response, _parse_object)
+
+    def regenerate_token(self) -> dict[str, object]:
+        response = self._request("POST", "/api/v1/token/regenerate", body={})
+        return self._parse(response, _parse_object)
+
+    def get_token(self) -> dict[str, object]:
+        response = self._request("GET", "/api/v1/token")
+        return self._parse(response, _parse_object)
+
+    def revoke_permission(self, id: str) -> dict[str, object]:
+        response = self._request("POST", "/api/v1/permissions/revoke", body={"id": id})
+        return self._parse(response, _parse_object)
+
+    def wifi_pair(self, host: str, pairing_port: int, code: str, connect_port: int) -> dict[str, object]:
+        response = self._request(
+            "POST",
+            "/api/v1/rescue/wifi-pair",
+            body={"host": host, "pairingPort": pairing_port, "code": code, "connectPort": connect_port},
+        )
+        return self._parse(response, _parse_object)
+
+    def wifi_connect(self, host: str, port: int) -> dict[str, object]:
+        response = self._request("POST", "/api/v1/rescue/wifi-connect", body={"host": host, "port": port})
+        return self._parse(response, _parse_object)
+
+    def fastboot_identify(self, *, serial: str | None = None) -> dict[str, object]:
+        response = self._request("POST", "/api/v1/rescue/fastboot-identify", body=_compact({"serial": serial}))
+        return self._parse(response, _parse_object)
+
+    def fastboot_reboot(self, serial: str) -> dict[str, object]:
+        response = self._request("POST", "/api/v1/rescue/fastboot-reboot", body={"serial": serial})
+        return self._parse(response, _parse_object)
+
+    def emulator_info(self, *, product: str | None = None) -> dict[str, object]:
+        response = self._request("GET", "/api/v1/rescue/emulator-info", query={"product": product})
+        return self._parse(response, _parse_object)
+
+    def emulator_create(self, *, product: str | None = None) -> dict[str, object]:
+        response = self._request("POST", "/api/v1/rescue/emulator-create", body=_compact({"product": product}))
+        return self._parse(response, _parse_object)
+
+    def rescue_list_folders(self, serial: str) -> dict[str, object]:
+        response = self._request("GET", "/api/v1/rescue/folders", query={"serial": serial})
+        return self._parse(response, _parse_object)
+
+    def rescue_choose_folder(self) -> dict[str, object]:
+        response = self._request("POST", "/api/v1/rescue/choose-folder", body={})
+        return self._parse(response, _parse_object)
+
+    def rescue_pull_folder(self, serial: str, folder: str) -> dict[str, object]:
+        response = self._request("POST", "/api/v1/rescue/pull-folder", body={"serial": serial, "folder": folder})
+        return self._parse(response, _parse_object)
+
+    def speech_info(self) -> dict[str, object]:
+        response = self._request("GET", "/api/v1/rescue/speech-info")
+        return self._parse(response, _parse_object)
+
+    def speak(self, text: str) -> dict[str, object]:
+        response = self._request("POST", "/api/v1/rescue/speak", body={"text": text})
+        return self._parse(response, _parse_object)
+
+    def rehearsal_record(self, name: str, steps: list[object]) -> dict[str, object]:
+        response = self._request(
+            "POST",
+            "/api/v1/rescue/rehearsal/record",
+            body={"name": name, "steps": steps},
+        )
+        return self._parse(response, _parse_object)
+
+    def rehearsal_run(
+        self,
+        name: str,
+        *,
+        serial: str | None = None,
+        display: str | None = None,
+        room: str | None = None,
+        params: Mapping[str, str] | None = None,
+    ) -> dict[str, object]:
+        response = self._request(
+            "POST",
+            "/api/v1/rescue/rehearsal/run",
+            body=_compact(
+                {
+                    "name": name,
+                    "serial": serial,
+                    "display": display,
+                    "room": room,
+                    "params": dict(params) if params is not None else None,
+                }
+            ),
+        )
+        return self._parse(response, _parse_object)
+
+    def rehearsal_export(self, *, name: str | None = None, id: str | None = None) -> dict[str, object]:
+        response = self._request("GET", "/api/v1/rescue/rehearsal/export", query={"name": name, "id": id})
+        return self._parse(response, _parse_object)
+
+    def rescue_progress(self) -> dict[str, object]:
+        response = self._request("GET", "/api/v1/rescue/progress")
+        return self._parse(response, _parse_object)
+
+    def connect_adb_info(self) -> dict[str, object]:
+        response = self._request("GET", "/api/v1/connect/adb-info")
+        return self._parse(response, _parse_object)
+
+    def connect_usb_devices(self) -> dict[str, object]:
+        response = self._request("GET", "/api/v1/connect/usb-devices")
+        return self._parse(response, _parse_object)
+
+    def connect_mdns_services(self) -> dict[str, object]:
+        response = self._request("GET", "/api/v1/connect/mdns-services")
+        return self._parse(response, _parse_object)
+
+    def connect_qr_pair(self, name: str, password: str) -> dict[str, object]:
+        response = self._request("POST", "/api/v1/connect/qr-pair", body={"name": name, "password": password})
+        return self._parse(response, _parse_object)
+
+    def connect_switch_wifi(self, serial: str) -> dict[str, object]:
+        response = self._request("POST", "/api/v1/connect/switch-wifi", body={"serial": serial})
+        return self._parse(response, _parse_object)
+
+    def connect_manual(self, address: str) -> dict[str, object]:
+        response = self._request("POST", "/api/v1/connect/manual", body={"address": address})
+        return self._parse(response, _parse_object)
+
+    def list_wifi_devices(self) -> list[dict[str, object]]:
+        response = self._request("GET", "/api/v1/wifi-devices")
+        return self._parse(response, _parse_object_list)
+
+    def set_wifi_device_enabled(self, address: str, enabled: bool) -> list[dict[str, object]]:
+        response = self._request(
+            "POST",
+            "/api/v1/wifi-devices/enabled",
+            body={"address": address, "enabled": enabled},
+        )
+        return self._parse(response, _parse_object_list)
+
+    def forget_wifi_device(self, address: str) -> list[dict[str, object]]:
+        response = self._request("POST", "/api/v1/wifi-devices/forget", body={"address": address})
+        return self._parse(response, _parse_object_list)
 
     def _action(self, path: str, body: dict[str, object]) -> ActionResult:
         response = self._request("POST", path, body=body)

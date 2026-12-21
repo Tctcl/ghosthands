@@ -88,6 +88,8 @@ export function ScreenView({
   game,
   broadcast,
   uhidKeyboard = false,
+  onUserInput,
+  keepSessionOnUnmount = false,
 }: {
   serial: string;
   display?: string;
@@ -98,6 +100,10 @@ export function ScreenView({
   broadcast?: ScreenBroadcastControl;
   /** Sends keys through scrcpy's UHID keyboard, which also works on the lock screen and with Alt shortcuts. */
   uhidKeyboard?: boolean;
+  /** Called whenever the user touches, scrolls or types on this screen. */
+  onUserInput?: () => void;
+  /** For a pop-out window: closing it leaves the main window's session running. */
+  keepSessionOnUnmount?: boolean;
 }) {
   // Each attempt is a fresh stream: retrying remounts LiveScreen.
   const [attempt, setAttempt] = useState(0);
@@ -109,10 +115,12 @@ export function ScreenView({
       name={name}
       onRetry={() => setAttempt((n) => n + 1)}
       uhidKeyboard={uhidKeyboard}
+      keepSessionOnUnmount={keepSessionOnUnmount}
       {...(record === undefined ? {} : { record })}
       {...(onStatus === undefined ? {} : { onStatus })}
       {...(game === undefined ? {} : { game })}
       {...(broadcast === undefined ? {} : { broadcast })}
+      {...(onUserInput === undefined ? {} : { onUserInput })}
     />
   );
 }
@@ -127,6 +135,8 @@ function LiveScreen({
   game,
   broadcast,
   uhidKeyboard,
+  onUserInput,
+  keepSessionOnUnmount,
 }: {
   serial: string;
   display: string;
@@ -137,6 +147,8 @@ function LiveScreen({
   game?: ScreenGameProps;
   broadcast?: ScreenBroadcastControl;
   uhidKeyboard: boolean;
+  onUserInput?: () => void;
+  keepSessionOnUnmount: boolean;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const phoneRef = useRef<HTMLDivElement>(null);
@@ -201,11 +213,11 @@ function LiveScreen({
     return () => {
       unsubscribe();
       forget(serial, canvasAtMount, display);
-      void window.ghosthands.stopScreen(serial, display);
+      if (!keepSessionOnUnmount) void window.ghosthands.stopScreen(serial, display);
       if (decoder !== undefined && decoder.state !== "closed") decoder.close();
       sizeRef.current = undefined;
     };
-  }, [serial, display]);
+  }, [serial, display, keepSessionOnUnmount]);
 
   const send = (input: ScreenInput) => window.ghosthands.sendInput(serial, input, display);
 
@@ -222,6 +234,7 @@ function LiveScreen({
     if (game !== undefined) return;
     const at = position(event);
     if (at === undefined || event.button !== 0) return;
+    onUserInput?.();
     event.currentTarget.setPointerCapture(event.pointerId);
     event.currentTarget.parentElement?.focus();
     pressedRef.current = true;
@@ -274,6 +287,7 @@ function LiveScreen({
     if (game !== undefined) return;
     const at = position(event);
     if (at === undefined) return;
+    onUserInput?.();
     const dx = scrollSteps(event.deltaX);
     const dy = scrollSteps(event.deltaY);
     if (activeBroadcast !== undefined) {
@@ -287,6 +301,7 @@ function LiveScreen({
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (game !== undefined) return;
+    onUserInput?.();
     const keycode = KEY_MAP[event.key];
     if (event.altKey) {
       if (!uhidKeyboard || keycode === undefined) return;
@@ -349,6 +364,7 @@ function LiveScreen({
   };
 
   const pressNavKey = (keycode: number, macroKey: MacroKey): void => {
+    onUserInput?.();
     if (activeBroadcast !== undefined) {
       activeBroadcast.onInput({ kind: "key", keycode, ctrl: false });
     } else {

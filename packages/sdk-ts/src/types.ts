@@ -383,3 +383,191 @@ export interface SaveMacroResponse {
 export interface ImportMacroResponse {
   readonly macro: Macro;
 }
+
+export type JsonObject = Readonly<Record<string, unknown>>;
+
+export interface Room {
+  readonly id: string;
+  readonly serial: string;
+  readonly app: string;
+  readonly display: string;
+  readonly fallback: boolean;
+  readonly message?: string;
+  readonly width?: number;
+  readonly height?: number;
+  readonly dpi?: number;
+}
+
+export interface RoomsResponse {
+  readonly rooms: readonly Room[];
+}
+
+export interface OpenRoomRequest {
+  readonly serial?: string;
+  readonly device?: string;
+  readonly package?: string;
+  readonly app?: string;
+  readonly width?: number;
+  readonly height?: number;
+  readonly dpi?: number;
+}
+
+export interface OpenRoomResponse {
+  readonly room: Room;
+}
+
+export interface CloseRoomRequest {
+  readonly room?: string;
+  readonly display?: string;
+}
+
+export interface CameraAvailability {
+  readonly available: boolean;
+  readonly backend: string;
+  readonly reason?: string;
+  readonly guideUrl?: string;
+}
+
+export interface CameraState {
+  readonly running: boolean;
+  readonly serial?: string;
+  readonly mic: boolean;
+  readonly phoneSpeaker: boolean;
+  readonly audioOnly?: boolean;
+  readonly startedBy?: string;
+  readonly cameraFacing?: "front" | "back";
+  readonly deviceName?: string;
+}
+
+export interface CameraStatusResponse extends CameraState {
+  readonly virtualCamera?: CameraAvailability;
+  readonly virtualMic?: CameraAvailability;
+}
+
+export interface StartCameraRequest {
+  readonly serial?: string;
+  readonly camera?: "front" | "back";
+  readonly audio_only?: boolean;
+  readonly audio_source?: "mic" | "output" | "none";
+  readonly width?: number;
+  readonly height?: number;
+  readonly fps?: number;
+  readonly sample_rate?: 48000 | 44100 | 32000 | 16000;
+  readonly channels?: 1 | 2;
+  readonly buffer_ms?: 40 | 80 | 160;
+}
+
+export interface StartCameraResponse {
+  readonly device: Device;
+  readonly camera: CameraState;
+}
+
+export interface StopCameraResponse {
+  readonly stopped: boolean;
+  readonly camera: CameraState;
+}
+
+export interface UpdateMacroRequest {
+  readonly id: string;
+  readonly name?: string;
+  readonly steps?: readonly MacroStep[];
+}
+
+export interface DeleteMacroRequest {
+  readonly id: string;
+}
+
+export interface StartScreenRequest {
+  readonly serial: string;
+  readonly display?: string;
+}
+
+export interface StopScreenRequest {
+  readonly serial: string;
+  readonly display?: string;
+}
+
+export interface ScreenQualityRequest {
+  readonly serial: string;
+  readonly display?: string;
+  readonly quality: "full" | "grid";
+}
+
+export interface BroadcastTarget {
+  readonly serial: string;
+  readonly display?: string;
+}
+
+export interface BroadcastInputRequest {
+  readonly targets: readonly BroadcastTarget[];
+  readonly input: JsonObject;
+}
+
+export interface BroadcastOutcome {
+  readonly results: readonly {
+    readonly serial: string;
+    readonly display: string;
+    readonly ok: boolean;
+    readonly error?: string;
+  }[];
+}
+
+export interface NamedTokenInfo {
+  readonly id: string;
+  readonly name: string;
+  readonly slot: number;
+  readonly created: string;
+}
+
+export interface NamedToken extends NamedTokenInfo {
+  readonly token: string;
+}
+
+export type NamedTokenResult =
+  | { readonly ok: true; readonly token: NamedToken }
+  | { readonly ok: false; readonly error: string };
+
+export interface TokenResponse {
+  readonly token: string;
+}
+
+export interface WifiPairRequest {
+  readonly host: string;
+  readonly pairingPort: number;
+  readonly code: string;
+  readonly connectPort: number;
+}
+
+export interface WifiConnectRequest {
+  readonly host: string;
+  readonly port: number;
+}
+
+export interface FastbootIdentifyRequest {
+  readonly serial?: string;
+}
+
+export interface FastbootRebootRequest {
+  readonly serial: string;
+}
+
+export interface EmulatorInfoQuery {
+  readonly product?: string;
+}
+
+export interface EmulatorCreateRequest {
+  readonly product?: string;
+}
+
+export interface PullFolderRequest {
+  readonly serial: string;
+  readonly folder: string;
+}
+
+export interface RehearsalRunRequest {
+  readonly name: string;
+  readonly serial?: string;
+  readonly display?: string;
+  readonly room?: string;
+  readonly params?: Readonly<Record<string, string>>;
+}

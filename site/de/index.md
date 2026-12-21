@@ -73,3 +73,6 @@ Alles unter **Built, not yet tested on hardware** ist im Code vorhanden, wurde a
 Smartphone oder mit echten Desktop-Apps geprüft. Packaging ist für Windows 10, Windows 11 und Linux (x64)
 konfiguriert; bis zur ersten Veröffentlichung werden keine Installer und keine Paketmanager-Pakete veröffentlicht.
 Ghosthands ist nur für Android, kostenlos und Open Source; iPhone wird nicht unterstützt.
+
+
+Support Ghosthands: [ko-fi.com/tctcl](https://ko-fi.com/tctcl)

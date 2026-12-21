@@ -8,12 +8,13 @@ describe("parseMode", () => {
     }
   });
 
-  it("falls back to Agents when the value is missing or unknown", () => {
+  it("falls back to Use when the value is missing or unknown", () => {
     expect(parseMode(null)).toBe(DEFAULT_MODE);
     expect(parseMode(undefined)).toBe(DEFAULT_MODE);
     expect(parseMode("")).toBe(DEFAULT_MODE);
     expect(parseMode("Camera")).toBe(DEFAULT_MODE);
     expect(parseMode("camera-and-audio")).toBe(DEFAULT_MODE);
+    expect(parseMode("grid")).toBe(DEFAULT_MODE);
   });
 });
 
@@ -33,8 +34,8 @@ describe("mode storage", () => {
     expect(loadMode(fakeStorage({ [MODE_STORAGE_KEY]: "use" }))).toBe("use");
   });
 
-  it("loads Agents when nothing is stored", () => {
-    expect(loadMode(fakeStorage())).toBe("agents");
+  it("loads Use when nothing is stored", () => {
+    expect(loadMode(fakeStorage())).toBe("use");
   });
 
   it("saves the chosen mode under the storage key", () => {
@@ -52,7 +53,7 @@ describe("mode storage", () => {
         throw new Error("unavailable");
       },
     };
-    expect(loadMode(broken)).toBe("agents");
+    expect(loadMode(broken)).toBe("use");
     expect(() => saveMode(broken, "games")).not.toThrow();
   });
 });

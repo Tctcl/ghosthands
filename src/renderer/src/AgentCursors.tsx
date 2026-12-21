@@ -25,7 +25,8 @@ interface Box {
   readonly videoHeight: number;
 }
 
-const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+const reducedMotion = () =>
+  document.documentElement.dataset.motion === "reduced" || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /** The Ghosthands mark, cropped to its outline, as used for agent cursors. */
 function Mark({ slot }: { slot: number }) {

@@ -1,39 +1,45 @@
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { ActivityEntry } from "../../shared/agents.js";
+import type { Device } from "../../shared/devices.js";
 import { appendRecordedStep, type MacroStep } from "../../shared/macros.js";
 import type { Room } from "../../shared/rooms.js";
 import { MAIN_DISPLAY, screenKey, type BroadcastInput, type ScreenQuality } from "../../shared/screen.js";
-import { CameraPage } from "./CameraPage";
-import { ConnectionDialog } from "./ConnectionDialog";
-import { DeviceScreen } from "./DeviceScreen";
-import { EmptyState } from "./EmptyState";
+import { AgentsPanel } from "./AgentsPanel";
+import { CameraPanel } from "./CameraPanel";
+import { ConnectWizard } from "./connect/ConnectWizard";
+import {
+  fallbackMode,
+  loadVisibleModes,
+  loadWelcomeSeen,
+  markWelcomeSeen,
+  modeForShortcut,
+  normalizeVisibleModes,
+  saveVisibleModes,
+} from "./disclosure";
 import { GamesPanel } from "./GamesPanel";
+import { layoutReducer, loadLayout, saveLayout, type LayoutAction, type LayoutState } from "./layout";
+import { ManyPanel } from "./ManyPanel";
+import { deviceInGroup, type ManyGroup } from "./many";
 import { loadMode, saveMode, type Mode } from "./modes";
-import { MacrosPanel } from "./MacrosPanel";
 import { panelId } from "./ModeSwitch";
 import { PermissionDialog } from "./PermissionDialog";
-import { ConfigureDialog } from "./ConfigureDialog";
-import { presenceOn } from "./presence";
-import { RescuePage } from "./RescuePage";
+import { RescuePanel } from "./rescue/RescuePanel";
+import { SettingsDialog } from "./SettingsDialog";
+import type { SettingsPageId } from "./settingsPages";
 import { Sidebar } from "./Sidebar";
+import { Stage, type OpenScreen, type RecordingTarget } from "./Stage";
+import { ActivityTimeline } from "./ActivityTimeline";
+import { mergeTimeline, userActivityEntry } from "./timeline";
 import { TopBar } from "./TopBar";
+import { UsePanel } from "./UsePanel";
 import { useAgents } from "./useAgents";
 import { useCamera } from "./useCamera";
+import { useControl } from "./useControl";
 import { useDevices } from "./useDevices";
 import { useGames } from "./useGames";
 import { useHealth } from "./useHealth";
 import { useMacros } from "./useMacros";
-
-interface OpenScreen {
-  readonly serial: string;
-  readonly display: string;
-  readonly room?: Room;
-}
-
-interface RecordingTarget {
-  readonly serial: string;
-  readonly display: string;
-}
+import { useScreenStats } from "./useScreenStats";
 
 /** The current time, refreshed every 15 seconds, for presence badges. */
 function useNow(): number {
@@ -47,17 +53,61 @@ function useNow(): number {
 
 function initialMode(): Mode {
   try {
-    return loadMode(window.localStorage);
+    const stored = loadMode(window.localStorage);
+    const visible = loadVisibleModes(window.localStorage);
+    return visible.includes(stored) ? stored : fallbackMode(visible);
   } catch {
-    return "agents";
+    return "use";
   }
+}
+
+function initialLayout(): LayoutState {
+  try {
+    return loadLayout(window.localStorage);
+  } catch {
+    return loadLayout({ getItem: () => null, setItem: () => undefined });
+  }
+}
+
+function initialVisibleModes(): readonly Mode[] {
+  try {
+    return loadVisibleModes(window.localStorage);
+  } catch {
+    return ["use"];
+  }
+}
+
+function initialFirstRun(): boolean {
+  try {
+    return !loadWelcomeSeen(window.localStorage);
+  } catch {
+    return true;
+  }
+}
+
+const NO_DEVICES: readonly Device[] = [];
+
+function isTypingTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  const tag = target.tagName;
+  return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target.isContentEditable;
 }
 
 export function App() {
   const result = useDevices();
-  const devices = result?.ok === true ? result.devices : [];
+  const devices = result?.ok === true ? result.devices : NO_DEVICES;
   const health = useHealth();
   const macros = useMacros();
+  const stats = useScreenStats();
+  const [layout, setLayout] = useState<LayoutState>(initialLayout);
+  const [visibleModes, setVisibleModes] = useState<readonly Mode[]>(initialVisibleModes);
+  const [mode, setMode] = useState<Mode>(initialMode);
+  const [firstRun, setFirstRun] = useState<boolean>(initialFirstRun);
+  const [settingsPage, setSettingsPage] = useState<SettingsPageId>();
+  const [connectOpen, setConnectOpen] = useState(false);
+  const [group, setGroup] = useState<ManyGroup>("all");
+  const [userActivity, setUserActivity] = useState<readonly ActivityEntry[]>([]);
+
   const [recording, setRecording] = useState<RecordingTarget>();
   const recordingRef = useRef<RecordingTarget | undefined>(undefined);
   const recordingSession = useRef(0);
@@ -66,19 +116,18 @@ export function App() {
   // Screens open only when the user clicks a device or an agent with permission needs one.
   const [openScreens, setOpenScreens] = useState<readonly OpenScreen[]>([]);
   const [selectedKey, setSelectedKey] = useState<string>();
-  const [mode, setMode] = useState<Mode>(initialMode);
-  const [gridFocusKey, setGridFocusKey] = useState<string>();
   const [selectedKeys, setSelectedKeys] = useState<readonly string[]>([]);
   const [broadcastActive, setBroadcastActive] = useState(false);
   const [broadcastMessage, setBroadcastMessage] = useState<string>();
-  const [connectionOpen, setConnectionOpen] = useState(false);
   const [bulkMacroId, setBulkMacroId] = useState("");
   const [bulkRunning, setBulkRunning] = useState(false);
   const [bulkMessage, setBulkMessage] = useState<{ readonly ok: boolean; readonly text: string }>();
+
   const stopRecording = useCallback(() => {
     recordingRef.current = undefined;
     setRecording(undefined);
   }, []);
+
   const openScreen = useCallback(
     (serial: string, display: string = MAIN_DISPLAY, room?: Room) => {
       const key = screenKey(serial, display);
@@ -100,12 +149,12 @@ export function App() {
     },
     [stopRecording],
   );
+
   const closeScreen = useCallback(
     (serial: string, display: string) => {
       const key = screenKey(serial, display);
       setOpenScreens((list) => list.filter((screen) => screenKey(screen.serial, screen.display) !== key));
       setSelectedKey((selected) => (selected === key ? undefined : selected));
-      setGridFocusKey((current) => (current === key ? undefined : current));
       if (selectedKeys.includes(key)) {
         const remaining = selectedKeys.filter((item) => item !== key);
         setSelectedKeys(remaining);
@@ -124,6 +173,7 @@ export function App() {
     },
     [selectedKeys, stopRecording],
   );
+
   const selectForAgent = useCallback(
     (serial: string, display: string) => {
       setSelectedKey(screenKey(serial, display));
@@ -136,18 +186,25 @@ export function App() {
     },
     [stopRecording],
   );
+
   const agents = useAgents(openScreen, closeScreen, selectForAgent);
   const camera = useCamera();
+  const control = useControl();
   const paused = agents.state?.paused === true;
-  const changeMode = (next: Mode): void => {
-    if (next !== "use" && recordingRef.current !== undefined) stopRecording();
-    if (next !== "grid") {
-      setGridFocusKey(undefined);
-      setBroadcastActive(false);
-      setBroadcastMessage(undefined);
-    }
-    setMode(next);
-  };
+  const now = useNow();
+
+  const changeMode = useCallback(
+    (next: Mode) => {
+      if (next !== "use" && recordingRef.current !== undefined) stopRecording();
+      if (next !== "many") {
+        setBroadcastActive(false);
+        setBroadcastMessage(undefined);
+      }
+      setMode(next);
+    },
+    [stopRecording],
+  );
+
   useEffect(() => {
     try {
       saveMode(window.localStorage, mode);
@@ -155,50 +212,126 @@ export function App() {
       // Storage can be unavailable; the mode still works for this window.
     }
   }, [mode]);
-  const [configureClients, setConfigureClients] = useState<Awaited<ReturnType<typeof window.ghosthands.listClients>>>();
-  const now = useNow();
-  // Derive the effective focus and selection during render, so closes never leave a stale key behind.
-  const activeGridFocusKey =
-    gridFocusKey !== undefined && openScreens.some((screen) => screenKey(screen.serial, screen.display) === gridFocusKey)
-      ? gridFocusKey
-      : undefined;
-  const activeSelectedKeys = selectedKeys.filter((key) =>
-    openScreens.some((screen) => screenKey(screen.serial, screen.display) === key),
+
+  useEffect(() => {
+    try {
+      saveVisibleModes(window.localStorage, visibleModes);
+    } catch {
+      // Storage can be unavailable; the setting still works for this window.
+    }
+  }, [visibleModes]);
+
+  useEffect(() => {
+    try {
+      saveLayout(window.localStorage, layout);
+    } catch {
+      // Storage can be unavailable; the layout still works for this window.
+    }
+  }, [layout]);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = layout.theme;
+    if (layout.motion === "reduced") document.documentElement.dataset.motion = "reduced";
+    else delete document.documentElement.dataset.motion;
+  }, [layout.theme, layout.motion]);
+
+  const onLayoutAction = useCallback((action: LayoutAction) => {
+    setLayout((current) => layoutReducer(current, action));
+  }, []);
+
+  const openSettings = useCallback((page: SettingsPageId) => {
+    setSettingsPage(page);
+  }, []);
+
+  const dismissFirstRun = useCallback(() => {
+    setFirstRun(false);
+    try {
+      markWelcomeSeen(window.localStorage);
+    } catch {
+      // The notice simply shows again next time.
+    }
+  }, []);
+
+  const selected = openScreens.find((screen) => screenKey(screen.serial, screen.display) === selectedKey) ?? openScreens[0];
+  const selectedDevice =
+    devices.find((device) => device.serial === selected?.serial) ?? devices[0];
+  const controlSerial = selected?.serial ?? selectedDevice?.serial;
+  const controlMode = controlSerial === undefined ? "shared" : control.deviceFor(controlSerial).mode;
+  const deviceName = selectedDevice === undefined ? "No device" : selectedDevice.model?.replaceAll("_", " ") ?? selectedDevice.serial;
+
+  const selectDevice = useCallback(
+    (serial: string) => {
+      openScreen(serial, MAIN_DISPLAY);
+    },
+    [openScreen],
   );
 
-  // Grid tiles ask scrcpy for a smaller, slower stream; a focused tile and other modes use full quality.
+  const addUserAction = useCallback(
+    (summary: string, tool = "user") => {
+      if (selected === undefined) return;
+      const name = devices.find((device) => device.serial === selected.serial);
+      const entry = userActivityEntry({
+        time: new Date().toISOString(),
+        serial: selected.serial,
+        display: selected.display,
+        deviceName: name === undefined ? selected.serial : name.model?.replaceAll("_", " ") ?? name.serial,
+        summary,
+        tool,
+      });
+      setUserActivity((list) => [entry, ...list].slice(0, 80));
+    },
+    [selected, devices],
+  );
+
+  const noteUserInput = useCallback(
+    (serial: string) => {
+      control.noteUserInput(serial);
+    },
+    [control],
+  );
+
+  const changeVisibleModes = (next: readonly Mode[]): void => {
+    const normalized = normalizeVisibleModes(next);
+    setVisibleModes(normalized);
+    if (!normalized.includes(mode)) changeMode(fallbackMode(normalized));
+  };
+
   useEffect(() => {
     for (const screen of openScreens) {
       const key = screenKey(screen.serial, screen.display);
-      const quality: ScreenQuality =
-        mode === "grid" && (activeGridFocusKey === undefined || activeGridFocusKey !== key) ? "grid" : "full";
+      const quality: ScreenQuality = mode === "many" && selectedKey !== key ? "grid" : "full";
       void window.ghosthands.setScreenQuality(screen.serial, screen.display, quality);
     }
-  }, [mode, activeGridFocusKey, openScreens]);
+  }, [mode, selectedKey, openScreens]);
 
-  const toggleSelect = useCallback(
-    (key: string) => {
-      const next = selectedKeys.includes(key)
-        ? selectedKeys.filter((item) => item !== key)
-        : [...selectedKeys, key];
-      setSelectedKeys(next);
+  const activeSelectedKeys = selectedKeys.filter((key) =>
+    openScreens.some((screen) => screenKey(screen.serial, screen.display) === key),
+  );
+  const groupScreens = openScreens.filter((screen) =>
+    deviceInGroup(devices.find((device) => device.serial === screen.serial), screen.serial, group),
+  );
+  const selectedInGroup = activeSelectedKeys.filter((key) =>
+    groupScreens.some((screen) => screenKey(screen.serial, screen.display) === key),
+  );
+  const allSelected =
+    groupScreens.length > 0 &&
+    groupScreens.every((screen) => activeSelectedKeys.includes(screenKey(screen.serial, screen.display)));
+  const broadcasting = mode === "many" && broadcastActive && activeSelectedKeys.length > 0;
+
+  const toggleSelect = useCallback((key: string) => {
+    setSelectedKeys((current) => {
+      const next = current.includes(key) ? current.filter((item) => item !== key) : [...current, key];
       if (next.length === 0) {
         setBroadcastActive(false);
         setBroadcastMessage(undefined);
       }
-    },
-    [selectedKeys],
-  );
-
-  const openConfigureAgents = (): void => {
-    void window.ghosthands.listClients().then((list) => setConfigureClients(list));
-  };
-
-  const broadcasting = mode === "grid" && broadcastActive && activeSelectedKeys.length > 0;
+      return next;
+    });
+  }, []);
 
   const broadcastToSelected = useCallback(
     (input: BroadcastInput): void => {
-      const chosen = new Set(selectedKeys);
+      const chosen = new Set(activeSelectedKeys);
       const targets = openScreens
         .filter((screen) => chosen.has(screenKey(screen.serial, screen.display)))
         .map((screen) => ({ serial: screen.serial, display: screen.display }));
@@ -223,10 +356,9 @@ export function App() {
         },
       );
     },
-    [openScreens, selectedKeys],
+    [openScreens, activeSelectedKeys],
   );
 
-  const selected = openScreens.find((screen) => screenKey(screen.serial, screen.display) === selectedKey) ?? openScreens[0];
   const games = useGames(selected?.serial, mode === "games");
 
   const startRecording = useCallback(() => {
@@ -275,9 +407,6 @@ export function App() {
 
   const selectedMacro = macros.macros.find((macro) => macro.id === bulkMacroId) ?? macros.macros[0];
   const selectedMacroId = selectedMacro?.id ?? "";
-  const allSelected =
-    openScreens.length > 0 &&
-    openScreens.every((screen) => activeSelectedKeys.includes(screenKey(screen.serial, screen.display)));
 
   const runBulk = async (): Promise<void> => {
     if (selectedMacro === undefined || activeSelectedKeys.length === 0) return;
@@ -322,283 +451,166 @@ export function App() {
     }
   };
 
-  const columns = openScreens.length <= 3 ? Math.max(1, openScreens.length) : Math.ceil(Math.sqrt(openScreens.length));
-  const rows = Math.max(1, Math.ceil(openScreens.length / columns));
-  const prompt = agents.prompts[0];
-  const offlineCount = (() => {
-    const offline = new Set(devices.filter((device) => device.state === "offline").map((device) => device.serial));
-    for (const screen of openScreens) {
-      const device = devices.find((candidate) => candidate.serial === screen.serial);
-      if (device === undefined || device.state === "offline") offline.add(screen.serial);
-    }
-    return offline.size;
-  })();
-  const fallbackRooms = agents.rooms.filter((room) => room.fallback);
+  const pendingPrompt = agents.prompts[0];
+  const timelineEntries = mergeTimeline(agents.activity, userActivity, 120);
 
-  const gridStyle: CSSProperties | undefined =
-    mode === "agents" && openScreens.length > 0
-      ? {
-          display: "grid",
-          gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
-          gridTemplateRows: `repeat(${rows}, minmax(0, 1fr))`,
-          gap: "var(--space-4)",
+  const openConnect = useCallback(() => setConnectOpen(true), []);
+  const closeConnect = useCallback(() => setConnectOpen(false), []);
+
+  const openRequests = (): void => {
+    if (!visibleModes.includes("agents")) {
+      setVisibleModes(normalizeVisibleModes([...visibleModes, "agents"]));
+    }
+    changeMode("agents");
+  };
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent): void => {
+      const typing = isTypingTarget(event.target);
+      const ctrl = event.ctrlKey || event.metaKey;
+      if (ctrl && event.altKey && event.code === "KeyT") {
+        if (controlSerial === undefined) return;
+        event.preventDefault();
+        control.setMode(controlSerial, controlMode === "you" ? "shared" : "you");
+        return;
+      }
+      if (typing) return;
+      if (ctrl && event.altKey && event.code === "KeyN") {
+        event.preventDefault();
+        setConnectOpen(true);
+        return;
+      }
+      if (ctrl && event.key === ",") {
+        event.preventDefault();
+        setSettingsPage("agents");
+        return;
+      }
+      if (ctrl && event.code === "KeyB") {
+        event.preventDefault();
+        onLayoutAction({ type: "toggle-sidebar" });
+        return;
+      }
+      if (ctrl && /^[1-6]$/.test(event.key)) {
+        const index = Number(event.key) - 1;
+        const next = modeForShortcut(visibleModes, index);
+        if (next !== undefined) {
+          event.preventDefault();
+          changeMode(next);
         }
-      : undefined;
-  const bodyClass =
-    mode === "agents"
-      ? "main-body agents-body"
-      : mode === "grid"
-        ? "main-body grid-body"
-        : mode === "use"
-          ? "main-body use-body"
-          : mode === "rescue"
-            ? "main-body rescue-body"
-            : mode === "camera"
-              ? "main-body camera-body"
-              : mode === "games"
-                ? "main-body use-body games-body"
-                : "main-body placeholder-body";
-  const noScreens = (mode === "agents" || mode === "grid") && openScreens.length === 0;
+        return;
+      }
+      if (event.key === "Escape" && settingsPage === undefined && !connectOpen) {
+        const phone = document.querySelector<HTMLElement>(".phone");
+        if (phone !== null && phone.contains(document.activeElement)) {
+          phone.blur();
+        }
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [
+    controlSerial,
+    controlMode,
+    control,
+    visibleModes,
+    settingsPage,
+    connectOpen,
+    changeMode,
+    onLayoutAction,
+  ]);
 
   return (
-    <div className="app">
+    <div
+      className="shell"
+      data-sidebar={layout.sidebarCollapsed ? "collapsed" : "expanded"}
+      data-panel={layout.panelHidden ? "hidden" : "shown"}
+      data-mode={mode}
+    >
       <TopBar
         mode={mode}
+        visibleModes={visibleModes}
         onModeChange={changeMode}
+        onVisibleModesChange={changeVisibleModes}
+        devices={devices}
+        selectedSerial={selectedDevice?.serial}
+        onDeviceSelect={selectDevice}
+        controlMode={controlMode}
+        controlDisabled={controlSerial === undefined}
+        onControlModeChange={(next) => {
+          if (controlSerial !== undefined) control.setMode(controlSerial, next);
+        }}
         paused={paused}
         onTogglePause={() => void window.ghosthands.setPaused(!paused)}
+        requestCount={agents.prompts.length}
+        onOpenRequests={openRequests}
+        onOpenConnect={openConnect}
+        onOpenSettings={openSettings}
       />
-      {paused && (
-        <p className="paused-banner body" role="status">
-          All agents are paused. Their tool calls are refused until you resume.
-        </p>
-      )}
-      <div
-        className="workspace"
-        role="tabpanel"
-        id={panelId(mode)}
-        aria-labelledby={`mode-tab-${mode}`}
-      >
-        <Sidebar
-          result={result}
+
+      <Sidebar
+        result={result}
+        devices={devices}
+        openScreens={openScreens}
+        rooms={agents.rooms}
+        selectedSerial={selectedDevice?.serial}
+        health={health.health}
+        stats={stats}
+        activity={agents.activity}
+        now={now}
+        camera={camera.state}
+        collapsed={layout.sidebarCollapsed}
+        onOpen={(serial, display, room) => openScreen(serial, display ?? MAIN_DISPLAY, room)}
+        onToggleCollapse={() => onLayoutAction({ type: "toggle-sidebar" })}
+        onOpenDevicesSettings={() => openSettings("devices")}
+      />
+
+      <div className="shell-workspace">
+        <Stage
+          mode={mode}
           devices={devices}
+          result={result}
           openScreens={openScreens}
-          rooms={agents.rooms}
-          onOpen={openScreen}
+          selected={selected}
+          selectedDevice={selectedDevice}
+          health={health.health}
           agents={agents}
-          camera={camera.state}
-          onConfigureAgents={openConfigureAgents}
-          onCheckConnection={() => setConnectionOpen(true)}
+          now={now}
+          paused={paused}
+          control={control}
+          setControlMode={(serial, next) => control.setMode(serial, next)}
+          activeSelectedKeys={activeSelectedKeys}
+          onToggleSelect={toggleSelect}
+          broadcasting={broadcasting}
+          onBroadcastInput={broadcastToSelected}
+          onCloseScreen={userCloseScreen}
+          onOpenConnect={openConnect}
+          onUserInput={noteUserInput}
+          recordingTarget={recording}
+          onRecordedStep={onRecordedStep}
+          games={games}
+          camera={camera}
+          macros={macros}
+          layout={layout}
+          onLayoutAction={onLayoutAction}
+          group={group}
+          firstRun={firstRun}
+          onDismissFirstRun={dismissFirstRun}
+          onOpenDevicesSettings={() => openSettings("devices")}
         />
-        <main className="main">
-          {mode === "agents" && (
-            <header className="main-head">
-              <h1 className="heading">Screens</h1>
-              <span className="muted small">
-                {openScreens.length === 0 ? "none open" : `${openScreens.length} open`}
-              </span>
-            </header>
-          )}
-          {mode === "grid" && (
-            <header className="main-head">
-              <h1 className="heading">Grid</h1>
-              <span className="muted small">
-                {openScreens.length === 0 ? "none open" : `${openScreens.length} open`}
-              </span>
-              <span className={`small grid-offline ${offlineCount > 0 ? "has-offline" : "muted"}`}>
-                <span className={`dot ${offlineCount > 0 ? "warn" : "ready"}`} />
-                {offlineCount} offline
-              </span>
-              <button type="button" className="button compact" onClick={() => setConnectionOpen(true)}>
-                Check connection
-              </button>
-              {activeGridFocusKey !== undefined && (
-                <button type="button" className="button compact" onClick={() => setGridFocusKey(undefined)}>
-                  Back to grid
-                </button>
-              )}
-            </header>
-          )}
-          {mode === "grid" && openScreens.length > 0 && (
-            <div className="bulk-bar" role="region" aria-label="Bulk actions">
-              <button
-                type="button"
-                className="link-button"
-                onClick={() => {
-                  const next = allSelected
-                    ? []
-                    : openScreens.map((screen) => screenKey(screen.serial, screen.display));
-                  setSelectedKeys(next);
-                  if (next.length === 0) {
-                    setBroadcastActive(false);
-                    setBroadcastMessage(undefined);
-                  }
-                }}
-              >
-                {allSelected ? "Clear selection" : "Select all"}
-              </button>
-              <span className="small muted">{activeSelectedKeys.length} selected</span>
-              <label className="small bulk-field">
-                Macro
-                <select
-                  className="macro-input bulk-select"
-                  value={selectedMacroId}
-                  disabled={macros.macros.length === 0 || bulkRunning}
-                  onChange={(event) => setBulkMacroId(event.target.value)}
-                >
-                  {macros.macros.length === 0 ? (
-                    <option value="">No macros saved</option>
-                  ) : (
-                    macros.macros.map((macro) => (
-                      <option key={macro.id} value={macro.id}>
-                        {macro.name}
-                      </option>
-                    ))
-                  )}
-                </select>
-              </label>
-              <button
-                type="button"
-                className="button compact primary"
-                disabled={activeSelectedKeys.length === 0 || selectedMacroId === "" || bulkRunning}
-                onClick={() => void runBulk()}
-              >
-                {bulkRunning ? "Running" : "Run on selected"}
-              </button>
-              <button
-                type="button"
-                className={broadcasting ? "button compact broadcast-toggle active" : "button compact broadcast-toggle"}
-                aria-pressed={broadcasting}
-                disabled={activeSelectedKeys.length === 0 && !broadcasting}
-                onClick={() => {
-                  setBroadcastMessage(undefined);
-                  setBroadcastActive((current) => (activeSelectedKeys.length === 0 ? false : !current));
-                }}
-              >
-                Send input to selected
-              </button>
-              {bulkMessage !== undefined && (
-                <span className={bulkMessage.ok ? "small muted bulk-status" : "small error-text bulk-status"} role="status">
-                  {bulkMessage.text}
-                </span>
-              )}
-            </div>
-          )}
-          {mode === "grid" && broadcasting && (
-            <div className="broadcast-banner" role="status">
-              <p className="small broadcast-text">
-                Sending input to {activeSelectedKeys.length} selected screen{activeSelectedKeys.length === 1 ? "" : "s"}.
-                Tap a tile, or focus a tile and use the keyboard. Taps are mapped by relative position.
-              </p>
-              {broadcastMessage !== undefined && <p className="small error-text">{broadcastMessage}</p>}
-            </div>
-          )}
-          {mode === "grid" && fallbackRooms.length > 0 && (
-            <div className="room-fallback-notes">
-              {fallbackRooms.map((room) => (
-                <p key={room.id} className="small muted room-fallback-note">
-                  {room.app}: {room.message ?? "Opened on the main screen because virtual displays aren't supported."}
-                </p>
-              ))}
-            </div>
-          )}
-          <div className={bodyClass} style={gridStyle}>
-            {mode === "rescue" && <RescuePage devices={devices} result={result} macros={macros} />}
-            <CameraPage devices={devices} result={result} camera={camera} hidden={mode !== "camera"} />
-            {result === undefined && <p className="muted">Looking for devices.</p>}
-            {result !== undefined &&
-              (noScreens || ((mode === "use" || mode === "games") && selected === undefined)) &&
-              (devices.length > 0 ? (
-                <EmptyState title="Pick a device">
-                  <p className="body">
-                    {mode === "use"
-                      ? "Choose a device on the left to open its screen. When an agent you allowed starts working on a device, its screen opens here and its cursor stays visible."
-                      : mode === "grid"
-                        ? "Choose a device on the left to open its screen. Open phones and rooms appear here as reduced tiles; select tiles to run a macro on several at once."
-                        : mode === "games"
-                          ? "Choose a device on the left to open its screen and use your game profile."
-                          : "Choose a device on the left to see its screen. When an agent you allowed starts working on a device, its screen opens here by itself."}
-                  </p>
-                </EmptyState>
-              ) : (
-                <EmptyState title="No phone connected">
-                  <p className="body">
-                    Plug in an Android phone with USB debugging on, or start an emulator. Ghosthands lists it here as
-                    soon as adb sees it.
-                  </p>
-                </EmptyState>
-              ))}
-            {openScreens.map((screen) => {
-              const key = screenKey(screen.serial, screen.display);
-              const device = devices.find((d) => d.serial === screen.serial);
-              const deviceHealth = health.health.find((item) => item.serial === screen.serial);
-              const present: readonly ActivityEntry[] = presenceOn(screen.serial, agents.activity, now, screen.display);
-              const isGrid = mode === "grid";
-              const focused = isGrid && activeGridFocusKey === key;
-              const visible =
-                mode === "agents"
-                  ? true
-                  : mode === "use" || mode === "games"
-                    ? selected !== undefined && screenKey(selected.serial, selected.display) === key
-                    : mode === "grid"
-                      ? activeGridFocusKey === undefined || focused
-                      : false;
-              const recordingHere =
-                mode === "use" &&
-                recording !== undefined &&
-                recording.serial === screen.serial &&
-                recording.display === screen.display;
-              const focus = isGrid && !focused ? () => setGridFocusKey(key) : undefined;
-              const live =
-                camera.state?.running === true && camera.state.serial === screen.serial
-                  ? {
-                      mic: camera.state.mic,
-                      audioOnly: camera.state.audioOnly === true,
-                      startedBy: camera.state.startedBy,
-                    }
-                  : undefined;
-              return (
-                <DeviceScreen
-                  key={key}
-                  serial={screen.serial}
-                  display={screen.display}
-                  {...(screen.room === undefined ? {} : { room: screen.room })}
-                  device={device}
-                  mode={mode}
-                  visible={visible}
-                  compact={isGrid && !focused}
-                  focused={focused}
-                  paused={paused}
-                  selectable={isGrid}
-                  selected={activeSelectedKeys.includes(key)}
-                  present={present}
-                  {...(deviceHealth === undefined ? {} : { health: deviceHealth })}
-                  {...(isGrid && broadcasting
-                    ? { broadcast: { active: true, onInput: broadcastToSelected } }
-                    : {})}
-                  onClose={() => userCloseScreen(screen)}
-                  {...(focus === undefined ? {} : { onFocus: focus })}
-                  onToggleSelect={() => toggleSelect(key)}
-                  {...(live === undefined ? {} : { live })}
-                  {...(recordingHere ? { record: { active: true, onStep: onRecordedStep } } : {})}
-                  {...(mode === "games" && games.active !== undefined
-                    ? {
-                        game: {
-                          profile: games.active,
-                          editing: games.editing,
-                          selectedControlId: games.selectedControlId,
-                          onSelectControl: games.selectControl,
-                          onUpdateControl: games.updateControl,
-                        },
-                      }
-                    : {})}
-                />
-              );
-            })}
+
+        {!layout.panelHidden && (
+          <aside
+            className="shell-mode-panel"
+            id={panelId(mode)}
+            role="tabpanel"
+            aria-labelledby={`mode-tab-${mode}`}
+            aria-label="Mode panel"
+          >
             {mode === "use" && (
-              <MacrosPanel
+              <UsePanel
                 serial={selected?.serial}
                 display={selected?.display}
+                deviceName={deviceName}
                 devices={devices}
                 macros={macros}
                 recording={
@@ -612,29 +624,90 @@ export function App() {
                 onStopRecording={stopRecording}
                 onDraftStepsChange={setDraftSteps}
                 onDiscardDraft={discardDraft}
+                onRotate={() => onLayoutAction({ type: "toggle-rotate" })}
+                onUserAction={addUserAction}
+              />
+            )}
+            {mode === "agents" && (
+              <AgentsPanel
+                state={agents.state}
+                prompts={agents.prompts}
+                activity={agents.activity}
+                now={now}
+                onAnswer={(id, answer) => agents.answer(id, answer)}
+                onConfigureAgents={() => openSettings("configure")}
+              />
+            )}
+            {mode === "camera" && (
+              <CameraPanel
+                devices={devices}
+                result={result}
+                camera={camera}
+                preferredSerial={selectedDevice?.serial}
               />
             )}
             {mode === "games" && <GamesPanel games={games} />}
-          </div>
-        </main>
+            {mode === "rescue" && <RescuePanel devices={devices} result={result} macros={macros} />}
+            {mode === "many" && (
+              <ManyPanel
+                openCount={groupScreens.length}
+                selectedCount={selectedInGroup.length}
+                allSelected={allSelected}
+                group={group}
+                onGroupChange={setGroup}
+                onSelectAll={() => {
+                  setSelectedKeys(groupScreens.map((screen) => screenKey(screen.serial, screen.display)));
+                }}
+                onClearSelection={() => {
+                  setSelectedKeys([]);
+                  setBroadcastActive(false);
+                  setBroadcastMessage(undefined);
+                }}
+                macros={macros}
+                selectedMacroId={selectedMacroId}
+                onSelectMacro={setBulkMacroId}
+                bulkRunning={bulkRunning}
+                bulkMessage={bulkMessage}
+                onRunBulk={() => void runBulk()}
+                broadcasting={broadcasting}
+                broadcastMessage={broadcastMessage}
+                onToggleBroadcast={() => {
+                  setBroadcastMessage(undefined);
+                  setBroadcastActive((current) => (activeSelectedKeys.length === 0 ? false : !current));
+                }}
+                health={health.health}
+              />
+            )}
+          </aside>
+        )}
       </div>
-      {prompt !== undefined && <PermissionDialog prompt={prompt} onAnswer={(answer) => agents.answer(prompt.id, answer)} />}
-      {configureClients !== undefined && (
-        <ConfigureDialog
-          clients={configureClients}
-          onApply={(ids) => window.ghosthands.configureClients(ids)}
-          onClose={() => setConfigureClients(undefined)}
-        />
+
+      <ActivityTimeline
+        activity={timelineEntries}
+        collapsed={layout.timelineCollapsed}
+        onToggleCollapse={() => onLayoutAction({ type: "toggle-timeline" })}
+      />
+
+      {pendingPrompt !== undefined && (
+        <PermissionDialog prompt={pendingPrompt} onAnswer={(answer) => agents.answer(pendingPrompt.id, answer)} />
       )}
-      {connectionOpen && (
-        <ConnectionDialog
+
+      {settingsPage !== undefined && (
+        <SettingsDialog
+          page={settingsPage}
+          onPageChange={setSettingsPage}
+          onClose={() => setSettingsPage(undefined)}
+          agents={agents}
           devices={devices}
           result={result}
           health={health.health}
-          onRefresh={health.refresh}
-          onClose={() => setConnectionOpen(false)}
+          onRefreshHealth={health.refresh}
+          layout={layout}
+          onLayoutAction={onLayoutAction}
         />
       )}
+
+      {connectOpen && <ConnectWizard onClose={closeConnect} />}
     </div>
   );
 }

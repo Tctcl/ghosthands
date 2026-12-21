@@ -22,6 +22,7 @@ export function MacrosPanel({
   onStopRecording,
   onDraftStepsChange,
   onDiscardDraft,
+  compact = false,
 }: {
   serial: string | undefined;
   display?: string | undefined;
@@ -33,7 +34,11 @@ export function MacrosPanel({
   onStopRecording: () => void;
   onDraftStepsChange: (steps: readonly MacroStep[]) => void;
   onDiscardDraft: () => void;
+  /** Fits the right mode panel: hides schedules and limits the list until Show all. */
+  compact?: boolean;
 }) {
+  const [showAll, setShowAll] = useState(false);
+  const shownMacros = compact && !showAll ? macros.macros.slice(0, 2) : macros.macros;
   const [draftName, setDraftName] = useState("");
   const [savingDraft, setSavingDraft] = useState(false);
   const [runningId, setRunningId] = useState<string>();
@@ -246,7 +251,7 @@ export function MacrosPanel({
         </p>
       ) : (
         <ul className="macro-list">
-          {macros.macros.map((macro) => (
+          {shownMacros.map((macro) => (
             <li key={macro.id} className="macro-item">
               <div className="macro-item-head">
                 <span className="macro-name">{macro.name}</span>
@@ -339,7 +344,13 @@ export function MacrosPanel({
           ))}
         </ul>
       )}
+      {compact && !showAll && macros.macros.length > shownMacros.length && (
+        <button type="button" className="btn xs" onClick={() => setShowAll(true)}>
+          Show all {macros.macros.length} macros
+        </button>
+      )}
 
+      {!compact && (
       <section className="schedules-section" aria-label="Schedules">
         <div className="section-head">
           <span className="label">Schedules</span>
@@ -482,6 +493,7 @@ export function MacrosPanel({
           </ul>
         )}
       </section>
+      )}
     </aside>
   );
 }

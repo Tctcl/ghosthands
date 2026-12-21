@@ -1,0 +1,123 @@
+import { describe, expect, it } from "vitest";
+import type { ActivityEntry } from "../../shared/agents.js";
+import {
+  actorOf,
+  filterTimeline,
+  formatTimelineTime,
+  mergeTimeline,
+  readableAction,
+  timelineActorLabel,
+  timelineEmptyMessage,
+  timelineResult,
+  userActivityEntry,
+} from "./timeline";
+
+function entry(overrides: Partial<ActivityEntry> & { readonly agentName: string; readonly time: string }): ActivityEntry {
+  return {
+    slot: 1,
+    serial: "SERIAL1",
+    deviceName: "Pixel 8",
+    tool: "tap",
+    summary: "tapped at (412, 880)",
+    ok: true,
+    ...overrides,
+  };
+}
+
+describe("timeline filters by actor", () => {
+  const you = entry({ agentName: "you", actor: "you", time: "2026-12-21T09:41:00.000Z", tool: "key", summary: "pressed Home" });
+  const agent = entry({ agentName: "claude-code", actor: "agent", time: "2026-12-21T09:41:02.000Z" });
+  const script = entry({ agentName: "nightly-check", actor: "script", time: "2026-12-21T09:41:04.000Z", tool: "run_macro", summary: "ran macro Order coffee" });
+  const legacyScript = entry({ agentName: "script-sync", time: "2026-12-21T09:41:06.000Z", tool: "screenshot", summary: "took a screenshot" });
+  const legacyYou = entry({ agentName: "user", time: "2026-12-21T09:41:08.000Z", tool: "key", summary: "pressed Back" });
+  const all = [you, agent, script, legacyScript, legacyYou];
+
+  it("classifies explicit actors and falls back to names for older entries", () => {
+    expect(actorOf(you)).toBe("you");
+    expect(actorOf(agent)).toBe("agent");
+    expect(actorOf(script)).toBe("script");
+    expect(actorOf(legacyScript)).toBe("script");
+    expect(actorOf(legacyYou)).toBe("you");
+    expect(actorOf(entry({ agentName: "script", time: "2026-12-21T09:41:00.000Z" }))).toBe("script");
+  });
+
+  it("returns all entries for All and only matching actors for each filter", () => {
+    expect(filterTimeline(all, "all")).toEqual(all);
+    expect(filterTimeline(all, "you").map((item) => item.agentName)).toEqual(["you", "user"]);
+    expect(filterTimeline(all, "agent").map((item) => item.agentName)).toEqual(["claude-code"]);
+    expect(filterTimeline(all, "script").map((item) => item.agentName)).toEqual(["nightly-check", "script-sync"]);
+  });
+
+  it("gives each empty filter a plain message", () => {
+    expect(timelineEmptyMessage("script")).toBe("No script actions yet.");
+    expect(timelineEmptyMessage("you")).toBe("No actions from you yet.");
+    expect(timelineEmptyMessage("agent")).toBe("No agent actions yet.");
+    expect(timelineEmptyMessage("all")).toContain("No activity yet");
+  });
+});
+
+describe("readable timeline rows", () => {
+  it("rewrites tool summaries into plain steps", () => {
+    expect(readableAction(entry({ agentName: "claude-code", time: "2026-12-21T09:41:00.000Z" }))).toBe(
+      "Tapped the screen at (412, 880)",
+    );
+    expect(
+      readableAction(
+        entry({
+          agentName: "claude-code",
+          time: "2026-12-21T09:41:00.000Z",
+          tool: "type_text",
+          summary: "typed 12 characters",
+        }),
+      ),
+    ).toBe("Typed 12 characters");
+    expect(
+      readableAction(
+        entry({
+          agentName: "claude-code",
+          time: "2026-12-21T09:41:00.000Z",
+          tool: "run_macro",
+          summary: "ran macro Order coffee",
+        }),
+      ),
+    ).toBe("Ran macro Order coffee");
+    expect(
+      readableAction(
+        entry({
+          agentName: "claude-code",
+          time: "2026-12-21T09:41:00.000Z",
+          tool: "open_room",
+          summary: "",
+        }),
+      ),
+    ).toBe("Opened a room");
+  });
+
+  it("says held, paused, failed and done in words", () => {
+    const base = { agentName: "claude-code", time: "2026-12-21T09:41:00.000Z" };
+    expect(timelineResult(entry({ ...base }))).toBe("Done");
+    expect(timelineResult(entry({ ...base, ok: false }))).toBe("Refused or failed");
+    expect(timelineResult(entry({ ...base, held: true }))).toBe("Held by you");
+    expect(timelineResult(entry({ ...base, paused: true }))).toBe("Paused");
+    expect(timelineActorLabel(entry({ ...base, actor: "agent" }))).toBe("claude-code");
+    expect(timelineActorLabel(entry({ ...base, agentName: "you", actor: "you" }))).toBe("You");
+    expect(timelineActorLabel(entry({ ...base, agentName: "nightly", actor: "script" }))).toBe("nightly");
+  });
+
+  it("formats times and merges newest first with a limit", () => {
+    const older = entry({ agentName: "a", time: "2026-12-21T09:40:00.000Z" });
+    const newer = entry({ agentName: "b", time: "2026-12-21T09:42:00.000Z" });
+    const local = userActivityEntry({
+      time: "2026-12-21T09:41:00.000Z",
+      serial: "SERIAL1",
+      deviceName: "Pixel 8",
+      summary: "pressed Home",
+      tool: "key",
+    });
+    expect(local.actor).toBe("you");
+    expect(local.agentName).toBe("you");
+    expect(mergeTimeline([older], [newer, local], 2).map((item) => item.agentName)).toEqual(["b", "you"]);
+    expect(formatTimelineTime("not a date")).toBe("not a date");
+    expect(formatTimelineTime("2026-12-21T09:41:00.000Z")).toMatch(/\d{2}:\d{2}:\d{2}/);
+  });
+});

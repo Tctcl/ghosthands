@@ -3,9 +3,24 @@ import "@fontsource-variable/geist";
 import "@fontsource-variable/geist-mono";
 import "./styles/tokens.css";
 import "./styles/app.css";
+import "./styles/shell.css";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
+import { loadLayout } from "./layout";
+import { PopoutStage } from "./PopoutStage";
+
+const params = new URLSearchParams(window.location.search);
+const popoutSerial = params.get("popout") === "1" ? params.get("serial") : null;
+const popoutDisplay = params.get("display") ?? "main";
+
+try {
+  const saved = loadLayout(window.localStorage);
+  document.documentElement.dataset.theme = saved.theme;
+  if (saved.motion === "reduced") document.documentElement.dataset.motion = "reduced";
+} catch {
+  // Keep the default theme if storage is unavailable.
+}
 
 const root = document.getElementById("root");
 if (root === null) {
@@ -13,6 +28,10 @@ if (root === null) {
 }
 createRoot(root).render(
   <StrictMode>
-    <App />
+    {popoutSerial !== null && popoutSerial !== "" ? (
+      <PopoutStage serial={popoutSerial} display={popoutDisplay} />
+    ) : (
+      <App />
+    )}
   </StrictMode>,
 );

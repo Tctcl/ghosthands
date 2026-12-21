@@ -1,15 +1,15 @@
 export const MODES = [
-  { id: "agents", label: "Agents" },
-  { id: "grid", label: "Grid" },
   { id: "use", label: "Use" },
-  { id: "rescue", label: "Rescue" },
+  { id: "agents", label: "Agents" },
   { id: "camera", label: "Camera and audio" },
   { id: "games", label: "Games" },
+  { id: "rescue", label: "Rescue" },
+  { id: "many", label: "Many phones" },
 ] as const;
 
 export type Mode = (typeof MODES)[number]["id"];
 
-export const DEFAULT_MODE: Mode = "agents";
+export const DEFAULT_MODE: Mode = "use";
 export const MODE_STORAGE_KEY = "ghosthands.mode";
 
 /** The mode with this id, or the default when the value is missing or unknown. */
@@ -42,4 +42,8 @@ export function saveMode(storage: ModeStorage, mode: Mode): void {
   } catch {
     // Storage can be unavailable; the mode still works for this window.
   }
+}
+
+export function modeLabel(mode: Mode): string {
+  return MODES.find((item) => item.id === mode)?.label ?? mode;
 }

@@ -60,13 +60,9 @@ const signIn = tree.elements.find((element) => element.text === "Sign in");
 if (signIn !== undefined) await gh.tapElement({ serial: device.serial, index: signIn.index });
 ```
 
-Der Client hat eine Methode pro Endpunkt: `listDevices`, `screenshot`, `uiTree`, `findElement`, `screenState`,
-`listPackages`, `logcat`, `tap`, `tapElement`, `waitForElement`, `longPress`, `swipe`, `scroll`, `typeText`,
-`clearText`, `key`, `launchApp`, `openUri`, `openSettings`, `installApk`, `clearAppData`, `getClipboard`,
-`setClipboard`, `listMacros`, `runMacro`, `saveMacro`, `exportMacro` und `importMacro`. Aktionsmethoden nehmen die
-Body-Felder aus OpenAPI, etwa `then_ui_tree` und `duration_ms`. `findElement` und `waitForElement` nehmen `text`,
-`resource_id`, `content_description` oder `class` und geben passende Elemente mit `bounds` zurück; `tapElement` nimmt
-`index` oder dieselben Auswahlfelder.
+Der Client hat eine Methode pro Aktion in der gemeinsamen Registry: `listDevices`, `deviceHealth`, `setNickname`, `screenshot`, `uiTree`, `findElement`, `screenState`, `listPackages`, `logcat`, `tap`, `tapElement`, `waitForElement`, `longPress`, `swipe`, `scroll`, `typeText`, `clearText`, `key`, `launchApp`, `openUri`, `openSettings`, `installApk`, `clearAppData`, `getClipboard`, `setClipboard`, `openRoom`, `listRooms`, `closeRoom`, `cameraStatus`, `startCamera`, `stopCamera`, `listMacros`, `runMacro`, `saveMacro`, `updateMacro`, `deleteMacro`, `exportMacro`, `importMacro`, `startScreen`, `stopScreen`, `setScreenQuality`, `broadcastInput`, `listNamedTokens`, `createNamedToken`, `revokeNamedToken`, `regenerateToken`, `getToken`, `revokePermission`, `wifiPair`, `wifiConnect`, `fastbootIdentify`, `fastbootReboot`, `emulatorInfo`, `emulatorCreate`, `rescueListFolders`, `rescueChooseFolder`, `rescuePullFolder`, `speechInfo`, `speak`, `rehearsalRecord`, `rehearsalRun`, `rehearsalExport` und `rescueProgress`. Aktionsmethoden nehmen die Body-Felder aus OpenAPI, etwa `then_ui_tree` und `duration_ms`. `findElement` und `waitForElement` nehmen `text`, `resource_id`, `content_description` oder `class` und geben passende Elemente mit `bounds` zurück; `tapElement` nimmt `index` oder dieselben Auswahlfelder.
+
+Rettungsaufrufe folgen denselben Regeln wie MCP: `wifiPair`, `rescueChooseFolder` und `rescuePullFolder` brauchen jedes Mal einen Klick vom Nutzer, und `rescuePullFolder` kopiert nur in den Ordner, den der Nutzer in der App gewählt hat. Agenten können keinen PC-Pfad übergeben. Während der Nutzer ein Gerät bedient, scheitern Eingabeaufrufe mit `held_by_user`; versuche es nach einem Moment erneut. Die SDK-Methodenliste wird durch einen Paritätstest gegen die gemeinsame Aktions-Registry geprüft.
 
 ## Testläufer
 
@@ -107,11 +103,18 @@ if sign_in is not None:
     gh.tap_element(sign_in.index, serial=ready.serial)
 ```
 
-Der Python-Client hat dieselben Methoden in Snake Case: `list_devices`, `screenshot`, `ui_tree`, `find_element`,
-`screen_state`, `list_packages`, `logcat`, `tap`, `tap_element`, `wait_for_element`, `long_press`, `swipe`, `scroll`,
-`type_text`, `clear_text`, `key`, `launch_app`, `open_uri`, `open_settings`, `install_apk`, `clear_app_data`,
-`get_clipboard` und `set_clipboard`. Antworten sind typisierte Dataclasses, optionale Aktionsargumente sind
-Keyword-Argumente. Wo die API das Feld `class` nennt, heißt der Parameter `class_name`.
+Der Python-Client hat dieselben Methoden in Snake Case: `list_devices`, `device_health`, `set_nickname`, `screenshot`,
+`ui_tree`, `find_element`, `screen_state`, `list_packages`, `logcat`, `tap`, `tap_element`, `wait_for_element`,
+`long_press`, `swipe`, `scroll`, `type_text`, `clear_text`, `key`, `launch_app`, `open_uri`, `open_settings`,
+`install_apk`, `clear_app_data`, `get_clipboard`, `set_clipboard`, `open_room`, `list_rooms`, `close_room`,
+`camera_status`, `start_camera`, `stop_camera`, `list_macros`, `run_macro`, `save_macro`, `update_macro`,
+`delete_macro`, `export_macro`, `import_macro`, `start_screen`, `stop_screen`, `set_screen_quality`, `broadcast_input`,
+`list_named_tokens`, `create_named_token`, `revoke_named_token`, `regenerate_token`, `get_token`, `revoke_permission`,
+`wifi_pair`, `wifi_connect`, `fastboot_identify`, `fastboot_reboot`, `emulator_info`, `emulator_create`,
+`rescue_list_folders`, `rescue_choose_folder`, `rescue_pull_folder`, `speech_info`, `speak`, `rehearsal_record`,
+`rehearsal_run`, `rehearsal_export` und `rescue_progress`. Antworten sind typisierte Dataclasses, wo der Endpunkt eine
+gemeinsame Form hat, und optionale Aktionsargumente sind Keyword-Argumente. Wo die API das Feld `class` nennt, heißt
+der Parameter `class_name`.
 
 ## Fehler
 
@@ -122,6 +125,8 @@ Nachricht aus, die sagt, was als Nächstes zu tun ist. Die häufigen Fälle:
 - **Falsches oder fehlendes Token:** Code `unauthorized`. Kopiere das Token erneut aus der Agents-Karte.
 - **Rechte-Abfrage noch offen:** Code `permission_pending`. Beantworte die Abfrage in Ghosthands und versuche es dann
   erneut.
-- **Pausiert oder abgelehnt:** Codes `paused` und `denied`.
+- **Pausiert, abgelehnt, gehalten oder wartend auf einen Klick:** Codes `paused`, `denied`, `held_by_user` und
+  `needs_user`. `held_by_user` bedeutet, dass der Nutzer das Gerät bedient; versuche es nach zwei Sekunden erneut.
+  `needs_user` bedeutet, dass die Aktion einen Klick in Ghosthands braucht; bitte den Nutzer um Freigabe und versuche es dann erneut.
 
 Weiter mit: [adb](../adb/).
