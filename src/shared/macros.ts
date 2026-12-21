@@ -249,3 +249,23 @@ export type MacroDeleteResult =
 export type MacroRunOutcome =
   | { readonly ok: true; readonly result: MacroRunResult }
   | { readonly ok: false; readonly error: string };
+
+/** One screen a bulk macro runs on. */
+export interface BulkMacroTarget {
+  readonly serial: string;
+  /** Room id or "main"; omitted means the main screen. */
+  readonly display?: string | undefined;
+}
+
+/** What happened on one screen of a bulk run. Failures stay per screen. */
+export interface BulkMacroResult {
+  readonly serial: string;
+  readonly display: string;
+  readonly ok: boolean;
+  readonly result?: MacroRunResult;
+  readonly error?: string;
+}
+
+export type MacroBulkOutcome =
+  | { readonly ok: true; readonly results: readonly BulkMacroResult[] }
+  | { readonly ok: false; readonly error: string };

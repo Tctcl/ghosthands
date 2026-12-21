@@ -54,4 +54,13 @@ describe("PermissionBroker", () => {
     await broker.check(view);
     expect(ask).toHaveBeenCalledTimes(2);
   });
+
+  it("asks separately for the camera and microphone", async () => {
+    const ask = vi.fn<(r: PermissionRequest) => Promise<Answer>>(async () => "allow");
+    const broker = new PermissionBroker(ask);
+    await broker.check(control);
+    expect(await broker.check({ ...view, capability: "front_camera" })).toBe("allow");
+    expect(await broker.check({ ...view, capability: "mic" })).toBe("allow");
+    expect(ask).toHaveBeenCalledTimes(3);
+  });
 });

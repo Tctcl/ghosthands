@@ -1,5 +1,7 @@
+import type { AgentCapability } from "../../shared/agents.js";
+
 /** What an agent may do on a device. "view" covers screenshots and the UI tree; "control" covers input. */
-export type Capability = "view" | "control";
+export type Capability = AgentCapability;
 
 export interface PermissionRequest {
   readonly agentId: string;

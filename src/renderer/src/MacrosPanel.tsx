@@ -10,6 +10,7 @@ function madeBy(createdBy: string): string {
 /** The macros panel in Use mode: record, run, rename, edit steps and delete. */
 export function MacrosPanel({
   serial,
+  display,
   macros,
   recording,
   draftSteps,
@@ -19,6 +20,7 @@ export function MacrosPanel({
   onDiscardDraft,
 }: {
   serial: string | undefined;
+  display?: string | undefined;
   macros: MacrosView;
   recording: boolean;
   draftSteps: readonly MacroStep[];
@@ -53,7 +55,7 @@ export function MacrosPanel({
     if (serial === undefined) return;
     setRunningId(macro.id);
     setRunStatus(undefined);
-    const message = await macros.run(serial, macro.id);
+    const message = await macros.run(serial, macro.id, display);
     setRunningId(undefined);
     setRunStatus(message);
   };

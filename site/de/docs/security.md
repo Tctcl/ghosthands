@@ -1,0 +1,146 @@
+---
+title: Sicherheit
+description: Wie Ghosthands das Token speichert, den MCP-Server auf localhost beschränkt, Rechte abfragt, Aktionen protokolliert und Agenten sichtbar hält.
+sidebar:
+  order: 12
+  label: Sicherheit
+---
+
+Ghosthands beruht auf einer Regel: Nichts tut auf deinem Smartphone etwas unsichtbar. Diese Seite beschreibt die
+Schutzmaßnahmen, die heute in der App stecken, und was sie noch nicht abdecken.
+
+## Token-Speicherung
+
+Ghosthands erzeugt beim ersten Start ein Token und legt es in der Datei `token` im Datenordner der App ab. In der
+Karte **Agents** siehst du es mit **Show** und **Copy**, und mit **Regenerate** ersetzt du es. Das alte Token
+funktioniert danach sofort nicht mehr.
+
+Wenn Electrons `safeStorage` verfügbar ist, wird das Token im Ruhezustand mit dem sicheren Speicher des
+Betriebssystems verschlüsselt. Unter Windows ist das DPAPI. Unter Linux nutzt `safeStorage` den Schlüsselbund des
+Desktops über libsecret oder KWallet, je nach Desktop und installiertem Secret Service.
+
+Ist der sichere Speicher nicht verfügbar, speichert Ghosthands das Token als einfache Datei, die nur dein Benutzer
+lesen kann (Modus `0600`). Die Karte **Agents** zeigt dann eine Warnung:
+
+> Secure storage isn't available on this computer, so the token is saved in a plain file that only your user can read.
+
+Dieser Rückfall schützt das Token vor anderen Benutzerkonten, nicht vor Programmen, die als du laufen, und nicht vor
+Personen, die deine Dateien lesen können. Auf einem Linux-System ohne Schlüsselbund installierst du einen Secret
+Service wie GNOME Keyring oder KWallet und startest Ghosthands neu. Nach einem Wechsel des Speichers kannst du auch
+**Regenerate** verwenden.
+
+Wer das Token und Zugriff auf deinen PC hat, kann als Agent handeln. Bewahre es nicht in geteilten Dateien, Issues
+oder Chats auf.
+
+## MCP nur auf 127.0.0.1
+
+Der MCP-Server lauscht nur auf `127.0.0.1`. Er bindet sich nie an `0.0.0.0` oder eine LAN-Adresse. Die
+Standardadresse ist `http://127.0.0.1:47110/mcp`. Setze `GHOSTHANDS_MCP_PORT` vor dem Start von Ghosthands, um einen
+anderen Port zu nutzen. Die Script-API läuft auf derselben Loopback-Adresse und demselben Port unter `/api/v1`.
+
+Über einen Cloud-Dienst läuft nichts. Die einzigen Netzwerkverbindungen, die Ghosthands startet, gehen über adb zu
+deinem Smartphone und, wenn du es unter Windows auslöst, zum HTTPS-Download der Android SDK Platform-Tools von
+Google.
+
+### Request-Guard
+
+Jede Anfrage an MCP und die Script-API durchläuft vor dem Handler denselben Guard:
+
+- **Host-Header.** Er muss `127.0.0.1:<port>` oder `localhost:<port>` nennen. Andere Hosts werden mit HTTP 403
+  abgelehnt. Das verhindert DNS-Rebinding-Angriffe, bei denen eine Webseite einen Hostnamen auf deinen Rechner
+  zeigen lässt.
+- **Kein Origin-Header.** Browser senden bei Cross-Origin-Anfragen einen `Origin`-Header und Webseiten können ihn
+  nicht weglassen. Anfragen mit `Origin`-Header werden mit HTTP 403 abgelehnt, damit eine Webseite in deinem Browser
+  den Server nicht aufrufen kann.
+- **Bearer-Token.** Die Anfrage muss `Authorization: Bearer <token>` mit dem aktuellen Token tragen. Ein fehlendes
+  oder unbekanntes Token bekommt HTTP 401.
+
+Diese Prüfungen gelten für den MCP-Endpunkt und für jeden Endpunkt der Script-API. Ungültiges JSON und falsche
+Query-Werte werden abgelehnt, bevor ein Gerät berührt wird.
+
+## Rechte und der Pending-Ablauf
+
+Rechte werden pro Agent, pro Gerät und pro Fähigkeit erteilt. Es gibt heute zwei Fähigkeiten:
+
+- **view** umfasst `screenshot`, `screen_state`, `ui_tree` und `list_packages`.
+- **control** umfasst Eingaben und das Starten von Apps: `tap`, `tap_element`, `long_press`, `swipe`, `scroll`,
+  `type_text`, `clear_text`, `key`, `launch_app`, `open_uri`, `open_settings` und `run_macro`. Control schließt view
+  ein.
+
+Skripte werden unter ihrem Aufrufernamen genauso geprüft. Ein Makro, das ein Agent oder Skript startet, braucht die
+Steuerungs-Berechtigung des Aufrufers auf diesem Gerät.
+
+Beim ersten Mal, wenn ein Agent eine Fähigkeit anfragt, zeigt Ghosthands einen Dialog im Fenster. Er sagt, ob der
+Agent den Bildschirm sehen oder das Gerät steuern will, mit den Buttons **Deny** und **Allow**. **Deny** hat den
+Fokus, damit Enter nicht versehentlich zustimmt. Die Antwort gilt bis zum Beenden von Ghosthands. Sie bleibt im
+Speicher und wird nicht auf die Festplatte geschrieben; nach einem Neustart wird erneut gefragt.
+
+Ein Aufruf wartet etwa 50 Sekunden auf deine Antwort. Hast du dann noch nicht geantwortet, gibt der Aufruf an den
+Agenten zurück, dass die Abfrage noch offen ist und er warten und es erneut versuchen soll. Die Abfrage bleibt
+offen. Antwortest du später, merkt sich Ghosthands die Antwort für den Rest der Sitzung und der nächste Aufruf
+bekommt sie. Gleichzeitige Anfragen für denselben Agenten, dasselbe Gerät und dieselbe Fähigkeit teilen sich eine
+Abfrage. Ein abgelehnter Aufruf wird abgewiesen und im Aktionsprotokoll als fehlgeschlagen vermerkt.
+
+## Das Aktionsprotokoll
+
+Jeder Tool-Aufruf von Agenten und Skripten wird als eine JSON-Zeile an `logs/actions.jsonl` im Datenordner von
+Ghosthands angehängt:
+
+- Windows: `%APPDATA%\Ghosthands\logs\actions.jsonl`
+- Linux: `~/.config/Ghosthands/logs/actions.jsonl`
+
+Jede Zeile enthält Zeit, Namen von Agent oder Skript, Farbslot, Geräteserie, Gerätename, Tool-Namen, eine kurze
+Zusammenfassung und ob der Aufruf geklappt hat. Abgelehnte und fehlgeschlagene Aufrufe stehen ebenfalls drin. Die
+Zusammenfassung enthält, was die Aktion getan hat, etwa Tap-Koordinaten, einen Tastennamen, einen Paketnamen, eine
+URI oder den Makronamen.
+
+Getippter Text landet nie im Aktionsprotokoll, nur seine Länge. Ein `type_text`-Eintrag lautet etwa
+`typed 12 characters`. Makro-Parameter, die über `type_text` laufen, folgen derselben Regel: Das Protokoll bekommt
+die Länge, nicht den Text.
+
+Die Liste **Activity** im Fenster zeigt die letzten Einträge des laufenden Starts. Die Datei auf der Festplatte
+bleibt, bis du sie entfernst. Einen Button **Clear log** gibt es in der App noch nicht. Zum Leeren schließt du
+Ghosthands und löschst `logs/actions.jsonl` oder den ganzen Ordner `logs`. Ghosthands legt Ordner und Datei beim
+nächsten protokollierten Aufruf neu an. Die Datei während der laufenden App zu löschen ist nicht empfehlenswert;
+schließ die App vorher.
+
+## Der globale Pause-Kurzbefehl
+
+**Strg+Alt+P** unter Windows und Linux (`CommandOrControl+Alt+P`, unter macOS also Cmd+Alt+P) pausiert alle Agenten,
+Skripte und Makros auf einmal. Der Kurzbefehl ist systemweit registriert, solange Ghosthands läuft, funktioniert also
+auch, wenn die App nicht im Fokus ist, und wird beim Beenden freigegeben. Der Button **Pause** im Fenster macht
+dasselbe.
+
+Solange pausiert ist, können Agenten und Skripte keine Aktion starten. Ein Aufruf während der Pause wird abgelehnt
+und der Agent erfährt, dass du alle Agenten pausiert hast und warten soll. Ein laufendes Makro hält an der nächsten
+Schrittgrenze an. Drück den Kurzbefehl oder den Button erneut, um fortzusetzen. Ein Moduswechsel pausiert keinen
+Agenten, stoppt kein Makro und erteilt kein Recht.
+
+## Warum es kein Shell-Tool gibt
+
+Agenten und Skripte bekommen eine feste Liste von Tools. Es gibt kein Roh-Shell-Tool, kein `adb shell`-Tool, keinen
+Dateizugriff und kein Clipboard-Tool.
+
+Ein Shell-Tool würde einem Agenten alles erlauben, was adb kann: Dateien lesen, Apps installieren, Systemeinstellungen
+ändern oder Prozesse auf dem Smartphone starten. Das meiste davon ließe sich nicht als Cursor zeichnen, passte
+nicht in eine Rechte-Abfrage und wäre im Aktionsprotokoll schwer zusammenzufassen. Die festen Tools halten jede
+Aktion sichtbar, rechtegeprüft und protokolliert.
+
+Der Hauptprozess ist außerdem der einzige Teil von Ghosthands, der adb ausführt oder Sockets öffnet. adb läuft über
+`execFile` mit einem Argument-Array und einem Timeout, für den scrcpy-Server über `spawn` mit einem Argument-Array.
+Es wird nie eine Shell-Zeichenkette gebaut. Geräteserien werden gegen ein strenges Schema geprüft. Das Fenster läuft
+gesandboxt mit Context Isolation, ohne Node-Zugriff und mit strenger Content Security Policy. Es erreicht den
+Hauptprozess nur über die typisierte `window.ghosthands`-API aus dem Preload-Skript, und der Hauptprozess validiert
+jede IPC-Nachricht mit zod.
+
+## Die PC-Zwischenablage wird nie offengelegt
+
+Der Zugriff auf die Zwischenablage ist in beide Richtungen ausdrücklich. Im Nutzungsmodus liest Strg+V die
+PC-Zwischenablage im Hauptprozess und fügt sie auf dem Smartphone ein. Strg+C und Strg+X kopieren oder schneiden die
+Auswahl des Smartphones in die PC-Zwischenablage. Das Fenster bekommt den Inhalt der PC-Zwischenablage nie zu sehen.
+Die Zwischenablagen von Smartphone und PC werden nicht automatisch synchronisiert; nichts bewegt sich, solange du
+diese Tasten nicht drückst.
+
+Agenten und Skripte haben heute keinen Zugriff auf die Zwischenablage. Wenn er später kommt, steht er hinter einer
+eigenen **clipboard**-Berechtigung mit eigener Abfrage. Die PC-Zwischenablage wird Agenten und Skripten auch dann
+nicht offengelegt.

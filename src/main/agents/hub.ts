@@ -3,20 +3,25 @@ import type { ActivityEntry, AgentsEvent, AgentsState, CaptureResult, TokenStora
 import { displayName, isReady, type Device } from "../../shared/devices.js";
 import { inside, mapPoint, shotSize, type Point, type Size } from "../../shared/geometry.js";
 import { listDevices, type AdbRunner } from "../adb.js";
-import { AndroidKey, type ScreenInput } from "../../shared/screen.js";
+import { MAIN_DISPLAY, AndroidKey, type ScreenInput } from "../../shared/screen.js";
+import { roomEffectiveDisplay, type Room } from "../../shared/rooms.js";
 import { deviceSizeFrom } from "../device-size.js";
 import {
   MACRO_KEY_CODES,
   macroSchema,
   normalizedToPoint,
+  type BulkMacroResult,
+  type BulkMacroTarget,
   type Macro,
-  type MacroKey,
+  type MacroBulkOutcome,
   type MacroParams,
   type MacroRunResult,
   type MacroStep,
   type MacroTarget,
   type NormalizedPoint,
 } from "../../shared/macros.js";
+import { runMacroBulk } from "../macros/bulk.js";
+import type { ScreenStartOptions } from "../screens.js";
 import {
   parseFocusedWindowSecure,
   parseForegroundApp,
@@ -90,15 +95,32 @@ function uiTreeElementsFrom(nodes: readonly UiNode[], deviceSize: Size, centres:
 
 /** The parts of ScreenManager the hub uses. */
 export interface ScreenControl {
-  isRunning(serial: string): boolean;
-  size(serial: string): Size | undefined;
-  waitRunning(serial: string, timeoutMs: number): Promise<void>;
-  input(serial: string, input: ScreenInput): void;
-  startApp(serial: string, name: string): void;
+  isRunning(serial: string, display?: string): boolean;
+  size(serial: string, display?: string): Size | undefined;
+  waitRunning(serial: string, timeoutMs: number, display?: string): Promise<void>;
+  input(serial: string, input: ScreenInput, display?: string): void;
+  startApp(serial: string, name: string, display?: string): void;
   /** Turns a sleeping device's screen on before an agent acts on it. */
-  wake?(serial: string): void;
+  wake?(serial: string, display?: string): void;
   /** Puts text on the device clipboard and pastes it where the cursor is. */
-  pasteText(serial: string, text: string): void;
+  pasteText(serial: string, text: string, display?: string): void;
+  /** Starts a session in main. Optional: rooms and fallback use it when ScreenManager is available. */
+  start?(serial: string, display?: string, options?: ScreenStartOptions): void;
+  /** Stops one display's session without stopping the device's other screens. */
+  stop?(serial: string, display?: string): void;
+}
+
+export const DEFAULT_ROOM_WIDTH = 1080;
+export const DEFAULT_ROOM_HEIGHT = 1920;
+export const DEFAULT_ROOM_DPI = 320;
+/** Android 10 (API 29) is the first version where scrcpy can inject input into a virtual display. */
+export const MIN_VIRTUAL_DISPLAY_API = 29;
+const PACKAGE_NAME = /^[A-Za-z][\w]*(\.[A-Za-z][\w]*)+$/;
+
+export interface OpenRoomOptions {
+  readonly width?: number;
+  readonly height?: number;
+  readonly dpi?: number;
 }
 
 export interface HubDeps {
@@ -140,8 +162,25 @@ export function isAsleepFromPowerDump(output: string): boolean {
 
 const SETTLE_MS = 400;
 
-function elementKey(nickname: string, serial: string): string {
-  return `${nickname}\u0000${serial}`;
+function elementKey(nickname: string, serial: string, display: string = MAIN_DISPLAY): string {
+  return `${nickname}\u0000${serial}\u0000${display}`;
+}
+
+function capabilityLabel(capability: Capability): string {
+  switch (capability) {
+    case "view":
+      return "the screen";
+    case "control":
+      return "the screen";
+    case "front_camera":
+      return "the front camera";
+    case "back_camera":
+      return "the back camera";
+    case "mic":
+      return "the microphone";
+    case "device_audio":
+      return "the device audio";
+  }
 }
 
 /** Plain printable ASCII (0x20-0x7E), which scrcpy text injection handles reliably. */
@@ -193,6 +232,12 @@ export function summarize(tool: string, args: Readonly<Record<string, unknown>>)
       return `opened settings page ${String(args["page"])}`;
     case "run_macro":
       return `ran macro ${String(args["macro"])}`;
+    case "open_room":
+      return args["fallback"] === true
+        ? `opened ${String(args["app"])} on the main screen (virtual display fallback)`
+        : `opened ${String(args["app"])} in a room`;
+    case "close_room":
+      return `closed room ${String(args["room"])}`;
     default:
       return tool;
   }
@@ -248,12 +293,15 @@ export class AgentHub {
   private readonly sessions = new Map<string, AgentSession>();
   /** Device names by serial, for prompts and the activity list. */
   private readonly names = new Map<string, string>();
-  /** One action lock per device serial, so touches never interleave. */
+  /** One action lock per device and display, so touches within a screen never interleave. */
   private readonly deviceLocks = new Map<string, AsyncMutex>();
   /** Last wakefulness check by serial, kept briefly so control actions stay cheap. */
   private readonly wakeCache = new Map<string, { readonly asleep: boolean; readonly at: number }>();
-  /** Elements from each agent's latest ui_tree call, keyed by nickname and serial. */
+  /** Elements from each agent's latest ui_tree call, keyed by nickname, serial and display. */
   private readonly uiElements = new Map<string, readonly Point[]>();
+  /** Open rooms by room id. A fallback room's effective display is the main screen. */
+  private readonly rooms = new Map<string, Room>();
+  private nextRoomNumber = 1;
 
   constructor(private readonly deps: HubDeps) {
     this.sleep = deps.sleep ?? defaultSleep;
@@ -288,6 +336,7 @@ export class AgentHub {
       paused: this.paused,
       connected: connectedAgents(this.sessions.values()),
       tokenStored: this.deps.tokenStored?.() ?? "plain",
+      rooms: this.listRooms(),
     };
   }
 
@@ -336,7 +385,7 @@ export class AgentHub {
     const moved = Array.from(this.uiElements.entries()).filter(([key]) => key.startsWith(prefix));
     for (const [key, elements] of moved) {
       this.uiElements.delete(key);
-      this.uiElements.set(elementKey(next, key.slice(prefix.length)), elements);
+      this.uiElements.set(`${next}\u0000${key.slice(prefix.length)}`, elements);
     }
     current.nickname = next;
     current.slot = nextSlot(others.map((s) => s.slot));
@@ -372,6 +421,23 @@ export class AgentHub {
     resolve?.(result);
   }
 
+  /**
+   * Checks a camera or audio capability before an agent starts camera mode. Agents never
+   * start the phone camera or microphone without the user's answer for that device.
+   */
+  async requireCameraAccess(agent: AgentSession, serial: string | undefined, capability: Capability): Promise<Device> {
+    if (this.paused) throw new AgentError("The user paused all agents in Ghosthands. Wait until they resume.");
+    const device = await this.resolveDevice(serial);
+    const answer = await this.permissions.check({ agentId: agent.nickname, serial: device.serial, capability });
+    if (answer === "pending") {
+      throw new AgentError("The user hasn't answered the permission prompt in Ghosthands yet. Wait a moment, then try again.");
+    }
+    if (answer === "deny") {
+      throw new AgentError(`The user did not allow ${agent.nickname} to use ${capabilityLabel(capability)} of ${displayName(device)}.`);
+    }
+    return device;
+  }
+
   // ---- Tools ----
 
   async listDevices(): Promise<Device[]> {
@@ -380,70 +446,252 @@ export class AgentHub {
     return devices;
   }
 
+  // ---- Rooms ----
+
+  listRooms(): readonly Room[] {
+    return [...this.rooms.values()];
+  }
+
+  /** Opens a room: a scrcpy virtual display with an app launched into it, or the main-screen fallback. */
+  async openRoom(
+    agent: AgentSession,
+    serial: string | undefined,
+    app: string,
+    options: OpenRoomOptions = {},
+  ): Promise<Room> {
+    if (!PACKAGE_NAME.test(app)) {
+      throw new AgentError("That is not an app package name. Use a name such as com.android.chrome.");
+    }
+    if (this.paused) throw new AgentError("The user paused all agents in Ghosthands. Wait until they resume.");
+    const device = await this.resolveDevice(serial);
+    const id = this.nextRoomId();
+    const width = options.width ?? DEFAULT_ROOM_WIDTH;
+    const height = options.height ?? DEFAULT_ROOM_HEIGHT;
+    const dpi = options.dpi ?? DEFAULT_ROOM_DPI;
+    const base: Room = { id, serial: device.serial, app, display: id, fallback: false, width, height, dpi };
+    let ok = false;
+    let summary = summarize("open_room", { app });
+    let displayForLog = id;
+    try {
+      await this.permit(agent, device, "control", "open_room");
+      if (this.paused) throw new AgentError("The user paused all agents in Ghosthands. Wait until they resume.");
+      const sdk = await this.readSdkInt(device.serial);
+      if (sdk !== undefined && sdk < MIN_VIRTUAL_DISPLAY_API) {
+        const message = `Virtual displays need Android 10 or later. This device reported Android API ${sdk}, so ${app} opened on the main screen instead.`;
+        const fallback = await this.openRoomFallback(agent, device, base, message);
+        summary = summarize("open_room", { app, fallback: true });
+        displayForLog = MAIN_DISPLAY;
+        ok = true;
+        return fallback;
+      }
+      try {
+        await this.lockFor(device.serial, id).run(async () => {
+          this.deps.send({ kind: "openScreen", serial: device.serial, display: id, room: base });
+          this.deps.screens.start?.(device.serial, id, { app, virtualDisplay: { width, height, dpi } });
+          await this.deps.screens.waitRunning(device.serial, this.deps.screenStartTimeoutMs ?? 45_000, id);
+        });
+        this.rooms.set(id, base);
+        this.sendRooms();
+        this.cursor(agent, device, id, "launch", [], 0, app);
+        ok = true;
+        return base;
+      } catch (error) {
+        this.deps.screens.stop?.(device.serial, id);
+        this.deps.send({ kind: "closeScreen", serial: device.serial, display: id });
+        const reason = error instanceof Error ? error.message : String(error);
+        const message = `Virtual displays aren't supported here, so ${app} opened on the main screen instead. (${reason})`;
+        const fallback = await this.openRoomFallback(agent, device, base, message);
+        summary = summarize("open_room", { app, fallback: true });
+        displayForLog = MAIN_DISPLAY;
+        ok = true;
+        return fallback;
+      }
+    } finally {
+      this.record(agent, device, "open_room", summary, ok, displayForLog);
+    }
+  }
+
+  private async openRoomFallback(agent: AgentSession, device: Device, base: Room, message: string): Promise<Room> {
+    const room: Room = { ...base, display: MAIN_DISPLAY, fallback: true, message };
+    await this.lockFor(device.serial, MAIN_DISPLAY).run(async () => {
+      if (!this.isRunning(device.serial, MAIN_DISPLAY)) {
+        this.deps.send({ kind: "openScreen", serial: device.serial, display: MAIN_DISPLAY });
+        this.deps.screens.start?.(device.serial, MAIN_DISPLAY);
+        await this.waitRunningOn(device.serial, this.deps.screenStartTimeoutMs ?? 45_000, MAIN_DISPLAY);
+      }
+      await this.wakeIfAsleep(device.serial, MAIN_DISPLAY);
+      this.startAppOn(device.serial, MAIN_DISPLAY, base.app);
+    });
+    this.rooms.set(room.id, room);
+    this.sendRooms();
+    this.cursor(agent, device, MAIN_DISPLAY, "launch", [], 0, `${base.app} on the main screen`);
+    return room;
+  }
+
+  /** Closes a room as an agent: control permission and the action log apply. */
+  async closeRoom(agent: AgentSession, roomId: string): Promise<Room> {
+    if (this.paused) throw new AgentError("The user paused all agents in Ghosthands. Wait until they resume.");
+    const room = this.rooms.get(roomId);
+    if (room === undefined) {
+      throw new AgentError(`No room ${roomId}. Call list_rooms to see the open rooms.`);
+    }
+    const devices = await this.listDevices();
+    const device = devices.find((d) => d.serial === room.serial) ?? { serial: room.serial, state: "offline" };
+    let ok = false;
+    try {
+      await this.permit(agent, device, "control", "close_room");
+      this.removeRoom(room);
+      ok = true;
+      return room;
+    } finally {
+      this.record(agent, device, "close_room", summarize("close_room", { room: roomId }), ok, roomEffectiveDisplay(room));
+    }
+  }
+
+  /** Closes a room from the window's own Close button, without a permission prompt or log line. */
+  closeRoomAsUser(roomId: string): Room | undefined {
+    const room = this.rooms.get(roomId);
+    if (room === undefined) return undefined;
+    this.removeRoom(room);
+    return room;
+  }
+
+  private removeRoom(room: Room): void {
+    this.rooms.delete(room.id);
+    if (!room.fallback) {
+      if (room.display === MAIN_DISPLAY) this.deps.screens.stop?.(room.serial);
+      else this.deps.screens.stop?.(room.serial, room.display);
+      this.deps.send({ kind: "closeScreen", serial: room.serial, display: room.display });
+    }
+    this.sendRooms();
+  }
+
+  private sendRooms(): void {
+    this.deps.send({ kind: "rooms", rooms: this.listRooms() });
+  }
+
+  private nextRoomId(): string {
+    let id: string;
+    do {
+      id = `room-${this.nextRoomNumber}`;
+      this.nextRoomNumber += 1;
+    } while (this.rooms.has(id));
+    return id;
+  }
+
+  private async readSdkInt(serial: string): Promise<number | undefined> {
+    try {
+      const output = await this.deps.runAdb(["-s", serial, "shell", "getprop", "ro.build.version.sdk"]);
+      const value = Number.parseInt(output.toString("utf8").trim(), 10);
+      return Number.isInteger(value) && value > 0 ? value : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
   async screenshot(
     agent: AgentSession,
     serial: string | undefined,
+    display?: string,
   ): Promise<{ device: Device; jpeg: Uint8Array; size: Size; warning?: string }> {
-    return this.act(agent, serial, "view", "screenshot", {}, async (device) => {
-      const size = await this.ensureShotSize(device.serial);
-      const result = await this.capture(device.serial, size);
-      const windowOutput = await this.readWindowDump(device.serial);
-      const warning =
-        windowOutput !== undefined && parseFocusedWindowSecure(windowOutput) === true
-          ? "The app blocks screenshots, so the image is black. Use ui_tree to read the screen instead."
-          : undefined;
-      return { device, jpeg: result, size, ...(warning === undefined ? {} : { warning }) };
-    });
+    return this.act(
+      agent,
+      serial,
+      "view",
+      "screenshot",
+      {},
+      async (device, activeDisplay) => {
+        const size = await this.ensureShotSize(device.serial, activeDisplay);
+        const result = await this.capture(device.serial, activeDisplay, size);
+        const windowOutput = await this.readWindowDump(device.serial);
+        const warning =
+          windowOutput !== undefined && parseFocusedWindowSecure(windowOutput) === true
+            ? "The app blocks screenshots, so the image is black. Use ui_tree to read the screen instead."
+            : undefined;
+        return { device, jpeg: result, size, ...(warning === undefined ? {} : { warning }) };
+      },
+      display === undefined ? undefined : { display },
+    );
   }
 
-  async screenState(agent: AgentSession, serial: string | undefined): Promise<ScreenState> {
-    return this.act(agent, serial, "view", "screen_state", {}, async (device) => {
-      const [windowResult, inputMethodResult, powerResult, inputResult] = await Promise.allSettled([
-        this.dumpSystem(device.serial, "window"),
-        this.dumpSystem(device.serial, "input_method"),
-        this.dumpSystem(device.serial, "power"),
-        this.dumpSystem(device.serial, "input"),
-      ]);
-      const windowOutput = windowResult.status === "fulfilled" ? windowResult.value : "";
-      const inputMethodOutput = inputMethodResult.status === "fulfilled" ? inputMethodResult.value : "";
-      const powerOutput = powerResult.status === "fulfilled" ? powerResult.value : "";
-      const inputOutput = inputResult.status === "fulfilled" ? inputResult.value : "";
-      const foreground = parseForegroundApp(windowOutput);
-      return {
-        app: foreground?.app,
-        activity: foreground?.activity,
-        keyboardShown: parseKeyboardShown(inputMethodOutput),
-        wakefulness: parseScreenWakefulness(powerOutput),
-        locked: parseKeyguardShowing(windowOutput),
-        orientation: parseOrientation(inputOutput),
-        secure: parseFocusedWindowSecure(windowOutput),
-      };
-    });
+  async screenState(agent: AgentSession, serial: string | undefined, display?: string): Promise<ScreenState> {
+    return this.act(
+      agent,
+      serial,
+      "view",
+      "screen_state",
+      {},
+      async (device) => {
+        const [windowResult, inputMethodResult, powerResult, inputResult] = await Promise.allSettled([
+          this.dumpSystem(device.serial, "window"),
+          this.dumpSystem(device.serial, "input_method"),
+          this.dumpSystem(device.serial, "power"),
+          this.dumpSystem(device.serial, "input"),
+        ]);
+        const windowOutput = windowResult.status === "fulfilled" ? windowResult.value : "";
+        const inputMethodOutput = inputMethodResult.status === "fulfilled" ? inputMethodResult.value : "";
+        const powerOutput = powerResult.status === "fulfilled" ? powerResult.value : "";
+        const inputOutput = inputResult.status === "fulfilled" ? inputResult.value : "";
+        const foreground = parseForegroundApp(windowOutput);
+        return {
+          app: foreground?.app,
+          activity: foreground?.activity,
+          keyboardShown: parseKeyboardShown(inputMethodOutput),
+          wakefulness: parseScreenWakefulness(powerOutput),
+          locked: parseKeyguardShowing(windowOutput),
+          orientation: parseOrientation(inputOutput),
+          secure: parseFocusedWindowSecure(windowOutput),
+        };
+      },
+      display === undefined ? undefined : { display },
+    );
   }
 
-  async uiTree(agent: AgentSession, serial: string | undefined): Promise<{ device: Device; text: string; size: Size }> {
-    return this.act(agent, serial, "view", "ui_tree", {}, async (device) => {
-      const { text, size } = await this.readUiTree(agent, device);
-      return { device, text, size };
-    });
+  async uiTree(
+    agent: AgentSession,
+    serial: string | undefined,
+    display?: string,
+  ): Promise<{ device: Device; text: string; size: Size }> {
+    return this.act(
+      agent,
+      serial,
+      "view",
+      "ui_tree",
+      {},
+      async (device, activeDisplay) => {
+        const { text, size } = await this.readUiTree(agent, device, activeDisplay);
+        return { device, text, size };
+      },
+      display === undefined ? undefined : { display },
+    );
   }
 
   /** The latest ui_tree as structured elements, for the script API. Same numbers as the tool's listing. */
   async uiTreeElements(
     agent: AgentSession,
     serial: string | undefined,
+    display?: string,
   ): Promise<{ device: Device; size: Size; elements: readonly UiTreeElement[] }> {
-    return this.act(agent, serial, "view", "ui_tree", {}, async (device) => {
-      const { size, elements } = await this.readUiTree(agent, device);
-      return { device, size, elements };
-    });
+    return this.act(
+      agent,
+      serial,
+      "view",
+      "ui_tree",
+      {},
+      async (device, activeDisplay) => {
+        const { size, elements } = await this.readUiTree(agent, device, activeDisplay);
+        return { device, size, elements };
+      },
+      display === undefined ? undefined : { display },
+    );
   }
 
   /** Waits for the screen to settle after an action, then reads a fresh ui_tree without a second log entry. */
-  async settleUiTree(agent: AgentSession, device: Device): Promise<string> {
-    return this.lockFor(device.serial).run(async () => {
+  async settleUiTree(agent: AgentSession, device: Device, display: string = MAIN_DISPLAY): Promise<string> {
+    const activeDisplay = this.resolveDisplay(device.serial, display);
+    return this.lockFor(device.serial, activeDisplay).run(async () => {
       await this.sleep(SETTLE_MS);
-      return (await this.readUiTree(agent, device)).text;
+      return (await this.readUiTree(agent, device, activeDisplay)).text;
     });
   }
 
@@ -451,8 +699,9 @@ export class AgentHub {
   private async readUiTree(
     agent: AgentSession,
     device: Device,
+    display: string = MAIN_DISPLAY,
   ): Promise<{ text: string; size: Size; elements: readonly UiTreeElement[] }> {
-    const size = await this.ensureShotSize(device.serial);
+    const size = await this.ensureShotSize(device.serial, display);
     const xml = await this.dumpUi(device.serial);
     if (xml === undefined) {
       throw new AgentError("uiautomator couldn't read the screen (it fails while animations run). Try again, or use a screenshot.");
@@ -461,74 +710,132 @@ export class AgentHub {
     const deviceSize = (await this.readDeviceSize(device.serial)) ?? deviceSizeOf(nodes);
     if (deviceSize === undefined) throw new AgentError("The UI tree was empty. Use a screenshot instead.");
     const listing = formatUiTreeListing(nodes, deviceSize, size);
-    this.uiElements.set(elementKey(agent.nickname, device.serial), listing.centres);
+    this.uiElements.set(elementKey(agent.nickname, device.serial, display), listing.centres);
     return { text: listing.text, size, elements: uiTreeElementsFrom(nodes, deviceSize, listing.centres) };
   }
 
-  async listPackages(agent: AgentSession, serial: string | undefined, thirdPartyOnly: boolean): Promise<{ device: Device; packages: string[] }> {
-    return this.act(agent, serial, "view", "list_packages", {}, async (device) => {
-      const output = await this.deps.runAdb(["-s", device.serial, "shell", "pm", "list", "packages", ...(thirdPartyOnly ? ["-3"] : [])]);
-      const packages = output
-        .toString("utf8")
-        .split(/\r?\n/)
-        .map((line) => line.trim().replace(/^package:/, ""))
-        .filter((line) => /^[\w.]+$/.test(line))
-        .toSorted();
-      return { device, packages };
-    });
+  async listPackages(
+    agent: AgentSession,
+    serial: string | undefined,
+    thirdPartyOnly: boolean,
+    display?: string,
+  ): Promise<{ device: Device; packages: string[] }> {
+    return this.act(
+      agent,
+      serial,
+      "view",
+      "list_packages",
+      {},
+      async (device) => {
+        const output = await this.deps.runAdb(["-s", device.serial, "shell", "pm", "list", "packages", ...(thirdPartyOnly ? ["-3"] : [])]);
+        const packages = output
+          .toString("utf8")
+          .split(/\r?\n/)
+          .map((line) => line.trim().replace(/^package:/, ""))
+          .filter((line) => /^[\w.]+$/.test(line))
+          .toSorted();
+        return { device, packages };
+      },
+      display === undefined ? undefined : { display },
+    );
   }
 
-  async tap(agent: AgentSession, serial: string | undefined, at: Point): Promise<Device> {
-    return this.act(agent, serial, "control", "tap", { ...at }, async (device) => {
-      await this.tapPoint(agent, device, at);
-      return device;
-    });
+  async tap(agent: AgentSession, serial: string | undefined, at: Point, display?: string): Promise<Device> {
+    return this.act(
+      agent,
+      serial,
+      "control",
+      "tap",
+      { ...at },
+      async (device, activeDisplay) => {
+        await this.tapPoint(agent, device, activeDisplay, at);
+        return device;
+      },
+      display === undefined ? undefined : { display },
+    );
   }
 
-  async tapElement(agent: AgentSession, serial: string | undefined, index: number): Promise<Device> {
-    return this.act(agent, serial, "control", "tap_element", { index }, async (device) => {
-      const elements = this.uiElements.get(elementKey(agent.nickname, device.serial));
-      if (elements === undefined) {
-        throw new AgentError("There is no ui_tree for this device yet. Call ui_tree first, then pass an element number to tap_element.");
-      }
-      const at = elements[index - 1];
-      if (at === undefined) {
-        throw new AgentError(
-          elements.length === 0
-            ? "The latest ui_tree found no elements on this device. Call ui_tree again, or use a screenshot."
-            : `Element ${index} is not in the latest ui_tree for ${displayName(device)}, which has ${elements.length} element${elements.length === 1 ? "" : "s"}. Call ui_tree again and use a number from the new list.`,
-        );
-      }
-      await this.tapPoint(agent, device, at);
-      return device;
-    });
+  async tapElement(agent: AgentSession, serial: string | undefined, index: number, display?: string): Promise<Device> {
+    return this.act(
+      agent,
+      serial,
+      "control",
+      "tap_element",
+      { index },
+      async (device, activeDisplay) => {
+        const elements = this.uiElements.get(elementKey(agent.nickname, device.serial, activeDisplay));
+        if (elements === undefined) {
+          throw new AgentError("There is no ui_tree for this device yet. Call ui_tree first, then pass an element number to tap_element.");
+        }
+        const at = elements[index - 1];
+        if (at === undefined) {
+          throw new AgentError(
+            elements.length === 0
+              ? "The latest ui_tree found no elements on this device. Call ui_tree again, or use a screenshot."
+              : `Element ${index} is not in the latest ui_tree for ${displayName(device)}, which has ${elements.length} element${elements.length === 1 ? "" : "s"}. Call ui_tree again and use a number from the new list.`,
+          );
+        }
+        await this.tapPoint(agent, device, activeDisplay, at);
+        return device;
+      },
+      display === undefined ? undefined : { display },
+    );
   }
 
-  private async tapPoint(agent: AgentSession, device: Device, at: Point): Promise<void> {
-    const p = this.toVideo(device.serial, at);
-    this.cursor(agent, device, "tap", [p], 0);
-    this.deps.screens.input(device.serial, { kind: "touch", action: "down", ...p, pointerId: agent.slot });
+  private async tapPoint(agent: AgentSession, device: Device, display: string, at: Point): Promise<void> {
+    const p = this.toVideo(device.serial, display, at);
+    this.cursor(agent, device, display, "tap", [p], 0);
+    this.sendInput(device.serial, display, { kind: "touch", action: "down", ...p, pointerId: agent.slot });
     await this.sleep(50);
-    this.deps.screens.input(device.serial, { kind: "touch", action: "up", ...p, pointerId: agent.slot });
+    this.sendInput(device.serial, display, { kind: "touch", action: "up", ...p, pointerId: agent.slot });
   }
 
-  async longPress(agent: AgentSession, serial: string | undefined, at: Point, durationMs: number): Promise<Device> {
-    return this.act(agent, serial, "control", "long_press", { ...at }, async (device) => {
-      const p = this.toVideo(device.serial, at);
-      this.cursor(agent, device, "long_press", [p], durationMs);
-      this.deps.screens.input(device.serial, { kind: "touch", action: "down", ...p, pointerId: agent.slot });
-      await this.sleep(durationMs);
-      this.deps.screens.input(device.serial, { kind: "touch", action: "up", ...p, pointerId: agent.slot });
-      return device;
-    });
+  async longPress(
+    agent: AgentSession,
+    serial: string | undefined,
+    at: Point,
+    durationMs: number,
+    display?: string,
+  ): Promise<Device> {
+    return this.act(
+      agent,
+      serial,
+      "control",
+      "long_press",
+      { ...at },
+      async (device, activeDisplay) => {
+        const p = this.toVideo(device.serial, activeDisplay, at);
+        this.cursor(agent, device, activeDisplay, "long_press", [p], durationMs);
+        this.sendInput(device.serial, activeDisplay, { kind: "touch", action: "down", ...p, pointerId: agent.slot });
+        await this.sleep(durationMs);
+        this.sendInput(device.serial, activeDisplay, { kind: "touch", action: "up", ...p, pointerId: agent.slot });
+        return device;
+      },
+      display === undefined ? undefined : { display },
+    );
   }
 
-  async swipe(agent: AgentSession, serial: string | undefined, from: Point, to: Point, durationMs: number): Promise<Device> {
+  async swipe(
+    agent: AgentSession,
+    serial: string | undefined,
+    from: Point,
+    to: Point,
+    durationMs: number,
+    display?: string,
+  ): Promise<Device> {
     const args = { x1: from.x, y1: from.y, x2: to.x, y2: to.y };
-    return this.act(agent, serial, "control", "swipe", args, async (device) => {
-      await this.swipePoints(agent, device, from, to, durationMs);
-      return device;
-    });
+    return this.act(
+      agent,
+      serial,
+      "control",
+      "swipe",
+      args,
+      async (device, activeDisplay) => {
+        await this.swipePoints(agent, device, activeDisplay, from, to, durationMs);
+        return device;
+      },
+      display === undefined ? undefined : { display },
+    );
   }
 
   async scroll(
@@ -537,29 +844,45 @@ export class AgentHub {
     direction: ScrollDirection,
     amount: ScrollAmount,
     at?: Point,
+    display?: string,
   ): Promise<Device> {
     const args: Record<string, unknown> = at === undefined ? { direction, amount } : { direction, amount, x: at.x, y: at.y };
-    return this.act(agent, serial, "control", "scroll", args, async (device) => {
-      const video = this.deps.screens.size(device.serial);
-      if (video === undefined) throw new AgentError("Take a screenshot first, so the screen is open.");
-      const shot = shotSize(video, this.deps.screenshotMaxSide);
-      const { from, to } = scrollGesture(direction, amount, shot, at);
-      await this.swipePoints(agent, device, from, to, SCROLL_DURATION_MS);
-      return device;
-    });
+    return this.act(
+      agent,
+      serial,
+      "control",
+      "scroll",
+      args,
+      async (device, activeDisplay) => {
+        const video = this.sizeOf(device.serial, activeDisplay);
+        if (video === undefined) throw new AgentError("Take a screenshot first, so the screen is open.");
+        const shot = shotSize(video, this.deps.screenshotMaxSide);
+        const { from, to } = scrollGesture(direction, amount, shot, at);
+        await this.swipePoints(agent, device, activeDisplay, from, to, SCROLL_DURATION_MS);
+        return device;
+      },
+      display === undefined ? undefined : { display },
+    );
   }
 
-  private async swipePoints(agent: AgentSession, device: Device, from: Point, to: Point, durationMs: number): Promise<void> {
-    const a = this.toVideo(device.serial, from);
-    const b = this.toVideo(device.serial, to);
-    this.cursor(agent, device, "swipe", [a, b], durationMs);
+  private async swipePoints(
+    agent: AgentSession,
+    device: Device,
+    display: string,
+    from: Point,
+    to: Point,
+    durationMs: number,
+  ): Promise<void> {
+    const a = this.toVideo(device.serial, display, from);
+    const b = this.toVideo(device.serial, display, to);
+    this.cursor(agent, device, display, "swipe", [a, b], durationMs);
     const path = linePath(a, b, durationMs);
     let elapsed = 0;
     for (const [i, point] of path.entries()) {
       await this.sleep(point.at - elapsed);
       elapsed = point.at;
       const action = i === 0 ? "down" : i === path.length - 1 ? "up" : "move";
-      this.deps.screens.input(device.serial, {
+      this.sendInput(device.serial, display, {
         kind: "touch",
         action,
         x: point.x,
@@ -569,60 +892,118 @@ export class AgentHub {
     }
   }
 
-  async typeText(agent: AgentSession, serial: string | undefined, text: string): Promise<Device> {
-    return this.act(agent, serial, "control", "type_text", { text }, async (device) => {
-      this.cursor(agent, device, "text", [], 0, `typing ${[...text].length} characters`);
-      if (isPlainAscii(text)) {
-        this.deps.screens.input(device.serial, { kind: "text", text });
-      } else {
-        this.deps.screens.pasteText(device.serial, text);
-      }
-      return device;
-    });
+  async typeText(agent: AgentSession, serial: string | undefined, text: string, display?: string): Promise<Device> {
+    return this.act(
+      agent,
+      serial,
+      "control",
+      "type_text",
+      { text },
+      async (device, activeDisplay) => {
+        this.cursor(agent, device, activeDisplay, "text", [], 0, `typing ${[...text].length} characters`);
+        if (isPlainAscii(text)) {
+          this.sendInput(device.serial, activeDisplay, { kind: "text", text });
+        } else {
+          this.pasteTextOn(device.serial, activeDisplay, text);
+        }
+        return device;
+      },
+      display === undefined ? undefined : { display },
+    );
   }
 
-  async clearText(agent: AgentSession, serial: string | undefined): Promise<Device> {
-    return this.act(agent, serial, "control", "clear_text", {}, async (device) => {
-      this.cursor(agent, device, "key", [], 0, "clear text");
-      this.deps.screens.input(device.serial, { kind: "key", keycode: AndroidKey.a, ctrl: true });
-      this.deps.screens.input(device.serial, { kind: "key", keycode: AndroidKey.del, ctrl: false });
-      return device;
-    });
+  async clearText(agent: AgentSession, serial: string | undefined, display?: string): Promise<Device> {
+    return this.act(
+      agent,
+      serial,
+      "control",
+      "clear_text",
+      {},
+      async (device, activeDisplay) => {
+        this.cursor(agent, device, activeDisplay, "key", [], 0, "clear text");
+        this.sendInput(device.serial, activeDisplay, { kind: "key", keycode: AndroidKey.a, ctrl: true });
+        this.sendInput(device.serial, activeDisplay, { kind: "key", keycode: AndroidKey.del, ctrl: false });
+        return device;
+      },
+      display === undefined ? undefined : { display },
+    );
   }
 
-  async key(agent: AgentSession, serial: string | undefined, key: AgentKey): Promise<Device> {
-    return this.act(agent, serial, "control", "key", { key }, async (device) => {
-      this.cursor(agent, device, "key", [], 0, key);
-      this.deps.screens.input(device.serial, { kind: "key", keycode: AGENT_KEYS[key], ctrl: false });
-      return device;
-    });
+  async key(agent: AgentSession, serial: string | undefined, key: AgentKey, display?: string): Promise<Device> {
+    return this.act(
+      agent,
+      serial,
+      "control",
+      "key",
+      { key },
+      async (device, activeDisplay) => {
+        this.cursor(agent, device, activeDisplay, "key", [], 0, key);
+        this.sendInput(device.serial, activeDisplay, { kind: "key", keycode: AGENT_KEYS[key], ctrl: false });
+        return device;
+      },
+      display === undefined ? undefined : { display },
+    );
   }
 
-  async launchApp(agent: AgentSession, serial: string | undefined, packageName: string): Promise<Device> {
-    return this.act(agent, serial, "control", "launch_app", { package: packageName }, async (device) => {
-      this.cursor(agent, device, "launch", [], 0, packageName);
-      this.deps.screens.startApp(device.serial, packageName);
-      return device;
-    });
+  async launchApp(
+    agent: AgentSession,
+    serial: string | undefined,
+    packageName: string,
+    display?: string,
+  ): Promise<Device> {
+    return this.act(
+      agent,
+      serial,
+      "control",
+      "launch_app",
+      { package: packageName },
+      async (device, activeDisplay) => {
+        this.cursor(agent, device, activeDisplay, "launch", [], 0, packageName);
+        this.startAppOn(device.serial, activeDisplay, packageName);
+        return device;
+      },
+      display === undefined ? undefined : { display },
+    );
   }
 
-  async openUri(agent: AgentSession, serial: string | undefined, uri: string): Promise<Device> {
+  async openUri(agent: AgentSession, serial: string | undefined, uri: string, display?: string): Promise<Device> {
     if (!uriSchema.safeParse(uri).success) {
       throw new AgentError("That is not a valid URI. Use a lowercase scheme such as https://example.com, with no spaces or quotes.");
     }
-    return this.act(agent, serial, "control", "open_uri", { uri }, async (device) => {
-      this.cursor(agent, device, "launch", [], 0, uri);
-      await this.deps.runAdb(["-s", device.serial, "shell", "am", "start", "-a", "android.intent.action.VIEW", "-d", uri]);
-      return device;
-    });
+    return this.act(
+      agent,
+      serial,
+      "control",
+      "open_uri",
+      { uri },
+      async (device, activeDisplay) => {
+        this.cursor(agent, device, activeDisplay, "launch", [], 0, uri);
+        await this.deps.runAdb(["-s", device.serial, "shell", "am", "start", "-a", "android.intent.action.VIEW", "-d", uri]);
+        return device;
+      },
+      display === undefined ? undefined : { display },
+    );
   }
 
-  async openSettings(agent: AgentSession, serial: string | undefined, page: SettingsPage): Promise<Device> {
-    return this.act(agent, serial, "control", "open_settings", { page }, async (device) => {
-      this.cursor(agent, device, "launch", [], 0, `settings: ${page}`);
-      await this.deps.runAdb(["-s", device.serial, "shell", "am", "start", "-a", `android.settings.${page}`]);
-      return device;
-    });
+  async openSettings(
+    agent: AgentSession,
+    serial: string | undefined,
+    page: SettingsPage,
+    display?: string,
+  ): Promise<Device> {
+    return this.act(
+      agent,
+      serial,
+      "control",
+      "open_settings",
+      { page },
+      async (device, activeDisplay) => {
+        this.cursor(agent, device, activeDisplay, "launch", [], 0, `settings: ${page}`);
+        await this.deps.runAdb(["-s", device.serial, "shell", "am", "start", "-a", `android.settings.${page}`]);
+        return device;
+      },
+      display === undefined ? undefined : { display },
+    );
   }
 
   // ---- Macros ----
@@ -679,12 +1060,13 @@ export class AgentHub {
     return this.macroStore().delete(id);
   }
 
-  /** Runs a macro as an agent: pause, control permission, device lock, cursor and log all apply. */
+  /** Runs a macro as an agent: pause, control permission, per-display lock, cursor and log all apply. */
   async runMacro(
     agent: AgentSession,
     serial: string | undefined,
     reference: string,
     params: MacroParams = {},
+    display?: string,
   ): Promise<MacroRunResult> {
     const macro = this.requireMacro(reference);
     return this.act(
@@ -693,13 +1075,18 @@ export class AgentHub {
       "control",
       "run_macro",
       { macro: macro.name, steps: macro.steps.length },
-      async (device) => this.runMacroOn(agent, device, macro, params),
-      { ok: (result) => result.completed },
+      async (device, activeDisplay) => this.runMacroOn(agent, device, activeDisplay, macro, params),
+      { ok: (result) => result.completed, ...(display === undefined ? {} : { display }) },
     );
   }
 
   /** Runs a macro from the app's window, on the user's own behalf, with a cursor and log entry. */
-  async runMacroAsUser(serial: string | undefined, reference: string, params: MacroParams = {}): Promise<MacroRunResult> {
+  async runMacroAsUser(
+    serial: string | undefined,
+    reference: string,
+    params: MacroParams = {},
+    display?: string,
+  ): Promise<MacroRunResult> {
     const macro = this.requireMacro(reference);
     const user: AgentSession = { id: "user", nickname: "you", slot: 1 };
     return this.act(
@@ -708,18 +1095,57 @@ export class AgentHub {
       "control",
       "run_macro",
       { macro: macro.name, steps: macro.steps.length },
-      async (device) => this.runMacroOn(user, device, macro, params),
-      { permission: false, ok: (result) => result.completed },
+      async (device, activeDisplay) => this.runMacroOn(user, device, activeDisplay, macro, params),
+      { permission: false, ok: (result) => result.completed, ...(display === undefined ? {} : { display }) },
     );
+  }
+
+  /**
+   * Runs one macro on several screens at once for an agent. Each screen is its own hub
+   * call, so permissions, locks, pause, cursors and log lines are checked per device and display.
+   */
+  async runMacroMany(
+    agent: AgentSession,
+    targets: readonly BulkMacroTarget[],
+    reference: string,
+    params: MacroParams = {},
+  ): Promise<MacroBulkOutcome> {
+    try {
+      this.requireMacro(reference);
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : String(error) };
+    }
+    const results: readonly BulkMacroResult[] = await runMacroBulk(targets, (target) =>
+      this.runMacro(agent, target.serial, reference, params, target.display),
+    );
+    return { ok: true, results };
+  }
+
+  /** Runs one macro on several selected tiles for the window's user, in parallel, each through the hub. */
+  async runMacroManyAsUser(
+    targets: readonly BulkMacroTarget[],
+    reference: string,
+    params: MacroParams = {},
+  ): Promise<MacroBulkOutcome> {
+    try {
+      this.requireMacro(reference);
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : String(error) };
+    }
+    const results: readonly BulkMacroResult[] = await runMacroBulk(targets, (target) =>
+      this.runMacroAsUser(target.serial, reference, params, target.display),
+    );
+    return { ok: true, results };
   }
 
   private async runMacroOn(
     agent: AgentSession,
     device: Device,
+    display: string,
     macro: Macro,
     params: MacroParams,
   ): Promise<MacroRunResult> {
-    await this.ensureShotSize(device.serial);
+    await this.ensureShotSize(device.serial, display);
     const host: MacroHost = {
       readUi: async (): Promise<MacroUiSnapshot | undefined> => {
         const xml = await this.dumpUi(device.serial);
@@ -730,23 +1156,23 @@ export class AgentHub {
         return { nodes, device: deviceSize };
       },
       tap: async (point) => {
-        const p = this.normalizedToVideo(device.serial, point);
-        this.cursor(agent, device, "tap", [p], 0, macro.name);
-        this.deps.screens.input(device.serial, { kind: "touch", action: "down", ...p, pointerId: agent.slot });
+        const p = this.normalizedToVideo(device.serial, display, point);
+        this.cursor(agent, device, display, "tap", [p], 0, macro.name);
+        this.sendInput(device.serial, display, { kind: "touch", action: "down", ...p, pointerId: agent.slot });
         await this.sleep(50);
-        this.deps.screens.input(device.serial, { kind: "touch", action: "up", ...p, pointerId: agent.slot });
+        this.sendInput(device.serial, display, { kind: "touch", action: "up", ...p, pointerId: agent.slot });
       },
       swipe: async (from, to, durationMs) => {
-        const a = this.normalizedToVideo(device.serial, from);
-        const b = this.normalizedToVideo(device.serial, to);
-        this.cursor(agent, device, "swipe", [a, b], durationMs, macro.name);
+        const a = this.normalizedToVideo(device.serial, display, from);
+        const b = this.normalizedToVideo(device.serial, display, to);
+        this.cursor(agent, device, display, "swipe", [a, b], durationMs, macro.name);
         const path = linePath(a, b, durationMs);
         let elapsed = 0;
         for (const [i, point] of path.entries()) {
           await this.sleep(point.at - elapsed);
           elapsed = point.at;
           const action = i === 0 ? "down" : i === path.length - 1 ? "up" : "move";
-          this.deps.screens.input(device.serial, {
+          this.sendInput(device.serial, display, {
             kind: "touch",
             action,
             x: point.x,
@@ -756,20 +1182,20 @@ export class AgentHub {
         }
       },
       typeText: async (text) => {
-        this.cursor(agent, device, "text", [], 0, `${macro.name}: typing ${[...text].length} characters`);
+        this.cursor(agent, device, display, "text", [], 0, `${macro.name}: typing ${[...text].length} characters`);
         if (isPlainAscii(text)) {
-          this.deps.screens.input(device.serial, { kind: "text", text });
+          this.sendInput(device.serial, display, { kind: "text", text });
         } else {
-          this.deps.screens.pasteText(device.serial, text);
+          this.pasteTextOn(device.serial, display, text);
         }
       },
-      pressKey: async (key: MacroKey) => {
-        this.cursor(agent, device, "key", [], 0, `${macro.name}: ${key}`);
-        this.deps.screens.input(device.serial, { kind: "key", keycode: MACRO_KEY_CODES[key], ctrl: false });
+      pressKey: async (key) => {
+        this.cursor(agent, device, display, "key", [], 0, `${macro.name}: ${key}`);
+        this.sendInput(device.serial, display, { kind: "key", keycode: MACRO_KEY_CODES[key], ctrl: false });
       },
       launchApp: async (packageName) => {
-        this.cursor(agent, device, "launch", [], 0, `${macro.name}: ${packageName}`);
-        this.deps.screens.startApp(device.serial, packageName);
+        this.cursor(agent, device, display, "launch", [], 0, `${macro.name}: ${packageName}`);
+        this.startAppOn(device.serial, display, packageName);
       },
       sleep: (ms) => this.sleep(ms),
       assertRunning: () => {
@@ -780,8 +1206,8 @@ export class AgentHub {
     return { ...result, serial: device.serial };
   }
 
-  private normalizedToVideo(serial: string, point: NormalizedPoint): Point {
-    const video = this.deps.screens.size(serial);
+  private normalizedToVideo(serial: string, display: string, point: NormalizedPoint): Point {
+    const video = this.sizeOf(serial, display);
     if (video === undefined) throw new AgentError("The screen is not running. Try again once it is open.");
     return normalizedToPoint(point, video);
   }
@@ -809,48 +1235,98 @@ export class AgentHub {
     capability: Capability,
     tool: string,
     args: Readonly<Record<string, unknown>>,
-    work: (device: Device) => Promise<T>,
-    options?: { readonly permission?: boolean; readonly ok?: (result: T) => boolean },
+    work: (device: Device, display: string) => Promise<T>,
+    options?: { readonly permission?: boolean; readonly ok?: (result: T) => boolean; readonly display?: string },
   ): Promise<T> {
     if (this.paused) throw new AgentError("The user paused all agents in Ghosthands. Wait until they resume.");
     const device = await this.resolveDevice(serial);
+    const display = this.resolveDisplay(device.serial, options?.display);
     let ok = false;
     try {
-      if (options?.permission !== false) {
-        const answer = await this.permissions.check({ agentId: agent.nickname, serial: device.serial, capability });
-        if (answer === "pending") {
-          throw new AgentError(
-            `The user hasn't answered the permission prompt in Ghosthands yet. Wait a moment, then call ${tool} again.`,
-          );
-        }
-        if (answer === "deny") {
-          throw new AgentError(
-            `The user did not allow ${agent.nickname} to ${capability === "view" ? "see" : "control"} ${displayName(device)}.`,
-          );
-        }
-      }
+      if (options?.permission !== false) await this.permit(agent, device, capability, tool);
       if (this.paused) throw new AgentError("The user paused all agents in Ghosthands. Wait until they resume.");
       const result =
         capability === "control"
-          ? await this.lockFor(device.serial).run(async () => {
-              await this.wakeIfAsleep(device.serial);
-              return work(device);
+          ? await this.lockFor(device.serial, display).run(async () => {
+              await this.wakeIfAsleep(device.serial, display);
+              return work(device, display);
             })
-          : await work(device);
+          : await work(device, display);
       ok = options?.ok === undefined ? true : options.ok(result);
       return result;
     } finally {
-      this.record(agent, device, tool, summarize(tool, args), ok);
+      this.record(agent, device, tool, summarize(tool, args), ok, display);
     }
   }
 
-  private lockFor(serial: string): AsyncMutex {
-    let lock = this.deviceLocks.get(serial);
+  private async permit(agent: AgentSession, device: Device, capability: Capability, tool: string): Promise<void> {
+    const answer = await this.permissions.check({ agentId: agent.nickname, serial: device.serial, capability });
+    if (answer === "pending") {
+      throw new AgentError(
+        `The user hasn't answered the permission prompt in Ghosthands yet. Wait a moment, then call ${tool} again.`,
+      );
+    }
+    if (answer === "deny") {
+      throw new AgentError(
+        `The user did not allow ${agent.nickname} to ${capability === "view" ? "see" : "control"} ${displayName(device)}.`,
+      );
+    }
+  }
+
+  /** Maps a room id to the display its actions act on; the main screen and unknown ids pass through. */
+  private resolveDisplay(serial: string, raw: string | undefined): string {
+    if (raw === undefined || raw === "" || raw === MAIN_DISPLAY) return MAIN_DISPLAY;
+    const room = this.rooms.get(raw);
+    if (room === undefined) return raw;
+    if (room.serial !== serial) throw new AgentError(`Room ${raw} is on ${room.serial}, not ${serial}.`);
+    return room.display;
+  }
+
+  private lockFor(serial: string, display: string = MAIN_DISPLAY): AsyncMutex {
+    const key = `${serial}\u0000${display}`;
+    let lock = this.deviceLocks.get(key);
     if (lock === undefined) {
       lock = new AsyncMutex();
-      this.deviceLocks.set(serial, lock);
+      this.deviceLocks.set(key, lock);
     }
     return lock;
+  }
+
+  /** Calls ScreenManager with two arguments for the main screen so simple fakes and warnings stay unchanged. */
+  private isRunning(serial: string, display: string): boolean {
+    return display === MAIN_DISPLAY
+      ? this.deps.screens.isRunning(serial)
+      : this.deps.screens.isRunning(serial, display);
+  }
+
+  private sizeOf(serial: string, display: string): Size | undefined {
+    return display === MAIN_DISPLAY ? this.deps.screens.size(serial) : this.deps.screens.size(serial, display);
+  }
+
+  private waitRunningOn(serial: string, timeoutMs: number, display: string): Promise<void> {
+    return display === MAIN_DISPLAY
+      ? this.deps.screens.waitRunning(serial, timeoutMs)
+      : this.deps.screens.waitRunning(serial, timeoutMs, display);
+  }
+
+  private sendInput(serial: string, display: string, input: ScreenInput): void {
+    if (display === MAIN_DISPLAY) this.deps.screens.input(serial, input);
+    else this.deps.screens.input(serial, input, display);
+  }
+
+  private startAppOn(serial: string, display: string, name: string): void {
+    if (display === MAIN_DISPLAY) this.deps.screens.startApp(serial, name);
+    else this.deps.screens.startApp(serial, name, display);
+  }
+
+  private wakeOn(serial: string, display: string): void {
+    if (display === MAIN_DISPLAY) this.deps.screens.wake?.(serial);
+    else this.deps.screens.wake?.(serial, display);
+  }
+
+  private pasteTextOn(serial: string, display: string, text: string): void {
+    if (display === MAIN_DISPLAY) this.deps.screens.pasteText(serial, text);
+    else this.deps.screens.pasteText(serial, text, display);
   }
 
   private async resolveDevice(serial: string | undefined): Promise<Device> {
@@ -912,21 +1388,28 @@ export class AgentHub {
     return deviceSizeFrom(sizeText, inputText);
   }
 
-  /** Opens the device's screen in the window if needed (an agent never acts unseen), then returns the screenshot size. */
-  private async ensureShotSize(serial: string): Promise<Size> {
-    const opened = !this.deps.screens.isRunning(serial);
+  /** Opens the screen in the window if needed (an agent never acts unseen), then returns the screenshot size. */
+  private async ensureShotSize(serial: string, display: string = MAIN_DISPLAY): Promise<Size> {
+    const opened = !this.isRunning(serial, display);
     if (opened) {
-      this.deps.send({ kind: "openScreen", serial });
-      await this.deps.screens.waitRunning(serial, this.deps.screenStartTimeoutMs ?? 45_000);
+      const room = this.rooms.get(display);
+      this.deps.send({
+        kind: "openScreen",
+        serial,
+        display,
+        ...(room === undefined ? {} : { room }),
+      });
+      this.deps.screens.start?.(serial, display);
+      await this.waitRunningOn(serial, this.deps.screenStartTimeoutMs ?? 45_000, display);
     }
-    const video = this.deps.screens.size(serial);
+    const video = this.sizeOf(serial, display);
     if (video === undefined) throw new AgentError("The screen isn't running. Try again.");
-    if (opened) await this.wakeIfAsleep(serial);
+    if (opened) await this.wakeIfAsleep(serial, display);
     return shotSize(video, this.deps.screenshotMaxSide);
   }
 
   /** Wakes a sleeping device before an agent acts on it; skips the check for a moment after the last one. */
-  private async wakeIfAsleep(serial: string): Promise<void> {
+  private async wakeIfAsleep(serial: string, display: string = MAIN_DISPLAY): Promise<void> {
     const at = this.now().getTime();
     const cached = this.wakeCache.get(serial);
     let asleep: boolean;
@@ -941,12 +1424,12 @@ export class AgentHub {
       }
       this.wakeCache.set(serial, { asleep, at });
     }
-    if (asleep) this.deps.screens.wake?.(serial);
+    if (asleep) this.wakeOn(serial, display);
   }
 
   /** Maps a screenshot point to video pixels, refusing points outside the screenshot. */
-  private toVideo(serial: string, at: Point): Point {
-    const video = this.deps.screens.size(serial);
+  private toVideo(serial: string, display: string, at: Point): Point {
+    const video = this.sizeOf(serial, display);
     if (video === undefined) throw new AgentError("Take a screenshot first, so the screen is open.");
     const shot = shotSize(video, this.deps.screenshotMaxSide);
     if (!inside(at, shot)) {
@@ -955,7 +1438,7 @@ export class AgentHub {
     return mapPoint(at, shot, video);
   }
 
-  private capture(serial: string, size: Size): Promise<Uint8Array> {
+  private capture(serial: string, display: string, size: Size): Promise<Uint8Array> {
     const id = randomUUID();
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
@@ -967,15 +1450,24 @@ export class AgentHub {
         if (result.ok) resolve(result.data);
         else reject(new AgentError(result.error));
       });
-      this.deps.send({ kind: "capture", id, serial, width: size.width, height: size.height });
+      this.deps.send({ kind: "capture", id, serial, display, width: size.width, height: size.height });
     });
   }
 
-  private cursor(agent: AgentSession, device: Device, kind: "tap" | "long_press" | "swipe" | "key" | "text" | "launch", points: Point[], durationMs: number, label?: string): void {
+  private cursor(
+    agent: AgentSession,
+    device: Device,
+    display: string,
+    kind: "tap" | "long_press" | "swipe" | "key" | "text" | "launch",
+    points: Point[],
+    durationMs: number,
+    label?: string,
+  ): void {
     this.deps.send({
       kind: "action",
       action: {
         serial: device.serial,
+        display,
         agentName: agent.nickname,
         slot: agent.slot,
         kind,
@@ -986,12 +1478,20 @@ export class AgentHub {
     });
   }
 
-  private record(agent: AgentSession, device: Device, tool: string, summary: string, ok: boolean): void {
+  private record(
+    agent: AgentSession,
+    device: Device,
+    tool: string,
+    summary: string,
+    ok: boolean,
+    display: string = MAIN_DISPLAY,
+  ): void {
     const entry: ActivityEntry = {
       time: this.now().toISOString(),
       agentName: agent.nickname,
       slot: agent.slot,
       serial: device.serial,
+      display,
       deviceName: displayName(device),
       tool,
       summary,

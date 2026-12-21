@@ -1,5 +1,6 @@
 import { useEffect, useState, type RefObject } from "react";
 import type { AgentAction } from "../../shared/agents.js";
+import { MAIN_DISPLAY } from "../../shared/screen.js";
 
 interface CursorState {
   readonly agentName: string;
@@ -54,7 +55,15 @@ function Mark({ slot }: { slot: number }) {
  * Every agent's cursor over a device's screen. The agent is never hidden: each tap shows a
  * ripple, each swipe moves the cursor along its path, and the name label is always shown.
  */
-export function AgentCursors({ serial, canvasRef }: { serial: string; canvasRef: RefObject<HTMLCanvasElement | null> }) {
+export function AgentCursors({
+  serial,
+  display = MAIN_DISPLAY,
+  canvasRef,
+}: {
+  serial: string;
+  display?: string;
+  canvasRef: RefObject<HTMLCanvasElement | null>;
+}) {
   const [cursors, setCursors] = useState<ReadonlyMap<string, CursorState>>(new Map());
   const [box, setBox] = useState<Box>();
 
@@ -81,6 +90,7 @@ export function AgentCursors({ serial, canvasRef }: { serial: string; canvasRef:
     return window.ghosthands.onAgentsEvent((event) => {
       if (event.kind !== "action" || event.action.serial !== serial) return;
       const action: AgentAction = event.action;
+      if ((action.display ?? MAIN_DISPLAY) !== display) return;
       seq += 1;
       setCursors((current) => {
         const previous = current.get(action.agentName);
@@ -113,7 +123,7 @@ export function AgentCursors({ serial, canvasRef }: { serial: string; canvasRef:
         });
       }
     });
-  }, [serial, canvasRef]);
+  }, [serial, display, canvasRef]);
 
   if (box === undefined || box.videoWidth === 0) return null;
   const place = (x: number, y: number) => ({

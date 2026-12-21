@@ -2,11 +2,12 @@ import type { Duplex } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AdbRunner, AdbSpawner } from "./adb.js";
 import { ScreenManager, type ManagedSession, type ScreenManagerHooks, type SessionFactory } from "./screens.js";
-import type { SessionDeps, SessionEvent } from "./scrcpy/session.js";
+import type { SessionDeps, SessionEvent, SessionOptions } from "./scrcpy/session.js";
 import type { ScreenEvent } from "../shared/screen.js";
 
 interface FakeSession extends ManagedSession {
   readonly serial: string;
+  readonly options: SessionOptions | undefined;
   readonly emit: (event: SessionEvent) => void;
   readonly startMock: ReturnType<typeof vi.fn<() => void>>;
   readonly stopMock: ReturnType<typeof vi.fn<() => void>>;
@@ -22,13 +23,14 @@ function setup() {
     serverPath: "x",
     serverVersion: "5.1",
   };
-  const createSession: SessionFactory = (serial, onEvent) => {
+  const createSession: SessionFactory = (serial, onEvent, options) => {
     const startMock = vi.fn<() => void>();
     const stopMock = vi.fn<() => void>(() => {
       onEvent({ type: "status", status: "stopped" });
     });
     const session: FakeSession = {
       serial,
+      options,
       emit: (event) => onEvent(event),
       startMock,
       stopMock,
@@ -91,7 +93,7 @@ describe("ScreenManager reconnect watchdog", () => {
 
     expect(statuses().at(-1)).toBe("error");
     expect(events.filter((event) => event.kind === "status" && event.status === "error")).toEqual([
-      { serial: "SERIAL1", kind: "status", status: "error", message: "last failure" },
+      { serial: "SERIAL1", display: "main", kind: "status", status: "error", message: "last failure" },
     ]);
     expect(sessions).toHaveLength(4);
     vi.advanceTimersByTime(60_000);
@@ -167,5 +169,100 @@ describe("ScreenManager reconnect watchdog", () => {
     expect(sessions).toHaveLength(2);
     vi.advanceTimersByTime(1);
     expect(sessions).toHaveLength(3);
+  });
+});
+
+describe("ScreenManager device+display sessions", () => {
+  it("keeps main and room sessions apart on one device and routes calls by display", () => {
+    const { manager, sessions, events } = setup();
+    manager.start("SERIAL1");
+    manager.start("SERIAL1", "room-1", {
+      app: "com.example.app",
+      virtualDisplay: { width: 1080, height: 1920, dpi: 320 },
+    });
+    manager.start("SERIAL1", "room-2");
+    manager.start("SERIAL2", "room-1");
+    expect(sessions).toHaveLength(4);
+    expect(sessions.map((session) => [session.serial, session.options?.display])).toEqual([
+      ["SERIAL1", "main"],
+      ["SERIAL1", "room-1"],
+      ["SERIAL1", "room-2"],
+      ["SERIAL2", "room-1"],
+    ]);
+    expect(sessions[1]?.options?.app).toBe("com.example.app");
+    expect(sessions[1]?.options?.virtualDisplay).toEqual({ width: 1080, height: 1920, dpi: 320 });
+    expect(sessions[0]?.options?.app).toBeUndefined();
+
+    const room = sessions[1];
+    room?.emit({ type: "status", status: "running" });
+    expect(manager.isRunning("SERIAL1")).toBe(false);
+    expect(manager.isRunning("SERIAL1", "room-1")).toBe(true);
+    expect(manager.size("SERIAL1", "room-1")).toEqual({ width: 1080, height: 2400 });
+    expect(events.some((event) => event.kind === "status" && event.display === "room-1")).toBe(true);
+
+    manager.input("SERIAL1", { kind: "key", keycode: 4, ctrl: false }, "room-1");
+    manager.startApp("SERIAL1", "com.example.app", "room-1");
+    manager.paste("SERIAL1", "hello", "room-1");
+    expect(room?.input).toHaveBeenCalledTimes(1);
+    expect(room?.startApp).toHaveBeenCalledWith("com.example.app");
+    expect(room?.setClipboard).toHaveBeenCalledWith("hello", true);
+    expect(sessions[0]?.input).not.toHaveBeenCalled();
+
+    manager.stop("SERIAL1", "room-1");
+    expect(room?.stop).toHaveBeenCalledTimes(1);
+    expect(sessions[0]?.stop).not.toHaveBeenCalled();
+    expect(sessions[2]?.stop).not.toHaveBeenCalled();
+    expect(manager.isRunning("SERIAL1", "room-2")).toBe(false);
+    manager.start("SERIAL1", "room-2");
+    expect(sessions[2]?.stop).not.toHaveBeenCalled();
+  });
+
+  it("asks scrcpy for lower max_size and max_fps on grid quality and restores full quality per display", () => {
+    const { manager, sessions } = setup();
+    manager.start("SERIAL1");
+    manager.start("SERIAL1", "room-1");
+    sessions[0]?.emit({ type: "status", status: "running" });
+    sessions[1]?.emit({ type: "status", status: "running" });
+    expect(sessions[0]?.options?.video).toEqual({ maxSize: 1920, maxFps: 60, bitRate: 8_000_000 });
+
+    manager.setQuality("SERIAL1", "room-1", "grid");
+    expect(sessions).toHaveLength(3);
+    const roomGrid = sessions[2];
+    expect(roomGrid?.options?.display).toBe("room-1");
+    expect(roomGrid?.options?.video?.maxSize).toBeLessThan(1920);
+    expect(roomGrid?.options?.video?.maxFps).toBeLessThan(60);
+    expect(sessions[0]?.stop).not.toHaveBeenCalled();
+    expect(sessions[1]?.stop).toHaveBeenCalledTimes(1);
+
+    manager.setQuality("SERIAL1", "room-1", "grid");
+    expect(sessions).toHaveLength(3);
+
+    manager.setQuality("SERIAL1", "room-1", "full");
+    expect(sessions).toHaveLength(4);
+    expect(sessions[3]?.options?.video).toEqual({ maxSize: 1920, maxFps: 60, bitRate: 8_000_000 });
+  });
+
+  it("watches and reconnects one display without touching another session", () => {
+    vi.useFakeTimers();
+    try {
+      const { manager, sessions } = setup();
+      manager.start("SERIAL1");
+      manager.start("SERIAL1", "room-1");
+      sessions[0]?.emit({ type: "status", status: "running" });
+      sessions[1]?.emit({ type: "status", status: "running" });
+
+      sessions[1]?.emit({ type: "status", status: "error", message: "room dropped" });
+      expect(manager.isRunning("SERIAL1", "room-1")).toBe(false);
+      expect(manager.isRunning("SERIAL1")).toBe(true);
+      vi.advanceTimersByTime(1_000);
+      expect(sessions).toHaveLength(3);
+      expect(sessions[2]?.options?.display).toBe("room-1");
+      sessions[2]?.emit({ type: "status", status: "starting" });
+      sessions[2]?.emit({ type: "status", status: "running" });
+      expect(manager.isRunning("SERIAL1", "room-1")).toBe(true);
+      expect(sessions[0]?.stop).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

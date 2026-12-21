@@ -58,6 +58,13 @@ describe("encodeTouch", () => {
     expect(hex(bytes.subarray(10, 18))).toBe(fields("0000000b", "00000000"));
     expect(hex(bytes.subarray(22, 24))).toBe("0000");
   });
+
+  it("writes distinct pointer ids for multi-touch", () => {
+    const first = encodeTouch(MotionAction.down, { x: 100, y: 200, ...screen }, 1, 0n);
+    const second = encodeTouch(MotionAction.down, { x: 300, y: 400, ...screen }, 1, 7n);
+    expect(hex(first.subarray(2, 10))).toBe("0000000000000000");
+    expect(hex(second.subarray(2, 10))).toBe("0000000000000007");
+  });
 });
 
 describe("encodeScroll", () => {

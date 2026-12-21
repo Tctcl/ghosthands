@@ -1,3 +1,13 @@
+/** The display id of the device's own main screen. */
+export const MAIN_DISPLAY = "main";
+
+export type ScreenQuality = "full" | "grid";
+
+/** Stable key for one screen session: a device serial and a display id. */
+export function screenKey(serial: string, display: string = MAIN_DISPLAY): string {
+  return `${serial}\u0000${display}`;
+}
+
 /** Input the user sends to a device's screen. Positions are in video pixels. */
 export type ScreenInput =
   | {
@@ -14,16 +24,32 @@ export type ScreenInput =
   /** Paste sends the PC clipboard to the phone and pastes it; copy and cut bring the phone's selection to the PC. */
   | { readonly kind: "clipboard"; readonly action: "paste" | "copy" | "cut" };
 
-/** What the main process tells the window about a device's screen. */
+/** What the main process tells the window about a device screen. */
 export type ScreenEvent =
   | {
       readonly serial: string;
+      /** "main" for the phone's own screen, or a room id for a virtual display. */
+      readonly display: string;
       readonly kind: "status";
       readonly status: "starting" | "running" | "stopped" | "error";
       readonly message?: string;
     }
-  | { readonly serial: string; readonly kind: "config"; readonly codec: string; readonly width: number; readonly height: number }
-  | { readonly serial: string; readonly kind: "frame"; readonly key: boolean; readonly pts: number; readonly data: Uint8Array };
+  | {
+      readonly serial: string;
+      readonly display: string;
+      readonly kind: "config";
+      readonly codec: string;
+      readonly width: number;
+      readonly height: number;
+    }
+  | {
+      readonly serial: string;
+      readonly display: string;
+      readonly kind: "frame";
+      readonly key: boolean;
+      readonly pts: number;
+      readonly data: Uint8Array;
+    };
 
 /** Android key codes the UI sends. */
 export const AndroidKey = {

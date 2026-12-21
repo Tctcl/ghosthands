@@ -5,8 +5,10 @@ info:
   description: |
     A plain HTTP API next to the MCP endpoint, for scripts written by agents or people.
     It listens on 127.0.0.1 only and uses the same token as MCP. Every call goes through the
-    same hub as the MCP tools, so permission prompts, cursors, pause, the device lock, wake
-    and the action log apply.
+    same hub as the MCP tools, so permission prompts, cursors, pause, the per device+display
+    action lock, wake and the action log apply. Rooms are virtual displays with an app in
+    them; action and read endpoints accept an optional display (a room id) and fall back to
+    the main screen when the device or app does not support virtual displays.
 
     The X-Ghosthands-Agent header names the caller. Ghosthands treats each caller name like an
     agent session: it gets a colour, permission prompts, a cursor and activity entries. The
@@ -25,6 +27,8 @@ tags:
     description: Read devices, screens, apps and screen state.
   - name: control
     description: Send input to a device, the same way the MCP tools do.
+  - name: rooms
+    description: Open, list and close virtual displays (rooms) and their fallback.
   - name: macros
     description: List, save and run saved macros.
 paths:
@@ -48,6 +52,90 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '500':
           $ref: '#/components/responses/ServerError'
+  /api/v1/rooms:
+    get:
+      operationId: listRooms
+      summary: List rooms
+      description: Lists the open rooms with id, device, app, effective display and whether they fell back to the main screen.
+      parameters:
+        - $ref: '#/components/parameters/AgentHeader'
+      responses:
+        '200':
+          description: The open rooms.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RoomsResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/ServerError'
+  /api/v1/open-room:
+    post:
+      operationId: openRoom
+      summary: Open a room
+      description: |
+        Opens a virtual display with an app launched into it. Returns the room id; pass it
+        as display to the other endpoints. Needs control permission. When the device or app
+        does not support virtual displays, the app opens on the main screen and the room
+        has fallback true with a clear message.
+      parameters:
+        - $ref: '#/components/parameters/AgentHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OpenRoomRequest'
+      responses:
+        '200':
+          description: The opened room.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OpenRoomResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/ServerError'
+  /api/v1/close-room:
+    post:
+      operationId: closeRoom
+      summary: Close a room
+      description: Closes a room by id and stops its virtual display session. Needs control permission.
+      parameters:
+        - $ref: '#/components/parameters/AgentHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CloseRoomRequest'
+      responses:
+        '200':
+          description: The room was closed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CloseRoomResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/ServerError'
   /api/v1/screenshot:
     get:
       operationId: screenshot
@@ -59,6 +147,8 @@ paths:
       parameters:
         - $ref: '#/components/parameters/AgentHeader'
         - $ref: '#/components/parameters/SerialQuery'
+        - $ref: '#/components/parameters/DisplayQuery'
+        - $ref: '#/components/parameters/RoomQuery'
       responses:
         '200':
           description: The screenshot image.
@@ -101,6 +191,8 @@ paths:
       parameters:
         - $ref: '#/components/parameters/AgentHeader'
         - $ref: '#/components/parameters/SerialQuery'
+        - $ref: '#/components/parameters/DisplayQuery'
+        - $ref: '#/components/parameters/RoomQuery'
       responses:
         '200':
           description: The numbered elements on screen.
@@ -126,6 +218,8 @@ paths:
       parameters:
         - $ref: '#/components/parameters/AgentHeader'
         - $ref: '#/components/parameters/SerialQuery'
+        - $ref: '#/components/parameters/DisplayQuery'
+        - $ref: '#/components/parameters/RoomQuery'
       responses:
         '200':
           description: What the device is showing. Unknown fields are omitted.
@@ -151,6 +245,8 @@ paths:
       parameters:
         - $ref: '#/components/parameters/AgentHeader'
         - $ref: '#/components/parameters/SerialQuery'
+        - $ref: '#/components/parameters/DisplayQuery'
+        - $ref: '#/components/parameters/RoomQuery'
         - name: third_party_only
           in: query
           required: false
@@ -568,6 +664,20 @@ components:
       description: Device serial from /api/v1/devices. Leave out when one ready device is connected.
       schema:
         $ref: '#/components/schemas/Serial'
+    DisplayQuery:
+      name: display
+      in: query
+      required: false
+      description: Room id from /api/v1/open-room, or main. Leave out for the main screen.
+      schema:
+        $ref: '#/components/schemas/DisplayId'
+    RoomQuery:
+      name: room
+      in: query
+      required: false
+      description: Alias for display.
+      schema:
+        $ref: '#/components/schemas/DisplayId'
   responses:
     BadRequest:
       description: The query or JSON body is invalid.
@@ -618,6 +728,99 @@ components:
       minLength: 1
       maxLength: 200
       pattern: '^[A-Za-z0-9._:-]+$'
+    DisplayId:
+      type: string
+      minLength: 1
+      maxLength: 64
+      pattern: '^[A-Za-z0-9._:-]+$'
+      description: A room id from /api/v1/open-room, or main for the phone's own screen.
+    Room:
+      type: object
+      required: [id, serial, app, display, fallback]
+      properties:
+        id:
+          type: string
+          description: Room id, also the display id to pass to action endpoints.
+        serial:
+          $ref: '#/components/schemas/Serial'
+        app:
+          type: string
+          description: Package name opened into the room.
+        display:
+          type: string
+          description: Effective display id; main when fallback is true.
+        fallback:
+          type: boolean
+          description: True when virtual displays aren't supported and the app opened on the main screen.
+        message:
+          type: string
+          description: Plain explanation of the fallback.
+        width:
+          type: integer
+        height:
+          type: integer
+        dpi:
+          type: integer
+    RoomsResponse:
+      type: object
+      required: [rooms]
+      properties:
+        rooms:
+          type: array
+          items:
+            $ref: '#/components/schemas/Room'
+    OpenRoomRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        serial:
+          $ref: '#/components/schemas/Serial'
+        device:
+          $ref: '#/components/schemas/Serial'
+        package:
+          type: string
+          pattern: '^[A-Za-z][\w]*(\.[A-Za-z][\w]*)+$'
+          description: App package name to open in the room.
+        app:
+          type: string
+          description: Alias for package.
+        width:
+          type: integer
+          minimum: 200
+          maximum: 4096
+          default: 1080
+        height:
+          type: integer
+          minimum: 200
+          maximum: 4096
+          default: 1920
+        dpi:
+          type: integer
+          minimum: 72
+          maximum: 1000
+          default: 320
+    OpenRoomResponse:
+      type: object
+      required: [room]
+      properties:
+        room:
+          $ref: '#/components/schemas/Room'
+    CloseRoomRequest:
+      type: object
+      description: Give room (or display) with a room id from /api/v1/rooms.
+      additionalProperties: false
+      properties:
+        room:
+          $ref: '#/components/schemas/DisplayId'
+        display:
+          $ref: '#/components/schemas/DisplayId'
+    CloseRoomResponse:
+      type: object
+      required: [ok]
+      properties:
+        ok:
+          type: boolean
+          const: true
     Coordinate:
       type: integer
       minimum: 0
@@ -743,6 +946,10 @@ components:
       properties:
         serial:
           $ref: '#/components/schemas/Serial'
+        display:
+          $ref: '#/components/schemas/DisplayId'
+        room:
+          $ref: '#/components/schemas/DisplayId'
         x:
           $ref: '#/components/schemas/Coordinate'
         y:
@@ -756,6 +963,10 @@ components:
       properties:
         serial:
           $ref: '#/components/schemas/Serial'
+        display:
+          $ref: '#/components/schemas/DisplayId'
+        room:
+          $ref: '#/components/schemas/DisplayId'
         index:
           type: integer
           minimum: 1
@@ -768,6 +979,10 @@ components:
       properties:
         serial:
           $ref: '#/components/schemas/Serial'
+        display:
+          $ref: '#/components/schemas/DisplayId'
+        room:
+          $ref: '#/components/schemas/DisplayId'
         x:
           $ref: '#/components/schemas/Coordinate'
         y:
@@ -784,6 +999,10 @@ components:
       properties:
         serial:
           $ref: '#/components/schemas/Serial'
+        display:
+          $ref: '#/components/schemas/DisplayId'
+        room:
+          $ref: '#/components/schemas/DisplayId'
         x1:
           $ref: '#/components/schemas/Coordinate'
         y1:
@@ -806,6 +1025,10 @@ components:
       properties:
         serial:
           $ref: '#/components/schemas/Serial'
+        display:
+          $ref: '#/components/schemas/DisplayId'
+        room:
+          $ref: '#/components/schemas/DisplayId'
         direction:
           type: string
           enum: [up, down, left, right]
@@ -826,6 +1049,10 @@ components:
       properties:
         serial:
           $ref: '#/components/schemas/Serial'
+        display:
+          $ref: '#/components/schemas/DisplayId'
+        room:
+          $ref: '#/components/schemas/DisplayId'
         text:
           type: string
           minLength: 1
@@ -838,6 +1065,10 @@ components:
       properties:
         serial:
           $ref: '#/components/schemas/Serial'
+        display:
+          $ref: '#/components/schemas/DisplayId'
+        room:
+          $ref: '#/components/schemas/DisplayId'
     KeyRequest:
       type: object
       required: [key]
@@ -845,6 +1076,10 @@ components:
       properties:
         serial:
           $ref: '#/components/schemas/Serial'
+        display:
+          $ref: '#/components/schemas/DisplayId'
+        room:
+          $ref: '#/components/schemas/DisplayId'
         key:
           type: string
           enum:
@@ -875,6 +1110,10 @@ components:
       properties:
         serial:
           $ref: '#/components/schemas/Serial'
+        display:
+          $ref: '#/components/schemas/DisplayId'
+        room:
+          $ref: '#/components/schemas/DisplayId'
         package:
           type: string
           pattern: '^[A-Za-z][\w]*(\.[A-Za-z][\w]*)+$'
@@ -887,6 +1126,10 @@ components:
       properties:
         serial:
           $ref: '#/components/schemas/Serial'
+        display:
+          $ref: '#/components/schemas/DisplayId'
+        room:
+          $ref: '#/components/schemas/DisplayId'
         uri:
           type: string
           minLength: 1
@@ -899,6 +1142,10 @@ components:
       properties:
         serial:
           $ref: '#/components/schemas/Serial'
+        display:
+          $ref: '#/components/schemas/DisplayId'
+        room:
+          $ref: '#/components/schemas/DisplayId'
         page:
           type: string
           enum:
@@ -1083,6 +1330,10 @@ components:
           $ref: '#/components/schemas/MacroFailedStep'
         serial:
           $ref: '#/components/schemas/Serial'
+        display:
+          $ref: '#/components/schemas/DisplayId'
+        room:
+          $ref: '#/components/schemas/DisplayId'
     MacrosResponse:
       type: object
       required: [macros]
@@ -1103,6 +1354,10 @@ components:
           description: Macro name or id.
         serial:
           $ref: '#/components/schemas/Serial'
+        display:
+          $ref: '#/components/schemas/DisplayId'
+        room:
+          $ref: '#/components/schemas/DisplayId'
         params:
           type: object
           additionalProperties:

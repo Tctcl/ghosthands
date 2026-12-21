@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { CameraSettings, CameraSource } from "../shared/camera.js";
 import {
   macroIdSchema,
   macroNameSchema,
@@ -14,6 +15,13 @@ export const serialSchema = z
   .min(1)
   .max(200)
   .regex(/^[A-Za-z0-9._:-]+$/, "not an adb serial");
+
+/** A room id or display id: "main" or a room such as room-1. */
+export const roomIdSchema = z
+  .string()
+  .min(1)
+  .max(64)
+  .regex(/^[A-Za-z0-9._:-]+$/, "not a room or display id");
 
 const coordinate = z.number().finite().min(0).max(16384);
 
@@ -96,6 +104,32 @@ export const runMacroSchema = z
   .object({
     serial: serialSchema,
     id: macroIdSchema,
+    display: roomIdSchema.optional(),
+  })
+  .strict();
+
+export const runMacroManySchema = z
+  .object({
+    targets: z
+      .array(
+        z
+          .object({
+            serial: serialSchema,
+            display: roomIdSchema.optional(),
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(32),
+    id: macroIdSchema,
+  })
+  .strict();
+
+export const screenQualitySchema = z
+  .object({
+    serial: serialSchema,
+    display: roomIdSchema.optional(),
+    quality: z.enum(["full", "grid"]),
   })
   .strict();
 
@@ -103,6 +137,23 @@ export const macroTargetAtSchema = z
   .object({
     serial: serialSchema,
     point: normalizedPointSchema,
+  })
+  .strict();
+
+export const cameraSourceSchema: z.ZodType<CameraSource> = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("facing"), facing: z.enum(["front", "back"]) }).strict(),
+  z.object({ kind: z.literal("id"), id: z.string().max(64).regex(/^\d+(,\d+)*$/, "a camera id such as 0") }).strict(),
+]);
+
+export const cameraSettingsSchema: z.ZodType<CameraSettings> = z
+  .object({
+    serial: serialSchema,
+    camera: cameraSourceSchema,
+    width: z.number().int().min(160).max(7680),
+    height: z.number().int().min(120).max(4320),
+    fps: z.number().int().min(1).max(120),
+    mic: z.boolean(),
+    phoneSpeaker: z.boolean(),
   })
   .strict();
 

@@ -76,18 +76,17 @@ tools and the setup.
 - Script API: a local HTTP API next to MCP on `127.0.0.1` for scripts, with the same token, permissions, cursors,
   pause and action log. TypeScript and Python SDKs live in `packages/` and are not published yet.
 - Macros: record, edit and replay steps, with MCP tools and script API endpoints for agents and scripts.
-- Modes: Agents and Use are built; Camera/mic/speaker and Games are placeholder pages.
+- Modes: Agents, Grid, Use, Camera and audio, and Games are built. Games mode, rooms and the multi-phone grid,
+  and the camera core (Linux virtual camera, VB-Cable/PipeWire audio) work today but are untested on real hardware.
+  The Windows virtual camera comes with the native helper.
 
 ## Planned
 
 - A stdio bridge for MCP clients that only start local commands, such as Claude Desktop.
 - Installers: configured for Windows 10, Windows 11 and Linux; the first release is pending.
-- Camera, mic and speaker mode with full parity on Windows 10, Windows 11 and Linux (Windows 11 uses
-  `MFCreateVirtualCamera`, Windows 10 a DirectShow virtual camera filter, Linux v4l2loopback; audio uses VB-Cable on
-  Windows and PipeWire on Linux).
-- Games mode: key and gamepad mapping, macros, and MCP tools for game-playing agents.
-- Rooms: a virtual display per agent with the main screen as fallback.
+- The Windows virtual camera, which comes with the native helper: Windows 11 uses `MFCreateVirtualCamera`, and
+  Windows 10 uses a DirectShow virtual camera filter.
+- Game macros and MCP tools for game-playing agents.
 - Cameras, microphone and device audio streams for agents.
-- Multi-phone grid.
 
 The full design is in the [design document](https://github.com/Tctcl/ghosthands/blob/main/docs/architecture.md).

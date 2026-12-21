@@ -68,16 +68,18 @@ udev rules file as `/etc/udev/rules.d/51-android.rules`. Then reconnect the phon
 
 ## Windows 10, Windows 11 and Linux
 
-Ghosthands has full feature parity on Windows 10, Windows 11 and Linux (x64). In Camera, mic and speaker mode, the
-virtual camera backend depends on the OS:
+Ghosthands has full feature parity on Windows 10, Windows 11 and Linux (x64). In Camera and audio mode, the camera
+core works today but is untested on real hardware: live preview, the Linux virtual camera through v4l2loopback and
+ffmpeg, and audio through VB-Cable on Windows and PipeWire virtual devices on Linux. The Windows virtual camera comes
+with the native helper:
 
 - **Windows 11:** `MFCreateVirtualCamera` (Media Foundation, no third-party driver).
 - **Windows 10:** a DirectShow virtual camera filter (OBS-style), registered with admin rights once at install.
   Media Foundation-only apps such as the Windows Camera app will not see it.
 - **Linux:** v4l2loopback. You install it; the app shows a notice and links the guide when it is missing.
 
-Audio uses VB-Cable on Windows and PipeWire virtual devices on Linux. See [Camera, mic and speaker](../camera-and-audio/)
-for the details.
+Until the native helper ships, the mode shows the Windows virtual camera as unavailable. See
+[Camera, mic and speaker](../camera-and-audio/) for the details.
 
 ## Requirements
 

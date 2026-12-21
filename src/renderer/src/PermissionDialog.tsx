@@ -2,7 +2,7 @@ import type { PermissionPrompt } from "../../shared/agents.js";
 
 /** Asks the user before an agent sees or controls a device. Deny has focus, so Enter never grants by accident. */
 export function PermissionDialog({ prompt, onAnswer }: { prompt: PermissionPrompt; onAnswer: (allow: boolean) => void }) {
-  const view = prompt.capability === "view";
+  const { title, body } = promptCopy(prompt);
   return (
     <div className="dialog-backdrop" role="presentation">
       <div className="dialog" role="alertdialog" aria-modal="true" aria-labelledby="permission-title">
@@ -11,15 +11,9 @@ export function PermissionDialog({ prompt, onAnswer }: { prompt: PermissionPromp
           <span className="label">{prompt.agentName}</span>
         </div>
         <h2 id="permission-title" className="heading">
-          {view
-            ? `${prompt.agentName} wants to see the screen of ${prompt.deviceName}`
-            : `${prompt.agentName} wants to control ${prompt.deviceName}`}
+          {title}
         </h2>
-        <p className="body">
-          {view
-            ? "It can take screenshots and read what's on the screen, until Ghosthands quits."
-            : "It can tap, swipe, type and open apps, until Ghosthands quits. You'll see its cursor the whole time, and Ctrl+Alt+P pauses every agent."}
-        </p>
+        <p className="body">{body}</p>
         <div className="dialog-actions">
           <button type="button" className="button" onClick={() => onAnswer(false)} autoFocus>
             Deny
@@ -31,4 +25,35 @@ export function PermissionDialog({ prompt, onAnswer }: { prompt: PermissionPromp
       </div>
     </div>
   );
+}
+
+function promptCopy(prompt: PermissionPrompt): { readonly title: string; readonly body: string } {
+  switch (prompt.capability) {
+    case "view":
+      return {
+        title: `${prompt.agentName} wants to see the screen of ${prompt.deviceName}`,
+        body: "It can take screenshots and read what's on the screen, until Ghosthands quits.",
+      };
+    case "control":
+      return {
+        title: `${prompt.agentName} wants to control ${prompt.deviceName}`,
+        body: "It can tap, swipe, type and open apps, until Ghosthands quits. You'll see its cursor the whole time, and Ctrl+Alt+P pauses every agent.",
+      };
+    case "front_camera":
+    case "back_camera":
+      return {
+        title: `${prompt.agentName} wants to use the ${prompt.capability === "front_camera" ? "front" : "back"} camera of ${prompt.deviceName}`,
+        body: "It can start a camera stream from the phone until Ghosthands quits. You'll see a live badge while the camera is in use, and Ctrl+Alt+P pauses every agent.",
+      };
+    case "mic":
+      return {
+        title: `${prompt.agentName} wants to use the microphone of ${prompt.deviceName}`,
+        body: "It can record audio from the phone's microphone until Ghosthands quits. You'll see a live badge while the microphone is in use, and Ctrl+Alt+P pauses every agent.",
+      };
+    case "device_audio":
+      return {
+        title: `${prompt.agentName} wants to listen to audio from ${prompt.deviceName}`,
+        body: "It can record the phone's audio until Ghosthands quits. You'll see a live badge while audio is in use, and Ctrl+Alt+P pauses every agent.",
+      };
+  }
 }

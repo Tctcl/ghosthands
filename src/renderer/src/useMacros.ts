@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import type { UpdateMacroInput } from "../../shared/api.js";
-import type { Macro, MacroStep, MacroRunOutcome } from "../../shared/macros.js";
+import type { BulkMacroTarget, Macro, MacroBulkOutcome, MacroStep, MacroRunOutcome } from "../../shared/macros.js";
 
 export interface MacroRunMessage {
   readonly ok: boolean;
@@ -14,7 +14,8 @@ export interface MacrosView {
   readonly saveNew: (name: string, steps: readonly MacroStep[]) => Promise<boolean>;
   readonly update: (input: UpdateMacroInput) => Promise<boolean>;
   readonly remove: (id: string) => Promise<boolean>;
-  readonly run: (serial: string, id: string) => Promise<MacroRunMessage>;
+  readonly run: (serial: string, id: string, display?: string) => Promise<MacroRunMessage>;
+  readonly runMany: (targets: readonly BulkMacroTarget[], id: string) => Promise<MacroBulkOutcome>;
 }
 
 function errorText(error: unknown): string {
@@ -39,8 +40,12 @@ function runOutcome(outcome: MacroRunOutcome): MacroRunMessage {
   };
 }
 
-async function runMacroRequest(serial: string, id: string): Promise<MacroRunMessage> {
-  return runOutcome(await window.ghosthands.runMacro(serial, id));
+async function runMacroRequest(serial: string, id: string, display?: string): Promise<MacroRunMessage> {
+  return runOutcome(await window.ghosthands.runMacro(serial, id, display));
+}
+
+async function runManyRequest(targets: readonly BulkMacroTarget[], id: string): Promise<MacroBulkOutcome> {
+  return window.ghosthands.runMacroMany(targets, id);
 }
 
 /** The saved macros as the window sees them, with the operations the Macros panel needs. */
@@ -110,6 +115,7 @@ export function useMacros(): MacrosView {
   };
 
   const run = runMacroRequest;
+  const runMany = runManyRequest;
 
-  return { macros, error, refresh, saveNew, update, remove, run };
+  return { macros, error, refresh, saveNew, update, remove, run, runMany };
 }

@@ -7,8 +7,8 @@ requests. Fonts, logos and styles are served from this folder.
 ## Preview locally
 
 Open `index.html` in a browser. Everything works from the file system, apart
-from copying the MCP command to the clipboard on browsers that only allow
-clipboard access on secure origins (the button falls back where it can).
+from copying commands to the clipboard on browsers that only allow clipboard
+access on secure origins (the button falls back where it can).
 
 For a closer match to production, serve this folder with any static file
 server and open the local address it prints.
@@ -20,22 +20,28 @@ output directory beyond this folder.
 
 ## Files
 
-- `index.html` — the page. The working tagline lives in one place, the
-  `.hero__tagline` paragraph, so it is easy to change.
+- `index.html` — the page, people first: Use, Play, Camera and mic, Automate,
+  Agents, Many phones, Download and FAQ. The headline and descriptive line live
+  in `.hero__title` and `.hero__tagline`.
 - `styles.css` — brand tokens from `src/renderer/src/styles/tokens.css`,
-  self-hosted `@font-face` rules, layout and the CSS-only hero animation.
-  Motion is disabled under `prefers-reduced-motion: reduce`.
+  self-hosted `@font-face` rules and layout. Motion is disabled under
+  `prefers-reduced-motion: reduce`.
 - `site.js` — progressive enhancement only: adds the `js` class and wires the
-  copy button for the MCP command. The page reads fine without it.
+  copy buttons for commands. The page reads fine without it.
 - `assets/` — copies of the logo SVGs from `docs/brand/`. The app icon is also
   the favicon and Open Graph image.
+- `assets/screens/` — placeholders for real screenshots and a short video. The
+  page uses sized boxes with `img` alt text and TODO comments; add real
+  captures only, never mockups. See `assets/screens/README.md`.
 - `fonts/` — the latin variable woff2 files copied from
   `node_modules/@fontsource-variable/{bricolage-grotesque,geist,geist-mono}`,
   with each package's `LICENSE-*.txt` (SIL Open Font License 1.1).
 
 ## Copy rules
 
-Only claim what works in the app today. Anything not built yet is marked
-Planned. No hype words, no emoji, no exclamation marks, no numbers or
-benchmarks, no download buttons or installers. The footer links the Impressum and
-Datenschutz pages on tctcl.de.
+Say what works in the app today, and label every coming or planned feature
+plainly (Coming, First release pending, Not built yet). No hype words, no
+emoji, no exclamation marks, no invented numbers or quotes, and no
+testimonials. The Download section covers Windows 10, Windows 11 and Linux
+installers once the first release is published, plus winget, Scoop and the AUR
+package. The footer links the Impressum and Datenschutz pages on tctcl.de.

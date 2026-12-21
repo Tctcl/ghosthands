@@ -35,12 +35,18 @@ Docs: <https://tctcl.de/apps/ghosthands/> · Website: <https://ghosthands.top>
 | Works today | Not yet |
 | ----------- | ------- |
 | Screens, input and clipboard | Installers (configured, first release pending) |
-| Agents over MCP and permissions | Camera and audio mode |
-| Script API | Games mode |
-| SDKs (unpublished) | Rooms and virtual displays |
-| Macros | Multi-phone grid |
+| Agents over MCP and permissions | Windows virtual camera (comes with the native helper) |
+| Script API | Game macros and MCP tools for game-playing agents |
+| SDKs (unpublished) | Camera, microphone and device audio streams for agents |
+| Macros | Stdio bridge for MCP clients that only start local commands |
 | Use mode | |
 | One-click adb | |
+| Games mode (untested on real hardware) | |
+| Rooms and the many-phone grid (untested on real hardware) | |
+| Camera core: live preview, Linux virtual camera and VB-Cable/PipeWire audio (untested on real hardware) | |
+
+Games mode, rooms and the many-phone grid, and the camera core (Linux virtual camera, VB-Cable/PipeWire audio) work
+today but are untested on real hardware. The Windows virtual camera comes with the native helper.
 
 ## What it does today
 
@@ -50,15 +56,18 @@ Docs: <https://tctcl.de/apps/ghosthands/> · Website: <https://ghosthands.top>
 - **Macros.** Record, edit and replay steps in the app. Agents and scripts can list, run and save macros, with the same permissions, cursor, pause and action log.
 - **Script API and SDKs.** A local HTTP API next to MCP for scripts, plus typed TypeScript and Python clients in `packages/sdk-ts` and `packages/sdk-python`. The SDKs are not published to npm or PyPI yet.
 - **One-click adb.** If Ghosthands finds no adb, it can download Google's platform-tools into its app data folder after showing Google's terms.
-- **Mode switch.** Pick Agents, Use, Camera and audio or Games from the top bar. The window remembers the last mode. Camera and audio and Games are placeholder pages for now.
+- **Mode switch.** Pick Agents, Grid, Use, Camera and audio or Games from the top bar. The window remembers the last mode.
+- **Games mode.** Map keys, mouse and a gamepad to touches on the phone screen with per-app profiles. Untested on real hardware.
+- **Rooms and the many-phone grid.** Open a virtual display for an agent with main-screen fallback, see open screens in Grid view, and run one macro on several selected screens at once. Untested on real hardware.
+- **Camera and audio mode.** Preview the phone's camera and use it as a virtual camera, with the phone microphone and audio routing. The camera core includes the Linux virtual camera (v4l2loopback with ffmpeg) and VB-Cable or PipeWire audio. Untested on real hardware. The Windows virtual camera comes with the native helper.
 
 ## Not yet
 
 - Installers are configured for Windows 10, Windows 11 and Linux (x64); the first release is pending.
-- Camera and audio mode, with full feature parity on Windows 10, Windows 11 and Linux.
-- Games mode.
-- Rooms and virtual displays.
-- Multi-phone grid.
+- The Windows virtual camera, which comes with the native helper (Media Foundation on Windows 11, a DirectShow filter on Windows 10).
+- Camera, microphone and device audio streams for agents.
+- Macros for game controls and MCP tools for game-playing agents.
+- A stdio bridge for MCP clients that only start local commands.
 
 ## How it works
 
@@ -88,11 +97,12 @@ When the first release is published, installers will be on
 Windows installers are not code signed yet, so SmartScreen may say **Windows protected your PC** on first run. Click
 **More info**, then **Run anyway**. Signing with SignPath Foundation is planned.
 
-Ghosthands has full feature parity on Windows 10, Windows 11 and Linux. In Camera, mic and speaker mode, the
-virtual camera uses `MFCreateVirtualCamera` on Windows 11, a DirectShow virtual camera filter on Windows 10
+Ghosthands has full feature parity on Windows 10, Windows 11 and Linux. In Camera and audio mode, the camera core
+works today: live preview, the Linux virtual camera through v4l2loopback and ffmpeg, and audio through VB-Cable on
+Windows and PipeWire virtual devices on Linux. It is untested on real hardware. The Windows virtual camera comes
+with the native helper: `MFCreateVirtualCamera` on Windows 11, and a DirectShow virtual camera filter on Windows 10
 (registered with admin rights once at install; Media Foundation-only apps such as the Windows Camera app will not
-see it), and v4l2loopback on Linux (installed by you, with a notice and guide link in the app). Audio uses VB-Cable
-on Windows and PipeWire virtual devices on Linux.
+see it). Until the helper ships, the mode shows the Windows virtual camera as unavailable.
 
 ## Requirements
 

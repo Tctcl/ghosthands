@@ -1,6 +1,17 @@
 import type { Size } from "../shared/geometry.js";
-import type { ScreenEvent, ScreenInput } from "../shared/screen.js";
-import { ScrcpySession, type SessionDeps, type SessionEvent } from "./scrcpy/session.js";
+import { MAIN_DISPLAY, screenKey, type ScreenEvent, type ScreenInput, type ScreenQuality } from "../shared/screen.js";
+import {
+  ScrcpySession,
+  type SessionDeps,
+  type SessionEvent,
+  type SessionOptions,
+} from "./scrcpy/session.js";
+import {
+  DEFAULT_VIDEO_OPTIONS,
+  GRID_VIDEO_OPTIONS,
+  type NewDisplayOptions,
+  type VideoOptions,
+} from "./scrcpy/server.js";
 
 export interface ScreenManagerHooks {
   /** Sends screen events to the window. */
@@ -20,7 +31,17 @@ export interface ManagedSession {
   size(): Size | undefined;
 }
 
-export type SessionFactory = (serial: string, onEvent: (event: SessionEvent) => void) => ManagedSession;
+/** Options for starting a screen session: extra app launch or virtual display for a room. */
+export interface ScreenStartOptions {
+  readonly app?: string;
+  readonly virtualDisplay?: NewDisplayOptions;
+}
+
+export type SessionFactory = (
+  serial: string,
+  onEvent: (event: SessionEvent) => void,
+  options?: SessionOptions,
+) => ManagedSession;
 
 /** Waits before reconnecting after a screen errors, then gives up after the last one. */
 export const RECONNECT_DELAYS_MS = [1_000, 3_000, 10_000] as const;
@@ -30,11 +51,32 @@ interface Waiter {
   readonly reject: (error: Error) => void;
 }
 
-/** Keeps at most one main-screen session per device and forwards its events. */
+interface DesiredScreen extends ScreenStartOptions {
+  readonly serial: string;
+  readonly display: string;
+}
+
+/** The video options for a screen at the given quality. Grid tiles ask scrcpy for a smaller, slower stream. */
+export function videoOptionsFor(quality: ScreenQuality, base: VideoOptions = DEFAULT_VIDEO_OPTIONS): VideoOptions {
+  if (quality === "full") return base;
+  return {
+    maxSize: base.maxSize <= 0 ? GRID_VIDEO_OPTIONS.maxSize : Math.min(base.maxSize, GRID_VIDEO_OPTIONS.maxSize),
+    maxFps: base.maxFps <= 0 ? GRID_VIDEO_OPTIONS.maxFps : Math.min(base.maxFps, GRID_VIDEO_OPTIONS.maxFps),
+    bitRate: Math.min(base.bitRate, GRID_VIDEO_OPTIONS.bitRate),
+  };
+}
+
+/**
+ * Keeps at most one scrcpy session per device and display: the main screen is
+ * keyed as device+"main", and every room has its own display id and session.
+ * Reconnect attempts, status events and waiters are all per device+display.
+ */
 export class ScreenManager {
   private readonly sessions = new Map<string, ManagedSession>();
   private readonly running = new Set<string>();
   private readonly wanted = new Set<string>();
+  private readonly specs = new Map<string, DesiredScreen>();
+  private readonly qualities = new Map<string, ScreenQuality>();
   private readonly waiters = new Map<string, Waiter[]>();
   private readonly reconnectAttempts = new Map<string, number>();
   private readonly retryTimers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -45,53 +87,68 @@ export class ScreenManager {
     private readonly sessionFactory?: SessionFactory,
   ) {}
 
-  start(serial: string): void {
-    this.wanted.add(serial);
-    if (this.sessions.has(serial)) return;
-    const timer = this.retryTimers.get(serial);
+  start(serial: string, display: string = MAIN_DISPLAY, options: ScreenStartOptions = {}): void {
+    const key = screenKey(serial, display);
+    const previous = this.specs.get(key);
+    const app = options.app ?? previous?.app;
+    const virtualDisplay = options.virtualDisplay ?? previous?.virtualDisplay;
+    this.specs.set(key, {
+      serial,
+      display,
+      ...(app === undefined ? {} : { app }),
+      ...(virtualDisplay === undefined ? {} : { virtualDisplay }),
+    });
+    this.wanted.add(key);
+    if (this.sessions.has(key)) return;
+    const timer = this.retryTimers.get(key);
     if (timer !== undefined) {
       clearTimeout(timer);
-      this.retryTimers.delete(serial);
+      this.retryTimers.delete(key);
     }
-    this.reconnectAttempts.delete(serial);
-    this.openSession(serial);
+    this.reconnectAttempts.delete(key);
+    this.openSession(key);
   }
 
-  stop(serial: string): void {
-    const wasWanted = this.wanted.delete(serial);
-    this.reconnectAttempts.delete(serial);
-    const timer = this.retryTimers.get(serial);
+  stop(serial: string, display: string = MAIN_DISPLAY): void {
+    const key = screenKey(serial, display);
+    const wasWanted = this.wanted.delete(key);
+    this.specs.delete(key);
+    this.qualities.delete(key);
+    this.reconnectAttempts.delete(key);
+    const timer = this.retryTimers.get(key);
     if (timer !== undefined) {
       clearTimeout(timer);
-      this.retryTimers.delete(serial);
+      this.retryTimers.delete(key);
     }
-    const session = this.sessions.get(serial);
+    const session = this.sessions.get(key);
     if (session !== undefined) {
       session.stop();
       return;
     }
     if (wasWanted) {
-      this.running.delete(serial);
-      this.rejectWaiters(serial, "The screen was closed in Ghosthands.");
-      this.emitStatus(serial, "stopped");
+      this.running.delete(key);
+      this.rejectWaiters(key, "The screen was closed in Ghosthands.");
+      this.emitStatus(serial, display, "stopped");
     }
   }
 
-  isRunning(serial: string): boolean {
-    return this.running.has(serial);
+  isRunning(serial: string, display: string = MAIN_DISPLAY): boolean {
+    return this.running.has(screenKey(serial, display));
   }
 
   /** The video size touch positions are relative to, once the screen runs. */
-  size(serial: string): Size | undefined {
-    return this.running.has(serial) ? this.sessions.get(serial)?.size() : undefined;
+  size(serial: string, display: string = MAIN_DISPLAY): Size | undefined {
+    const key = screenKey(serial, display);
+    return this.running.has(key) ? this.sessions.get(key)?.size() : undefined;
   }
 
-  /** Resolves when the device's screen is running; rejects if it fails, stops or takes too long. */
-  waitRunning(serial: string, timeoutMs: number): Promise<void> {
-    if (this.running.has(serial)) return Promise.resolve();
+  /** Resolves when the screen is running; rejects if it fails, stops or takes too long. */
+  waitRunning(serial: string, timeoutMs: number, display: string = MAIN_DISPLAY): Promise<void> {
+    const key = screenKey(serial, display);
+    if (this.running.has(key)) return Promise.resolve();
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
-        this.removeWaiter(serial, waiter);
+        this.removeWaiter(key, waiter);
         reject(new Error("The screen took too long to start. Check that the phone is unlocked, then try again."));
       }, timeoutMs);
       const waiter: Waiter = {
@@ -104,136 +161,205 @@ export class ScreenManager {
           reject(error);
         },
       };
-      this.waiters.set(serial, [...(this.waiters.get(serial) ?? []), waiter]);
+      this.waiters.set(key, [...(this.waiters.get(key) ?? []), waiter]);
     });
   }
 
-  input(serial: string, input: ScreenInput): void {
-    this.sessions.get(serial)?.input(input);
+  input(serial: string, input: ScreenInput, display: string = MAIN_DISPLAY): void {
+    this.sessions.get(screenKey(serial, display))?.input(input);
   }
 
-  startApp(serial: string, name: string): void {
-    this.sessions.get(serial)?.startApp(name);
+  startApp(serial: string, name: string, display: string = MAIN_DISPLAY): void {
+    this.sessions.get(screenKey(serial, display))?.startApp(name);
   }
 
-  wake(serial: string): void {
-    this.sessions.get(serial)?.wake();
+  wake(serial: string, display: string = MAIN_DISPLAY): void {
+    this.sessions.get(screenKey(serial, display))?.wake();
   }
 
   /** Puts PC clipboard text on the device and pastes it. Called only for the user's own paste. */
-  paste(serial: string, text: string): void {
+  paste(serial: string, text: string, display: string = MAIN_DISPLAY): void {
     if (text === "") return;
-    this.sessions.get(serial)?.setClipboard(text, true);
+    this.sessions.get(screenKey(serial, display))?.setClipboard(text, true);
   }
 
   /** Puts agent text on the device clipboard and pastes it into the focused field. */
-  pasteText(serial: string, text: string): void {
+  pasteText(serial: string, text: string, display: string = MAIN_DISPLAY): void {
     if (text === "") return;
-    this.sessions.get(serial)?.setClipboard(text, true);
+    this.sessions.get(screenKey(serial, display))?.setClipboard(text, true);
+  }
+
+  /**
+   * Sets whether a screen asks scrcpy for the full stream or the grid's lower max_size and max_fps.
+   * A running session is restarted with the new video options; the reconnect watchdog keeps running.
+   */
+  setQuality(serial: string, display: string = MAIN_DISPLAY, quality: ScreenQuality): void {
+    const key = screenKey(serial, display);
+    if ((this.qualities.get(key) ?? "full") === quality) return;
+    this.qualities.set(key, quality);
+    if (!this.wanted.has(key)) return;
+    const timer = this.retryTimers.get(key);
+    if (timer !== undefined) {
+      clearTimeout(timer);
+      this.retryTimers.delete(key);
+    }
+    this.reconnectAttempts.delete(key);
+    const old = this.sessions.get(key);
+    if (old !== undefined) {
+      this.sessions.delete(key);
+      this.running.delete(key);
+      old.stop();
+    }
+    if (!this.wanted.has(key)) return;
+    this.openSession(key);
   }
 
   stopAll(): void {
-    const serials = new Set([...this.sessions.keys(), ...this.wanted]);
-    for (const serial of serials) this.stop(serial);
+    const keys = new Set([...this.sessions.keys(), ...this.wanted, ...this.specs.keys()]);
+    for (const key of keys) {
+      const spec = this.specs.get(key);
+      if (spec !== undefined) {
+        this.stop(spec.serial, spec.display);
+        continue;
+      }
+      const separator = key.indexOf("\u0000");
+      if (separator === -1) continue;
+      this.stop(key.slice(0, separator), key.slice(separator + 1));
+    }
   }
 
-  private openSession(serial: string): void {
+  private openSession(key: string): void {
+    const spec = this.specs.get(key);
+    if (spec === undefined) return;
+    const quality = this.qualities.get(key) ?? "full";
+    const baseVideo = this.deps.video ?? DEFAULT_VIDEO_OPTIONS;
+    const sessionOptions: SessionOptions = {
+      display: spec.display,
+      ...(spec.app === undefined ? {} : { app: spec.app }),
+      ...(spec.virtualDisplay === undefined ? {} : { virtualDisplay: spec.virtualDisplay }),
+      video: videoOptionsFor(quality, baseVideo),
+    };
     const create =
       this.sessionFactory ??
-      ((createSerial: string, onEvent: (event: SessionEvent) => void): ManagedSession =>
-        new ScrcpySession(createSerial, this.deps, onEvent));
-    const session = create(serial, (event) => this.onSessionEvent(serial, session, event));
-    this.sessions.set(serial, session);
+      ((createSerial: string, onEvent: (event: SessionEvent) => void, options?: SessionOptions): ManagedSession =>
+        new ScrcpySession(createSerial, this.deps, onEvent, options));
+    let session: ManagedSession | undefined;
+    let buffered: SessionEvent[] | undefined = [];
+    const onEvent = (event: SessionEvent): void => {
+      if (session === undefined) {
+        buffered?.push(event);
+        return;
+      }
+      this.onSessionEvent(key, spec.serial, spec.display, session, event);
+    };
+    session = create(spec.serial, onEvent, sessionOptions);
+    const queued = buffered;
+    buffered = undefined;
+    this.sessions.set(key, session);
+    if (queued !== undefined) {
+      for (const event of queued) this.onSessionEvent(key, spec.serial, spec.display, session, event);
+    }
     void session.start();
   }
 
-  private onSessionEvent(serial: string, session: ManagedSession, event: SessionEvent): void {
+  private onSessionEvent(
+    key: string,
+    serial: string,
+    display: string,
+    session: ManagedSession,
+    event: SessionEvent,
+  ): void {
+    if (this.sessions.get(key) !== session) return;
     if (event.type === "clipboard") {
       this.hooks.onDeviceClipboard(serial, event.text);
       return;
     }
     if (event.type === "status") {
-      if (this.sessions.get(serial) !== session) return;
       if (event.status === "running") {
-        this.running.add(serial);
-        this.reconnectAttempts.delete(serial);
-        for (const waiter of this.takeWaiters(serial)) waiter.resolve();
+        this.running.add(key);
+        this.reconnectAttempts.delete(key);
+        for (const waiter of this.takeWaiters(key)) waiter.resolve();
       } else if (event.status === "error") {
-        this.running.delete(serial);
-        this.sessions.delete(serial);
-        this.onSessionError(serial, event.message);
+        this.running.delete(key);
+        this.sessions.delete(key);
+        this.onSessionError(key, serial, display, event.message);
         return;
       } else if (event.status === "stopped") {
-        this.running.delete(serial);
-        this.sessions.delete(serial);
-        this.reconnectAttempts.delete(serial);
+        this.running.delete(key);
+        this.sessions.delete(key);
+        this.reconnectAttempts.delete(key);
         const reason = "The screen was closed in Ghosthands.";
-        this.rejectWaiters(serial, reason);
+        this.rejectWaiters(key, reason);
       }
     }
-    this.hooks.emit(toScreenEvent(serial, event));
+    this.hooks.emit(toScreenEvent(serial, display, event));
   }
 
-  private onSessionError(serial: string, message: string | undefined): void {
-    if (!this.wanted.has(serial)) {
-      this.rejectWaiters(serial, message ?? "The screen stopped.");
-      this.emitStatus(serial, "error", message);
+  private onSessionError(key: string, serial: string, display: string, message: string | undefined): void {
+    if (!this.wanted.has(key)) {
+      this.rejectWaiters(key, message ?? "The screen stopped.");
+      this.emitStatus(serial, display, "error", message);
       return;
     }
-    const attempts = this.reconnectAttempts.get(serial) ?? 0;
+    const attempts = this.reconnectAttempts.get(key) ?? 0;
     if (attempts >= RECONNECT_DELAYS_MS.length) {
-      this.wanted.delete(serial);
-      this.reconnectAttempts.delete(serial);
-      this.rejectWaiters(serial, message ?? "The screen stopped.");
-      this.emitStatus(serial, "error", message);
+      this.wanted.delete(key);
+      this.reconnectAttempts.delete(key);
+      this.rejectWaiters(key, message ?? "The screen stopped.");
+      this.emitStatus(serial, display, "error", message);
       return;
     }
     const delay = RECONNECT_DELAYS_MS[attempts] ?? 10_000;
-    this.reconnectAttempts.set(serial, attempts + 1);
-    this.emitStatus(serial, "starting");
+    this.reconnectAttempts.set(key, attempts + 1);
+    this.emitStatus(serial, display, "starting");
     const timer = setTimeout(() => {
-      this.retryTimers.delete(serial);
-      if (!this.wanted.has(serial) || this.sessions.has(serial)) return;
-      this.openSession(serial);
+      this.retryTimers.delete(key);
+      if (!this.wanted.has(key) || this.sessions.has(key)) return;
+      this.openSession(key);
     }, delay);
-    this.retryTimers.set(serial, timer);
+    this.retryTimers.set(key, timer);
   }
 
-  private emitStatus(serial: string, status: "starting" | "running" | "stopped" | "error", message?: string): void {
+  private emitStatus(
+    serial: string,
+    display: string,
+    status: "starting" | "running" | "stopped" | "error",
+    message?: string,
+  ): void {
     this.hooks.emit(
       message === undefined
-        ? { serial, kind: "status", status }
-        : { serial, kind: "status", status, message },
+        ? { serial, display, kind: "status", status }
+        : { serial, display, kind: "status", status, message },
     );
   }
 
-  private rejectWaiters(serial: string, reason: string): void {
-    for (const waiter of this.takeWaiters(serial)) waiter.reject(new Error(reason));
+  private rejectWaiters(key: string, reason: string): void {
+    for (const waiter of this.takeWaiters(key)) waiter.reject(new Error(reason));
   }
 
-  private takeWaiters(serial: string): Waiter[] {
-    const list = this.waiters.get(serial) ?? [];
-    this.waiters.delete(serial);
+  private takeWaiters(key: string): Waiter[] {
+    const list = this.waiters.get(key) ?? [];
+    this.waiters.delete(key);
     return list;
   }
 
-  private removeWaiter(serial: string, waiter: Waiter): void {
+  private removeWaiter(key: string, waiter: Waiter): void {
     this.waiters.set(
-      serial,
-      (this.waiters.get(serial) ?? []).filter((w) => w !== waiter),
+      key,
+      (this.waiters.get(key) ?? []).filter((w) => w !== waiter),
     );
   }
 }
 
-function toScreenEvent(serial: string, event: Exclude<SessionEvent, { type: "clipboard" }>): ScreenEvent {
+function toScreenEvent(serial: string, display: string, event: Exclude<SessionEvent, { type: "clipboard" }>): ScreenEvent {
   switch (event.type) {
     case "status":
       return event.message === undefined
-        ? { serial, kind: "status", status: event.status }
-        : { serial, kind: "status", status: event.status, message: event.message };
+        ? { serial, display, kind: "status", status: event.status }
+        : { serial, display, kind: "status", status: event.status, message: event.message };
     case "config":
-      return { serial, kind: "config", codec: event.codec, width: event.width, height: event.height };
+      return { serial, display, kind: "config", codec: event.codec, width: event.width, height: event.height };
     case "frame":
-      return { serial, kind: "frame", key: event.key, pts: event.pts, data: event.data };
+      return { serial, display, kind: "frame", key: event.key, pts: event.pts, data: event.data };
   }
 }

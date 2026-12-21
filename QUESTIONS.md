@@ -142,12 +142,12 @@ for now.
 
 ## Modes
 
-33. **Mode switch (Agents, Use, Camera/mic/speaker, Games)** is built for
-    Agents and Use; Camera/mic/speaker and Games are placeholder pages.
-    **Open:** when to build the other two (they depend on the audio/camera and
-    macro work), whether a mode is per window or per device, and what the game
-    tools for agents should be (key mapping, macros, maybe a faster frame
-    stream).
+33. **Mode switch (Agents, Grid, Use, Camera and audio, Games)** is built for
+    all five modes. Grid with rooms and the many-phone grid, Games mode, and the
+    camera core (Linux virtual camera, VB-Cable/PipeWire audio) work today but
+    are untested on real hardware; the Windows virtual camera comes with the
+    native helper. **Open:** what the game tools for agents should be (key
+    mapping, macros, maybe a faster frame stream).
 
 ## Script API
 

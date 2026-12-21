@@ -25,12 +25,25 @@ import {
   randomScid,
   serverShellArgs,
   socketName,
+  type NewDisplayOptions,
   type VideoOptions,
 } from "./server.js";
 import { CODEC_H264, VideoStreamParser } from "./stream.js";
 import type { ScreenInput } from "../../shared/screen.js";
 
 export type SessionStatus = "starting" | "running" | "stopped" | "error";
+
+/** Options for one screen session: the main screen, or a room's virtual display. */
+export interface SessionOptions {
+  /** Display id in Ghosthands: "main" or a room id. */
+  readonly display?: string;
+  /** App package launched into the session's display after it starts (start_app). */
+  readonly app?: string;
+  /** Creates a scrcpy virtual display with `new_display=WIDTHxHEIGHT/DPI`. */
+  readonly virtualDisplay?: NewDisplayOptions;
+  /** Overrides the session's video size, frame rate and bit rate (used by the grid). */
+  readonly video?: VideoOptions;
+}
 
 export type SessionEvent =
   | { readonly type: "status"; readonly status: SessionStatus; readonly message?: string }
@@ -74,11 +87,13 @@ export class ScrcpySession {
   private width = 0;
   private height = 0;
   private lastServerLine = "";
+  private appStarted = false;
 
   constructor(
     readonly serial: string,
     private readonly deps: SessionDeps,
     private readonly onEvent: (event: SessionEvent) => void,
+    private readonly options: SessionOptions = {},
   ) {}
 
   async start(): Promise<void> {
@@ -137,11 +152,17 @@ export class ScrcpySession {
       return;
     }
 
+    const video = this.options.video ?? this.deps.video ?? DEFAULT_VIDEO_OPTIONS;
     const server = spawnAdb([
       "-s",
       this.serial,
       "shell",
-      ...serverShellArgs(serverVersion, scid, this.deps.video ?? DEFAULT_VIDEO_OPTIONS),
+      ...serverShellArgs(
+        serverVersion,
+        scid,
+        video,
+        this.options.virtualDisplay === undefined ? {} : { newDisplay: this.options.virtualDisplay },
+      ),
     ]);
     this.server = server;
     const onLine = (chunk: Buffer) => {
@@ -192,6 +213,14 @@ export class ScrcpySession {
       }
     });
     this.control.on("error", () => undefined);
+    // scrcpy-server waits up to a second for the new virtual display id, so ask for the room's app
+    // as soon as the control socket is open. Waiting for the first video frame could deadlock an
+    // empty virtual display that only starts drawing once the app launches.
+    const app = this.options.app;
+    if (app !== undefined && !this.appStarted) {
+      this.appStarted = true;
+      this.startApp(app);
+    }
 
     const parser = new VideoStreamParser({ dummyByte: true, deviceMeta: true });
     const assembler = new VideoAssembler();

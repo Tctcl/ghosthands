@@ -335,26 +335,27 @@ with the macro list.
 | 2     | Bundled scrcpy-server, main-screen sessions, live tiles (WebCodecs), user input         | built       |
 | 3     | MCP server, agent tokens, screenshot/ui_tree/input tools, agent cursors, permissions, action log | built, testing |
 | 4     | Macros: record, edit and replay; run_macro and save_macro for agents                    | built       |
-| 5     | Rooms (virtual displays) with main-screen fallback, auto-opening tiles                  | planned     |
-| 6     | Cameras, mic, device audio for agents; presence badges                                  | planned     |
+| 5     | Rooms (virtual displays) with main-screen fallback, auto-opening tiles                  | built, untested on real hardware |
+| 6     | Cameras, mic, device audio for agents; presence badges                                  | camera and audio mode built, untested on real hardware; Windows virtual camera comes with the native helper; agent streams planned |
 | 7     | Installers and releases (unsigned); OBS output                                          | installers configured, first release pending; OBS planned |
-| later | Script API and typed SDKs (unpublished), Use mode                                       | built       |
-| later | Virtual camera, virtual mic, game key mapping, wireless pairing UI                      | maybe       |
-| later | Multi-phone grid                                                                        | planned     |
+| later | Script API and typed SDKs (unpublished), Use mode, Games mode                           | built; Games mode untested on real hardware |
+| later | Multi-phone grid and bulk macro runs                                                     | built, untested on real hardware |
+| later | Windows virtual camera, game tools for agents, wireless pairing UI                      | planned       |
 
 ---
 
 ## 14. Modes
 
-A switch at the top of the window picks one of four modes. Each has its own
+A switch at the top of the window picks one of five modes. Each has its own
 layout. Underneath they share the same hub, sessions and permissions.
 
 | Mode                         | Layout and purpose                                                                                     |
 | ---------------------------- | ------------------------------------------------------------------------------------------------------ |
 | **Agents**                   | Built: today's tile grid with agent cursors, presence badges, the activity list and permission prompts. |
+| **Grid**                     | Built, untested on real hardware: reduced tiles for every open phone screen and room, pick a tile to focus it, and run a macro on selected screens at once. |
 | **Use**                      | Built: one large screen for using the phone yourself, with keyboard, mouse and clipboard.               |
-| **Camera, mic, speaker**     | Planned, with full feature parity on Windows 10, Windows 11 and Linux. Phone cameras as a virtual camera: Windows 11 uses the built-in virtual camera API (`MFCreateVirtualCamera`, no driver); Windows 10 uses a DirectShow virtual camera filter (OBS-style, registered with admin rights once at install; Media Foundation-only apps such as the Windows Camera app will not see it); Linux uses v4l2loopback (user installs it, and the app shows a notice and links the guide). Phone mic as a PC microphone and audio routing: VB-Cable on Windows, PipeWire virtual devices on Linux. |
-| **Games**                    | Planned: playing phone games from the PC with key and gamepad mapping, macros, and MCP tools for game-playing agents. |
+| **Camera, mic, speaker**     | Camera core built, untested on real hardware: live preview, the Linux virtual camera (v4l2loopback with ffmpeg), and audio through VB-Cable on Windows and PipeWire on Linux. The Windows virtual camera comes with the native helper: `MFCreateVirtualCamera` on Windows 11, and a DirectShow filter on Windows 10 (registered with admin rights once at install; Media Foundation-only apps such as the Windows Camera app will not see it). |
+| **Games**                    | Built, untested on real hardware: playing phone games from the PC with key, mouse and gamepad mapping and profiles per app. Game macros and MCP tools for game-playing agents are planned. |
 
 **Rule for every mode:** the "agent is never hidden" guarantees don't depend
 on the mode. An agent acting while you're in Use or Games still shows its

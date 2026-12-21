@@ -15,12 +15,30 @@ export function stateLabel(device: Device): string {
   }
 }
 
-export function DeviceRow({ device, open, onOpen }: { device: Device; open: boolean; onOpen: () => void }) {
+export function DeviceRow({
+  device,
+  open,
+  live = false,
+  onOpen,
+}: {
+  device: Device;
+  open: boolean;
+  live?: boolean | undefined;
+  onOpen: () => void;
+}) {
   const ready = isReady(device);
   return (
     <li>
       <button type="button" className="device" aria-current={open} onClick={onOpen}>
-        <span className="name">{displayName(device)}</span>
+        <span className="name device-name">
+          <span className="device-name-text">{displayName(device)}</span>
+          {live && (
+            <span className="presence-badge live-badge device-live" title="The phone camera is in use">
+              <span className="dot live" />
+              Camera
+            </span>
+          )}
+        </span>
         <span className="chip label">
           <span className={`dot ${ready ? "ready" : "warn"}`} />
           {stateLabel(device)}

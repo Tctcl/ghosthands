@@ -81,19 +81,18 @@ die Einrichtung stehen unter [Agent verbinden](../agents/).
   und Aktionsprotokoll. Die TypeScript- und Python-SDKs liegen in `packages/` und sind noch nicht veröffentlicht.
 - Makros: Schritte aufzeichnen, bearbeiten und abspielen, mit MCP-Tools und Script-API-Endpunkten für Agenten und
   Skripte.
-- Modi: Agents und Nutzung sind gebaut; Kamera/Mikro/Lautsprecher und Spiele sind Platzhalter-Seiten.
+- Modi: Agents, Raster, Nutzung, Kamera und Audio sowie Spiele sind gebaut. Der Spiele-Modus, Rooms und das
+  Multi-Phone-Raster sowie der Kamera-Kern (virtuelle Linux-Kamera, VB-Cable-/PipeWire-Audio) laufen heute, sind aber
+  auf echter Hardware noch ungetestet. Die virtuelle Kamera unter Windows kommt mit dem nativen Helfer.
 
 ## Geplant
 
 - Eine stdio-Brücke für MCP-Clients, die nur lokale Befehle starten, etwa Claude Desktop.
 - Installer: konfiguriert für Windows 10, Windows 11 und Linux; die erste Veröffentlichung steht aus.
-- Kamera-, Mikrofon- und Lautsprecher-Modus mit vollem Funktionsumfang unter Windows 10, Windows 11 und Linux
-  (Windows 11 nutzt `MFCreateVirtualCamera`, Windows 10 einen DirectShow-Filter für virtuelle Kameras, Linux
-  v4l2loopback; Audio nutzt VB-Cable unter Windows und PipeWire unter Linux).
-- Spiele-Modus: Tasten- und Gamepad-Zuordnung, Makros und MCP-Tools für spielende Agenten.
-- Rooms: ein virtuelles Display pro Agent mit dem Hauptbildschirm als Rückfall.
+- Die virtuelle Kamera unter Windows, die mit dem nativen Helfer kommt: Windows 11 nutzt `MFCreateVirtualCamera`,
+  Windows 10 einen DirectShow-Filter für virtuelle Kameras.
+- Spiel-Makros und MCP-Tools für spielende Agenten.
 - Kamera-, Mikrofon- und Geräte-Audio-Streams für Agenten.
-- Multi-Phone-Raster.
 
 Das komplette Design steht im
 [Design-Dokument](https://github.com/Tctcl/ghosthands/blob/main/docs/architecture.md) (auf Englisch).

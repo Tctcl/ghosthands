@@ -29,6 +29,15 @@ describe("server helpers", () => {
     expect(args).toContain("max_size=1920");
   });
 
+  it("adds new_display=WIDTHxHEIGHT/DPI for a room virtual display", () => {
+    const args = serverShellArgs("5.1", 0xabc, DEFAULT_VIDEO_OPTIONS, {
+      newDisplay: { width: 1080, height: 1920, dpi: 320 },
+    });
+    expect(args).toContain("new_display=1080x1920/320");
+    const direct = serverShellArgs("5.1", 0xabc, DEFAULT_VIDEO_OPTIONS, { width: 720, height: 1280, dpi: 240 });
+    expect(direct).toContain("new_display=720x1280/240");
+  });
+
   it("reads the port adb forward picked", () => {
     expect(parseForwardPort("27183\n")).toBe(27183);
     expect(() => parseForwardPort("")).toThrow(/no port/);

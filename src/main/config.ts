@@ -39,6 +39,12 @@ export interface Config {
   readonly mcpPort: number;
 }
 
+/** PATH from the running process, for finding optional tools such as ffmpeg or pw-cat. */
+export function readPathEnv(): string | undefined {
+  const value = process.env["PATH"];
+  return value === undefined || value.trim() === "" ? undefined : value;
+}
+
 export function parseConfig(env: Readonly<Record<string, string | undefined>>): Config {
   const result = envSchema.safeParse({
     ADB_PATH: env["ADB_PATH"],

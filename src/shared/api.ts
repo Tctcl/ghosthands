@@ -1,7 +1,25 @@
 import type { AgentsEvent, AgentsState, CaptureResult } from "./agents.js";
+import type {
+  CameraActionResult,
+  CameraEvent,
+  CameraListResult,
+  CameraModeInfo,
+  CameraModeState,
+  CameraSettings,
+} from "./camera.js";
 import type { Device } from "./devices.js";
 import type {
+  GameForegroundResult,
+  GameProfile,
+  GameProfileDeleteResult,
+  GameProfileExportResult,
+  GameProfileResult,
+  GameTouch,
+} from "./games.js";
+import type {
+  BulkMacroTarget,
   Macro,
+  MacroBulkOutcome,
   MacroDeleteResult,
   MacroResult,
   MacroRunOutcome,
@@ -9,7 +27,7 @@ import type {
   MacroTarget,
   NormalizedPoint,
 } from "./macros.js";
-import type { ScreenEvent, ScreenInput } from "./screen.js";
+import type { ScreenEvent, ScreenInput, ScreenQuality } from "./screen.js";
 
 /** Result of asking the main process for devices. adb problems come back as data, not as thrown errors. */
 export type DeviceListResult =
@@ -62,12 +80,16 @@ export interface GhosthandsApi {
   adbSetupInfo(): Promise<AdbSetupInfo>;
   /** Downloads Google's platform-tools into the app's data folder. acceptTerms records acceptance of Google's terms. */
   downloadAdb(acceptTerms: boolean): Promise<AdbDownloadResult>;
-  /** Starts streaming a device's main screen. Progress and video arrive as screen events. */
-  startScreen(serial: string): Promise<void>;
-  stopScreen(serial: string): Promise<void>;
-  sendInput(serial: string, input: ScreenInput): void;
-  /** Subscribes to screen events of every device; returns the unsubscribe function. */
+  /** Starts streaming a device screen. The default display is the phone's main screen. */
+  startScreen(serial: string, display?: string): Promise<void>;
+  stopScreen(serial: string, display?: string): Promise<void>;
+  /** Asks scrcpy for a lower max_size and max_fps while the screen is shown as a grid tile. */
+  setScreenQuality(serial: string, display: string, quality: ScreenQuality): Promise<void>;
+  sendInput(serial: string, input: ScreenInput, display?: string): void;
+  /** Subscribes to screen events of every device and room; returns the unsubscribe function. */
   onScreenEvent(listener: (event: ScreenEvent) => void): () => void;
+  /** Closes a room and stops its session; the user's own close button. */
+  closeRoom(roomId: string): Promise<void>;
 
   agentsState(): Promise<AgentsState>;
   /** The single MCP token. Only the app's own window gets it. */
@@ -88,9 +110,35 @@ export interface GhosthandsApi {
   createMacro(input: CreateMacroInput): Promise<MacroResult>;
   updateMacro(input: UpdateMacroInput): Promise<MacroResult>;
   deleteMacro(id: string): Promise<MacroDeleteResult>;
-  runMacro(serial: string, macroId: string): Promise<MacroRunOutcome>;
+  runMacro(serial: string, macroId: string, display?: string): Promise<MacroRunOutcome>;
+  /** Runs one macro on several screens in parallel through the hub; each screen has its own result. */
+  runMacroMany(targets: readonly BulkMacroTarget[], macroId: string): Promise<MacroBulkOutcome>;
   /** The UI element under a recorded point on the user's screen, for the recorder. */
   macroTargetAt(serial: string, point: NormalizedPoint): Promise<MacroTarget | undefined>;
+
+  /** Whether the virtual camera and virtual microphone backends are available. */
+  cameraInfo(): Promise<CameraModeInfo>;
+  /** The active camera session, for presence badges. */
+  cameraState(): Promise<CameraModeState>;
+  /** Asks the phone which cameras it has. */
+  listCameras(serial: string): Promise<CameraListResult>;
+  /** Starts the phone camera stream, preview and optional audio in camera mode. Only the user can call this. */
+  startCamera(settings: CameraSettings): Promise<CameraActionResult>;
+  stopCamera(): Promise<void>;
+  /** Subscribes to camera state, status, config and video frames; returns the unsubscribe function. */
+  onCameraEvent(listener: (event: CameraEvent) => void): () => void;
+
+  listGameProfiles(): Promise<GameProfile[]>;
+  saveGameProfile(profile: GameProfile): Promise<GameProfileResult>;
+  deleteGameProfile(packageName: string): Promise<GameProfileDeleteResult>;
+  /** Opens a JSON profile file chosen by the user, validates it and saves it. */
+  importGameProfile(): Promise<GameProfileResult>;
+  /** Writes a saved profile to a JSON file chosen by the user. */
+  exportGameProfile(packageName: string): Promise<GameProfileExportResult>;
+  /** Sends a batch of mapped touch events for one frame of Games mode input. */
+  sendGameInput(serial: string, touches: readonly GameTouch[]): void;
+  /** Reads the foreground app package on a device, for picking its game profile. */
+  gameForegroundApp(serial: string): Promise<GameForegroundResult>;
 }
 
 export const IPC = {
@@ -99,8 +147,10 @@ export const IPC = {
   adbDownload: "adb:download",
   startScreen: "screen:start",
   stopScreen: "screen:stop",
+  screenQuality: "screen:quality",
   screenInput: "screen:input",
   screenEvent: "screen:event",
+  roomsClose: "rooms:close",
   agentsState: "agents:state",
   agentsToken: "agents:token",
   regenerateToken: "agents:regenerate",
@@ -116,5 +166,19 @@ export const IPC = {
   macrosUpdate: "macros:update",
   macrosDelete: "macros:delete",
   macrosRun: "macros:run",
+  macrosRunMany: "macros:run-many",
   macrosTargetAt: "macros:target-at",
+  cameraInfo: "camera:info",
+  cameraState: "camera:state",
+  cameraList: "camera:list",
+  cameraStart: "camera:start",
+  cameraStop: "camera:stop",
+  cameraEvent: "camera:event",
+  gamesProfiles: "games:profiles",
+  gamesSaveProfile: "games:save-profile",
+  gamesDeleteProfile: "games:delete-profile",
+  gamesImportProfile: "games:import-profile",
+  gamesExportProfile: "games:export-profile",
+  gamesInput: "games:input",
+  gamesForegroundApp: "games:foreground-app",
 } as const;

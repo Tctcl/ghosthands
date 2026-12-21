@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { clientIdSchema, configureClientsSchema, screenInputSchema, serialSchema } from "./validate.js";
+import {
+  cameraSettingsSchema,
+  clientIdSchema,
+  configureClientsSchema,
+  screenInputSchema,
+  serialSchema,
+} from "./validate.js";
 
 describe("serialSchema", () => {
   it.each(["3A281FDH2000QS", "192.168.1.5:5555", "emulator-5554", "adb-3A281FDH-AbCdEf._adb-tls-connect._tcp"])(
@@ -45,6 +51,38 @@ describe("screenInputSchema", () => {
       "touch",
     ]) {
       expect(screenInputSchema.safeParse(input).success).toBe(false);
+    }
+  });
+});
+
+describe("cameraSettingsSchema", () => {
+  const valid = {
+    serial: "SERIAL1",
+    camera: { kind: "facing", facing: "back" },
+    width: 1280,
+    height: 720,
+    fps: 30,
+    mic: true,
+    phoneSpeaker: false,
+  };
+
+  it("accepts facing or listed camera ids", () => {
+    expect(cameraSettingsSchema.safeParse(valid).success).toBe(true);
+    expect(cameraSettingsSchema.safeParse({ ...valid, camera: { kind: "id", id: "0,2" } }).success).toBe(true);
+  });
+
+  it("rejects invalid camera sources and out-of-range sizes", () => {
+    for (const input of [
+      { ...valid, serial: "bad serial" },
+      { ...valid, camera: { kind: "id", id: "0;rm" } },
+      { ...valid, camera: { kind: "facing", facing: "external" } },
+      { ...valid, width: 0 },
+      { ...valid, height: 9999 },
+      { ...valid, fps: 0 },
+      { ...valid, mic: "yes" },
+      { ...valid, extra: true },
+    ]) {
+      expect(cameraSettingsSchema.safeParse(input).success).toBe(false);
     }
   });
 });

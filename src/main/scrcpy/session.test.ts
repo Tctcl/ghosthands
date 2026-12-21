@@ -2,7 +2,7 @@ import { Duplex } from "node:stream";
 import { describe, expect, it, vi, type Mock } from "vitest";
 import type { AdbProcess, AdbRunner, AdbSpawner } from "../adb.js";
 import type { ForwardTracker } from "../forwards.js";
-import { encodeInput, ScrcpySession, type SessionDeps, type SessionEvent } from "./session.js";
+import { encodeInput, ScrcpySession, type SessionDeps, type SessionEvent, type SessionOptions } from "./session.js";
 import { CODEC_H264 } from "./stream.js";
 
 function u32(n: number): number[] {
@@ -25,7 +25,7 @@ function fakeSocket(written: Buffer[] = []): Duplex {
   });
 }
 
-function setup(options: { forwards?: ForwardTracker } = {}) {
+function setup(options: { forwards?: ForwardTracker; session?: SessionOptions } = {}) {
   const adbCalls: string[][] = [];
   const runAdb = vi.fn<AdbRunner>(async (args) => {
     adbCalls.push([...args]);
@@ -66,7 +66,7 @@ function setup(options: { forwards?: ForwardTracker } = {}) {
     sleep: async () => undefined,
     ...(options.forwards === undefined ? {} : { forwards: options.forwards }),
   };
-  const s = new ScrcpySession("SERIAL", deps, (event) => events.push(event));
+  const s = new ScrcpySession("SERIAL", deps, (event) => events.push(event), options.session);
   return { s, events, adbCalls, server, spawnAdb, controlWrites, pushVideo: (bytes: number[]) => video?.push(Buffer.from(bytes)) };
 }
 
@@ -85,6 +85,30 @@ describe("ScrcpySession", () => {
     expect(events[1]).toEqual({ type: "status", status: "running" });
     expect(events[2]).toEqual({ type: "config", codec: "avc1.640028", width: 1080, height: 2400 });
     expect(s.size()).toEqual({ width: 1080, height: 2400 });
+  });
+
+  it("opens a room with new_display and sends start_app into the virtual display", async () => {
+    const { s, spawnAdb, controlWrites, pushVideo } = setup({
+      session: {
+        display: "room-1",
+        app: "com.example.app",
+        virtualDisplay: { width: 1080, height: 1920, dpi: 320 },
+      },
+    });
+    await s.start();
+    expect(spawnAdb.mock.calls[0]?.[0]).toContain("new_display=1080x1920/320");
+    expect(spawnAdb.mock.calls[0]?.[0]).toContain("control=true");
+
+    // start_app goes out as soon as the control socket is open, before any video frame.
+    const startApp = controlWrites.find((message) => message[0] === 16);
+    expect(startApp).toBeDefined();
+    expect(startApp?.[1]).toBe("com.example.app".length);
+    expect(startApp?.subarray(2).toString("utf8")).toBe("com.example.app");
+
+    pushVideo(keyFrame);
+    await new Promise((resolve) => setImmediate(resolve));
+    // Only one start_app message is sent for the room.
+    expect(controlWrites.filter((message) => message[0] === 16)).toHaveLength(1);
   });
 
   it("sends input on the control socket and cleans up on stop", async () => {

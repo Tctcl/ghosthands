@@ -1,26 +1,36 @@
-/** Canvases that have drawn at least one frame, by device serial. Agents' screenshots come from here. */
+import { MAIN_DISPLAY, screenKey } from "../../shared/screen.js";
+
+/** Canvases that have drawn at least one frame, by device serial and display. Agents' screenshots come from here. */
 const canvases = new Map<string, HTMLCanvasElement>();
 
-export function markDrawn(serial: string, canvas: HTMLCanvasElement): void {
-  canvases.set(serial, canvas);
+export function markDrawn(serial: string, canvas: HTMLCanvasElement, display: string = MAIN_DISPLAY): void {
+  canvases.set(screenKey(serial, display), canvas);
 }
 
-export function forget(serial: string, canvas: HTMLCanvasElement | null): void {
-  if (canvases.get(serial) === canvas) canvases.delete(serial);
+export function forget(serial: string, canvas: HTMLCanvasElement | null, display: string = MAIN_DISPLAY): void {
+  const key = screenKey(serial, display);
+  if (canvases.get(key) === canvas) canvases.delete(key);
 }
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /**
- * The current frame of a device's screen as a JPEG at the given size. Waits up to `waitMs`
- * for the screen to draw its first frame, since the main process may have just opened it.
+ * The current frame of a device screen (or room) as a JPEG at the given size. Waits up to
+ * `waitMs` for the screen to draw its first frame, since the main process may have just opened it.
  */
-export async function captureJpeg(serial: string, width: number, height: number, waitMs = 15_000): Promise<Uint8Array> {
+export async function captureJpeg(
+  serial: string,
+  width: number,
+  height: number,
+  display: string = MAIN_DISPLAY,
+  waitMs = 15_000,
+): Promise<Uint8Array> {
   const deadline = Date.now() + waitMs;
-  let canvas = canvases.get(serial);
+  const key = screenKey(serial, display);
+  let canvas = canvases.get(key);
   while (canvas === undefined && Date.now() < deadline) {
     await sleep(100);
-    canvas = canvases.get(serial);
+    canvas = canvases.get(key);
   }
   if (canvas === undefined) throw new Error("The screen isn't showing in Ghosthands yet. Try again in a moment.");
   const target = new OffscreenCanvas(width, height);

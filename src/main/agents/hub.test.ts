@@ -582,4 +582,20 @@ describe("AgentHub", () => {
     expect(secondDown).toMatchObject({ x: secondUp?.x, y: secondUp?.y, pointerId: secondUp?.pointerId });
     expect(new Set(touches.map((touch) => touch.pointerId))).toEqual(new Set([1, 2]));
   });
+
+  it("asks permission before an agent can use a phone camera or microphone", async () => {
+    const { hub, agent, events } = setup();
+    const device = await hub.requireCameraAccess(agent, undefined, "back_camera");
+    expect(device.serial).toBe("SERIAL1");
+    expect(events.some((event) => event.kind === "permission" && event.prompt.capability === "back_camera")).toBe(true);
+    await expect(
+      hub.requireCameraAccess(agent, undefined, "mic"),
+    ).resolves.toMatchObject({ serial: "SERIAL1" });
+    expect(events.some((event) => event.kind === "permission" && event.prompt.capability === "mic")).toBe(true);
+  });
+
+  it("refuses camera access when the user denies it", async () => {
+    const { hub, agent } = setup({ allow: false });
+    await expect(hub.requireCameraAccess(agent, undefined, "front_camera")).rejects.toThrow(/did not allow/);
+  });
 });

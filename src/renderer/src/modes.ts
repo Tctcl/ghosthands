@@ -1,5 +1,6 @@
 export const MODES = [
   { id: "agents", label: "Agents" },
+  { id: "grid", label: "Grid" },
   { id: "use", label: "Use" },
   { id: "camera", label: "Camera and audio" },
   { id: "games", label: "Games" },

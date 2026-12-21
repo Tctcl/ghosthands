@@ -1,15 +1,29 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createConnection } from "node:net";
-import { homedir } from "node:os";
+import { homedir, release } from "node:os";
 import { join } from "node:path";
-import { app, BrowserWindow, clipboard, globalShortcut, ipcMain, safeStorage, shell, type IpcMainEvent, type IpcMainInvokeEvent } from "electron";
+import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, safeStorage, shell, type IpcMainEvent, type IpcMainInvokeEvent } from "electron";
 import { z } from "zod";
 import scrcpyServer from "../../scrcpy-server.json";
 import type { AgentsEvent, TokenStorage } from "../shared/agents.js";
 import { IPC, type AdbDownloadResult, type AdbSetupInfo, type DeviceListResult } from "../shared/api.js";
+import type { CameraEvent, CameraModeInfo, CameraModeState } from "../shared/camera.js";
+import {
+  gamePackageSchema,
+  gameProfileSchema,
+  gameTouchBatchSchema,
+  parseGameProfileJson,
+  serializeGameProfile,
+  type GameForegroundResult,
+  type GameProfile,
+  type GameProfileDeleteResult,
+  type GameProfileExportResult,
+  type GameProfileResult,
+} from "../shared/games.js";
 import {
   macroIdSchema,
   type Macro,
+  type MacroBulkOutcome,
   type MacroDeleteResult,
   type MacroResult,
   type MacroRunOutcome,
@@ -18,8 +32,10 @@ import {
 import type { ScreenEvent } from "../shared/screen.js";
 import { resolveAdbPath } from "./adb-path.js";
 import { createAdbRunner, createAdbSpawner, listDevices, type AdbRunner, type AdbSpawner } from "./adb.js";
-import { parseConfig } from "./config.js";
+import { parseConfig, readPathEnv } from "./config.js";
 import { AgentHub } from "./agents/hub.js";
+import { createCameraBackends } from "./camera/factory.js";
+import { CameraManager } from "./camera/manager.js";
 import { TokenStore, type TokenCipher } from "./agents/store.js";
 import type { ClientEnv, ClientPlatform, McpConnection } from "./clients/clients.js";
 import {
@@ -30,6 +46,7 @@ import {
   type ClientResult,
 } from "./clients/configure.js";
 import { forwardFile, ForwardStore } from "./forwards.js";
+import { GameProfileStore, nodeGameProfileFiles } from "./games/store.js";
 import { MacroStore, nodeMacroFiles } from "./macros/store.js";
 import { startMcpHttp } from "./mcp/http.js";
 import { buildMcpServer } from "./mcp/tools.js";
@@ -37,15 +54,20 @@ import { installPlatformTools } from "./platform-tools/install.js";
 import { downloadedAdbPath } from "./platform-tools/paths.js";
 import { hasAcceptedTerms, rememberTermsAcceptance } from "./platform-tools/terms.js";
 import { ScreenManager } from "./screens.js";
+import { parseForegroundApp } from "./screen-state.js";
 import {
+  cameraSettingsSchema,
   captureResultSchema,
   configureClientsSchema,
   copyTextSchema,
   createMacroSchema,
   macroTargetAtSchema,
   promptIdSchema,
+  roomIdSchema,
+  runMacroManySchema,
   runMacroSchema,
   screenInputSchema,
+  screenQualitySchema,
   serialSchema,
   updateMacroSchema,
 } from "./validate.js";
@@ -58,6 +80,7 @@ const PAUSE_SHORTCUT = "CommandOrControl+Alt+P";
 const config = parseConfig(process.env);
 const dataDir = app.getPath("userData");
 const macroStore = new MacroStore(nodeMacroFiles(join(dataDir, "macros")));
+const gameStore = new GameProfileStore(nodeGameProfileFiles(join(dataDir, "games")));
 const adbLookup = { platform: process.platform, homeDir: homedir(), exists: existsSync, userDataDir: dataDir };
 let adbPath = resolveAdbPath(config, adbLookup);
 let directRunAdb = createAdbRunner(adbPath);
@@ -103,6 +126,32 @@ const screens = new ScreenManager(
     },
   },
 );
+
+function sendCameraEvent(event: CameraEvent): void {
+  for (const window of BrowserWindow.getAllWindows()) {
+    if (!window.isDestroyed()) window.webContents.send(IPC.cameraEvent, event);
+  }
+}
+
+const cameraBackends = createCameraBackends({
+  platform: process.platform,
+  osRelease: release(),
+  pathEnv: readPathEnv(),
+  exists: (path) => existsSync(path),
+});
+
+const camera = new CameraManager({
+  runAdb,
+  spawnAdb,
+  connect: (port) => createConnection({ host: "127.0.0.1", port }),
+  serverPath,
+  serverVersion: scrcpyServer.version,
+  virtualCamera: cameraBackends.virtualCamera,
+  audioSink: cameraBackends.audioSink,
+  emit: sendCameraEvent,
+  forwards,
+  log: (line) => console.error(line),
+});
 
 /** Only our own windows' top frames may talk to the hub. */
 function isTrusted(event: IpcMainEvent | IpcMainInvokeEvent): boolean {
@@ -207,40 +256,71 @@ ipcMain.handle(IPC.adbDownload, async (event, rawAcceptTerms: unknown): Promise<
   }
 });
 
-ipcMain.handle(IPC.startScreen, (event, rawSerial: unknown) => {
+function optionalRoom(raw: unknown): { readonly success: true; readonly data: string | undefined } | { readonly success: false } {
+  return roomIdSchema.optional().safeParse(raw ?? undefined);
+}
+
+ipcMain.handle(IPC.startScreen, (event, rawSerial: unknown, rawDisplay: unknown) => {
   const serial = serialSchema.safeParse(rawSerial);
-  if (!isTrusted(event) || !serial.success) return;
+  const display = optionalRoom(rawDisplay);
+  if (!isTrusted(event) || !serial.success || !display.success) return;
   if (!existsSync(serverPath)) {
     sendToWindows({
       serial: serial.data,
+      display: display.data ?? "main",
       kind: "status",
       status: "error",
       message: "scrcpy-server is missing. Run pnpm fetch:scrcpy, then try again.",
     });
     return;
   }
-  screens.start(serial.data);
+  screens.start(serial.data, display.data);
 });
 
-ipcMain.handle(IPC.stopScreen, (event, rawSerial: unknown) => {
+ipcMain.handle(IPC.stopScreen, (event, rawSerial: unknown, rawDisplay: unknown) => {
   const serial = serialSchema.safeParse(rawSerial);
-  if (!isTrusted(event) || !serial.success) return;
-  screens.stop(serial.data);
+  const display = optionalRoom(rawDisplay);
+  if (!isTrusted(event) || !serial.success || !display.success) return;
+  screens.stop(serial.data, display.data);
 });
 
-ipcMain.on(IPC.screenInput, (event, rawSerial: unknown, rawInput: unknown) => {
+ipcMain.handle(IPC.screenQuality, (event, raw: unknown) => {
+  if (!isTrusted(event)) return;
+  const parsed = screenQualitySchema.safeParse(raw);
+  if (!parsed.success) return;
+  screens.setQuality(parsed.data.serial, parsed.data.display, parsed.data.quality);
+});
+
+ipcMain.on(IPC.screenInput, (event, rawSerial: unknown, rawInput: unknown, rawDisplay: unknown) => {
   const serial = serialSchema.safeParse(rawSerial);
   const input = screenInputSchema.safeParse(rawInput);
-  if (!isTrusted(event) || !serial.success || !input.success) return;
+  const display = optionalRoom(rawDisplay);
+  if (!isTrusted(event) || !serial.success || !input.success || !display.success) return;
   if (input.data.kind === "clipboard" && input.data.action === "paste") {
     // The PC clipboard is read here, in main, and only for the user's own paste.
     clipboard
       .readText()
-      .then((text) => screens.paste(serial.data, text))
+      .then((text) => screens.paste(serial.data, text, display.data))
       .catch((error: unknown) => console.error("Could not read the PC clipboard:", error));
     return;
   }
-  screens.input(serial.data, input.data);
+  screens.input(serial.data, input.data, display.data);
+});
+
+// Games mode is the user's own input, sent as a batch of mapped touches per animation frame.
+ipcMain.on(IPC.gamesInput, (event, rawSerial: unknown, rawTouches: unknown) => {
+  const serial = serialSchema.safeParse(rawSerial);
+  const touches = gameTouchBatchSchema.safeParse(rawTouches);
+  if (!isTrusted(event) || !serial.success || !touches.success) return;
+  for (const touch of touches.data) {
+    screens.input(serial.data, {
+      kind: "touch",
+      action: touch.action,
+      x: touch.x,
+      y: touch.y,
+      pointerId: touch.pointerId,
+    });
+  }
 });
 
 void app.whenReady().then(() => {
@@ -254,7 +334,10 @@ void app.whenReady().then(() => {
   });
 });
 
-app.on("will-quit", () => screens.stopAll());
+app.on("will-quit", () => {
+  camera.stopAll();
+  screens.stopAll();
+});
 
 app.on("window-all-closed", () => {
   if (process.platform !== "darwin") {
@@ -427,16 +510,42 @@ ipcMain.handle(IPC.macrosDelete, (event, raw: unknown): MacroDeleteResult => {
   }
 });
 
-ipcMain.handle(IPC.macrosRun, async (event, rawSerial: unknown, rawId: unknown): Promise<MacroRunOutcome> => {
+ipcMain.handle(IPC.macrosRun, async (event, rawSerial: unknown, rawId: unknown, rawDisplay: unknown): Promise<MacroRunOutcome> => {
   if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
-  const parsed = runMacroSchema.safeParse({ serial: rawSerial, id: rawId });
+  const raw = {
+    serial: rawSerial,
+    id: rawId,
+    ...(rawDisplay === undefined || rawDisplay === null ? {} : { display: rawDisplay }),
+  };
+  const parsed = runMacroSchema.safeParse(raw);
   if (!parsed.success) return { ok: false, error: firstIssue(parsed.error) };
   try {
-    const result = await hub.runMacroAsUser(parsed.data.serial, parsed.data.id);
+    const result = await hub.runMacroAsUser(parsed.data.serial, parsed.data.id, {}, parsed.data.display);
     return { ok: true, result };
   } catch (error) {
     return { ok: false, error: errorText(error) };
   }
+});
+
+ipcMain.handle(
+  IPC.macrosRunMany,
+  async (event, rawTargets: unknown, rawId: unknown): Promise<MacroBulkOutcome> => {
+    if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
+    const parsed = runMacroManySchema.safeParse({ targets: rawTargets, id: rawId });
+    if (!parsed.success) return { ok: false, error: firstIssue(parsed.error) };
+    try {
+      return await hub.runMacroManyAsUser(parsed.data.targets, parsed.data.id);
+    } catch (error) {
+      return { ok: false, error: errorText(error) };
+    }
+  },
+);
+
+ipcMain.handle(IPC.roomsClose, (event, rawRoomId: unknown) => {
+  if (!isTrusted(event)) return;
+  const roomId = roomIdSchema.safeParse(rawRoomId);
+  if (!roomId.success) return;
+  hub.closeRoomAsUser(roomId.data);
 });
 
 ipcMain.handle(IPC.macrosTargetAt, async (event, rawSerial: unknown, rawPoint: unknown): Promise<MacroTarget | undefined> => {
@@ -446,6 +555,170 @@ ipcMain.handle(IPC.macrosTargetAt, async (event, rawSerial: unknown, rawPoint: u
   return hub.macroTargetAt(parsed.data.serial, parsed.data.point);
 });
 
+const UNAVAILABLE_INFO: CameraModeInfo = {
+  virtualCamera: { available: false, backend: "unsupported", reason: "Not allowed." },
+  virtualMic: { available: false, backend: "unsupported", reason: "Not allowed." },
+};
+const STOPPED_CAMERA_STATE: CameraModeState = { running: false, mic: false, phoneSpeaker: false };
+
+ipcMain.handle(IPC.cameraInfo, async (event): Promise<CameraModeInfo> => {
+  if (!isTrusted(event)) return UNAVAILABLE_INFO;
+  try {
+    return await camera.info();
+  } catch (error) {
+    const reason = errorText(error);
+    return {
+      virtualCamera: { available: false, backend: "unsupported", reason },
+      virtualMic: { available: false, backend: "unsupported", reason },
+    };
+  }
+});
+
+ipcMain.handle(IPC.cameraState, (event): CameraModeState => (isTrusted(event) ? camera.state() : STOPPED_CAMERA_STATE));
+
+ipcMain.handle(IPC.cameraList, async (event, rawSerial: unknown) => {
+  if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
+  const serial = serialSchema.safeParse(rawSerial);
+  if (!serial.success) return { ok: false, error: "That device serial is not valid." };
+  return camera.listCameras(serial.data);
+});
+
+ipcMain.handle(IPC.cameraStart, async (event, rawSettings: unknown) => {
+  if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
+  const settings = cameraSettingsSchema.safeParse(rawSettings);
+  if (!settings.success) return { ok: false, error: firstIssue(settings.error) };
+  if (!existsSync(serverPath)) {
+    return { ok: false, error: "scrcpy-server is missing. Run pnpm fetch:scrcpy, then try again." };
+  }
+  try {
+    await camera.start(settings.data);
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, error: errorText(error) };
+  }
+});
+
+ipcMain.handle(IPC.cameraStop, (event) => {
+  if (isTrusted(event)) camera.stop();
+});
+
+// ---- Games ----
+
+const gameProfileFilters = [{ name: "Game profile", extensions: ["json"] }];
+
+ipcMain.handle(IPC.gamesProfiles, (event): GameProfile[] => {
+  if (!isTrusted(event)) return [];
+  try {
+    return gameStore.list();
+  } catch (error) {
+    console.error("Could not list game profiles:", error);
+    return [];
+  }
+});
+
+ipcMain.handle(IPC.gamesSaveProfile, (event, raw: unknown): GameProfileResult => {
+  if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
+  const parsed = gameProfileSchema.safeParse(raw);
+  if (!parsed.success) return { ok: false, error: firstIssue(parsed.error) };
+  try {
+    return { ok: true, profile: gameStore.save(parsed.data) };
+  } catch (error) {
+    return { ok: false, error: errorText(error) };
+  }
+});
+
+ipcMain.handle(IPC.gamesDeleteProfile, (event, rawPackage: unknown): GameProfileDeleteResult => {
+  if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
+  const parsed = gamePackageSchema.safeParse(rawPackage);
+  if (!parsed.success) return { ok: false, error: "That is not a valid Android package name." };
+  try {
+    return gameStore.delete(parsed.data)
+      ? { ok: true }
+      : { ok: false, error: "That game profile is no longer saved. Refresh the list." };
+  } catch (error) {
+    return { ok: false, error: errorText(error) };
+  }
+});
+
+ipcMain.handle(IPC.gamesImportProfile, async (event): Promise<GameProfileResult> => {
+  if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
+  const parent = BrowserWindow.fromWebContents(event.sender);
+  const picked =
+    parent === null
+      ? await dialog.showOpenDialog({
+          title: "Import game profile",
+          filters: gameProfileFilters,
+          properties: ["openFile"],
+        })
+      : await dialog.showOpenDialog(parent, {
+          title: "Import game profile",
+          filters: gameProfileFilters,
+          properties: ["openFile"],
+        });
+  const file = picked.filePaths[0];
+  if (picked.canceled || file === undefined) {
+    return { ok: false, error: "No file was chosen.", cancelled: true };
+  }
+  try {
+    const text = readFileSync(file, "utf8");
+    if (text.length > 1_000_000) {
+      return { ok: false, error: "That file is too large. Game profiles are under 1 MB." };
+    }
+    const profile = parseGameProfileJson(text);
+    return { ok: true, profile: gameStore.save(profile) };
+  } catch (error) {
+    return { ok: false, error: errorText(error) };
+  }
+});
+
+ipcMain.handle(IPC.gamesExportProfile, async (event, rawPackage: unknown): Promise<GameProfileExportResult> => {
+  if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
+  const parsed = gamePackageSchema.safeParse(rawPackage);
+  if (!parsed.success) return { ok: false, error: "That is not a valid Android package name." };
+  let profile: GameProfile | undefined;
+  try {
+    profile = gameStore.get(parsed.data);
+  } catch (error) {
+    return { ok: false, error: errorText(error) };
+  }
+  if (profile === undefined) {
+    return { ok: false, error: `There is no saved game profile for ${parsed.data}. Save it first.` };
+  }
+  const parent = BrowserWindow.fromWebContents(event.sender);
+  const picked =
+    parent === null
+      ? await dialog.showSaveDialog({
+          title: "Export game profile",
+          defaultPath: `${profile.package}.json`,
+          filters: gameProfileFilters,
+        })
+      : await dialog.showSaveDialog(parent, {
+          title: "Export game profile",
+          defaultPath: `${profile.package}.json`,
+          filters: gameProfileFilters,
+        });
+  if (picked.canceled || picked.filePath === "") {
+    return { ok: false, error: "No file was chosen.", cancelled: true };
+  }
+  try {
+    writeFileSync(picked.filePath, serializeGameProfile(profile), "utf8");
+    return { ok: true, path: picked.filePath };
+  } catch (error) {
+    return { ok: false, error: errorText(error) };
+  }
+});
+
+ipcMain.handle(IPC.gamesForegroundApp, async (event, rawSerial: unknown): Promise<GameForegroundResult> => {
+  if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
+  const serial = serialSchema.safeParse(rawSerial);
+  if (!serial.success) return { ok: false, error: firstIssue(serial.error) };
+  try {
+    const output = await runAdb(["-s", serial.data, "shell", "dumpsys", "window"], { timeoutMs: 4000 });
+    return { ok: true, package: parseForegroundApp(output.toString("utf8"))?.app };
+  } catch (error) {
+    return { ok: false, error: errorText(error) };
+  }
+});
 void app.whenReady().then(async () => {
   globalShortcut.register(PAUSE_SHORTCUT, () => hub.setPaused(!hub.isPaused()));
   openTokens();

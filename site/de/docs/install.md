@@ -72,8 +72,10 @@ Smartphone dann neu und führe `adb kill-server` aus.
 
 ## Windows 10, Windows 11 und Linux
 
-Ghosthands hat vollen Funktionsumfang unter Windows 10, Windows 11 und Linux (x64). Im Modus Kamera, Mikrofon und
-Lautsprecher hängt das Backend der virtuellen Kamera vom Betriebssystem ab:
+Ghosthands hat vollen Funktionsumfang unter Windows 10, Windows 11 und Linux (x64). Im Modus Kamera und Audio läuft
+der Kamera-Kern heute, ist aber auf echter Hardware noch ungetestet: Live-Vorschau, die virtuelle Linux-Kamera über
+v4l2loopback und ffmpeg sowie Audio über VB-Cable unter Windows und virtuelle PipeWire-Geräte unter Linux. Die
+virtuelle Kamera unter Windows kommt mit dem nativen Helfer:
 
 - **Windows 11:** `MFCreateVirtualCamera` (Media Foundation, kein Fremdtreiber).
 - **Windows 10:** ein DirectShow-Filter für virtuelle Kameras (im Stil von OBS), der bei der Installation einmal mit
@@ -81,8 +83,8 @@ Lautsprecher hängt das Backend der virtuellen Kamera vom Betriebssystem ab:
   nicht.
 - **Linux:** v4l2loopback. Das installierst du selbst; fehlt es, zeigt die App einen Hinweis und verlinkt die Anleitung.
 
-Audio nutzt VB-Cable unter Windows und virtuelle PipeWire-Geräte unter Linux. Details stehen unter
-[Kamera, Mikrofon und Lautsprecher](../camera-and-audio/).
+Bis der native Helfer verfügbar ist, zeigt der Modus die virtuelle Kamera unter Windows als nicht verfügbar. Details
+stehen unter [Kamera, Mikrofon und Lautsprecher](../camera-and-audio/).
 
 ## Voraussetzungen
 

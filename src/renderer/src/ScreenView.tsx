@@ -5,11 +5,12 @@ import {
   type MacroKey,
   type MacroStep,
 } from "../../shared/macros.js";
-import { AndroidKey, toVideoPosition, type ScreenInput } from "../../shared/screen.js";
+import { AndroidKey, MAIN_DISPLAY, toVideoPosition, type ScreenInput } from "../../shared/screen.js";
 import { AgentCursors } from "./AgentCursors";
 import { forget, markDrawn } from "./capture";
+import { GameOverlay, type ScreenGameProps } from "./GameOverlay";
 
-type Status =
+export type ScreenStatus =
   | { readonly state: "starting" }
   | { readonly state: "running" }
   | { readonly state: "stopped" }
@@ -55,15 +56,21 @@ export interface ScreenRecordControl {
   readonly onStep: (step: MacroStep) => void;
 }
 
-/** A device's main screen, live, with touch, scroll and keyboard input from the user. */
+/** A device's main screen or one room display, live, with touch, scroll and keyboard input from the user. */
 export function ScreenView({
   serial,
+  display = MAIN_DISPLAY,
   name,
   record,
+  onStatus,
+  game,
 }: {
   serial: string;
+  display?: string;
   name: string;
   record?: ScreenRecordControl;
+  onStatus?: (status: ScreenStatus) => void;
+  game?: ScreenGameProps;
 }) {
   // Each attempt is a fresh stream: retrying remounts LiveScreen.
   const [attempt, setAttempt] = useState(0);
@@ -71,29 +78,43 @@ export function ScreenView({
     <LiveScreen
       key={attempt}
       serial={serial}
+      display={display}
       name={name}
       onRetry={() => setAttempt((n) => n + 1)}
       {...(record === undefined ? {} : { record })}
+      {...(onStatus === undefined ? {} : { onStatus })}
+      {...(game === undefined ? {} : { game })}
     />
   );
 }
 
 function LiveScreen({
   serial,
+  display,
   name,
   onRetry,
   record,
+  onStatus,
+  game,
 }: {
   serial: string;
+  display: string;
   name: string;
   onRetry: () => void;
   record?: ScreenRecordControl;
+  onStatus?: (status: ScreenStatus) => void;
+  game?: ScreenGameProps;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const phoneRef = useRef<HTMLDivElement>(null);
   const sizeRef = useRef<{ width: number; height: number } | undefined>(undefined);
   const pressedRef = useRef(false);
   const gestureRef = useRef<{ x: number; y: number; at: number } | undefined>(undefined);
-  const [status, setStatus] = useState<Status>({ state: "starting" });
+  const [status, setStatus] = useState<ScreenStatus>({ state: "starting" });
+
+  useEffect(() => {
+    onStatus?.(status);
+  }, [status, onStatus]);
 
   useEffect(() => {
     let decoder: VideoDecoder | undefined;
@@ -108,18 +129,18 @@ function LiveScreen({
           canvas.height = frame.displayHeight;
         }
         context.drawImage(frame, 0, 0, canvas.width, canvas.height);
-        markDrawn(serial, canvas);
+        markDrawn(serial, canvas, display);
       }
       frame.close();
     };
 
     const unsubscribe = window.ghosthands.onScreenEvent((event) => {
-      if (event.serial !== serial) return;
+      if (event.serial !== serial || event.display !== display) return;
       switch (event.kind) {
         case "status":
           if (event.status === "error") {
             setStatus({ state: "error", message: event.message ?? "The screen stopped." });
-          } else if (event.status === "running" || event.status === "stopped") {
+          } else if (event.status === "running" || event.status === "stopped" || event.status === "starting") {
             setStatus({ state: event.status });
           }
           break;
@@ -141,19 +162,19 @@ function LiveScreen({
           break;
       }
     });
-    void window.ghosthands.startScreen(serial);
+    void window.ghosthands.startScreen(serial, display);
 
     const canvasAtMount = canvasRef.current;
     return () => {
       unsubscribe();
-      forget(serial, canvasAtMount);
-      void window.ghosthands.stopScreen(serial);
+      forget(serial, canvasAtMount, display);
+      void window.ghosthands.stopScreen(serial, display);
       if (decoder !== undefined && decoder.state !== "closed") decoder.close();
       sizeRef.current = undefined;
     };
-  }, [serial]);
+  }, [serial, display]);
 
-  const send = (input: ScreenInput) => window.ghosthands.sendInput(serial, input);
+  const send = (input: ScreenInput) => window.ghosthands.sendInput(serial, input, display);
 
   const position = (event: { clientX: number; clientY: number }) => {
     const canvas = canvasRef.current;
@@ -163,6 +184,7 @@ function LiveScreen({
   };
 
   const onPointerDown = (event: PointerEvent<HTMLCanvasElement>) => {
+    if (game !== undefined) return;
     const at = position(event);
     if (at === undefined || event.button !== 0) return;
     event.currentTarget.setPointerCapture(event.pointerId);
@@ -173,13 +195,13 @@ function LiveScreen({
   };
 
   const onPointerMove = (event: PointerEvent<HTMLCanvasElement>) => {
-    if (!pressedRef.current) return;
+    if (game !== undefined || !pressedRef.current) return;
     const at = position(event);
     if (at !== undefined) send({ kind: "touch", action: "move", ...at });
   };
 
   const onPointerUp = (event: PointerEvent<HTMLCanvasElement>) => {
-    if (!pressedRef.current) return;
+    if (game !== undefined || !pressedRef.current) return;
     pressedRef.current = false;
     const at = position(event);
     const start = gestureRef.current;
@@ -199,12 +221,14 @@ function LiveScreen({
   };
 
   const onWheel = (event: WheelEvent<HTMLCanvasElement>) => {
+    if (game !== undefined) return;
     const at = position(event);
     if (at === undefined) return;
     send({ kind: "scroll", ...at, dx: scrollSteps(event.deltaX), dy: scrollSteps(event.deltaY) });
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (game !== undefined) return;
     if (event.altKey) return;
     if (event.ctrlKey || event.metaKey) {
       const shortcut = ctrlShortcut(event.key);
@@ -237,10 +261,15 @@ function LiveScreen({
   return (
     <div className="screen">
       <div
-        className="phone"
+        ref={phoneRef}
+        className={game === undefined ? "phone" : "phone game-phone"}
         tabIndex={0}
         role="application"
-        aria-label={`Screen of ${name}. Click to use it; typing goes to the phone.`}
+        aria-label={
+          game === undefined
+            ? `Screen of ${name}. Click to use it; typing goes to the phone.`
+            : `Screen of ${name}. Game controls are active.`
+        }
         onKeyDown={onKeyDown}
       >
         <canvas
@@ -252,7 +281,10 @@ function LiveScreen({
           onPointerCancel={onPointerUp}
           onWheel={onWheel}
         />
-        {status.state === "running" && <AgentCursors serial={serial} canvasRef={canvasRef} />}
+        {status.state === "running" && game !== undefined && (
+          <GameOverlay serial={serial} canvasRef={canvasRef} phoneRef={phoneRef} game={game} />
+        )}
+        {status.state === "running" && <AgentCursors serial={serial} display={display} canvasRef={canvasRef} />}
         {status.state !== "running" && (
           <div className="screen-status">
             {status.state === "error" ? (

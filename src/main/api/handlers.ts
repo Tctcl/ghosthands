@@ -95,21 +95,59 @@ export function callerName(raw: string | readonly string[] | undefined): string 
 }
 
 const serial = serialSchema.optional();
+const display = z
+  .string()
+  .min(1)
+  .max(64)
+  .regex(/^[A-Za-z0-9._:-]+$/, "not a room or display id")
+  .optional();
+const displayFields = { display, room: display };
 const coordinate = z.number().int().min(0).max(16384);
 const thenUiTree = z.boolean().optional();
+const packageName = z.string().regex(/^[A-Za-z][\w]*(\.[A-Za-z][\w]*)+$/, "a package name such as com.android.chrome");
 
-const serialQuerySchema = z.object({ serial }).strict();
+function targetDisplay(value: { readonly display?: string | undefined; readonly room?: string | undefined }): string | undefined {
+  return value.display ?? value.room;
+}
+
+const serialQuerySchema = z.object({ serial, ...displayFields }).strict();
 const devicesQuerySchema = z.object({}).strict();
 const packagesQuerySchema = z
   .object({
     serial,
+    ...displayFields,
     third_party_only: z.enum(["true", "false"]).optional(),
   })
   .strict();
 
+const openRoomBodySchema = z
+  .object({
+    serial,
+    device: serial,
+    package: packageName.optional(),
+    app: packageName.optional(),
+    width: z.number().int().min(200).max(4096).optional(),
+    height: z.number().int().min(200).max(4096).optional(),
+    dpi: z.number().int().min(72).max(1000).optional(),
+  })
+  .strict()
+  .refine((value) => (value.package ?? value.app) !== undefined, {
+    message: "give package (or app) with an app package name",
+    path: ["package"],
+  });
+
+const closeRoomBodySchema = z
+  .object({ room: display, display })
+  .strict()
+  .refine((value) => (value.room ?? value.display) !== undefined, {
+    message: "give a room id from /rooms",
+    path: ["room"],
+  });
+
 const tapBodySchema = z
   .object({
     serial,
+    ...displayFields,
     x: coordinate,
     y: coordinate,
     then_ui_tree: thenUiTree,
@@ -119,6 +157,7 @@ const tapBodySchema = z
 const tapElementBodySchema = z
   .object({
     serial,
+    ...displayFields,
     index: z.number().int().min(1),
     then_ui_tree: thenUiTree,
   })
@@ -127,6 +166,7 @@ const tapElementBodySchema = z
 const longPressBodySchema = z
   .object({
     serial,
+    ...displayFields,
     x: coordinate,
     y: coordinate,
     duration_ms: z.number().int().min(100).max(10_000).default(600),
@@ -136,6 +176,7 @@ const longPressBodySchema = z
 const swipeBodySchema = z
   .object({
     serial,
+    ...displayFields,
     x1: coordinate,
     y1: coordinate,
     x2: coordinate,
@@ -148,6 +189,7 @@ const swipeBodySchema = z
 const scrollBodySchema = z
   .object({
     serial,
+    ...displayFields,
     direction: z.enum(SCROLL_DIRECTIONS),
     amount: z.enum(SCROLL_AMOUNTS),
     x: coordinate.optional(),
@@ -163,16 +205,18 @@ const scrollBodySchema = z
 const typeTextBodySchema = z
   .object({
     serial,
+    ...displayFields,
     text: z.string().min(1).max(2000),
     then_ui_tree: thenUiTree,
   })
   .strict();
 
-const clearTextBodySchema = z.object({ serial }).strict();
+const clearTextBodySchema = z.object({ serial, ...displayFields }).strict();
 
 const keyBodySchema = z
   .object({
     serial,
+    ...displayFields,
     key: z.enum(AGENT_KEY_NAMES),
     then_ui_tree: thenUiTree,
   })
@@ -181,7 +225,8 @@ const keyBodySchema = z
 const launchAppBodySchema = z
   .object({
     serial,
-    package: z.string().regex(/^[A-Za-z][\w]*(\.[A-Za-z][\w]*)+$/, "a package name such as com.android.chrome"),
+    ...displayFields,
+    package: packageName,
     then_ui_tree: thenUiTree,
   })
   .strict();
@@ -189,6 +234,7 @@ const launchAppBodySchema = z
 const openUriBodySchema = z
   .object({
     serial,
+    ...displayFields,
     uri: uriSchema,
   })
   .strict();
@@ -196,6 +242,7 @@ const openUriBodySchema = z
 const openSettingsBodySchema = z
   .object({
     serial,
+    ...displayFields,
     page: settingsPageSchema,
   })
   .strict();
@@ -206,6 +253,7 @@ const runMacroBodySchema = z
   .object({
     name: z.string().trim().min(1).max(100),
     serial,
+    ...displayFields,
     params: z.record(z.string(), z.string()).optional(),
   })
   .strict();
@@ -227,9 +275,10 @@ async function actionResult(
   agent: AgentSession,
   device: Device,
   settle: boolean | undefined,
+  roomDisplay?: string,
 ): Promise<ActionResult> {
   if (settle !== true) return { device };
-  return { device, ui_tree: await deps.hub.settleUiTree(agent, device) };
+  return { device, ui_tree: await deps.hub.settleUiTree(agent, device, roomDisplay) };
 }
 
 interface RouteDefinition extends ApiRoute {
@@ -249,11 +298,47 @@ const ROUTES: readonly RouteDefinition[] = [
   },
   {
     method: "GET",
+    path: "/api/v1/rooms",
+    run: (_deps, request) => {
+      parse(devicesQuerySchema, queryRecord(request.query), "query");
+      return jsonResponse(200, { rooms: _deps.hub.listRooms() });
+    },
+  },
+  {
+    method: "POST",
+    path: "/api/v1/open-room",
+    run: async (deps, request) => {
+      const body = parse(openRoomBodySchema, request.body, "body");
+      const agent = deps.agentFor(request.caller);
+      const app = body.package ?? body.app;
+      if (app === undefined) throw new RequestError(400, "Invalid body: give package (or app).");
+      const room = await deps.hub.openRoom(agent, body.serial ?? body.device, app, {
+        ...(body.width === undefined ? {} : { width: body.width }),
+        ...(body.height === undefined ? {} : { height: body.height }),
+        ...(body.dpi === undefined ? {} : { dpi: body.dpi }),
+      });
+      return jsonResponse(200, { room });
+    },
+  },
+  {
+    method: "POST",
+    path: "/api/v1/close-room",
+    run: async (deps, request) => {
+      const body = parse(closeRoomBodySchema, request.body, "body");
+      const agent = deps.agentFor(request.caller);
+      const roomId = body.room ?? body.display;
+      if (roomId === undefined) throw new RequestError(400, "Invalid body: give a room id.");
+      await deps.hub.closeRoom(agent, roomId);
+      return jsonResponse(200, { ok: true });
+    },
+  },
+  {
+    method: "GET",
     path: "/api/v1/screenshot",
     run: async (deps, request) => {
       const query = parse(serialQuerySchema, queryRecord(request.query), "query");
       const agent = deps.agentFor(request.caller);
-      const shot = await deps.hub.screenshot(agent, query.serial);
+      const shot = await deps.hub.screenshot(agent, query.serial, targetDisplay(query));
       const headers: Record<string, string> = {
         "content-type": "image/jpeg",
         "X-Screen-Width": String(shot.size.width),
@@ -270,7 +355,7 @@ const ROUTES: readonly RouteDefinition[] = [
       const query = parse(serialQuerySchema, queryRecord(request.query), "query");
       const agent = deps.agentFor(request.caller);
       const tree: { device: Device; size: { width: number; height: number }; elements: readonly UiTreeElement[] } =
-        await deps.hub.uiTreeElements(agent, query.serial);
+        await deps.hub.uiTreeElements(agent, query.serial, targetDisplay(query));
       return jsonResponse(200, {
         device: tree.device,
         width: tree.size.width,
@@ -285,7 +370,7 @@ const ROUTES: readonly RouteDefinition[] = [
     run: async (deps, request) => {
       const query = parse(serialQuerySchema, queryRecord(request.query), "query");
       const agent = deps.agentFor(request.caller);
-      const state: ScreenState = await deps.hub.screenState(agent, query.serial);
+      const state: ScreenState = await deps.hub.screenState(agent, query.serial, targetDisplay(query));
       return jsonResponse(200, state);
     },
   },
@@ -296,7 +381,7 @@ const ROUTES: readonly RouteDefinition[] = [
       const query = parse(packagesQuerySchema, queryRecord(request.query), "query");
       const agent = deps.agentFor(request.caller);
       const thirdPartyOnly = query.third_party_only === undefined ? true : query.third_party_only === "true";
-      const result = await deps.hub.listPackages(agent, query.serial, thirdPartyOnly);
+      const result = await deps.hub.listPackages(agent, query.serial, thirdPartyOnly, targetDisplay(query));
       return jsonResponse(200, { device: result.device, packages: result.packages });
     },
   },
@@ -306,8 +391,8 @@ const ROUTES: readonly RouteDefinition[] = [
     run: async (deps, request) => {
       const body = parse(tapBodySchema, request.body, "body");
       const agent = deps.agentFor(request.caller);
-      const device = await deps.hub.tap(agent, body.serial, { x: body.x, y: body.y });
-      return jsonResponse(200, await actionResult(deps, agent, device, body.then_ui_tree));
+      const device = await deps.hub.tap(agent, body.serial, { x: body.x, y: body.y }, targetDisplay(body));
+      return jsonResponse(200, await actionResult(deps, agent, device, body.then_ui_tree, targetDisplay(body)));
     },
   },
   {
@@ -316,8 +401,8 @@ const ROUTES: readonly RouteDefinition[] = [
     run: async (deps, request) => {
       const body = parse(tapElementBodySchema, request.body, "body");
       const agent = deps.agentFor(request.caller);
-      const device = await deps.hub.tapElement(agent, body.serial, body.index);
-      return jsonResponse(200, await actionResult(deps, agent, device, body.then_ui_tree));
+      const device = await deps.hub.tapElement(agent, body.serial, body.index, targetDisplay(body));
+      return jsonResponse(200, await actionResult(deps, agent, device, body.then_ui_tree, targetDisplay(body)));
     },
   },
   {
@@ -326,7 +411,13 @@ const ROUTES: readonly RouteDefinition[] = [
     run: async (deps, request) => {
       const body = parse(longPressBodySchema, request.body, "body");
       const agent = deps.agentFor(request.caller);
-      const device = await deps.hub.longPress(agent, body.serial, { x: body.x, y: body.y }, body.duration_ms);
+      const device = await deps.hub.longPress(
+        agent,
+        body.serial,
+        { x: body.x, y: body.y },
+        body.duration_ms,
+        targetDisplay(body),
+      );
       return jsonResponse(200, await actionResult(deps, agent, device, undefined));
     },
   },
@@ -342,8 +433,9 @@ const ROUTES: readonly RouteDefinition[] = [
         { x: body.x1, y: body.y1 },
         { x: body.x2, y: body.y2 },
         body.duration_ms,
+        targetDisplay(body),
       );
-      return jsonResponse(200, await actionResult(deps, agent, device, body.then_ui_tree));
+      return jsonResponse(200, await actionResult(deps, agent, device, body.then_ui_tree, targetDisplay(body)));
     },
   },
   {
@@ -353,8 +445,8 @@ const ROUTES: readonly RouteDefinition[] = [
       const body = parse(scrollBodySchema, request.body, "body");
       const agent = deps.agentFor(request.caller);
       const at = body.x !== undefined && body.y !== undefined ? { x: body.x, y: body.y } : undefined;
-      const device = await deps.hub.scroll(agent, body.serial, body.direction, body.amount, at);
-      return jsonResponse(200, await actionResult(deps, agent, device, body.then_ui_tree));
+      const device = await deps.hub.scroll(agent, body.serial, body.direction, body.amount, at, targetDisplay(body));
+      return jsonResponse(200, await actionResult(deps, agent, device, body.then_ui_tree, targetDisplay(body)));
     },
   },
   {
@@ -363,8 +455,8 @@ const ROUTES: readonly RouteDefinition[] = [
     run: async (deps, request) => {
       const body = parse(typeTextBodySchema, request.body, "body");
       const agent = deps.agentFor(request.caller);
-      const device = await deps.hub.typeText(agent, body.serial, body.text);
-      return jsonResponse(200, await actionResult(deps, agent, device, body.then_ui_tree));
+      const device = await deps.hub.typeText(agent, body.serial, body.text, targetDisplay(body));
+      return jsonResponse(200, await actionResult(deps, agent, device, body.then_ui_tree, targetDisplay(body)));
     },
   },
   {
@@ -373,7 +465,7 @@ const ROUTES: readonly RouteDefinition[] = [
     run: async (deps, request) => {
       const body = parse(clearTextBodySchema, request.body, "body");
       const agent = deps.agentFor(request.caller);
-      const device = await deps.hub.clearText(agent, body.serial);
+      const device = await deps.hub.clearText(agent, body.serial, targetDisplay(body));
       return jsonResponse(200, await actionResult(deps, agent, device, undefined));
     },
   },
@@ -383,8 +475,8 @@ const ROUTES: readonly RouteDefinition[] = [
     run: async (deps, request) => {
       const body = parse(keyBodySchema, request.body, "body");
       const agent = deps.agentFor(request.caller);
-      const device = await deps.hub.key(agent, body.serial, body.key);
-      return jsonResponse(200, await actionResult(deps, agent, device, body.then_ui_tree));
+      const device = await deps.hub.key(agent, body.serial, body.key, targetDisplay(body));
+      return jsonResponse(200, await actionResult(deps, agent, device, body.then_ui_tree, targetDisplay(body)));
     },
   },
   {
@@ -393,8 +485,8 @@ const ROUTES: readonly RouteDefinition[] = [
     run: async (deps, request) => {
       const body = parse(launchAppBodySchema, request.body, "body");
       const agent = deps.agentFor(request.caller);
-      const device = await deps.hub.launchApp(agent, body.serial, body.package);
-      return jsonResponse(200, await actionResult(deps, agent, device, body.then_ui_tree));
+      const device = await deps.hub.launchApp(agent, body.serial, body.package, targetDisplay(body));
+      return jsonResponse(200, await actionResult(deps, agent, device, body.then_ui_tree, targetDisplay(body)));
     },
   },
   {
@@ -403,7 +495,7 @@ const ROUTES: readonly RouteDefinition[] = [
     run: async (deps, request) => {
       const body = parse(openUriBodySchema, request.body, "body");
       const agent = deps.agentFor(request.caller);
-      const device = await deps.hub.openUri(agent, body.serial, body.uri);
+      const device = await deps.hub.openUri(agent, body.serial, body.uri, targetDisplay(body));
       return jsonResponse(200, await actionResult(deps, agent, device, undefined));
     },
   },
@@ -413,7 +505,7 @@ const ROUTES: readonly RouteDefinition[] = [
     run: async (deps, request) => {
       const body = parse(openSettingsBodySchema, request.body, "body");
       const agent = deps.agentFor(request.caller);
-      const device = await deps.hub.openSettings(agent, body.serial, body.page);
+      const device = await deps.hub.openSettings(agent, body.serial, body.page, targetDisplay(body));
       return jsonResponse(200, await actionResult(deps, agent, device, undefined));
     },
   },
@@ -432,7 +524,7 @@ const ROUTES: readonly RouteDefinition[] = [
     run: async (deps, request) => {
       const body = parse(runMacroBodySchema, request.body, "body");
       const agent = deps.agentFor(request.caller);
-      const result = await deps.hub.runMacro(agent, body.serial, body.name, body.params ?? {});
+      const result = await deps.hub.runMacro(agent, body.serial, body.name, body.params ?? {}, targetDisplay(body));
       return jsonResponse(200, result);
     },
   },

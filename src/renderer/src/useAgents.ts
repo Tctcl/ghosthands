@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import type { ActivityEntry, AgentsState, PermissionPrompt } from "../../shared/agents.js";
+import type { Room } from "../../shared/rooms.js";
+import { MAIN_DISPLAY } from "../../shared/screen.js";
 import { captureJpeg } from "./capture";
 
 const MAX_ACTIVITY = 50;
@@ -8,37 +10,53 @@ export interface AgentsView {
   readonly state: AgentsState | undefined;
   readonly activity: readonly ActivityEntry[];
   readonly prompts: readonly PermissionPrompt[];
+  readonly rooms: readonly Room[];
   readonly answer: (id: string, allow: boolean) => void;
 }
 
 /**
- * Agents as the window sees them. Also does two jobs for the main process: opens a device's
- * screen when an agent needs it, and returns screenshots from the screens it shows.
+ * Agents as the window sees them. Also does jobs for the main process: opens a screen
+ * (or room) when an agent needs it, and returns screenshots from the screens it shows.
  */
-export function useAgents(openScreen: (serial: string) => void, onAction: (serial: string) => void): AgentsView {
+export function useAgents(
+  openScreen: (serial: string, display?: string, room?: Room) => void,
+  closeScreen: (serial: string, display: string) => void,
+  onAction: (serial: string, display: string) => void,
+): AgentsView {
   const [state, setState] = useState<AgentsState>();
   const [activity, setActivity] = useState<readonly ActivityEntry[]>([]);
   const [prompts, setPrompts] = useState<readonly PermissionPrompt[]>([]);
+  const [rooms, setRooms] = useState<readonly Room[]>([]);
 
   useEffect(() => {
-    void window.ghosthands.agentsState().then(setState);
+    void window.ghosthands.agentsState().then((next) => {
+      setState(next);
+      setRooms(next.rooms);
+    });
     return window.ghosthands.onAgentsEvent((event) => {
       switch (event.kind) {
         case "state":
           setState(event.state);
+          setRooms(event.state.rooms);
+          break;
+        case "rooms":
+          setRooms(event.rooms);
           break;
         case "activity":
           setActivity((list) => [event.entry, ...list].slice(0, MAX_ACTIVITY));
           break;
         case "permission":
           setPrompts((list) => [...list, event.prompt]);
-          openScreen(event.prompt.serial);
+          openScreen(event.prompt.serial, MAIN_DISPLAY);
           break;
         case "openScreen":
-          openScreen(event.serial);
+          openScreen(event.serial, event.display, event.room);
+          break;
+        case "closeScreen":
+          closeScreen(event.serial, event.display);
           break;
         case "capture":
-          captureJpeg(event.serial, event.width, event.height).then(
+          captureJpeg(event.serial, event.width, event.height, event.display).then(
             (data) => window.ghosthands.sendCapture({ id: event.id, ok: true, data }),
             (error: unknown) =>
               window.ghosthands.sendCapture({
@@ -49,16 +67,16 @@ export function useAgents(openScreen: (serial: string) => void, onAction: (seria
           );
           break;
         case "action":
-          onAction(event.action.serial);
+          onAction(event.action.serial, event.action.display ?? MAIN_DISPLAY);
           break;
       }
     });
-  }, [openScreen, onAction]);
+  }, [openScreen, closeScreen, onAction]);
 
   const answer = (id: string, allow: boolean) => {
     window.ghosthands.answerPermission(id, allow);
     setPrompts((list) => list.filter((p) => p.id !== id));
   };
 
-  return { state, activity, prompts, answer };
+  return { state, activity, prompts, rooms, answer };
 }
