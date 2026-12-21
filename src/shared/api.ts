@@ -7,6 +7,18 @@ export type DeviceListResult =
   | { readonly ok: true; readonly devices: readonly Device[] }
   | { readonly ok: false; readonly error: string };
 
+/** Whether Ghosthands can download platform-tools itself, and whether Google's terms were accepted. */
+export interface AdbSetupInfo {
+  readonly supported: boolean;
+  readonly termsAccepted: boolean;
+  readonly installed: boolean;
+}
+
+/** What happened when Ghosthands tried to download platform-tools. */
+export type AdbDownloadResult =
+  | { readonly ok: true }
+  | { readonly ok: false; readonly error: string };
+
 /** An MCP client Ghosthands can detect and configure. */
 export interface ClientInfo {
   readonly id: string;
@@ -26,6 +38,10 @@ export interface ConfigureClientResult {
 /** What the preload script exposes to the renderer as `window.ghosthands`. */
 export interface GhosthandsApi {
   listDevices(): Promise<DeviceListResult>;
+  /** Checks whether the one-click adb download is available and whether Google's terms were accepted. */
+  adbSetupInfo(): Promise<AdbSetupInfo>;
+  /** Downloads Google's platform-tools into the app's data folder. acceptTerms records acceptance of Google's terms. */
+  downloadAdb(acceptTerms: boolean): Promise<AdbDownloadResult>;
   /** Starts streaming a device's main screen. Progress and video arrive as screen events. */
   startScreen(serial: string): Promise<void>;
   stopScreen(serial: string): Promise<void>;
@@ -51,6 +67,8 @@ export interface GhosthandsApi {
 
 export const IPC = {
   listDevices: "devices:list",
+  adbSetup: "adb:setup",
+  adbDownload: "adb:download",
   startScreen: "screen:start",
   stopScreen: "screen:stop",
   screenInput: "screen:input",

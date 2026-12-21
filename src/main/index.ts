@@ -3,12 +3,13 @@ import { createConnection } from "node:net";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { app, BrowserWindow, clipboard, globalShortcut, ipcMain, safeStorage, shell, type IpcMainEvent, type IpcMainInvokeEvent } from "electron";
+import { z } from "zod";
 import scrcpyServer from "../../scrcpy-server.json";
 import type { AgentsEvent, TokenStorage } from "../shared/agents.js";
-import { IPC, type DeviceListResult } from "../shared/api.js";
+import { IPC, type AdbDownloadResult, type AdbSetupInfo, type DeviceListResult } from "../shared/api.js";
 import type { ScreenEvent } from "../shared/screen.js";
 import { resolveAdbPath } from "./adb-path.js";
-import { createAdbRunner, createAdbSpawner, listDevices } from "./adb.js";
+import { createAdbRunner, createAdbSpawner, listDevices, type AdbRunner, type AdbSpawner } from "./adb.js";
 import { parseConfig } from "./config.js";
 import { AgentHub } from "./agents/hub.js";
 import { TokenStore, type TokenCipher } from "./agents/store.js";
@@ -23,6 +24,9 @@ import {
 import { forwardFile, ForwardStore } from "./forwards.js";
 import { startMcpHttp } from "./mcp/http.js";
 import { buildMcpServer } from "./mcp/tools.js";
+import { installPlatformTools } from "./platform-tools/install.js";
+import { downloadedAdbPath } from "./platform-tools/paths.js";
+import { hasAcceptedTerms, rememberTermsAcceptance } from "./platform-tools/terms.js";
 import { ScreenManager } from "./screens.js";
 import {
   captureResultSchema,
@@ -39,8 +43,14 @@ const SCREENSHOT_MAX_SIDE = 1280;
 const PAUSE_SHORTCUT = "CommandOrControl+Alt+P";
 
 const config = parseConfig(process.env);
-const adbPath = resolveAdbPath(config, { platform: process.platform, homeDir: homedir(), exists: existsSync });
-const runAdb = createAdbRunner(adbPath);
+const dataDir = app.getPath("userData");
+const adbLookup = { platform: process.platform, homeDir: homedir(), exists: existsSync, userDataDir: dataDir };
+let adbPath = resolveAdbPath(config, adbLookup);
+let directRunAdb = createAdbRunner(adbPath);
+let directSpawnAdb = createAdbSpawner(adbPath);
+/** Delegates pick up a downloaded adb after it is installed, without a restart. */
+const runAdb: AdbRunner = (args, options) => directRunAdb(args, options);
+const spawnAdb: AdbSpawner = (args) => directSpawnAdb(args);
 const clientPlatform: ClientPlatform =
   process.platform === "win32" || process.platform === "darwin" ? process.platform : "linux";
 const clientEnv: ClientEnv = {
@@ -59,13 +69,12 @@ function sendToWindows(event: ScreenEvent): void {
   }
 }
 
-const dataDir = app.getPath("userData");
 const forwards = new ForwardStore(forwardFile(join(dataDir, "forwards.json")));
 
 const screens = new ScreenManager(
   {
     runAdb,
-    spawnAdb: createAdbSpawner(adbPath),
+    spawnAdb,
     connect: (port) => createConnection({ host: "127.0.0.1", port }),
     serverPath,
     serverVersion: scrcpyServer.version,
@@ -129,6 +138,58 @@ ipcMain.handle(IPC.listDevices, async (event): Promise<DeviceListResult> => {
     return { ok: true, devices: await listDevices(runAdb) };
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : String(error) };
+  }
+});
+
+const adbDownloadSchema = z.boolean();
+let installingPlatformTools = false;
+
+function refreshAdbPath(): void {
+  adbPath = resolveAdbPath(config, adbLookup);
+  directRunAdb = createAdbRunner(adbPath);
+  directSpawnAdb = createAdbSpawner(adbPath);
+}
+
+ipcMain.handle(IPC.adbSetup, (event): AdbSetupInfo => {
+  if (!isTrusted(event)) return { supported: false, termsAccepted: false, installed: false };
+  return {
+    supported: process.platform === "win32",
+    termsAccepted: hasAcceptedTerms(dataDir),
+    installed: existsSync(downloadedAdbPath(dataDir)),
+  };
+});
+
+ipcMain.handle(IPC.adbDownload, async (event, rawAcceptTerms: unknown): Promise<AdbDownloadResult> => {
+  const acceptTerms = adbDownloadSchema.safeParse(rawAcceptTerms);
+  if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
+  if (!acceptTerms.success) return { ok: false, error: "Not allowed." };
+  if (process.platform !== "win32") {
+    return {
+      ok: false,
+      error: "Automatic download works on Windows 11 only. Install Android platform tools yourself, or set ADB_PATH.",
+    };
+  }
+  if (acceptTerms.data) {
+    try {
+      rememberTermsAcceptance(dataDir);
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : String(error) };
+    }
+  } else if (!hasAcceptedTerms(dataDir)) {
+    return { ok: false, error: "Google's terms haven't been accepted yet. Accept them to download platform-tools." };
+  }
+  if (installingPlatformTools) {
+    return { ok: false, error: "A platform-tools download is already running. Wait for it to finish." };
+  }
+  installingPlatformTools = true;
+  try {
+    await installPlatformTools({ userDataDir: dataDir });
+    refreshAdbPath();
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : String(error) };
+  } finally {
+    installingPlatformTools = false;
   }
 });
 
@@ -297,6 +358,7 @@ void app.whenReady().then(async () => {
   try {
     await startMcpHttp({
       port: config.mcpPort,
+      hub,
       checkToken: (token) => openTokens().matches(token),
       buildServer: (session) => buildMcpServer(session, hub),
       openSession: (session, clientName) => {

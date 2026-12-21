@@ -32,6 +32,43 @@ describe("resolveAdbPath", () => {
     expect(resolveAdbPath(none, { platform: "linux", homeDir: "/home/me", exists: (p) => p === linux })).toBe(linux);
   });
 
+  it("finds the downloaded platform-tools copy after SDK folders and before PATH", () => {
+    const local = "C:\\Users\\me\\AppData\\Local";
+    const userData = "C:\\Users\\me\\AppData\\Roaming\\Ghosthands";
+    const downloaded = join(userData, "platform-tools", "adb.exe");
+    const lookup = {
+      platform: "win32" as const,
+      homeDir: "C:\\Users\\me",
+      userDataDir: userData,
+      exists: (p: string) => p === downloaded,
+    };
+    expect(resolveAdbPath({ ...none, localAppData: local }, lookup)).toBe(downloaded);
+  });
+
+  it("prefers an SDK adb over the downloaded copy", () => {
+    const userData = "C:\\Users\\me\\AppData\\Roaming\\Ghosthands";
+    const downloaded = join(userData, "platform-tools", "adb.exe");
+    const sdk = join("C:\\Android", "platform-tools", "adb.exe");
+    const lookup = {
+      platform: "win32" as const,
+      homeDir: "C:\\Users\\me",
+      userDataDir: userData,
+      exists: (p: string) => p === downloaded || p === sdk,
+    };
+    expect(resolveAdbPath({ ...none, sdkRoots: ["C:\\Android"] }, lookup)).toBe(sdk);
+  });
+
+  it("prefers ADB_PATH over the downloaded copy", () => {
+    const userData = "/home/me/.config/Ghosthands";
+    const lookup = {
+      platform: "linux" as const,
+      homeDir: "/home/me",
+      userDataDir: userData,
+      exists: () => true,
+    };
+    expect(resolveAdbPath({ ...none, adbPath: "/custom/adb" }, lookup)).toBe("/custom/adb");
+  });
+
   it("falls back to adb on PATH", () => {
     expect(resolveAdbPath(none, { platform: "linux", homeDir: "/home/me", exists: () => false })).toBe("adb");
   });

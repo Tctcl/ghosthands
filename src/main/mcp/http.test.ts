@@ -54,6 +54,7 @@ describe("MCP HTTP sessions", () => {
     });
     const server = await startMcpHttp({
       port,
+      hub,
       checkToken: (candidate) => tokensEqual(candidate, token),
       openSession: (session, clientName) => {
         hub.openSession(session, clientName);

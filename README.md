@@ -31,6 +31,13 @@ cameras, microphone, device audio).
 
 Docs: <https://tctcl.de/apps/ghosthands/> · Website: <https://ghosthands.top>
 
+## What it does today
+
+- **Agents mode.** See every open device's screen, each agent's cursor, presence badges, the activity list and permission prompts. Agents connect over MCP on `127.0.0.1` with one token, and Ctrl+Alt+P pauses them.
+- **Use mode.** One large screen for using the phone yourself, with touch, scroll, keyboard, clipboard and Back, Home and Recents. Agent cursors and presence badges still show when an agent acts.
+- **Mode switch.** Pick Agents, Use, Camera and audio or Games from the top bar. The window remembers the last mode. Camera and audio and Games are placeholder pages for now.
+- **Screens.** Live tiles, device list and status, with screens starting only when you pick a device or an agent needs one.
+
 ## What it will do
 
 - **See every touch.** Each agent gets a cursor and a colour. Taps ripple,

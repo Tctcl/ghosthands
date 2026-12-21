@@ -14,7 +14,7 @@ import {
   parseWakefulness as parseScreenWakefulness,
   type ScreenState,
 } from "../screen-state.js";
-import { deviceSizeOf, extractDumpXml, formatUiTreeListing, parseUiDump } from "../ui-tree.js";
+import { deviceSizeOf, extractDumpXml, formatUiTreeListing, isInteresting, parseUiDump, type UiNode } from "../ui-tree.js";
 import { uriSchema, type SettingsPage } from "../validate.js";
 import {
   AGENT_KEYS,
@@ -31,6 +31,46 @@ import { PermissionBroker, type Answer, type Capability } from "./permissions.js
 /** An error whose message is meant for the agent. */
 export class AgentError extends Error {
   override name = "AgentError";
+}
+
+/** One useful element of the latest ui_tree, with its centre in screenshot coordinates. */
+export interface UiTreeElement {
+  readonly index: number;
+  readonly text: string;
+  readonly desc: string;
+  readonly id: string;
+  readonly class: string;
+  readonly center: Point;
+  readonly flags: readonly string[];
+}
+
+function uiTreeElementFlags(node: UiNode): string[] {
+  return [
+    node.clickable ? "clickable" : "",
+    node.scrollable ? "scrollable" : "",
+    node.focused ? "focused" : "",
+    node.checked === true ? "checked" : node.checked === false ? "unchecked" : "",
+    node.enabled ? "" : "disabled",
+  ].filter((flag) => flag !== "");
+}
+
+/** Builds the JSON elements matching the numbered ui_tree listing, in the same order and limits. */
+function uiTreeElementsFrom(nodes: readonly UiNode[], deviceSize: Size, centres: readonly Point[]): UiTreeElement[] {
+  const elements: UiTreeElement[] = [];
+  for (const [i, node] of nodes.filter((candidate) => isInteresting(candidate, deviceSize)).entries()) {
+    const center = centres[i];
+    if (center === undefined) break;
+    elements.push({
+      index: i + 1,
+      text: node.text,
+      desc: node.description,
+      id: node.resourceId,
+      class: node.className,
+      center,
+      flags: uiTreeElementFlags(node),
+    });
+  }
+  return elements;
 }
 
 /** The parts of ScreenManager the hub uses. */
@@ -369,6 +409,17 @@ export class AgentHub {
     });
   }
 
+  /** The latest ui_tree as structured elements, for the script API. Same numbers as the tool's listing. */
+  async uiTreeElements(
+    agent: AgentSession,
+    serial: string | undefined,
+  ): Promise<{ device: Device; size: Size; elements: readonly UiTreeElement[] }> {
+    return this.act(agent, serial, "view", "ui_tree", {}, async (device) => {
+      const { size, elements } = await this.readUiTree(agent, device);
+      return { device, size, elements };
+    });
+  }
+
   /** Waits for the screen to settle after an action, then reads a fresh ui_tree without a second log entry. */
   async settleUiTree(agent: AgentSession, device: Device): Promise<string> {
     return this.lockFor(device.serial).run(async () => {
@@ -378,7 +429,10 @@ export class AgentHub {
   }
 
   /** Cuts the current UI tree, remembers its numbered elements and returns the text for the agent. */
-  private async readUiTree(agent: AgentSession, device: Device): Promise<{ text: string; size: Size }> {
+  private async readUiTree(
+    agent: AgentSession,
+    device: Device,
+  ): Promise<{ text: string; size: Size; elements: readonly UiTreeElement[] }> {
     const size = await this.ensureShotSize(device.serial);
     const xml = await this.dumpUi(device.serial);
     if (xml === undefined) {
@@ -389,7 +443,7 @@ export class AgentHub {
     if (deviceSize === undefined) throw new AgentError("The UI tree was empty. Use a screenshot instead.");
     const listing = formatUiTreeListing(nodes, deviceSize, size);
     this.uiElements.set(elementKey(agent.nickname, device.serial), listing.centres);
-    return { text: listing.text, size };
+    return { text: listing.text, size, elements: uiTreeElementsFrom(nodes, deviceSize, listing.centres) };
   }
 
   async listPackages(agent: AgentSession, serial: string | undefined, thirdPartyOnly: boolean): Promise<{ device: Device; packages: string[] }> {

@@ -1,16 +1,19 @@
 import { join } from "node:path";
 import type { Config } from "./config.js";
+import { PLATFORM_TOOLS_DIR_NAME } from "./platform-tools/paths.js";
 
 export interface AdbLookup {
   readonly platform: NodeJS.Platform;
   readonly homeDir: string;
   readonly exists: (path: string) => boolean;
+  /** Ghosthands' data folder, where a downloaded platform-tools copy lives. */
+  readonly userDataDir?: string;
 }
 
 /**
  * Which adb to run: ADB_PATH if set, else the first adb found in an Android SDK
  * (ANDROID_HOME, ANDROID_SDK_ROOT, then Android Studio's default folder), else
- * "adb" from PATH.
+ * a downloaded copy in Ghosthands' data folder, else "adb" from PATH.
  */
 export function resolveAdbPath(config: Pick<Config, "adbPath" | "sdkRoots" | "localAppData">, lookup: AdbLookup): string {
   if (config.adbPath !== undefined) return config.adbPath;
@@ -24,8 +27,12 @@ export function resolveAdbPath(config: Pick<Config, "adbPath" | "sdkRoots" | "lo
     roots.push(join(lookup.homeDir, "Android", "Sdk"));
   }
   for (const root of roots) {
-    const candidate = join(root, "platform-tools", exe);
+    const candidate = join(root, PLATFORM_TOOLS_DIR_NAME, exe);
     if (lookup.exists(candidate)) return candidate;
+  }
+  if (lookup.userDataDir !== undefined) {
+    const downloaded = join(lookup.userDataDir, PLATFORM_TOOLS_DIR_NAME, exe);
+    if (lookup.exists(downloaded)) return downloaded;
   }
   return "adb";
 }

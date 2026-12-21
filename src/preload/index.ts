@@ -1,6 +1,14 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron";
 import type { AgentsEvent, AgentsState } from "../shared/agents.js";
-import { IPC, type ClientInfo, type ConfigureClientResult, type DeviceListResult, type GhosthandsApi } from "../shared/api.js";
+import {
+  IPC,
+  type AdbDownloadResult,
+  type AdbSetupInfo,
+  type ClientInfo,
+  type ConfigureClientResult,
+  type DeviceListResult,
+  type GhosthandsApi,
+} from "../shared/api.js";
 import type { ScreenEvent } from "../shared/screen.js";
 
 function subscribe<T>(channel: string, listener: (event: T) => void): () => void {
@@ -13,6 +21,8 @@ function subscribe<T>(channel: string, listener: (event: T) => void): () => void
 
 const api: GhosthandsApi = {
   listDevices: async () => (await ipcRenderer.invoke(IPC.listDevices)) as DeviceListResult,
+  adbSetupInfo: async () => (await ipcRenderer.invoke(IPC.adbSetup)) as AdbSetupInfo,
+  downloadAdb: async (acceptTerms) => (await ipcRenderer.invoke(IPC.adbDownload, acceptTerms)) as AdbDownloadResult,
   startScreen: async (serial) => {
     await ipcRenderer.invoke(IPC.startScreen, serial);
   },

@@ -1,0 +1,434 @@
+import { z } from "zod";
+import type { Device } from "../../shared/devices.js";
+import type { ScreenState } from "../screen-state.js";
+import { AGENT_KEY_NAMES, SCROLL_AMOUNTS, SCROLL_DIRECTIONS } from "../agents/gestures.js";
+import { AgentError, type AgentHub, type UiTreeElement } from "../agents/hub.js";
+import { slugNickname, type AgentSession } from "../agents/identity.js";
+import { settingsPageSchema, serialSchema, uriSchema } from "../validate.js";
+
+/** Request header that names the script acting as an agent. */
+export const CALLER_HEADER = "x-ghosthands-agent";
+export const DEFAULT_CALLER = "script";
+
+export interface ApiDeps {
+  readonly hub: AgentHub;
+  readonly agentFor: (caller: string) => AgentSession;
+}
+
+export interface ApiRequest {
+  readonly method: string;
+  readonly pathname: string;
+  readonly query: URLSearchParams;
+  readonly caller: string;
+  /** The parsed JSON body, or undefined when the request had no body. */
+  readonly body: unknown;
+}
+
+export interface ApiResponse {
+  readonly status: number;
+  readonly headers: Readonly<Record<string, string>>;
+  readonly body: string | Uint8Array;
+}
+
+export interface ApiRoute {
+  readonly method: "GET" | "POST";
+  readonly path: string;
+}
+
+/** A bad API request whose message can be sent back to the caller. */
+export class RequestError extends Error {
+  override name = "RequestError";
+
+  constructor(
+    readonly status: number,
+    message: string,
+    readonly headers: Readonly<Record<string, string>> = {},
+  ) {
+    super(message);
+  }
+}
+
+export function jsonResponse(
+  status: number,
+  body: unknown,
+  headers: Readonly<Record<string, string>> = {},
+): ApiResponse {
+  return {
+    status,
+    headers: { "content-type": "application/json; charset=utf-8", ...headers },
+    body: JSON.stringify(body),
+  };
+}
+
+function formatIssues(error: z.ZodError): string {
+  return error.issues
+    .map((issue) => {
+      const path = issue.path.map(String).join(".");
+      return path === "" ? issue.message : `${path}: ${issue.message}`;
+    })
+    .join("; ");
+}
+
+function parse<S extends z.ZodType>(schema: S, input: unknown, what: string): z.infer<S> {
+  const result = schema.safeParse(input);
+  if (!result.success) throw new RequestError(400, `Invalid ${what}: ${formatIssues(result.error)}`);
+  return result.data;
+}
+
+function queryRecord(query: URLSearchParams): Record<string, string> {
+  const record: Record<string, string> = {};
+  for (const [key, value] of query.entries()) record[key] = value;
+  return record;
+}
+
+/**
+ * Normalises the X-Ghosthands-Agent header with the nickname slug rules. An absent or
+ * empty header means "script".
+ */
+export function callerName(raw: string | readonly string[] | undefined): string {
+  const value = typeof raw === "string" ? raw : raw?.[0];
+  if (value === undefined || value.trim() === "") return DEFAULT_CALLER;
+  const slug = slugNickname(value);
+  // slugNickname falls back to "agent" for input with no letters or digits.
+  return slug === "agent" && !/agent/i.test(value) ? DEFAULT_CALLER : slug;
+}
+
+const serial = serialSchema.optional();
+const coordinate = z.number().int().min(0).max(16384);
+const thenUiTree = z.boolean().optional();
+
+const serialQuerySchema = z.object({ serial }).strict();
+const devicesQuerySchema = z.object({}).strict();
+const packagesQuerySchema = z
+  .object({
+    serial,
+    third_party_only: z.enum(["true", "false"]).optional(),
+  })
+  .strict();
+
+const tapBodySchema = z
+  .object({
+    serial,
+    x: coordinate,
+    y: coordinate,
+    then_ui_tree: thenUiTree,
+  })
+  .strict();
+
+const tapElementBodySchema = z
+  .object({
+    serial,
+    index: z.number().int().min(1),
+    then_ui_tree: thenUiTree,
+  })
+  .strict();
+
+const longPressBodySchema = z
+  .object({
+    serial,
+    x: coordinate,
+    y: coordinate,
+    duration_ms: z.number().int().min(100).max(10_000).default(600),
+  })
+  .strict();
+
+const swipeBodySchema = z
+  .object({
+    serial,
+    x1: coordinate,
+    y1: coordinate,
+    x2: coordinate,
+    y2: coordinate,
+    duration_ms: z.number().int().min(50).max(10_000).default(300),
+    then_ui_tree: thenUiTree,
+  })
+  .strict();
+
+const scrollBodySchema = z
+  .object({
+    serial,
+    direction: z.enum(SCROLL_DIRECTIONS),
+    amount: z.enum(SCROLL_AMOUNTS),
+    x: coordinate.optional(),
+    y: coordinate.optional(),
+    then_ui_tree: thenUiTree,
+  })
+  .strict()
+  .refine((value) => (value.x === undefined) === (value.y === undefined), {
+    message: "give both x and y, or neither",
+    path: ["x"],
+  });
+
+const typeTextBodySchema = z
+  .object({
+    serial,
+    text: z.string().min(1).max(2000),
+    then_ui_tree: thenUiTree,
+  })
+  .strict();
+
+const clearTextBodySchema = z.object({ serial }).strict();
+
+const keyBodySchema = z
+  .object({
+    serial,
+    key: z.enum(AGENT_KEY_NAMES),
+    then_ui_tree: thenUiTree,
+  })
+  .strict();
+
+const launchAppBodySchema = z
+  .object({
+    serial,
+    package: z.string().regex(/^[A-Za-z][\w]*(\.[A-Za-z][\w]*)+$/, "a package name such as com.android.chrome"),
+    then_ui_tree: thenUiTree,
+  })
+  .strict();
+
+const openUriBodySchema = z
+  .object({
+    serial,
+    uri: uriSchema,
+  })
+  .strict();
+
+const openSettingsBodySchema = z
+  .object({
+    serial,
+    page: settingsPageSchema,
+  })
+  .strict();
+
+interface ActionResult {
+  readonly device: Device;
+  readonly ui_tree?: string;
+}
+
+async function actionResult(
+  deps: ApiDeps,
+  agent: AgentSession,
+  device: Device,
+  settle: boolean | undefined,
+): Promise<ActionResult> {
+  if (settle !== true) return { device };
+  return { device, ui_tree: await deps.hub.settleUiTree(agent, device) };
+}
+
+interface RouteDefinition extends ApiRoute {
+  readonly run: (deps: ApiDeps, request: ApiRequest) => Promise<ApiResponse> | ApiResponse;
+}
+
+const ROUTES: readonly RouteDefinition[] = [
+  {
+    method: "GET",
+    path: "/api/v1/devices",
+    run: async (deps, request) => {
+      parse(devicesQuerySchema, queryRecord(request.query), "query");
+      deps.agentFor(request.caller);
+      const devices = await deps.hub.listDevices();
+      return jsonResponse(200, { devices });
+    },
+  },
+  {
+    method: "GET",
+    path: "/api/v1/screenshot",
+    run: async (deps, request) => {
+      const query = parse(serialQuerySchema, queryRecord(request.query), "query");
+      const agent = deps.agentFor(request.caller);
+      const shot = await deps.hub.screenshot(agent, query.serial);
+      const headers: Record<string, string> = {
+        "content-type": "image/jpeg",
+        "X-Screen-Width": String(shot.size.width),
+        "X-Screen-Height": String(shot.size.height),
+      };
+      if (shot.warning !== undefined) headers["X-Ghosthands-Warning"] = shot.warning;
+      return { status: 200, headers, body: shot.jpeg };
+    },
+  },
+  {
+    method: "GET",
+    path: "/api/v1/ui-tree",
+    run: async (deps, request) => {
+      const query = parse(serialQuerySchema, queryRecord(request.query), "query");
+      const agent = deps.agentFor(request.caller);
+      const tree: { device: Device; size: { width: number; height: number }; elements: readonly UiTreeElement[] } =
+        await deps.hub.uiTreeElements(agent, query.serial);
+      return jsonResponse(200, {
+        device: tree.device,
+        width: tree.size.width,
+        height: tree.size.height,
+        elements: tree.elements,
+      });
+    },
+  },
+  {
+    method: "GET",
+    path: "/api/v1/screen-state",
+    run: async (deps, request) => {
+      const query = parse(serialQuerySchema, queryRecord(request.query), "query");
+      const agent = deps.agentFor(request.caller);
+      const state: ScreenState = await deps.hub.screenState(agent, query.serial);
+      return jsonResponse(200, state);
+    },
+  },
+  {
+    method: "GET",
+    path: "/api/v1/packages",
+    run: async (deps, request) => {
+      const query = parse(packagesQuerySchema, queryRecord(request.query), "query");
+      const agent = deps.agentFor(request.caller);
+      const thirdPartyOnly = query.third_party_only === undefined ? true : query.third_party_only === "true";
+      const result = await deps.hub.listPackages(agent, query.serial, thirdPartyOnly);
+      return jsonResponse(200, { device: result.device, packages: result.packages });
+    },
+  },
+  {
+    method: "POST",
+    path: "/api/v1/tap",
+    run: async (deps, request) => {
+      const body = parse(tapBodySchema, request.body, "body");
+      const agent = deps.agentFor(request.caller);
+      const device = await deps.hub.tap(agent, body.serial, { x: body.x, y: body.y });
+      return jsonResponse(200, await actionResult(deps, agent, device, body.then_ui_tree));
+    },
+  },
+  {
+    method: "POST",
+    path: "/api/v1/tap-element",
+    run: async (deps, request) => {
+      const body = parse(tapElementBodySchema, request.body, "body");
+      const agent = deps.agentFor(request.caller);
+      const device = await deps.hub.tapElement(agent, body.serial, body.index);
+      return jsonResponse(200, await actionResult(deps, agent, device, body.then_ui_tree));
+    },
+  },
+  {
+    method: "POST",
+    path: "/api/v1/long-press",
+    run: async (deps, request) => {
+      const body = parse(longPressBodySchema, request.body, "body");
+      const agent = deps.agentFor(request.caller);
+      const device = await deps.hub.longPress(agent, body.serial, { x: body.x, y: body.y }, body.duration_ms);
+      return jsonResponse(200, await actionResult(deps, agent, device, undefined));
+    },
+  },
+  {
+    method: "POST",
+    path: "/api/v1/swipe",
+    run: async (deps, request) => {
+      const body = parse(swipeBodySchema, request.body, "body");
+      const agent = deps.agentFor(request.caller);
+      const device = await deps.hub.swipe(
+        agent,
+        body.serial,
+        { x: body.x1, y: body.y1 },
+        { x: body.x2, y: body.y2 },
+        body.duration_ms,
+      );
+      return jsonResponse(200, await actionResult(deps, agent, device, body.then_ui_tree));
+    },
+  },
+  {
+    method: "POST",
+    path: "/api/v1/scroll",
+    run: async (deps, request) => {
+      const body = parse(scrollBodySchema, request.body, "body");
+      const agent = deps.agentFor(request.caller);
+      const at = body.x !== undefined && body.y !== undefined ? { x: body.x, y: body.y } : undefined;
+      const device = await deps.hub.scroll(agent, body.serial, body.direction, body.amount, at);
+      return jsonResponse(200, await actionResult(deps, agent, device, body.then_ui_tree));
+    },
+  },
+  {
+    method: "POST",
+    path: "/api/v1/type-text",
+    run: async (deps, request) => {
+      const body = parse(typeTextBodySchema, request.body, "body");
+      const agent = deps.agentFor(request.caller);
+      const device = await deps.hub.typeText(agent, body.serial, body.text);
+      return jsonResponse(200, await actionResult(deps, agent, device, body.then_ui_tree));
+    },
+  },
+  {
+    method: "POST",
+    path: "/api/v1/clear-text",
+    run: async (deps, request) => {
+      const body = parse(clearTextBodySchema, request.body, "body");
+      const agent = deps.agentFor(request.caller);
+      const device = await deps.hub.clearText(agent, body.serial);
+      return jsonResponse(200, await actionResult(deps, agent, device, undefined));
+    },
+  },
+  {
+    method: "POST",
+    path: "/api/v1/key",
+    run: async (deps, request) => {
+      const body = parse(keyBodySchema, request.body, "body");
+      const agent = deps.agentFor(request.caller);
+      const device = await deps.hub.key(agent, body.serial, body.key);
+      return jsonResponse(200, await actionResult(deps, agent, device, body.then_ui_tree));
+    },
+  },
+  {
+    method: "POST",
+    path: "/api/v1/launch-app",
+    run: async (deps, request) => {
+      const body = parse(launchAppBodySchema, request.body, "body");
+      const agent = deps.agentFor(request.caller);
+      const device = await deps.hub.launchApp(agent, body.serial, body.package);
+      return jsonResponse(200, await actionResult(deps, agent, device, body.then_ui_tree));
+    },
+  },
+  {
+    method: "POST",
+    path: "/api/v1/open-uri",
+    run: async (deps, request) => {
+      const body = parse(openUriBodySchema, request.body, "body");
+      const agent = deps.agentFor(request.caller);
+      const device = await deps.hub.openUri(agent, body.serial, body.uri);
+      return jsonResponse(200, await actionResult(deps, agent, device, undefined));
+    },
+  },
+  {
+    method: "POST",
+    path: "/api/v1/open-settings",
+    run: async (deps, request) => {
+      const body = parse(openSettingsBodySchema, request.body, "body");
+      const agent = deps.agentFor(request.caller);
+      const device = await deps.hub.openSettings(agent, body.serial, body.page);
+      return jsonResponse(200, await actionResult(deps, agent, device, undefined));
+    },
+  },
+];
+
+/** Every route the script API implements, for docs and OpenAPI tests. */
+export const API_ROUTES: readonly ApiRoute[] = ROUTES.map(({ method, path }) => ({ method, path }));
+
+/** Maps a request failure to its JSON error response. */
+export function apiErrorResponse(error: unknown): ApiResponse {
+  if (error instanceof RequestError) {
+    return jsonResponse(error.status, { error: error.message }, error.headers);
+  }
+  if (error instanceof AgentError) {
+    if (/paused all agents|hasn't answered the permission prompt|did not allow/i.test(error.message)) {
+      return jsonResponse(409, { error: error.message });
+    }
+    return jsonResponse(500, { error: error.message });
+  }
+  return jsonResponse(500, { error: error instanceof Error ? error.message : String(error) });
+}
+
+export async function handleApiRequest(deps: ApiDeps, request: ApiRequest): Promise<ApiResponse> {
+  const route = ROUTES.find((candidate) => candidate.path === request.pathname);
+  if (route === undefined) {
+    return jsonResponse(404, { error: "Not found. The script API is under /api/v1/." });
+  }
+  if (route.method !== request.method.toUpperCase()) {
+    return jsonResponse(405, { error: `Method not allowed. Use ${route.method} ${route.path}.` }, { Allow: route.method });
+  }
+  try {
+    return await route.run(deps, request);
+  } catch (error) {
+    return apiErrorResponse(error);
+  }
+}

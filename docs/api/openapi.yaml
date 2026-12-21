@@ -1,0 +1,833 @@
+openapi: 3.1.0
+info:
+  title: Ghosthands script API
+  version: 1.0.0
+  description: |
+    A plain HTTP API next to the MCP endpoint, for scripts written by agents or people.
+    It listens on 127.0.0.1 only and uses the same token as MCP. Every call goes through the
+    same hub as the MCP tools, so permission prompts, cursors, pause, the device lock, wake
+    and the action log apply.
+
+    The X-Ghosthands-Agent header names the caller. Ghosthands treats each caller name like an
+    agent session: it gets a colour, permission prompts, a cursor and activity entries. The
+    header is slugged like agent nicknames and defaults to "script".
+
+    Errors are JSON objects with an "error" message. Status codes: 400 bad input, 401 missing
+    or invalid token, 403 wrong Host or browser Origin, 404 unknown route, 405 wrong method,
+    409 paused, denied or permission pending, 500 other errors.
+servers:
+  - url: http://127.0.0.1:47110
+    description: Default local address (set GHOSTHANDS_MCP_PORT to change the port).
+security:
+  - bearerAuth: []
+tags:
+  - name: read
+    description: Read devices, screens, apps and screen state.
+  - name: control
+    description: Send input to a device, the same way the MCP tools do.
+paths:
+  /api/v1/devices:
+    get:
+      operationId: listDevices
+      summary: List devices
+      description: Lists the Android devices adb can reach, with serial, state, model and connection details.
+      parameters:
+        - $ref: '#/components/parameters/AgentHeader'
+      responses:
+        '200':
+          description: Every device adb reported.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DevicesResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/ServerError'
+  /api/v1/screenshot:
+    get:
+      operationId: screenshot
+      summary: Take a screenshot
+      description: |
+        Returns the latest frame of the device screen as JPEG. Coordinates for the control
+        endpoints are pixels of this image. Opens the screen in Ghosthands if it is not open.
+        If the focused app blocks screenshots, the X-Ghosthands-Warning header says so.
+      parameters:
+        - $ref: '#/components/parameters/AgentHeader'
+        - $ref: '#/components/parameters/SerialQuery'
+      responses:
+        '200':
+          description: The screenshot image.
+          headers:
+            X-Screen-Width:
+              description: Screenshot width in pixels.
+              schema:
+                type: integer
+            X-Screen-Height:
+              description: Screenshot height in pixels.
+              schema:
+                type: integer
+            X-Ghosthands-Warning:
+              description: Present when the focused app blocks screenshots.
+              schema:
+                type: string
+          content:
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/ServerError'
+  /api/v1/ui-tree:
+    get:
+      operationId: uiTree
+      summary: Read the screen elements
+      description: |
+        Returns the useful elements in Android's accessibility tree, with text, description,
+        resource id, class, centre in screenshot pixels and flags. Element numbers match the
+        MCP ui_tree listing and tap-element for the same caller.
+      parameters:
+        - $ref: '#/components/parameters/AgentHeader'
+        - $ref: '#/components/parameters/SerialQuery'
+      responses:
+        '200':
+          description: The numbered elements on screen.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UiTreeResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/ServerError'
+  /api/v1/screen-state:
+    get:
+      operationId: screenState
+      summary: Read the screen state
+      description: Reports the foreground app and activity, keyboard, wakefulness, lock screen, orientation and whether screenshots are blocked.
+      parameters:
+        - $ref: '#/components/parameters/AgentHeader'
+        - $ref: '#/components/parameters/SerialQuery'
+      responses:
+        '200':
+          description: What the device is showing. Unknown fields are omitted.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ScreenState'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/ServerError'
+  /api/v1/packages:
+    get:
+      operationId: listPackages
+      summary: List installed apps
+      description: Lists package names of installed apps, for launch-app.
+      parameters:
+        - $ref: '#/components/parameters/AgentHeader'
+        - $ref: '#/components/parameters/SerialQuery'
+        - name: third_party_only
+          in: query
+          required: false
+          description: Only include apps the user installed. Defaults to true.
+          schema:
+            type: string
+            enum: ['true', 'false']
+            default: 'true'
+      responses:
+        '200':
+          description: The device and its package names.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PackagesResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/ServerError'
+  /api/v1/tap:
+    post:
+      operationId: tap
+      summary: Tap
+      description: Taps once at a point in screenshot pixels.
+      parameters:
+        - $ref: '#/components/parameters/AgentHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TapRequest'
+      responses:
+        '200':
+          $ref: '#/components/responses/ActionOk'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/ServerError'
+  /api/v1/tap-element:
+    post:
+      operationId: tapElement
+      summary: Tap an element
+      description: Taps the centre of element N from this caller's latest ui-tree for the device.
+      parameters:
+        - $ref: '#/components/parameters/AgentHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TapElementRequest'
+      responses:
+        '200':
+          $ref: '#/components/responses/ActionOk'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/ServerError'
+  /api/v1/long-press:
+    post:
+      operationId: longPress
+      summary: Long press
+      description: Presses and holds at a point in screenshot pixels.
+      parameters:
+        - $ref: '#/components/parameters/AgentHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LongPressRequest'
+      responses:
+        '200':
+          $ref: '#/components/responses/ActionOk'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/ServerError'
+  /api/v1/swipe:
+    post:
+      operationId: swipe
+      summary: Swipe
+      description: Swipes in a straight line between two points in screenshot pixels. A slow swipe drags.
+      parameters:
+        - $ref: '#/components/parameters/AgentHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SwipeRequest'
+      responses:
+        '200':
+          $ref: '#/components/responses/ActionOk'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/ServerError'
+  /api/v1/scroll:
+    post:
+      operationId: scroll
+      summary: Scroll
+      description: Scrolls the screen. Direction is the way the content moves. Optionally start at x and y.
+      parameters:
+        - $ref: '#/components/parameters/AgentHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ScrollRequest'
+      responses:
+        '200':
+          $ref: '#/components/responses/ActionOk'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/ServerError'
+  /api/v1/type-text:
+    post:
+      operationId: typeText
+      summary: Type text
+      description: Types text into the focused field. Tap the field first.
+      parameters:
+        - $ref: '#/components/parameters/AgentHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TypeTextRequest'
+      responses:
+        '200':
+          $ref: '#/components/responses/ActionOk'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/ServerError'
+  /api/v1/clear-text:
+    post:
+      operationId: clearText
+      summary: Clear text
+      description: Clears the focused text field with Ctrl+A then delete. Tap the field first.
+      parameters:
+        - $ref: '#/components/parameters/AgentHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClearTextRequest'
+      responses:
+        '200':
+          $ref: '#/components/responses/ActionOk'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/ServerError'
+  /api/v1/key:
+    post:
+      operationId: key
+      summary: Press a key
+      description: Presses an Android key.
+      parameters:
+        - $ref: '#/components/parameters/AgentHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/KeyRequest'
+      responses:
+        '200':
+          $ref: '#/components/responses/ActionOk'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/ServerError'
+  /api/v1/launch-app:
+    post:
+      operationId: launchApp
+      summary: Open an app
+      description: Opens an app by package name. Take a screenshot afterwards to see it.
+      parameters:
+        - $ref: '#/components/parameters/AgentHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LaunchAppRequest'
+      responses:
+        '200':
+          $ref: '#/components/responses/ActionOk'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/ServerError'
+  /api/v1/open-uri:
+    post:
+      operationId: openUri
+      summary: Open a link
+      description: Opens a deep link or web URL on the device with Android's VIEW intent.
+      parameters:
+        - $ref: '#/components/parameters/AgentHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OpenUriRequest'
+      responses:
+        '200':
+          $ref: '#/components/responses/ActionOk'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/ServerError'
+  /api/v1/open-settings:
+    post:
+      operationId: openSettings
+      summary: Open a settings page
+      description: Opens one of Android's common Settings pages.
+      parameters:
+        - $ref: '#/components/parameters/AgentHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OpenSettingsRequest'
+      responses:
+        '200':
+          $ref: '#/components/responses/ActionOk'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/ServerError'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: The token shown in the Agents panel in Ghosthands. One token covers MCP and the script API.
+  parameters:
+    AgentHeader:
+      name: X-Ghosthands-Agent
+      in: header
+      required: false
+      description: |
+        Caller name. Lowercased to a slug of a-z, 0-9 and hyphens, at most 32 characters.
+        Each name is its own agent identity with a colour, prompts and activity. Defaults to script.
+      schema:
+        type: string
+        default: script
+        maxLength: 64
+    SerialQuery:
+      name: serial
+      in: query
+      required: false
+      description: Device serial from /api/v1/devices. Leave out when one ready device is connected.
+      schema:
+        $ref: '#/components/schemas/Serial'
+  responses:
+    BadRequest:
+      description: The query or JSON body is invalid.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Unauthorized:
+      description: The bearer token is missing or not valid.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Forbidden:
+      description: The Host is not 127.0.0.1 or localhost, or the request came from a web page Origin.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Conflict:
+      description: Ghosthands is paused, the user denied permission, or the permission prompt is still pending.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    ServerError:
+      description: Another hub or device error.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    ActionOk:
+      description: The action ran.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ActionResult'
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      additionalProperties: false
+      properties:
+        error:
+          type: string
+    Serial:
+      type: string
+      minLength: 1
+      maxLength: 200
+      pattern: '^[A-Za-z0-9._:-]+$'
+    Coordinate:
+      type: integer
+      minimum: 0
+      maximum: 16384
+    Device:
+      type: object
+      required: [serial, state]
+      properties:
+        serial:
+          type: string
+        state:
+          type: string
+          description: adb state. "device" means ready.
+        model:
+          type: string
+        product:
+          type: string
+        device:
+          type: string
+        transportId:
+          type: string
+    Point:
+      type: object
+      required: [x, y]
+      properties:
+        x:
+          type: integer
+        y:
+          type: integer
+    UiTreeElement:
+      type: object
+      required: [index, text, desc, id, class, center, flags]
+      properties:
+        index:
+          type: integer
+          minimum: 1
+          description: Element number, matching tap-element and the MCP ui_tree list.
+        text:
+          type: string
+        desc:
+          type: string
+          description: Content description.
+        id:
+          type: string
+          description: Android resource id.
+        class:
+          type: string
+          description: Android class name.
+        center:
+          $ref: '#/components/schemas/Point'
+        flags:
+          type: array
+          items:
+            type: string
+            enum: [clickable, scrollable, focused, checked, unchecked, disabled]
+    UiTreeResponse:
+      type: object
+      required: [device, width, height, elements]
+      properties:
+        device:
+          $ref: '#/components/schemas/Device'
+        width:
+          type: integer
+          description: Screenshot width in pixels.
+        height:
+          type: integer
+          description: Screenshot height in pixels.
+        elements:
+          type: array
+          items:
+            $ref: '#/components/schemas/UiTreeElement'
+    ScreenState:
+      type: object
+      properties:
+        app:
+          type: string
+        activity:
+          type: string
+        keyboardShown:
+          type: boolean
+        wakefulness:
+          type: string
+          enum: [Awake, Asleep, Dozing]
+        locked:
+          type: boolean
+        orientation:
+          type: string
+          enum: [portrait, landscape]
+        secure:
+          type: boolean
+          description: True when the focused app blocks screenshots.
+    DevicesResponse:
+      type: object
+      required: [devices]
+      properties:
+        devices:
+          type: array
+          items:
+            $ref: '#/components/schemas/Device'
+    PackagesResponse:
+      type: object
+      required: [device, packages]
+      properties:
+        device:
+          $ref: '#/components/schemas/Device'
+        packages:
+          type: array
+          items:
+            type: string
+    ActionResult:
+      type: object
+      required: [device]
+      properties:
+        device:
+          $ref: '#/components/schemas/Device'
+        ui_tree:
+          type: string
+          description: Present when then_ui_tree is true. The fresh list after a 400 ms settle.
+    TapRequest:
+      type: object
+      required: [x, y]
+      additionalProperties: false
+      properties:
+        serial:
+          $ref: '#/components/schemas/Serial'
+        x:
+          $ref: '#/components/schemas/Coordinate'
+        y:
+          $ref: '#/components/schemas/Coordinate'
+        then_ui_tree:
+          type: boolean
+    TapElementRequest:
+      type: object
+      required: [index]
+      additionalProperties: false
+      properties:
+        serial:
+          $ref: '#/components/schemas/Serial'
+        index:
+          type: integer
+          minimum: 1
+        then_ui_tree:
+          type: boolean
+    LongPressRequest:
+      type: object
+      required: [x, y]
+      additionalProperties: false
+      properties:
+        serial:
+          $ref: '#/components/schemas/Serial'
+        x:
+          $ref: '#/components/schemas/Coordinate'
+        y:
+          $ref: '#/components/schemas/Coordinate'
+        duration_ms:
+          type: integer
+          minimum: 100
+          maximum: 10000
+          default: 600
+    SwipeRequest:
+      type: object
+      required: [x1, y1, x2, y2]
+      additionalProperties: false
+      properties:
+        serial:
+          $ref: '#/components/schemas/Serial'
+        x1:
+          $ref: '#/components/schemas/Coordinate'
+        y1:
+          $ref: '#/components/schemas/Coordinate'
+        x2:
+          $ref: '#/components/schemas/Coordinate'
+        y2:
+          $ref: '#/components/schemas/Coordinate'
+        duration_ms:
+          type: integer
+          minimum: 50
+          maximum: 10000
+          default: 300
+        then_ui_tree:
+          type: boolean
+    ScrollRequest:
+      type: object
+      required: [direction, amount]
+      additionalProperties: false
+      properties:
+        serial:
+          $ref: '#/components/schemas/Serial'
+        direction:
+          type: string
+          enum: [up, down, left, right]
+          description: The way the content moves.
+        amount:
+          type: string
+          enum: [small, page]
+        x:
+          $ref: '#/components/schemas/Coordinate'
+        y:
+          $ref: '#/components/schemas/Coordinate'
+        then_ui_tree:
+          type: boolean
+    TypeTextRequest:
+      type: object
+      required: [text]
+      additionalProperties: false
+      properties:
+        serial:
+          $ref: '#/components/schemas/Serial'
+        text:
+          type: string
+          minLength: 1
+          maxLength: 2000
+        then_ui_tree:
+          type: boolean
+    ClearTextRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        serial:
+          $ref: '#/components/schemas/Serial'
+    KeyRequest:
+      type: object
+      required: [key]
+      additionalProperties: false
+      properties:
+        serial:
+          $ref: '#/components/schemas/Serial'
+        key:
+          type: string
+          enum:
+            - back
+            - home
+            - recents
+            - enter
+            - backspace
+            - delete
+            - tab
+            - escape
+            - up
+            - down
+            - left
+            - right
+            - page_up
+            - page_down
+            - move_home
+            - move_end
+            - search
+            - menu
+        then_ui_tree:
+          type: boolean
+    LaunchAppRequest:
+      type: object
+      required: [package]
+      additionalProperties: false
+      properties:
+        serial:
+          $ref: '#/components/schemas/Serial'
+        package:
+          type: string
+          pattern: '^[A-Za-z][\w]*(\.[A-Za-z][\w]*)+$'
+        then_ui_tree:
+          type: boolean
+    OpenUriRequest:
+      type: object
+      required: [uri]
+      additionalProperties: false
+      properties:
+        serial:
+          $ref: '#/components/schemas/Serial'
+        uri:
+          type: string
+          minLength: 1
+          maxLength: 2000
+          pattern: '^[a-z][a-z0-9+.-]*:[^\s"''`]+$'
+    OpenSettingsRequest:
+      type: object
+      required: [page]
+      additionalProperties: false
+      properties:
+        serial:
+          $ref: '#/components/schemas/Serial'
+        page:
+          type: string
+          enum:
+            - SETTINGS
+            - WIFI_SETTINGS
+            - BLUETOOTH_SETTINGS
+            - APPLICATION_SETTINGS
+            - DISPLAY_SETTINGS
+            - SOUND_SETTINGS
+            - LOCATION_SOURCE_SETTINGS
+            - SECURITY_SETTINGS
+            - DATE_SETTINGS
+            - ACCESSIBILITY_SETTINGS
+            - DEVELOPMENT_SETTINGS
+            - INTERNAL_STORAGE_SETTINGS

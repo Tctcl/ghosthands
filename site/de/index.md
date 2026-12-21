@@ -32,6 +32,8 @@ Frühe Phase: API und App ändern sich ohne Vorankündigung.
 - [Agent verbinden](./docs/agents/): einen MCP-Client anbinden, Rechte erteilen und sehen, was er tut.
 - [Architektur](./docs/architecture/): die Teile der App und wie sie miteinander reden.
 - [Kamera, Mikrofon und Lautsprecher](./docs/camera-and-audio/): geplanter Kamera- und Audio-Modus für Windows 11.
+- [Script-API](./docs/script-api/): rufe Ghosthands aus Skripten per HTTP auf localhost auf.
+- [adb](./docs/adb/): wie Ghosthands adb findet und wie du Platform-Tools aus der App herunterlädst.
 
 ## Stand
 

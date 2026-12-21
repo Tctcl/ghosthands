@@ -15,7 +15,7 @@ export interface AgentsView {
  * Agents as the window sees them. Also does two jobs for the main process: opens a device's
  * screen when an agent needs it, and returns screenshots from the screens it shows.
  */
-export function useAgents(openScreen: (serial: string) => void): AgentsView {
+export function useAgents(openScreen: (serial: string) => void, onAction: (serial: string) => void): AgentsView {
   const [state, setState] = useState<AgentsState>();
   const [activity, setActivity] = useState<readonly ActivityEntry[]>([]);
   const [prompts, setPrompts] = useState<readonly PermissionPrompt[]>([]);
@@ -49,10 +49,11 @@ export function useAgents(openScreen: (serial: string) => void): AgentsView {
           );
           break;
         case "action":
+          onAction(event.action.serial);
           break;
       }
     });
-  }, [openScreen]);
+  }, [openScreen, onAction]);
 
   const answer = (id: string, allow: boolean) => {
     window.ghosthands.answerPermission(id, allow);

@@ -4,10 +4,14 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { isInitializeRequest } from "@modelcontextprotocol/sdk/types.js";
 import { createSession, type AgentSession } from "../agents/identity.js";
+import type { AgentHub } from "../agents/hub.js";
+import { createScriptApi, sendApiError } from "../api/router.js";
 import { guardRequest } from "./guard.js";
 
 export interface McpHttpOptions {
   readonly port: number;
+  /** The shared hub the script API calls; MCP sessions come from it through openSession. */
+  readonly hub?: AgentHub;
   /** Compares a bearer token with the current token in constant time. */
   readonly checkToken: (token: string) => boolean;
   /** Registers a session after its initialize request named the client. */
@@ -68,6 +72,10 @@ function header(req: IncomingMessage, name: string): string | undefined {
  */
 export function startMcpHttp(options: McpHttpOptions): Promise<Server> {
   const sessions = new Map<string, SessionEntry>();
+  const api =
+    options.hub === undefined
+      ? undefined
+      : createScriptApi({ hub: options.hub, ...(options.log === undefined ? {} : { log: options.log }) });
 
   const cleanup = (entry: SessionEntry): void => {
     if (entry.closed) return;
@@ -83,13 +91,17 @@ export function startMcpHttp(options: McpHttpOptions): Promise<Server> {
   const server = createServer((req, res) => {
     void handle(req, res).catch((error: unknown) => {
       options.log?.(`[mcp] ${error instanceof Error ? error.message : String(error)}`);
-      if (!res.headersSent) reply(res, 500, "Internal error.");
+      if (!res.headersSent) {
+        if ((req.url ?? "").startsWith("/api/v1")) sendApiError(res, 500, "Internal error.");
+        else reply(res, 500, "Internal error.");
+      }
     });
   });
 
   async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const url = new URL(req.url ?? "/", "http://127.0.0.1");
-    if (url.pathname !== "/mcp") {
+    const isApi = url.pathname === "/api/v1" || url.pathname.startsWith("/api/v1/");
+    if (!isApi && url.pathname !== "/mcp") {
       reply(res, 404, "Not found. The MCP endpoint is /mcp.");
       return;
     }
@@ -98,11 +110,19 @@ export function startMcpHttp(options: McpHttpOptions): Promise<Server> {
       options.port,
     );
     if (!guard.ok) {
-      reply(res, guard.status, guard.message);
+      if (isApi) sendApiError(res, guard.status, guard.message);
+      else reply(res, guard.status, guard.message);
       return;
     }
     if (!options.checkToken(guard.token)) {
-      reply(res, 401, "The token is not valid. Copy the current token from the Agents panel in Ghosthands.");
+      const message = "The token is not valid. Copy the current token from the Agents panel in Ghosthands.";
+      if (isApi) sendApiError(res, 401, message);
+      else reply(res, 401, message);
+      return;
+    }
+    if (isApi) {
+      if (api === undefined) sendApiError(res, 500, "The script API is not available in this server.");
+      else await api.handle(req, res, url);
       return;
     }
     const method = req.method;
