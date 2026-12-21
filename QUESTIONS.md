@@ -168,3 +168,47 @@ for now.
     was free on npm on 2026-12-21; PyPI not checked), and whether the SDK
     finds the token itself (from the app's data folder) or needs it passed.
     Comes after the script API (#34).
+
+## Virtual camera and audio
+
+36. **Decided (2026-12-21).** The Camera, mic, speaker mode supports
+    Windows 11 only. The virtual camera uses Windows 11's built-in virtual
+    camera API (Media Foundation, `MFCreateVirtualCamera`), so there is no
+    third-party camera driver. Windows 10 is not supported for this mode.
+    Audio (phone microphone as a PC microphone, PC/phone audio routing)
+    requires VB-Cable by VB-Audio, installed by the user. Ghosthands never
+    bundles or installs a driver. If VB-Cable is missing, the mode shows a
+    notice with a link to
+    https://tctcl.de/apps/ghosthands/docs/camera-and-audio/.
+    **Rejected:**
+    - `mycrl/vcam`: archived, and its OBS-derived code is labelled MIT while
+      OBS is GPL-2.0; DirectShow only.
+    - `VirtualDrivers/Virtual-Audio-Driver`: beta, and requires Windows test
+      signing.
+    - `tshino/softcam`: only needed for Windows 10.
+    **Why:** Windows 11's built-in virtual camera API means no third-party
+    driver, and it avoids the licence, maintenance and test-signing problems
+    above. VB-Cable is signed and free for you to install, but its licence
+    does not allow other apps to bundle it, so you install it yourself.
+
+## Decided with Luke, 2026-12-21
+
+- **adb (#1):** if no adb is found, offer a one-click download of Google's
+  platform-tools into the app's data folder after showing Google's terms
+  once. Never bundle adb.
+- **Signing (#2):** apply to SignPath Foundation's free signing for
+  open-source projects; installers stay unsigned until approved.
+- **Platforms (#3):** Windows 11 only for 1.0. macOS and Linux later if
+  people ask.
+- **Scripts (#34):** treated exactly like agents: a colour, a cursor,
+  permission prompts and activity entries per script name.
+- **Macros (#19):** built properly, steps targeting UI-tree elements with
+  position as fallback, after the UI tree work.
+- **Agent-saved macros (#20):** run at once, clearly marked as made by that
+  agent (not drafts).
+- **Clipboard for agents and scripts (#18):** yes, behind a separate
+  "clipboard" permission with its own prompt. The PC clipboard is never
+  exposed to agents.
+- **Tagline:** both, by place. Headline "Your phone, on your PC." on the
+  website and README; "Use, automate and play your Android phone from your
+  PC." as the descriptive line and on the docs card.

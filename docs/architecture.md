@@ -284,11 +284,15 @@ with the macro list.
 
 - **OBS:** a local page per stream (camera, screen) that OBS adds as a
   Browser Source. No driver needed.
-- **Virtual camera** for Discord, Meet and so on: Windows 11's virtual camera
-  API, a macOS camera extension, v4l2loopback on Linux. One platform at a
-  time.
-- **Virtual microphone:** needs an audio driver on Windows. Out of scope at
-  first. Documented as "use VB-Cable" until then.
+- **Virtual camera** for Discord, Teams, OBS and browsers: the Camera,
+  mic, speaker mode supports Windows 11 only. It uses Windows 11's built-in
+  virtual camera API (Media Foundation, `MFCreateVirtualCamera`), so there
+  is no third-party camera driver. Windows 10 is not supported for this mode.
+- **Virtual microphone and audio routing** (phone microphone as a PC
+  microphone, audio between the PC and the phone): requires VB-Cable by
+  VB-Audio, installed by the user. Ghosthands never bundles or installs a
+  driver. If VB-Cable is missing, the mode shows a notice with a link to
+  https://tctcl.de/apps/ghosthands/docs/camera-and-audio/.
 - **Using the phone from the PC** (keyboard and mouse, game key mapping)
   comes after the agent features.
 
@@ -329,7 +333,7 @@ layout. Underneath they share the same hub, sessions and permissions.
 | ---------------------------- | ------------------------------------------------------------------------------------------------------ |
 | **Agents**                   | Today's tile grid: agent cursors, presence badges, the activity list, permission prompts.             |
 | **Use**                      | One large screen for using the phone yourself, with keyboard, mouse and clipboard.                    |
-| **Camera, mic, speaker**     | Stream routing: phone cameras and microphone to OBS (and later virtual devices), device audio to the PC. |
+| **Camera, mic, speaker**     | Windows 11 only: phone cameras as a Windows virtual camera (built-in virtual camera API, no driver), phone mic as a PC microphone, and audio routing through user-installed VB-Cable. |
 | **Games**                    | Playing phone games from the PC: key and gamepad mapping, macros, and MCP tools for game-playing agents. |
 
 **Rule for every mode:** the "agent is never hidden" guarantees don't depend

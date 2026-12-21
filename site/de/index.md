@@ -31,6 +31,7 @@ Frühe Phase: API und App ändern sich ohne Vorankündigung.
 - [Erste Schritte](./docs/getting-started/): dein erstes Smartphone auf dem Bildschirm, Schritt für Schritt.
 - [Agent verbinden](./docs/agents/): einen MCP-Client anbinden, Rechte erteilen und sehen, was er tut.
 - [Architektur](./docs/architecture/): die Teile der App und wie sie miteinander reden.
+- [Kamera, Mikrofon und Lautsprecher](./docs/camera-and-audio/): geplanter Kamera- und Audio-Modus für Windows 11.
 
 ## Stand
 

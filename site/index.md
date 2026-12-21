@@ -30,6 +30,7 @@ Early: the API and app change without notice.
 - [Getting started](./docs/getting-started/): your first phone on screen, step by step.
 - [Connect an agent](./docs/agents/): attach an MCP client, grant permissions and follow what it does.
 - [Architecture](./docs/architecture/): the parts of the app and how they talk to each other.
+- [Camera, mic and speaker](./docs/camera-and-audio/): planned camera and audio mode for Windows 11.
 
 ## Status
 
