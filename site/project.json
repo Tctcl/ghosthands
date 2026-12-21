@@ -2,16 +2,18 @@
   "slug": "ghosthands",
   "name": "Ghosthands",
   "kind": "app",
-  "tagline": "A desktop app that lets AI agents use your Android phone and shows you every touch.",
+  "tagline": "A desktop app to see and use your Android phones from your PC, built so you can watch AI agents use them.",
   "repo": "Tctcl/ghosthands",
   "license": "MIT",
   "status": "early",
   "links": [
-    { "label": "Source", "href": "https://github.com/Tctcl/ghosthands" },
-    { "label": "Architecture", "href": "https://github.com/Tctcl/ghosthands/blob/main/docs/architecture.md" }
+    { "label": "Install", "href": "docs/install/" },
+    { "label": "Getting started", "href": "docs/getting-started/" },
+    { "label": "Architecture", "href": "docs/architecture/" },
+    { "label": "Source", "href": "https://github.com/Tctcl/ghosthands" }
   ],
   "order": 10,
   "i18n": {
-    "de": { "tagline": "Eine Desktop-App, über die KI-Agenten dein Android-Smartphone bedienen, und du siehst jede Berührung." }
+    "de": { "tagline": "Eine Desktop-App, mit der du deine Android-Smartphones am PC siehst und bedienst. Gebaut, um KI-Agenten dabei zuzusehen." }
   }
 }

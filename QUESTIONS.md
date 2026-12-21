@@ -94,3 +94,28 @@ for now.
 20. **Agent-saved macros are drafts** that the user approves once before they
     can run. **Alternative:** let them run at once but mark them. **Lean:**
     approval, since a macro replays input without the agent looking.
+
+## Website (site/ for tctcl.de)
+
+21. **Not registered on tctcl.de yet.** tctcl.de builds only the projects in
+    its `projects.json`, and `TCTCL_LOCAL_PROJECTS` only swaps the source of
+    a listed project. Ghosthands isn't listed, so the preview build passed
+    but rendered no Ghosthands pages. **To do (in tctcl.de, not here):** add
+    `{ "repo": "Tctcl/ghosthands", "ref": "<commit>" }`, then rerun
+    `TCTCL_LOCAL_PROJECTS="Tctcl/ghosthands=../ghosthands" pnpm build` to
+    check how the pages render.
+22. **`order` in project.json** is 10, a placeholder. Which position should
+    Ghosthands have among the apps? Only cake is listed as an app today.
+23. **Hero buttons.** The landing page uses Starlight's hero `actions` with
+    `icon: right-arrow` and `variant: minimal`. Both are standard Starlight
+    options, but I haven't seen them render on tctcl.de (see 21).
+24. **Platforms on the pages** say what's known: run on Windows, built in CI
+    on Linux, macOS and Linux untested. No installers or download links,
+    because the repo has none (the release workflow only runs
+    release-please).
+25. **"Unlock" is on the banned word list**, so the getting-started page
+    says "get past the lock screen" for a phone's lock screen. The app's
+    own error text still says "Unlock the phone"; the rule is for the site
+    only.
+26. **UI labels stay English on German pages** (Back, Home, Recents, Try
+    again, Unauthorized), because the app has no German UI.

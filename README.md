@@ -19,14 +19,16 @@
 
 AI agents can already tap, swipe and read Android phones. You usually can't see
 them do it. Ghosthands is a desktop app that sits between your phones and your
-agents: it opens a live view of every device an agent is using, draws each
-agent's cursor in its own colour, and shows exactly what it has access to
-(screen, cameras, microphone, device audio).
+agents. The goal: a live view of every device an agent is using, each agent's
+cursor in its own colour, and a clear view of what it has access to (screen,
+cameras, microphone, device audio).
 
-> **Status: early, the API will change.** Right now you can see and use your
-> phones from Ghosthands: live screen, touch, scroll, keyboard, and Back, Home
-> and Recents. Agents come next. See the
+> **Early: the API and app change without notice.** Right now you can see and
+> use your phones from Ghosthands: live screen, touch, scroll, keyboard,
+> clipboard, and Back, Home and Recents. Agents come next. See the
 > [phases](docs/architecture.md#13-phases).
+
+Project page and docs: <https://tctcl.de/apps/ghosthands/>
 
 ## What it will do
 
@@ -53,7 +55,8 @@ server on `localhost`. The design is in [docs/architecture.md](docs/architecture
 
 ## Requirements
 
-- Windows, macOS or Linux
+- Windows. It's an Electron app and should run on macOS and Linux too, but so
+  far I've only run it on Windows (CI builds on Linux).
 - An Android phone with USB debugging on, or an emulator
 - `adb` (Android platform tools). Ghosthands finds it in the Android SDK
   (`ANDROID_HOME` or Android Studio's default folder) or on your `PATH`; set

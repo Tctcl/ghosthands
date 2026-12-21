@@ -1,0 +1,77 @@
+---
+title: Erste Schritte
+description: Vom angesteckten Smartphone bis zur Bedienung am PC, Schritt für Schritt.
+sidebar:
+  order: 2
+  label: Erste Schritte
+---
+
+Hier gehe ich davon aus, dass Ghosthands auf deinem PC läuft (siehe [Installation](../install/)).
+
+## 1. Smartphone vorbereiten
+
+1. Schalte in den Entwickleroptionen des Smartphones **USB-Debugging** ein.
+2. Verbinde das Smartphone per USB-Kabel mit dem PC.
+3. Entsperre das Smartphone. Fragt es, ob USB-Debugging für diesen Computer erlaubt werden soll, bestätige das.
+
+Ein Emulator aus Android Studio geht auch, egal ob du ihn vor oder nach Ghosthands startest.
+
+## 2. Ghosthands starten
+
+```sh
+pnpm dev
+```
+
+Das Fenster zeigt alle Geräte, die adb erreicht, jeweils mit einem Hinweis zum Status:
+
+| Anzeige      | Bedeutung                                                                     |
+| ------------ | ----------------------------------------------------------------------------- |
+| USB          | Per Kabel verbunden und bereit.                                               |
+| Wi-Fi        | Per adb über das Netzwerk verbunden und bereit.                               |
+| Emulator     | Ein Android-Emulator, bereit.                                                 |
+| Unauthorized | Das Smartphone hat USB-Debugging für diesen PC noch nicht erlaubt. Entsperren und bestätigen. |
+| Offline      | adb sieht das Gerät, kann aber nicht mit ihm reden. Neu verbinden.            |
+
+Die Liste wird alle 2 Sekunden aktualisiert. Findet Ghosthands kein adb, steht das in der Seitenleiste. Wo es sucht,
+steht unter [Installation](../install/); alternativ setzt du `ADB_PATH`.
+
+:::note
+Getestet habe ich USB und Emulatoren. Smartphones, die per WLAN verbunden sind (mit `adb connect`), erscheinen in der
+Liste, ihre Bildschirme habe ich aber noch nicht getestet.
+:::
+
+## 3. Bildschirm öffnen
+
+Klick auf ein Gerät. Ghosthands kopiert den Server von scrcpy aufs Smartphone, startet ihn und zeigt den Bildschirm.
+Auf einem echten Smartphone dauert das einen Moment, auf einem Emulator kann das erste Bild bis zu etwa 20 Sekunden
+brauchen.
+
+Ohne Klick passiert nichts: Ein angestecktes Smartphone wird nur aufgelistet.
+
+## 4. Smartphone bedienen
+
+Klick einmal auf den Bildschirm, damit er die Tastatur bekommt. Dann gilt:
+
+| Am PC                      | Auf dem Smartphone                                          |
+| -------------------------- | ----------------------------------------------------------- |
+| Klick                      | Tippen                                                      |
+| Klicken und ziehen         | Wischen oder Ziehen                                         |
+| Mausrad                    | Scrollen                                                    |
+| Tippen auf der Tastatur    | Schreibt ins aktive Textfeld                                |
+| Enter, Rücktaste, Pfeile   | Dieselben Tasten                                            |
+| Strg+V                     | Fügt deine PC-Zwischenablage ein                            |
+| Strg+C, Strg+X             | Kopiert oder schneidet die Auswahl aus, in deine PC-Zwischenablage |
+| Strg+A, Strg+Z, ...        | Dasselbe Tastenkürzel auf dem Smartphone                    |
+| Back, Home, Recents        | Die Buttons unter dem Bildschirm                            |
+
+Die Zwischenablagen werden nie von selbst abgeglichen. Text wandert nur, wenn du Strg+V, Strg+C oder Strg+X drückst.
+
+## 5. Wenn etwas schiefgeht
+
+Bricht die Verbindung ab, zeigt der Bildschirm, was passiert ist, und einen Button **Try again**. Beim Schließen
+stoppt Ghosthands den Server auf dem Smartphone und entfernt die adb-Portweiterleitung, die es angelegt hat.
+
+Einen Fehler gefunden? Leg ein [Issue](https://github.com/Tctcl/ghosthands/issues) an, mit App-Version oder Commit,
+Betriebssystem, Smartphone-Modell und den Schritten, mit denen sich der Fehler wiederholen lässt.
+
+Weiter mit: [Architektur](../architecture/).
