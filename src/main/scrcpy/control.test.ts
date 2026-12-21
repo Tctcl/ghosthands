@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   CopyKey,
+  encodeStartApp,
   encodeGetClipboard,
   encodeKeycode,
   encodeSetClipboard,
@@ -94,5 +95,11 @@ describe("clipboard messages", () => {
     expect(utf8Truncated("aé", 2)).toEqual(new Uint8Array([0x61]));
     expect(utf8Truncated("aé", 3)).toEqual(new Uint8Array([0x61, 0xc3, 0xa9]));
     expect(utf8Truncated("€", 2)).toEqual(new Uint8Array([]));
+  });
+});
+
+describe("encodeStartApp", () => {
+  it("writes the type, a one-byte length and the name", () => {
+    expect(hex(encodeStartApp("com.android.chrome"))).toBe(`1012${Buffer.from("com.android.chrome").toString("hex")}`);
   });
 });

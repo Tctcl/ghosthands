@@ -1,6 +1,13 @@
 /** Input the user sends to a device's screen. Positions are in video pixels. */
 export type ScreenInput =
-  | { readonly kind: "touch"; readonly action: "down" | "move" | "up"; readonly x: number; readonly y: number }
+  | {
+      readonly kind: "touch";
+      readonly action: "down" | "move" | "up";
+      readonly x: number;
+      readonly y: number;
+      /** scrcpy pointer id 0..9; omitted uses the generic finger. */
+      readonly pointerId?: number | undefined;
+    }
   | { readonly kind: "scroll"; readonly x: number; readonly y: number; readonly dx: number; readonly dy: number }
   | { readonly kind: "key"; readonly keycode: number; readonly ctrl: boolean }
   | { readonly kind: "text"; readonly text: string }

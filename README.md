@@ -28,7 +28,7 @@ cameras, microphone, device audio).
 > clipboard, and Back, Home and Recents. Agents come next. See the
 > [phases](docs/architecture.md#13-phases).
 
-Project page and docs: <https://tctcl.de/apps/ghosthands/>
+Docs: <https://tctcl.de/apps/ghosthands/> · Website: <https://ghosthands.top>
 
 ## What it will do
 
@@ -77,6 +77,29 @@ pnpm dev
 
 The first `pnpm dev` downloads Electron's binary (about 100 MB) and the pinned
 scrcpy-server (about 700 KB, SHA-256 checked).
+
+## Connect an agent
+
+Open Ghosthands and look at **Agents**. It shows the MCP server URL
+(`http://127.0.0.1:47110/mcp` by default) and the one token every agent uses.
+Use **Show** and **Copy** to get the token, and give both to your MCP client.
+For Claude Code:
+
+```sh
+claude mcp add --transport http ghosthands http://127.0.0.1:47110/mcp --header "Authorization: Bearer <token>"
+```
+
+The token is created on first start and kept in Ghosthands' app data folder,
+encrypted with the operating system's secure storage when it is available. If
+it isn't, the Agents panel says so and the token is saved in a plain file that
+only your user can read. **Regenerate** replaces the token; the old one stops
+working right away.
+
+Each connection is its own agent. It starts with its MCP client's name and can
+rename itself with `set_nickname`. Ghosthands shows the nickname in the
+activity list, permission prompts and cursors, and gives each agent a colour.
+The first time an agent looks at or controls a device, Ghosthands asks you.
+Ctrl+Alt+P pauses all agents.
 
 ## Contributing
 

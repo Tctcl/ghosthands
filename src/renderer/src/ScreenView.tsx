@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type WheelEvent } from "react";
 import { AndroidKey, toVideoPosition, type ScreenInput } from "../../shared/screen.js";
+import { AgentCursors } from "./AgentCursors";
+import { forget, markDrawn } from "./capture";
 
 type Status =
   | { readonly state: "starting" }
@@ -68,6 +70,7 @@ function LiveScreen({ serial, name, onRetry }: { serial: string; name: string; o
           canvas.height = frame.displayHeight;
         }
         context.drawImage(frame, 0, 0, canvas.width, canvas.height);
+        markDrawn(serial, canvas);
       }
       frame.close();
     };
@@ -102,8 +105,10 @@ function LiveScreen({ serial, name, onRetry }: { serial: string; name: string; o
     });
     void window.ghosthands.startScreen(serial);
 
+    const canvasAtMount = canvasRef.current;
     return () => {
       unsubscribe();
+      forget(serial, canvasAtMount);
       void window.ghosthands.stopScreen(serial);
       if (decoder !== undefined && decoder.state !== "closed") decoder.close();
       sizeRef.current = undefined;
@@ -185,6 +190,7 @@ function LiveScreen({ serial, name, onRetry }: { serial: string; name: string; o
           onPointerCancel={onPointerUp}
           onWheel={onWheel}
         />
+        {status.state === "running" && <AgentCursors serial={serial} canvasRef={canvasRef} />}
         {status.state !== "running" && (
           <div className="screen-status">
             {status.state === "error" ? (

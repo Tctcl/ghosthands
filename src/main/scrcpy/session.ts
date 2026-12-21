@@ -6,11 +6,13 @@ import {
   encodeKeycode,
   encodeScroll,
   encodeSetClipboard,
+  encodeStartApp,
   encodeText,
   encodeTouch,
   KeyAction,
   META_CTRL,
   MotionAction,
+  POINTER_ID_GENERIC_FINGER,
 } from "./control.js";
 import { DeviceMessageParser } from "./device-messages.js";
 import { VideoAssembler, type VideoEvent } from "./h264.js";
@@ -100,6 +102,11 @@ export class ScrcpySession {
   /** Puts text on the device clipboard; with `paste`, also pastes it where the cursor is. */
   setClipboard(text: string, paste: boolean): void {
     this.control?.write(encodeSetClipboard(text, paste));
+  }
+
+  /** Starts an app by package name. The device gives no answer if it can't. */
+  startApp(name: string): void {
+    this.control?.write(encodeStartApp(name));
   }
 
   stop(): void {
@@ -254,7 +261,10 @@ export function encodeInput(input: ScreenInput, size: { width: number; height: n
   switch (input.kind) {
     case "touch": {
       const action = MotionAction[input.action];
-      return [encodeTouch(action, { x: input.x, y: input.y, ...size }, input.action === "up" ? 0 : 1)];
+      const pointerId = input.pointerId === undefined ? POINTER_ID_GENERIC_FINGER : BigInt(input.pointerId);
+      return [
+        encodeTouch(action, { x: input.x, y: input.y, ...size }, input.action === "up" ? 0 : 1, pointerId),
+      ];
     }
     case "scroll":
       return [encodeScroll({ x: input.x, y: input.y, ...size }, input.dx, input.dy)];

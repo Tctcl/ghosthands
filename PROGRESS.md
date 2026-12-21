@@ -23,3 +23,4 @@ Changed: site/index.md, site/de/index.md, site/project.json, README.md, QUESTION
 Checked and left as they are: LICENSE, CODE_OF_CONDUCT.md, SECURITY.md, CONTRIBUTING.md, .github/ISSUE_TEMPLATE/bug_report.yml, .github/ISSUE_TEMPLATE/feature_request.yml, .github/PULL_REQUEST_TEMPLATE.md.
 
 Open questions and choices: [QUESTIONS.md](QUESTIONS.md), items 21 to 26.
+- Follow-up: Ghosthands is live at https://tctcl.de/apps/ghosthands/ (registered in tctcl.de by another agent). All eight pages, both hero buttons and the icon render.

@@ -1,3 +1,4 @@
+import type { AgentsEvent, AgentsState, CaptureResult } from "./agents.js";
 import type { Device } from "./devices.js";
 import type { ScreenEvent, ScreenInput } from "./screen.js";
 
@@ -5,6 +6,22 @@ import type { ScreenEvent, ScreenInput } from "./screen.js";
 export type DeviceListResult =
   | { readonly ok: true; readonly devices: readonly Device[] }
   | { readonly ok: false; readonly error: string };
+
+/** An MCP client Ghosthands can detect and configure. */
+export interface ClientInfo {
+  readonly id: string;
+  readonly name: string;
+  readonly detected: boolean;
+  readonly supported: boolean;
+  readonly reason?: string;
+}
+
+/** What happened when Ghosthands edited one client's config. */
+export interface ConfigureClientResult {
+  readonly id: string;
+  readonly ok: boolean;
+  readonly message: string;
+}
 
 /** What the preload script exposes to the renderer as `window.ghosthands`. */
 export interface GhosthandsApi {
@@ -15,6 +32,21 @@ export interface GhosthandsApi {
   sendInput(serial: string, input: ScreenInput): void;
   /** Subscribes to screen events of every device; returns the unsubscribe function. */
   onScreenEvent(listener: (event: ScreenEvent) => void): () => void;
+
+  agentsState(): Promise<AgentsState>;
+  /** The single MCP token. Only the app's own window gets it. */
+  agentsToken(): Promise<string | undefined>;
+  regenerateToken(): Promise<void>;
+  setPaused(paused: boolean): Promise<void>;
+  answerPermission(id: string, allow: boolean): void;
+  sendCapture(result: CaptureResult): void;
+  /** Copies text (the MCP URL or token) to the PC clipboard. */
+  copyText(text: string): Promise<void>;
+  /** Lists the MCP clients Ghosthands knows and whether each is installed. */
+  listClients(): Promise<ClientInfo[]>;
+  /** Adds Ghosthands to the chosen MCP clients' config files. */
+  configureClients(ids: readonly string[]): Promise<ConfigureClientResult[]>;
+  onAgentsEvent(listener: (event: AgentsEvent) => void): () => void;
 }
 
 export const IPC = {
@@ -23,4 +55,14 @@ export const IPC = {
   stopScreen: "screen:stop",
   screenInput: "screen:input",
   screenEvent: "screen:event",
+  agentsState: "agents:state",
+  agentsToken: "agents:token",
+  regenerateToken: "agents:regenerate",
+  setPaused: "agents:pause",
+  answerPermission: "agents:permission",
+  captureResult: "agents:capture",
+  copyText: "agents:copy",
+  agentsEvent: "agents:event",
+  clientsList: "clients:list",
+  clientsConfigure: "clients:configure",
 } as const;

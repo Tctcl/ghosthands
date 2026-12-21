@@ -158,11 +158,30 @@ Then the agent works on the **main screen** instead, and the UI says so.
 - For clients that only start stdio servers, the app ships a **stdio bridge**
   (`ghosthands mcp --token …`). The client starts it, and it forwards to the
   running app.
-- **Tools (later phases):** `list_devices`, `screenshot`, `ui_tree` (trimmed
-  uiautomator dump), `tap`, `long_press`, `swipe`, `drag`, `type_text`, `key`,
-  `launch_app`, `list_packages`, `open_room` / `close_room`,
-  `camera_snapshot`, `audio_clip` (mic or device audio). No raw shell tool by
-  default.
+- **Built in phase 3:** `list_devices`, `screenshot`, `ui_tree`,
+  `list_packages`, `tap`, `long_press`, `swipe` (slow swipes drag),
+  `type_text`, `key`, `launch_app`. No raw shell tool. Later: `open_room` /
+  `close_room`, `camera_snapshot`, `audio_clip`.
+
+### As built (phase 3)
+
+- **Endpoint:** `http://127.0.0.1:47110/mcp` (`GHOSTHANDS_MCP_PORT` changes
+  the port). Stateless Streamable HTTP: each request gets a fresh MCP server
+  bound to the agent its token belongs to. Before that, the request must name
+  `127.0.0.1` or `localhost` as its Host (DNS rebinding), carry no `Origin`
+  header (no web pages) and carry a known bearer token.
+- **Tokens:** "Add an agent" creates `gh_` + 32 random bytes, shows it once
+  with a ready Claude Code command and JSON, and stores only its SHA-256 in
+  `agents.json` in the app's data folder.
+- **Coordinates:** agents only see screenshot pixels. Screenshots are the
+  video scaled so the longest side is at most 1280 px, `ui_tree` gives each
+  element's centre in the same pixels, and input tools map them back to the
+  video. Points outside the screenshot are refused.
+- **Never hidden:** an agent can only act on a device whose screen is open in
+  the window. When it needs one, the screen opens by itself. Screenshots come
+  from that window (it keeps decoding when minimised).
+- **Stdio bridge:** not built yet. Clients that only start local commands
+  can't connect until it is.
 
 ---
 
@@ -179,6 +198,14 @@ Then the agent works on the **main screen** instead, and the UI says so.
 - An **audit log** records every action with agent, device, time and
   arguments (text input is redacted unless the user turns that off).
 - A device can be marked **read-only**: agents can look but not act.
+- **As built (phase 3):** two capabilities, *view* (screenshot, ui_tree,
+  list_packages) and *control* (input, launch_app); control implies view.
+  Answers last until the app quits. A call waits up to 50 s for the prompt,
+  then tells the agent to retry; the prompt stays open. Ctrl+Alt+P (or the
+  Pause button) pauses all agents. The action log is
+  `logs/actions.jsonl` in the app's data folder, and never contains typed
+  text, only its length. Presence badges show agents active in the last two
+  minutes.
 
 ---
 
@@ -284,9 +311,28 @@ with the macro list.
 | ----- | --------------------------------------------------------------------------------------- | ----------- |
 | 1     | App shell in the brand's style, device list from adb, CI                                | built       |
 | 2     | Bundled scrcpy-server, main-screen sessions, live tiles (WebCodecs), user input         | built       |
-| 3     | MCP server, agent tokens, screenshot/ui_tree/input tools, agent cursors, permissions, action log | next |
-| 4     | Macros: record, edit and replay; run_macro and save_macro for agents                    | planned     |
+| 3     | MCP server, agent tokens, screenshot/ui_tree/input tools, agent cursors, permissions, action log | built, testing |
+| 4     | Macros: record, edit and replay; run_macro and save_macro for agents                    | next        |
 | 5     | Rooms (virtual displays) with main-screen fallback, auto-opening tiles                  | planned     |
 | 6     | Cameras, mic, device audio for agents; presence badges                                  | planned     |
 | 7     | Installers and releases; OBS output                                                     | planned     |
 | later | Virtual camera, virtual mic, game key mapping, wireless pairing UI                      | maybe       |
+
+---
+
+## 14. Modes (planned)
+
+A switch at the top of the window picks one of four modes. Each has its own
+layout. Underneath they share the same hub, sessions and permissions.
+
+| Mode                         | Layout and purpose                                                                                     |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------ |
+| **Agents**                   | Today's tile grid: agent cursors, presence badges, the activity list, permission prompts.             |
+| **Use**                      | One large screen for using the phone yourself, with keyboard, mouse and clipboard.                    |
+| **Camera, mic, speaker**     | Stream routing: phone cameras and microphone to OBS (and later virtual devices), device audio to the PC. |
+| **Games**                    | Playing phone games from the PC: key and gamepad mapping, macros, and MCP tools for game-playing agents. |
+
+**Rule for every mode:** the "agent is never hidden" guarantees don't depend
+on the mode. An agent acting while you're in Use or Games still shows its
+cursor, its presence badge and its permission prompts, and Ctrl+Alt+P still
+pauses it. Switching modes never pauses, stops or grants anything by itself.

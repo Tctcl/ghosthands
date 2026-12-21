@@ -114,9 +114,13 @@ describe("ScrcpySession", () => {
   });
 });
 
-describe("encodeInput", () => {
-  const size = { width: 1080, height: 2400 };
+const size = { width: 1080, height: 2400 };
 
+function pointerIdOf(message: Uint8Array | undefined): bigint | undefined {
+  return message === undefined ? undefined : Buffer.from(message.subarray(2, 10)).readBigInt64BE(0);
+}
+
+describe("encodeInput", () => {
   it("sends a key as down then up", () => {
     const messages = encodeInput({ kind: "key", keycode: 4, ctrl: false }, size);
     expect(messages.map((m) => m[1])).toEqual([0, 1]);
@@ -125,5 +129,17 @@ describe("encodeInput", () => {
   it("sends zero pressure when a touch ends", () => {
     const [up] = encodeInput({ kind: "touch", action: "up", x: 1, y: 1 }, size);
     expect(up === undefined ? undefined : Buffer.from(up.subarray(22, 24)).toString("hex")).toBe("0000");
+  });
+
+  it("uses the generic finger pointer id when none is given", () => {
+    const [down] = encodeInput({ kind: "touch", action: "down", x: 1, y: 1 }, size);
+    expect(pointerIdOf(down)).toBe(-2n);
+  });
+
+  it("encodes an explicit pointer id, including zero", () => {
+    const [zero] = encodeInput({ kind: "touch", action: "down", x: 1, y: 1, pointerId: 0 }, size);
+    const [three] = encodeInput({ kind: "touch", action: "move", x: 1, y: 1, pointerId: 3 }, size);
+    expect(pointerIdOf(zero)).toBe(0n);
+    expect(pointerIdOf(three)).toBe(3n);
   });
 });

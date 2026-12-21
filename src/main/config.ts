@@ -11,8 +11,17 @@ const envSchema = z.object({
   ADB_PATH: optionalString,
   ANDROID_HOME: optionalString,
   ANDROID_SDK_ROOT: optionalString,
+  APPDATA: optionalString,
   LOCALAPPDATA: optionalString,
   ELECTRON_RENDERER_URL: optionalString,
+  GHOSTHANDS_MCP_PORT: optionalString.pipe(
+    z
+      .string()
+      .regex(/^\d+$/, "must be a port number")
+      .transform(Number)
+      .pipe(z.number().int().min(1024).max(65535))
+      .optional(),
+  ),
 });
 
 export interface Config {
@@ -20,10 +29,14 @@ export interface Config {
   readonly adbPath: string | undefined;
   /** Android SDK folders named by the environment, in the order to try them. */
   readonly sdkRoots: readonly string[];
+  /** Windows' roaming app data folder, where desktop app configs live by default. */
+  readonly appData: string | undefined;
   /** Windows' per-user app data folder, where Android Studio puts the SDK by default. */
   readonly localAppData: string | undefined;
   /** The renderer's dev server, set by electron-vite in development only. */
   readonly rendererDevUrl: string | undefined;
+  /** Port of the MCP server on 127.0.0.1 (GHOSTHANDS_MCP_PORT, default 47110). */
+  readonly mcpPort: number;
 }
 
 export function parseConfig(env: Readonly<Record<string, string | undefined>>): Config {
@@ -31,8 +44,10 @@ export function parseConfig(env: Readonly<Record<string, string | undefined>>): 
     ADB_PATH: env["ADB_PATH"],
     ANDROID_HOME: env["ANDROID_HOME"],
     ANDROID_SDK_ROOT: env["ANDROID_SDK_ROOT"],
+    APPDATA: env["APPDATA"],
     LOCALAPPDATA: env["LOCALAPPDATA"],
     ELECTRON_RENDERER_URL: env["ELECTRON_RENDERER_URL"],
+    GHOSTHANDS_MCP_PORT: env["GHOSTHANDS_MCP_PORT"],
   });
   if (!result.success) {
     throw new Error(`Invalid configuration: ${result.error.issues.map((i) => i.message).join("; ")}`);
@@ -41,7 +56,9 @@ export function parseConfig(env: Readonly<Record<string, string | undefined>>): 
   return {
     adbPath: data.ADB_PATH,
     sdkRoots: [data.ANDROID_HOME, data.ANDROID_SDK_ROOT].filter((root): root is string => root !== undefined),
+    appData: data.APPDATA,
     localAppData: data.LOCALAPPDATA,
     rendererDevUrl: data.ELECTRON_RENDERER_URL,
+    mcpPort: data.GHOSTHANDS_MCP_PORT ?? 47110,
   };
 }

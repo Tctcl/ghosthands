@@ -97,7 +97,7 @@ for now.
 
 ## Website (site/ for tctcl.de)
 
-21. **Not registered on tctcl.de yet.** tctcl.de builds only the projects in
+21. **Resolved:** Ghosthands is live at https://tctcl.de/apps/ghosthands/ (English and German, all eight pages). Original note: **Not registered on tctcl.de yet.** tctcl.de builds only the projects in
     its `projects.json`, and `TCTCL_LOCAL_PROJECTS` only swaps the source of
     a listed project. Ghosthands isn't listed, so the preview build passed
     but rendered no Ghosthands pages. **To do (in tctcl.de, not here):** add
@@ -106,7 +106,7 @@ for now.
     check how the pages render.
 22. **`order` in project.json** is 10, a placeholder. Which position should
     Ghosthands have among the apps? Only cake is listed as an app today.
-23. **Hero buttons.** The landing page uses Starlight's hero `actions` with
+23. **Resolved:** both hero buttons and the app icon render on the live site. Original note: **Hero buttons.** The landing page uses Starlight's hero `actions` with
     `icon: right-arrow` and `variant: minimal`. Both are standard Starlight
     options, but I haven't seen them render on tctcl.de (see 21).
 24. **Platforms on the pages** say what's known: run on Windows, built in CI
@@ -119,3 +119,52 @@ for now.
     only.
 26. **UI labels stay English on German pages** (Back, Home, Recents, Try
     again, Unauthorized), because the app has no German UI.
+
+## Phase 3
+
+27. **Tested without you:** the access checks (no token 401, unknown token
+    401, browser Origin 403), tools/list, list_devices, a screenshot call that
+    opened the emulator's screen by itself and showed the permission prompt,
+    the 50 s "pending" answer, and the UI tree parser on a real dump.
+    **Needs you:** click Allow, then check screenshots, ui_tree, tap, swipe,
+    type_text, key, launch_app and the cursors drawn on the screen. Your PC was
+    locked, and only a click can grant permission.
+28. **Pause shortcut** is Ctrl+Alt+P, registered system-wide while the app
+    runs. Change it if it clashes with something you use.
+29. **MCP port** 47110 by default (`GHOSTHANDS_MCP_PORT`).
+30. **New dependency:** `@modelcontextprotocol/sdk` 1.32.3, for the server.
+31. **Not built yet:** the stdio bridge for clients that only start local
+    commands; per-device read-only; tray icon.
+32. **The tctcl.de pages still say agents don't exist.** Update them after
+    your test, since they're published.
+
+## Modes
+
+33. **Mode switch (Agents, Use, Camera/mic/speaker, Games)** is designed in
+    docs/architecture.md section 14 but not built. **Open:** when to build it
+    (the Use and Agents layouts could come soon; the other two depend on the
+    audio/camera and macro phases), whether a mode is per window or per
+    device, and what the game tools for agents should be (key mapping, macros,
+    maybe a faster frame stream).
+
+## Script API
+
+34. **A plain HTTP API next to MCP**, for scripts written by agents or users
+    (a cron job, a Python script, a CI test). Plan: `http://127.0.0.1:<port>/api/v1/...`
+    with the same token, one JSON endpoint per tool (`POST /api/v1/tap`,
+    `GET /api/v1/screenshot` returning JPEG, ...), a caller name in an
+    `X-Ghosthands-Agent` header, and an OpenAPI file in docs. Same hub, so
+    the same rules: permission prompts, cursors and badges, pause, action log.
+    **Open:** whether scripts get their own colour and prompt per name like
+    agents (lean: yes), and whether to ship a small TypeScript/Python client.
+    Build after the single-token work is merged, since both touch the HTTP
+    server.
+35. **Ready-to-use SDKs** for the script API: a TypeScript package (npm) and a
+    Python package (PyPI), thin and typed, built on the OpenAPI file so they
+    can't drift from the server. Example target:
+    `gh = Ghosthands(); phone = gh.device(); phone.tap_element("Sign in")`.
+    **Open:** repo layout (pnpm workspace with `packages/sdk-ts` and
+    `packages/sdk-python`, or separate repos), package names (`ghosthands`
+    was free on npm on 2026-12-21; PyPI not checked), and whether the SDK
+    finds the token itself (from the app's data folder) or needs it passed.
+    Comes after the script API (#34).

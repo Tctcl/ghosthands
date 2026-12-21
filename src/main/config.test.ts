@@ -3,7 +3,14 @@ import { parseConfig } from "./config.js";
 
 describe("parseConfig", () => {
   it("has nothing set for an empty environment", () => {
-    expect(parseConfig({})).toEqual({ adbPath: undefined, sdkRoots: [], localAppData: undefined, rendererDevUrl: undefined });
+    expect(parseConfig({})).toEqual({
+      adbPath: undefined,
+      sdkRoots: [],
+      appData: undefined,
+      localAppData: undefined,
+      rendererDevUrl: undefined,
+      mcpPort: 47110,
+    });
     expect(parseConfig({ ADB_PATH: "  " }).adbPath).toBeUndefined();
   });
 
@@ -13,14 +20,23 @@ describe("parseConfig", () => {
         ADB_PATH: "C:\\platform-tools\\adb.exe",
         ANDROID_HOME: "/opt/android",
         ANDROID_SDK_ROOT: "/opt/sdk",
+        APPDATA: "C:\\Users\\me\\AppData\\Roaming",
         LOCALAPPDATA: "C:\\Users\\me\\AppData\\Local",
         ELECTRON_RENDERER_URL: "http://localhost:5173",
       }),
     ).toEqual({
       adbPath: "C:\\platform-tools\\adb.exe",
       sdkRoots: ["/opt/android", "/opt/sdk"],
+      appData: "C:\\Users\\me\\AppData\\Roaming",
       localAppData: "C:\\Users\\me\\AppData\\Local",
       rendererDevUrl: "http://localhost:5173",
+      mcpPort: 47110,
     });
+  });
+
+  it("reads the MCP port and rejects bad ones", () => {
+    expect(parseConfig({ GHOSTHANDS_MCP_PORT: "50000" }).mcpPort).toBe(50000);
+    expect(() => parseConfig({ GHOSTHANDS_MCP_PORT: "80" })).toThrow(/Invalid configuration/);
+    expect(() => parseConfig({ GHOSTHANDS_MCP_PORT: "abc" })).toThrow(/port number/);
   });
 });

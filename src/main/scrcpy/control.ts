@@ -157,3 +157,15 @@ export function encodeSetClipboard(text: string, paste: boolean): Uint8Array {
 export function encodeGetClipboard(copyKey: number): Uint8Array {
   return new Uint8Array([ClipboardMessageType.get, copyKey]);
 }
+
+export const START_APP_MESSAGE_TYPE = 16;
+
+/** Starts an app by package name, or by its label when prefixed with "?" (scrcpy 5.1). */
+export function encodeStartApp(name: string): Uint8Array {
+  const utf8 = utf8Truncated(name, 255);
+  const bytes = new Uint8Array(2 + utf8.length);
+  bytes[0] = START_APP_MESSAGE_TYPE;
+  bytes[1] = utf8.length;
+  bytes.set(utf8, 2);
+  return bytes;
+}

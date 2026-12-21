@@ -1,0 +1,46 @@
+import type { ConnectedAgent } from "../../shared/agents.js";
+
+/** A live MCP session as the hub sees it. The nickname and colour slot follow the session. */
+export interface AgentSession {
+  readonly id: string;
+  nickname: string;
+  /** Cursor colour: agent-1 .. agent-4. */
+  slot: number;
+}
+
+/** A new session before the hub has given it a nickname and colour. */
+export function createSession(id: string): AgentSession {
+  return { id, nickname: "agent", slot: 1 };
+}
+
+/** Lowercase [a-z0-9-], at most 32 characters, with "agent" as the fallback. */
+export function slugNickname(raw: string | undefined): string {
+  const cleaned = (raw ?? "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  const shortened = cleaned.slice(0, 32).replace(/-+$/g, "");
+  return shortened === "" ? "agent" : shortened;
+}
+
+/** Adds -2, -3, ... when another live session already has the nickname. */
+export function uniqueNickname(base: string, taken: Iterable<string>): string {
+  const names = new Set(taken);
+  if (!names.has(base)) return base;
+  for (let n = 2; ; n++) {
+    const suffix = `-${n}`;
+    const prefix = base.slice(0, Math.max(1, 32 - suffix.length)).replace(/-+$/g, "");
+    const candidate = `${prefix === "" ? "agent" : prefix}${suffix}`;
+    if (!names.has(candidate)) return candidate;
+  }
+}
+
+/** The lowest free colour slot, or the next one round-robin when all four are taken. */
+export function nextSlot(used: readonly number[]): number {
+  for (let slot = 1; slot <= 4; slot++) if (!used.includes(slot)) return slot;
+  return (used.length % 4) + 1;
+}
+
+export function connectedAgents(sessions: Iterable<AgentSession>): ConnectedAgent[] {
+  return [...sessions].map((session) => ({ nickname: session.nickname, slot: session.slot }));
+}

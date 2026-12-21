@@ -1,20 +1,52 @@
-import { existsSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createConnection } from "node:net";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { app, BrowserWindow, clipboard, ipcMain, shell, type IpcMainEvent, type IpcMainInvokeEvent } from "electron";
+import { app, BrowserWindow, clipboard, globalShortcut, ipcMain, safeStorage, shell, type IpcMainEvent, type IpcMainInvokeEvent } from "electron";
 import scrcpyServer from "../../scrcpy-server.json";
+import type { AgentsEvent, TokenStorage } from "../shared/agents.js";
 import { IPC, type DeviceListResult } from "../shared/api.js";
 import type { ScreenEvent } from "../shared/screen.js";
 import { resolveAdbPath } from "./adb-path.js";
 import { createAdbRunner, createAdbSpawner, listDevices } from "./adb.js";
 import { parseConfig } from "./config.js";
+import { AgentHub } from "./agents/hub.js";
+import { TokenStore, type TokenCipher } from "./agents/store.js";
+import type { ClientEnv, ClientPlatform, McpConnection } from "./clients/clients.js";
+import {
+  configureClients,
+  detectClients,
+  nodeConfigureFs,
+  type ClientInfo,
+  type ClientResult,
+} from "./clients/configure.js";
+import { startMcpHttp } from "./mcp/http.js";
+import { buildMcpServer } from "./mcp/tools.js";
 import { ScreenManager } from "./screens.js";
-import { screenInputSchema, serialSchema } from "./validate.js";
+import {
+  captureResultSchema,
+  configureClientsSchema,
+  copyTextSchema,
+  promptIdSchema,
+  screenInputSchema,
+  serialSchema,
+} from "./validate.js";
+
+/** Longest side of screenshots agents get, in pixels. */
+const SCREENSHOT_MAX_SIDE = 1280;
+/** Pauses and resumes every agent, from anywhere. */
+const PAUSE_SHORTCUT = "CommandOrControl+Alt+P";
 
 const config = parseConfig(process.env);
 const adbPath = resolveAdbPath(config, { platform: process.platform, homeDir: homedir(), exists: existsSync });
 const runAdb = createAdbRunner(adbPath);
+const clientPlatform: ClientPlatform =
+  process.platform === "win32" || process.platform === "darwin" ? process.platform : "linux";
+const clientEnv: ClientEnv = {
+  homeDir: homedir(),
+  appData: config.appData,
+  localAppData: config.localAppData,
+};
 
 const serverPath = app.isPackaged
   ? join(process.resourcesPath, "scrcpy-server")
@@ -64,6 +96,8 @@ function createWindow(): void {
       contextIsolation: true,
       sandbox: true,
       nodeIntegration: false,
+      // Agents get screenshots from this window, so it keeps decoding while minimised.
+      backgroundThrottling: false,
     },
   });
 
@@ -130,6 +164,7 @@ ipcMain.on(IPC.screenInput, (event, rawSerial: unknown, rawInput: unknown) => {
 });
 
 void app.whenReady().then(() => {
+  openTokens();
   createWindow();
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) {
@@ -145,3 +180,131 @@ app.on("window-all-closed", () => {
     app.quit();
   }
 });
+
+// ---- Agents ----
+
+function sendAgentsEvent(event: AgentsEvent): void {
+  for (const window of BrowserWindow.getAllWindows()) {
+    if (!window.isDestroyed()) window.webContents.send(IPC.agentsEvent, event);
+  }
+}
+
+const dataDir = app.getPath("userData");
+const tokenFile = join(dataDir, "token");
+const logDir = join(dataDir, "logs");
+
+let tokens: TokenStore | undefined;
+
+/** Opens (and on first start creates) the single MCP token after the app is ready. */
+function openTokens(): TokenStore {
+  if (tokens !== undefined) return tokens;
+  const cipher: TokenCipher | undefined = safeStorage.isEncryptionAvailable()
+    ? {
+        encrypt: (text) => safeStorage.encryptString(text),
+        decrypt: (encrypted) => safeStorage.decryptString(encrypted),
+      }
+    : undefined;
+  tokens = new TokenStore(
+    {
+      read: () => (existsSync(tokenFile) ? readFileSync(tokenFile) : undefined),
+      write: (data, mode) => {
+        mkdirSync(dataDir, { recursive: true });
+        writeFileSync(tokenFile, data, { mode });
+      },
+    },
+    cipher,
+  );
+  return tokens;
+}
+
+function tokenStorage(): TokenStorage {
+  return tokens?.storage ?? "plain";
+}
+
+const hub = new AgentHub({
+  screens,
+  runAdb,
+  port: config.mcpPort,
+  tokenStored: tokenStorage,
+  send: sendAgentsEvent,
+  appendLog: (line) => {
+    try {
+      mkdirSync(logDir, { recursive: true });
+      appendFileSync(join(logDir, "actions.jsonl"), `${line}\n`, "utf8");
+    } catch (error) {
+      console.error("Could not write the action log:", error);
+    }
+  },
+  screenshotMaxSide: SCREENSHOT_MAX_SIDE,
+});
+
+ipcMain.handle(IPC.agentsState, (event) => (isTrusted(event) ? hub.state() : undefined));
+
+ipcMain.handle(IPC.agentsToken, (event) => (isTrusted(event) ? openTokens().token : undefined));
+
+ipcMain.handle(IPC.regenerateToken, (event) => {
+  if (isTrusted(event)) openTokens().regenerate();
+});
+
+ipcMain.handle(IPC.setPaused, (event, paused: unknown) => {
+  if (isTrusted(event) && typeof paused === "boolean") hub.setPaused(paused);
+});
+
+ipcMain.on(IPC.answerPermission, (event, rawId: unknown, allow: unknown) => {
+  const id = promptIdSchema.safeParse(rawId);
+  if (isTrusted(event) && id.success && typeof allow === "boolean") hub.answerPermission(id.data, allow);
+});
+
+ipcMain.on(IPC.captureResult, (event, raw: unknown) => {
+  const result = captureResultSchema.safeParse(raw);
+  if (isTrusted(event) && result.success) hub.captureResult(result.data);
+});
+
+ipcMain.handle(IPC.copyText, async (event, raw: unknown) => {
+  const text = copyTextSchema.safeParse(raw);
+  if (isTrusted(event) && text.success) await clipboard.writeText(text.data);
+});
+
+ipcMain.handle(IPC.clientsList, (event): ClientInfo[] => {
+  if (!isTrusted(event)) return [];
+  return detectClients({ platform: clientPlatform, env: clientEnv, fs: nodeConfigureFs });
+});
+
+ipcMain.handle(IPC.clientsConfigure, (event, rawIds: unknown): ClientResult[] => {
+  if (!isTrusted(event)) return [];
+  const ids = configureClientsSchema.safeParse(rawIds);
+  if (!ids.success) return [];
+  const connection: McpConnection = {
+    url: `http://127.0.0.1:${config.mcpPort}/mcp`,
+    token: openTokens().token,
+  };
+  return configureClients(ids.data, {
+    platform: clientPlatform,
+    env: clientEnv,
+    fs: nodeConfigureFs,
+    connection,
+  });
+});
+
+void app.whenReady().then(async () => {
+  globalShortcut.register(PAUSE_SHORTCUT, () => hub.setPaused(!hub.isPaused()));
+  openTokens();
+  try {
+    await startMcpHttp({
+      port: config.mcpPort,
+      checkToken: (token) => openTokens().matches(token),
+      buildServer: (session) => buildMcpServer(session, hub),
+      openSession: (session, clientName) => {
+        hub.openSession(session, clientName);
+      },
+      closeSession: (session) => hub.closeSession(session),
+      log: (line) => console.error(line),
+    });
+    hub.setListening(true);
+  } catch (error) {
+    const reason = (error as { code?: string }).code === "EADDRINUSE" ? `port ${config.mcpPort} is in use` : String(error);
+    hub.setListening(false, `The MCP server couldn't start: ${reason}. Set GHOSTHANDS_MCP_PORT to another port.`);
+  }
+});
+
+app.on("will-quit", () => globalShortcut.unregisterAll());

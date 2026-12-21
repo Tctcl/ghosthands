@@ -1,0 +1,57 @@
+import { describe, expect, it, vi } from "vitest";
+import { PermissionBroker, type Answer, type PermissionRequest } from "./permissions.js";
+
+const view: PermissionRequest = { agentId: "a1", serial: "S", capability: "view" };
+const control: PermissionRequest = { ...view, capability: "control" };
+
+describe("PermissionBroker", () => {
+  it("asks once and remembers the answer", async () => {
+    const ask = vi.fn<(r: PermissionRequest) => Promise<Answer>>(async () => "allow");
+    const broker = new PermissionBroker(ask);
+    expect(await broker.check(view)).toBe("allow");
+    expect(await broker.check(view)).toBe("allow");
+    expect(ask).toHaveBeenCalledTimes(1);
+  });
+
+  it("shares one prompt between concurrent requests", async () => {
+    let answer: (a: Answer) => void = () => undefined;
+    const ask = vi.fn<(r: PermissionRequest) => Promise<Answer>>(() => new Promise((resolve) => (answer = resolve)));
+    const broker = new PermissionBroker(ask);
+    const both = Promise.all([broker.check(control), broker.check(control)]);
+    answer("deny");
+    expect(await both).toEqual(["deny", "deny"]);
+    expect(ask).toHaveBeenCalledTimes(1);
+  });
+
+  it("lets control imply view", async () => {
+    const ask = vi.fn<(r: PermissionRequest) => Promise<Answer>>(async () => "allow");
+    const broker = new PermissionBroker(ask);
+    await broker.check(control);
+    expect(await broker.check(view)).toBe("allow");
+    expect(ask).toHaveBeenCalledTimes(1);
+  });
+
+  it("reports pending when nobody answers in time, and remembers a later answer", async () => {
+    vi.useFakeTimers();
+    let answer: (a: Answer) => void = () => undefined;
+    const ask = vi.fn<(r: PermissionRequest) => Promise<Answer>>(() => new Promise((resolve) => (answer = resolve)));
+    const broker = new PermissionBroker(ask, 1000);
+    const first = broker.check(view);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(await first).toBe("pending");
+    answer("allow");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(await broker.check(view)).toBe("allow");
+    expect(ask).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
+  });
+
+  it("forgets an agent's answers", async () => {
+    const ask = vi.fn<(r: PermissionRequest) => Promise<Answer>>(async () => "allow");
+    const broker = new PermissionBroker(ask);
+    await broker.check(view);
+    broker.forgetAgent("a1");
+    await broker.check(view);
+    expect(ask).toHaveBeenCalledTimes(2);
+  });
+});

@@ -1,6 +1,15 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron";
-import { IPC, type DeviceListResult, type GhosthandsApi } from "../shared/api.js";
+import type { AgentsEvent, AgentsState } from "../shared/agents.js";
+import { IPC, type ClientInfo, type ConfigureClientResult, type DeviceListResult, type GhosthandsApi } from "../shared/api.js";
 import type { ScreenEvent } from "../shared/screen.js";
+
+function subscribe<T>(channel: string, listener: (event: T) => void): () => void {
+  const handler = (_event: IpcRendererEvent, payload: T) => listener(payload);
+  ipcRenderer.on(channel, handler);
+  return () => {
+    ipcRenderer.off(channel, handler);
+  };
+}
 
 const api: GhosthandsApi = {
   listDevices: async () => (await ipcRenderer.invoke(IPC.listDevices)) as DeviceListResult,
@@ -11,13 +20,24 @@ const api: GhosthandsApi = {
     await ipcRenderer.invoke(IPC.stopScreen, serial);
   },
   sendInput: (serial, input) => ipcRenderer.send(IPC.screenInput, serial, input),
-  onScreenEvent: (listener) => {
-    const handler = (_event: IpcRendererEvent, screenEvent: ScreenEvent) => listener(screenEvent);
-    ipcRenderer.on(IPC.screenEvent, handler);
-    return () => {
-      ipcRenderer.off(IPC.screenEvent, handler);
-    };
+  onScreenEvent: (listener) => subscribe<ScreenEvent>(IPC.screenEvent, listener),
+
+  agentsState: async () => (await ipcRenderer.invoke(IPC.agentsState)) as AgentsState,
+  agentsToken: async () => (await ipcRenderer.invoke(IPC.agentsToken)) as string | undefined,
+  regenerateToken: async () => {
+    await ipcRenderer.invoke(IPC.regenerateToken);
   },
+  setPaused: async (paused) => {
+    await ipcRenderer.invoke(IPC.setPaused, paused);
+  },
+  answerPermission: (id, allow) => ipcRenderer.send(IPC.answerPermission, id, allow),
+  sendCapture: (result) => ipcRenderer.send(IPC.captureResult, result),
+  copyText: async (text) => {
+    await ipcRenderer.invoke(IPC.copyText, text);
+  },
+  listClients: async () => (await ipcRenderer.invoke(IPC.clientsList)) as ClientInfo[],
+  configureClients: async (ids) => (await ipcRenderer.invoke(IPC.clientsConfigure, ids)) as ConfigureClientResult[],
+  onAgentsEvent: (listener) => subscribe<AgentsEvent>(IPC.agentsEvent, listener),
 };
 
 contextBridge.exposeInMainWorld("ghosthands", api);
