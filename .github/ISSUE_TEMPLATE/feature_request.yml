@@ -1,0 +1,20 @@
+name: Feature request
+description: Suggest something new or better.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: The task, and what stops you today.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+  - type: textarea
+    id: visibility
+    attributes:
+      label: Visibility
+      description: If agents are involved, how would the user see what the agent does with this?

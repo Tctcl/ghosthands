@@ -1,0 +1,92 @@
+# AGENTS.md
+
+Standing instructions for anyone, human or AI agent, working on Ghosthands.
+
+Ghosthands is an Electron desktop app that lets AI agents see and control
+Android devices through adb and scrcpy, and shows the user everything they do.
+The design is in [docs/architecture.md](docs/architecture.md), the brand in
+[docs/brand/README.md](docs/brand/README.md), open decisions in
+[QUESTIONS.md](QUESTIONS.md).
+
+## Non-negotiables
+
+- **The agent is never hidden.** Every agent action is drawn (cursor, ripple,
+  trail), every capability in use is shown (presence badges), and the user can
+  pause all agents at once. A feature that would let an agent act unseen
+  doesn't ship.
+- **Electron security stays on:** `contextIsolation: true`, `sandbox: true`,
+  `nodeIntegration: false`, a strict CSP. The renderer reaches the main
+  process only through the typed `window.ghosthands` API from the preload
+  script. Validate every IPC message in main.
+- **Only the main process runs adb or opens sockets**, and adb runs through
+  `execFile` with an argument array and a timeout. Never a shell string.
+- **The MCP server listens on `127.0.0.1` only** and every agent needs its own
+  token.
+- **`src/main/config.ts` is the only module that reads `process.env`.**
+- **No secrets anywhere.** No `.env` files, tokens or keys in the repo.
+- **Dependencies:** add new ones only after discussion. Use `pnpm add`, never
+  type versions into `package.json`, never hand-edit `pnpm-lock.yaml`.
+- **Third-party code and binaries** (scrcpy-server, code borrowed from
+  JuanCF/scrcpy-mcp, fonts) get a NOTICE entry in the same change.
+
+## Commands
+
+```sh
+pnpm install      # dependencies (CI: --frozen-lockfile)
+pnpm dev          # run the app with hot reload
+pnpm typecheck    # tsc for main/preload/shared and for the renderer
+pnpm lint         # oxlint
+pnpm test         # vitest
+pnpm build        # electron-vite build to out/
+pnpm preview      # run the built app
+```
+
+`typecheck`, `lint`, `test` and `build` must all pass before a change is done.
+Toolchain: Node 26.15.0 (`.node-version`), pnpm 12.29.0 (`packageManager`).
+
+## Layout
+
+```
+src/main/       main process: the hub (adb, sessions, MCP, permissions)
+src/preload/    the window.ghosthands bridge (CommonJS, sandboxed)
+src/renderer/   the UI (React)
+src/shared/     types and pure functions used on both sides
+docs/           architecture and brand
+site/           the project page on tctcl.de (Markdown only)
+```
+
+## TypeScript style
+
+- ESM, bundler resolution. Strict mode with `noUncheckedIndexedAccess` and
+  `exactOptionalPropertyTypes`: handle `undefined` explicitly.
+- `verbatimModuleSyntax`: use `import type` for types.
+- **Forbidden:** `as any`, `@ts-ignore` / `@ts-expect-error`, non-null
+  assertions (`!`). Narrow instead.
+- Parse in pure functions (in `src/shared` when the UI needs them too), kept
+  apart from code that runs processes.
+- Errors say what the user can do next ("adb was not found. Install Android
+  platform tools, or set ADB_PATH.").
+
+## UI and copy
+
+- Use the tokens in `src/renderer/src/styles/tokens.css`; never hard-code a
+  colour, size or radius the tokens already cover.
+- Follow the brand voice in docs/brand/README.md: plain, concrete, sentence
+  case, no hype words, no emoji, no exclamation marks.
+- Respect `prefers-reduced-motion`: cursors move without trails or ripples.
+- Text meets 4.5:1 contrast in both themes. Focus rings are 2px solid `focus`.
+
+## Testing
+
+- Vitest, globals off. Tests sit next to the code as `*.test.ts`.
+- Unit-test parsers with realistic adb output: no devices, unauthorized,
+  several devices, odd states.
+- Tests never need a real device, adb or Electron. Inject fakes.
+
+## Git
+
+- [Conventional Commits](https://www.conventionalcommits.org/) for commits and
+  PR titles. commitlint checks commits, CI checks PR titles.
+- PRs are rebase-merged. Keep each commit meaningful.
+- Versions and CHANGELOG.md come from release-please. Don't edit them by hand.
+- **No commits, pushes or releases unless explicitly asked.**

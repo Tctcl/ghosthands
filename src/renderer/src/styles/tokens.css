@@ -1,0 +1,56 @@
+/* Ghosthands brand tokens. Source of truth: the Ghosthands brand design system (tokens.json). */
+:root, [data-theme="dark"] {
+  --ground: #0f1115;
+  --surface: #171a21;
+  --raised: #20242d;
+  --line: #2c313c;
+  --ink: #eef1f5;
+  --muted: #9aa3b2;
+  --ecto: #7cf2c4;
+  --on-ecto: #0f1115;
+  --lantern: #ffc65c;
+  --agent-1: #7cf2c4;
+  --agent-2: #ffc65c;
+  --agent-3: #ff8fb8;
+  --agent-4: #7cc8ff;
+  --on-agent: #0f1115;
+  --live: #ff6b6b;
+  --focus: var(--ecto);
+  --shadow-tile: 0 1px 0 #2c313c, 0 12px 32px rgba(0,0,0,0.45);
+  --glow-ecto: 0 0 24px rgba(124,242,196,0.35);
+}
+[data-theme="light"] {
+  --ground: #f6f5f1;
+  --surface: #ffffff;
+  --raised: #efede7;
+  --line: #dcd9d0;
+  --ink: #15171c;
+  --muted: #5b6270;
+  --ecto: #0e7a5a;
+  --on-ecto: #ffffff;
+  --live: #c62828;
+  --focus: var(--ecto);
+  --shadow-tile: 0 1px 0 #dcd9d0, 0 12px 32px rgba(21,23,28,0.10);
+}
+:root {
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 16px;
+  --radius-pill: 999px;
+  --font-display: "Bricolage Grotesque Variable", "Segoe UI", system-ui, sans-serif;
+  --font-sans: "Geist Variable", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "Geist Mono Variable", ui-monospace, Consolas, monospace;
+}
+.hero { font-family: var(--font-display); font-size: 72px; line-height: 0.92; font-weight: 800; letter-spacing: -0.02em; }
+.title { font-family: var(--font-display); font-size: 36px; line-height: 40px; font-weight: 700; letter-spacing: -0.01em; }
+.heading { font-family: var(--font-display); font-size: 22px; line-height: 28px; font-weight: 650; }
+.body { font-family: var(--font-sans); font-size: 15px; line-height: 22px; font-weight: 400; }
+.small { font-family: var(--font-sans); font-size: 13px; line-height: 18px; font-weight: 400; }
+.label { font-family: var(--font-mono); font-size: 11px; line-height: 16px; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; }
+.code { font-family: var(--font-mono); font-size: 13px; line-height: 20px; font-weight: 400; }

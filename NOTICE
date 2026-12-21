@@ -1,0 +1,21 @@
+Ghosthands
+Copyright 2026 Luke Hohlin (tctcl)
+Licensed under the MIT License (see LICENSE).
+
+This product includes or will include third-party software:
+
+- scrcpy-server, from scrcpy (https://github.com/Genymobile/scrcpy)
+  Copyright (C) 2018 Genymobile
+  Copyright (C) 2018-2026 Romain Vimont
+  Licensed under the Apache License, Version 2.0.
+  Not bundled yet. When it is, the installer includes its licence text.
+
+- Geist and Geist Mono
+  Copyright 2024 The Geist Project Authors (https://github.com/vercel/geist-font)
+  Licensed under the SIL Open Font License, Version 1.1.
+  Bundled in the app through @fontsource-variable/geist and geist-mono.
+
+- Bricolage Grotesque
+  Copyright 2022 The Bricolage Grotesque Project Authors (https://github.com/ateliertriay/bricolage)
+  Licensed under the SIL Open Font License, Version 1.1.
+  Bundled in the app through @fontsource-variable/bricolage-grotesque.

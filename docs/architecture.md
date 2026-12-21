@@ -1,0 +1,229 @@
+# Architecture
+
+Status: design for Ghosthands. The **Phase** column in section 12 says what is
+built. Everything else is the plan, and it will change as I learn.
+
+Ghosthands is a desktop app that sits between Android devices and the AI
+agents that use them. One process owns every device connection and every
+stream. It shows you, live, what each agent is doing, and it hands the
+streams to agents over MCP and, later, to other programs such as OBS.
+
+```
+ phone(s) ──adb + scrcpy-server──▶  main process (the hub)  ──IPC──▶  window (UI)
+                                     │  device manager                 live tiles, cursors,
+                                     │  sessions per stream            presence, prompts
+                                     │  MCP server (localhost)
+                                     ▼
+                              agents (Claude Code, Codex, ...)       later: OBS, virtual camera
+```
+
+---
+
+## 1. Stack
+
+### Options
+
+- **Electron** with TypeScript and React. Chromium on every platform, so
+  WebCodecs (hardware H.264 decoding) behaves the same everywhere. Node in
+  the main process runs adb and the MCP server. Large download (~100 MB).
+- **Tauri** (Rust core, system webview). Small download, but the webview
+  differs by OS: WebView2 on Windows, WebKit on macOS and Linux, where
+  WebCodecs support is incomplete. The device and MCP code would be Rust.
+- **Native** (Qt or similar), as QtScrcpy does. Most control, slowest to
+  build, and no reuse of the TypeScript MCP ecosystem.
+
+### Recommendation
+
+**Electron + React, built with electron-vite.** The app's core job is decoding
+several video streams and drawing over them, and one Chromium everywhere makes
+that predictable. Everything stays TypeScript, including the MCP SDK and any
+code worth borrowing from JuanCF/scrcpy-mcp (MIT, with attribution in NOTICE).
+
+---
+
+## 2. Processes and security
+
+- **Main process (the hub):** device manager, scrcpy sessions, the MCP
+  server, permissions and the audit log. The only place that runs adb or
+  opens sockets.
+- **Renderer (the window):** UI only. `contextIsolation: true`,
+  `sandbox: true`, `nodeIntegration: false`, a strict CSP. It reaches the hub
+  only through the small typed API the preload script exposes
+  (`window.ghosthands`). Every IPC message is validated in main.
+- **Decoder:** decoding happens in Chromium (WebCodecs). Agents need frames
+  even when the window is minimised, so the plan is a hidden window with
+  `backgroundThrottling: false` that decodes and produces screenshots. The
+  visible window only draws.
+
+---
+
+## 3. scrcpy-server and adb
+
+### scrcpy-server: bundle a pinned version
+
+Ghosthands bundles `scrcpy-server` (the small Java program pushed to the
+phone), pinned to one release. A build step downloads it from the scrcpy
+GitHub release and checks it against a SHA-256 hash in the repo. scrcpy is
+Apache-2.0, so NOTICE credits it and the release includes its licence.
+
+**Why:** a desktop app should be one download that works. Pinning also fixes
+the protocol version, which has to match exactly, so there is one version to
+support and test. The user's own scrcpy install isn't needed.
+
+### adb: open question
+
+Options:
+
+- **Use an adb the user already has** (on PATH, in the Android SDK, or
+  `ADB_PATH`). Phase 1 does this.
+- **Download platform-tools on first run** from Google, after showing
+  Google's licence terms, into the app's data folder. This is what Android
+  Studio does. It's one click, not one download.
+- **Bundle adb in the installer.** scrcpy's own Windows release does this,
+  but Google's platform-tools terms restrict redistribution.
+
+Lean: use an existing adb when there is one, otherwise offer the first-run
+download. Still open: see [QUESTIONS.md](../QUESTIONS.md).
+
+---
+
+## 4. Devices
+
+- The device manager follows `adb track-devices` (phase 1 polls
+  `adb devices -l` every 2 s) and keeps a list: serial, state, model,
+  connection (USB, Wi-Fi, emulator).
+- The UI lists every device. Ready devices get a live tile. Unauthorized or
+  offline devices say what to do next.
+- Wireless pairing (`adb pair` / `adb connect`) gets a small UI later.
+
+---
+
+## 5. Sessions, streams and rooms
+
+scrcpy-server runs as one process per session, and each carries at most one
+video stream, one audio stream and one control socket. Several sessions can
+run on one phone at the same time, each with its own `scid`. So Ghosthands
+runs one session per stream it needs, and starts each only when something
+uses it:
+
+| Stream          | scrcpy options (sketch)                              | Used by                     |
+| --------------- | ---------------------------------------------------- | --------------------------- |
+| Main screen     | `video_source=display`, control on                   | UI tile, agents, the user   |
+| Room *n*        | `new_display=WxH/dpi`, control on                    | one agent, watched in the UI |
+| Front camera    | `video_source=camera camera_facing=front`, no control | agents, OBS                 |
+| Back camera     | `video_source=camera camera_facing=back`, no control  | agents, OBS                 |
+| Microphone      | `audio_source=mic`, no video                         | agents, OBS                 |
+| Device audio    | `audio_source=playback` (Android 13+) or `output`    | agents, the user            |
+
+**Rooms.** A room is a virtual display scrcpy creates for one agent, so the
+agent can work without taking over the phone. An app is started into the room.
+Some apps refuse virtual displays (secure windows, some games, DRM video).
+Then the agent works on the **main screen** instead, and the UI says so.
+
+**Limits to handle:**
+- Front and back cameras at once only work on phones that support running
+  two cameras together. The UI shows which ones fail, and why.
+- Only one app may record the mic at a time. If another app takes it, the
+  stream reports that it lost the mic.
+- Each session is started lazily. When adb drops, its sessions are torn down,
+  and the next use rebuilds them. When Ghosthands quits, every session is
+  closed and every device-side process killed.
+
+---
+
+## 6. Video pipeline
+
+1. A session's video socket delivers H.264 packets (scrcpy's 12-byte frame
+   header + Annex-B data).
+2. Main forwards packets to the decoder window over a `MessagePort`,
+   transferring the buffers without copying.
+3. WebCodecs `VideoDecoder` decodes them (hardware where available).
+4. Frames go to the visible tiles, and the decoder keeps the latest frame of
+   each stream for agents.
+5. An agent's screenshot is the latest frame, scaled so its longest side is
+   at most a set size, and encoded as JPEG or WebP. That's about 30 ms, with
+   no adb `screencap` and no ffmpeg.
+
+---
+
+## 7. Agents and MCP
+
+- The hub runs an **MCP server on `127.0.0.1`** (Streamable HTTP). Each agent
+  connects with its **own token**, created in the UI ("Add agent"), which
+  gives it a name, a colour (`agent-1` … `agent-4`) and permissions.
+- For clients that only start stdio servers, the app ships a **stdio bridge**
+  (`ghosthands mcp --token …`). The client starts it, and it forwards to the
+  running app.
+- **Tools (later phases):** `list_devices`, `screenshot`, `ui_tree` (trimmed
+  uiautomator dump), `tap`, `long_press`, `swipe`, `drag`, `type_text`, `key`,
+  `launch_app`, `list_packages`, `open_room` / `close_room`,
+  `camera_snapshot`, `audio_clip` (mic or device audio). No raw shell tool by
+  default.
+
+---
+
+## 8. Permissions and presence
+
+- Permissions are **per agent, per device, per capability**: see the screen,
+  send input, front camera, back camera, mic, device audio. The first use
+  asks in the app ("claude-code wants to use the microphone of Pixel 8"),
+  with Allow once, Allow for this session and Deny.
+- **Presence is always visible.** Each tile shows a badge for every agent and
+  what it is using, and a `live` badge for any mic, camera or recording. The
+  window title and the tray icon show when an agent uses the mic or a camera.
+- A **pause-all hotkey** stops every agent's input at once.
+- An **audit log** records every action with agent, device, time and
+  arguments (text input is redacted unless the user turns that off).
+- A device can be marked **read-only**: agents can look but not act.
+
+---
+
+## 9. Watching agents
+
+- Every input action emits an event with agent, device, display and
+  coordinates. The renderer draws that agent's **cursor** on the right tile:
+  a ripple for taps, a fading trail for swipes. Several agents can act at
+  once, each in its own colour.
+- When an agent starts using a device or opens a room, its tile **opens
+  automatically**. Tiles of idle devices can be minimised.
+- The user can take over at any time by clicking into a tile. That pauses
+  the agents on that display until the user lets go.
+
+---
+
+## 10. Outputs for other programs (later)
+
+- **OBS:** a local page per stream (camera, screen) that OBS adds as a
+  Browser Source. No driver needed.
+- **Virtual camera** for Discord, Meet and so on: Windows 11's virtual camera
+  API, a macOS camera extension, v4l2loopback on Linux. One platform at a
+  time.
+- **Virtual microphone:** needs an audio driver on Windows. Out of scope at
+  first. Documented as "use VB-Cable" until then.
+- **Using the phone from the PC** (keyboard and mouse, game key mapping)
+  comes after the agent features.
+
+---
+
+## 11. Packaging and releases
+
+- electron-builder makes the installers: Windows (NSIS), macOS (dmg),
+  Linux (AppImage). The build fetches the pinned scrcpy-server.
+- release-please keeps the changelog and version. A tagged release builds the
+  installers in CI and attaches them to the GitHub release.
+- Code signing (Windows, macOS notarisation) is an open question: see
+  QUESTIONS.md.
+
+---
+
+## 12. Phases
+
+| Phase | Scope                                                                                   | Status      |
+| ----- | --------------------------------------------------------------------------------------- | ----------- |
+| 1     | App shell in the brand's style, device list from adb, CI                                | built       |
+| 2     | Bundled scrcpy-server, main-screen sessions, live tiles (WebCodecs), user input         | next        |
+| 3     | MCP server, agent tokens, screenshot/ui_tree/input tools, agent cursors, permissions    | planned     |
+| 4     | Rooms (virtual displays) with main-screen fallback, auto-opening tiles                  | planned     |
+| 5     | Cameras, mic, device audio for agents; presence badges; audit log                       | planned     |
+| 6     | Installers and releases; OBS output                                                     | planned     |
+| later | Virtual camera, virtual mic, game key mapping, wireless pairing UI                      | maybe       |
