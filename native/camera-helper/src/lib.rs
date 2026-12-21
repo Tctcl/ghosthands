@@ -103,7 +103,9 @@ pub extern "system" fn DllCanUnloadNow() -> HRESULT {
 
 #[no_mangle]
 pub extern "system" fn DllRegisterServer() -> HRESULT {
-    match registration::current_dll_path().and_then(|path| registration::register_server(&path)) {
+    match registration::current_dll_path()
+        .and_then(|path| registration::register_server(&path, registration::FRIENDLY_NAME))
+    {
         Ok(()) => S_OK,
         Err(message) => {
             eprintln!("{message}");

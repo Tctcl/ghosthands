@@ -11,6 +11,10 @@ Ein Raum ist ein virtuelles Display, in das eine App gestartet wird, damit ein A
 Hauptbildschirm des Smartphones zu belegen. Die Raster-Ansicht zeigt jeden offenen Smartphone-Bildschirm und jeden
 Raum als kleinere Kachel, und Massenaktionen starten ein Makro auf ausgewählten Kacheln parallel.
 
+:::note
+Status: **Built, not yet tested on hardware.**
+:::
+
 ## Räume
 
 Ein Raum ist ein virtuelles scrcpy-Display, das mit `new_display=WIDTHxHEIGHT/DPI` erstellt wird. Ghosthands startet
@@ -67,6 +71,8 @@ sehen:
   Fehler. Agenten-Cursor und Präsenz-Badges werden weiterhin auf den Kacheln gezeichnet.
 - Der Kopf zeigt, wie viele Smartphones offline sind. Offene Bildschirme, deren Smartphone verschwunden ist, zählen
   ebenfalls als offline.
+- Eine Kachel warnt, wenn der Akku bei 20% oder darunter liegt oder die Akkutemperatur bei 40 °C oder darüber. **Check
+  connection** öffnet die Verbindungsdiagnose, den Gerätezustand pro Gerät und gemerkte WLAN-Geräte.
 - Wenn ein Smartphone wegfällt, verbinden sich seine Sitzungen mit dem bestehenden Wächter von selbst neu (nach 1, 3
   und 10 Sekunden). Bleibt es weg, meldet die Kachel offline, bis es zurückkommt.
 
@@ -83,6 +89,17 @@ eigener Aufruf durch den Hub:
 - Pause (Strg+Alt+P) stoppt die Makroschritte auf allen Bildschirmen.
 - Die Ergebnisse bleiben pro Bildschirm. Ein Fehler auf einer Kachel stoppt die anderen nicht, und die Leiste meldet,
   wie viele Bildschirme gelaufen sind und welcher Schritt wo fehlgeschlagen ist.
+
+## Broadcast-Eingabe
+
+Drück **Send input to selected** mit ausgewählten Kacheln, um deine Taps, Wische, Scrolls, Tasten und deinen Text an
+alle ausgewählten Bildschirme gleichzeitig zu schicken. Ein Banner zeigt, wie viele Bildschirme die Eingabe erhalten.
+Taps und Wische werden auf jedem Bildschirm nach relativer Position abgebildet, und jeder Bildschirm läuft durch seine
+eigene Gerät+Display-Sperre, seinen eigenen Cursor und seine eigene Aktionsprotokoll-Zeile. Drück die Schaltfläche
+erneut, um die Broadcast-Eingabe zu beenden.
+
+Broadcast-Eingabe, Makro-Läufe auf mehreren Geräten und die Zustandswarnungen im Raster sind gebaut, aber auf Hardware
+noch ungetestet.
 
 Makros selbst sind unter [Makros](../macros/) beschrieben. Die HTTP-API steht unter [Skript-API](../script-api/),
 einschließlich der neuen Raum-Endpunkte.

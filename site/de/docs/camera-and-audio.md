@@ -7,36 +7,61 @@ sidebar:
 ---
 
 :::caution
-Der Windows-Kamera-Helfer ist gebaut und durch Unit-Tests abgedeckt, aber noch keine echte Windows-11- oder
-Windows-10-App wurde darauf geprüft, ob sie die Kamera sieht. Fehlt der Helfer, die DLL oder die Registrierung, nennt
-die Karte **Virtuelle Kamera** dies und verlinkt diese Seite.
+Status: **Built, not yet tested on hardware.** Der Kamera-Kern und beide Backends der virtuellen Kamera sind gebaut.
+Der Windows-Kamera-Helfer kompiliert und ist durch Unit-Tests abgedeckt, aber noch keine echte Windows-11- oder
+Windows-10-App wurde darauf geprüft, ob sie die Kamera sieht. Die Kamera- und Audio-Pfade wurden noch nicht auf
+echter Hardware getestet. Fehlt der Helfer, die DLL oder die Registrierung, nennt die Karte **Virtuelle Kamera** dies
+und verlinkt diese Seite.
 :::
 
 ## Was der Modus tut
 
 - Zeigt im Modus Kamera und Audio eine Live-Vorschau der vorderen oder hinteren Smartphone-Kamera. Wähle Smartphone,
   Kamera, Auflösung, Bildrate, Mikrofon und die Option für den Smartphone-Lautsprecher.
+- Hat einen Audio-only-Modus, der das Smartphone als Mikrofon oder Audioquelle nutzt, ohne die Kamera zu starten.
+  Mikrofon und Smartphone-Audio werden als eine Audioquelle gewählt, weil scrcpy einen Audiostream pro Sitzung hat.
 - Nutzt das Mikrofon des Smartphones als virtuelles Mikrofon und kann den Smartphone-Lautsprecher an den PC leiten.
 - Nutzt die Smartphone-Kamera als virtuelle Kamera, die Discord, Teams, OBS und Browser auswählen können, wenn das
-  Backend der Plattform verfügbar ist.
+  Backend der Plattform verfügbar ist. Die Namen der virtuellen Kamera und des Mikrofons enthalten das Handymodell,
+  etwa `Ghosthands Camera (Pixel 7 Pro)` und `Ghosthands Microphone (Pixel 7 Pro)`.
+- Wandelt die 48-kHz-Stereo-Audio des Smartphones in die gewählte Abtastrate (48, 44,1, 32 oder 16 kHz), Kanalzahl
+  (Mono oder Stereo) und Puffergröße (40, 80 oder 160 ms) um. Die Umwandlung bleibt über ungleiche Pakete hinweg
+  zusammenhängend.
+- Zeigt eine Treiber-Checkliste für die aktuelle Plattform und das gewählte Smartphone, mit kopierbaren Befehlen und
+  Links. Ghosthands führt diese Befehle nie selbst aus.
 
 Der Modus zeigt immer zwei Statuskarten: **Virtuelle Kamera** und **Virtuelles Mikrofon**. Jede sagt, ob das Backend
 verfügbar ist, warum nicht, wenn es fehlt, und verlinkt diese Anleitung.
 
+## Agenten und Skripte
+
+Agenten haben drei MCP-Tools, und die Script-API hat passende Endpunkte:
+
+| MCP-Tool         | Script-API-Endpunkt          | Was er tut                                                       |
+| ---------------- | ---------------------------- | ---------------------------------------------------------------- |
+| `camera_status`  | `GET /api/v1/camera-status`  | Meldet die laufende Kamera- oder Audio-only-Sitzung und die Backends. |
+| `start_camera`   | `POST /api/v1/start-camera`  | Startet Kamera, Audio-only-Modus oder beides, mit Auflösung, Bildrate und Audiooptionen. |
+| `stop_camera`    | `POST /api/v1/stop-camera`   | Stoppt die laufende Kamera- oder Audio-only-Sitzung.             |
+
+Kamera und Audio fragen jeweils zuerst nach Berechtigung: vordere Kamera, hintere Kamera, Mikrofon oder Geräteaudio.
+Das Live-Badge auf der Kachel und in diesem Modus nennt den Aufrufer, der die Sitzung gestartet hat. Diese Tools und
+Endpunkte sind gebaut, aber auf Hardware noch nicht getestet.
+
 ## Plattformen und Backends
 
-Der Modus hat vollen Funktionsumfang unter Windows 10, Windows 11 und Linux (x64). Das Backend der virtuellen Kamera
-hängt vom Betriebssystem ab:
+Dieselben Funktionen sind für Windows 10, Windows 11 und Linux (x64) gebaut, wurden auf echter Hardware aber noch
+nicht getestet. Das Backend der virtuellen Kamera hängt vom Betriebssystem ab:
 
 - **Windows 11 (Media Foundation):** der native Helfer registriert eine virtuelle Kamera mit der eingebauten
   Virtual-Camera-API (`MFCreateVirtualCamera`) und liefert Bilder über eine Media-Foundation-Media-Source, daher kein
-  Fremdtreiber für die Kamera. Helfer und COM-DLL kommen mit dem Windows-Installer, die Registrierung passiert einmal
-  bei der Installation mit Administratorrechten. Ob Apps die Kamera sehen, ist noch nicht auf echter Hardware geprüft.
-  Fehlt der Helfer oder die Registrierung, nennt die Karte **Virtuelle Kamera** dies.
-- **Windows 10 (DirectShow):** ein DirectShow-Filter für virtuelle Kameras (im Stil von OBS), der bei der Installation
-  einmal mit Administratorrechten registriert wird. Apps, die nur Media Foundation nutzen, etwa die Windows-Kamera-App,
-  sehen ihn nicht. Helfer und DLL kommen mit dem Windows-Installer; ob Apps die Kamera sehen, ist noch nicht auf echter
-  Hardware geprüft. Fehlt der Helfer oder die Registrierung, nennt die Karte **Virtuelle Kamera** dies.
+  Fremdtreiber für die Kamera. Helfer und COM-DLL sind im Windows-Packaging enthalten, der Installer ist so
+  konfiguriert, dass er sie einmal mit Administratorrechten registriert. Ob Apps die Kamera sehen, ist noch nicht auf
+  echter Hardware geprüft. Fehlt der Helfer oder die Registrierung, nennt die Karte **Virtuelle Kamera** dies.
+- **Windows 10 (DirectShow):** ein DirectShow-Filter für virtuelle Kameras (im Stil von OBS), der laut Konfiguration
+  bei der Installation einmal mit Administratorrechten registriert wird. Apps, die nur Media Foundation nutzen, etwa
+  die Windows-Kamera-App, sehen ihn nicht. Helfer und DLL sind im Windows-Packaging enthalten; ob Apps die Kamera
+  sehen, ist noch nicht auf echter Hardware geprüft. Fehlt der Helfer oder die Registrierung, nennt die Karte
+  **Virtuelle Kamera** dies.
 - **Linux (v4l2loopback und ffmpeg):** Ghosthands startet `ffmpeg` als Kindprozess und schreibt in ein
   v4l2loopback-Gerät. v4l2loopback und ffmpeg installierst du selbst. Fehlt eines davon oder gibt es kein
   `/dev/videoN`-Gerät mit der Bezeichnung `Ghosthands`, nennt die Karte **Virtuelle Kamera**, was fehlt, und verlinkt
@@ -86,11 +111,12 @@ NV12-Bilder. Das Protokoll steht in `docs/camera-helper.md` im Repository. Ghost
 Windows 11 mit `--backend mf` und unter Windows 10 mit `--backend directshow`. Der Helfer schreibt die Bilder in einen
 benannten Shared-Memory-Ring, den die Media-Foundation-Media-Source oder der DirectShow-Filter liest.
 
-Der Windows-Installer registriert die Kamera einmal mit Administratorrechten. Von Hand registrierst du sie mit
-`ghosthands-camera-helper register` in einer Eingabeaufforderung als Administrator; `unregister` entfernt sie wieder.
-Der Helfer kompiliert und Protokoll und Frame-Ring sind durch Unit-Tests abgedeckt. Ob Apps die Kamera sehen, der
-Frame-Server-Pfad, der DirectShow-Pfad und die Registrierung durch den Installer sind noch nicht auf echter Hardware
-geprüft. Fehlt der Helfer oder die Registrierung, nennt die Karte **Virtuelle Kamera** dies und verlinkt diese Seite.
+Der Windows-Installer ist so konfiguriert, dass er die Kamera einmal mit Administratorrechten registriert. Von Hand
+registrierst du sie mit `ghosthands-camera-helper register` in einer Eingabeaufforderung als Administrator;
+`unregister` entfernt sie wieder. Der Helfer kompiliert und Protokoll und Frame-Ring sind durch Unit-Tests
+abgedeckt. Ob Apps die Kamera sehen, der Frame-Server-Pfad, der DirectShow-Pfad und die Registrierung durch den
+Installer sind noch nicht auf echter Hardware geprüft. Fehlt der Helfer oder die Registrierung, nennt die Karte
+**Virtuelle Kamera** dies und verlinkt diese Seite.
 
 Fehlt VB-Cable, v4l2loopback, ffmpeg oder eines der PipeWire-Werkzeuge, zeigt der Modus einen Hinweis mit einem Link
 zu dieser Seite.

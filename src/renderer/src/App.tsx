@@ -2,8 +2,9 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties } from "re
 import type { ActivityEntry } from "../../shared/agents.js";
 import { appendRecordedStep, type MacroStep } from "../../shared/macros.js";
 import type { Room } from "../../shared/rooms.js";
-import { MAIN_DISPLAY, screenKey, type ScreenQuality } from "../../shared/screen.js";
+import { MAIN_DISPLAY, screenKey, type BroadcastInput, type ScreenQuality } from "../../shared/screen.js";
 import { CameraPage } from "./CameraPage";
+import { ConnectionDialog } from "./ConnectionDialog";
 import { DeviceScreen } from "./DeviceScreen";
 import { EmptyState } from "./EmptyState";
 import { GamesPanel } from "./GamesPanel";
@@ -20,6 +21,7 @@ import { useAgents } from "./useAgents";
 import { useCamera } from "./useCamera";
 import { useDevices } from "./useDevices";
 import { useGames } from "./useGames";
+import { useHealth } from "./useHealth";
 import { useMacros } from "./useMacros";
 
 interface OpenScreen {
@@ -54,6 +56,7 @@ function initialMode(): Mode {
 export function App() {
   const result = useDevices();
   const devices = result?.ok === true ? result.devices : [];
+  const health = useHealth();
   const macros = useMacros();
   const [recording, setRecording] = useState<RecordingTarget>();
   const recordingRef = useRef<RecordingTarget | undefined>(undefined);
@@ -66,6 +69,9 @@ export function App() {
   const [mode, setMode] = useState<Mode>(initialMode);
   const [gridFocusKey, setGridFocusKey] = useState<string>();
   const [selectedKeys, setSelectedKeys] = useState<readonly string[]>([]);
+  const [broadcastActive, setBroadcastActive] = useState(false);
+  const [broadcastMessage, setBroadcastMessage] = useState<string>();
+  const [connectionOpen, setConnectionOpen] = useState(false);
   const [bulkMacroId, setBulkMacroId] = useState("");
   const [bulkRunning, setBulkRunning] = useState(false);
   const [bulkMessage, setBulkMessage] = useState<{ readonly ok: boolean; readonly text: string }>();
@@ -100,7 +106,14 @@ export function App() {
       setOpenScreens((list) => list.filter((screen) => screenKey(screen.serial, screen.display) !== key));
       setSelectedKey((selected) => (selected === key ? undefined : selected));
       setGridFocusKey((current) => (current === key ? undefined : current));
-      setSelectedKeys((list) => (list.includes(key) ? list.filter((item) => item !== key) : list));
+      if (selectedKeys.includes(key)) {
+        const remaining = selectedKeys.filter((item) => item !== key);
+        setSelectedKeys(remaining);
+        if (remaining.length === 0) {
+          setBroadcastActive(false);
+          setBroadcastMessage(undefined);
+        }
+      }
       if (
         recordingRef.current !== undefined &&
         recordingRef.current.serial === serial &&
@@ -109,7 +122,7 @@ export function App() {
         stopRecording();
       }
     },
-    [stopRecording],
+    [selectedKeys, stopRecording],
   );
   const selectForAgent = useCallback(
     (serial: string, display: string) => {
@@ -128,7 +141,11 @@ export function App() {
   const paused = agents.state?.paused === true;
   const changeMode = (next: Mode): void => {
     if (next !== "use" && recordingRef.current !== undefined) stopRecording();
-    if (next !== "grid") setGridFocusKey(undefined);
+    if (next !== "grid") {
+      setGridFocusKey(undefined);
+      setBroadcastActive(false);
+      setBroadcastMessage(undefined);
+    }
     setMode(next);
   };
   useEffect(() => {
@@ -159,13 +176,55 @@ export function App() {
     }
   }, [mode, activeGridFocusKey, openScreens]);
 
-  const toggleSelect = useCallback((key: string) => {
-    setSelectedKeys((list) => (list.includes(key) ? list.filter((item) => item !== key) : [...list, key]));
-  }, []);
+  const toggleSelect = useCallback(
+    (key: string) => {
+      const next = selectedKeys.includes(key)
+        ? selectedKeys.filter((item) => item !== key)
+        : [...selectedKeys, key];
+      setSelectedKeys(next);
+      if (next.length === 0) {
+        setBroadcastActive(false);
+        setBroadcastMessage(undefined);
+      }
+    },
+    [selectedKeys],
+  );
 
   const openConfigureAgents = (): void => {
     void window.ghosthands.listClients().then((list) => setConfigureClients(list));
   };
+
+  const broadcasting = mode === "grid" && broadcastActive && activeSelectedKeys.length > 0;
+
+  const broadcastToSelected = useCallback(
+    (input: BroadcastInput): void => {
+      const chosen = new Set(selectedKeys);
+      const targets = openScreens
+        .filter((screen) => chosen.has(screenKey(screen.serial, screen.display)))
+        .map((screen) => ({ serial: screen.serial, display: screen.display }));
+      if (targets.length === 0) return;
+      void window.ghosthands.broadcastInput(targets, input).then(
+        (outcome) => {
+          const failures = outcome.results.filter((item) => !item.ok);
+          if (failures.length === 0) {
+            setBroadcastMessage(undefined);
+            return;
+          }
+          const okCount = outcome.results.length - failures.length;
+          const first = failures[0];
+          setBroadcastMessage(
+            `Input reached ${okCount} of ${outcome.results.length} selected screens.${
+              first === undefined ? "" : ` ${first.serial}: ${first.error ?? "It failed."}`
+            }`,
+          );
+        },
+        (error: unknown) => {
+          setBroadcastMessage(error instanceof Error ? error.message : String(error));
+        },
+      );
+    },
+    [openScreens, selectedKeys],
+  );
 
   const selected = openScreens.find((screen) => screenKey(screen.serial, screen.display) === selectedKey) ?? openScreens[0];
   const games = useGames(selected?.serial, mode === "games");
@@ -329,6 +388,7 @@ export function App() {
           agents={agents}
           camera={camera.state}
           onConfigureAgents={openConfigureAgents}
+          onCheckConnection={() => setConnectionOpen(true)}
         />
         <main className="main">
           {mode === "agents" && (
@@ -349,6 +409,9 @@ export function App() {
                 <span className={`dot ${offlineCount > 0 ? "warn" : "ready"}`} />
                 {offlineCount} offline
               </span>
+              <button type="button" className="button compact" onClick={() => setConnectionOpen(true)}>
+                Check connection
+              </button>
               {activeGridFocusKey !== undefined && (
                 <button type="button" className="button compact" onClick={() => setGridFocusKey(undefined)}>
                   Back to grid
@@ -361,13 +424,16 @@ export function App() {
               <button
                 type="button"
                 className="link-button"
-                onClick={() =>
-                  setSelectedKeys(
-                    allSelected
-                      ? []
-                      : openScreens.map((screen) => screenKey(screen.serial, screen.display)),
-                  )
-                }
+                onClick={() => {
+                  const next = allSelected
+                    ? []
+                    : openScreens.map((screen) => screenKey(screen.serial, screen.display));
+                  setSelectedKeys(next);
+                  if (next.length === 0) {
+                    setBroadcastActive(false);
+                    setBroadcastMessage(undefined);
+                  }
+                }}
               >
                 {allSelected ? "Clear selection" : "Select all"}
               </button>
@@ -399,11 +465,32 @@ export function App() {
               >
                 {bulkRunning ? "Running" : "Run on selected"}
               </button>
+              <button
+                type="button"
+                className={broadcasting ? "button compact broadcast-toggle active" : "button compact broadcast-toggle"}
+                aria-pressed={broadcasting}
+                disabled={activeSelectedKeys.length === 0 && !broadcasting}
+                onClick={() => {
+                  setBroadcastMessage(undefined);
+                  setBroadcastActive((current) => (activeSelectedKeys.length === 0 ? false : !current));
+                }}
+              >
+                Send input to selected
+              </button>
               {bulkMessage !== undefined && (
                 <span className={bulkMessage.ok ? "small muted bulk-status" : "small error-text bulk-status"} role="status">
                   {bulkMessage.text}
                 </span>
               )}
+            </div>
+          )}
+          {mode === "grid" && broadcasting && (
+            <div className="broadcast-banner" role="status">
+              <p className="small broadcast-text">
+                Sending input to {activeSelectedKeys.length} selected screen{activeSelectedKeys.length === 1 ? "" : "s"}.
+                Tap a tile, or focus a tile and use the keyboard. Taps are mapped by relative position.
+              </p>
+              {broadcastMessage !== undefined && <p className="small error-text">{broadcastMessage}</p>}
             </div>
           )}
           {mode === "grid" && fallbackRooms.length > 0 && (
@@ -444,6 +531,7 @@ export function App() {
             {openScreens.map((screen) => {
               const key = screenKey(screen.serial, screen.display);
               const device = devices.find((d) => d.serial === screen.serial);
+              const deviceHealth = health.health.find((item) => item.serial === screen.serial);
               const present: readonly ActivityEntry[] = presenceOn(screen.serial, agents.activity, now, screen.display);
               const isGrid = mode === "grid";
               const focused = isGrid && activeGridFocusKey === key;
@@ -463,7 +551,11 @@ export function App() {
               const focus = isGrid && !focused ? () => setGridFocusKey(key) : undefined;
               const live =
                 camera.state?.running === true && camera.state.serial === screen.serial
-                  ? { mic: camera.state.mic }
+                  ? {
+                      mic: camera.state.mic,
+                      audioOnly: camera.state.audioOnly === true,
+                      startedBy: camera.state.startedBy,
+                    }
                   : undefined;
               return (
                 <DeviceScreen
@@ -480,6 +572,10 @@ export function App() {
                   selectable={isGrid}
                   selected={activeSelectedKeys.includes(key)}
                   present={present}
+                  {...(deviceHealth === undefined ? {} : { health: deviceHealth })}
+                  {...(isGrid && broadcasting
+                    ? { broadcast: { active: true, onInput: broadcastToSelected } }
+                    : {})}
                   onClose={() => userCloseScreen(screen)}
                   {...(focus === undefined ? {} : { onFocus: focus })}
                   onToggleSelect={() => toggleSelect(key)}
@@ -503,6 +599,7 @@ export function App() {
               <MacrosPanel
                 serial={selected?.serial}
                 display={selected?.display}
+                devices={devices}
                 macros={macros}
                 recording={
                   recording !== undefined &&
@@ -527,6 +624,15 @@ export function App() {
           clients={configureClients}
           onApply={(ids) => window.ghosthands.configureClients(ids)}
           onClose={() => setConfigureClients(undefined)}
+        />
+      )}
+      {connectionOpen && (
+        <ConnectionDialog
+          devices={devices}
+          result={result}
+          health={health.health}
+          onRefresh={health.refresh}
+          onClose={() => setConnectionOpen(false)}
         />
       )}
     </div>

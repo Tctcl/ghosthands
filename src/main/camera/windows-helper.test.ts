@@ -194,6 +194,29 @@ describe("WindowsHelperCameraBackend start and frames", () => {
     expect(() => backend.pushFrame({ data: frame })).toThrow(/Start the Windows virtual camera/);
   });
 
+  it("passes the phone's virtual camera name to the helper", async () => {
+    const calls: { command: string; args: readonly string[] }[] = [];
+    const spawn = vi.fn<WindowsHelperCameraEnvironment["spawn"]>((command, args) => {
+      calls.push({ command, args });
+      return new FakeChild(helperChild());
+    });
+    const backend = new WindowsHelperCameraBackend(env({ spawn }));
+    await backend.start({
+      width: 4,
+      height: 2,
+      fps: 30,
+      pixelFormat: "nv12",
+      name: "Ghosthands Camera (Pixel 7 Pro)",
+    });
+    expect(calls).toEqual([
+      {
+        command: "C:\\app\\camera-helper\\ghosthands-camera-helper.exe",
+        args: ["--backend", "mf", "--name", "Ghosthands Camera (Pixel 7 Pro)"],
+      },
+    ]);
+    await backend.stop();
+  });
+
   it("uses the directshow backend argument", async () => {
     const spawn = vi.fn<WindowsHelperCameraEnvironment["spawn"]>(() => new FakeChild(helperChild()));
     const backend = new WindowsHelperCameraBackend(env({ kind: "directshow", spawn }));

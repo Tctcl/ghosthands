@@ -10,6 +10,10 @@ Games mode turns phone game controls into keys and a gamepad on your PC. Place c
 each one to a key or a gamepad button or axis, and play in the window. Input goes straight to the phone's touch
 screen; it is your own input, not an agent action.
 
+:::note
+Status: **Built, not yet tested on hardware.**
+:::
+
 ## Controls
 
 Each control is placed as a fraction of the phone screen, so it stays in the right place on any resolution. Several

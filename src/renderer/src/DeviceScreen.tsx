@@ -1,14 +1,19 @@
 import { useCallback, useState } from "react";
 import type { ActivityEntry } from "../../shared/agents.js";
 import { displayName, isReady, type Device } from "../../shared/devices.js";
+import { isHighTemperature, isLowBattery, type DeviceHealth } from "../../shared/health.js";
 import type { Room } from "../../shared/rooms.js";
 import { MAIN_DISPLAY } from "../../shared/screen.js";
 import { EmptyState } from "./EmptyState";
 import { stateLabel } from "./DeviceRow";
 import type { ScreenGameProps } from "./GameOverlay";
 import type { Mode } from "./modes";
-import { ScreenView, type ScreenStatus } from "./ScreenView";
+import { ScreenView, type ScreenBroadcastControl, type ScreenStatus } from "./ScreenView";
 import type { ScreenRecordControl } from "./ScreenView";
+
+function temperatureText(value: number): string {
+  return `${Number.isInteger(value) ? String(value) : value.toFixed(1)} °C`;
+}
 
 function roomLabel(room: Room): string {
   const match = /^room-(.+)$/.exec(room.id);
@@ -55,6 +60,8 @@ export function DeviceScreen({
   selectable = false,
   selected = false,
   present,
+  health,
+  broadcast,
   onClose,
   onFocus,
   onToggleSelect,
@@ -74,11 +81,15 @@ export function DeviceScreen({
   selectable?: boolean;
   selected?: boolean;
   present: readonly ActivityEntry[];
+  health?: DeviceHealth;
+  broadcast?: ScreenBroadcastControl;
   onClose: () => void;
   onFocus?: () => void;
   onToggleSelect?: () => void;
   record?: ScreenRecordControl;
-  live?: { readonly mic: boolean } | undefined;
+  live?:
+    | { readonly mic: boolean; readonly audioOnly?: boolean; readonly startedBy?: string | undefined }
+    | undefined;
   game?: ScreenGameProps;
 }) {
   const [screenStatus, setScreenStatus] = useState<ScreenStatus>({ state: "starting" });
@@ -91,23 +102,25 @@ export function DeviceScreen({
   const title = room === undefined ? name : `${roomLabel(room)} · ${name}`;
   const status = tileStatus(device, screenStatus, everRan, paused);
   const isUse = mode === "use" || mode === "games";
+  const broadcasting = broadcast?.active === true;
   const sectionClass = [
     "tile",
     isUse ? "use-screen" : "",
     compact ? "compact" : "",
     focused ? "focused" : "",
     selected ? "selected" : "",
+    broadcasting && selected ? "broadcast-target" : "",
   ]
     .filter((part) => part !== "")
     .join(" ");
-  const focusOverlay = compact && !focused && onFocus !== undefined;
+  const focusOverlay = compact && !focused && onFocus !== undefined && !broadcasting;
   return (
     <section
       className={sectionClass}
       aria-label={title}
       hidden={!visible}
       onClick={() => {
-        if (compact && !focused) onFocus?.();
+        if (compact && !focused && !broadcasting) onFocus?.();
       }}
     >
       <header className={isUse ? "tile-head use-strip" : "tile-head"}>
@@ -116,14 +129,44 @@ export function DeviceScreen({
           <span className={`dot ${status.dot}`} />
           {status.label}
         </span>
+        {health !== undefined && isLowBattery(health) && health.battery.level !== undefined && (
+          <span className="chip tile-warning" title="The battery is low">
+            <span className="dot warn" />
+            Battery {health.battery.level}%
+          </span>
+        )}
+        {health !== undefined && isHighTemperature(health) && health.battery.temperatureCelsius !== undefined && (
+          <span className="chip tile-warning" title="The battery is hot">
+            <span className="dot warn" />
+            {temperatureText(health.battery.temperatureCelsius)}
+          </span>
+        )}
         <span className="code muted tile-serial" title={serial}>
           {room === undefined ? serial : `${room.app} · ${serial}`}
         </span>
         <span className="presence">
           {live !== undefined && (
-            <span className="presence-badge live-badge" title={live.mic ? "Camera and microphone in use" : "Camera in use"}>
+            <span
+              className="presence-badge live-badge"
+              title={
+                live.audioOnly === true
+                  ? live.mic
+                    ? "Phone microphone in use"
+                    : "Phone audio in use"
+                  : live.mic
+                    ? "Camera and microphone in use"
+                    : "Camera in use"
+              }
+            >
               <span className="dot live" />
-              {live.mic ? "Camera and mic" : "Camera"}
+              {live.audioOnly === true
+                ? live.mic
+                  ? "Microphone"
+                  : "Phone audio"
+                : live.mic
+                  ? "Camera and mic"
+                  : "Camera"}
+              {live.startedBy === undefined ? "" : ` by ${live.startedBy}`}
             </span>
           )}
           {present.map((entry) => (
@@ -169,6 +212,7 @@ export function DeviceScreen({
               onStatus={handleStatus}
               {...(record === undefined ? {} : { record })}
               {...(game === undefined ? {} : { game })}
+              {...(broadcast === undefined ? {} : { broadcast })}
             />
             {focusOverlay && onFocus !== undefined && (
               <button

@@ -73,21 +73,39 @@ tools and the setup.
 
 ## Built beyond screens and MCP
 
+- Status: **Built, not yet tested on hardware**, unless noted below. Tested today: live screen, touch, scroll, typing
+  and clipboard on a Pixel 7 Pro and the Android emulator (2026-12-21), and MCP agent connection, permission prompt
+  and pending flow on the Android emulator (2026-12-21).
 - Script API: a local HTTP API next to MCP on `127.0.0.1` for scripts, with the same token, permissions, cursors,
-  pause and action log. TypeScript and Python SDKs live in `packages/` and are not published yet.
-- Macros: record, edit and replay steps, with MCP tools and script API endpoints for agents and scripts.
-- Modes: Agents, Grid, Use, Camera and audio, and Games are built. Games mode, rooms and the multi-phone grid,
-  and the camera core (Linux virtual camera, VB-Cable/PipeWire audio) work today but are untested on real hardware.
-  The Windows virtual camera is built (it compiles and has unit tests) and untested with real apps.
+  pause and action log. TypeScript and Python SDKs live in `packages/` and are not published yet. The TypeScript
+  package includes `ghosthands-run`, a test runner for saved macros and SDK test files that writes JUnit XML for CI.
+- Macros: record, edit and replay steps, with MCP tools and script API endpoints for agents and scripts, including
+  retries, step timeouts, `wait_for_element` and `assert` steps, JSON export and import, and daily or interval
+  schedules on chosen devices while the app is open.
+- Modes: Agents, Grid, Use, Camera and audio, and Games are built. Games mode, rooms and the multi-phone grid, and
+  the camera core (live preview, audio-only mode, device names, sample rate, channel and buffer options, the driver
+  checklist, Linux virtual camera, VB-Cable/PipeWire audio) are built, not yet tested on hardware. The Windows
+  virtual camera is built (it compiles and has unit tests) and untested with real apps.
+- Grid view: bulk macro runs and broadcast input that sends your taps, keys and text to every selected screen, each
+  through its own lock, cursor and action log line. The Grid also shows per-device health warnings for low battery
+  or high temperature.
+- Connection check and health: connection diagnostics with next steps, per-device health (connection, screen
+  wakefulness and battery), and remembered Wi-Fi devices with automatic reconnect that can be turned off or
+  forgotten. Built, not yet tested on hardware.
+- Camera and audio control for agents and scripts: check status, start a camera or audio-only session, and stop it,
+  with permission prompts and a live badge naming the caller. Built, not yet tested on hardware.
 - Rescue mode: pair and connect over Wi-Fi, identify a phone in fastboot, rehearse the dead-screen route on an
-  emulator twin with speech, and copy files off. Built and untested on hardware.
-- Named tokens, always-allow permissions, QA tools, agent clipboard access and the stdio bridge are built and
-  untested on hardware.
+  emulator twin with speech, and copy files off. Built, not yet tested on hardware.
+- Named tokens, always-allow permissions, QA tools, agent clipboard access and the stdio bridge are built, not yet
+  tested on hardware.
+- One-click adb download on Windows is built, not yet tested on hardware.
 
 ## Planned
 
-- Installers: configured for Windows 10, Windows 11 and Linux; the first release is pending.
+- First release: installers for Windows 10, Windows 11 and Linux (x64). Packaging and package manifests are
+  configured; no installers or packages are published until the first release.
 - Game macros and MCP tools for game-playing agents.
-- Cameras, microphone and device audio streams for agents.
+- Live camera, microphone and device audio streams for agents.
+- OBS browser source output, sending files in Use mode, and per-device read-only mode.
 
 The full design is in the [design document](https://github.com/Tctcl/ghosthands/blob/main/docs/architecture.md).

@@ -87,6 +87,24 @@ describe("LinuxVirtualCameraBackend", () => {
     await expect(backend.start({ width: 1280, height: 720, fps: 30, pixelFormat: "nv12" })).rejects.toThrow(/ffmpeg/);
     expect(calls).toEqual([]);
   });
+
+  it("feeds the device labelled with the phone's name when several Ghosthands cameras exist", async () => {
+    const { env, calls } = cameraEnv({
+      devices: [
+        { index: 10, name: "Ghosthands Camera (Pixel 7 Pro)" },
+        { index: 11, name: "Ghosthands Camera (Pixel 8)" },
+      ],
+    });
+    const backend = new LinuxVirtualCameraBackend(env);
+    await backend.start({
+      width: 1280,
+      height: 720,
+      fps: 30,
+      pixelFormat: "h264",
+      name: "Ghosthands Camera (Pixel 8)",
+    });
+    expect(calls[0]?.args.at(-1)).toBe("/dev/video11");
+  });
 });
 
 describe("LinuxPipeWireAudioBackend", () => {
@@ -145,6 +163,38 @@ describe("LinuxPipeWireAudioBackend", () => {
     backend.pushFrame({ data: new Uint8Array([1]) });
     backend.stop();
     expect(calls[1]?.args).toEqual(["unload-module", "42"]);
+  });
+
+  it("passes the phone's sink name and audio format to pw-cat", async () => {
+    const calls: Array<{ command: string; args: readonly string[] }> = [];
+    const child = fakeProcess();
+    const env: LinuxAudioEnvironment = {
+      pathEnv: "/usr/bin",
+      platform: "linux",
+      exists: (path) => path === "/usr/bin/pw-cat",
+      spawn: (command, args) => {
+        calls.push({ command, args });
+        return child;
+      },
+    };
+    const backend = new LinuxPipeWireAudioBackend(env);
+    await backend.start({
+      sampleRate: 44_100,
+      channels: 1,
+      encoding: "s16le",
+      bufferMs: 160,
+      name: "Ghosthands Microphone (Pixel 7 Pro)",
+    });
+    expect(calls[0]?.args).toEqual([
+      "--playback",
+      "--raw",
+      "--format=s16",
+      "--rate=44100",
+      "--channels=1",
+      "--target=ghosthands_mic_pixel_7_pro",
+      "--latency=160",
+    ]);
+    backend.stop();
   });
 
   it("reports missing PipeWire tools", async () => {

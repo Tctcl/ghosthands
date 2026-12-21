@@ -77,8 +77,12 @@ export interface CameraServerOptions {
   /** Aspect ratio instead of a size, such as "16:9". */
   readonly cameraAspectRatio?: string;
   readonly cameraFps: number;
+  /** False for audio-only mode, which does not start the camera. Defaults to true. */
+  readonly video?: boolean;
   readonly audio: boolean;
   readonly audioSource?: "mic" | "output";
+  /** Audio buffer in milliseconds, passed to scrcpy as audio_buffer. */
+  readonly audioBufferMs?: number;
   readonly bitRate?: number;
 }
 
@@ -93,23 +97,30 @@ export function cameraShellArgs(version: string, scid: number, options: CameraSe
     `scid=${scid.toString(16).padStart(8, "0")}`,
     "log_level=info",
     "tunnel_forward=true",
-    "video_source=camera",
     "control=false",
-    `camera_fps=${options.cameraFps}`,
-    `video_bit_rate=${options.bitRate ?? 8_000_000}`,
   ];
-  if (options.cameraId !== undefined) {
-    args.push(`camera_id=${options.cameraId}`);
+  if (options.video !== false) {
+    args.push(
+      "video_source=camera",
+      `camera_fps=${options.cameraFps}`,
+      `video_bit_rate=${options.bitRate ?? 8_000_000}`,
+    );
+    if (options.cameraId !== undefined) {
+      args.push(`camera_id=${options.cameraId}`);
+    } else {
+      args.push(`camera_facing=${options.cameraFacing ?? "back"}`);
+    }
+    if (options.cameraSize !== undefined) {
+      args.push(`camera_size=${options.cameraSize}`);
+    } else if (options.cameraAspectRatio !== undefined) {
+      args.push(`camera_ar=${options.cameraAspectRatio}`);
+    }
   } else {
-    args.push(`camera_facing=${options.cameraFacing ?? "back"}`);
-  }
-  if (options.cameraSize !== undefined) {
-    args.push(`camera_size=${options.cameraSize}`);
-  } else if (options.cameraAspectRatio !== undefined) {
-    args.push(`camera_ar=${options.cameraAspectRatio}`);
+    args.push("video=false");
   }
   if (options.audio) {
     args.push("audio=true", `audio_source=${options.audioSource ?? "mic"}`, "audio_codec=raw");
+    if (options.audioBufferMs !== undefined) args.push(`audio_buffer=${options.audioBufferMs}`);
   } else {
     args.push("audio=false");
   }

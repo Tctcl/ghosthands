@@ -6,9 +6,13 @@ sidebar:
   label: SDKs
 ---
 
+:::note
+Status: **Built, not yet tested on hardware.** The SDK packages are not published yet.
+:::
+
 Ghosthands has two small clients for the [script API](../script-api/): a TypeScript package
-(`@ghosthands/sdk`) and a Python package (`ghosthands`). Both cover every endpoint in the
-[OpenAPI file](https://github.com/Tctcl/ghosthands/blob/main/docs/api/openapi.yaml), use the same token and caller
+(`@ghosthands/sdk`) and a Python package (`ghosthands`). Both cover the script API endpoints used below, and the
+TypeScript package also adds macro methods and the `ghosthands-run` test runner. They use the same token and caller
 name, and add no runtime dependencies.
 
 The packages are in the repository at `packages/sdk-ts` and `packages/sdk-python`. They are not published to npm or
@@ -56,10 +60,26 @@ if (signIn !== undefined) await gh.tapElement({ serial: device.serial, index: si
 
 The client has one method per endpoint: `listDevices`, `screenshot`, `uiTree`, `findElement`, `screenState`,
 `listPackages`, `logcat`, `tap`, `tapElement`, `waitForElement`, `longPress`, `swipe`, `scroll`, `typeText`,
-`clearText`, `key`, `launchApp`, `openUri`, `openSettings`, `installApk`, `clearAppData`, `getClipboard` and
-`setClipboard`. Action methods take the OpenAPI body fields, such as `then_ui_tree` and `duration_ms`. `findElement`
-and `waitForElement` accept `text`, `resource_id`, `content_description` or `class` and return matched elements with
-`bounds`; `tapElement` accepts an `index` or the same selector fields.
+`clearText`, `key`, `launchApp`, `openUri`, `openSettings`, `installApk`, `clearAppData`, `getClipboard`,
+`setClipboard`, `listMacros`, `runMacro`, `saveMacro`, `exportMacro` and `importMacro`. Action methods take the
+OpenAPI body fields, such as `then_ui_tree` and `duration_ms`. `findElement` and `waitForElement` accept `text`,
+`resource_id`, `content_description` or `class` and return matched elements with `bounds`; `tapElement` accepts an
+`index` or the same selector fields.
+
+## Test runner
+
+The TypeScript package also installs `ghosthands-run`, which runs saved macros or SDK test files against the running
+app and writes JUnit XML for CI:
+
+```sh
+ghosthands-run --macro "Order coffee" --serial SERIAL1 --junit reports/ghosthands.xml
+ghosthands-run nightly.json tests/login-flow.mjs
+```
+
+It needs the app open and a token from the Agents card or `GHOSTHANDS_TOKEN`. Test files export a default function
+`(gh, context)` or an array of `{ name, run }` cases. Options include `--macro` (repeatable), `--serial`, `--junit`,
+`--token`, `--base-url`, `--agent`, `--timeout-ms` and `--help`. JSON files can hold one exported macro, a list of
+macro names, or `{ "macros": [...] }`. The runner is built, not yet tested on hardware.
 
 ## Python
 

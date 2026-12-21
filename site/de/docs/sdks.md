@@ -6,10 +6,14 @@ sidebar:
   label: SDKs
 ---
 
+:::note
+Status: **Built, not yet tested on hardware.** Die SDK-Pakete sind noch nicht veröffentlicht.
+:::
+
 Ghosthands hat zwei kleine Clients für die [Script-API](../script-api/): ein TypeScript-Paket (`@ghosthands/sdk`) und
-ein Python-Paket (`ghosthands`). Beide decken jeden Endpunkt der
-[OpenAPI-Datei](https://github.com/Tctcl/ghosthands/blob/main/docs/api/openapi.yaml) ab, nutzen dasselbe Token und
-denselben Namen und haben keine Laufzeit-Abhängigkeiten.
+ein Python-Paket (`ghosthands`). Beide decken die unten genutzten Endpunkte der Script-API ab, und das
+TypeScript-Paket ergänzt Makro-Methoden und den Testläufer `ghosthands-run`. Sie nutzen dasselbe Token und denselben
+Namen und haben keine Laufzeit-Abhängigkeiten.
 
 Die Pakete liegen im Repository unter `packages/sdk-ts` und `packages/sdk-python`. Sie sind noch nicht auf npm oder
 PyPI veröffentlicht. Installiere sie aus dem Repository:
@@ -58,10 +62,27 @@ if (signIn !== undefined) await gh.tapElement({ serial: device.serial, index: si
 
 Der Client hat eine Methode pro Endpunkt: `listDevices`, `screenshot`, `uiTree`, `findElement`, `screenState`,
 `listPackages`, `logcat`, `tap`, `tapElement`, `waitForElement`, `longPress`, `swipe`, `scroll`, `typeText`,
-`clearText`, `key`, `launchApp`, `openUri`, `openSettings`, `installApk`, `clearAppData`, `getClipboard` und
-`setClipboard`. Aktionsmethoden nehmen die Body-Felder aus OpenAPI, etwa `then_ui_tree` und `duration_ms`.
-`findElement` und `waitForElement` nehmen `text`, `resource_id`, `content_description` oder `class` und geben
-passende Elemente mit `bounds` zurück; `tapElement` nimmt `index` oder dieselben Auswahlfelder.
+`clearText`, `key`, `launchApp`, `openUri`, `openSettings`, `installApk`, `clearAppData`, `getClipboard`,
+`setClipboard`, `listMacros`, `runMacro`, `saveMacro`, `exportMacro` und `importMacro`. Aktionsmethoden nehmen die
+Body-Felder aus OpenAPI, etwa `then_ui_tree` und `duration_ms`. `findElement` und `waitForElement` nehmen `text`,
+`resource_id`, `content_description` oder `class` und geben passende Elemente mit `bounds` zurück; `tapElement` nimmt
+`index` oder dieselben Auswahlfelder.
+
+## Testläufer
+
+Das TypeScript-Paket installiert außerdem `ghosthands-run`, das gespeicherte Makros oder SDK-Testdateien gegen die
+laufende App ausführt und JUnit-XML für CI schreibt:
+
+```sh
+ghosthands-run --macro "Order coffee" --serial SERIAL1 --junit reports/ghosthands.xml
+ghosthands-run nightly.json tests/login-flow.mjs
+```
+
+Es braucht die laufende App und ein Token aus der Agents-Karte oder `GHOSTHANDS_TOKEN`. Testdateien exportieren eine
+Standardfunktion `(gh, context)` oder ein Array aus `{ name, run }`-Fällen. Optionen sind `--macro` (mehrfach
+möglich), `--serial`, `--junit`, `--token`, `--base-url`, `--agent`, `--timeout-ms` und `--help`. JSON-Dateien
+können ein exportiertes Makro, eine Liste von Makronamen oder `{ "macros": [...] }` enthalten. Der Testläufer ist
+gebaut, aber auf Hardware noch nicht getestet.
 
 ## Python
 

@@ -39,32 +39,45 @@ Yes, as long as adb on your PC can reach the phone. Pair and connect with adb fi
 
 Ghosthands lists the phone with a **Wi-Fi** chip and starts its screen like a USB device. The same Wi-Fi network is
 needed for both devices. Rescue mode has **Pair over Wi-Fi**, which runs `adb pair` and `adb connect` for you. Wi-Fi
-devices are built but untested on hardware. If the connection drops, run `adb connect` again.
+devices are built but untested on hardware. Ghosthands remembers each Wi-Fi device it connects and reconnects it
+automatically when the connection drops; open **Check connection** to turn reconnect off or on or to forget a
+device. If the connection still fails, run `adb connect` again. Remembered Wi-Fi devices are built, not yet tested on
+hardware.
+
+## Why does a banking app or other protected app show a black screen?
+
+Android sets `FLAG_SECURE` on some windows, such as banking apps, payment screens, password managers and DRM video.
+Android then blocks screenshots and screen capture for that window. Ghosthands shows that black picture. It cannot
+get past `FLAG_SECURE`, and there is no supported setting in Ghosthands, adb or scrcpy to enable capture. See
+[Secure screens](../secure-screens/) for what is and is not possible.
 
 ## Why does Windows show a SmartScreen warning?
 
-The Windows installer is not code signed yet. On first run, SmartScreen may say **Windows protected your PC**. Click
-**More info**, then **Run anyway**. Signing through SignPath Foundation is planned for the open-source project.
-Installers stay unsigned until that is approved.
+When the first release is published, the Windows installer will not be code signed yet. On first run, SmartScreen may
+say **Windows protected your PC**. Click **More info**, then **Run anyway**. Signing through SignPath Foundation is
+planned for the open-source project. Installers stay unsigned until that is approved.
 
 ## What about the camera on Windows 10?
 
-The camera core works today but is untested on real hardware: a live phone camera preview, the Linux virtual camera
-with v4l2loopback and ffmpeg, and audio through VB-Cable on Windows and PipeWire virtual devices on Linux. The
-Windows virtual camera is built (it compiles and has unit tests) and untested with real apps. On Windows 11 the helper
-uses the built-in virtual camera API (`MFCreateVirtualCamera`), with no third-party driver. On Windows 10 it uses a
-DirectShow virtual camera filter, registered once with admin rights at install. Apps that only use Media Foundation,
-such as the Windows Camera app, will not see it. Apps that support DirectShow, such as OBS and many chat apps, can.
-Audio uses VB-Cable on Windows and PipeWire virtual devices on Linux. Ghosthands never bundles or installs a driver.
-See [Camera, mic and speaker](../camera-and-audio/) for the guide.
+The camera core is built, not yet tested on hardware: a live phone camera preview, audio-only mode, device names in
+the virtual device names, sample rate, channel and buffer options, the driver checklist, the Linux virtual camera
+with v4l2loopback and ffmpeg, and audio through VB-Cable on Windows and PipeWire virtual devices on Linux. Agents and
+scripts can check camera status and start or stop the camera or audio-only mode; those tools are also built, not yet
+tested on hardware. The Windows virtual camera is built (it compiles and has unit tests) and untested with real apps.
+On Windows 11 the helper uses the built-in virtual camera API (`MFCreateVirtualCamera`), with no third-party driver.
+On Windows 10 it uses a DirectShow virtual camera filter, configured to register once with admin rights at install.
+Apps that only use Media Foundation, such as the Windows Camera app, will not see it. Apps that support DirectShow,
+such as OBS and many chat apps, can. Audio uses VB-Cable on Windows and PipeWire virtual devices on Linux. Ghosthands
+never bundles or installs a driver. See [Camera, mic and speaker](../camera-and-audio/) for the guide.
 
 ## How is Ghosthands different from scrcpy?
 
 Ghosthands uses scrcpy's server on the phone. scrcpy is lighter and has more video options. Ghosthands adds Use
 mode, agents over MCP with permissions, cursors, pause and the action log, macros, Games mode, rooms and the
-multi-phone grid, the camera core, Rescue mode, and the script API and SDKs. Game tools for agents,
-camera streams for agents and installers are still coming. The full comparison is on
-[Compared with scrcpy](../compared-with-scrcpy/).
+multi-phone grid, the camera core, Rescue mode, and the script API and SDKs. Game tools for agents and live camera
+streams for agents are planned; camera and audio control tools are built, not yet tested on hardware. Installers are
+planned: packaging is configured, but no installers or packages are published until the first release. The full
+comparison is on [Compared with scrcpy](../compared-with-scrcpy/).
 
 ## How do I keep agents from acting unseen?
 
@@ -76,8 +89,9 @@ clipboard access. See [Security](../security/) for the details.
 ## When will the planned features be ready?
 
 There are no promised dates. Ghosthands is early and changes often. The status table on the docs home page and the
-roadmap on the [website](https://ghosthands.top/#roadmap) list what works today and what is coming. Installers are
-configured, but the first release is pending; until then you can run from source. See [Install](../install/).
+status on the [website](https://ghosthands.top/#roadmap) list what is tested, what is built but not yet tested on
+hardware and what is planned. Packaging is configured, but no installers or packages are published until the first
+release; until then you can run from source. See [Install](../install/).
 
 ## Can I use Ghosthands with an Android emulator?
 

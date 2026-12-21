@@ -10,6 +10,10 @@ Diese Anleitung ist für ein Handy, dessen Bildschirm und Touch nicht mehr funkt
 
 Ghosthands hilft beim Koppeln, beim Erkennen des Handys im Fastboot-Modus, beim Üben der Tastenfolge auf einem Emulator-Zwilling und beim Herunterkopieren der Dateien. Ghosthands umgeht keinen Sperrbildschirm, entfernt kein Google-Konto und entschlüsselt kein Handy ohne PIN, Muster oder Passwort.
 
+:::note
+Status: Die Rettungswerkzeuge sind **Built, not yet tested on hardware**.
+:::
+
 ## Was du brauchst
 
 - Einen USB-OTG-Adapter und eine USB-Tastatur für das Handy. Eine kabelgebundene Tastatur oder eine Tastatur mit 2,4-GHz-Dongle geht am besten. Bluetooth-Tastaturen brauchen einen funktionierenden Bildschirm oder eine Sprachsteuerung zum Koppeln.
@@ -70,6 +74,11 @@ Sprache kann Apps öffnen und Einstellungsseiten starten, ist aber kein zuverlä
 3. Gib die IP-Adresse vom Handy, den Kopplungsport und den 6-stelligen Kopplungscode aus Pair with code ein.
 4. Gib den Verbindungsport vom Hauptbildschirm von Wireless Debugging ein. Android zeigt dort meist einen anderen Port als beim Koppeln.
 5. Klick auf **Pair and connect**. Ghosthands führt `adb pair` mit einem Argument-Array und einer Zeitgrenze aus und danach `adb connect` auf dem Verbindungsport. Nach Erfolg erscheint das Handy als WLAN-Gerät in der Geräteliste.
+
+Ghosthands merkt sich jedes WLAN-Gerät, mit dem es sich verbindet, und verbindet es bei einem Abbruch automatisch neu.
+Öffne **Check connection** in der Seitenleiste oder Raster-Ansicht, um die Wiederverbindung aus- oder einzuschalten,
+ein Gerät zu vergessen oder die letzte Verbindungszeit und den letzten Fehler zu sehen. Gemerkte WLAN-Geräte und die
+automatische Wiederverbindung sind gebaut, aber auf Hardware noch ungetestet.
 
 Scheitert das Koppeln, prüfe ob beide Geräte im selben Netz sind, ob der Code noch gültig ist und ob du den Kopplungsport für den Code und den Verbindungsport für die Verbindung benutzt hast. Ein Router, der WLAN-Clients voneinander trennt, blockiert das.
 

@@ -259,3 +259,127 @@ export interface SetClipboardRequest extends SerialQuery {
   readonly room?: string;
   readonly text: string;
 }
+
+export interface NormalizedPoint {
+  readonly x: number;
+  readonly y: number;
+}
+
+export interface MacroTarget {
+  readonly resourceId?: string;
+  readonly text?: string;
+  readonly desc?: string;
+  readonly className?: string;
+}
+
+export interface MacroKeyModifiers {
+  readonly alt?: boolean;
+  readonly ctrl?: boolean;
+  readonly shift?: boolean;
+}
+
+export type MacroStep =
+  | {
+      readonly kind: "tap";
+      readonly target?: MacroTarget;
+      readonly position: NormalizedPoint;
+      readonly allowPositionFallback?: boolean;
+      readonly retries?: number;
+      readonly timeoutMs?: number;
+    }
+  | {
+      readonly kind: "swipe";
+      readonly target?: MacroTarget;
+      readonly from: NormalizedPoint;
+      readonly to: NormalizedPoint;
+      readonly durationMs: number;
+      readonly allowPositionFallback?: boolean;
+      readonly retries?: number;
+      readonly timeoutMs?: number;
+    }
+  | { readonly kind: "type"; readonly text: string; readonly retries?: number; readonly timeoutMs?: number }
+  | {
+      readonly kind: "key";
+      readonly key: KeyName;
+      readonly modifiers?: MacroKeyModifiers;
+      readonly retries?: number;
+      readonly timeoutMs?: number;
+    }
+  | { readonly kind: "wait"; readonly ms: number; readonly retries?: number; readonly timeoutMs?: number }
+  | {
+      readonly kind: "launch_app";
+      readonly package: string;
+      readonly retries?: number;
+      readonly timeoutMs?: number;
+    }
+  | { readonly kind: "checkpoint"; readonly text: string; readonly retries?: number; readonly timeoutMs?: number }
+  | { readonly kind: "voice"; readonly text: string; readonly retries?: number; readonly timeoutMs?: number }
+  | {
+      readonly kind: "wait_for_element";
+      readonly target: MacroTarget;
+      readonly retries?: number;
+      readonly timeoutMs?: number;
+    }
+  | {
+      readonly kind: "assert";
+      readonly target?: MacroTarget;
+      readonly text?: string;
+      readonly retries?: number;
+      readonly timeoutMs?: number;
+    };
+
+export interface Macro {
+  readonly schemaVersion: number;
+  readonly id: string;
+  readonly name: string;
+  readonly createdBy: string;
+  readonly steps: readonly MacroStep[];
+}
+
+export interface MacrosResponse {
+  readonly macros: readonly Macro[];
+}
+
+export interface MacroReferenceQuery {
+  readonly name?: string;
+  readonly id?: string;
+}
+
+export interface RunMacroRequest {
+  readonly name: string;
+  readonly serial?: string;
+  readonly display?: string;
+  readonly room?: string;
+  readonly params?: Readonly<Record<string, string>>;
+}
+
+export interface MacroFailedStep {
+  readonly index: number;
+  readonly kind: string;
+  readonly error: string;
+}
+
+export interface MacroRunResult {
+  readonly macroId: string;
+  readonly macroName: string;
+  readonly completed: boolean;
+  readonly stepsRun: number;
+  readonly totalSteps: number;
+  readonly failedStep?: MacroFailedStep;
+  readonly serial?: string;
+  readonly display?: string;
+  readonly room?: string;
+}
+
+export interface SaveMacroRequest {
+  readonly name: string;
+  readonly steps: readonly MacroStep[];
+}
+
+export interface SaveMacroResponse {
+  readonly macro: Macro;
+}
+
+export interface ImportMacroResponse {
+  readonly macro: Macro;
+}

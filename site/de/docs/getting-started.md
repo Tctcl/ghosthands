@@ -36,8 +36,9 @@ Die Liste wird alle 2 Sekunden aktualisiert. Findet Ghosthands kein adb, steht d
 steht unter [Installation](../install/); alternativ setzt du `ADB_PATH`.
 
 :::note
-Getestet habe ich USB und Emulatoren. Smartphones, die per WLAN verbunden sind (mit `adb connect`), erscheinen in der
-Liste, ihre Bildschirme habe ich aber noch nicht getestet.
+Getestet auf einem Pixel 7 Pro und dem Android-Emulator (2026-12-21): Live-Bildschirm, Tippen, Scrollen,
+Tastatureingabe und Zwischenablage. Smartphones per WLAN (mit `adb connect`), einschließlich gemerkter WLAN-Geräte
+mit automatischer Wiederverbindung, sind gebaut, aber auf Hardware noch nicht getestet.
 :::
 
 ## 3. Bildschirm öffnen
@@ -70,6 +71,15 @@ Die Zwischenablagen werden nie von selbst abgeglichen. Text wandert nur, wenn du
 
 Bricht die Verbindung ab, zeigt der Bildschirm, was passiert ist, und einen Button **Try again**. Beim Schließen
 stoppt Ghosthands den Server auf dem Smartphone und entfernt die adb-Portweiterleitung, die es angelegt hat.
+
+Klick in der Seitenleiste oder in der Raster-Ansicht auf **Check connection** für häufige Verbindungsprobleme mit
+nächsten Schritten, den Zustand jedes Geräts (Verbindung, Bildschirm-Aufwachzustand und Akku) und gemerkte
+WLAN-Geräte mit automatischer Wiederverbindung, die du abschalten oder vergessen lassen kannst. Die Verbindungsprüfung
+und der Gerätezustand sind gebaut, aber auf Hardware noch ungetestet.
+
+Bleibt ein Bildschirm schwarz, blockiert die App möglicherweise Screenshots mit `FLAG_SECURE`. Das ist bei
+Banking-Apps und manchen DRM-Videos normal. Unter [Geschützte Bildschirme](../secure-screens/) steht, was möglich ist
+und was nicht.
 
 Einen Fehler gefunden? Leg ein [Issue](https://github.com/Tctcl/ghosthands/issues) an, mit App-Version oder Commit,
 Betriebssystem, Smartphone-Modell und den Schritten, mit denen sich der Fehler wiederholen lässt.

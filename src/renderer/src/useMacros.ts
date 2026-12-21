@@ -16,6 +16,8 @@ export interface MacrosView {
   readonly remove: (id: string) => Promise<boolean>;
   readonly run: (serial: string, id: string, display?: string) => Promise<MacroRunMessage>;
   readonly runMany: (targets: readonly BulkMacroTarget[], id: string) => Promise<MacroBulkOutcome>;
+  readonly importNew: () => Promise<MacroRunMessage>;
+  readonly exportOne: (id: string) => Promise<MacroRunMessage>;
 }
 
 function errorText(error: unknown): string {
@@ -117,5 +119,22 @@ export function useMacros(): MacrosView {
   const run = runMacroRequest;
   const runMany = runManyRequest;
 
-  return { macros, error, refresh, saveNew, update, remove, run, runMany };
+  const importNew = async (): Promise<MacroRunMessage> => {
+    const result = await window.ghosthands.importMacro();
+    if (!result.ok) return { ok: false, message: result.error };
+    setError(undefined);
+    await reload();
+    return { ok: true, message: `Imported ${result.macro.name}.` };
+  };
+
+  const exportOne = async (id: string): Promise<MacroRunMessage> => {
+    const result = await window.ghosthands.exportMacro(id);
+    if (!result.ok) {
+      if (result.cancelled === true) return { ok: true, message: "" };
+      return { ok: false, message: result.error };
+    }
+    return { ok: true, message: `Exported to ${result.path}.` };
+  };
+
+  return { macros, error, refresh, saveNew, update, remove, run, runMany, importNew, exportOne };
 }

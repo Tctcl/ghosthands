@@ -10,6 +10,10 @@ This guide is for a phone whose screen and touch are broken and whose USB debugg
 
 Ghosthands helps with pairing, identifying the phone in fastboot, rehearsing the key sequence on an emulator twin and copying files off. It does not bypass the lock screen, remove a Google account or decrypt a phone without its PIN, pattern or password.
 
+:::note
+Status: the Rescue tools are **Built, not yet tested on hardware**.
+:::
+
 ## What you need
 
 - A USB OTG adapter and a USB keyboard for the phone. A wired keyboard or a keyboard with a 2.4 GHz dongle works best. Bluetooth keyboards need a working screen or voice setup to pair.
@@ -70,6 +74,11 @@ Voice can open apps and start settings pages, but it is not a reliable screen re
 3. Enter the IP address shown on the phone, the pairing port and the 6-digit pairing code from Pair with code.
 4. Enter the connect port from the main Wireless debugging screen. Android usually shows a different port from the pairing port.
 5. Click **Pair and connect**. Ghosthands runs `adb pair` with an argument array and a timeout, then `adb connect` on the connect port. On success the phone appears in the device list as a Wi-Fi device.
+
+Ghosthands remembers each Wi-Fi device it connects and reconnects it automatically when the connection drops. Open
+**Check connection** in the sidebar or Grid view to turn reconnect off or on, forget a device, or see its last
+connection time and last error. Remembered Wi-Fi devices and automatic reconnect are built, not yet tested on
+hardware.
 
 If pairing fails, check that both devices are on the same network, that the code has not expired and that you used the pairing port for the code and the connect port for the connection. A Wi-Fi router that isolates clients blocks this.
 

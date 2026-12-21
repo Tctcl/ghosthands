@@ -11,6 +11,8 @@ export interface VideoFormat {
   readonly fps: number;
   /** NV12 for the native Windows helper; h264 for the Linux ffmpeg v4l2loopback child. Defaults to nv12. */
   readonly pixelFormat?: "nv12" | "h264" | undefined;
+  /** The device name other programs see, such as "Ghosthands Camera (Pixel 7 Pro)". */
+  readonly name?: string | undefined;
 }
 
 export interface CameraFrame {
@@ -25,6 +27,10 @@ export interface AudioFormat {
   readonly sampleRate: number;
   readonly channels: number;
   readonly encoding: "s16le";
+  /** Buffer size in milliseconds: smaller is lower latency, larger drops out less. */
+  readonly bufferMs?: number | undefined;
+  /** The virtual microphone name other programs see, such as "Ghosthands Microphone (Pixel 7 Pro)". */
+  readonly name?: string | undefined;
 }
 
 export interface AudioFrame {

@@ -38,7 +38,12 @@ export function PairOverWifiDialog({ onClose }: { onClose: () => void }) {
         code: code.trim(),
         connectPort: parsedConnectPort,
       });
-      setStatus({ ok: result.ok, text: result.ok ? result.message : result.error });
+      setStatus({
+        ok: result.ok,
+        text: result.ok
+          ? `${result.message} Ghosthands remembers this Wi-Fi device and reconnects it when it drops.`
+          : result.error,
+      });
     } catch (error) {
       setStatus({ ok: false, text: error instanceof Error ? error.message : String(error) });
     } finally {

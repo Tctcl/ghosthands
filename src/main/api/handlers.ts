@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { Device } from "../../shared/devices.js";
-import { macroStepSchema } from "../../shared/macros.js";
+import { macroIdSchema, macroNameSchema, macroSchema, macroStepSchema } from "../../shared/macros.js";
 import type { ScreenState } from "../screen-state.js";
 import { AGENT_KEY_NAMES, SCROLL_AMOUNTS, SCROLL_DIRECTIONS } from "../agents/gestures.js";
 import { AgentError, type AgentHub, type UiTreeElement } from "../agents/hub.js";
@@ -136,6 +136,7 @@ function selectorOf(value: {
 }
 
 const serialQuerySchema = z.object({ serial, ...displayFields }).strict();
+const healthQuerySchema = z.object({ serial }).strict();
 const devicesQuerySchema = z.object({}).strict();
 const packagesQuerySchema = z
   .object({
@@ -331,6 +332,17 @@ const openSettingsBodySchema = z
 
 const macrosQuerySchema = z.object({}).strict();
 
+const exportMacroQuerySchema = z
+  .object({
+    name: macroNameSchema.optional(),
+    id: macroIdSchema.optional(),
+  })
+  .strict()
+  .refine((query) => query.name !== undefined || query.id !== undefined, {
+    message: "give a macro name or id",
+    path: ["name"],
+  });
+
 const runMacroBodySchema = z
   .object({
     name: z.string().trim().min(1).max(100),
@@ -346,6 +358,23 @@ const saveMacroBodySchema = z
     steps: z.array(macroStepSchema).min(1).max(200),
   })
   .strict();
+
+const startCameraBodySchema = z
+  .object({
+    serial,
+    camera: z.enum(["front", "back"]).optional(),
+    audio_only: z.boolean().optional(),
+    audio_source: z.enum(["mic", "output", "none"]).optional(),
+    width: z.number().int().min(160).max(7680).optional(),
+    height: z.number().int().min(120).max(4320).optional(),
+    fps: z.number().int().min(1).max(120).optional(),
+    sample_rate: z.union([z.literal(48_000), z.literal(44_100), z.literal(32_000), z.literal(16_000)]).optional(),
+    channels: z.union([z.literal(1), z.literal(2)]).optional(),
+    buffer_ms: z.union([z.literal(40), z.literal(80), z.literal(160)]).optional(),
+  })
+  .strict();
+
+const stopCameraBodySchema = z.object({ serial }).strict();
 
 interface ActionResult {
   readonly device: Device;
@@ -375,6 +404,16 @@ const ROUTES: readonly RouteDefinition[] = [
       parse(devicesQuerySchema, queryRecord(request.query), "query");
       deps.agentFor(request.caller);
       const devices = await deps.hub.listDevices();
+      return jsonResponse(200, { devices });
+    },
+  },
+  {
+    method: "GET",
+    path: "/api/v1/health",
+    run: async (deps, request) => {
+      const query = parse(healthQuerySchema, queryRecord(request.query), "query");
+      const agent = deps.agentFor(request.caller);
+      const devices = await deps.hub.deviceHealth(agent, query.serial);
       return jsonResponse(200, { devices });
     },
   },
@@ -698,6 +737,51 @@ const ROUTES: readonly RouteDefinition[] = [
   },
   {
     method: "GET",
+    path: "/api/v1/camera-status",
+    run: async (deps, request) => {
+      parse(devicesQuerySchema, queryRecord(request.query), "query");
+      deps.agentFor(request.caller);
+      const status = await deps.hub.cameraStatus();
+      return jsonResponse(200, {
+        ...status.state,
+        ...(status.info === undefined
+          ? {}
+          : { virtualCamera: status.info.virtualCamera, virtualMic: status.info.virtualMic }),
+      });
+    },
+  },
+  {
+    method: "POST",
+    path: "/api/v1/start-camera",
+    run: async (deps, request) => {
+      const body = parse(startCameraBodySchema, request.body, "body");
+      const agent = deps.agentFor(request.caller);
+      const result = await deps.hub.startCamera(agent, body.serial, {
+        ...(body.camera === undefined ? {} : { camera: body.camera }),
+        ...(body.audio_only === undefined ? {} : { audioOnly: body.audio_only }),
+        ...(body.audio_source === undefined ? {} : { audioSource: body.audio_source }),
+        ...(body.width === undefined ? {} : { width: body.width }),
+        ...(body.height === undefined ? {} : { height: body.height }),
+        ...(body.fps === undefined ? {} : { fps: body.fps }),
+        ...(body.sample_rate === undefined ? {} : { audioSampleRate: body.sample_rate }),
+        ...(body.channels === undefined ? {} : { audioChannels: body.channels }),
+        ...(body.buffer_ms === undefined ? {} : { audioBufferMs: body.buffer_ms }),
+      });
+      return jsonResponse(200, { device: result.device, camera: result.state });
+    },
+  },
+  {
+    method: "POST",
+    path: "/api/v1/stop-camera",
+    run: async (deps, request) => {
+      const body = parse(stopCameraBodySchema, request.body ?? {}, "body");
+      const agent = deps.agentFor(request.caller);
+      const result = await deps.hub.stopCamera(agent, body.serial);
+      return jsonResponse(200, { stopped: result.stopped, camera: result.state });
+    },
+  },
+  {
+    method: "GET",
     path: "/api/v1/macros",
     run: (deps, request) => {
       parse(macrosQuerySchema, queryRecord(request.query), "query");
@@ -722,6 +806,35 @@ const ROUTES: readonly RouteDefinition[] = [
       const body = parse(saveMacroBodySchema, request.body, "body");
       const agent = deps.agentFor(request.caller);
       const macro = deps.hub.saveMacro(agent.nickname, body.name, body.steps);
+      return jsonResponse(200, { macro });
+    },
+  },
+  {
+    method: "GET",
+    path: "/api/v1/export-macro",
+    run: (deps, request) => {
+      const query = parse(exportMacroQuerySchema, queryRecord(request.query), "query");
+      deps.agentFor(request.caller);
+      const reference = query.id ?? query.name;
+      if (reference === undefined) throw new RequestError(400, "Invalid query: give a macro name or id.");
+      const macro = deps.hub.exportMacro(reference);
+      return {
+        status: 200,
+        headers: {
+          "content-type": "application/json; charset=utf-8",
+          "content-disposition": `attachment; filename="${macro.id}.json"`,
+        },
+        body: `${JSON.stringify(macro, null, 2)}\n`,
+      };
+    },
+  },
+  {
+    method: "POST",
+    path: "/api/v1/import-macro",
+    run: (deps, request) => {
+      const body = parse(macroSchema, request.body, "macro");
+      deps.agentFor(request.caller);
+      const macro = deps.hub.importMacro(body);
       return jsonResponse(200, { macro });
     },
   },

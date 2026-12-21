@@ -6,7 +6,13 @@ import {
   type MacroKeyModifiers,
   type MacroStep,
 } from "../../shared/macros.js";
-import { AndroidKey, MAIN_DISPLAY, toVideoPosition, type ScreenInput } from "../../shared/screen.js";
+import {
+  AndroidKey,
+  MAIN_DISPLAY,
+  toVideoPosition,
+  type BroadcastInput,
+  type ScreenInput,
+} from "../../shared/screen.js";
 import { AgentCursors } from "./AgentCursors";
 import { forget, markDrawn } from "./capture";
 import { GameOverlay, type ScreenGameProps } from "./GameOverlay";
@@ -66,6 +72,12 @@ export interface ScreenRecordControl {
   readonly onStep: (step: MacroStep) => void;
 }
 
+/** Grid broadcast input: taps, keys and text are sent to every selected screen. */
+export interface ScreenBroadcastControl {
+  readonly active: boolean;
+  readonly onInput: (input: BroadcastInput) => void;
+}
+
 /** A device's main screen or one room display, live, with touch, scroll and keyboard input from the user. */
 export function ScreenView({
   serial,
@@ -74,6 +86,7 @@ export function ScreenView({
   record,
   onStatus,
   game,
+  broadcast,
   uhidKeyboard = false,
 }: {
   serial: string;
@@ -82,6 +95,7 @@ export function ScreenView({
   record?: ScreenRecordControl;
   onStatus?: (status: ScreenStatus) => void;
   game?: ScreenGameProps;
+  broadcast?: ScreenBroadcastControl;
   /** Sends keys through scrcpy's UHID keyboard, which also works on the lock screen and with Alt shortcuts. */
   uhidKeyboard?: boolean;
 }) {
@@ -98,6 +112,7 @@ export function ScreenView({
       {...(record === undefined ? {} : { record })}
       {...(onStatus === undefined ? {} : { onStatus })}
       {...(game === undefined ? {} : { game })}
+      {...(broadcast === undefined ? {} : { broadcast })}
     />
   );
 }
@@ -110,6 +125,7 @@ function LiveScreen({
   record,
   onStatus,
   game,
+  broadcast,
   uhidKeyboard,
 }: {
   serial: string;
@@ -119,6 +135,7 @@ function LiveScreen({
   record?: ScreenRecordControl;
   onStatus?: (status: ScreenStatus) => void;
   game?: ScreenGameProps;
+  broadcast?: ScreenBroadcastControl;
   uhidKeyboard: boolean;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -199,6 +216,8 @@ function LiveScreen({
     return toVideoPosition(event.clientX, event.clientY, canvas.getBoundingClientRect(), size);
   };
 
+  const activeBroadcast = broadcast?.active === true ? broadcast : undefined;
+
   const onPointerDown = (event: PointerEvent<HTMLCanvasElement>) => {
     if (game !== undefined) return;
     const at = position(event);
@@ -207,11 +226,12 @@ function LiveScreen({
     event.currentTarget.parentElement?.focus();
     pressedRef.current = true;
     gestureRef.current = { x: at.x, y: at.y, at: Date.now() };
+    if (activeBroadcast !== undefined) return;
     send({ kind: "touch", action: "down", ...at });
   };
 
   const onPointerMove = (event: PointerEvent<HTMLCanvasElement>) => {
-    if (game !== undefined || !pressedRef.current) return;
+    if (game !== undefined || !pressedRef.current || activeBroadcast !== undefined) return;
     const at = position(event);
     if (at !== undefined) send({ kind: "touch", action: "move", ...at });
   };
@@ -222,6 +242,20 @@ function LiveScreen({
     const at = position(event);
     const start = gestureRef.current;
     gestureRef.current = undefined;
+    if (activeBroadcast !== undefined) {
+      const video = sizeRef.current;
+      if (at === undefined || start === undefined || video === undefined) return;
+      const from = pointToNormalized({ x: start.x, y: start.y }, video);
+      const to = pointToNormalized(at, video);
+      const distance = Math.hypot(to.x - from.x, to.y - from.y);
+      if (distance < 0.02) {
+        activeBroadcast.onInput({ kind: "tap", point: from });
+      } else {
+        const durationMs = Math.min(10_000, Math.max(50, Math.round(Date.now() - start.at)));
+        activeBroadcast.onInput({ kind: "swipe", from, to, durationMs });
+      }
+      return;
+    }
     if (at !== undefined) send({ kind: "touch", action: "up", ...at });
     const video = sizeRef.current;
     if (record?.active !== true || at === undefined || start === undefined || video === undefined) return;
@@ -240,7 +274,15 @@ function LiveScreen({
     if (game !== undefined) return;
     const at = position(event);
     if (at === undefined) return;
-    send({ kind: "scroll", ...at, dx: scrollSteps(event.deltaX), dy: scrollSteps(event.deltaY) });
+    const dx = scrollSteps(event.deltaX);
+    const dy = scrollSteps(event.deltaY);
+    if (activeBroadcast !== undefined) {
+      const video = sizeRef.current;
+      if (video === undefined) return;
+      activeBroadcast.onInput({ kind: "scroll", point: pointToNormalized(at, video), dx, dy });
+      return;
+    }
+    send({ kind: "scroll", ...at, dx, dy });
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -252,7 +294,11 @@ function LiveScreen({
       if (macroKey === undefined) return;
       const modifiers = keyModifiers(true, event.ctrlKey || event.metaKey, event.shiftKey);
       event.preventDefault();
-      send({ kind: "hidKey", key: macroKey, ...(modifiers === undefined ? {} : { modifiers }) });
+      if (activeBroadcast !== undefined) {
+        activeBroadcast.onInput({ kind: "hidKey", key: macroKey, ...(modifiers === undefined ? {} : { modifiers }) });
+      } else {
+        send({ kind: "hidKey", key: macroKey, ...(modifiers === undefined ? {} : { modifiers }) });
+      }
       if (record?.active === true) {
         record.onStep({ kind: "key", key: macroKey, ...(modifiers === undefined ? {} : { modifiers }) });
       }
@@ -261,8 +307,15 @@ function LiveScreen({
     if (event.ctrlKey || event.metaKey) {
       const shortcut = ctrlShortcut(event.key);
       if (shortcut !== undefined) {
+        if (activeBroadcast !== undefined && shortcut.kind !== "key") return;
         event.preventDefault();
-        send(shortcut);
+        if (activeBroadcast !== undefined) {
+          if (shortcut.kind === "key") {
+            activeBroadcast.onInput({ kind: "key", keycode: shortcut.keycode, ctrl: shortcut.ctrl });
+          }
+        } else {
+          send(shortcut);
+        }
       }
       return;
     }
@@ -270,7 +323,13 @@ function LiveScreen({
       const macroKey = macroKeyFromCode(keycode);
       const modifiers = keyModifiers(false, false, event.shiftKey && uhidKeyboard);
       event.preventDefault();
-      if (uhidKeyboard && macroKey !== undefined) {
+      if (activeBroadcast !== undefined) {
+        if (uhidKeyboard && macroKey !== undefined) {
+          activeBroadcast.onInput({ kind: "hidKey", key: macroKey, ...(modifiers === undefined ? {} : { modifiers }) });
+        } else {
+          activeBroadcast.onInput({ kind: "key", keycode, ctrl: false });
+        }
+      } else if (uhidKeyboard && macroKey !== undefined) {
         send({ kind: "hidKey", key: macroKey, ...(modifiers === undefined ? {} : { modifiers }) });
       } else {
         send({ kind: "key", keycode, ctrl: false });
@@ -280,13 +339,21 @@ function LiveScreen({
       }
     } else if (event.key.length === 1) {
       event.preventDefault();
-      send(uhidKeyboard ? { kind: "hidText", text: event.key } : { kind: "text", text: event.key });
+      if (activeBroadcast !== undefined) {
+        activeBroadcast.onInput(uhidKeyboard ? { kind: "hidText", text: event.key } : { kind: "text", text: event.key });
+      } else {
+        send(uhidKeyboard ? { kind: "hidText", text: event.key } : { kind: "text", text: event.key });
+      }
       if (record?.active === true) record.onStep({ kind: "type", text: event.key });
     }
   };
 
   const pressNavKey = (keycode: number, macroKey: MacroKey): void => {
-    send({ kind: "key", keycode, ctrl: false });
+    if (activeBroadcast !== undefined) {
+      activeBroadcast.onInput({ kind: "key", keycode, ctrl: false });
+    } else {
+      send({ kind: "key", keycode, ctrl: false });
+    }
     if (record?.active === true) record.onStep({ kind: "key", key: macroKey });
   };
 

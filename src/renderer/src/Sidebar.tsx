@@ -18,6 +18,7 @@ export function Sidebar({
   agents,
   camera,
   onConfigureAgents,
+  onCheckConnection,
 }: {
   result: DeviceListResult | undefined;
   devices: readonly Device[];
@@ -27,6 +28,7 @@ export function Sidebar({
   agents: AgentsView;
   camera: CameraModeState | undefined;
   onConfigureAgents: () => void;
+  onCheckConnection: () => void;
 }) {
   const hasOpen = (serial: string, display: string) =>
     openScreens.some((screen) => screen.serial === serial && screen.display === display);
@@ -52,6 +54,9 @@ export function Sidebar({
             ))}
           </ul>
         )}
+        <button type="button" className="button compact sidebar-check" onClick={onCheckConnection}>
+          Check connection
+        </button>
       </div>
       <div className="panel-section">
         <div className="section-head">

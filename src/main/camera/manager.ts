@@ -1,6 +1,9 @@
 import type { Duplex } from "node:stream";
 import {
+  cameraNameFor,
+  micNameFor,
   resolveAudioSource,
+  sanitizeDeviceName,
   type CameraEvent,
   type CameraListResult,
   type CameraModeInfo,
@@ -11,6 +14,7 @@ import {
 import type { AdbRunner, AdbSpawner } from "../adb.js";
 import type { ForwardTracker } from "../forwards.js";
 import { CameraSession, type CameraSessionDeps, type CameraSessionEvent, type CameraSessionOptions } from "../scrcpy/camera-session.js";
+import { audioFormatFor, PcmStreamConverter, SCRCPY_AUDIO_LAYOUT } from "./audio-format.js";
 import type { AudioSinkBackend, VirtualCameraBackend } from "./backend.js";
 import { parseCameraList } from "./cameras.js";
 
@@ -39,9 +43,13 @@ export interface CameraManagerDeps {
   readonly log?: (line: string) => void;
   readonly sleep?: (ms: number) => Promise<void>;
   readonly sessionFactory?: CameraSessionFactory;
+  /** Host platform for the setup checklist shown in the window. */
+  readonly platform?: string | undefined;
+  /** Base name for the virtual camera; defaults to "Ghosthands Camera". */
+  readonly cameraBaseName?: string | undefined;
+  /** Base name for the virtual microphone; defaults to "Ghosthands Microphone". */
+  readonly micBaseName?: string | undefined;
 }
-
-const AUDIO_FORMAT = { sampleRate: 48_000, channels: 2, encoding: "s16le" } as const;
 
 /** Owns the one camera session in camera and audio mode and reports backend availability. */
 export class CameraManager {
@@ -51,6 +59,9 @@ export class CameraManager {
   private virtualStarted = false;
   private audioStarted = false;
   private stopping = false;
+  private startedBy: string | undefined;
+  private deviceName: string | undefined;
+  private converter: PcmStreamConverter | undefined;
 
   constructor(private readonly deps: CameraManagerDeps) {}
 
@@ -59,16 +70,25 @@ export class CameraManager {
       this.deps.virtualCamera.available(),
       this.deps.audioSink.available(),
     ]);
-    return { virtualCamera, virtualMic };
+    return {
+      virtualCamera,
+      virtualMic,
+      ...(this.deps.platform === undefined ? {} : { platform: this.deps.platform }),
+    };
   }
 
   state(): CameraModeState {
     if (this.session === undefined) return { running: false, mic: false, phoneSpeaker: false };
+    const settings = this.settings;
     return {
       running: true,
       ...(this.serial === undefined ? {} : { serial: this.serial }),
-      mic: this.settings?.mic ?? false,
-      phoneSpeaker: this.settings?.phoneSpeaker ?? false,
+      mic: settings?.mic ?? false,
+      phoneSpeaker: settings?.phoneSpeaker ?? false,
+      ...(settings?.audioOnly === true ? { audioOnly: true } : {}),
+      ...(this.startedBy === undefined ? {} : { startedBy: this.startedBy }),
+      ...(settings === undefined ? {} : { cameraFacing: settings.camera.kind === "facing" ? settings.camera.facing : "back" }),
+      ...(this.deviceName === undefined ? {} : { deviceName: this.deviceName }),
     };
   }
 
@@ -81,17 +101,28 @@ export class CameraManager {
     }
   }
 
-  async start(settings: CameraSettings): Promise<void> {
+  /** Starts the camera or audio-only session. `startedBy` names the user or agent shown on the live badge. */
+  async start(settings: CameraSettings, startedBy?: string): Promise<void> {
     if (this.session !== undefined) this.stop();
     this.stopping = false;
     this.settings = settings;
     this.serial = settings.serial;
+    this.startedBy = startedBy;
+    this.deviceName = undefined;
+    this.converter = undefined;
+    const audioSource = resolveAudioSource(settings);
+    if (settings.audioOnly && audioSource === undefined) {
+      this.fail(settings, "Pick the microphone or phone audio for audio-only mode.");
+      return;
+    }
     const options: CameraSessionOptions = {
+      video: !settings.audioOnly,
       camera: settings.camera,
       width: settings.width,
       height: settings.height,
       fps: settings.fps,
-      audioSource: resolveAudioSource(settings),
+      audioSource,
+      audioBufferMs: settings.audioBufferMs,
     };
     const create: CameraSessionFactory =
       this.deps.sessionFactory ??
@@ -106,7 +137,17 @@ export class CameraManager {
     this.session = session;
     this.emitState();
 
-    await this.startBackends(settings, options.audioSource !== undefined, session);
+    const deviceName = await this.readDeviceName(settings.serial);
+    if (this.session !== session) return;
+    this.deviceName = deviceName;
+    this.emitState();
+    if (audioSource !== undefined) {
+      this.converter = new PcmStreamConverter(SCRCPY_AUDIO_LAYOUT, {
+        sampleRate: settings.audioSampleRate,
+        channels: settings.audioChannels,
+      });
+    }
+    await this.startBackends(settings, audioSource !== undefined, session, deviceName);
     if (this.session !== session) return;
     try {
       await session.start();
@@ -114,6 +155,7 @@ export class CameraManager {
       if (this.session === session) {
         this.session = undefined;
         this.stopBackends();
+        this.converter = undefined;
         this.deps.emit({ kind: "status", status: "error", message: error instanceof Error ? error.message : String(error) });
         this.emitState();
       }
@@ -125,6 +167,9 @@ export class CameraManager {
     if (session === undefined) return;
     this.stopping = true;
     this.session = undefined;
+    this.startedBy = undefined;
+    this.deviceName = undefined;
+    this.converter = undefined;
     session.stop();
     this.stopBackends();
     this.emitState();
@@ -149,21 +194,38 @@ export class CameraManager {
     };
   }
 
-  private async startBackends(settings: CameraSettings, hasAudio: boolean, session: ManagedCameraSession): Promise<void> {
-    const cameraState = await this.deps.virtualCamera.available();
-    if (this.session !== session) return;
-    if (cameraState.available) {
-      const pixelFormat = this.deps.virtualCamera.kind === "v4l2loopback" ? "h264" : "nv12";
-      try {
-        await this.deps.virtualCamera.start({
-          width: settings.width,
-          height: settings.height,
-          fps: settings.fps,
-          pixelFormat,
-        });
-        this.virtualStarted = true;
-      } catch (error) {
-        this.deps.log?.(`Virtual camera could not start: ${error instanceof Error ? error.message : String(error)}`);
+  private async readDeviceName(serial: string): Promise<string | undefined> {
+    try {
+      const output = await this.deps.runAdb(["-s", serial, "shell", "getprop", "ro.product.model"], { timeoutMs: 3_000 });
+      return sanitizeDeviceName(output.toString("utf8").replace(/[\r\n]+/g, " "));
+    } catch {
+      return undefined;
+    }
+  }
+
+  private async startBackends(
+    settings: CameraSettings,
+    hasAudio: boolean,
+    session: ManagedCameraSession,
+    deviceName: string | undefined,
+  ): Promise<void> {
+    if (!settings.audioOnly) {
+      const cameraState = await this.deps.virtualCamera.available();
+      if (this.session !== session) return;
+      if (cameraState.available) {
+        const pixelFormat = this.deps.virtualCamera.kind === "v4l2loopback" ? "h264" : "nv12";
+        try {
+          await this.deps.virtualCamera.start({
+            width: settings.width,
+            height: settings.height,
+            fps: settings.fps,
+            pixelFormat,
+            name: cameraNameFor(deviceName, this.deps.cameraBaseName),
+          });
+          this.virtualStarted = true;
+        } catch (error) {
+          this.deps.log?.(`Virtual camera could not start: ${error instanceof Error ? error.message : String(error)}`);
+        }
       }
     }
     if (hasAudio && this.session === session) {
@@ -171,7 +233,9 @@ export class CameraManager {
       if (this.session !== session) return;
       if (audioState.available) {
         try {
-          await this.deps.audioSink.start(AUDIO_FORMAT);
+          await this.deps.audioSink.start(
+            audioFormatFor(settings, micNameFor(deviceName, this.deps.micBaseName)),
+          );
           this.audioStarted = true;
         } catch (error) {
           this.deps.log?.(`Virtual microphone could not start: ${error instanceof Error ? error.message : String(error)}`);
@@ -198,7 +262,8 @@ export class CameraManager {
         break;
       case "audio":
         if (this.audioStarted) {
-          this.deps.audioSink.pushFrame({ data: event.pcm, pts: event.pts });
+          const converted = this.converter?.push(event.pcm) ?? event.pcm;
+          if (converted.length > 0) this.deps.audioSink.pushFrame({ data: converted, pts: event.pts });
         }
         break;
       case "audioError":
@@ -211,6 +276,7 @@ export class CameraManager {
     if (status === "error") {
       this.session = undefined;
       this.stopBackends();
+      this.converter = undefined;
       this.deps.emit(message === undefined ? { kind: "status", status } : { kind: "status", status, message });
       this.emitState();
       return;
@@ -219,6 +285,7 @@ export class CameraManager {
       if (this.stopping) return;
       this.session = undefined;
       this.stopBackends();
+      this.converter = undefined;
       this.deps.emit({ kind: "status", status });
       this.emitState();
       return;
@@ -249,6 +316,7 @@ export class CameraManager {
     this.settings = settings;
     this.serial = settings.serial;
     this.session = undefined;
+    this.converter = undefined;
     this.deps.emit({ kind: "status", status: "error", message });
     this.emitState();
   }

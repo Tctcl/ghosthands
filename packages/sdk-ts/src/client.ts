@@ -7,16 +7,24 @@ import type {
   DevicesResponse,
   FindElementQuery,
   FindElementResponse,
+  ImportMacroResponse,
   InstallApkRequest,
   KeyRequest,
   LaunchAppRequest,
   LogcatQuery,
   LogcatResponse,
   LongPressRequest,
+  Macro,
+  MacroReferenceQuery,
+  MacroRunResult,
+  MacrosResponse,
   OpenSettingsRequest,
   OpenUriRequest,
   PackagesQuery,
   PackagesResponse,
+  RunMacroRequest,
+  SaveMacroRequest,
+  SaveMacroResponse,
   Screenshot,
   ScreenState,
   ScrollRequest,
@@ -304,6 +312,26 @@ export class Ghosthands {
 
   setClipboard(request: SetClipboardRequest): Promise<ActionResult> {
     return this.postJson<ActionResult>("/api/v1/clipboard", request);
+  }
+
+  listMacros(): Promise<MacrosResponse> {
+    return this.getJson<MacrosResponse>("/api/v1/macros");
+  }
+
+  runMacro(request: RunMacroRequest): Promise<MacroRunResult> {
+    return this.postJson<MacroRunResult>("/api/v1/run-macro", request);
+  }
+
+  saveMacro(request: SaveMacroRequest): Promise<SaveMacroResponse> {
+    return this.postJson<SaveMacroResponse>("/api/v1/save-macro", request);
+  }
+
+  exportMacro(query: MacroReferenceQuery = {}): Promise<Macro> {
+    return this.getJson<Macro>("/api/v1/export-macro", { name: query.name, id: query.id });
+  }
+
+  importMacro(macro: Macro): Promise<ImportMacroResponse> {
+    return this.postJson<ImportMacroResponse>("/api/v1/import-macro", macro);
   }
 
   private async getJson<T>(path: string, query: Readonly<Record<string, QueryValue>> = {}): Promise<T> {

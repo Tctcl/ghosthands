@@ -10,6 +10,7 @@ import {
   parseVbCableOutput,
   pipeWireAudioAvailability,
   pipeWireSinkArgs,
+  pipeWireSinkId,
   pipeWireUnloadArgs,
   selectPipeWireTool,
   splitPathList,
@@ -113,6 +114,33 @@ describe("Linux v4l2loopback detection", () => {
     expect(result.device).toBe("/dev/video10");
     expect(result.ffmpegPath).toBe("/usr/bin/ffmpeg");
   });
+
+  it("prefers the device labelled with the selected phone's name", () => {
+    const named = [
+      { index: 10, name: "Ghosthands Camera (Pixel 7 Pro)" },
+      { index: 11, name: "Ghosthands Camera (Pixel 8)" },
+    ];
+    expect(findGhosthandsVideoDevice(named, "Ghosthands Camera (Pixel 8)")).toBe("/dev/video11");
+    expect(findGhosthandsVideoDevice(named, "Ghosthands Camera (Pixel 9)")).toBe("/dev/video10");
+    const result = evaluateLinuxCamera({
+      ffmpegPath: "/usr/bin/ffmpeg",
+      moduleLoaded: true,
+      devices: named,
+      label: "Ghosthands Camera (Pixel 8)",
+    });
+    expect(result.device).toBe("/dev/video11");
+  });
+
+  it("shows the phone's card_label in the modprobe hint when it is missing", () => {
+    const result = evaluateLinuxCamera({
+      ffmpegPath: "/usr/bin/ffmpeg",
+      moduleLoaded: true,
+      devices: [{ index: 0, name: "Integrated Camera" }],
+      label: "Ghosthands Camera (Pixel 7 Pro)",
+    });
+    expect(result.availability.available).toBe(false);
+    expect(result.availability.reason).toContain('card_label="Ghosthands Camera (Pixel 7 Pro)"');
+  });
 });
 
 describe("ffmpeg arguments", () => {
@@ -163,6 +191,37 @@ describe("PipeWire detection", () => {
     expect(parsePactlModuleId("42\n")).toBe("42");
     expect(parsePactlModuleId("Failure: no such thing\n")).toBeUndefined();
     expect(pipeWireUnloadArgs("42")).toEqual(["unload-module", "42"]);
+  });
+
+  it("names the PipeWire sink after the phone and passes the format options", () => {
+    expect(pipeWireSinkId("Ghosthands Microphone (Pixel 7 Pro)")).toEqual({
+      nodeName: "ghosthands_mic_pixel_7_pro",
+      description: "Ghosthands Microphone (Pixel 7 Pro)",
+    });
+    expect(
+      pipeWireSinkArgs("pw-cat", {
+        sampleRate: 44_100,
+        channels: 1,
+        bufferMs: 40,
+        name: "Ghosthands Microphone (Pixel 7 Pro)",
+      }),
+    ).toEqual([
+      "--playback",
+      "--raw",
+      "--format=s16",
+      "--rate=44100",
+      "--channels=1",
+      "--target=ghosthands_mic_pixel_7_pro",
+      "--latency=40",
+    ]);
+    expect(
+      pipeWireSinkArgs("pactl", { name: "Ghosthands Microphone (Pixel 7 Pro)" }),
+    ).toEqual([
+      "load-module",
+      "module-null-sink",
+      "sink_name=ghosthands_mic_pixel_7_pro",
+      "sink_properties=device.description=Ghosthands Microphone (Pixel 7 Pro)",
+    ]);
   });
 
   it("reports missing PipeWire tools with the guide link", () => {

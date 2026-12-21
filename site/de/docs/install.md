@@ -6,15 +6,16 @@ sidebar:
   label: Installation
 ---
 
-Ghosthands läuft unter Windows 10, Windows 11 und Linux (x64) mit vollem Funktionsumfang. Installer sind für alle
-drei Plattformen konfiguriert; die erste Veröffentlichung steht aus. Bis dahin startest du Ghosthands
-[aus dem Quellcode](#aus-dem-quellcode-starten).
+Ghosthands zielt auf dieselben Funktionen unter Windows 10, Windows 11 und Linux (x64). Noch sind nicht alle
+getestet; die Statustabelle steht auf der [Dokumentations-Startseite](../../). Packaging ist für alle drei
+Plattformen konfiguriert, aber bis zur ersten Veröffentlichung gibt es keine Installer und keine Pakete. Bis dahin
+startest du Ghosthands [aus dem Quellcode](#aus-dem-quellcode-starten).
 
 Sobald die erste Version veröffentlicht ist, hängen die Installer an den
 [GitHub Releases](https://github.com/Tctcl/ghosthands/releases).
 
 macOS wird noch nicht unterstützt. Ghosthands ist eine Electron-App, deshalb ist ein macOS-Build möglich, und
-Beiträge sind willkommen. Eine iOS-App gibt es nicht.
+Beiträge sind willkommen. Eine iOS-App gibt es nicht. iPhone wird nicht unterstützt.
 
 ## Windows 10 und Windows 11
 
@@ -24,6 +25,9 @@ Der Installer installiert pro Benutzer und lässt dich den Installationsordner w
 
 ### winget
 
+Das winget-Manifest liegt in `packaging/winget/`. Es wird erst zur ersten Veröffentlichung veröffentlicht, deshalb
+funktioniert der Befehl unten noch nicht.
+
 ```sh
 winget install --id Tctcl.Ghosthands -e
 ```
@@ -32,7 +36,8 @@ winget install --id Tctcl.Ghosthands -e
 
 Das Scoop-Manifest liegt in
 [`packaging/scoop/ghosthands.json`](https://github.com/Tctcl/ghosthands/blob/main/packaging/scoop/ghosthands.json).
-Installiere es aus einem Scoop-Bucket, wenn einer es führt, oder direkt über die Manifest-URL:
+Es wird erst zur ersten Veröffentlichung veröffentlicht. Danach installierst du es aus einem Scoop-Bucket, wenn einer
+es führt, oder direkt über die Manifest-URL:
 
 ```sh
 scoop install https://raw.githubusercontent.com/Tctcl/ghosthands/main/packaging/scoop/ghosthands.json
@@ -40,9 +45,9 @@ scoop install https://raw.githubusercontent.com/Tctcl/ghosthands/main/packaging/
 
 ### SmartScreen-Warnung
 
-Der Windows-Installer ist noch nicht signiert. Beim ersten Start kann SmartScreen **Windows hat den PC geschützt**
-anzeigen. Klicke auf **Weitere Informationen** und dann auf **Trotzdem ausführen**. Die Signierung über die SignPath
-Foundation ist geplant.
+Der Windows-Installer ist noch nicht signiert. Sobald die erste Version veröffentlicht ist, kann SmartScreen beim
+ersten Start **Windows hat den PC geschützt** anzeigen. Klicke auf **Weitere Informationen** und dann auf
+**Trotzdem ausführen**. Die Signierung über die SignPath Foundation ist geplant.
 
 ## Linux
 
@@ -53,8 +58,9 @@ Sobald die erste Version veröffentlicht ist, lade die AppImage-, deb- oder rpm-
 - **Fedora:** `sudo dnf install ./Ghosthands-<version>-linux-x64.rpm`
 - **Jede Distribution, AppImage:** ausführbar machen und starten:
   `chmod +x Ghosthands-<version>-linux-x64.AppImage && ./Ghosthands-<version>-linux-x64.AppImage`
-- **Arch Linux (AUR):** `yay -S ghosthands-bin` oder `paru -S ghosthands-bin`. Das AUR-Paket `ghosthands-bin`
-  packt das Release-AppImage neu.
+- **Arch Linux (AUR):** das Manifest `ghosthands-bin` liegt in `packaging/aur/` und ist noch nicht veröffentlicht.
+  Nach der ersten Veröffentlichung und der Aufnahme in das AUR installierst du es mit `yay -S ghosthands-bin` oder
+  `paru -S ghosthands-bin`. Das Paket packt das Release-AppImage neu.
 
 ### adb unter Linux
 
@@ -72,10 +78,11 @@ Smartphone dann neu und führe `adb kill-server` aus.
 
 ## Windows 10, Windows 11 und Linux
 
-Ghosthands hat vollen Funktionsumfang unter Windows 10, Windows 11 und Linux (x64). Im Modus Kamera und Audio läuft
-der Kamera-Kern heute, ist aber auf echter Hardware noch ungetestet: Live-Vorschau, die virtuelle Linux-Kamera über
-v4l2loopback und ffmpeg sowie Audio über VB-Cable unter Windows und virtuelle PipeWire-Geräte unter Linux. Die
-virtuelle Kamera unter Windows ist gebaut (sie kompiliert und hat Unit-Tests) und mit echten Apps ungetestet:
+Dieselben Funktionen sind für Windows 10, Windows 11 und Linux (x64) gebaut, aber noch nicht alle getestet. Im Modus
+Kamera und Audio ist der Kamera-Kern gebaut, aber auf echter Hardware noch ungetestet: Live-Vorschau, die virtuelle
+Linux-Kamera über v4l2loopback und ffmpeg sowie Audio über VB-Cable unter Windows und virtuelle PipeWire-Geräte unter
+Linux. Die virtuelle Kamera unter Windows ist gebaut (sie kompiliert und hat Unit-Tests) und mit echten Apps
+ungetestet:
 
 - **Windows 11:** `MFCreateVirtualCamera` (Media Foundation, kein Fremdtreiber).
 - **Windows 10:** ein DirectShow-Filter für virtuelle Kameras (im Stil von OBS), der bei der Installation einmal mit
@@ -105,8 +112,9 @@ Details stehen unter [Kamera, Mikrofon und Lautsprecher](../camera-and-audio/).
 
 - Ein Android-Smartphone mit aktiviertem USB-Debugging, oder ein Android-Emulator.
 
-scrcpy brauchst du nicht. Die Installer enthalten den Geräte-Server von scrcpy (Version 5.1). Beim Start aus dem
-Quellcode lädt Ghosthands die eine Datei, die es braucht, selbst herunter und prüft sie gegen den SHA-256-Hash in
+scrcpy brauchst du nicht. Das Packaging ist so konfiguriert, dass die Installer den Geräte-Server von scrcpy
+(Version 5.1) enthalten. Beim Start aus dem Quellcode lädt Ghosthands die eine Datei, die es braucht, selbst herunter
+und prüft sie gegen den SHA-256-Hash in
 [`scrcpy-server.json`](https://github.com/Tctcl/ghosthands/blob/main/scrcpy-server.json).
 
 ## Aus dem Quellcode starten
@@ -135,6 +143,7 @@ pnpm build
 pnpm preview
 ```
 
-`pnpm dist:win` und `pnpm dist:linux` bauen die Installer lokal unter Windows oder Linux.
+`pnpm dist:win` und `pnpm dist:linux` bauen die Installer lokal unter Windows oder Linux. Packaging ist konfiguriert;
+keiner dieser Installer und keines dieser Pakete wird bis zur ersten Veröffentlichung veröffentlicht.
 
 Weiter mit: [Erste Schritte](../getting-started/).

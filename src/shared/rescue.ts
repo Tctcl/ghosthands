@@ -151,6 +151,18 @@ export function macroStepInstruction(step: MacroStep): string {
         : `Tap "${step.target.text ?? step.target.desc ?? step.target.resourceId ?? step.target.className ?? "element"}".`;
     case "swipe":
       return `Swipe from ${percent(step.from.x)}, ${percent(step.from.y)} to ${percent(step.to.x)}, ${percent(step.to.y)}.`;
+    case "wait_for_element": {
+      const target = step.target.text ?? step.target.desc ?? step.target.resourceId ?? step.target.className ?? "element";
+      return `Wait for "${target}" to appear.`;
+    }
+    case "assert": {
+      if (step.text !== undefined) return `Check that the phone shows "${step.text}".`;
+      if (step.target !== undefined) {
+        const target = step.target.text ?? step.target.desc ?? step.target.resourceId ?? step.target.className ?? "element";
+        return `Check that "${target}" is on screen.`;
+      }
+      return "Check the screen.";
+    }
   }
 }
 

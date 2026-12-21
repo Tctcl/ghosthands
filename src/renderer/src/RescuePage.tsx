@@ -428,6 +428,7 @@ export function RescuePage({
           <p className="small muted">
             Once Wireless debugging is on, pairing is the authorization. You don't need the USB debugging prompt on the
             screen. Enter the IP address, the pairing port and code, then the connect port from Wireless debugging.
+            Paired devices are remembered and reconnect on their own; turn each one on or off under Check connection.
           </p>
           <div className="rescue-actions">
             <button type="button" className="button primary" onClick={() => setPairDialog(true)}>

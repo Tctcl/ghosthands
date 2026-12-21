@@ -102,15 +102,21 @@ fn unregister_com_class(clsid: &str) -> Result<(), String> {
 }
 
 /// Registers the Media Foundation media source and the DirectShow filter in HKLM.
-pub fn register_server(dll_path: &str) -> Result<(), String> {
-    register_com_class(MF_SOURCE_CLSID_STR, FRIENDLY_NAME, dll_path)?;
-    register_com_class(FILTER_CLSID_STR, FRIENDLY_NAME, dll_path)?;
+/// The friendly name is configurable so other apps can show the phone's name.
+pub fn register_server(dll_path: &str, friendly_name: &str) -> Result<(), String> {
+    let name = if friendly_name.trim().is_empty() {
+        FRIENDLY_NAME
+    } else {
+        friendly_name.trim()
+    };
+    register_com_class(MF_SOURCE_CLSID_STR, name, dll_path)?;
+    register_com_class(FILTER_CLSID_STR, name, dll_path)?;
     let instance = format!(
         "Software\\Classes\\CLSID\\{VIDEO_INPUT_DEVICE_CATEGORY}\\Instance\\{FILTER_CLSID_STR}"
     );
-    set_registry_string(&instance, None, FRIENDLY_NAME)?;
+    set_registry_string(&instance, None, name)?;
     set_registry_string(&instance, Some("CLSID"), FILTER_CLSID_STR)?;
-    set_registry_string(&instance, Some("FriendlyName"), FRIENDLY_NAME)?;
+    set_registry_string(&instance, Some("FriendlyName"), name)?;
     Ok(())
 }
 

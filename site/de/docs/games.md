@@ -10,6 +10,10 @@ Der Modus Games macht aus den Bedienelementen eines Smartphone-Spiels Tasten und
 über den Smartphone-Bildschirm, belege jedes mit einer Taste oder einem Gamepad-Button oder einer Achse und spiele im
 Fenster. Die Eingabe geht direkt an den Touchscreen des Smartphones; sie ist deine eigene Eingabe, keine Agenten-Aktion.
 
+:::note
+Status: **Built, not yet tested on hardware.**
+:::
+
 ## Bedienelemente
 
 Jedes Bedienelement wird als Anteil des Smartphone-Bildschirms gespeichert und sitzt deshalb auf jeder Auflösung an der

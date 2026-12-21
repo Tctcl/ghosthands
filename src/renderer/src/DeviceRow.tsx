@@ -33,9 +33,9 @@ export function DeviceRow({
         <span className="name device-name">
           <span className="device-name-text">{displayName(device)}</span>
           {live && (
-            <span className="presence-badge live-badge device-live" title="The phone camera is in use">
+            <span className="presence-badge live-badge device-live" title="The phone camera or audio is in use">
               <span className="dot live" />
-              Camera
+              Live
             </span>
           )}
         </span>

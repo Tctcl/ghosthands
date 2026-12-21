@@ -47,7 +47,7 @@ one ready device is connected.
 
 ## Methods
 
-Every endpoint in `docs/api/openapi.yaml` has a method:
+The client covers these endpoints:
 
 | Method                       | Endpoint                    |
 | ---------------------------- | --------------------------- |
@@ -74,11 +74,32 @@ Every endpoint in `docs/api/openapi.yaml` has a method:
 | `installApk(request)`        | `POST /api/v1/install-apk`  |
 | `clearAppData(request)`      | `POST /api/v1/clear-app-data` |
 | `setClipboard(request)`      | `POST /api/v1/clipboard`    |
+| `listMacros()`               | `GET /api/v1/macros`        |
+| `runMacro(request)`          | `POST /api/v1/run-macro`    |
+| `saveMacro(request)`         | `POST /api/v1/save-macro`   |
+| `exportMacro(query)`         | `GET /api/v1/export-macro`  |
+| `importMacro(macro)`         | `POST /api/v1/import-macro` |
 
 Action methods take the JSON body fields from the OpenAPI file directly, such
 as `then_ui_tree`, `duration_ms` and `third_party_only`. A named token from the
 Agents card fixes the caller name and colour; the `agent` option is ignored for
 it.
+
+## Test runner
+
+The package installs `ghosthands-run`, which runs saved macros or SDK test files
+against the running app and writes JUnit XML for CI:
+
+```sh
+ghosthands-run --macro "Order coffee" --serial SERIAL1 --junit reports/ghosthands.xml
+ghosthands-run nightly.json tests/login-flow.mjs
+```
+
+Test files export a default function `(gh, context)` or an array of
+`{ name, run }` cases. Options include `--macro` (repeatable), `--serial`,
+`--junit`, `--token`, `--base-url`, `--agent`, `--timeout-ms` and `--help`.
+JSON files can hold one exported macro, a list of macro names, or
+`{ "macros": [...] }`.
 
 ## Options
 

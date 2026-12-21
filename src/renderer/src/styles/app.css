@@ -188,6 +188,13 @@ button { font: inherit; color: inherit; }
 .macro-step-text { overflow-wrap: anywhere; }
 .macro-wait-row { display: inline-flex; align-items: center; gap: var(--space-1); }
 .macro-step-actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
+.macro-step-options { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-2); }
+.macro-option { display: inline-flex; align-items: center; gap: var(--space-1); color: var(--muted); }
+.schedules-section { display: flex; flex-direction: column; gap: var(--space-2); padding-top: var(--space-3); border-top: 1px solid var(--line); }
+.schedule-form { display: flex; flex-direction: column; gap: var(--space-2); }
+.schedule-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-2); }
+.schedule-devices { display: flex; flex-direction: column; gap: var(--space-1); margin: 0; padding: var(--space-2); border: 1px solid var(--line); border-radius: var(--radius-sm); }
+.schedule-devices legend { padding: 0 var(--space-1); }
 .link-button:disabled { opacity: 0.5; cursor: default; }
 
 /* ---- Rooms, grid view and bulk actions ---- */
@@ -243,6 +250,9 @@ button { font: inherit; color: inherit; }
 .camera-check input { accent-color: var(--ecto); cursor: pointer; }
 .camera-check input:disabled { cursor: default; }
 .camera-note { margin: 0; }
+.camera-format { display: flex; flex-direction: column; gap: var(--space-2); padding-top: var(--space-3); border-top: 1px solid var(--line); }
+.camera-format h2 { margin: 0; }
+.camera-format p { margin: 0; }
 .camera-actions { display: flex; gap: var(--space-2); margin-top: var(--space-1); }
 .camera-stage { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
 .camera-preview-card { display: flex; flex-direction: column; min-height: 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-lg); overflow: hidden; }
@@ -261,6 +271,20 @@ button { font: inherit; color: inherit; }
 .status-chip.off { color: var(--muted); background: var(--ground); }
 .doc-link { color: var(--ecto); }
 .doc-link:hover { color: var(--ink); }
+.driver-guide { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4); background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-lg); }
+.driver-guide-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.driver-guide-head h2 { margin: 0; color: var(--muted); }
+.driver-guide-note { margin: 0; }
+.driver-guide-status { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.driver-steps { display: flex; flex-direction: column; gap: var(--space-3); margin: 0; padding-left: var(--space-4); }
+.driver-step { display: flex; flex-direction: column; gap: var(--space-2); }
+.driver-step-head { display: flex; align-items: center; gap: var(--space-2); }
+.driver-step-head h3 { margin: 0; }
+.driver-step-detail { margin: 0; }
+.setup-command { display: flex; flex-direction: column; gap: var(--space-1); }
+.setup-command-row { display: flex; align-items: flex-start; gap: var(--space-2); }
+.setup-command-text { flex: 1 1 auto; min-width: 0; padding: var(--space-2); border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--ground); color: var(--ink); overflow-x: auto; white-space: pre-wrap; word-break: break-word; }
+.setup-command-row .button { flex: 0 0 auto; }
 .presence-badge.live-badge { color: var(--live); border-color: var(--live); }
 .device-name { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
 .device-name-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

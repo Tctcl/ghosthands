@@ -28,11 +28,21 @@ import type {
   Macro,
   MacroBulkOutcome,
   MacroDeleteResult,
+  MacroExportResult,
   MacroResult,
   MacroRunOutcome,
   MacroTarget,
 } from "../shared/macros.js";
-import type { ScreenEvent, ScreenQuality } from "../shared/screen.js";
+import type { DeviceHealth } from "../shared/health.js";
+import type {
+  Schedule,
+  ScheduleDeleteResult,
+  ScheduleInput,
+  ScheduleResult,
+  ScheduleUpdateInput,
+} from "../shared/schedules.js";
+import type { BroadcastInput, BroadcastOutcome, BroadcastTarget, ScreenEvent, ScreenQuality } from "../shared/screen.js";
+import type { WifiDevice } from "../shared/wifi.js";
 import type {
   ChooseFolderResult,
   EmulatorCreateInput,
@@ -69,10 +79,20 @@ const api: GhosthandsApi = {
     await ipcRenderer.invoke(IPC.screenQuality, { serial, display, quality });
   },
   sendInput: (serial, input, display) => ipcRenderer.send(IPC.screenInput, serial, input, display),
+  broadcastInput: async (targets: readonly BroadcastTarget[], input: BroadcastInput) =>
+    (await ipcRenderer.invoke(IPC.screenBroadcast, { targets, input })) as BroadcastOutcome,
   onScreenEvent: (listener) => subscribe<ScreenEvent>(IPC.screenEvent, listener),
   closeRoom: async (roomId) => {
     await ipcRenderer.invoke(IPC.roomsClose, roomId);
   },
+
+  checkHealth: async (serial?: string) =>
+    (await ipcRenderer.invoke(IPC.healthCheck, serial === undefined ? {} : { serial })) as DeviceHealth[],
+  listWifiDevices: async () => (await ipcRenderer.invoke(IPC.wifiDevices)) as WifiDevice[],
+  setWifiDeviceEnabled: async (address: string, enabled: boolean) =>
+    (await ipcRenderer.invoke(IPC.wifiDeviceEnabled, { address, enabled })) as WifiDevice[],
+  forgetWifiDevice: async (address: string) =>
+    (await ipcRenderer.invoke(IPC.wifiDeviceForget, { address })) as WifiDevice[],
 
   agentsState: async () => (await ipcRenderer.invoke(IPC.agentsState)) as AgentsState,
   agentsToken: async () => (await ipcRenderer.invoke(IPC.agentsToken)) as string | undefined,
@@ -108,6 +128,14 @@ const api: GhosthandsApi = {
     (await ipcRenderer.invoke(IPC.macrosRunMany, targets, macroId)) as MacroBulkOutcome,
   macroTargetAt: async (serial, point) =>
     (await ipcRenderer.invoke(IPC.macrosTargetAt, serial, point)) as MacroTarget | undefined,
+  importMacro: async () => (await ipcRenderer.invoke(IPC.macrosImport)) as MacroResult,
+  exportMacro: async (id) => (await ipcRenderer.invoke(IPC.macrosExport, id)) as MacroExportResult,
+
+  listSchedules: async () => (await ipcRenderer.invoke(IPC.schedulesList)) as Schedule[],
+  createSchedule: async (input: ScheduleInput) => (await ipcRenderer.invoke(IPC.schedulesCreate, input)) as ScheduleResult,
+  updateSchedule: async (input: ScheduleUpdateInput) =>
+    (await ipcRenderer.invoke(IPC.schedulesUpdate, input)) as ScheduleResult,
+  deleteSchedule: async (id) => (await ipcRenderer.invoke(IPC.schedulesDelete, id)) as ScheduleDeleteResult,
 
   cameraInfo: async () => (await ipcRenderer.invoke(IPC.cameraInfo)) as CameraModeInfo,
   cameraState: async () => (await ipcRenderer.invoke(IPC.cameraState)) as CameraModeState,

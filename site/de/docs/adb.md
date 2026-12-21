@@ -10,6 +10,11 @@ Ghosthands spricht über `adb` aus Googles Android SDK Platform-Tools mit Androi
 wird nicht mit Ghosthands ausgeliefert. Ghosthands nutzt ein vorhandenes adb oder lädt Googles Kopie in seinen
 eigenen Datenordner, wenn du es möchtest.
 
+:::note
+Status: Ein vorhandenes adb zu finden ist getestet. Der Download mit einem Klick unter Windows ist **Built, not yet
+tested on hardware**.
+:::
+
 ## Wo Ghosthands nach adb sucht
 
 Ghosthands prüft diese Stellen in dieser Reihenfolge:

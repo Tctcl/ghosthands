@@ -77,23 +77,43 @@ die Einrichtung stehen unter [Agent verbinden](../agents/).
 
 ## Über Bildschirme und MCP hinaus gebaut
 
+- Status: **Built, not yet tested on hardware**, sofern unten nichts anderes steht. Heute getestet: Live-Bildschirm,
+  Tippen, Scrollen, Tastatureingabe und Zwischenablage auf einem Pixel 7 Pro und dem Android-Emulator (2026-12-21)
+  sowie MCP-Agentenverbindung, Rechte-Abfrage und Pending-Ablauf auf dem Android-Emulator (2026-12-21).
 - Script-API: eine lokale HTTP-API neben MCP auf `127.0.0.1` für Skripte, mit demselben Token, Rechten, Cursorn, Pause
-  und Aktionsprotokoll. Die TypeScript- und Python-SDKs liegen in `packages/` und sind noch nicht veröffentlicht.
+  und Aktionsprotokoll. Die TypeScript- und Python-SDKs liegen in `packages/` und sind noch nicht veröffentlicht. Das
+  TypeScript-Paket bringt `ghosthands-run` mit, einen Testläufer für gespeicherte Makros und SDK-Testdateien, der
+  JUnit-XML für CI schreibt.
 - Makros: Schritte aufzeichnen, bearbeiten und abspielen, mit MCP-Tools und Script-API-Endpunkten für Agenten und
-  Skripte.
-- Modes: Agents, Grid, Use, Camera and audio, and Games are built. Games mode, rooms and the multi-phone grid,
-  and the camera core (Linux virtual camera, VB-Cable/PipeWire audio) work today but are untested on real hardware.
-  The Windows virtual camera is built (it compiles and has unit tests) and untested with real apps.
-- Rescue mode: pair and connect over Wi-Fi, identify a phone in fastboot, rehearse the dead-screen route on an
-  emulator twin with speech, and copy files off. Built and untested on hardware.
-- Named tokens, always-allow permissions, QA tools, agent clipboard access and the stdio bridge are built and
-  untested on hardware.
+  Skripte, dazu Wiederholungen, Zeitlimits pro Schritt, `wait_for_element`- und `assert`-Schritte, JSON-Export und
+  -Import sowie tägliche oder Intervall-Zeitpläne auf gewählten Geräten, solange die App offen ist.
+- Modi: Agents, Grid, Use, Camera and audio und Games sind gebaut. Spiele-Modus, Räume und das Multi-Phone-Raster
+  sowie der Kamera-Kern (Live-Vorschau, Audio-only-Modus, Gerätenamen, Optionen für Abtastrate, Kanäle und Puffer,
+  die Treiber-Checkliste, virtuelle Linux-Kamera, VB-Cable-/PipeWire-Audio) sind gebaut, aber auf echter Hardware noch
+  ungetestet. Die virtuelle Kamera unter Windows ist gebaut (sie kompiliert und hat Unit-Tests) und mit echten Apps
+  ungetestet.
+- Raster-Ansicht: Makro-Läufe auf mehreren Geräten und Broadcast-Eingabe, die deine Taps, Tasten und deinen Text an
+  jeden ausgewählten Bildschirm schickt, jeweils über eigene Sperre, eigenen Cursor und eigene Aktionsprotokoll-Zeile.
+  Das Raster zeigt außerdem Zustandswarnungen pro Gerät bei niedrigem Akku oder hoher Temperatur.
+- Verbindungsprüfung und Zustand: Verbindungsdiagnose mit nächsten Schritten, Gerätezustand pro Gerät (Verbindung,
+  Bildschirm-Aufwachzustand und Akku) und gemerkte WLAN-Geräte mit automatischer Wiederverbindung, die sich abschalten
+  oder vergessen lassen. Gebaut, auf Hardware noch ungetestet.
+- Kamera- und Audio-Steuerung für Agenten und Skripte: Status abfragen, eine Kamera- oder Audio-only-Sitzung starten
+  und stoppen, mit Rechte-Abfragen und einem Live-Badge mit dem Namen des Aufrufers. Gebaut, auf Hardware noch
+  ungetestet.
+- Rescue-Modus: über WLAN koppeln und verbinden, ein Smartphone im Fastboot erkennen, den Weg bei defektem Bildschirm
+  auf einem Emulator-Zwilling mit Sprache üben und Dateien herunterkopieren. Gebaut, auf Hardware noch ungetestet.
+- Benannte Tokens, dauerhafte Freigaben, QA-Tools, Zwischenablage für Agenten und die Stdio-Bridge sind gebaut, auf
+  Hardware noch ungetestet.
+- Der adb-Download mit einem Klick unter Windows ist gebaut, auf Hardware noch ungetestet.
 
 ## Geplant
 
-- Installer: konfiguriert für Windows 10, Windows 11 und Linux; die erste Veröffentlichung steht aus.
+- Erste Veröffentlichung: Installer für Windows 10, Windows 11 und Linux (x64). Packaging und Paket-Manifeste sind
+  konfiguriert; bis zur ersten Veröffentlichung gibt es keine Installer und keine Pakete.
 - Spiel-Makros und MCP-Tools für spielende Agenten.
-- Kamera-, Mikrofon- und Geräte-Audio-Streams für Agenten.
+- Live-Kamera-, Mikrofon- und Geräte-Audio-Streams für Agenten.
+- OBS-Browser-Quelle, Dateien im Nutzungsmodus senden und ein schreibgeschützter Modus pro Gerät.
 
 Das komplette Design steht im
 [Design-Dokument](https://github.com/Tctcl/ghosthands/blob/main/docs/architecture.md) (auf Englisch).

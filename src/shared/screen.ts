@@ -1,4 +1,4 @@
-import type { MacroKey, MacroKeyModifiers } from "./macros.js";
+import type { MacroKey, MacroKeyModifiers, NormalizedPoint } from "./macros.js";
 
 /** The display id of the device's own main screen. */
 export const MAIN_DISPLAY = "main";
@@ -33,6 +33,43 @@ export type ScreenInput =
   | { readonly kind: "hidText"; readonly text: string }
   /** Paste sends the PC clipboard to the phone and pastes it; copy and cut bring the phone's selection to the PC. */
   | { readonly kind: "clipboard"; readonly action: "paste" | "copy" | "cut" };
+
+/** One screen in the Grid whose input is broadcast to every selected screen. */
+export interface BroadcastTarget {
+  readonly serial: string;
+  readonly display?: string;
+}
+
+/** User input sent to several selected screens. Touches use screen fractions from 0 to 1. */
+export type BroadcastInput =
+  | { readonly kind: "tap"; readonly point: NormalizedPoint }
+  | {
+      readonly kind: "swipe";
+      readonly from: NormalizedPoint;
+      readonly to: NormalizedPoint;
+      readonly durationMs: number;
+    }
+  | {
+      readonly kind: "scroll";
+      readonly point: NormalizedPoint;
+      readonly dx: number;
+      readonly dy: number;
+    }
+  | { readonly kind: "key"; readonly keycode: number; readonly ctrl: boolean }
+  | { readonly kind: "text"; readonly text: string }
+  | { readonly kind: "hidKey"; readonly key: MacroKey; readonly modifiers?: MacroKeyModifiers | undefined }
+  | { readonly kind: "hidText"; readonly text: string };
+
+export interface BroadcastTargetResult {
+  readonly serial: string;
+  readonly display: string;
+  readonly ok: boolean;
+  readonly error?: string;
+}
+
+export interface BroadcastOutcome {
+  readonly results: readonly BroadcastTargetResult[];
+}
 
 /** What the main process tells the window about a device screen. */
 export type ScreenEvent =

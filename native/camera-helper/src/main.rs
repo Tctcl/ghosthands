@@ -15,28 +15,62 @@ fn write_stdout(bytes: &[u8]) -> Result<(), String> {
         .map_err(|error| format!("Could not write to Ghosthands: {error}"))
 }
 
-fn parse_backend_arg(args: &[String]) -> Result<Option<BackendKind>, String> {
-    match args {
-        [] => Ok(None),
-        [flag, value] if flag == "--backend" => match value.as_str() {
-            "mf" => Ok(Some(BackendKind::Mf)),
-            "directshow" => Ok(Some(BackendKind::DirectShow)),
-            other => Err(format!(
-                "Unknown backend \"{other}\". Use --backend mf or --backend directshow."
-            )),
-        },
-        _ => Err("Unknown arguments. Use --backend mf, --backend directshow, register or unregister.".to_string()),
+struct HelperArgs {
+    backend: Option<BackendKind>,
+    name: Option<String>,
+}
+
+fn parse_helper_args(args: &[String]) -> Result<HelperArgs, String> {
+    let mut backend: Option<BackendKind> = None;
+    let mut name: Option<String> = None;
+    let mut index = 0;
+    while index < args.len() {
+        match args[index].as_str() {
+            "--backend" => {
+                index += 1;
+                let value = args
+                    .get(index)
+                    .ok_or_else(|| "--backend needs mf or directshow.".to_string())?;
+                backend = Some(match value.as_str() {
+                    "mf" => BackendKind::Mf,
+                    "directshow" => BackendKind::DirectShow,
+                    other => {
+                        return Err(format!(
+                            "Unknown backend \"{other}\". Use --backend mf or --backend directshow."
+                        ))
+                    }
+                });
+            }
+            "--name" => {
+                index += 1;
+                let value = args
+                    .get(index)
+                    .ok_or_else(|| "--name needs a friendly name.".to_string())?;
+                if value.trim().is_empty() {
+                    return Err("--name needs a friendly name.".to_string());
+                }
+                name = Some(value.clone());
+            }
+            other => {
+                return Err(format!(
+                    "Unknown argument \"{other}\". Use --backend mf, --backend directshow, --name, register or unregister."
+                ))
+            }
+        }
+        index += 1;
     }
+    Ok(HelperArgs { backend, name })
 }
 
 fn print_usage() {
     eprintln!("ghosthands-camera-helper");
     eprintln!("  --backend mf|directshow   speak the camera helper protocol on stdin/stdout");
-    eprintln!("  register                  register the virtual camera DLLs (needs administrator rights)");
+    eprintln!("  --name <friendly name>    virtual camera name other apps see (default: Ghosthands Camera)");
+    eprintln!("  register [--name <name>]  register the virtual camera DLLs (needs administrator rights)");
     eprintln!("  unregister                remove the virtual camera registrations (needs administrator rights)");
 }
 
-fn run_protocol(kind: BackendKind) -> Result<(), String> {
+fn run_protocol(kind: BackendKind, friendly_name: Option<String>) -> Result<(), String> {
     eprintln!("camera helper using the {} backend", backend_label(kind));
     let stdin = io::stdin();
     let mut reader = MessageReader::new(stdin.lock());
@@ -51,7 +85,8 @@ fn run_protocol(kind: BackendKind) -> Result<(), String> {
                     write_stdout(&error_line("The virtual camera is already started."))?;
                     continue;
                 }
-                let started = RingLayout::new(width, height, fps).and_then(|layout| ActiveCamera::start(kind, layout));
+                let started = RingLayout::new(width, height, fps)
+                    .and_then(|layout| ActiveCamera::start(kind, layout, friendly_name.as_deref()));
                 match started {
                     Ok(camera) => {
                         active = Some(camera);
@@ -108,8 +143,16 @@ fn run() -> Result<(), String> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
         Some("register") => {
-            if args.len() != 1 {
-                return Err("register takes no arguments.".to_string());
+            let mut name = registration::FRIENDLY_NAME.to_string();
+            match &args[1..] {
+                [] => {}
+                [flag, value] if flag == "--name" => {
+                    if value.trim().is_empty() {
+                        return Err("--name needs a friendly name.".to_string());
+                    }
+                    name = value.clone();
+                }
+                _ => return Err("register takes no arguments or --name <friendly name>.".to_string()),
             }
             let dll = registration::dll_path_next_to_executable()?;
             if !std::path::Path::new(&dll).exists() {
@@ -117,8 +160,8 @@ fn run() -> Result<(), String> {
                     "The camera helper DLL was not found at {dll}. Build native/camera-helper or reinstall Ghosthands."
                 ));
             }
-            registration::register_server(&dll)?;
-            eprintln!("Registered the Ghosthands virtual camera from {dll}.");
+            registration::register_server(&dll, &name)?;
+            eprintln!("Registered the Ghosthands virtual camera from {dll} as \"{name}\".");
             Ok(())
         }
         Some("unregister") => {
@@ -134,8 +177,9 @@ fn run() -> Result<(), String> {
             Ok(())
         }
         _ => {
-            let kind = parse_backend_arg(&args)?.unwrap_or_else(detect_backend);
-            run_protocol(kind)
+            let parsed = parse_helper_args(&args)?;
+            let kind = parsed.backend.unwrap_or_else(detect_backend);
+            run_protocol(kind, parsed.name)
         }
     }
 }

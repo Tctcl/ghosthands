@@ -65,11 +65,21 @@ describe("speechCommandFor", () => {
   it("passes text as a single argument to espeak-ng and spd-say", () => {
     expect(speechCommandFor("espeak-ng", "/usr/bin/espeak-ng", "hello there")).toEqual({
       command: "/usr/bin/espeak-ng",
-      args: ["hello there"],
+      args: ["--", "hello there"],
     });
     expect(speechCommandFor("spd-say", "/usr/bin/spd-say", "hello there")).toEqual({
       command: "/usr/bin/spd-say",
-      args: ["-w", "hello there"],
+      args: ["-w", "--", "hello there"],
     });
+  });
+
+  it("puts -- before text starting with a hyphen so it is not read as options", () => {
+    const espeak = speechCommandFor("espeak-ng", "/usr/bin/espeak-ng", "-w --help");
+    expect(espeak.args).toEqual(["--", "-w --help"]);
+    expect(espeak.args.at(-2)).toBe("--");
+
+    const spd = speechCommandFor("spd-say", "/usr/bin/spd-say", "-e boom");
+    expect(spd.args).toEqual(["-w", "--", "-e boom"]);
+    expect(spd.args.at(-2)).toBe("--");
   });
 });

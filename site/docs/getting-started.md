@@ -37,8 +37,9 @@ The list refreshes every 2 seconds. If adb isn't found, the sidebar says so: see
 Ghosthands looks for it, or set `ADB_PATH`.
 
 :::note
-I've tested USB and emulators. Phones connected over Wi-Fi (with `adb connect`) are listed, but I haven't tested
-their screens yet.
+Tested on a Pixel 7 Pro and the Android emulator (2026-12-21): live screen, touch, scroll, typing and clipboard.
+Phones connected over Wi-Fi (with `adb connect`), including remembered Wi-Fi devices that reconnect automatically,
+are built, not yet tested on hardware.
 :::
 
 ## 3. Open the screen
@@ -70,6 +71,13 @@ The clipboards are never synced on their own. Text only moves when you press Ctr
 
 If the connection drops, the screen shows what happened and a **Try again** button. When you close Ghosthands, it
 stops the server on the phone and removes the adb port forward it made.
+
+Click **Check connection** in the sidebar or Grid view for common connection problems with next steps, the health of
+each device (connection, screen wakefulness and battery), and remembered Wi-Fi devices with automatic reconnect that
+you can turn off or forget. The connection check and device health are built, not yet tested on hardware.
+
+If a screen stays black, the app may block screenshots with `FLAG_SECURE`. That is normal for banking apps and some
+DRM video. See [Secure screens](../secure-screens/) for what is and is not possible.
 
 Found a bug? Open an [issue](https://github.com/Tctcl/ghosthands/issues) with the app version or commit, your OS,
 the phone model and the steps to reproduce.

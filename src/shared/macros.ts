@@ -101,11 +101,20 @@ export const macroKeyModifiersSchema = z
   .strict();
 export type MacroKeyModifiers = z.infer<typeof macroKeyModifiersSchema>;
 
+/** Per-step options: how often to retry and how long one attempt may take. */
+const stepOptions = {
+  retries: z.number().int().min(0).max(10).optional(),
+  timeoutMs: z.number().int().min(1).max(300_000).optional(),
+};
+
 const tapStepSchema = z
   .object({
     kind: z.literal("tap"),
     target: macroTargetSchema.optional(),
     position: normalizedPointSchema,
+    /** Only use position when the target selector doesn't match if this is true. Default is to fail hard. */
+    allowPositionFallback: z.boolean().optional(),
+    ...stepOptions,
   })
   .strict();
 
@@ -116,6 +125,9 @@ const swipeStepSchema = z
     from: normalizedPointSchema,
     to: normalizedPointSchema,
     durationMs: z.number().int().min(50).max(10_000).default(300),
+    /** Only start from the stored position when the target selector doesn't match if this is true. */
+    allowPositionFallback: z.boolean().optional(),
+    ...stepOptions,
   })
   .strict();
 
@@ -123,6 +135,7 @@ const typeStepSchema = z
   .object({
     kind: z.literal("type"),
     text: z.string().min(1).max(2000),
+    ...stepOptions,
   })
   .strict();
 
@@ -131,6 +144,7 @@ const keyStepSchema = z
     kind: z.literal("key"),
     key: macroKeySchema,
     modifiers: macroKeyModifiersSchema.optional(),
+    ...stepOptions,
   })
   .strict();
 
@@ -138,6 +152,7 @@ const waitStepSchema = z
   .object({
     kind: z.literal("wait"),
     ms: z.number().int().min(1).max(60_000),
+    ...stepOptions,
   })
   .strict();
 
@@ -145,6 +160,7 @@ const launchAppStepSchema = z
   .object({
     kind: z.literal("launch_app"),
     package: macroPackageSchema,
+    ...stepOptions,
   })
   .strict();
 
@@ -153,6 +169,7 @@ const checkpointStepSchema = z
   .object({
     kind: z.literal("checkpoint"),
     text: z.string().trim().min(1).max(500),
+    ...stepOptions,
   })
   .strict();
 
@@ -161,8 +178,31 @@ const voiceStepSchema = z
   .object({
     kind: z.literal("voice"),
     text: z.string().trim().min(1).max(500),
+    ...stepOptions,
   })
   .strict();
+
+/** Waits until a UI-tree element matching the target appears. timeoutMs is the wait limit (default 5000). */
+const waitForElementStepSchema = z
+  .object({
+    kind: z.literal("wait_for_element"),
+    target: macroTargetSchema,
+    ...stepOptions,
+  })
+  .strict();
+
+/** Asserts that an element is present or that text is visible, polling until timeoutMs (default 2000). */
+const assertStepSchema = z
+  .object({
+    kind: z.literal("assert"),
+    target: macroTargetSchema.optional(),
+    text: z.string().trim().min(1).max(500).optional(),
+    ...stepOptions,
+  })
+  .strict()
+  .refine((step) => step.target !== undefined || step.text !== undefined, {
+    message: "Give a target element or text to assert.",
+  });
 
 export const macroStepSchema = z.discriminatedUnion("kind", [
   tapStepSchema,
@@ -173,8 +213,20 @@ export const macroStepSchema = z.discriminatedUnion("kind", [
   launchAppStepSchema,
   checkpointStepSchema,
   voiceStepSchema,
+  waitForElementStepSchema,
+  assertStepSchema,
 ]);
 export type MacroStep = z.infer<typeof macroStepSchema>;
+
+/** Human-readable summary of a target selector for error messages and the editor. */
+export function formatMacroTarget(target: MacroTarget): string {
+  const parts: string[] = [];
+  if (target.resourceId !== undefined) parts.push(`resource id ${target.resourceId}`);
+  if (target.text !== undefined) parts.push(`text ${JSON.stringify(target.text)}`);
+  if (target.desc !== undefined) parts.push(`description ${JSON.stringify(target.desc)}`);
+  if (target.className !== undefined) parts.push(`class ${target.className}`);
+  return parts.join(", ");
+}
 
 export const macroStepListSchema = z.array(macroStepSchema).min(1).max(200);
 
@@ -274,6 +326,10 @@ export type MacroResult =
 export type MacroDeleteResult =
   | { readonly ok: true }
   | { readonly ok: false; readonly error: string };
+
+export type MacroExportResult =
+  | { readonly ok: true; readonly path: string }
+  | { readonly ok: false; readonly error: string; readonly cancelled?: boolean };
 
 export type MacroRunOutcome =
   | { readonly ok: true; readonly result: MacroRunResult }

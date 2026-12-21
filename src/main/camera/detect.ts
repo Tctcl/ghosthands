@@ -81,24 +81,44 @@ export function selectPipeWireTool(tools: PipeWireTools): PipeWireTool | undefin
   return undefined;
 }
 
+/** Node name and description for the PipeWire microphone sink, per phone when a name is given. */
+export function pipeWireSinkId(name?: string): { readonly nodeName: string; readonly description: string } {
+  const trimmed = name?.trim();
+  if (trimmed === undefined || trimmed === "" || trimmed === "Ghosthands Microphone") {
+    return { nodeName: "ghosthands_mic", description: "Ghosthands_Microphone" };
+  }
+  const phone = /\(([^)]+)\)\s*$/.exec(trimmed)?.[1] ?? trimmed;
+  const slug = phone
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "");
+  return {
+    nodeName: slug === "" || slug === "ghosthands_microphone" ? "ghosthands_mic" : `ghosthands_mic_${slug}`,
+    description: trimmed,
+  };
+}
+
 export function pipeWireSinkArgs(tool: PipeWireTool, format?: Partial<AudioFormat>): string[] {
   const sampleRate = format?.sampleRate ?? 48_000;
   const channels = format?.channels ?? 2;
+  const sink = pipeWireSinkId(format?.name);
   if (tool === "pw-cat") {
-    return [
+    const args = [
       "--playback",
       "--raw",
       "--format=s16",
       `--rate=${sampleRate}`,
       `--channels=${channels}`,
-      "--target=ghosthands_mic",
+      `--target=${sink.nodeName}`,
     ];
+    if (format?.bufferMs !== undefined) args.push(`--latency=${format.bufferMs}`);
+    return args;
   }
   return [
     "load-module",
     "module-null-sink",
-    "sink_name=ghosthands_mic",
-    "sink_properties=device.description=Ghosthands_Microphone",
+    `sink_name=${sink.nodeName}`,
+    `sink_properties=device.description=${sink.description}`,
   ];
 }
 
@@ -138,6 +158,8 @@ export interface LinuxCameraProbe {
   readonly ffmpegPath: string | undefined;
   readonly moduleLoaded: boolean;
   readonly devices: readonly Video4LinuxDevice[];
+  /** Preferred card_label, such as "Ghosthands Camera (Pixel 7 Pro)". */
+  readonly label?: string | undefined;
   readonly guideUrl?: string | undefined;
 }
 
@@ -147,8 +169,18 @@ export interface LinuxCameraResult {
   readonly device?: string;
 }
 
-/** Finds /dev/videoN whose sysfs name (card_label) is Ghosthands. */
-export function findGhosthandsVideoDevice(devices: readonly Video4LinuxDevice[]): string | undefined {
+/** Finds /dev/videoN whose sysfs name (card_label) matches the phone's label, else any Ghosthands device. */
+export function findGhosthandsVideoDevice(
+  devices: readonly Video4LinuxDevice[],
+  label?: string,
+): string | undefined {
+  const wanted = label?.trim().toLowerCase();
+  if (wanted !== undefined && wanted !== "") {
+    const exact = devices.find((device) => device.name.trim().toLowerCase() === wanted);
+    if (exact !== undefined && Number.isInteger(exact.index) && exact.index >= 0) {
+      return `/dev/video${exact.index}`;
+    }
+  }
   const found = devices.find((device) => /ghosthands/i.test(device.name));
   if (found === undefined || !Number.isInteger(found.index) || found.index < 0) return undefined;
   return `/dev/video${found.index}`;
@@ -157,6 +189,11 @@ export function findGhosthandsVideoDevice(devices: readonly Video4LinuxDevice[])
 /** Decides whether the Linux virtual camera backend can run and explains what is missing. */
 export function evaluateLinuxCamera(probe: LinuxCameraProbe): LinuxCameraResult {
   const guideUrl = probe.guideUrl ?? CAMERA_GUIDE_URL;
+  const wanted = probe.label?.trim();
+  const cardLabel = wanted !== undefined && wanted !== "" ? wanted : "Ghosthands";
+  const labelArg =
+    wanted !== undefined && wanted !== "" ? `card_label="${cardLabel}"` : `card_label=${cardLabel}`;
+  const modprobe = `sudo modprobe v4l2loopback video_nr=10 ${labelArg} exclusive_caps=1`;
   if (probe.ffmpegPath === undefined) {
     return {
       availability: {
@@ -172,20 +209,18 @@ export function evaluateLinuxCamera(probe: LinuxCameraProbe): LinuxCameraResult 
       availability: {
         available: false,
         backend: "v4l2loopback",
-        reason:
-          "v4l2loopback is not loaded. Install v4l2loopback (for example v4l2loopback-dkms), then run: sudo modprobe v4l2loopback video_nr=10 card_label=Ghosthands exclusive_caps=1",
+        reason: `v4l2loopback is not loaded. Install v4l2loopback (for example v4l2loopback-dkms), then run: ${modprobe}`,
         guideUrl,
       },
     };
   }
-  const device = findGhosthandsVideoDevice(probe.devices);
+  const device = findGhosthandsVideoDevice(probe.devices, wanted);
   if (device === undefined) {
     return {
       availability: {
         available: false,
         backend: "v4l2loopback",
-        reason:
-          "v4l2loopback is loaded, but no /dev/videoN device is labelled Ghosthands. Run: sudo modprobe v4l2loopback video_nr=10 card_label=Ghosthands exclusive_caps=1",
+        reason: `v4l2loopback is loaded, but no /dev/videoN device is labelled ${cardLabel}. Run: ${modprobe}`,
         guideUrl,
       },
     };

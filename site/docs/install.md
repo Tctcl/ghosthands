@@ -6,14 +6,15 @@ sidebar:
   label: Install
 ---
 
-Ghosthands runs on Windows 10, Windows 11 and Linux (x64) with full feature parity. Installers are configured for all
-three platforms; the first release is pending. Until it is published, [run from source](#run-from-source).
+Ghosthands targets the same features on Windows 10, Windows 11 and Linux (x64). Not all of them have been tested yet;
+the [docs home](../../) has the status table. Packaging is configured for all three platforms, but no installers or
+packages are published until the first release. Until then, [run from source](#run-from-source).
 
 When the first release is published, installers will be attached to
 [GitHub Releases](https://github.com/Tctcl/ghosthands/releases).
 
 macOS is not supported yet. Ghosthands is an Electron app, so a macOS build is possible, and contributions are
-welcome. There is no iOS app.
+welcome. There is no iOS app. iPhone is not supported.
 
 ## Windows 10 and Windows 11
 
@@ -23,6 +24,9 @@ installer is per-user and lets you choose the installation folder.
 
 ### winget
 
+The winget manifest is in `packaging/winget/`. It is not published until the first release, so the command below does
+not work yet.
+
 ```sh
 winget install --id Tctcl.Ghosthands -e
 ```
@@ -30,7 +34,8 @@ winget install --id Tctcl.Ghosthands -e
 ### Scoop
 
 The Scoop manifest is in [`packaging/scoop/ghosthands.json`](https://github.com/Tctcl/ghosthands/blob/main/packaging/scoop/ghosthands.json).
-Install it from a Scoop bucket when one carries it, or straight from the manifest URL:
+It is not published until the first release. After that, install it from a Scoop bucket when one carries it, or
+straight from the manifest URL:
 
 ```sh
 scoop install https://raw.githubusercontent.com/Tctcl/ghosthands/main/packaging/scoop/ghosthands.json
@@ -38,8 +43,9 @@ scoop install https://raw.githubusercontent.com/Tctcl/ghosthands/main/packaging/
 
 ### SmartScreen warning
 
-The Windows installer is not code signed yet. On first run, SmartScreen may say **Windows protected your PC**. Click
-**More info**, then **Run anyway**. Signing through SignPath Foundation is planned.
+The Windows installer is not code signed yet. When the first release is published, SmartScreen may say **Windows
+protected your PC** on first run. Click **More info**, then **Run anyway**. Signing through SignPath Foundation is
+planned.
 
 ## Linux
 
@@ -50,8 +56,9 @@ When the first release is published, download the AppImage, deb or rpm from
 - **Fedora:** `sudo dnf install ./Ghosthands-<version>-linux-x64.rpm`
 - **Any distribution, AppImage:** make it executable and run it:
   `chmod +x Ghosthands-<version>-linux-x64.AppImage && ./Ghosthands-<version>-linux-x64.AppImage`
-- **Arch Linux (AUR):** `yay -S ghosthands-bin` or `paru -S ghosthands-bin`. The AUR package `ghosthands-bin`
-  repackages the release AppImage.
+- **Arch Linux (AUR):** the `ghosthands-bin` manifest is in `packaging/aur/` and is not published yet. After the
+  first release and AUR publication, install it with `yay -S ghosthands-bin` or `paru -S ghosthands-bin`. The
+  package repackages the release AppImage.
 
 ### adb on Linux
 
@@ -68,10 +75,10 @@ udev rules file as `/etc/udev/rules.d/51-android.rules`. Then reconnect the phon
 
 ## Windows 10, Windows 11 and Linux
 
-Ghosthands has full feature parity on Windows 10, Windows 11 and Linux (x64). In Camera and audio mode, the camera
-core works today but is untested on real hardware: live preview, the Linux virtual camera through v4l2loopback and
-ffmpeg, and audio through VB-Cable on Windows and PipeWire virtual devices on Linux. The Windows virtual camera is
-built (compiles, unit tests) and untested with real apps:
+The same features are built for Windows 10, Windows 11 and Linux (x64), but not all have been tested yet. In Camera
+and audio mode, the camera core is built, not yet tested on hardware: live preview, the Linux virtual camera through
+v4l2loopback and ffmpeg, and audio through VB-Cable on Windows and PipeWire virtual devices on Linux. The Windows
+virtual camera is built (compiles, unit tests) and untested with real apps:
 
 - **Windows 11:** `MFCreateVirtualCamera` (Media Foundation, no third-party driver).
 - **Windows 10:** a DirectShow virtual camera filter (OBS-style), registered with admin rights once at install.
@@ -99,8 +106,8 @@ See [Camera, mic and speaker](../camera-and-audio/) for the details.
 
 - An Android phone with USB debugging turned on, or an Android emulator.
 
-You don't need scrcpy. The installers bundle scrcpy's device server (version 5.1). When running from source,
-Ghosthands downloads the one file it needs and checks it against a SHA-256 hash pinned in
+You don't need scrcpy. The packaging is configured to bundle scrcpy's device server (version 5.1) in the installers.
+When running from source, Ghosthands downloads the one file it needs and checks it against a SHA-256 hash pinned in
 [`scrcpy-server.json`](https://github.com/Tctcl/ghosthands/blob/main/scrcpy-server.json).
 
 ## Run from source
@@ -129,6 +136,7 @@ pnpm build
 pnpm preview
 ```
 
-`pnpm dist:win` and `pnpm dist:linux` build the installers locally on Windows or Linux.
+`pnpm dist:win` and `pnpm dist:linux` build the installers locally on Windows or Linux. Packaging is configured;
+none of these installers or packages are published until the first release.
 
 Next: [Getting started](../getting-started/).

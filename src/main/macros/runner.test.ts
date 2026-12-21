@@ -121,17 +121,24 @@ describe("MacroRunner", () => {
     ]);
   });
 
-  it("falls back to the stored position when the target is missing or the tree fails", async () => {
+  it("falls back to the stored position when the target is missing or the tree fails and fallback is allowed", async () => {
+    const allowPositionFallback = true;
     const missing = setup({ snapshot: SNAPSHOT });
-    await missing.runner.run(macro([{ kind: "tap", target: { text: "Not there" }, position: { x: 0.4, y: 0.6 } }]));
+    await missing.runner.run(
+      macro([{ kind: "tap", target: { text: "Not there" }, position: { x: 0.4, y: 0.6 }, allowPositionFallback }]),
+    );
     expect(missing.calls).toEqual(["readUi", "tap 0.4000,0.6000"]);
 
     const noTree = setup({ snapshot: undefined });
-    await noTree.runner.run(macro([{ kind: "tap", target: { text: "Search" }, position: { x: 0.4, y: 0.6 } }]));
+    await noTree.runner.run(
+      macro([{ kind: "tap", target: { text: "Search" }, position: { x: 0.4, y: 0.6 }, allowPositionFallback }]),
+    );
     expect(noTree.calls).toEqual(["readUi", "tap 0.4000,0.6000"]);
 
     const failedRead = setup({ throwOnRead: true });
-    await failedRead.runner.run(macro([{ kind: "tap", target: { text: "Search" }, position: { x: 0.4, y: 0.6 } }]));
+    await failedRead.runner.run(
+      macro([{ kind: "tap", target: { text: "Search" }, position: { x: 0.4, y: 0.6 }, allowPositionFallback }]),
+    );
     expect(failedRead.calls).toEqual(["readUi", "tap 0.4000,0.6000"]);
   });
 

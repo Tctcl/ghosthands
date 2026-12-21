@@ -41,28 +41,34 @@ Early: the API and app change without notice.
 - [Macros](./docs/macros/): record, edit and replay steps, for you and for agents.
 - [adb](./docs/adb/): how Ghosthands finds adb, and how to download platform-tools from the app.
 - [Rescue a phone with a dead screen](./docs/rescue/): pair over Wi-Fi, identify the phone in fastboot, rehearse on an emulator twin and copy files off.
+- [Secure screens](./docs/secure-screens/): why banking apps and other FLAG_SECURE windows show black, and what is and is not possible.
 
 ## Status
 
-| Works today | Not yet |
-| ----------- | ------- |
-| Screens, input and clipboard | Installers (configured, first release pending) |
-| Agents over MCP and permissions | Game macros and MCP tools for game-playing agents |
-| Named tokens and always-allow permissions (untested on hardware) | Camera, microphone and device audio streams for agents |
-| QA tools and agent clipboard (untested on hardware) | |
-| Script API | |
-| SDKs (unpublished) | |
-| Macros | |
-| Use mode | |
-| One-click adb | |
-| Stdio bridge (untested on hardware) | |
-| Rescue tools and Wi-Fi devices (untested on hardware) | |
-| Windows virtual camera (compiles, unit tests; untested with real apps) | |
-| Games mode (untested on real hardware) | |
-| Rooms and the many-phone grid (untested on real hardware) | |
-| Camera core: live preview, Linux virtual camera and VB-Cable/PipeWire audio (untested on real hardware) | |
+| Status | Features | Device and date |
+| ------ | -------- | --------------- |
+| **Tested** | Live screen, touch, scroll, typing and clipboard | Pixel 7 Pro and Android emulator, 2026-12-21 |
+| **Tested** | MCP agent connection, permission prompt and pending flow | Android emulator, 2026-12-21 |
+| **Built, not yet tested on hardware** | Use mode: one large screen and the Back, Home and Recents buttons | |
+| **Built, not yet tested on hardware** | Agents: screenshots, UI tree, input tools, QA tools, install and clear, logcat, phone clipboard behind its own permission, named tokens, always-allow permissions, cursors, presence badges, pause, action log and stdio bridge | |
+| **Built, not yet tested on hardware** | Script API, typed TypeScript and Python SDKs in the repository (not published), and the SDK test runner with JUnit output | |
+| **Built, not yet tested on hardware** | Macros: record, edit, replay, parameters, agent-saved macros, retries, asserts, wait_for_element, export and import, and schedules | |
+| **Built, not yet tested on hardware** | Rooms, many-phone grid, bulk macro runs and broadcast input | |
+| **Built, not yet tested on hardware** | Connection check with next steps, per-device health (connection, screen and battery), and remembered Wi-Fi devices with automatic reconnect | |
+| **Built, not yet tested on hardware** | One-click adb download (Windows) | |
+| **Built, not yet tested on hardware** | Camera and audio mode: live preview, audio-only mode, device names, sample rate, channel and buffer options, driver checklist, Linux virtual camera, and VB-Cable or PipeWire audio | |
+| **Built, not yet tested on hardware** | Camera and audio control for agents and scripts: status, start and stop, including audio-only mode | |
+| **Built, not yet tested on hardware** | Windows virtual camera (compiles and has unit tests; untested with real apps) | |
+| **Built, not yet tested on hardware** | Games mode: key, mouse and gamepad mapping with profiles per app | |
+| **Built, not yet tested on hardware** | Rescue: Wi-Fi pairing and devices, fastboot identify, emulator twin, rehearsal with speech and file copy | |
+| **Planned** | First release: installers for Windows 10, Windows 11 and Linux (x64). Packaging and package manifests are configured; no installers or packages are published until the first release. | |
+| **Planned** | Game macros and MCP tools for game-playing agents | |
+| **Planned** | Live camera, microphone and device audio streams for agents | |
+| **Planned** | OBS browser source output | |
+| **Planned** | Send and receive files in Use mode | |
+| **Planned** | Per-device read-only mode | |
 
-Rescue, Wi-Fi devices, named tokens, QA tools and the stdio bridge are built and untested on hardware. The Windows
-virtual camera is built (it compiles and has unit tests) and untested with real apps. Games mode, rooms and the
-many-phone grid, and the camera core (Linux virtual camera, VB-Cable/PipeWire audio) work today but are untested on
-real hardware.
+Everything under **Built, not yet tested on hardware** exists in the code but has not been checked on a real phone or
+a real desktop app yet. Packaging is configured for Windows 10, Windows 11 and Linux (x64); no installers or package
+manager packages are published until the first release. Ghosthands is Android only, free and open source; iPhone is
+not supported.

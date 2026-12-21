@@ -26,9 +26,13 @@ export interface CameraSessionOptions {
   readonly width: number;
   readonly height: number;
   readonly fps: number;
+  /** False for audio-only mode: no video socket and no camera. Defaults to true. */
+  readonly video?: boolean | undefined;
   /** Use camera_ar instead of camera_size when set. */
   readonly aspectRatio?: string | undefined;
   readonly audioSource?: "mic" | "output" | undefined;
+  /** Audio buffer in milliseconds, passed to scrcpy as audio_buffer. */
+  readonly audioBufferMs?: number | undefined;
   readonly bitRate?: number | undefined;
 }
 
@@ -77,9 +81,12 @@ export class CameraSession {
     try {
       await this.startServer();
       if (this.stopping) return;
-      await this.connectVideo();
-      if (this.stopping) return;
-      if (this.deps.options.audioSource !== undefined) await this.connectAudio();
+      const video = this.deps.options.video !== false;
+      if (video) {
+        await this.connectVideo();
+        if (this.stopping) return;
+      }
+      if (this.deps.options.audioSource !== undefined) await this.connectAudio(!video);
     } catch (error) {
       this.fail(error instanceof Error ? error.message : String(error));
     }
@@ -110,11 +117,13 @@ export class CameraSession {
     const serverOptions: CameraServerOptions = {
       ...(options.camera.kind === "id" ? { cameraId: options.camera.id } : { cameraFacing: options.camera.facing }),
       cameraFps: options.fps,
+      video: options.video !== false,
       audio: options.audioSource !== undefined,
       ...(options.aspectRatio === undefined
         ? { cameraSize: `${options.width}x${options.height}` }
         : { cameraAspectRatio: options.aspectRatio }),
       ...(options.audioSource === undefined ? {} : { audioSource: options.audioSource }),
+      ...(options.audioBufferMs === undefined ? {} : { audioBufferMs: options.audioBufferMs }),
       ...(options.bitRate === undefined ? {} : { bitRate: options.bitRate }),
     };
     const server = spawnAdb([
@@ -190,11 +199,12 @@ export class CameraSession {
     this.video.resume();
   }
 
-  private async connectAudio(): Promise<void> {
+  private async connectAudio(firstSocket: boolean): Promise<void> {
     const first = await this.connectFirstData("Could not reach the camera's audio stream on the device.");
     if (first === undefined) return;
     this.audio = first.socket;
-    const parser = new AudioStreamParser();
+    const audioOnly = this.deps.options.video === false;
+    const parser = firstSocket ? new AudioStreamParser({ dummyByte: true, deviceMeta: true }) : new AudioStreamParser();
     let rawCodec = false;
     const handle = (chunk: Buffer) => {
       try {
@@ -202,6 +212,7 @@ export class CameraSession {
           switch (event.type) {
             case "codec":
               rawCodec = isRawAudioCodec(event.codecId);
+              if (rawCodec && audioOnly) this.onEvent({ type: "status", status: "running" });
               if (!rawCodec) {
                 this.onEvent({
                   type: "audioError",
@@ -215,6 +226,7 @@ export class CameraSession {
                 type: "audioError",
                 message: event.error ? "The device reported an audio configuration error." : "The device disabled audio.",
               });
+              if (audioOnly) this.fail("The device disabled audio.");
               break;
             case "packet":
               if (!rawCodec || event.config) break;
@@ -225,13 +237,17 @@ export class CameraSession {
           }
         }
       } catch (error) {
-        this.onEvent({ type: "audioError", message: error instanceof Error ? error.message : String(error) });
+        const message = error instanceof Error ? error.message : String(error);
+        if (audioOnly) this.fail(message);
+        else this.onEvent({ type: "audioError", message });
       }
     };
     handle(first.data);
     this.audio.on("data", handle);
     this.audio.on("close", () => {
-      if (!this.stopping) this.onEvent({ type: "audioError", message: "The audio stream stopped." });
+      if (this.stopping) return;
+      if (audioOnly) this.fail("The phone's audio stream stopped.");
+      else this.onEvent({ type: "audioError", message: "The audio stream stopped." });
     });
     this.audio.on("error", () => undefined);
     this.audio.resume();

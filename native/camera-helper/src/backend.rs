@@ -55,12 +55,12 @@ fn load_create_virtual_camera() -> Result<CreateVirtualCameraFn, String> {
     Ok(function)
 }
 
-fn create_mf_virtual_camera() -> Result<IMFVirtualCamera, String> {
+fn create_mf_virtual_camera(friendly_name: &str) -> Result<IMFVirtualCamera, String> {
     let create = load_create_virtual_camera()?;
     unsafe {
         MFStartup(MF_VERSION, 0).map_err(|error| format!("Media Foundation could not start: {error}"))?;
     }
-    let friendly = wide(FRIENDLY_NAME);
+    let friendly = wide(friendly_name);
     let source_id = wide(MF_SOURCE_CLSID_STR);
     let mut raw: *mut c_void = ptr::null_mut();
     let result = unsafe {
@@ -100,11 +100,12 @@ pub struct ActiveCamera {
 }
 
 impl ActiveCamera {
-    pub fn start(kind: BackendKind, layout: RingLayout) -> Result<Self, String> {
+    pub fn start(kind: BackendKind, layout: RingLayout, friendly_name: Option<&str>) -> Result<Self, String> {
         let ring = SharedRingWriter::create(layout)?;
         match kind {
             BackendKind::Mf => {
-                let camera = create_mf_virtual_camera()?;
+                let name = friendly_name.unwrap_or(FRIENDLY_NAME);
+                let camera = create_mf_virtual_camera(name)?;
                 Ok(Self { ring, virtual_camera: Some(camera) })
             }
             BackendKind::DirectShow => Ok(Self { ring, virtual_camera: None }),

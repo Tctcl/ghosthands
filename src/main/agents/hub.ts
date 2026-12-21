@@ -8,10 +8,28 @@ import type {
   PermissionAnswer,
   TokenStorage,
 } from "../../shared/agents.js";
+import {
+  DEFAULT_CAMERA_SETTINGS,
+  type AudioBufferSize,
+  type AudioChannels,
+  type AudioSampleRate,
+  type CameraModeInfo,
+  type CameraModeState,
+  type CameraSettings,
+} from "../../shared/camera.js";
 import { displayName, isReady, type Device } from "../../shared/devices.js";
 import { inside, mapPoint, shotSize, type Point, type Size } from "../../shared/geometry.js";
+import type { DeviceHealth } from "../../shared/health.js";
 import { listDevices, type AdbRunner } from "../adb.js";
-import { MAIN_DISPLAY, AndroidKey, type ScreenInput } from "../../shared/screen.js";
+import { DeviceHealthMonitor } from "../health.js";
+import {
+  MAIN_DISPLAY,
+  AndroidKey,
+  type BroadcastInput,
+  type BroadcastOutcome,
+  type BroadcastTarget,
+  type ScreenInput,
+} from "../../shared/screen.js";
 import { roomEffectiveDisplay, type Room } from "../../shared/rooms.js";
 import { deviceSizeFrom } from "../device-size.js";
 import {
@@ -138,6 +156,31 @@ export interface ScreenControl {
   stop?(serial: string, display?: string): void;
 }
 
+/** The camera and audio mode as the hub drives it for agents and scripts. */
+export interface CameraControl {
+  state(): CameraModeState;
+  info?(): Promise<CameraModeInfo>;
+  start(settings: CameraSettings, startedBy?: string): Promise<void>;
+  stop(): void;
+}
+
+export interface CameraStartOptions {
+  readonly camera?: "front" | "back" | undefined;
+  readonly audioOnly?: boolean | undefined;
+  readonly audioSource?: "mic" | "output" | "none" | undefined;
+  readonly width?: number | undefined;
+  readonly height?: number | undefined;
+  readonly fps?: number | undefined;
+  readonly audioSampleRate?: AudioSampleRate | undefined;
+  readonly audioChannels?: AudioChannels | undefined;
+  readonly audioBufferMs?: AudioBufferSize | undefined;
+}
+
+export interface CameraStatusResult {
+  readonly state: CameraModeState;
+  readonly info?: CameraModeInfo | undefined;
+}
+
 export const DEFAULT_ROOM_WIDTH = 1080;
 export const DEFAULT_ROOM_HEIGHT = 1920;
 export const DEFAULT_ROOM_DPI = 320;
@@ -176,6 +219,8 @@ export interface HubDeps {
   readonly apkStat?: (path: string) => { readonly isFile: boolean; readonly size: number } | undefined;
   /** Speaks a voice step on the PC, when speech is available. */
   readonly speak?: (text: string) => Promise<void>;
+  /** Camera and audio mode, for camera_status, start_camera and stop_camera. */
+  readonly camera?: CameraControl | undefined;
 }
 
 export interface LogcatOptions {
@@ -244,6 +289,31 @@ function pointText(x: unknown, y: unknown): string {
   return `(${String(x)}, ${String(y)})`;
 }
 
+function percentText(value: number): string {
+  return `${Math.round(value * 100)}%`;
+}
+
+/** Plain-words summary of a broadcast input action. Typed text is never included. */
+function broadcastSummary(input: BroadcastInput): string {
+  switch (input.kind) {
+    case "tap":
+      return `broadcast tap at ${percentText(input.point.x)}, ${percentText(input.point.y)}`;
+    case "swipe":
+      return `broadcast swipe from ${percentText(input.from.x)}, ${percentText(input.from.y)} to ${percentText(input.to.x)}, ${percentText(input.to.y)}`;
+    case "scroll":
+      return `broadcast scroll at ${percentText(input.point.x)}, ${percentText(input.point.y)}`;
+    case "key":
+      return `broadcast key ${input.keycode}`;
+    case "text":
+    case "hidText": {
+      const length = [...input.text].length;
+      return `broadcast typed ${length} character${length === 1 ? "" : "s"}`;
+    }
+    case "hidKey":
+      return `broadcast key ${keyStepLabel(input.key, input.modifiers)}`;
+  }
+}
+
 /** Plain-words summary of a tool call for the activity list and log. Typed text is never included. */
 export function summarize(tool: string, args: Readonly<Record<string, unknown>>): string {
   switch (tool) {
@@ -304,6 +374,18 @@ export function summarize(tool: string, args: Readonly<Record<string, unknown>>)
         : `opened ${String(args["app"])} in a room`;
     case "close_room":
       return `closed room ${String(args["room"])}`;
+    case "camera_status":
+      return "checked camera mode";
+    case "start_camera": {
+      if (args["audio_only"] === true) {
+        return args["audio_source"] === "output"
+          ? "started audio-only mode with phone audio"
+          : "started audio-only mode with the microphone";
+      }
+      return `started the ${String(args["camera"] ?? "back")} camera`;
+    }
+    case "stop_camera":
+      return "stopped camera mode";
     default:
       return tool;
   }
@@ -362,6 +444,7 @@ export class AgentHub {
   private readonly permissionStore: PermissionStore;
   private readonly sleep: (ms: number) => Promise<void>;
   private readonly now: () => Date;
+  private readonly health: DeviceHealthMonitor;
   /** Live MCP sessions by session id. */
   private readonly sessions = new Map<string, AgentSession>();
   /** Device names by serial, for prompts and the activity list. */
@@ -379,6 +462,7 @@ export class AgentHub {
   constructor(private readonly deps: HubDeps) {
     this.sleep = deps.sleep ?? defaultSleep;
     this.now = deps.now ?? (() => new Date());
+    this.health = new DeviceHealthMonitor(deps.runAdb);
     this.permissionStore =
       deps.permissionStore ??
       new PermissionStore(
@@ -586,12 +670,289 @@ export class AgentHub {
     return device;
   }
 
+  /** Reports the camera and audio mode state and backend availability, without changing anything. */
+  async cameraStatus(): Promise<CameraStatusResult> {
+    const camera = this.deps.camera;
+    if (camera === undefined) {
+      return { state: { running: false, mic: false, phoneSpeaker: false } };
+    }
+    const state = camera.state();
+    if (camera.info === undefined) return { state };
+    const info = await camera.info().catch(() => undefined);
+    return info === undefined ? { state } : { state, info };
+  }
+
+  /**
+   * Starts the phone camera or audio-only mode for an agent or script. Every capability in
+   * use asks the user first (camera facing, microphone or phone audio), and the live badge
+   * shows the caller's name.
+   */
+  async startCamera(
+    agent: AgentSession,
+    serial: string | undefined,
+    options: CameraStartOptions = {},
+  ): Promise<{ readonly device: Device; readonly state: CameraModeState }> {
+    const camera = this.deps.camera;
+    if (camera === undefined) {
+      throw new AgentError("Camera mode isn't available in this Ghosthands build.");
+    }
+    if (this.paused) throw new AgentError("The user paused all agents in Ghosthands. Wait until they resume.");
+    const audioOnly = options.audioOnly === true;
+    const audioSource = options.audioSource ?? (audioOnly ? "mic" : "none");
+    if (audioOnly && audioSource === "none") {
+      throw new AgentError("An audio-only session needs audio_source mic or output.");
+    }
+    const facing = options.camera ?? "back";
+    const device = await this.resolveDevice(serial);
+    const settings: CameraSettings = {
+      serial: device.serial,
+      audioOnly,
+      camera: { kind: "facing", facing },
+      width: options.width ?? DEFAULT_CAMERA_SETTINGS.width,
+      height: options.height ?? DEFAULT_CAMERA_SETTINGS.height,
+      fps: options.fps ?? DEFAULT_CAMERA_SETTINGS.fps,
+      mic: audioSource === "mic",
+      phoneSpeaker: audioSource === "output",
+      audioSampleRate: options.audioSampleRate ?? DEFAULT_CAMERA_SETTINGS.audioSampleRate,
+      audioChannels: options.audioChannels ?? DEFAULT_CAMERA_SETTINGS.audioChannels,
+      audioBufferMs: options.audioBufferMs ?? DEFAULT_CAMERA_SETTINGS.audioBufferMs,
+    };
+    let ok = false;
+    try {
+      if (!audioOnly) {
+        await this.requireCameraAccess(agent, device.serial, facing === "front" ? "front_camera" : "back_camera");
+      }
+      if (audioSource === "mic") {
+        await this.requireCameraAccess(agent, device.serial, "mic");
+      } else if (audioSource === "output") {
+        await this.requireCameraAccess(agent, device.serial, "device_audio");
+      }
+      if (this.paused) throw new AgentError("The user paused all agents in Ghosthands. Wait until they resume.");
+      await camera.start(settings, agent.nickname);
+      ok = true;
+      return { device, state: camera.state() };
+    } finally {
+      this.record(
+        agent,
+        device,
+        "start_camera",
+        summarize("start_camera", { camera: facing, audio_only: audioOnly, audio_source: audioSource }),
+        ok,
+      );
+    }
+  }
+
+  /** Stops the running camera or audio-only session after checking camera permission. */
+  async stopCamera(
+    agent: AgentSession,
+    serial: string | undefined,
+  ): Promise<{ readonly stopped: boolean; readonly state: CameraModeState }> {
+    const camera = this.deps.camera;
+    if (camera === undefined) {
+      throw new AgentError("Camera mode isn't available in this Ghosthands build.");
+    }
+    if (this.paused) throw new AgentError("The user paused all agents in Ghosthands. Wait until they resume.");
+    const state = camera.state();
+    if (!state.running) return { stopped: false, state };
+    const device = await this.resolveDevice(serial ?? state.serial);
+    if (state.serial !== undefined && device.serial !== state.serial) {
+      throw new AgentError(`Camera mode is running on ${state.serial}, not ${device.serial}. Pass that serial to stop it.`);
+    }
+    let ok = false;
+    try {
+      const capability: Capability =
+        state.audioOnly === true
+          ? state.mic
+            ? "mic"
+            : "device_audio"
+          : state.cameraFacing === "front"
+            ? "front_camera"
+            : "back_camera";
+      await this.requireCameraAccess(agent, device.serial, capability);
+      if (this.paused) throw new AgentError("The user paused all agents in Ghosthands. Wait until they resume.");
+      camera.stop();
+      ok = true;
+      return { stopped: true, state: camera.state() };
+    } finally {
+      this.record(agent, device, "stop_camera", summarize("stop_camera", {}), ok);
+    }
+  }
+
   // ---- Tools ----
 
   async listDevices(): Promise<Device[]> {
     const devices = await listDevices(this.deps.runAdb);
     for (const d of devices) this.names.set(d.serial, displayName(d));
     return devices;
+  }
+
+  // ---- Health and connection checks ----
+
+  /** Records the last error seen for a device, shown in the health view and diagnostics. */
+  noteDeviceError(serial: string, message: string): void {
+    this.health.noteError(serial, message);
+  }
+
+  /** Clears a device's last error after it connects or its screen runs again. */
+  clearDeviceError(serial: string): void {
+    this.health.clearError(serial);
+  }
+
+  /** Health for the window, without a permission prompt or action log entry. */
+  async healthForUser(serial?: string): Promise<DeviceHealth[]> {
+    const devices = await this.listDevices();
+    const targets = serial === undefined ? devices : devices.filter((device) => device.serial === serial);
+    return this.health.checkAll(targets);
+  }
+
+  /** Health for an agent or script: ready devices need view permission and the read is logged. */
+  async deviceHealth(agent: AgentSession, serial?: string): Promise<DeviceHealth[]> {
+    if (this.paused) throw new AgentError("The user paused all agents in Ghosthands. Wait until they resume.");
+    const devices = await this.listDevices();
+    const targets = serial === undefined ? devices : devices.filter((device) => device.serial === serial);
+    if (serial !== undefined && targets.length === 0) {
+      throw new AgentError(`No device ${serial}. Call list_devices to see what is connected.`);
+    }
+    return Promise.all(targets.map((device) => this.healthForAgent(agent, device)));
+  }
+
+  private async healthForAgent(agent: AgentSession, device: Device): Promise<DeviceHealth> {
+    if (!isReady(device)) return this.health.check(device);
+    let ok = false;
+    try {
+      await this.permit(agent, device, "view", "health");
+      if (this.paused) throw new AgentError("The user paused all agents in Ghosthands. Wait until they resume.");
+      const result = await this.health.check(device);
+      ok = true;
+      return result;
+    } finally {
+      this.record(agent, device, "health", "checked the device health", ok, MAIN_DISPLAY);
+    }
+  }
+
+  // ---- Broadcast input for the Grid ----
+
+  /**
+   * Sends the user's input to several selected screens at once. Each screen takes its own
+   * device+display lock, maps touch positions from screen fractions to its own video size,
+   * draws a cursor and writes its own action log line. A failure on one screen does not stop
+   * the others.
+   */
+  async broadcastInputAsUser(
+    targets: readonly BroadcastTarget[],
+    input: BroadcastInput,
+  ): Promise<BroadcastOutcome> {
+    const user: AgentSession = { id: "user", nickname: "you", slot: 1 };
+    const summary = broadcastSummary(input);
+    const results = await Promise.all(
+      targets.map(async (target) => {
+        const display = target.display ?? MAIN_DISPLAY;
+        const device = this.deviceForRecord(target.serial);
+        let ok = false;
+        let error: string | undefined;
+        try {
+          await this.lockFor(target.serial, display).run(async () => {
+            await this.applyBroadcastInput(target.serial, display, input, user, device);
+          });
+          ok = true;
+        } catch (caught) {
+          error = caught instanceof Error ? caught.message : String(caught);
+        }
+        this.record(user, device, "broadcast_input", summary, ok, display);
+        return {
+          serial: target.serial,
+          display,
+          ok,
+          ...(error === undefined ? {} : { error }),
+        };
+      }),
+    );
+    return { results };
+  }
+
+  private deviceForRecord(serial: string): Device {
+    const name = this.names.get(serial);
+    return name === undefined ? { serial, state: "device" } : { serial, state: "device", model: name };
+  }
+
+  private async applyBroadcastInput(
+    serial: string,
+    display: string,
+    input: BroadcastInput,
+    user: AgentSession,
+    device: Device,
+  ): Promise<void> {
+    if (!this.isRunning(serial, display)) {
+      throw new AgentError("The screen is not running. Open the screen and try again.");
+    }
+    const video = (): Size => {
+      const size = this.sizeOf(serial, display);
+      if (size === undefined) throw new AgentError("The screen is not running. Open the screen and try again.");
+      return size;
+    };
+    switch (input.kind) {
+      case "tap": {
+        const p = normalizedToPoint(input.point, video());
+        this.cursor(user, device, display, "tap", [p], 0);
+        this.sendInput(serial, display, { kind: "touch", action: "down", ...p });
+        await this.sleep(50);
+        this.sendInput(serial, display, { kind: "touch", action: "up", ...p });
+        return;
+      }
+      case "swipe": {
+        const from = normalizedToPoint(input.from, video());
+        const to = normalizedToPoint(input.to, video());
+        this.cursor(user, device, display, "swipe", [from, to], input.durationMs);
+        const path = linePath(from, to, input.durationMs);
+        let elapsed = 0;
+        for (const [i, point] of path.entries()) {
+          await this.sleep(point.at - elapsed);
+          elapsed = point.at;
+          const action = i === 0 ? "down" : i === path.length - 1 ? "up" : "move";
+          this.sendInput(serial, display, {
+            kind: "touch",
+            action,
+            x: point.x,
+            y: point.y,
+          });
+        }
+        return;
+      }
+      case "scroll": {
+        const p = normalizedToPoint(input.point, video());
+        this.cursor(user, device, display, "tap", [p], 0, "scroll");
+        this.sendInput(serial, display, { kind: "scroll", ...p, dx: input.dx, dy: input.dy });
+        return;
+      }
+      case "key":
+        this.cursor(user, device, display, "key", [], 0, String(input.keycode));
+        this.sendInput(serial, display, { kind: "key", keycode: input.keycode, ctrl: input.ctrl });
+        return;
+      case "text": {
+        const length = [...input.text].length;
+        this.cursor(user, device, display, "text", [], 0, `typing ${length} characters`);
+        if (isPlainAscii(input.text)) {
+          this.sendInput(serial, display, { kind: "text", text: input.text });
+        } else {
+          this.pasteTextOn(serial, display, input.text);
+        }
+        return;
+      }
+      case "hidKey":
+        this.cursor(user, device, display, "key", [], 0, keyStepLabel(input.key, input.modifiers));
+        this.sendInput(serial, display, {
+          kind: "hidKey",
+          key: input.key,
+          ...(input.modifiers === undefined ? {} : { modifiers: input.modifiers }),
+        });
+        return;
+      case "hidText": {
+        const length = [...input.text].length;
+        this.cursor(user, device, display, "text", [], 0, `typing ${length} characters`);
+        this.sendInput(serial, display, { kind: "hidText", text: input.text });
+        return;
+      }
+    }
   }
 
   // ---- Rooms ----
@@ -1483,6 +1844,20 @@ export class AgentHub {
 
   deleteMacro(id: string): boolean {
     return this.macroStore().delete(id);
+  }
+
+  /** Returns one saved macro as stored, validated, for export. */
+  exportMacro(reference: string): Macro {
+    return macroSchema.parse(this.requireMacro(reference));
+  }
+
+  /** Imports a macro file validated with the schema. A colliding id gets a fresh id instead of overwriting. */
+  importMacro(raw: unknown): Macro {
+    const parsed = macroSchema.safeParse(raw);
+    if (!parsed.success) throw this.invalidMacroError(parsed.error);
+    const collision = this.macroStore().get(parsed.data.id) !== undefined;
+    const macro = collision ? macroSchema.parse({ ...parsed.data, id: randomUUID() }) : parsed.data;
+    return this.macroStore().save(macro);
   }
 
   /** Runs a macro as an agent: pause, control permission, per-display lock, cursor and log all apply. */

@@ -1,8 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import type { AgentsEvent, PermissionAnswer } from "../../shared/agents.js";
+import type { CameraModeInfo, CameraModeState, CameraSettings } from "../../shared/camera.js";
 import type { ScreenInput } from "../../shared/screen.js";
 import type { AdbRunner } from "../adb.js";
-import { AgentHub, AsyncMutex, isAsleepFromPowerDump, parseWakefulness, summarize, type ScreenControl } from "./hub.js";
+import { AgentHub, AsyncMutex, isAsleepFromPowerDump, parseWakefulness, summarize, type CameraControl, type ScreenControl } from "./hub.js";
 import { createSession } from "./identity.js";
 import { PermissionStore } from "./permission-store.js";
 
@@ -22,6 +23,7 @@ function setup(
     permissionStore?: PermissionStore;
     apkStat?: (path: string) => { readonly isFile: boolean; readonly size: number } | undefined;
     clipboard?: string;
+    camera?: CameraControl;
   } = {},
 ) {
   const events: AgentsEvent[] = [];
@@ -83,6 +85,7 @@ function setup(
     now: () => new Date(time),
     ...(options.permissionStore === undefined ? {} : { permissionStore: options.permissionStore }),
     ...(options.apkStat === undefined ? {} : { apkStat: options.apkStat }),
+    ...(options.camera === undefined ? {} : { camera: options.camera }),
   });
   const agent = hub.openSession(createSession("session-1"), "claude-code");
   const powerChecks = () => runAdb.mock.calls.filter((call) => call[0].includes("power")).length;
@@ -615,6 +618,111 @@ describe("AgentHub", () => {
   it("refuses camera access when the user denies it", async () => {
     const { hub, agent } = setup({ allow: false });
     await expect(hub.requireCameraAccess(agent, undefined, "front_camera")).rejects.toThrow(/did not allow/);
+  });
+
+  it("starts and stops camera mode for an agent with permission, activity and a visible owner", async () => {
+    const started: Array<{ settings: CameraSettings; startedBy: string | undefined }> = [];
+    let state: CameraModeState = { running: false, mic: false, phoneSpeaker: false };
+    const info: CameraModeInfo = {
+      virtualCamera: { available: true, backend: "v4l2loopback" },
+      virtualMic: { available: false, backend: "pipewire", reason: "missing tools" },
+      platform: "linux",
+    };
+    const camera: CameraControl = {
+      state: () => state,
+      info: async () => info,
+      start: async (settings, startedBy) => {
+        started.push({ settings, startedBy });
+        state = {
+          running: true,
+          serial: settings.serial,
+          mic: settings.mic,
+          phoneSpeaker: settings.phoneSpeaker,
+          ...(settings.audioOnly ? { audioOnly: true } : {}),
+          ...(startedBy === undefined ? {} : { startedBy }),
+          cameraFacing: "front",
+        };
+      },
+      stop: () => {
+        state = { running: false, mic: false, phoneSpeaker: false };
+      },
+    };
+    const fixture = setup({ camera });
+    const result = await fixture.hub.startCamera(fixture.agent, undefined, {
+      camera: "front",
+      audioSource: "mic",
+      audioSampleRate: 44_100,
+      audioChannels: 1,
+      audioBufferMs: 160,
+    });
+    expect(started).toHaveLength(1);
+    expect(started[0]?.startedBy).toBe("claude-code");
+    expect(started[0]?.settings).toMatchObject({
+      serial: "SERIAL1",
+      audioOnly: false,
+      camera: { kind: "facing", facing: "front" },
+      mic: true,
+      phoneSpeaker: false,
+      audioSampleRate: 44_100,
+      audioChannels: 1,
+      audioBufferMs: 160,
+    });
+    expect(result.state.startedBy).toBe("claude-code");
+    expect(fixture.events.filter((event) => event.kind === "permission").map((event) => event.prompt.capability)).toEqual(
+      expect.arrayContaining(["front_camera", "mic"]),
+    );
+    const activity = fixture.events.find((event) => event.kind === "activity");
+    expect(activity).toMatchObject({ kind: "activity", entry: { tool: "start_camera", ok: true } });
+    expect(fixture.log.some((line) => JSON.parse(line).tool === "start_camera")).toBe(true);
+
+    const status = await fixture.hub.cameraStatus();
+    expect(status.state).toMatchObject({ running: true, startedBy: "claude-code" });
+    expect(status.info).toEqual(info);
+
+    const stopped = await fixture.hub.stopCamera(fixture.agent, undefined);
+    expect(stopped.stopped).toBe(true);
+    expect(stopped.state.running).toBe(false);
+    expect(fixture.log.some((line) => JSON.parse(line).tool === "stop_camera")).toBe(true);
+  });
+
+  it("starts audio-only mode with microphone or device audio permission and no camera permission", async () => {
+    const started: CameraSettings[] = [];
+    let state: CameraModeState = { running: false, mic: false, phoneSpeaker: false };
+    const camera: CameraControl = {
+      state: () => state,
+      start: async (settings) => {
+        started.push(settings);
+        state = { running: true, serial: settings.serial, mic: settings.mic, phoneSpeaker: settings.phoneSpeaker, audioOnly: true };
+      },
+      stop: () => undefined,
+    };
+    const fixture = setup({ camera });
+    await fixture.hub.startCamera(fixture.agent, "SERIAL1", { audioOnly: true, audioSource: "output" });
+    expect(started[0]).toMatchObject({ audioOnly: true, mic: false, phoneSpeaker: true });
+    const prompts = fixture.events
+      .filter((event) => event.kind === "permission")
+      .map((event) => event.prompt.capability);
+    expect(prompts).toEqual(["device_audio"]);
+
+    const fixture2 = setup({ camera });
+    await expect(
+      fixture2.hub.startCamera(fixture2.agent, undefined, { audioOnly: true, audioSource: "none" }),
+    ).rejects.toThrow(/audio_source/);
+  });
+
+  it("does not start camera mode when the user denies camera permission", async () => {
+    const start = vi.fn<(settings: CameraSettings, startedBy?: string) => Promise<void>>();
+    const camera: CameraControl = {
+      state: () => ({ running: false, mic: false, phoneSpeaker: false }),
+      start,
+      stop: () => undefined,
+    };
+    const fixture = setup({ camera, allow: false });
+    await expect(
+      fixture.hub.startCamera(fixture.agent, undefined, { camera: "back" }),
+    ).rejects.toThrow(/did not allow/);
+    expect(start).not.toHaveBeenCalled();
+    expect(fixture.events.some((event) => event.kind === "activity" && event.entry.ok === false)).toBe(true);
   });
 });
 

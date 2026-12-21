@@ -1,27 +1,25 @@
-import type { MacroStep, MacroTarget } from "../../shared/macros.js";
+import { formatMacroTarget, macroStepSchema, type MacroStep } from "../../shared/macros.js";
 import { keyStepLabel } from "../../shared/rescue.js";
 
 function percent(value: number): string {
   return `${Math.round(value * 100)}%`;
 }
 
-function describeTarget(target: MacroTarget): string {
-  if (target.resourceId !== undefined) return `id ${target.resourceId}`;
-  if (target.text !== undefined) return `text ${JSON.stringify(target.text)}`;
-  if (target.desc !== undefined) return `description ${JSON.stringify(target.desc)}`;
-  if (target.className !== undefined) return `class ${target.className}`;
-  return "element";
-}
-
 /** Plain-words description of one macro step for the editor. */
 export function describeMacroStep(step: MacroStep): string {
   switch (step.kind) {
     case "tap": {
-      const where = step.target === undefined ? `at ${percent(step.position.x)}, ${percent(step.position.y)}` : describeTarget(step.target);
+      const where =
+        step.target === undefined
+          ? `at ${percent(step.position.x)}, ${percent(step.position.y)}`
+          : formatMacroTarget(step.target);
       return `Tap ${where}`;
     }
     case "swipe": {
-      const from = step.target === undefined ? `${percent(step.from.x)}, ${percent(step.from.y)}` : describeTarget(step.target);
+      const from =
+        step.target === undefined
+          ? `${percent(step.from.x)}, ${percent(step.from.y)}`
+          : formatMacroTarget(step.target);
       return `Swipe from ${from} to ${percent(step.to.x)}, ${percent(step.to.y)} (${step.durationMs} ms)`;
     }
     case "type": {
@@ -42,12 +40,21 @@ export function describeMacroStep(step: MacroStep): string {
       const shown = step.text.length > 60 ? `${step.text.slice(0, 59)}…` : step.text;
       return `Say ${JSON.stringify(shown)}`;
     }
+    case "wait_for_element":
+      return `Wait for element ${formatMacroTarget(step.target)}`;
+    case "assert": {
+      const parts: string[] = [];
+      if (step.target !== undefined) parts.push(`element ${formatMacroTarget(step.target)} is present`);
+      if (step.text !== undefined) parts.push(`text ${JSON.stringify(step.text)} is visible`);
+      return `Assert ${parts.join(" and ")}`;
+    }
   }
 }
 
 /**
- * Edits a macro's steps: reorder, delete, and change wait times. Used for both
- * the recorder's draft and saved macros.
+ * Edits a macro's steps: reorder, delete, wait times, retries, step timeout and whether
+ * a target step may fall back to its stored position. Used for both the recorder's
+ * draft and saved macros.
  */
 export function StepEditor({
   steps,
@@ -74,15 +81,38 @@ export function StepEditor({
     onChange(steps.filter((_step, i) => i !== index));
   };
 
+  const updateStep = (index: number, patch: Readonly<Record<string, unknown>>): void => {
+    const step = steps[index];
+    if (step === undefined) return;
+    const parsed = macroStepSchema.safeParse({ ...step, ...patch });
+    if (!parsed.success) return;
+    const next = [...steps];
+    next[index] = parsed.data;
+    onChange(next);
+  };
+
   const setWait = (index: number, raw: string): void => {
     const value = Number(raw);
     if (!Number.isFinite(value)) return;
-    const ms = Math.min(60_000, Math.max(1, Math.round(value)));
-    const step = steps[index];
-    if (step?.kind !== "wait") return;
-    const next = [...steps];
-    next[index] = { kind: "wait", ms };
-    onChange(next);
+    updateStep(index, { ms: Math.min(60_000, Math.max(1, Math.round(value))) });
+  };
+
+  const setRetries = (index: number, raw: string): void => {
+    if (raw.trim() === "") {
+      updateStep(index, { retries: undefined });
+      return;
+    }
+    const value = Number(raw);
+    if (Number.isInteger(value) && value >= 0 && value <= 10) updateStep(index, { retries: value });
+  };
+
+  const setTimeoutMs = (index: number, raw: string): void => {
+    if (raw.trim() === "") {
+      updateStep(index, { timeoutMs: undefined });
+      return;
+    }
+    const value = Number(raw);
+    if (Number.isInteger(value) && value >= 1 && value <= 300_000) updateStep(index, { timeoutMs: value });
   };
 
   if (steps.length === 0) {
@@ -144,6 +174,47 @@ export function StepEditor({
               >
                 Delete
               </button>
+            </span>
+            <span className="macro-step-options">
+              <label className="small macro-option">
+                Retries
+                <input
+                  className="macro-input macro-number"
+                  type="number"
+                  min={0}
+                  max={10}
+                  value={step.retries ?? ""}
+                  placeholder="0"
+                  disabled={disabled}
+                  aria-label={`Retries for step ${index + 1}`}
+                  onChange={(event) => setRetries(index, event.target.value)}
+                />
+              </label>
+              <label className="small macro-option">
+                Timeout ms
+                <input
+                  className="macro-input macro-number"
+                  type="number"
+                  min={1}
+                  max={300_000}
+                  value={step.timeoutMs ?? ""}
+                  placeholder="default"
+                  disabled={disabled}
+                  aria-label={`Timeout for step ${index + 1} in milliseconds`}
+                  onChange={(event) => setTimeoutMs(index, event.target.value)}
+                />
+              </label>
+              {(step.kind === "tap" || step.kind === "swipe") && step.target !== undefined && (
+                <label className="small macro-option">
+                  <input
+                    type="checkbox"
+                    checked={step.allowPositionFallback === true}
+                    disabled={disabled}
+                    onChange={(event) => updateStep(index, { allowPositionFallback: event.target.checked })}
+                  />
+                  Use position if the element is missing
+                </label>
+              )}
             </span>
           </li>
         ))}

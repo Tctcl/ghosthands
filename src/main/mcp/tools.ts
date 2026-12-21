@@ -707,6 +707,110 @@ export function buildMcpServer(agent: AgentSession, hub: AgentHub): McpServer {
   );
 
   server.registerTool(
+    "camera_status",
+    {
+      title: "Check camera mode",
+      description:
+        "Reports whether the phone camera or audio-only mode is running, which phone and caller started it, and which virtual camera and microphone backends are available. Changes nothing.",
+      inputSchema: {},
+      annotations: { readOnlyHint: true },
+    },
+    () =>
+      run(async () => {
+        const status = await hub.cameraStatus();
+        const state = status.state;
+        if (!state.running) return text("Camera mode is not running.");
+        const what =
+          state.audioOnly === true
+            ? state.mic
+              ? "audio-only microphone"
+              : "audio-only phone audio"
+            : `${state.cameraFacing ?? "back"} camera${state.mic ? " with microphone" : state.phoneSpeaker ? " with phone audio" : ""}`;
+        const lines = [`Camera mode is running on ${state.serial ?? "the phone"}: ${what}.`];
+        if (state.startedBy !== undefined) lines.push(`Started by ${state.startedBy}.`);
+        if (status.info !== undefined) {
+          const describe = (label: string, availability: { available: boolean; backend: string; reason?: string }) =>
+            `${label}: ${availability.available ? `available (${availability.backend})` : `unavailable (${availability.reason ?? availability.backend})`}.`;
+          lines.push(describe("Virtual camera", status.info.virtualCamera));
+          lines.push(describe("Virtual mic", status.info.virtualMic));
+        }
+        return text(lines.join("\n"));
+      }),
+  );
+
+  server.registerTool(
+    "start_camera",
+    {
+      title: "Start camera mode",
+      description:
+        "Starts the phone camera, or audio-only mode to use the phone as a microphone or send phone audio to the PC without starting the camera. " +
+        "Needs camera permission (or microphone/device audio permission for audio-only mode) and asks the user first. " +
+        "The user sees a live badge naming you while it runs; stop_camera ends it.",
+      inputSchema: {
+        serial,
+        camera: z.enum(["front", "back"]).optional().describe("Camera to stream. Defaults to back."),
+        audio_only: z
+          .boolean()
+          .optional()
+          .describe("Use the phone as a microphone or phone audio source without starting the camera."),
+        audio_source: z
+          .enum(["mic", "output", "none"])
+          .optional()
+          .describe("mic is the phone microphone, output is phone audio (apps and media), none is no audio. Defaults to mic in audio-only mode, otherwise none."),
+        width: z.number().int().min(160).max(7680).optional().describe("Video width in pixels. Defaults to 1280."),
+        height: z.number().int().min(120).max(4320).optional().describe("Video height in pixels. Defaults to 720."),
+        fps: z.number().int().min(1).max(120).optional().describe("Camera frame rate. Defaults to 30."),
+        sample_rate: z
+          .union([z.literal(48_000), z.literal(44_100), z.literal(32_000), z.literal(16_000)])
+          .optional()
+          .describe("Audio sample rate in Hz. Defaults to 48000."),
+        channels: z.union([z.literal(1), z.literal(2)]).optional().describe("Audio channels: 1 for mono, 2 for stereo. Defaults to 2."),
+        buffer_ms: z
+          .union([z.literal(40), z.literal(80), z.literal(160)])
+          .optional()
+          .describe("Audio buffer in milliseconds. Smaller is lower latency, larger drops out less. Defaults to 80."),
+      },
+    },
+    (args) =>
+      run(async () => {
+        const result = await hub.startCamera(agent, args.serial, {
+          ...(args.camera === undefined ? {} : { camera: args.camera }),
+          ...(args.audio_only === undefined ? {} : { audioOnly: args.audio_only }),
+          ...(args.audio_source === undefined ? {} : { audioSource: args.audio_source }),
+          ...(args.width === undefined ? {} : { width: args.width }),
+          ...(args.height === undefined ? {} : { height: args.height }),
+          ...(args.fps === undefined ? {} : { fps: args.fps }),
+          ...(args.sample_rate === undefined ? {} : { audioSampleRate: args.sample_rate }),
+          ...(args.channels === undefined ? {} : { audioChannels: args.channels }),
+          ...(args.buffer_ms === undefined ? {} : { audioBufferMs: args.buffer_ms }),
+        });
+        const what =
+          result.state.audioOnly === true
+            ? result.state.mic
+              ? "audio-only mode with the microphone"
+              : "audio-only mode with phone audio"
+            : `${result.state.cameraFacing ?? "back"} camera${result.state.mic ? " and microphone" : result.state.phoneSpeaker ? " and phone audio" : ""}`;
+        return text(`Started ${what} on ${displayName(result.device)} (${result.device.serial}). The user sees a live badge for ${agent.nickname}.`);
+      }),
+  );
+
+  server.registerTool(
+    "stop_camera",
+    {
+      title: "Stop camera mode",
+      description: "Stops the running phone camera or audio-only session. Needs camera permission and is logged.",
+      inputSchema: { serial },
+    },
+    (args) =>
+      run(async () => {
+        const result = await hub.stopCamera(agent, args.serial);
+        if (!result.stopped) return text("Camera mode was not running.");
+        const where = result.state.serial ?? args.serial ?? "the phone";
+        return text(`Stopped camera mode on ${where}.`);
+      }),
+  );
+
+  server.registerTool(
     "list_macros",
     {
       title: "List macros",
@@ -779,7 +883,9 @@ export function buildMcpServer(agent: AgentSession, hub: AgentHub): McpServer {
     {
       title: "Save a macro",
       description:
-        "Saves a new macro made by you. It is marked with your name and can be run right away with run_macro. Steps target UI elements by resourceId, text, desc or className, with a normalized position fallback.",
+        "Saves a new macro made by you. It is marked with your name and can be run right away with run_macro. " +
+        "Steps target UI elements by resourceId, text, desc or className. A target step fails when its selector doesn't match unless allowPositionFallback is true. " +
+        "Steps may set retries and timeoutMs; wait_for_element and assert check the UI tree.",
       inputSchema: {
         name: z.string().trim().min(1).max(100).describe("A short name for the macro."),
         steps: z.array(macroStepSchema).min(1).max(200).describe("The steps to replay in order."),

@@ -15,6 +15,7 @@ import type {
   CameraSettings,
 } from "./camera.js";
 import type { Device } from "./devices.js";
+import type { DeviceHealth } from "./health.js";
 import type {
   GameForegroundResult,
   GameProfile,
@@ -28,12 +29,20 @@ import type {
   Macro,
   MacroBulkOutcome,
   MacroDeleteResult,
+  MacroExportResult,
   MacroResult,
   MacroRunOutcome,
   MacroStep,
   MacroTarget,
   NormalizedPoint,
 } from "./macros.js";
+import type {
+  Schedule,
+  ScheduleDeleteResult,
+  ScheduleInput,
+  ScheduleResult,
+  ScheduleUpdateInput,
+} from "./schedules.js";
 import type {
   ChooseFolderResult,
   EmulatorCreateInput,
@@ -47,7 +56,15 @@ import type {
   SpeechInfo,
   WifiPairInput,
 } from "./rescue.js";
-import type { ScreenEvent, ScreenInput, ScreenQuality } from "./screen.js";
+import type {
+  BroadcastInput,
+  BroadcastOutcome,
+  BroadcastTarget,
+  ScreenEvent,
+  ScreenInput,
+  ScreenQuality,
+} from "./screen.js";
+import type { WifiDevice } from "./wifi.js";
 
 /** Result of asking the main process for devices. adb problems come back as data, not as thrown errors. */
 export type DeviceListResult =
@@ -59,6 +76,8 @@ export interface AdbSetupInfo {
   readonly supported: boolean;
   readonly termsAccepted: boolean;
   readonly installed: boolean;
+  /** The PC platform, such as win32 or linux, for connection diagnostics. */
+  readonly platform: string;
 }
 
 /** What happened when Ghosthands tried to download platform-tools. */
@@ -106,10 +125,21 @@ export interface GhosthandsApi {
   /** Asks scrcpy for a lower max_size and max_fps while the screen is shown as a grid tile. */
   setScreenQuality(serial: string, display: string, quality: ScreenQuality): Promise<void>;
   sendInput(serial: string, input: ScreenInput, display?: string): void;
+  /** Sends the Grid's user input to every selected screen, each through its own lock and log. */
+  broadcastInput(targets: readonly BroadcastTarget[], input: BroadcastInput): Promise<BroadcastOutcome>;
   /** Subscribes to screen events of every device and room; returns the unsubscribe function. */
   onScreenEvent(listener: (event: ScreenEvent) => void): () => void;
   /** Closes a room and stops its session; the user's own close button. */
   closeRoom(roomId: string): Promise<void>;
+
+  /** Reads connection, screen and battery health for every device, or one serial. */
+  checkHealth(serial?: string): Promise<DeviceHealth[]>;
+  /** Lists remembered Wi-Fi devices and whether each reconnects automatically. */
+  listWifiDevices(): Promise<WifiDevice[]>;
+  /** Turns automatic reconnection for one remembered Wi-Fi device on or off. */
+  setWifiDeviceEnabled(address: string, enabled: boolean): Promise<WifiDevice[]>;
+  /** Forgets a remembered Wi-Fi device. */
+  forgetWifiDevice(address: string): Promise<WifiDevice[]>;
 
   agentsState(): Promise<AgentsState>;
   /** The single shared MCP token. Only the app's own window gets it. */
@@ -141,6 +171,17 @@ export interface GhosthandsApi {
   runMacroMany(targets: readonly BulkMacroTarget[], macroId: string): Promise<MacroBulkOutcome>;
   /** The UI element under a recorded point on the user's screen, for the recorder. */
   macroTargetAt(serial: string, point: NormalizedPoint): Promise<MacroTarget | undefined>;
+  /** Opens a JSON macro file chosen by the user, validates it and saves it. */
+  importMacro(): Promise<MacroResult>;
+  /** Writes a saved macro to a JSON file chosen by the user. */
+  exportMacro(id: string): Promise<MacroExportResult>;
+
+  /** Saved schedules that run macros while the app is open. */
+  listSchedules(): Promise<Schedule[]>;
+  createSchedule(input: ScheduleInput): Promise<ScheduleResult>;
+  /** Enables or disables a schedule. */
+  updateSchedule(input: ScheduleUpdateInput): Promise<ScheduleResult>;
+  deleteSchedule(id: string): Promise<ScheduleDeleteResult>;
 
   /** Whether the virtual camera and virtual microphone backends are available. */
   cameraInfo(): Promise<CameraModeInfo>;
@@ -196,8 +237,13 @@ export const IPC = {
   stopScreen: "screen:stop",
   screenQuality: "screen:quality",
   screenInput: "screen:input",
+  screenBroadcast: "screen:broadcast",
   screenEvent: "screen:event",
   roomsClose: "rooms:close",
+  healthCheck: "health:check",
+  wifiDevices: "wifi:devices",
+  wifiDeviceEnabled: "wifi:device-enabled",
+  wifiDeviceForget: "wifi:device-forget",
   agentsState: "agents:state",
   agentsToken: "agents:token",
   regenerateToken: "agents:regenerate",
@@ -219,6 +265,12 @@ export const IPC = {
   macrosRun: "macros:run",
   macrosRunMany: "macros:run-many",
   macrosTargetAt: "macros:target-at",
+  macrosImport: "macros:import",
+  macrosExport: "macros:export",
+  schedulesList: "schedules:list",
+  schedulesCreate: "schedules:create",
+  schedulesUpdate: "schedules:update",
+  schedulesDelete: "schedules:delete",
   cameraInfo: "camera:info",
   cameraState: "camera:state",
   cameraList: "camera:list",

@@ -100,9 +100,11 @@ export function speechCommandFor(backend: SpeechBackend, command: string, text: 
         input: text,
       };
     case "espeak-ng":
-      return { command, args: [text] };
+      // espeak-ng uses getopt: -- ends options, so text starting with "-" is spoken, not parsed.
+      return { command, args: ["--", text] };
     case "spd-say":
-      return { command, args: ["-w", text] };
+      // spd-say uses getopt_long: -w waits for speech, -- ends options before the text.
+      return { command, args: ["-w", "--", text] };
     case "none":
       return { command, args: [] };
   }

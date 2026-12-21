@@ -9,6 +9,12 @@ sidebar:
 Ghosthands runs an MCP server inside the app on `127.0.0.1` only. Agents connect to it over Streamable HTTP. Nothing
 goes through a cloud service.
 
+:::note
+Tested on the Android emulator (2026-12-21): MCP agent connection, permission prompt and pending flow. Agent tools,
+cursors, the action log, named tokens, always-allow permissions, QA tools, agent clipboard and the stdio bridge are
+built, not yet tested on hardware.
+:::
+
 ## The Agents card
 
 Open **Agents** in Ghosthands. The info card shows what a client needs:
@@ -81,7 +87,8 @@ Set `GHOSTHANDS_MCP_URL` when Ghosthands uses another port.
   cursor, and gives each agent a colour.
 - **Permissions.** Granting happens per agent and per device, for **view** (screenshot, screen_state, ui_tree, find_element,
   wait_for_element, list_packages and logcat), **control** (input, launching apps, install_apk and clear_app_data) and a
-  separate **clipboard** permission for reading and setting the phone's clipboard. Control includes view. The first time
+  separate **clipboard** permission for reading and setting the phone's clipboard. Camera tools ask separately for
+  front camera, back camera, microphone or device audio permission. Control includes view. The first time
   an agent uses one, the app asks you. **Allow** lasts until the app quits; **Always allow for this device** is remembered
   across restarts and appears in the Agents card under **Saved permissions**, where you can revoke it. You can use this to
   pre-authorize a script running headless with a named token. A pending call waits about 50 seconds for your answer, then
@@ -107,6 +114,7 @@ points back to the screen. Points outside the screenshot are refused.
 | `list_devices`  | Lists the Android devices adb can reach, with state, model and connection.                |
 | `screenshot`    | Returns the latest frame of a device's screen as an image, longest side at most 1280 px.  |
 | `screen_state`  | Reports the foreground app and activity, keyboard, wakefulness, lock screen, orientation and whether screenshots are blocked. |
+| `camera_status` | Reports whether the camera or audio-only mode is running, which caller started it, and virtual backend availability. |
 | `ui_tree`       | Returns the screen's accessibility tree with text, ids, descriptions and element centres. |
 | `find_element`  | Finds elements by text, resource id, content description or class, with bounds in screenshot pixels. |
 | `wait_for_element` | Waits up to a timeout for an element to appear.                                        |
@@ -126,6 +134,8 @@ points back to the screen. Points outside the screenshot are refused.
 | `clear_app_data` | Clears an app's data with `pm clear`. Needs control permission and is logged.            |
 | `logcat`        | Returns the last N logcat lines once, optionally filtered by tag or app package. Needs view permission and never streams forever. |
 | `get_clipboard` / `set_clipboard` | Reads or sets the phone's clipboard, behind the clipboard permission. The PC clipboard is never read or changed. |
+| `start_camera`  | Starts the phone camera or audio-only mode, with camera facing, resolution, fps and audio options. Asks for camera or audio permission and shows a live badge naming the caller. |
+| `stop_camera`   | Stops the running camera or audio-only session. Needs camera permission and is logged.    |
 | `set_nickname`  | Sets the name shown in prompts, the activity list and on the cursor (shared token only).  |
 
 `tap`, `tap_element`, `swipe`, `scroll`, `type_text`, `key` and `launch_app` accept an optional `then_ui_tree: true`: they wait 400 ms, then append a fresh `ui_tree` list to the result.

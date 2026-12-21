@@ -74,11 +74,12 @@ export class LinuxVirtualCameraBackend implements VirtualCameraBackend {
 
   constructor(private readonly env: LinuxCameraEnvironment) {}
 
-  private probe() {
+  private probe(label?: string) {
     return evaluateLinuxCamera({
       ffmpegPath: findFfmpeg(this.env.pathEnv, this.env.platform, this.env.exists),
       moduleLoaded: this.env.isV4l2LoopbackLoaded(),
       devices: this.env.listVideoDevices(),
+      ...(label === undefined ? {} : { label }),
       guideUrl: this.env.guideUrl ?? CAMERA_GUIDE_URL,
     });
   }
@@ -88,7 +89,7 @@ export class LinuxVirtualCameraBackend implements VirtualCameraBackend {
   }
 
   async start(format: VideoFormat): Promise<void> {
-    const result = this.probe();
+    const result = this.probe(format.name);
     if (!result.availability.available || result.ffmpegPath === undefined || result.device === undefined) {
       throw new Error(result.availability.reason ?? "The v4l2loopback virtual camera is not available.");
     }

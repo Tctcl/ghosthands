@@ -127,7 +127,13 @@ export class WindowsHelperCameraBackend implements VirtualCameraBackend {
       throw new Error("The virtual camera needs a positive width, height and frame rate.");
     }
 
-    const child = this.env.spawn(helperPath, ["--backend", this.kind]);
+    const friendlyName = format.name?.trim();
+    const args = [
+      "--backend",
+      this.kind,
+      ...(friendlyName === undefined || friendlyName === "" ? [] : ["--name", friendlyName]),
+    ];
+    const child = this.env.spawn(helperPath, args);
     child.stderr?.on("data", (chunk: Buffer | string) => {
       const line = chunk.toString().trimEnd();
       if (line !== "") this.env.log?.(`[camera helper] ${line}`);

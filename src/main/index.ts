@@ -8,6 +8,8 @@ import { z } from "zod";
 import scrcpyServer from "../../scrcpy-server.json";
 import type { AgentsEvent, TokenStorage } from "../shared/agents.js";
 import { IPC, type AdbDownloadResult, type AdbSetupInfo, type DeviceListResult } from "../shared/api.js";
+import type { DeviceHealth } from "../shared/health.js";
+import type { WifiDevice } from "../shared/wifi.js";
 import type { CameraEvent, CameraModeInfo, CameraModeState } from "../shared/camera.js";
 import {
   gamePackageSchema,
@@ -26,11 +28,20 @@ import {
   type Macro,
   type MacroBulkOutcome,
   type MacroDeleteResult,
+  type MacroExportResult,
   type MacroResult,
   type MacroRunOutcome,
   type MacroTarget,
 } from "../shared/macros.js";
-import type { ScreenEvent } from "../shared/screen.js";
+import {
+  scheduleIdSchema,
+  scheduleInputSchema,
+  scheduleUpdateSchema,
+  type Schedule,
+  type ScheduleDeleteResult,
+  type ScheduleResult,
+} from "../shared/schedules.js";
+import type { BroadcastOutcome, ScreenEvent } from "../shared/screen.js";
 import type {
   EmulatorCreateResult,
   EmulatorInfo,
@@ -62,6 +73,8 @@ import {
 import { formatBytes, localFolderName, parseAdbPullOutput, parseSdcardFolders } from "./rescue/files.js";
 import { detectSpeech, speakText } from "./speech.js";
 import { pairAndConnect } from "./wifi.js";
+import { WifiReconnector } from "./wifi-reconnect.js";
+import { nodeWifiDeviceFile, WifiDeviceStore } from "./wifi-store.js";
 import { AgentHub } from "./agents/hub.js";
 import { createCameraBackends } from "./camera/factory.js";
 import { resolveWindowsCameraHelperPath } from "./camera/windows-helper.js";
@@ -80,6 +93,8 @@ import {
 import { forwardFile, ForwardStore } from "./forwards.js";
 import { GameProfileStore, nodeGameProfileFiles } from "./games/store.js";
 import { MacroStore, nodeMacroFiles } from "./macros/store.js";
+import { nodeScheduleFile, ScheduleStore } from "./macros/schedule-store.js";
+import { MacroScheduler } from "./macros/scheduler.js";
 import { startMcpHttp } from "./mcp/http.js";
 import { buildMcpServer } from "./mcp/tools.js";
 import { installPlatformTools } from "./platform-tools/install.js";
@@ -88,6 +103,7 @@ import { hasAcceptedTerms, rememberTermsAcceptance } from "./platform-tools/term
 import { ScreenManager } from "./screens.js";
 import { parseForegroundApp } from "./screen-state.js";
 import {
+  broadcastRequestSchema,
   cameraSettingsSchema,
   captureResultSchema,
   configureClientsSchema,
@@ -111,6 +127,8 @@ import {
   speakSchema,
   tokenNameSchema,
   updateMacroSchema,
+  wifiDeviceAddressRequestSchema,
+  wifiDeviceEnabledSchema,
   wifiPairSchema,
 } from "./validate.js";
 
@@ -129,6 +147,7 @@ const speechDetection = detectSpeech({
 let pullDestination: string | undefined;
 const emulatorChildren = new Set<ChildProcess>();
 const macroStore = new MacroStore(nodeMacroFiles(join(dataDir, "macros")));
+const scheduleStore = new ScheduleStore(nodeScheduleFile(join(dataDir, "schedules.json")));
 const gameStore = new GameProfileStore(nodeGameProfileFiles(join(dataDir, "games")));
 const adbLookup = { platform: process.platform, homeDir: homedir(), exists: existsSync, userDataDir: dataDir };
 let adbPath = resolveAdbPath(config, adbLookup);
@@ -155,6 +174,18 @@ function sendToWindows(event: ScreenEvent): void {
   }
 }
 
+/** Screen errors feed the health view's last error, then go on to the window. */
+function handleScreenEvent(event: ScreenEvent): void {
+  if (event.kind === "status") {
+    if (event.status === "error") {
+      hub.noteDeviceError(event.serial, event.message ?? "The screen stopped.");
+    } else if (event.status === "running" && event.display === "main") {
+      hub.clearDeviceError(event.serial);
+    }
+  }
+  sendToWindows(event);
+}
+
 const forwards = new ForwardStore(forwardFile(join(dataDir, "forwards.json")));
 
 const screens = new ScreenManager(
@@ -168,7 +199,7 @@ const screens = new ScreenManager(
     forwards,
   },
   {
-    emit: sendToWindows,
+    emit: handleScreenEvent,
     // Only reached after the user pressed copy or cut in a screen: clipboard autosync is off.
     onDeviceClipboard: (_serial, text) => {
       clipboard.writeText(text).catch((error: unknown) => console.error("Could not write the PC clipboard:", error));
@@ -207,6 +238,7 @@ const camera = new CameraManager({
   emit: sendCameraEvent,
   forwards,
   log: (line) => console.error(line),
+  platform: process.platform,
 });
 
 /** Only our own windows' top frames may talk to the hub. */
@@ -270,11 +302,12 @@ function refreshAdbPath(): void {
 }
 
 ipcMain.handle(IPC.adbSetup, (event): AdbSetupInfo => {
-  if (!isTrusted(event)) return { supported: false, termsAccepted: false, installed: false };
+  if (!isTrusted(event)) return { supported: false, termsAccepted: false, installed: false, platform: "unknown" };
   return {
     supported: process.platform === "win32",
     termsAccepted: hasAcceptedTerms(dataDir),
     installed: existsSync(downloadedAdbPath(dataDir)),
+    platform: process.platform,
   };
 });
 
@@ -363,6 +396,31 @@ ipcMain.on(IPC.screenInput, (event, rawSerial: unknown, rawInput: unknown, rawDi
   screens.input(serial.data, input.data, display.data);
 });
 
+ipcMain.handle(IPC.screenBroadcast, async (event, raw: unknown): Promise<BroadcastOutcome> => {
+  if (!isTrusted(event)) return { results: [] };
+  const parsed = broadcastRequestSchema.safeParse(raw);
+  if (!parsed.success) return { results: [] };
+  const targets = parsed.data.targets.map((target) => ({
+    serial: target.serial,
+    ...(target.display === undefined ? {} : { display: target.display }),
+  }));
+  return hub.broadcastInputAsUser(targets, parsed.data.input);
+});
+
+const healthCheckSchema = z.object({ serial: serialSchema.optional() }).strict();
+
+ipcMain.handle(IPC.healthCheck, async (event, raw: unknown): Promise<DeviceHealth[]> => {
+  if (!isTrusted(event)) return [];
+  const parsed = healthCheckSchema.safeParse(raw ?? {});
+  if (!parsed.success) return [];
+  try {
+    return await hub.healthForUser(parsed.data.serial);
+  } catch (error) {
+    console.error("Could not check device health:", error);
+    return [];
+  }
+});
+
 // Games mode is the user's own input, sent as a batch of mapped touches per animation frame.
 ipcMain.on(IPC.gamesInput, (event, rawSerial: unknown, rawTouches: unknown) => {
   const serial = serialSchema.safeParse(rawSerial);
@@ -382,6 +440,7 @@ ipcMain.on(IPC.gamesInput, (event, rawSerial: unknown, rawTouches: unknown) => {
 void app.whenReady().then(() => {
   void forwards.cleanup(runAdb).catch((error: unknown) => console.error("Could not clean up adb forwards:", error));
   openTokens();
+  scheduler.start();
   createWindow();
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) {
@@ -391,6 +450,8 @@ void app.whenReady().then(() => {
 });
 
 app.on("will-quit", () => {
+  wifiReconnector.stop();
+  scheduler.stop();
   camera.stopAll();
   screens.stopAll();
 });
@@ -470,6 +531,8 @@ const permissionStore = new PermissionStore({
   },
 });
 
+const wifiStore = new WifiDeviceStore(nodeWifiDeviceFile(join(dataDir, "wifi-devices.json")));
+
 const hub = new AgentHub({
   screens,
   runAdb,
@@ -497,6 +560,66 @@ const hub = new AgentHub({
     }
   },
   speak: (text) => speakText(speechDetection, text),
+  camera: {
+    state: () => camera.state(),
+    info: () => camera.info(),
+    start: (settings, startedBy) => camera.start(settings, startedBy),
+    stop: () => camera.stop(),
+  },
+});
+
+const wifiReconnector = new WifiReconnector({
+  runAdb,
+  store: wifiStore,
+  onError: (address, message) => hub.noteDeviceError(address, message),
+  onConnected: (address) => hub.clearDeviceError(address),
+  log: (line) => console.error(line),
+});
+
+ipcMain.handle(IPC.wifiDevices, (event): WifiDevice[] => (isTrusted(event) ? wifiStore.list() : []));
+
+ipcMain.handle(IPC.wifiDeviceEnabled, (event, raw: unknown): WifiDevice[] => {
+  if (!isTrusted(event)) return [];
+  const parsed = wifiDeviceEnabledSchema.safeParse(raw);
+  if (!parsed.success) return [];
+  const updated = wifiStore.setEnabled(parsed.data.address, parsed.data.enabled);
+  if (updated === undefined) return wifiStore.list();
+  if (updated.enabled) wifiReconnector.retryNow(updated.address);
+  else wifiReconnector.cancel(updated.address);
+  return wifiStore.list();
+});
+
+ipcMain.handle(IPC.wifiDeviceForget, (event, raw: unknown): WifiDevice[] => {
+  if (!isTrusted(event)) return [];
+  const parsed = wifiDeviceAddressRequestSchema.safeParse(raw);
+  if (!parsed.success) return [];
+  wifiStore.remove(parsed.data.address);
+  wifiReconnector.cancel(parsed.data.address);
+  return wifiStore.list();
+});
+
+const scheduler = new MacroScheduler({
+  store: scheduleStore,
+  isPaused: () => hub.isPaused(),
+  now: () => new Date(),
+  log: (line) => console.error(`[scheduler] ${line}`),
+  run: async (schedule) => {
+    const outcome = await hub.runMacroManyAsUser(
+      schedule.serials.map((serial) => ({ serial })),
+      schedule.macroId,
+    );
+    if (!outcome.ok) throw new Error(outcome.error);
+    const failures = outcome.results
+      .filter((item) => !item.ok)
+      .map((item) => {
+        const failed = item.result?.failedStep;
+        const reason =
+          item.error ??
+          (failed === undefined ? "stopped early" : `step ${failed.index} (${failed.kind}): ${failed.error}`);
+        return `${item.serial}: ${reason}`;
+      });
+    if (failures.length > 0) throw new Error(failures.join("; "));
+  },
 });
 
 ipcMain.handle(IPC.agentsState, (event) => (isTrusted(event) ? hub.state() : undefined));
@@ -682,6 +805,115 @@ ipcMain.handle(IPC.macrosTargetAt, async (event, rawSerial: unknown, rawPoint: u
   return hub.macroTargetAt(parsed.data.serial, parsed.data.point);
 });
 
+const macroFileFilters = [{ name: "Macro", extensions: ["json"] }];
+
+ipcMain.handle(IPC.macrosImport, async (event): Promise<MacroResult> => {
+  if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
+  const parent = BrowserWindow.fromWebContents(event.sender);
+  const options = { title: "Import macro", filters: macroFileFilters, properties: ["openFile" as const] };
+  const picked = parent === null ? await dialog.showOpenDialog(options) : await dialog.showOpenDialog(parent, options);
+  const file = picked.filePaths[0];
+  if (picked.canceled || file === undefined) return { ok: false, error: "No file was chosen." };
+  try {
+    const text = readFileSync(file, "utf8");
+    if (text.length > 1_000_000) {
+      return { ok: false, error: "That file is too large. Macros are under 1 MB." };
+    }
+    let raw: unknown;
+    try {
+      raw = JSON.parse(text);
+    } catch {
+      return { ok: false, error: "That file is not JSON. Choose a macro JSON file exported from Ghosthands." };
+    }
+    return { ok: true, macro: hub.importMacro(raw) };
+  } catch (error) {
+    return { ok: false, error: errorText(error) };
+  }
+});
+
+ipcMain.handle(IPC.macrosExport, async (event, rawId: unknown): Promise<MacroExportResult> => {
+  if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
+  const parsedId = macroIdSchema.safeParse(rawId);
+  if (!parsedId.success) return { ok: false, error: "That macro id is not valid." };
+  let macro: Macro;
+  try {
+    macro = hub.exportMacro(parsedId.data);
+  } catch (error) {
+    return { ok: false, error: errorText(error) };
+  }
+  const baseName = macro.name.replace(/[^\w.-]+/g, "-").replace(/^-+|-+$/g, "") || macro.id;
+  const parent = BrowserWindow.fromWebContents(event.sender);
+  const options = {
+    title: "Export macro",
+    defaultPath: `${baseName}.json`,
+    filters: macroFileFilters,
+  };
+  const picked = parent === null ? await dialog.showSaveDialog(options) : await dialog.showSaveDialog(parent, options);
+  if (picked.canceled || picked.filePath === "") {
+    return { ok: false, error: "No file was chosen.", cancelled: true };
+  }
+  try {
+    writeFileSync(picked.filePath, `${JSON.stringify(macro, null, 2)}\n`, "utf8");
+    return { ok: true, path: picked.filePath };
+  } catch (error) {
+    return { ok: false, error: errorText(error) };
+  }
+});
+
+ipcMain.handle(IPC.schedulesList, (event): Schedule[] => {
+  if (!isTrusted(event)) return [];
+  try {
+    return scheduleStore.list();
+  } catch (error) {
+    console.error("Could not list schedules:", error);
+    return [];
+  }
+});
+
+ipcMain.handle(IPC.schedulesCreate, (event, raw: unknown): ScheduleResult => {
+  if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
+  const parsed = scheduleInputSchema.safeParse(raw);
+  if (!parsed.success) return { ok: false, error: firstIssue(parsed.error) };
+  if (!hub.listMacros().some((macro) => macro.id === parsed.data.macroId)) {
+    return { ok: false, error: "No macro with that id. Refresh the macro list and choose one." };
+  }
+  try {
+    const schedule = scheduleStore.create(parsed.data);
+    scheduler.refresh();
+    return { ok: true, schedule };
+  } catch (error) {
+    return { ok: false, error: errorText(error) };
+  }
+});
+
+ipcMain.handle(IPC.schedulesUpdate, (event, raw: unknown): ScheduleResult => {
+  if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
+  const parsed = scheduleUpdateSchema.safeParse(raw);
+  if (!parsed.success) return { ok: false, error: firstIssue(parsed.error) };
+  try {
+    const schedule = scheduleStore.setEnabled(parsed.data.id, parsed.data.enabled);
+    scheduler.refresh();
+    return { ok: true, schedule };
+  } catch (error) {
+    return { ok: false, error: errorText(error) };
+  }
+});
+
+ipcMain.handle(IPC.schedulesDelete, (event, rawId: unknown): ScheduleDeleteResult => {
+  if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
+  const id = scheduleIdSchema.safeParse(rawId);
+  if (!id.success) return { ok: false, error: "That schedule id is not valid." };
+  try {
+    const removed = scheduleStore.delete(id.data);
+    scheduler.refresh();
+    return removed
+      ? { ok: true }
+      : { ok: false, error: "That schedule is no longer saved. Refresh the list." };
+  } catch (error) {
+    return { ok: false, error: errorText(error) };
+  }
+});
+
 const UNAVAILABLE_INFO: CameraModeInfo = {
   virtualCamera: { available: false, backend: "unsupported", reason: "Not allowed." },
   virtualMic: { available: false, backend: "unsupported", reason: "Not allowed." },
@@ -853,7 +1085,13 @@ ipcMain.handle(IPC.wifiPair, async (event, raw: unknown): Promise<RescueActionRe
   if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
   const parsed = wifiPairSchema.safeParse(raw);
   if (!parsed.success) return { ok: false, error: firstIssue(parsed.error) };
-  return pairAndConnect(runAdb, parsed.data);
+  const result = await pairAndConnect(runAdb, parsed.data);
+  if (result.ok && result.serial !== undefined) {
+    wifiStore.remember(result.serial);
+    hub.clearDeviceError(result.serial);
+    wifiReconnector.retryNow(result.serial);
+  }
+  return result;
 });
 
 ipcMain.handle(IPC.fastbootIdentify, async (event, raw: unknown): Promise<FastbootIdentifyResult> => {
@@ -1036,6 +1274,7 @@ ipcMain.handle(IPC.rescueSpeak, async (event, raw: unknown): Promise<RescueActio
 void app.whenReady().then(async () => {
   globalShortcut.register(PAUSE_SHORTCUT, () => hub.setPaused(!hub.isPaused()));
   openTokens();
+  wifiReconnector.start();
   try {
     await startMcpHttp({
       port: config.mcpPort,

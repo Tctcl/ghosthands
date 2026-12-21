@@ -163,6 +163,57 @@ describe("CameraSession", () => {
     expect(spawn.mock.calls[0]?.[0]).toContain("camera_size=640x480");
   });
 
+  it("starts audio-only mode without a video socket and reads audio as the first socket", async () => {
+    const server: AdbProcess = { stdout: null, stderr: null, once: () => server, kill: () => true };
+    const spawnAdb = vi.fn<AdbSpawner>(() => server);
+    let attempts = 0;
+    let audio: Duplex | undefined;
+    const connect = vi.fn<(port: number) => Duplex>(() => {
+      attempts++;
+      if (attempts === 1) {
+        const early = fakeSocket();
+        setImmediate(() => early.destroy());
+        return early;
+      }
+      audio = fakeSocket();
+      audio.push(Buffer.from([0, ...Array.from({ length: 64 }, () => 0), ...audioHandshake, ...audioPacket]));
+      return audio;
+    });
+    const events: CameraSessionEvent[] = [];
+    const camera = new CameraSession(
+      "SERIAL",
+      {
+        runAdb: async (args) => Buffer.from(args.includes("tcp:0") ? "27183\n" : ""),
+        spawnAdb,
+        connect,
+        serverPath: "/tmp/scrcpy-server",
+        serverVersion: "5.1",
+        sleep: async () => undefined,
+        options: {
+          video: false,
+          camera: { kind: "facing", facing: "back" },
+          width: 1280,
+          height: 720,
+          fps: 30,
+          audioSource: "mic",
+          audioBufferMs: 80,
+        },
+      },
+      (event) => events.push(event),
+    );
+    await camera.start();
+    const args = spawnAdb.mock.calls[0]?.[0] ?? [];
+    expect(args).toContain("video=false");
+    expect(args).toContain("audio=true");
+    expect(args).toContain("audio_source=mic");
+    expect(args).toContain("audio_buffer=80");
+    expect(args).not.toContain("video_source=camera");
+    expect(events).toContainEqual({ type: "status", status: "running" });
+    expect(events.some((event) => event.type === "config")).toBe(false);
+    expect(events.some((event) => event.type === "audio" && event.pcm.length === pcm.length)).toBe(true);
+    audio?.destroy();
+  });
+
   it("emits video frames and cleans up on stop", async () => {
     const add = vi.fn<(serial: string, port: number) => void>();
     const remove = vi.fn<(serial: string, port: number) => void>();

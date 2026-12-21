@@ -9,6 +9,10 @@ sidebar:
 Ghosthands hat eine HTTP-API neben MCP, für Skripte von Agenten oder dir: ein Cron-Job, ein Python-Skript oder ein
 CI-Test. Die API läuft in der App nur auf `127.0.0.1`. Über einen Cloud-Dienst läuft nichts.
 
+:::note
+Status: **Built, not yet tested on hardware.**
+:::
+
 ## Adresse und Token
 
 Die Basis-URL ist `http://127.0.0.1:47110/api/v1`. Setze `GHOSTHANDS_MCP_PORT` vor dem Start von Ghosthands, um einen
@@ -38,6 +42,8 @@ von Skripten, auch mit gespeicherten Rechten.
 | Endpunkt                                   | Was er zurückgibt                                                                            |
 | ------------------------------------------ | -------------------------------------------------------------------------------------------- |
 | `GET /devices`                             | `{ "devices": [...] }` mit Seriennummer, Status, Modell und Verbindung.                      |
+| `GET /health?serial=`                      | `{ "devices": [...] }` mit Verbindung, Bildschirm-Aufwachzustand, Akku und letztem Fehler pro Gerät. |
+| `GET /camera-status`                       | Zustand der Kamera- oder Audio-only-Sitzung sowie Verfügbarkeit von virtueller Kamera und Mikrofon. |
 | `GET /screenshot?serial=`                  | Ein JPEG mit den Headern `X-Screen-Width` und `X-Screen-Height` in Pixeln.                   |
 | `GET /ui-tree?serial=`                     | `{ "device", "width", "height", "elements": [...] }` mit den Elementen auf dem Bildschirm.   |
 | `GET /find-element?serial=&text=`          | `{ "device", "width", "height", "found", "elements": [...] }` gefunden per `text`, `resource_id`, `content_description` oder `class`, mit Grenzen. |
@@ -75,6 +81,12 @@ Sende JSON per `POST`. Die Felder im Body entsprechen den Argumenten der MCP-Too
 | `POST /install-apk`      | `path`, optional `serial`. Pfad muss absolut auf dem PC sein, auf `.apk` enden und existieren. Braucht control und wird protokolliert. |
 | `POST /clear-app-data`   | `package`, optional `serial`. Läuft mit `pm clear`. Braucht control und wird protokolliert. |
 | `POST /clipboard`        | `text`, optional `serial`. Setzt die Zwischenablage des Smartphones ohne Einfügen. Braucht die clipboard-Berechtigung. |
+| `POST /start-camera`     | Optional `serial`, `camera` (`front` oder `back`), `audio_only`, `audio_source` (`mic`, `output` oder `none`), `width`, `height`, `fps`, `sample_rate`, `channels` und `buffer_ms`. Braucht Kamera- oder Audio-Berechtigung. |
+| `POST /stop-camera`      | Optional `serial`. Stoppt die laufende Kamera- oder Audio-only-Sitzung.               |
+
+Makro-Endpunkte (`GET /api/v1/macros`, `POST /api/v1/run-macro`, `POST /api/v1/save-macro`, `GET /api/v1/export-macro`
+und `POST /api/v1/import-macro`) stehen unter [Makros](../macros/). Raum-Endpunkte stehen unter
+[Räume und viele Smartphones](../rooms-and-many-phones/).
 
 Koordinaten sind Pixel des neuesten Screenshots, mit `(0, 0)` oben links. Punkte außerhalb des Screenshots werden
 abgelehnt. Jede Aktion gibt `{ "device": ... }` zurück. Mit `then_ui_tree: true` enthält die Antwort zusätzlich

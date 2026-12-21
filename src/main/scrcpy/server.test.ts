@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_VIDEO_OPTIONS, parseForwardPort, randomScid, serverShellArgs, socketName } from "./server.js";
+import {
+  DEFAULT_VIDEO_OPTIONS,
+  cameraShellArgs,
+  parseForwardPort,
+  randomScid,
+  serverShellArgs,
+  socketName,
+} from "./server.js";
 
 describe("server helpers", () => {
   it("names the socket with the scid as 8 hex digits", () => {
@@ -42,5 +49,35 @@ describe("server helpers", () => {
     expect(parseForwardPort("27183\n")).toBe(27183);
     expect(() => parseForwardPort("")).toThrow(/no port/);
     expect(() => parseForwardPort("error: device offline")).toThrow(/no port/);
+  });
+
+  it("builds a camera-only, audio-only or combined session command", () => {
+    const video = cameraShellArgs("5.1", 0xabc, {
+      cameraFacing: "front",
+      cameraSize: "1280x720",
+      cameraFps: 30,
+      audio: false,
+    });
+    expect(video).toContain("video_source=camera");
+    expect(video).toContain("camera_fps=30");
+    expect(video).toContain("control=false");
+    expect(video).toContain("audio=false");
+
+    const audioOnly = cameraShellArgs("5.1", 0xabc, {
+      cameraFacing: "back",
+      cameraFps: 30,
+      video: false,
+      audio: true,
+      audioSource: "output",
+      audioBufferMs: 160,
+    });
+    expect(audioOnly).toContain("video=false");
+    expect(audioOnly).toContain("audio=true");
+    expect(audioOnly).toContain("audio_source=output");
+    expect(audioOnly).toContain("audio_codec=raw");
+    expect(audioOnly).toContain("audio_buffer=160");
+    expect(audioOnly).not.toContain("video_source=camera");
+    expect(audioOnly).not.toContain("camera_facing=back");
+    expect(audioOnly.some((arg) => arg.startsWith("video_bit_rate="))).toBe(false);
   });
 });

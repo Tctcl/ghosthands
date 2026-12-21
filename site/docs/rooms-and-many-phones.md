@@ -11,6 +11,10 @@ display with an app launched into it, so an agent can work there without touchin
 view shows every open phone screen and room as a smaller tile, and bulk actions run one macro on selected tiles in
 parallel.
 
+:::note
+Status: **Built, not yet tested on hardware.**
+:::
+
 ## Rooms
 
 A room is a scrcpy virtual display created with `new_display=WIDTHxHEIGHT/DPI`. Ghosthands starts the app inside it
@@ -59,6 +63,8 @@ Pick **Grid** in the top bar to see every open screen (phones and rooms) as redu
 - Every tile shows its status: **Running**, **Connecting**, **Reconnecting**, **Offline**, **Paused** or an error.
   Agent cursors and presence badges are still drawn on the tiles.
 - The header shows how many phones are offline. Open screens whose phone disappeared also count as offline.
+- A tile warns when the battery is at or below 20% or the battery temperature is at or above 40 °C. **Check
+  connection** opens connection diagnostics, per-device health and remembered Wi-Fi devices.
 - When a phone drops, its sessions reconnect on their own with the existing watchdog (after 1, 3 and 10 seconds). If
   the phone stays away, the tile reports offline until it returns.
 
@@ -73,6 +79,18 @@ selected**. Each selected screen runs the macro in parallel, and each run goes t
 - Pause (Ctrl+Alt+P) stops the macro steps on every screen.
 - Results stay per screen. A failure on one tile does not stop the others, and the bar reports how many screens ran
   and which step failed where.
+
+## Broadcast input
+
+Press **Send input to selected** with tiles selected to send your taps, swipes, scrolls, keys and text to every
+selected screen at once. A banner says how many screens receive the input. Taps and swipes are mapped by relative
+position on each screen, and each screen goes through its own device+display lock, cursor and action log line. Press
+the button again to stop broadcasting.
+
+Broadcast input, bulk macro runs and the Grid health warnings are built, not yet tested on hardware.
+
+Macros themselves are described in [Macros](../macros/). The HTTP API is described in [Script API](../script-api/),
+including the room endpoints.
 
 Macros themselves are described in [Macros](../macros/). The HTTP API is described in [Script API](../script-api/),
 including the new room endpoints.

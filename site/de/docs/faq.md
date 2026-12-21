@@ -43,35 +43,49 @@ Ja, solange adb auf deinem PC das Smartphone erreicht. Verbinde zuerst mit adb:
 
 Ghosthands listet das Smartphone mit dem Chip **Wi-Fi** und startet den Bildschirm wie bei einem USB-Gerät. Beide
 Geräte müssen im selben WLAN sein. Der Rescue-Modus hat **Pair over Wi-Fi**, das `adb pair` und `adb connect` für dich
-ausführt. WLAN-Geräte sind gebaut, aber auf Hardware ungetestet. Bricht die Verbindung ab, führe `adb connect`
-erneut aus.
+ausführt. WLAN-Geräte sind gebaut, aber auf Hardware ungetestet. Ghosthands merkt sich jedes WLAN-Gerät, mit dem es
+sich verbindet, und verbindet es bei einem Abbruch automatisch neu; öffne **Check connection**, um die
+Wiederverbindung aus- oder einzuschalten oder ein Gerät zu vergessen. Scheitert die Verbindung trotzdem, führe
+`adb connect` erneut aus. Gemerkte WLAN-Geräte sind gebaut, aber auf Hardware noch ungetestet.
+
+## Warum zeigt eine Banking-App oder eine andere geschützte App ein schwarzes Bild?
+
+Android setzt `FLAG_SECURE` auf manche Fenster, etwa Banking-Apps, Zahlungsseiten, Passwort-Manager und DRM-Videos.
+Android blockiert dann Screenshots und Bildschirmaufnahmen für dieses Fenster. Ghosthands zeigt dieses schwarze Bild.
+Es umgeht `FLAG_SECURE` nicht, und es gibt keine unterstützte Einstellung in Ghosthands, adb oder scrcpy, um die
+Aufnahme einzuschalten. Unter [Geschützte Bildschirme](../secure-screens/) steht, was möglich ist und was nicht.
 
 ## Warum zeigt Windows eine SmartScreen-Warnung?
 
-Der Windows-Installer ist noch nicht signiert. Beim ersten Start meldet SmartScreen möglicherweise **Windows
-protected your PC**. Klick auf **More info** und dann auf **Run anyway**. Die Signierung über die SignPath Foundation
-ist für das Open-Source-Projekt geplant. Bis sie freigegeben ist, bleiben die Installer unsigniert.
+Sobald die erste Version veröffentlicht ist, ist der Windows-Installer noch nicht signiert. Beim ersten Start meldet
+SmartScreen möglicherweise **Windows protected your PC**. Klick auf **More info** und dann auf **Run anyway**. Die
+Signierung über die SignPath Foundation ist für das Open-Source-Projekt geplant. Bis sie freigegeben ist, bleiben die
+Installer unsigniert.
 
 ## Was ist mit der Kamera unter Windows 10?
 
-Der Kamera-Kern läuft heute, ist aber auf echter Hardware noch ungetestet: eine Live-Vorschau der Smartphone-Kamera,
-die virtuelle Linux-Kamera mit v4l2loopback und ffmpeg sowie Audio über VB-Cable unter Windows und virtuelle
-PipeWire-Geräte unter Linux. Die virtuelle Kamera unter Windows ist gebaut (sie kompiliert und hat Unit-Tests) und mit
-echten Apps ungetestet. Unter Windows 11 nutzt der Helfer die eingebaute API für virtuelle Kameras
-(`MFCreateVirtualCamera`), ohne Fremdtreiber. Unter Windows 10 nutzt er einen DirectShow-Filter für virtuelle Kameras,
-bei der Installation einmal mit Admin-Rechten registriert. Apps, die nur Media Foundation nutzen, wie die
-Windows-Kamera-App, sehen ihn nicht. Apps mit DirectShow-Unterstützung, etwa OBS und viele Chat-Apps, können ihn
-nutzen. Audio nutzt VB-Cable unter Windows und virtuelle PipeWire-Geräte unter Linux. Ghosthands bündelt oder
-installiert nie einen Treiber. Die Anleitung steht unter
-[Kamera, Mikrofon und Lautsprecher](../camera-and-audio/).
+Der Kamera-Kern ist gebaut, aber auf echter Hardware noch ungetestet: eine Live-Vorschau der Smartphone-Kamera,
+Audio-only-Modus, Gerätenamen in den Namen der virtuellen Geräte, Optionen für Abtastrate, Kanäle und Puffer, die
+Treiber-Checkliste, die virtuelle Linux-Kamera mit v4l2loopback und ffmpeg sowie Audio über VB-Cable unter Windows und
+virtuelle PipeWire-Geräte unter Linux. Agenten und Skripte können den Kamerastatus abfragen und die Kamera oder den
+Audio-only-Modus starten oder stoppen; diese Tools sind ebenfalls gebaut, aber auf Hardware noch ungetestet. Die
+virtuelle Kamera unter Windows ist gebaut (sie kompiliert und hat Unit-Tests) und mit echten Apps ungetestet. Unter
+Windows 11 nutzt der Helfer die eingebaute API für virtuelle Kameras (`MFCreateVirtualCamera`), ohne Fremdtreiber.
+Unter Windows 10 nutzt er einen DirectShow-Filter für virtuelle Kameras, der laut Konfiguration bei der Installation
+einmal mit Admin-Rechten registriert wird. Apps, die nur Media Foundation nutzen, wie die Windows-Kamera-App, sehen
+ihn nicht. Apps mit DirectShow-Unterstützung, etwa OBS und viele Chat-Apps, können ihn nutzen. Audio nutzt VB-Cable
+unter Windows und virtuelle PipeWire-Geräte unter Linux. Ghosthands bündelt oder installiert nie einen Treiber. Die
+Anleitung steht unter [Kamera, Mikrofon und Lautsprecher](../camera-and-audio/).
 
 ## Worin unterscheidet sich Ghosthands von scrcpy?
 
 Ghosthands nutzt den Server von scrcpy auf dem Smartphone. scrcpy ist leichter und hat mehr Video-Optionen.
 Ghosthands ergänzt den Nutzungsmodus, Agenten über MCP mit Rechten, Cursorn, Pause und Aktionsprotokoll, Makros,
 den Spiele-Modus, Rooms und das Multi-Phone-Raster, den Kamera-Kern, den Rescue-Modus sowie die Script-API und SDKs.
-Spiel-Tools für Agenten, Kamera-Streams für Agenten und Installer stehen noch aus. Der ganze
-Vergleich steht unter [Vergleich mit scrcpy](../compared-with-scrcpy/).
+Spiel-Tools für Agenten und Live-Kamera-Streams für Agenten sind geplant; Kamera- und Audio-Steuerungstools sind
+gebaut, aber auf Hardware noch ungetestet. Installer sind geplant: Packaging ist konfiguriert, aber bis zur ersten
+Veröffentlichung gibt es keine Installer und keine Pakete. Der ganze Vergleich steht unter
+[Vergleich mit scrcpy](../compared-with-scrcpy/).
 
 ## Wie verhindere ich, dass Agenten unsichtbar handeln?
 
@@ -84,9 +98,10 @@ unter [Sicherheit](../security/).
 ## Wann sind die geplanten Funktionen fertig?
 
 Es gibt keine zugesagten Termine. Ghosthands ist früh dran und ändert sich oft. Die Statustabelle auf der
-Dokumentations-Startseite und die Roadmap auf der [Website](https://ghosthands.top/#roadmap) zeigen, was heute läuft
-und was kommt. Die Installer sind konfiguriert, aber die erste Veröffentlichung steht aus; bis dahin kannst du aus
-dem Quellcode starten. Siehe [Installation](../install/).
+Dokumentations-Startseite und der Stand auf der [Website](https://ghosthands.top/#roadmap) zeigen, was getestet ist,
+was gebaut aber auf Hardware noch ungetestet ist und was geplant ist. Packaging ist konfiguriert, aber bis zur ersten
+Veröffentlichung gibt es keine Installer und keine Pakete; bis dahin kannst du aus dem Quellcode starten. Siehe
+[Installation](../install/).
 
 ## Funktioniert Ghosthands mit einem Android-Emulator?
 

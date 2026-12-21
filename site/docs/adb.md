@@ -10,6 +10,10 @@ Ghosthands talks to Android phones and emulators through `adb`, from Google's An
 Ghosthands does not bundle adb. It uses one you already have, or downloads Google's copy into its own data folder
 when you ask it to.
 
+:::note
+Status: finding an existing adb is tested. The one-click download on Windows is **Built, not yet tested on hardware**.
+:::
+
 ## Where Ghosthands looks for adb
 
 Ghosthands checks these places, in order:

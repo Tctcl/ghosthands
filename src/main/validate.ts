@@ -9,7 +9,8 @@ import {
   macroStepListSchema,
   normalizedPointSchema,
 } from "../shared/macros.js";
-import type { ScreenInput } from "../shared/screen.js";
+import type { BroadcastInput, ScreenInput } from "../shared/screen.js";
+import { isWifiAddress } from "../shared/wifi.js";
 import { CLIENT_IDS } from "./clients/clients.js";
 
 /** adb serials: USB serials, host:port, emulator-NNNN, mDNS names with dots and underscores. */
@@ -55,6 +56,71 @@ export const screenInputSchema: z.ZodType<ScreenInput> = z.discriminatedUnion("k
   z.object({ kind: z.literal("hidText"), text: z.string().min(1).max(2000) }).strict(),
   z.object({ kind: z.literal("clipboard"), action: z.enum(["paste", "copy", "cut"]) }),
 ]);
+
+export const broadcastInputSchema: z.ZodType<BroadcastInput> = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("tap"), point: normalizedPointSchema }).strict(),
+  z
+    .object({
+      kind: z.literal("swipe"),
+      from: normalizedPointSchema,
+      to: normalizedPointSchema,
+      durationMs: z.number().int().min(50).max(10_000),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal("scroll"),
+      point: normalizedPointSchema,
+      dx: z.number().finite().min(-16).max(16),
+      dy: z.number().finite().min(-16).max(16),
+    })
+    .strict(),
+  z.object({ kind: z.literal("key"), keycode: z.number().int().min(0).max(400), ctrl: z.boolean() }).strict(),
+  z.object({ kind: z.literal("text"), text: z.string().min(1).max(2000) }).strict(),
+  z
+    .object({
+      kind: z.literal("hidKey"),
+      key: macroKeySchema,
+      modifiers: macroKeyModifiersSchema.optional(),
+    })
+    .strict(),
+  z.object({ kind: z.literal("hidText"), text: z.string().min(1).max(2000) }).strict(),
+]);
+
+export const broadcastRequestSchema = z
+  .object({
+    targets: z
+      .array(
+        z
+          .object({
+            serial: serialSchema,
+            display: roomIdSchema.optional(),
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(32),
+    input: broadcastInputSchema,
+  })
+  .strict();
+
+export const wifiDeviceAddressSchema = z
+  .string()
+  .max(300)
+  .refine(isWifiAddress, "a Wi-Fi device address such as 192.168.1.20:5555");
+
+export const wifiDeviceEnabledSchema = z
+  .object({
+    address: wifiDeviceAddressSchema,
+    enabled: z.boolean(),
+  })
+  .strict();
+
+export const wifiDeviceAddressRequestSchema = z
+  .object({
+    address: wifiDeviceAddressSchema,
+  })
+  .strict();
 
 /** A deep link or web URL: a lowercase scheme, no whitespace or quotes, at most 2000 characters. */
 export const uriSchema = z
@@ -249,12 +315,16 @@ export const cameraSourceSchema: z.ZodType<CameraSource> = z.discriminatedUnion(
 export const cameraSettingsSchema: z.ZodType<CameraSettings> = z
   .object({
     serial: serialSchema,
+    audioOnly: z.boolean(),
     camera: cameraSourceSchema,
     width: z.number().int().min(160).max(7680),
     height: z.number().int().min(120).max(4320),
     fps: z.number().int().min(1).max(120),
     mic: z.boolean(),
     phoneSpeaker: z.boolean(),
+    audioSampleRate: z.union([z.literal(48_000), z.literal(44_100), z.literal(32_000), z.literal(16_000)]),
+    audioChannels: z.union([z.literal(1), z.literal(2)]),
+    audioBufferMs: z.union([z.literal(40), z.literal(80), z.literal(160)]),
   })
   .strict();
 

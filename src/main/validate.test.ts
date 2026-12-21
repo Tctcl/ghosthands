@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  broadcastInputSchema,
+  broadcastRequestSchema,
   cameraSettingsSchema,
   clientIdSchema,
   configureClientsSchema,
@@ -8,6 +10,8 @@ import {
   rescueFolderSchema,
   screenInputSchema,
   serialSchema,
+  wifiDeviceAddressSchema,
+  wifiDeviceEnabledSchema,
   wifiPairSchema,
 } from "./validate.js";
 
@@ -65,20 +69,87 @@ describe("screenInputSchema", () => {
   });
 });
 
+describe("broadcastInputSchema", () => {
+  it("accepts normalized taps, swipes, scrolls, keys and text", () => {
+    for (const input of [
+      { kind: "tap", point: { x: 0.5, y: 0.25 } },
+      { kind: "swipe", from: { x: 0, y: 1 }, to: { x: 1, y: 0 }, durationMs: 300 },
+      { kind: "scroll", point: { x: 0.5, y: 0.5 }, dx: 0, dy: -3 },
+      { kind: "key", keycode: 4, ctrl: false },
+      { kind: "text", text: "hello" },
+      { kind: "hidKey", key: "right", modifiers: { alt: true } },
+      { kind: "hidText", text: "1234" },
+    ]) {
+      expect(broadcastInputSchema.safeParse(input).success).toBe(true);
+    }
+  });
+
+  it("rejects bad coordinates, device lists and unknown input", () => {
+    for (const input of [
+      { kind: "tap", point: { x: 1.5, y: 0.5 } },
+      { kind: "tap", point: { x: 0.5 } },
+      { kind: "swipe", from: { x: 0, y: 0 }, to: { x: 1, y: 1 }, durationMs: 10 },
+      { kind: "scroll", point: { x: 0.5, y: 0.5 }, dx: 0, dy: 100 },
+      { kind: "key", keycode: 4 },
+      { kind: "text", text: "" },
+      { kind: "hidKey", key: "volume" },
+      { kind: "clipboard", action: "paste" },
+    ]) {
+      expect(broadcastInputSchema.safeParse(input).success).toBe(false);
+    }
+    expect(
+      broadcastRequestSchema.safeParse({
+        targets: [{ serial: "SERIAL1" }, { serial: "192.168.1.20:5555", display: "room-1" }],
+        input: { kind: "tap", point: { x: 0.5, y: 0.5 } },
+      }).success,
+    ).toBe(true);
+    expect(broadcastRequestSchema.safeParse({ targets: [], input: { kind: "key", keycode: 4, ctrl: false } }).success).toBe(
+      false,
+    );
+    expect(
+      broadcastRequestSchema.safeParse({
+        targets: [{ serial: "bad serial" }],
+        input: { kind: "key", keycode: 4, ctrl: false },
+      }).success,
+    ).toBe(false);
+    expect(
+      broadcastRequestSchema.safeParse({
+        targets: Array.from({ length: 33 }, (_, i) => ({ serial: `S${i}` })),
+        input: { kind: "key", keycode: 4, ctrl: false },
+      }).success,
+    ).toBe(false);
+  });
+});
+
+describe("Wi-Fi device schemas", () => {
+  it("validates addresses and toggle messages", () => {
+    expect(wifiDeviceAddressSchema.safeParse("192.168.1.20:5555").success).toBe(true);
+    expect(wifiDeviceEnabledSchema.safeParse({ address: "phone.local:37099", enabled: true }).success).toBe(true);
+    expect(wifiDeviceEnabledSchema.safeParse({ address: "192.168.1.20", enabled: true }).success).toBe(false);
+    expect(wifiDeviceEnabledSchema.safeParse({ address: "192.168.1.20:5555", enabled: "yes" }).success).toBe(false);
+    expect(wifiDeviceEnabledSchema.safeParse({ address: "192.168.1.20:5555" }).success).toBe(false);
+  });
+});
+
 describe("cameraSettingsSchema", () => {
   const valid = {
     serial: "SERIAL1",
+    audioOnly: false,
     camera: { kind: "facing", facing: "back" },
     width: 1280,
     height: 720,
     fps: 30,
     mic: true,
     phoneSpeaker: false,
+    audioSampleRate: 48_000,
+    audioChannels: 2,
+    audioBufferMs: 80,
   };
 
   it("accepts facing or listed camera ids", () => {
     expect(cameraSettingsSchema.safeParse(valid).success).toBe(true);
     expect(cameraSettingsSchema.safeParse({ ...valid, camera: { kind: "id", id: "0,2" } }).success).toBe(true);
+    expect(cameraSettingsSchema.safeParse({ ...valid, audioOnly: true, audioSampleRate: 44_100, audioChannels: 1, audioBufferMs: 160 }).success).toBe(true);
   });
 
   it("rejects invalid camera sources and out-of-range sizes", () => {
@@ -90,6 +161,10 @@ describe("cameraSettingsSchema", () => {
       { ...valid, height: 9999 },
       { ...valid, fps: 0 },
       { ...valid, mic: "yes" },
+      { ...valid, audioOnly: "no" },
+      { ...valid, audioSampleRate: 22_050 },
+      { ...valid, audioChannels: 3 },
+      { ...valid, audioBufferMs: 20 },
       { ...valid, extra: true },
     ]) {
       expect(cameraSettingsSchema.safeParse(input).success).toBe(false);
