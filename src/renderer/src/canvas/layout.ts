@@ -316,6 +316,77 @@ export function resizePanel(layout: RoomLayout, panelId: string, w: number, h: n
   return replacePanel(layout, panelId, { ...panel, rect: { ...rect, x: panel.rect.x, y: panel.rect.y }, pinned: true });
 }
 
+/** Which edge or corner of a panel a resize drag pulls. */
+export type ResizeEdge = "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw";
+
+/**
+ * The rect a resize drag asks for, pulling one edge or corner by whole cells while the
+ * opposite side stays put. The result keeps at least one cell and stays inside the grid.
+ */
+export function resizeRectByEdge(
+  origin: CellRect,
+  edge: ResizeEdge,
+  dCols: number,
+  dRows: number,
+  grid: GridSize,
+): CellRect {
+  const dx = toInt(dCols, 0);
+  const dy = toInt(dRows, 0);
+  let { x, y, w, h } = origin;
+  if (edge.includes("e")) w = origin.w + dx;
+  if (edge.includes("s")) h = origin.h + dy;
+  if (edge.includes("w")) {
+    x = origin.x + dx;
+    w = origin.w - dx;
+  }
+  if (edge.includes("n")) {
+    y = origin.y + dy;
+    h = origin.h - dy;
+  }
+  if (w < 1) {
+    if (edge.includes("w")) x = origin.x + origin.w - 1;
+    w = 1;
+  }
+  if (h < 1) {
+    if (edge.includes("n")) y = origin.y + origin.h - 1;
+    h = 1;
+  }
+  if (x < 0) {
+    if (edge.includes("w")) w += x;
+    x = 0;
+  }
+  if (y < 0) {
+    if (edge.includes("n")) h += y;
+    y = 0;
+  }
+  if (x + w > grid.cols) {
+    if (edge.includes("w")) x = grid.cols - w;
+    else w = grid.cols - x;
+  }
+  if (y + h > grid.rows) {
+    if (edge.includes("n")) y = grid.rows - h;
+    else h = grid.rows - y;
+  }
+  w = clamp(w, 1, grid.cols);
+  h = clamp(h, 1, grid.rows);
+  x = clamp(x, 0, grid.cols - w);
+  y = clamp(y, 0, grid.rows - h);
+  return { x, y, w, h };
+}
+
+/** Puts a panel at an exact rect, keeping it inside the grid and clear of other panels. */
+export function setPanelRect(layout: RoomLayout, panelId: string, rect: CellRect): RoomLayout {
+  const panel = findPanel(layout, panelId);
+  if (panel === undefined) return layout;
+  const clamped = clampRect(rect, layout.grid);
+  const others = layout.panels.filter((item) => item.id !== panelId).map((item) => item.rect);
+  if (others.some((other) => rectsOverlap(clamped, other))) return layout;
+  const same =
+    clamped.x === panel.rect.x && clamped.y === panel.rect.y && clamped.w === panel.rect.w && clamped.h === panel.rect.h;
+  if (same && panel.pinned) return layout;
+  return replacePanel(layout, panelId, { ...panel, rect: clamped, pinned: true });
+}
+
 /** Changes the grid size and reflows only auto-placed panels; pinned panels stay where the user put them. */
 export function setGridSize(layout: RoomLayout, cols: number, rows: number): RoomLayout {
   const grid = clampGrid({ cols, rows });

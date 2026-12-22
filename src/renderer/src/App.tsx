@@ -35,18 +35,19 @@ import { MainArea } from "./MainArea";
 import { SetupFlow, type SetupFlowProps } from "./onboarding/SetupFlow";
 import { useOnboarding } from "./onboarding/useOnboarding";
 import { PermissionDialog } from "./PermissionDialog";
-import { Sidebar, deviceScreens } from "./Sidebar";
+import { Sidebar, deviceScreens, type DeviceScreenOption } from "./Sidebar";
 import { mergeTimeline, userActivityEntry } from "./timeline";
 import { TopBar } from "./TopBar";
 import { useAgents } from "./useAgents";
 import { useControl } from "./useControl";
+import { useMacros } from "./useMacros";
 import { useDevices } from "./useDevices";
 import { AgentPermissionPrompt } from "./agentchat/AgentPermissionPrompt";
 import { AskAgentPanel } from "./agentchat/AskAgentPanel";
 import { useAcpPermissions } from "./agentchat/useAcpPermissions";
 import { useDetectedAgents } from "./agentchat/useDetectedAgents";
 import { AudioRoutingView } from "./audio/AudioRoutingView";
-import { displayForScreenRef, displayScreenRef } from "./canvas/screens";
+import { cameraScreenRef, displayForScreenRef, displayScreenRef, switchScreenRef } from "./canvas/screens";
 import { useCanvasRoom } from "./canvas/useCanvasRoom";
 import { MacrosAgentsView } from "./macros/MacrosAgentsView";
 import { SettingsPage } from "./settings/SettingsPage";
@@ -123,6 +124,17 @@ export function App() {
   const deviceLooks = useDeviceLooks();
   const looks = deviceLooks.looks;
   const refreshLooks = deviceLooks.refresh;
+  // One row per physical device: the same phone over USB and Wi-Fi shares a hardware id, so it
+  // is listed once (preferring a ready connection) instead of twice.
+  const visibleDevices = useMemo(() => {
+    const byIdentity = new Map<string, Device>();
+    for (const device of devices) {
+      const identity = looks[device.serial]?.hardwareId ?? device.serial;
+      const existing = byIdentity.get(identity);
+      if (existing === undefined || (!isReady(existing) && isReady(device))) byIdentity.set(identity, device);
+    }
+    return [...byIdentity.values()];
+  }, [devices, looks]);
   const serialKey = devices.map((device) => `${device.serial}:${device.state}`).join(" ");
   useEffect(() => {
     void refreshLooks();
@@ -140,6 +152,24 @@ export function App() {
     roomRef.current.addPanel(displayScreenRef(serial, display, name));
     dispatchRoute({ type: "open-canvas" });
   }, []);
+  // Adds the panel the sidebar or command bar asked for, keeping camera and Switch screens
+  // distinct from the device's display (so "Front camera" opens the camera, not the screen).
+  const addDeviceScreen = useCallback((option: DeviceScreenOption) => {
+    const device = devicesRef.current.find((item) => item.serial === option.serial);
+    const name = device === undefined ? option.serial : displayName(device);
+    const ref =
+      option.kind === "camera-front"
+        ? cameraScreenRef(option.serial, "front", name)
+        : option.kind === "camera-back"
+          ? cameraScreenRef(option.serial, "back", name)
+          : option.kind === "switch"
+            ? switchScreenRef(option.serial, name)
+            : option.kind === "virtual"
+              ? displayScreenRef(option.serial, option.display, name, "virtual display")
+              : displayScreenRef(option.serial, MAIN_DISPLAY, name);
+    roomRef.current.addPanel(ref);
+    dispatchRoute({ type: "open-canvas" });
+  }, []);
   const closeScreen = useCallback((serial: string, display: string) => {
     const panel = panelFor(serial, display);
     if (panel !== undefined) roomRef.current.removePanel(panel.id);
@@ -151,6 +181,7 @@ export function App() {
 
   const agents = useAgents(openScreen, closeScreen, selectForAgent);
   const control = useControl();
+  const macros = useMacros();
   const paused = agents.state?.paused === true;
   const now = useNow();
 
@@ -538,7 +569,7 @@ export function App() {
   const commandItems = commandOpen
     ? buildCommandCatalog({
         quick: quickActions,
-        devices: devices.map((device) => {
+        devices: visibleDevices.map((device) => {
           const look = resolveDeviceLook(device, looks);
           return {
             serial: device.serial,
@@ -549,7 +580,7 @@ export function App() {
             onOpen: () => openDeviceWorkspace(device.serial),
           };
         }),
-        screens: devices.flatMap((device) => {
+        screens: visibleDevices.flatMap((device) => {
           const look = resolveDeviceLook(device, looks);
           return deviceScreens(device, agents.rooms).map((screen) => ({
             id: screen.id,
@@ -558,9 +589,25 @@ export function App() {
             icon: screen.icon,
             keywords: [look.nickname, device.serial, ...(screen.room === undefined ? [] : [screen.room.app])],
             onAdd: () => {
-              openScreen(screen.serial, screen.display);
+              addDeviceScreen(screen);
             },
           }));
+        }),
+        macros: macros.macros.map((macro) => {
+          const preferred =
+            controlSerial !== undefined && devices.some((device) => device.serial === controlSerial && isReady(device))
+              ? controlSerial
+              : devices.find((device) => isReady(device))?.serial;
+          return {
+            id: macro.id,
+            name: macro.name,
+            subtitle: preferred === undefined ? "Connect a device to run" : "Run on the selected device",
+            disabled: preferred === undefined,
+            run: () => {
+              if (preferred === undefined) return;
+              void macros.run(preferred, macro.id).catch(() => undefined);
+            },
+          };
         }),
         onOpenSettings: openSettings,
         onOpenAudio: () => openAudio("all"),
@@ -603,14 +650,14 @@ export function App() {
 
       <Sidebar
         result={result}
-        devices={devices}
+        devices={visibleDevices}
         looks={looks}
         rooms={agents.rooms}
         openScreens={openPanels}
         selectedSerial={controlSerial}
         collapsed={layout.sidebarCollapsed}
         onOpenWorkspace={(serial) => openDeviceWorkspace(serial)}
-        onAddPanel={(screen) => openScreen(screen.serial, screen.display)}
+        onAddPanel={addDeviceScreen}
         onOpenMacros={openMacros}
         onOpenAgents={openAgents}
         onToggleCollapse={() => onLayoutAction({ type: "toggle-sidebar" })}

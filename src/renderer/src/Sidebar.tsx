@@ -186,11 +186,8 @@ export function Sidebar({
               );
             })}
           </div>
-          <div className="rail-section-label" aria-hidden="true">
-            Macros +
-            <br />
-            agents
-          </div>
+          <div className="rail-divider" role="separator" aria-label="Macros and agents" />
+
           <div className="rail-devices" role="group" aria-label="Macros and agents">
             <button
               type="button"

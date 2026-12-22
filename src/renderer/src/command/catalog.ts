@@ -53,10 +53,19 @@ export interface CommandScreenInput {
   readonly onAdd: () => void;
 }
 
+export interface CommandMacroInput {
+  readonly id: string;
+  readonly name: string;
+  readonly subtitle: string;
+  readonly disabled: boolean;
+  readonly run: () => void;
+}
+
 export interface CommandCatalogInput {
   readonly quick: readonly CommandQuickInput[];
   readonly devices: readonly CommandDeviceInput[];
   readonly screens: readonly CommandScreenInput[];
+  readonly macros: readonly CommandMacroInput[];
   readonly onOpenSettings: (section: string) => void;
   readonly onOpenAudio: () => void;
   readonly onOpenMacros: () => void;
@@ -112,6 +121,19 @@ export function buildCommandCatalog(input: CommandCatalogInput): CommandItem[] {
       keywords: ["screen", "panel", "add panel", ...screen.keywords],
       hint: "Add panel",
       run: screen.onAdd,
+    });
+  }
+
+  for (const macro of input.macros) {
+    items.push({
+      id: `macro:${macro.id}`,
+      group: "action",
+      title: macro.name,
+      subtitle: macro.subtitle,
+      icon: "play",
+      keywords: ["macro", "run macro", "play", "automation", macro.name],
+      hint: macro.disabled ? "Connect a device" : "Run macro",
+      run: macro.run,
     });
   }
 

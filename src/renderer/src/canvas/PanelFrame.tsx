@@ -21,7 +21,7 @@ import type { ControlView } from "../useControl";
 import { CanvasCameraView } from "./CameraView";
 import { SpeakerIcon, WarningIcon, DisplayIcon } from "./CanvasIcons";
 import { InlinePermissionPrompt } from "./InlinePrompt";
-import type { CanvasPanel } from "./layout";
+import type { CanvasPanel, ResizeEdge } from "./layout";
 import { CanvasNavBar } from "./NavBar";
 import {
   displayForScreenRef,
@@ -42,6 +42,18 @@ export interface PanelPrompt {
 }
 
 export type PanelSourceTarget = "screen" | "front" | "back";
+
+const RESIZE_EDGES: readonly ResizeEdge[] = ["n", "s", "e", "w", "ne", "nw", "se", "sw"];
+const RESIZE_EDGE_LABELS: Readonly<Record<ResizeEdge, string>> = {
+  n: "top",
+  s: "bottom",
+  e: "right",
+  w: "left",
+  ne: "top right",
+  nw: "top left",
+  se: "bottom right",
+  sw: "bottom left",
+};
 
 export function PanelFrame({
   panel,
@@ -90,7 +102,7 @@ export function PanelFrame({
   readonly onOpenWorkspace: (deviceKey: string) => void;
   readonly onUserInput: (serial: string) => void;
   readonly onMoveStart: (panelId: string, event: ReactPointerEvent<HTMLElement>) => void;
-  readonly onResizeStart: (panelId: string, event: ReactPointerEvent<HTMLElement>) => void;
+  readonly onResizeStart: (panelId: string, event: ReactPointerEvent<HTMLElement>, edge: ResizeEdge) => void;
 }) {
   const screen = panel.screen;
   const display = displayForScreenRef(screen);
@@ -523,19 +535,22 @@ export function PanelFrame({
         ))}
       </div>
 
-      <button
-        type="button"
-        className="panel-resize"
-        aria-label="Resize panel"
-        title="Drag to resize"
-        data-no-drag="true"
-        onPointerDown={(event) => {
-          if (event.button !== 0) return;
-          event.stopPropagation();
-          onSelect(panel.id);
-          onResizeStart(panel.id, event);
-        }}
-      />
+      {RESIZE_EDGES.map((edge) => (
+        <span
+          key={edge}
+          className={`panel-resize edge-${edge}`}
+          role="separator"
+          aria-label={`Resize panel from the ${RESIZE_EDGE_LABELS[edge]}`}
+          title="Drag to resize"
+          data-no-drag="true"
+          onPointerDown={(event) => {
+            if (event.button !== 0) return;
+            event.stopPropagation();
+            onSelect(panel.id);
+            onResizeStart(panel.id, event, edge);
+          }}
+        />
+      ))}
     </section>
   );
 }

@@ -8,9 +8,11 @@ import {
   saveRoomLayout,
   selectPanel as selectPanelInLayout,
   setGridSize as setGridSizeInLayout,
+  setPanelRect as setPanelRectInLayout,
   setPanelScreen as setPanelScreenInLayout,
   type CanvasPanel,
   type CanvasStorage,
+  type CellRect,
   type GridSize,
   type RoomLayout,
 } from "./layout";
@@ -24,6 +26,7 @@ export interface CanvasRoomActions {
   readonly select: (panelId: string | undefined) => void;
   readonly movePanel: (panelId: string, x: number, y: number) => void;
   readonly resizePanel: (panelId: string, w: number, h: number) => void;
+  readonly setPanelRect: (panelId: string, rect: CellRect) => void;
   readonly setGridSize: (cols: number, rows: number) => void;
   readonly setPanelScreen: (panelId: string, screen: ScreenRef) => void;
 }
@@ -73,6 +76,7 @@ function createStore(roomId: string): RoomStore {
     select: (panelId) => update(selectPanelInLayout(layout, panelId)),
     movePanel: (panelId, x, y) => update(movePanelInLayout(layout, panelId, x, y)),
     resizePanel: (panelId, w, h) => update(resizePanelInLayout(layout, panelId, w, h)),
+    setPanelRect: (panelId, rect) => update(setPanelRectInLayout(layout, panelId, rect)),
     setGridSize: (cols, rows) => update(setGridSizeInLayout(layout, cols, rows)),
     setPanelScreen: (panelId, screen) => {
       startedScreens.add(screen.id);

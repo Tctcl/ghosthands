@@ -12,12 +12,14 @@ import {
   rectsOverlap,
   removePanel,
   resizePanel,
+  resizeRectByEdge,
   ROOM_STORAGE_PREFIX,
   roomStorageKey,
   saveRoomLayout,
   selectPanel,
   serializeRoomLayout,
   setGridSize,
+  setPanelRect,
   setPanelScreen,
   type CanvasPanel,
   type CanvasStorage,
@@ -326,6 +328,54 @@ describe("per-room storage", () => {
     }))).toEqual({
       grid: { cols: 8, rows: 1 },
       panels: [{ id: "ok", screen: PIXEL, rect: { x: 0, y: 0, w: 1, h: 1 }, pinned: true }],
+    });
+  });
+
+  describe("resizeRectByEdge", () => {
+    const grid: GridSize = { cols: 4, rows: 4 };
+    const origin = { x: 1, y: 1, w: 2, h: 2 };
+
+    it("grows the east and south edges without moving the origin", () => {
+      expect(resizeRectByEdge(origin, "e", 1, 0, grid)).toEqual({ x: 1, y: 1, w: 3, h: 2 });
+      expect(resizeRectByEdge(origin, "se", 1, 1, grid)).toEqual({ x: 1, y: 1, w: 3, h: 3 });
+    });
+
+    it("moves the origin when the west or north edge is pulled", () => {
+      expect(resizeRectByEdge(origin, "w", -1, 0, grid)).toEqual({ x: 0, y: 1, w: 3, h: 2 });
+      expect(resizeRectByEdge(origin, "n", 0, -1, grid)).toEqual({ x: 1, y: 0, w: 2, h: 3 });
+    });
+
+    it("keeps at least one cell when an edge is pushed past the opposite side", () => {
+      expect(resizeRectByEdge(origin, "w", 5, 0, grid)).toEqual({ x: 2, y: 1, w: 1, h: 2 });
+      expect(resizeRectByEdge(origin, "n", 0, 5, grid)).toEqual({ x: 1, y: 2, w: 2, h: 1 });
+    });
+
+    it("stays inside the grid", () => {
+      expect(resizeRectByEdge(origin, "se", 9, 9, grid)).toEqual({ x: 1, y: 1, w: 3, h: 3 });
+      expect(resizeRectByEdge(origin, "nw", -9, -9, grid)).toEqual({ x: 0, y: 0, w: 3, h: 3 });
+    });
+  });
+
+  describe("setPanelRect", () => {
+    it("places a panel at the requested rect and pins it", () => {
+      const start = layoutOf({ cols: 4, rows: 4 }, [panel("a", PIXEL, 0, 0, 1, 1)]);
+      const next = setPanelRect(start, "a", { x: 1, y: 1, w: 2, h: 2 });
+      expect(next.panels[0]).toEqual({ id: "a", screen: PIXEL, rect: { x: 1, y: 1, w: 2, h: 2 }, pinned: true });
+    });
+
+    it("rejects a rect that would overlap another panel", () => {
+      const start = layoutOf({ cols: 4, rows: 4 }, [
+        panel("a", PIXEL, 0, 0, 1, 1),
+        panel("b", PIXEL_VIRTUAL, 2, 0, 1, 1),
+      ]);
+      const next = setPanelRect(start, "a", { x: 0, y: 0, w: 3, h: 1 });
+      expect(next).toBe(start);
+    });
+
+    it("clamps a rect that runs past the grid", () => {
+      const start = layoutOf({ cols: 4, rows: 4 }, [panel("a", PIXEL, 2, 2, 1, 1)]);
+      const next = setPanelRect(start, "a", { x: 2, y: 2, w: 9, h: 9 });
+      expect(next.panels[0]?.rect).toEqual({ x: 0, y: 0, w: 4, h: 4 });
     });
   });
 

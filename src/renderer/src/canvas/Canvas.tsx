@@ -23,9 +23,11 @@ import {
   MIN_GRID,
   movePanel as movePanelInLayout,
   nextPanelSelection,
-  resizePanel as resizePanelInLayout,
+  resizeRectByEdge,
+  setPanelRect as setPanelRectInLayout,
   type CanvasDirection,
   type CellRect,
+  type ResizeEdge,
 } from "./layout";
 import { PanelFrame, type PanelPrompt, type PanelSourceTarget } from "./PanelFrame";
 import {
@@ -56,6 +58,7 @@ interface DragState {
   readonly startX: number;
   readonly startY: number;
   readonly origin: CellRect;
+  readonly edge?: ResizeEdge;
 }
 
 interface DragPreview {
@@ -117,7 +120,7 @@ export function Canvas({ roomId, agents, looks, onOpenAudio, onOpenWorkspace }: 
   const roomRef = useRef(room);
   const removePanelRef = useRef(room.removePanel);
   const movePanelRef = useRef(room.movePanel);
-  const resizePanelRef = useRef(room.resizePanel);
+  const setPanelRectRef = useRef(room.setPanelRect);
   const selectRef = useRef(room.select);
 
   useEffect(() => {
@@ -128,7 +131,7 @@ export function Canvas({ roomId, agents, looks, onOpenAudio, onOpenWorkspace }: 
     roomRef.current = room;
     removePanelRef.current = room.removePanel;
     movePanelRef.current = room.movePanel;
-    resizePanelRef.current = room.resizePanel;
+    setPanelRectRef.current = room.setPanelRect;
     selectRef.current = room.select;
   });
 
@@ -195,7 +198,7 @@ export function Canvas({ roomId, agents, looks, onOpenAudio, onOpenWorkspace }: 
   }, []);
 
   const beginDrag = useCallback(
-    (kind: "move" | "resize", panelId: string, event: ReactPointerEvent<HTMLElement>) => {
+    (kind: "move" | "resize", panelId: string, event: ReactPointerEvent<HTMLElement>, edge?: ResizeEdge) => {
       const panel = layoutRef.current.panels.find((item) => item.id === panelId);
       if (panel === undefined) return;
       event.preventDefault();
@@ -211,6 +214,7 @@ export function Canvas({ roomId, agents, looks, onOpenAudio, onOpenWorkspace }: 
         startX: event.clientX,
         startY: event.clientY,
         origin: panel.rect,
+        ...(edge === undefined ? {} : { edge }),
       };
       const preview: DragPreview = { kind, panelId, rect: panel.rect };
       previewRef.current = preview;
@@ -223,7 +227,8 @@ export function Canvas({ roomId, agents, looks, onOpenAudio, onOpenWorkspace }: 
     [beginDrag],
   );
   const onResizeStart = useCallback(
-    (panelId: string, event: ReactPointerEvent<HTMLElement>) => beginDrag("resize", panelId, event),
+    (panelId: string, event: ReactPointerEvent<HTMLElement>, edge: ResizeEdge) =>
+      beginDrag("resize", panelId, event, edge),
     [beginDrag],
   );
 
@@ -256,9 +261,8 @@ export function Canvas({ roomId, agents, looks, onOpenAudio, onOpenWorkspace }: 
         const next = movePanelInLayout(layoutRef.current, drag.panelId, x, y);
         rect = next.panels.find((panel) => panel.id === drag.panelId)?.rect ?? drag.origin;
       } else {
-        const w = clampValue(drag.origin.w + Math.round(dx), 1, grid.cols - drag.origin.x);
-        const h = clampValue(drag.origin.h + Math.round(dy), 1, grid.rows - drag.origin.y);
-        const next = resizePanelInLayout(layoutRef.current, drag.panelId, w, h);
+        const wanted = resizeRectByEdge(drag.origin, drag.edge ?? "se", Math.round(dx), Math.round(dy), grid);
+        const next = setPanelRectInLayout(layoutRef.current, drag.panelId, wanted);
         rect = next.panels.find((panel) => panel.id === drag.panelId)?.rect ?? drag.origin;
       }
       const preview: DragPreview = { kind: drag.kind, panelId: drag.panelId, rect };
@@ -274,7 +278,7 @@ export function Canvas({ roomId, agents, looks, onOpenAudio, onOpenWorkspace }: 
       setDragPreview(undefined);
       if (preview === undefined) return;
       if (drag.kind === "move") movePanelRef.current(drag.panelId, preview.rect.x, preview.rect.y);
-      else resizePanelRef.current(drag.panelId, preview.rect.w, preview.rect.h);
+      else setPanelRectRef.current(drag.panelId, preview.rect);
     };
     window.addEventListener("pointermove", onPointerMove);
     window.addEventListener("pointerup", finish);
