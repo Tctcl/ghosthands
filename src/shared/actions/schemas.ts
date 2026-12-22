@@ -8,6 +8,7 @@ import {
   macroStepListSchema,
   normalizedPointSchema,
 } from "../macros.js";
+import { deviceOrientationSchema } from "../orientation.js";
 import { isWifiAddress } from "../wifi.js";
 
 /** adb serials: USB serials, host:port, emulator-NNNN, mDNS names with dots and underscores. */
@@ -427,6 +428,14 @@ export const screenQualityInputSchema = z
     serial: serialSchema,
     display: roomIdSchema.optional(),
     quality: z.enum(["full", "grid"]),
+  })
+  .strict();
+
+export const setOrientationInputSchema = z
+  .object({
+    serial: serialSchema.optional(),
+    device: serialSchema.optional(),
+    orientation: deviceOrientationSchema,
   })
   .strict();
 

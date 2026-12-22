@@ -4,6 +4,7 @@ import "@fontsource-variable/geist-mono";
 import "./styles/tokens.css";
 import "./styles/app.css";
 import "./styles/shell.css";
+import "./styles/onboarding.css";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";

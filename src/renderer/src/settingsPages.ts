@@ -1,11 +1,11 @@
 import type { IconName } from "./Icons";
 
 export const SETTINGS_PAGES = [
+  { id: "general", label: "General", icon: "sliders" },
+  { id: "phone", label: "Phone, video and audio", icon: "phone" },
   { id: "agents", label: "Agents and MCP", icon: "key" },
-  { id: "configure", label: "Configure agents", icon: "terminal" },
   { id: "scripts", label: "Script API and SDKs", icon: "code" },
-  { id: "devices", label: "Devices and adb", icon: "usb" },
-  { id: "appearance", label: "Appearance", icon: "sun" },
+  { id: "privacy", label: "Privacy and logs", icon: "shield" },
   { id: "about", label: "About", icon: "info" },
 ] as const satisfies readonly { readonly id: string; readonly label: string; readonly icon: IconName }[];
 

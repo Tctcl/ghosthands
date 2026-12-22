@@ -120,22 +120,59 @@ export const AndroidKey = {
   appSwitch: 187,
 } as const;
 
-/**
- * Maps a pointer position on the displayed video to video pixels, clamped to the frame.
- * `rect` is the element's box on screen; the video fills it exactly (same aspect ratio).
- */
+/** Clockwise rotation of the displayed video in degrees. */
+export type QuarterTurn = 0 | 90 | 180 | 270;
+
 function clamp(value: number, max: number): number {
   return Math.min(Math.max(value, 0), max - 1);
 }
 
+function clamp01(value: number): number {
+  return Math.min(1, Math.max(0, value));
+}
+
+/**
+ * Maps a pointer position on the displayed video to fractions of the video frame, clamped
+ * to 0..1. `rect` is the displayed video's bounding box on screen. When the view is rotated
+ * clockwise, the box is the rotated video's bounding box, so the coordinates are unrotated
+ * back into the video frame before scaling.
+ */
+export function toVideoNormalized(
+  clientX: number,
+  clientY: number,
+  rect: { readonly left: number; readonly top: number; readonly width: number; readonly height: number },
+  rotation: QuarterTurn = 0,
+): { readonly x: number; readonly y: number } {
+  if (rect.width <= 0 || rect.height <= 0) return { x: 0, y: 0 };
+  const sx = clamp01((clientX - rect.left) / rect.width);
+  const sy = clamp01((clientY - rect.top) / rect.height);
+  switch (rotation) {
+    case 0:
+      return { x: sx, y: sy };
+    case 90:
+      return { x: sy, y: 1 - sx };
+    case 180:
+      return { x: 1 - sx, y: 1 - sy };
+    case 270:
+      return { x: 1 - sy, y: sx };
+  }
+}
+
+/**
+ * Maps a pointer position on the displayed video to video pixels, clamped to the frame.
+ * `rect` is the displayed video's box on screen; the video fills it at its aspect ratio
+ * (scaled by the stage fit), optionally rotated clockwise.
+ */
 export function toVideoPosition(
   clientX: number,
   clientY: number,
-  rect: { left: number; top: number; width: number; height: number },
-  video: { width: number; height: number },
+  rect: { readonly left: number; readonly top: number; readonly width: number; readonly height: number },
+  video: { readonly width: number; readonly height: number },
+  rotation: QuarterTurn = 0,
 ): { x: number; y: number } {
+  const point = toVideoNormalized(clientX, clientY, rect, rotation);
   return {
-    x: clamp(Math.round(((clientX - rect.left) / rect.width) * video.width), video.width),
-    y: clamp(Math.round(((clientY - rect.top) / rect.height) * video.height), video.height),
+    x: clamp(Math.round(point.x * video.width), video.width),
+    y: clamp(Math.round(point.y * video.height), video.height),
   };
 }

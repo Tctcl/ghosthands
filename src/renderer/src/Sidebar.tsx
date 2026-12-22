@@ -121,7 +121,7 @@ export function Sidebar({
           <div className="side-adb-note">
             <p className="small">adb isn't working.</p>
             <button type="button" className="btn sm" onClick={onOpenDevicesSettings}>
-              Fix in Devices and adb
+              Fix in Phone, video and audio
             </button>
           </div>
         ) : devices.length === 0 ? (

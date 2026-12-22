@@ -8,7 +8,15 @@ const PLATFORM_TOOLS_DOWNLOAD_URL = "https://dl.google.com/android/repository/pl
  * Shown beside the sidebar's "adb isn't working" notice. Offers the one-click download
  * of Google's platform-tools after showing Google's terms once.
  */
-export function AdbSetup({ error }: { error?: string | undefined }) {
+export function AdbSetup({
+  error,
+  onDownloaded,
+  onInstalled,
+}: {
+  error?: string | undefined;
+  onDownloaded?: () => void;
+  onInstalled?: () => void;
+}) {
   const [info, setInfo] = useState<AdbSetupInfo>();
   const [asking, setAsking] = useState(false);
   const [downloading, setDownloading] = useState(false);
@@ -36,6 +44,8 @@ export function AdbSetup({ error }: { error?: string | undefined }) {
         setInfo((current) =>
           current === undefined ? current : { ...current, installed: true, termsAccepted: true },
         );
+        onDownloaded?.();
+        onInstalled?.();
       } else {
         setFailure(result.error);
       }

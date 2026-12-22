@@ -10,6 +10,10 @@ files:
 extraResources:
   - from: resources/scrcpy-server
     to: scrcpy-server
+publish:
+  provider: github
+  owner: Tctcl
+  repo: ghosthands
 win:
   icon: build/icon.ico
   extraResources:
@@ -29,10 +33,19 @@ nsis:
   include: build/installer.nsh
   oneClick: false
   perMachine: false
+  allowElevation: false
   allowToChangeInstallationDirectory: true
   createDesktopShortcut: true
   createStartMenuShortcut: true
   shortcutName: Ghosthands
+  runAfterFinish: true
+  deleteAppDataOnUninstall: false
+  license: LICENSE
+  installerSidebar: nsis/installerSidebar.bmp
+  uninstallerSidebar: nsis/uninstallerSidebar.bmp
+  installerHeader: nsis/installerHeader.bmp
+  installerIcon: nsis/installerIcon.ico
+  uninstallerIcon: nsis/uninstallerIcon.ico
 linux:
   icon: build/icons
   category: Utility
@@ -52,3 +65,7 @@ linux:
       arch:
         - x64
   artifactName: ${productName}-${version}-linux-${arch}.${ext}
+deb:
+  packageName: ghosthands
+rpm:
+  packageName: ghosthands

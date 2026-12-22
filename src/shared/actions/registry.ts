@@ -41,6 +41,7 @@ import {
   scrollInputSchema,
   serialInputSchema,
   setClipboardInputSchema,
+  setOrientationInputSchema,
   setNicknameInputSchema,
   speakSchema,
   speechInfoInputSchema,
@@ -582,6 +583,19 @@ export const ACTIONS = [
     modes: ["use", "agents", "grid", "games"],
     needsUserClick: false,
     http: { method: "POST", path: "/api/v1/screen-quality" },
+  }),
+  action({
+    id: "set_orientation",
+    title: "Rotate the phone",
+    description:
+      "Sets the phone's screen orientation: auto (follow the phone's sensors), portrait, landscape, portrait_reverse or landscape_reverse. " +
+      "Uses Android's accelerometer_rotation and user_rotation settings with adb.",
+    input: setOrientationInputSchema,
+    output: "{ device: Device, orientation: DeviceOrientation }",
+    permission: "control",
+    modes: ALL_MODES,
+    needsUserClick: false,
+    http: { method: "POST", path: "/api/v1/orientation" },
   }),
   action({
     id: "broadcast_input",

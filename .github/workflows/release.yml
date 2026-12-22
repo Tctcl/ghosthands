@@ -76,5 +76,5 @@ jobs:
           TAG: ${{ needs.release-please.outputs.tag_name }}
         run: |
           shopt -s nullglob
-          artifacts=(dist/*.exe dist/*.zip dist/*.AppImage dist/*.deb dist/*.rpm)
+          artifacts=(dist/*.exe dist/*.zip dist/*.AppImage dist/*.deb dist/*.rpm dist/latest*.yml dist/*.blockmap)
           gh release upload "$TAG" "${artifacts[@]}" "${{ matrix.checksums }}" --clobber

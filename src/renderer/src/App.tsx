@@ -1,17 +1,34 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ActivityEntry } from "../../shared/agents.js";
+import type { PopoutStageEvent, SettingsUpdateResult } from "../../shared/api.js";
 import type { Device } from "../../shared/devices.js";
 import { appendRecordedStep, type MacroStep } from "../../shared/macros.js";
+import type { DeviceOrientation } from "../../shared/orientation.js";
 import type { Room } from "../../shared/rooms.js";
+import { DEFAULT_APP_SETTINGS, type AppSettings } from "../../shared/settings.js";
 import { MAIN_DISPLAY, screenKey, type BroadcastInput, type ScreenQuality } from "../../shared/screen.js";
 import { AgentsPanel } from "./AgentsPanel";
 import { CameraPanel } from "./CameraPanel";
+import {
+  completeSetup,
+  completeTour,
+  dismissSetup,
+  dismissTour,
+  firstIncompleteSetupStep,
+  isTourStepId,
+  markModeTourSeen,
+  restartSetup,
+  restartTour,
+  withSetupStep,
+  withTourStep,
+  type SetupChoice,
+  type SetupStepId,
+  type TourMode,
+} from "../../shared/onboarding.js";
 import { ConnectWizard } from "./connect/ConnectWizard";
 import {
   fallbackMode,
   loadVisibleModes,
-  loadWelcomeSeen,
-  markWelcomeSeen,
   modeForShortcut,
   normalizeVisibleModes,
   saveVisibleModes,
@@ -22,12 +39,23 @@ import { ManyPanel } from "./ManyPanel";
 import { deviceInGroup, type ManyGroup } from "./many";
 import { loadMode, saveMode, type Mode } from "./modes";
 import { panelId } from "./ModeSwitch";
+import { SetupFlow } from "./onboarding/SetupFlow";
+import { setupChoiceOption } from "./onboarding/setupChoices";
+import { TourOverlay, type TourOutcome } from "./onboarding/TourOverlay";
+import { GENERAL_TOUR_STEPS, modeTour, modeTourTitle } from "./onboarding/tourSteps";
+import { useOnboarding } from "./onboarding/useOnboarding";
 import { PermissionDialog } from "./PermissionDialog";
 import { RescuePanel } from "./rescue/RescuePanel";
 import { SettingsDialog } from "./SettingsDialog";
 import type { SettingsPageId } from "./settingsPages";
 import { Sidebar } from "./Sidebar";
 import { Stage, type OpenScreen, type RecordingTarget } from "./Stage";
+import {
+  loadStartOptions,
+  resolveStartMode,
+  saveStartOptions,
+  type StartOptions,
+} from "./startOptions";
 import { ActivityTimeline } from "./ActivityTimeline";
 import { mergeTimeline, userActivityEntry } from "./timeline";
 import { TopBar } from "./TopBar";
@@ -39,6 +67,7 @@ import { useDevices } from "./useDevices";
 import { useGames } from "./useGames";
 import { useHealth } from "./useHealth";
 import { useMacros } from "./useMacros";
+import { useOrientation } from "./useOrientation";
 import { useScreenStats } from "./useScreenStats";
 
 /** The current time, refreshed every 15 seconds, for presence badges. */
@@ -51,11 +80,19 @@ function useNow(): number {
   return now;
 }
 
-function initialMode(): Mode {
+function initialStartOptions(): StartOptions {
+  try {
+    return loadStartOptions(window.localStorage);
+  } catch {
+    return { startMode: "last", showWelcome: false };
+  }
+}
+
+function initialMode(options: StartOptions): Mode {
   try {
     const stored = loadMode(window.localStorage);
     const visible = loadVisibleModes(window.localStorage);
-    return visible.includes(stored) ? stored : fallbackMode(visible);
+    return resolveStartMode(options, visible, stored);
   } catch {
     return "use";
   }
@@ -77,15 +114,9 @@ function initialVisibleModes(): readonly Mode[] {
   }
 }
 
-function initialFirstRun(): boolean {
-  try {
-    return !loadWelcomeSeen(window.localStorage);
-  } catch {
-    return true;
-  }
-}
-
 const NO_DEVICES: readonly Device[] = [];
+
+type ActiveTour = { readonly kind: "general" } | { readonly kind: "mode"; readonly mode: TourMode };
 
 function isTypingTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
@@ -101,10 +132,15 @@ export function App() {
   const stats = useScreenStats();
   const [layout, setLayout] = useState<LayoutState>(initialLayout);
   const [visibleModes, setVisibleModes] = useState<readonly Mode[]>(initialVisibleModes);
-  const [mode, setMode] = useState<Mode>(initialMode);
-  const [firstRun, setFirstRun] = useState<boolean>(initialFirstRun);
+  const [startOptions, setStartOptions] = useState<StartOptions>(initialStartOptions);
+  const [appSettings, setAppSettings] = useState<AppSettings>(DEFAULT_APP_SETTINGS);
+  const [mode, setMode] = useState<Mode>(() => initialMode(startOptions));
+  const { progress, update: updateOnboarding } = useOnboarding();
+  const [activeTour, setActiveTour] = useState<ActiveTour>();
   const [settingsPage, setSettingsPage] = useState<SettingsPageId>();
   const [connectOpen, setConnectOpen] = useState(false);
+  const [fullscreen, setFullscreen] = useState(false);
+  const [popout, setPopout] = useState<PopoutStageEvent>();
   const [group, setGroup] = useState<ManyGroup>("all");
   const [userActivity, setUserActivity] = useState<readonly ActivityEntry[]>([]);
 
@@ -230,6 +266,31 @@ export function App() {
   }, [layout]);
 
   useEffect(() => {
+    try {
+      saveStartOptions(window.localStorage, startOptions);
+    } catch {
+      // Storage can be unavailable; the setting still works for this window.
+    }
+  }, [startOptions]);
+
+  useEffect(() => {
+    void window.ghosthands.settingsGet().then(
+      (next) => setAppSettings(next),
+      () => undefined,
+    );
+  }, []);
+
+  const saveAppSettings = useCallback(async (next: AppSettings): Promise<SettingsUpdateResult> => {
+    try {
+      const outcome = await window.ghosthands.settingsSet(next);
+      if (outcome.ok) setAppSettings(outcome.settings);
+      return outcome;
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : String(error) };
+    }
+  }, []);
+
+  useEffect(() => {
     document.documentElement.dataset.theme = layout.theme;
     if (layout.motion === "reduced") document.documentElement.dataset.motion = "reduced";
     else delete document.documentElement.dataset.motion;
@@ -241,15 +302,6 @@ export function App() {
 
   const openSettings = useCallback((page: SettingsPageId) => {
     setSettingsPage(page);
-  }, []);
-
-  const dismissFirstRun = useCallback(() => {
-    setFirstRun(false);
-    try {
-      markWelcomeSeen(window.localStorage);
-    } catch {
-      // The notice simply shows again next time.
-    }
   }, []);
 
   const selected = openScreens.find((screen) => screenKey(screen.serial, screen.display) === selectedKey) ?? openScreens[0];
@@ -295,6 +347,65 @@ export function App() {
     setVisibleModes(normalized);
     if (!normalized.includes(mode)) changeMode(fallbackMode(normalized));
   };
+
+  const completeSetupStep = useCallback(
+    (step: SetupStepId) => {
+      if (progress === undefined) return;
+      updateOnboarding(withSetupStep(progress, step));
+    },
+    [progress, updateOnboarding],
+  );
+
+  const skipSetup = useCallback(() => {
+    if (progress === undefined) return;
+    updateOnboarding(dismissSetup(progress));
+  }, [progress, updateOnboarding]);
+
+  const finishSetup = useCallback(
+    (choice: SetupChoice) => {
+      if (progress === undefined) return;
+      const option = setupChoiceOption(choice);
+      const nextProgress = completeSetup(progress);
+      updateOnboarding(nextProgress);
+      setVisibleModes(normalizeVisibleModes([...visibleModes, ...option.modes]));
+      changeMode(option.mode);
+      if (!nextProgress.tourCompleted && !nextProgress.tourDismissed) {
+        setActiveTour({ kind: "general" });
+      }
+    },
+    [progress, updateOnboarding, visibleModes, changeMode],
+  );
+
+  const openGuide = useCallback(() => {
+    setSettingsPage(undefined);
+    if (progress !== undefined) updateOnboarding(restartTour(progress));
+    setActiveTour({ kind: "general" });
+  }, [progress, updateOnboarding]);
+
+  const openSetupAgain = useCallback(() => {
+    setSettingsPage(undefined);
+    if (progress === undefined) return;
+    updateOnboarding(restartSetup(progress));
+  }, [progress, updateOnboarding]);
+
+  const finishTour = useCallback(
+    (current: ActiveTour | undefined, outcome: TourOutcome) => {
+      if (activeTour !== undefined) setActiveTour(undefined);
+      if (current === undefined || progress === undefined) return;
+      if (current.kind === "general") {
+        let next = progress;
+        for (const id of outcome.visited) {
+          if (isTourStepId(id)) next = withTourStep(next, id);
+        }
+        next = outcome.completed ? completeTour(next) : dismissTour(next);
+        if (!outcome.completed && mode !== "use") next = markModeTourSeen(next, mode);
+        updateOnboarding(next);
+        return;
+      }
+      updateOnboarding(markModeTourSeen(progress, current.mode));
+    },
+    [activeTour, progress, updateOnboarding, mode],
+  );
 
   useEffect(() => {
     for (const screen of openScreens) {
@@ -359,7 +470,44 @@ export function App() {
     [openScreens, activeSelectedKeys],
   );
 
-  const games = useGames(selected?.serial, mode === "games");
+  const orientation = useOrientation(selected?.serial);
+  const setDeviceOrientation = orientation.setOrientation;
+  const applyGameOrientation = useCallback(
+    (next: DeviceOrientation) => {
+      void setDeviceOrientation(next);
+    },
+    [setDeviceOrientation],
+  );
+  const games = useGames(selected?.serial, mode === "games", applyGameOrientation);
+  const poppedOut =
+    popout?.open === true ? { serial: popout.serial, display: popout.display } : undefined;
+
+  const toggleFullscreen = useCallback(() => {
+    const next = !fullscreen;
+    setFullscreen(next);
+    void window.ghosthands.setStageFullscreen(next).catch(() => {
+      if (next) {
+        void document.documentElement.requestFullscreen?.().catch(() => undefined);
+      } else {
+        void document.exitFullscreen?.().catch(() => undefined);
+      }
+    });
+  }, [fullscreen]);
+
+  useEffect(() => window.ghosthands.onStageFullscreenChanged((value) => setFullscreen(value)), []);
+  useEffect(
+    () =>
+      window.ghosthands.onPopoutStageChanged((event) => {
+        setPopout((current) => {
+          if (event.open) return event;
+          if (current !== undefined && current.serial === event.serial && current.display === event.display) {
+            return undefined;
+          }
+          return current;
+        });
+      }),
+    [],
+  );
 
   const startRecording = useCallback(() => {
     if (selected === undefined) return;
@@ -453,6 +601,31 @@ export function App() {
 
   const pendingPrompt = agents.prompts[0];
   const timelineEntries = mergeTimeline(agents.activity, userActivity, 120);
+  const setupOpen = progress !== undefined && !progress.setupCompleted && !progress.setupDismissed;
+  const pendingModeTour: TourMode | undefined =
+    progress !== undefined &&
+    (progress.setupCompleted || progress.setupDismissed) &&
+    settingsPage === undefined &&
+    !connectOpen &&
+    mode !== "use" &&
+    !progress.seenModeTours.includes(mode) &&
+    modeTour(mode) !== undefined
+      ? mode
+      : undefined;
+  const activeTourView: ActiveTour | undefined =
+    activeTour ?? (pendingModeTour === undefined ? undefined : { kind: "mode", mode: pendingModeTour });
+  const activeTourSteps =
+    activeTourView === undefined
+      ? undefined
+      : activeTourView.kind === "general"
+        ? GENERAL_TOUR_STEPS
+        : modeTour(activeTourView.mode);
+  const activeTourLabel =
+    activeTourView === undefined
+      ? ""
+      : activeTourView.kind === "general"
+        ? "Guide"
+        : modeTourTitle(activeTourView.mode);
 
   const openConnect = useCallback(() => setConnectOpen(true), []);
   const closeConnect = useCallback(() => setConnectOpen(false), []);
@@ -468,6 +641,23 @@ export function App() {
     const onKeyDown = (event: KeyboardEvent): void => {
       const typing = isTypingTarget(event.target);
       const ctrl = event.ctrlKey || event.metaKey;
+      if (!ctrl && event.key === "F11") {
+        event.preventDefault();
+        toggleFullscreen();
+        return;
+      }
+      if (
+        event.key === "Escape" &&
+        fullscreen &&
+        settingsPage === undefined &&
+        !connectOpen &&
+        !event.defaultPrevented &&
+        document.pointerLockElement === null
+      ) {
+        event.preventDefault();
+        toggleFullscreen();
+        return;
+      }
       if (ctrl && event.altKey && event.code === "KeyT") {
         if (controlSerial === undefined) return;
         event.preventDefault();
@@ -482,7 +672,7 @@ export function App() {
       }
       if (ctrl && event.key === ",") {
         event.preventDefault();
-        setSettingsPage("agents");
+        setSettingsPage("general");
         return;
       }
       if (ctrl && event.code === "KeyB") {
@@ -517,6 +707,8 @@ export function App() {
     connectOpen,
     changeMode,
     onLayoutAction,
+    fullscreen,
+    toggleFullscreen,
   ]);
 
   return (
@@ -525,6 +717,7 @@ export function App() {
       data-sidebar={layout.sidebarCollapsed ? "collapsed" : "expanded"}
       data-panel={layout.panelHidden ? "hidden" : "shown"}
       data-mode={mode}
+      data-fullscreen={fullscreen ? "true" : "false"}
     >
       <TopBar
         mode={mode}
@@ -545,6 +738,7 @@ export function App() {
         onOpenRequests={openRequests}
         onOpenConnect={openConnect}
         onOpenSettings={openSettings}
+        onOpenGuide={openGuide}
       />
 
       <Sidebar
@@ -561,7 +755,7 @@ export function App() {
         collapsed={layout.sidebarCollapsed}
         onOpen={(serial, display, room) => openScreen(serial, display ?? MAIN_DISPLAY, room)}
         onToggleCollapse={() => onLayoutAction({ type: "toggle-sidebar" })}
-        onOpenDevicesSettings={() => openSettings("devices")}
+        onOpenDevicesSettings={() => openSettings("phone")}
       />
 
       <div className="shell-workspace">
@@ -593,9 +787,12 @@ export function App() {
           layout={layout}
           onLayoutAction={onLayoutAction}
           group={group}
-          firstRun={firstRun}
-          onDismissFirstRun={dismissFirstRun}
-          onOpenDevicesSettings={() => openSettings("devices")}
+          onOpenDevicesSettings={() => openSettings("phone")}
+          fullscreen={fullscreen}
+          onToggleFullscreen={toggleFullscreen}
+          onTogglePause={() => void window.ghosthands.setPaused(!paused)}
+          orientation={orientation}
+          poppedOut={poppedOut}
         />
 
         {!layout.panelHidden && (
@@ -605,6 +802,7 @@ export function App() {
             role="tabpanel"
             aria-labelledby={`mode-tab-${mode}`}
             aria-label="Mode panel"
+            data-tour="mode-panel"
           >
             {mode === "use" && (
               <UsePanel
@@ -635,7 +833,7 @@ export function App() {
                 activity={agents.activity}
                 now={now}
                 onAnswer={(id, answer) => agents.answer(id, answer)}
-                onConfigureAgents={() => openSettings("configure")}
+                onConfigureAgents={() => openSettings("agents")}
               />
             )}
             {mode === "camera" && (
@@ -644,9 +842,10 @@ export function App() {
                 result={result}
                 camera={camera}
                 preferredSerial={selectedDevice?.serial}
+                settings={appSettings}
               />
             )}
-            {mode === "games" && <GamesPanel games={games} />}
+            {mode === "games" && <GamesPanel games={games} orientation={orientation} />}
             {mode === "rescue" && <RescuePanel devices={devices} result={result} macros={macros} />}
             {mode === "many" && (
               <ManyPanel
@@ -698,16 +897,46 @@ export function App() {
           onPageChange={setSettingsPage}
           onClose={() => setSettingsPage(undefined)}
           agents={agents}
-          devices={devices}
-          result={result}
-          health={health.health}
-          onRefreshHealth={health.refresh}
+          now={now}
           layout={layout}
           onLayoutAction={onLayoutAction}
+          startOptions={startOptions}
+          onStartOptionsChange={setStartOptions}
+          appSettings={appSettings}
+          onSaveSettings={saveAppSettings}
+          adbError={result?.ok === false ? result.error : undefined}
+          onShowGuide={openGuide}
+          onShowSetup={openSetupAgain}
         />
       )}
 
-      {connectOpen && <ConnectWizard onClose={closeConnect} />}
-    </div>
-  );
+      {connectOpen && (
+        <ConnectWizard
+          onClose={closeConnect}
+          onOpenAdbSettings={() => {
+            setConnectOpen(false);
+            setSettingsPage("phone");
+          }}
+        />
+      )}
+
+      {setupOpen && progress !== undefined && (
+        <SetupFlow
+          initialStep={firstIncompleteSetupStep(progress)}
+          completedSteps={progress.setupSteps}
+          onStepComplete={completeSetupStep}
+          onSkip={skipSetup}
+          onFinish={finishSetup}
+        />
+      )}
+
+      {activeTourView !== undefined && activeTourSteps !== undefined && activeTourSteps.length > 0 && (
+        <TourOverlay
+          key={activeTourView.kind === "general" ? "general" : `mode-${activeTourView.mode}`}
+          steps={activeTourSteps}
+          label={activeTourLabel}
+          onDone={(outcome) => finishTour(activeTourView, outcome)}
+        />
+      )}
+    </div>);
 }

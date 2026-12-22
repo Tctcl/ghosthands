@@ -3,15 +3,24 @@ import type { AgentsEvent, AgentsState, NamedToken, NamedTokenResult, Permission
 import type { ControlSetRequest, ControlState } from "../shared/control.js";
 import {
   IPC,
+  type ActionLogClearResult,
+  type ActionLogInfo,
   type AdbDownloadResult,
   type AdbSetupInfo,
+  type ClientConfigAction,
+  type ClientConfigPreview,
   type ClientInfo,
   type ConfigureClientResult,
   type DeviceListResult,
   type GhosthandsApi,
+  type OrientationResult,
+  type PopoutAlwaysOnTopRequest,
+  type PopoutStageEvent,
   type PopoutStageRequest,
   type PopoutStageResult,
+  type SettingsUpdateResult,
 } from "../shared/api.js";
+import type { DeviceOrientation } from "../shared/orientation.js";
 import type {
   CameraActionResult,
   CameraEvent,
@@ -46,6 +55,9 @@ import type {
 } from "../shared/schedules.js";
 import type { BroadcastInput, BroadcastOutcome, BroadcastTarget, ScreenEvent, ScreenQuality } from "../shared/screen.js";
 import type { WifiDevice } from "../shared/wifi.js";
+import type { AppSettings } from "../shared/settings.js";
+import type { OnboardingProgress } from "../shared/onboarding.js";
+import type { UpdateActionResult, UpdateSettings, UpdateState } from "../shared/updates.js";
 import type {
   ConnectActionOutcome,
   ConnectAdbInfo,
@@ -79,6 +91,8 @@ function subscribe<T>(channel: string, listener: (event: T) => void): () => void
 
 const api: GhosthandsApi = {
   listDevices: async () => (await ipcRenderer.invoke(IPC.listDevices)) as DeviceListResult,
+  getOnboarding: async () => (await ipcRenderer.invoke(IPC.onboardingGet)) as OnboardingProgress,
+  setOnboarding: async (progress) => (await ipcRenderer.invoke(IPC.onboardingSet, progress)) as OnboardingProgress,
   adbSetupInfo: async () => (await ipcRenderer.invoke(IPC.adbSetup)) as AdbSetupInfo,
   downloadAdb: async (acceptTerms) => (await ipcRenderer.invoke(IPC.adbDownload, acceptTerms)) as AdbDownloadResult,
   startScreen: async (serial, display) => {
@@ -106,9 +120,16 @@ const api: GhosthandsApi = {
   onControlState: (listener) => subscribe<ControlState>(IPC.controlState, listener),
   popOutStage: async (request: PopoutStageRequest) =>
     (await ipcRenderer.invoke(IPC.stagePopout, request)) as PopoutStageResult,
+  setPopoutAlwaysOnTop: async (request: PopoutAlwaysOnTopRequest) =>
+    (await ipcRenderer.invoke(IPC.stagePopoutAlwaysOnTop, request)) as PopoutStageResult,
+  onPopoutStageChanged: (listener) => subscribe<PopoutStageEvent>(IPC.stagePopoutChanged, listener),
   setStageFullscreen: async (fullscreen: boolean) => {
     await ipcRenderer.invoke(IPC.stageFullscreen, fullscreen);
   },
+  onStageFullscreenChanged: (listener) => subscribe<boolean>(IPC.stageFullscreenChanged, listener),
+  orientationState: async (serial: string) =>
+    (await ipcRenderer.invoke(IPC.orientationState, serial)) as DeviceOrientation,
+  setOrientation: async (request) => (await ipcRenderer.invoke(IPC.orientationSet, request)) as OrientationResult,
   listWifiDevices: async () => (await ipcRenderer.invoke(IPC.wifiDevices)) as WifiDevice[],
   setWifiDeviceEnabled: async (address: string, enabled: boolean) =>
     (await ipcRenderer.invoke(IPC.wifiDeviceEnabled, { address, enabled })) as WifiDevice[],
@@ -147,7 +168,15 @@ const api: GhosthandsApi = {
   },
   listClients: async () => (await ipcRenderer.invoke(IPC.clientsList)) as ClientInfo[],
   configureClients: async (ids) => (await ipcRenderer.invoke(IPC.clientsConfigure, ids)) as ConfigureClientResult[],
+  removeClients: async (ids) => (await ipcRenderer.invoke(IPC.clientsRemove, ids)) as ConfigureClientResult[],
+  previewClient: async (id: string, action: ClientConfigAction) =>
+    (await ipcRenderer.invoke(IPC.clientsPreview, { id, action })) as ClientConfigPreview,
   onAgentsEvent: (listener) => subscribe<AgentsEvent>(IPC.agentsEvent, listener),
+
+  settingsGet: async () => (await ipcRenderer.invoke(IPC.settingsGet)) as AppSettings,
+  settingsSet: async (settings) => (await ipcRenderer.invoke(IPC.settingsSet, settings)) as SettingsUpdateResult,
+  logsInfo: async () => (await ipcRenderer.invoke(IPC.logsInfo)) as ActionLogInfo | undefined,
+  clearActionLog: async () => (await ipcRenderer.invoke(IPC.logsClear)) as ActionLogClearResult,
 
   listMacros: async () => (await ipcRenderer.invoke(IPC.macrosList)) as Macro[],
   createMacro: async (input) => (await ipcRenderer.invoke(IPC.macrosCreate, input)) as MacroResult,
@@ -174,7 +203,15 @@ const api: GhosthandsApi = {
   stopCamera: async () => {
     await ipcRenderer.invoke(IPC.cameraStop);
   },
+  registerCamera: async () => (await ipcRenderer.invoke(IPC.cameraRegister)) as CameraActionResult,
   onCameraEvent: (listener) => subscribe<CameraEvent>(IPC.cameraEvent, listener),
+
+  updateState: async () => (await ipcRenderer.invoke(IPC.updatesState)) as UpdateState,
+  updateSettings: async (settings: UpdateSettings) =>
+    (await ipcRenderer.invoke(IPC.updatesSettings, settings)) as UpdateState,
+  checkForUpdates: async () => (await ipcRenderer.invoke(IPC.updatesCheck)) as UpdateState,
+  restartToUpdate: async () => (await ipcRenderer.invoke(IPC.updatesRestart)) as UpdateActionResult,
+  onUpdateState: (listener) => subscribe<UpdateState>(IPC.updatesEvent, listener),
 
   listGameProfiles: async () => (await ipcRenderer.invoke(IPC.gamesProfiles)) as GameProfile[],
   saveGameProfile: async (profile) => (await ipcRenderer.invoke(IPC.gamesSaveProfile, profile)) as GameProfileResult,

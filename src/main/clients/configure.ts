@@ -28,6 +28,8 @@ export interface DetectOptions {
   readonly platform: ClientPlatform;
   readonly env: ClientEnv;
   readonly fs: ConfigureFs;
+  /** Current MCP endpoint and token, to tell whether an existing entry is up to date. */
+  readonly connection?: McpConnection;
 }
 
 export interface ClientInfo {
@@ -36,6 +38,9 @@ export interface ClientInfo {
   readonly detected: boolean;
   readonly supported: boolean;
   readonly reason?: string;
+  readonly configPath: string;
+  readonly configured: boolean;
+  readonly upToDate: boolean;
 }
 
 export interface ConfigureOptions extends DetectOptions {
@@ -48,6 +53,20 @@ export interface ClientResult {
   readonly message: string;
 }
 
+export type ClientConfigPreview =
+  | {
+      readonly ok: true;
+      readonly id: string;
+      readonly action: "setup" | "remove";
+      readonly configPath: string;
+      readonly exists: boolean;
+      readonly before: string | undefined;
+      readonly after: string | undefined;
+      readonly backupPath: string | undefined;
+      readonly changed: boolean;
+    }
+  | { readonly ok: false; readonly error: string };
+
 function existsSafe(fs: ConfigureFs, path: string): boolean {
   try {
     return fs.exists(path);
@@ -56,20 +75,42 @@ function existsSafe(fs: ConfigureFs, path: string): boolean {
   }
 }
 
-function summarize(client: ClientDefinition, detected: boolean): ClientInfo {
-  if (client.reason === undefined) {
-    return { id: client.id, name: client.name, detected, supported: client.supported };
+function readSafe(fs: ConfigureFs, path: string): string | undefined {
+  try {
+    return fs.readText(path);
+  } catch {
+    return undefined;
   }
-  return { id: client.id, name: client.name, detected, supported: client.supported, reason: client.reason };
 }
 
-/** Lists every client and whether its config folder (or config file) is present. */
+function summarize(client: ClientDefinition, detected: boolean, options: DetectOptions): ClientInfo {
+  const configPath = client.configPath(options.platform, options.env);
+  const existing = existsSafe(options.fs, configPath) ? readSafe(options.fs, configPath) : undefined;
+  const configured = client.hasEntry(existing);
+  let upToDate = configured;
+  if (configured && options.connection !== undefined) {
+    const edit = client.update(existing, options.connection);
+    upToDate = edit.ok && edit.text === existing;
+  }
+  const base = {
+    id: client.id,
+    name: client.name,
+    detected,
+    supported: client.supported,
+    configPath,
+    configured,
+    upToDate,
+  };
+  return client.reason === undefined ? base : { ...base, reason: client.reason };
+}
+
+/** Lists every client, whether its folder or config file exists, and whether Ghosthands is configured. */
 export function detectClients(options: DetectOptions): ClientInfo[] {
   return clients.map((client) => {
     const folder = client.configFolder(options.platform, options.env);
     const file = client.configPath(options.platform, options.env);
     const detected = existsSafe(options.fs, folder) || existsSafe(options.fs, file);
-    return summarize(client, detected);
+    return summarize(client, detected, options);
   });
 }
 
@@ -83,7 +124,19 @@ function describeError(error: unknown): string {
   return message.endsWith(".") ? message : `${message}.`;
 }
 
-function configureClient(client: ClientDefinition, options: ConfigureOptions): ClientResult {
+function readError(client: ClientDefinition, file: string, error: unknown): ClientResult {
+  return {
+    id: client.id,
+    ok: false,
+    message: `Could not read ${file}: ${describeError(error)} Check that the file is readable, then try again.`,
+  };
+}
+
+function applyEdit(
+  client: ClientDefinition,
+  options: ConfigureOptions,
+  action: "setup" | "remove",
+): ClientResult {
   if (!client.supported) {
     return {
       id: client.id,
@@ -99,14 +152,10 @@ function configureClient(client: ClientDefinition, options: ConfigureOptions): C
   try {
     existing = options.fs.readText(file);
   } catch (error) {
-    return {
-      id: client.id,
-      ok: false,
-      message: `Could not read ${file}: ${describeError(error)} Check that the file is readable, then try again.`,
-    };
+    return readError(client, file, error);
   }
 
-  const edit = client.update(existing, options.connection);
+  const edit = action === "setup" ? client.update(existing, options.connection) : client.remove(existing);
   if (!edit.ok) {
     return { id: client.id, ok: false, message: edit.error };
   }
@@ -123,6 +172,13 @@ function configureClient(client: ClientDefinition, options: ConfigureOptions): C
     };
   }
 
+  if (action === "remove") {
+    return {
+      id: client.id,
+      ok: true,
+      message: `Removed Ghosthands from ${file}. A backup is at ${backup}.`,
+    };
+  }
   return {
     id: client.id,
     ok: true,
@@ -137,6 +193,55 @@ export function configureClients(ids: readonly string[], options: ConfigureOptio
     if (client === undefined) {
       return { id, ok: false, message: `Unknown MCP client "${id}". Pick one from the list.` };
     }
-    return configureClient(client, options);
+    return applyEdit(client, options, "setup");
   });
+}
+
+/** Removes Ghosthands from the chosen clients, backing up each file first. */
+export function removeClients(ids: readonly string[], options: ConfigureOptions): ClientResult[] {
+  return ids.map((id) => {
+    const client = clients.find((candidate) => candidate.id === id);
+    if (client === undefined) {
+      return { id, ok: false, message: `Unknown MCP client "${id}". Pick one from the list.` };
+    }
+    return applyEdit(client, options, "remove");
+  });
+}
+
+/** Builds the exact file edit for one client without writing anything. */
+export function previewClient(
+  id: string,
+  action: "setup" | "remove",
+  options: ConfigureOptions,
+): ClientConfigPreview {
+  const client = clients.find((candidate) => candidate.id === id);
+  if (client === undefined) {
+    return { ok: false, error: `Unknown MCP client "${id}". Pick one from the list.` };
+  }
+  if (!client.supported) {
+    return { ok: false, error: client.reason ?? `${client.name} is not supported yet.` };
+  }
+  const file = client.configPath(options.platform, options.env);
+  let existing: string | undefined;
+  try {
+    existing = options.fs.readText(file);
+  } catch (error) {
+    return {
+      ok: false,
+      error: `Could not read ${file}: ${describeError(error)} Check that the file is readable, then try again.`,
+    };
+  }
+  const edit = action === "setup" ? client.update(existing, options.connection) : client.remove(existing);
+  if (!edit.ok) return { ok: false, error: edit.error };
+  return {
+    ok: true,
+    id: client.id,
+    action,
+    configPath: file,
+    exists: existing !== undefined,
+    before: existing,
+    after: edit.text,
+    backupPath: existing !== undefined ? `${file}.ghosthands-backup` : undefined,
+    changed: existing !== edit.text,
+  };
 }

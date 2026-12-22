@@ -68,6 +68,7 @@ export function DeviceScreen({
   record,
   live,
   game,
+  rotated = false,
   onUserInput,
 }: {
   serial: string;
@@ -76,6 +77,7 @@ export function DeviceScreen({
   device: Device | undefined;
   mode: Mode;
   visible: boolean;
+  rotated?: boolean;
   compact?: boolean;
   focused?: boolean;
   paused?: boolean;
@@ -213,6 +215,7 @@ export function DeviceScreen({
               onStatus={handleStatus}
               {...(record === undefined ? {} : { record })}
               {...(game === undefined ? {} : { game })}
+              rotated={rotated}
               {...(broadcast === undefined ? {} : { broadcast })}
               {...(onUserInput === undefined ? {} : { onUserInput })}
             />

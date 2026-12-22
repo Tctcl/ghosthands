@@ -33,3 +33,8 @@ This product includes or will include third-party software:
   executable and DLL by rustc.
   Copyright the Rust Project Developers.
   Licensed under the MIT License OR the Apache License, Version 2.0.
+
+- electron-updater
+  Copyright 2015-2026 Electron Userland and contributors (https://github.com/electron-userland/electron-builder)
+  Licensed under the MIT License.
+  Used for background update checks, downloads and installing updates.

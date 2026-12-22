@@ -49,8 +49,16 @@ function CheckMark() {
   );
 }
 
-/** Overlay wizard for adding a phone with a cable or over Wi-Fi. */
-export function ConnectWizard({ onClose }: { readonly onClose: () => void }) {
+/** Overlay wizard for adding a phone with a cable or over Wi-Fi. Embedded renders it inline without its own modal shell. */
+export function ConnectWizard({
+  onClose,
+  onOpenAdbSettings,
+  embedded = false,
+}: {
+  readonly onClose: () => void;
+  readonly onOpenAdbSettings?: () => void;
+  readonly embedded?: boolean;
+}) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const [tab, setTab] = useState<Tab>("wired");
 
@@ -261,6 +269,7 @@ export function ConnectWizard({ onClose }: { readonly onClose: () => void }) {
   }, [tab, credentials.name, credentials.password, appendRaw, refreshDevices, refreshWifiDevices]);
 
   useEffect(() => {
+    if (embedded) return;
     const dialog = dialogRef.current;
     dialog?.focus();
     const onKeyDown = (event: globalThis.KeyboardEvent): void => {
@@ -291,7 +300,7 @@ export function ConnectWizard({ onClose }: { readonly onClose: () => void }) {
     };
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, [onClose]);
+  }, [onClose, embedded]);
 
   const devices = devicesResult?.ok === true ? devicesResult.devices : [];
   const platform =
@@ -472,22 +481,15 @@ export function ConnectWizard({ onClose }: { readonly onClose: () => void }) {
     }
   };
 
-  return (
-    <div
-      className="connect-overlay"
-      role="presentation"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onClose();
-      }}
-    >
+  const wizard = (
       <div
         ref={dialogRef}
-        className="connect-wizard"
-        role="dialog"
-        aria-modal="true"
+        className={embedded ? "connect-wizard connect-embedded" : "connect-wizard"}
+        role={embedded ? "region" : "dialog"}
+        aria-modal={embedded ? undefined : true}
         aria-labelledby="connect-title"
         aria-describedby="connect-desc"
-        tabIndex={-1}
+        tabIndex={embedded ? undefined : -1}
       >
         <header className="connect-head">
           <div>
@@ -498,9 +500,11 @@ export function ConnectWizard({ onClose }: { readonly onClose: () => void }) {
               Add a phone with a cable, or pair one over Wi-Fi.
             </p>
           </div>
-          <button type="button" className="button compact" onClick={onClose} aria-label="Close Connect wizard">
-            Close
-          </button>
+          {!embedded && (
+            <button type="button" className="button compact" onClick={onClose} aria-label="Close Connect wizard">
+              Close
+            </button>
+          )}
         </header>
 
         <div className="connect-tabs" role="tablist" aria-label="Connection type">
@@ -894,6 +898,14 @@ export function ConnectWizard({ onClose }: { readonly onClose: () => void }) {
                         {adbInfo.error}
                       </p>
                     )}
+                    {onOpenAdbSettings !== undefined && (
+                      <p className="small muted">
+                        adb download, video defaults and audio settings live in Settings under Phone, video and audio.{" "}
+                        <button type="button" className="link-button" onClick={onOpenAdbSettings}>
+                          Open phone, video and audio settings
+                        </button>
+                      </p>
+                    )}
                     <form className="connect-inline-form" onSubmit={(event) => void submitManual(event)}>
                       <label className="connect-field small">
                         Manual ip:port
@@ -930,11 +942,25 @@ export function ConnectWizard({ onClose }: { readonly onClose: () => void }) {
 
         <footer className="connect-foot">
           <span className="small muted">Both tabs use adb on this computer. Nothing connects without your click.</span>
-          <button type="button" className="button compact" onClick={onClose}>
-            Close
-          </button>
+          {!embedded && (
+            <button type="button" className="button compact" onClick={onClose}>
+              Close
+            </button>
+          )}
         </footer>
       </div>
+  );
+
+  if (embedded) return wizard;
+  return (
+    <div
+      className="connect-overlay"
+      role="presentation"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+    >
+      {wizard}
     </div>
   );
 }

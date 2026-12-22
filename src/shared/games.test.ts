@@ -90,6 +90,29 @@ describe("game profile schema", () => {
     expect(profile.schemaVersion).toBe(1);
   });
 
+  it("stores an optional preferred orientation and round-trips it", () => {
+    const withOrientation = gameProfileSchema.parse({
+      ...sampleProfile(),
+      orientation: "landscape",
+    });
+    expect(withOrientation.orientation).toBe("landscape");
+    expect(parseGameProfileJson(serializeGameProfile(withOrientation)).orientation).toBe("landscape");
+    const withoutOrientation = gameProfileSchema.parse({
+      package: "com.example.game",
+      name: "No preference",
+      controls: [],
+    });
+    expect(withoutOrientation.orientation).toBeUndefined();
+    expect(
+      gameProfileSchema.safeParse({
+        package: "com.example.game",
+        name: "Bad orientation",
+        orientation: "sideways",
+        controls: [],
+      }).success,
+    ).toBe(false);
+  });
+
   it("fills in default durations and tuning values", () => {
     const swipe = gameControlSchema.parse({
       id: "s",

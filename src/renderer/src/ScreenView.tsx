@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type WheelEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type WheelEvent } from "react";
+import { fitContain, type Size } from "../../shared/geometry.js";
 import {
   macroKeyFromCode,
   pointToNormalized,
@@ -11,6 +12,7 @@ import {
   MAIN_DISPLAY,
   toVideoPosition,
   type BroadcastInput,
+  type QuarterTurn,
   type ScreenInput,
 } from "../../shared/screen.js";
 import { AgentCursors } from "./AgentCursors";
@@ -88,6 +90,7 @@ export function ScreenView({
   game,
   broadcast,
   uhidKeyboard = false,
+  rotated = false,
   onUserInput,
   keepSessionOnUnmount = false,
 }: {
@@ -100,6 +103,8 @@ export function ScreenView({
   broadcast?: ScreenBroadcastControl;
   /** Sends keys through scrcpy's UHID keyboard, which also works on the lock screen and with Alt shortcuts. */
   uhidKeyboard?: boolean;
+  /** Rotates the view with the phone and re-fits the video. */
+  rotated?: boolean;
   /** Called whenever the user touches, scrolls or types on this screen. */
   onUserInput?: () => void;
   /** For a pop-out window: closing it leaves the main window's session running. */
@@ -115,6 +120,7 @@ export function ScreenView({
       name={name}
       onRetry={() => setAttempt((n) => n + 1)}
       uhidKeyboard={uhidKeyboard}
+      rotated={rotated}
       keepSessionOnUnmount={keepSessionOnUnmount}
       {...(record === undefined ? {} : { record })}
       {...(onStatus === undefined ? {} : { onStatus })}
@@ -135,6 +141,7 @@ function LiveScreen({
   game,
   broadcast,
   uhidKeyboard,
+  rotated,
   onUserInput,
   keepSessionOnUnmount,
 }: {
@@ -147,15 +154,43 @@ function LiveScreen({
   game?: ScreenGameProps;
   broadcast?: ScreenBroadcastControl;
   uhidKeyboard: boolean;
+  rotated: boolean;
   onUserInput?: () => void;
   keepSessionOnUnmount: boolean;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const phoneRef = useRef<HTMLDivElement>(null);
-  const sizeRef = useRef<{ width: number; height: number } | undefined>(undefined);
+  const fitRef = useRef<HTMLDivElement>(null);
   const pressedRef = useRef(false);
   const gestureRef = useRef<{ x: number; y: number; at: number } | undefined>(undefined);
   const [status, setStatus] = useState<ScreenStatus>({ state: "starting" });
+  const [videoSize, setVideoSize] = useState<Size>();
+  const [fitSize, setFitSize] = useState<Size>({ width: 0, height: 0 });
+  const rotation: QuarterTurn = rotated ? 90 : 0;
+
+  const fallbackVideo: Size = { width: 1080, height: 2400 };
+  const content = videoSize ?? fallbackVideo;
+  const available = rotated ? { width: fitSize.height, height: fitSize.width } : fitSize;
+  const fitted = fitContain(content, available);
+  const phoneStyle = { width: `${fitted.width}px`, height: `${fitted.height}px` };
+
+  useLayoutEffect(() => {
+    const element = fitRef.current;
+    if (element === null) return;
+    const measure = (): void => {
+      const width = element.clientWidth;
+      const height = element.clientHeight;
+      setFitSize((previous) => (previous.width === width && previous.height === height ? previous : { width, height }));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    window.addEventListener("resize", measure);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", measure);
+    };
+  }, []);
 
   useEffect(() => {
     onStatus?.(status);
@@ -190,7 +225,7 @@ function LiveScreen({
           }
           break;
         case "config":
-          sizeRef.current = { width: event.width, height: event.height };
+          setVideoSize({ width: event.width, height: event.height });
           if (decoder !== undefined && decoder.state !== "closed") decoder.close();
           decoder = new VideoDecoder({
             output: draw,
@@ -215,7 +250,6 @@ function LiveScreen({
       forget(serial, canvasAtMount, display);
       if (!keepSessionOnUnmount) void window.ghosthands.stopScreen(serial, display);
       if (decoder !== undefined && decoder.state !== "closed") decoder.close();
-      sizeRef.current = undefined;
     };
   }, [serial, display, keepSessionOnUnmount]);
 
@@ -223,9 +257,8 @@ function LiveScreen({
 
   const position = (event: { clientX: number; clientY: number }) => {
     const canvas = canvasRef.current;
-    const size = sizeRef.current;
-    if (canvas === null || size === undefined) return undefined;
-    return toVideoPosition(event.clientX, event.clientY, canvas.getBoundingClientRect(), size);
+    if (canvas === null || videoSize === undefined) return undefined;
+    return toVideoPosition(event.clientX, event.clientY, canvas.getBoundingClientRect(), videoSize, rotation);
   };
 
   const activeBroadcast = broadcast?.active === true ? broadcast : undefined;
@@ -256,7 +289,7 @@ function LiveScreen({
     const start = gestureRef.current;
     gestureRef.current = undefined;
     if (activeBroadcast !== undefined) {
-      const video = sizeRef.current;
+      const video = videoSize;
       if (at === undefined || start === undefined || video === undefined) return;
       const from = pointToNormalized({ x: start.x, y: start.y }, video);
       const to = pointToNormalized(at, video);
@@ -270,7 +303,7 @@ function LiveScreen({
       return;
     }
     if (at !== undefined) send({ kind: "touch", action: "up", ...at });
-    const video = sizeRef.current;
+    const video = videoSize;
     if (record?.active !== true || at === undefined || start === undefined || video === undefined) return;
     const from = pointToNormalized({ x: start.x, y: start.y }, video);
     const to = pointToNormalized(at, video);
@@ -291,7 +324,7 @@ function LiveScreen({
     const dx = scrollSteps(event.deltaX);
     const dy = scrollSteps(event.deltaY);
     if (activeBroadcast !== undefined) {
-      const video = sizeRef.current;
+      const video = videoSize;
       if (video === undefined) return;
       activeBroadcast.onInput({ kind: "scroll", point: pointToNormalized(at, video), dx, dy });
       return;
@@ -375,47 +408,50 @@ function LiveScreen({
 
   return (
     <div className="screen">
-      <div
-        ref={phoneRef}
-        className={game === undefined ? "phone" : "phone game-phone"}
-        tabIndex={0}
-        role="application"
-        aria-label={
-          game === undefined
-            ? `Screen of ${name}. Click to use it; typing goes to the phone.`
-            : `Screen of ${name}. Game controls are active.`
-        }
-        onKeyDown={onKeyDown}
-      >
-        <canvas
-          ref={canvasRef}
-          className={status.state === "running" ? "display" : "display hidden"}
-          onPointerDown={onPointerDown}
-          onPointerMove={onPointerMove}
-          onPointerUp={onPointerUp}
-          onPointerCancel={onPointerUp}
-          onWheel={onWheel}
-        />
-        {status.state === "running" && game !== undefined && (
-          <GameOverlay serial={serial} canvasRef={canvasRef} phoneRef={phoneRef} game={game} />
-        )}
-        {status.state === "running" && <AgentCursors serial={serial} display={display} canvasRef={canvasRef} />}
-        {status.state !== "running" && (
-          <div className="screen-status">
-            {status.state === "error" ? (
-              <>
-                <p className="body">{status.message}</p>
-                <button type="button" className="button" onClick={onRetry}>
-                  Try again
-                </button>
-              </>
-            ) : status.state === "stopped" ? (
-              <p className="body muted">The screen stopped.</p>
-            ) : (
-              <p className="body muted">Connecting to {name}.</p>
-            )}
-          </div>
-        )}
+      <div className="screen-fit" ref={fitRef}>
+        <div
+          ref={phoneRef}
+          className={game === undefined ? "phone" : "phone game-phone"}
+          style={phoneStyle}
+          tabIndex={0}
+          role="application"
+          aria-label={
+            game === undefined
+              ? `Screen of ${name}. Click to use it; typing goes to the phone.`
+              : `Screen of ${name}. Game controls are active.`
+          }
+          onKeyDown={onKeyDown}
+        >
+          <canvas
+            ref={canvasRef}
+            className={status.state === "running" ? "display" : "display hidden"}
+            onPointerDown={onPointerDown}
+            onPointerMove={onPointerMove}
+            onPointerUp={onPointerUp}
+            onPointerCancel={onPointerUp}
+            onWheel={onWheel}
+          />
+          {status.state === "running" && game !== undefined && (
+            <GameOverlay serial={serial} canvasRef={canvasRef} phoneRef={phoneRef} game={game} rotation={rotation} />
+          )}
+          {status.state === "running" && <AgentCursors serial={serial} display={display} canvasRef={canvasRef} />}
+          {status.state !== "running" && (
+            <div className="screen-status">
+              {status.state === "error" ? (
+                <>
+                  <p className="body">{status.message}</p>
+                  <button type="button" className="button" onClick={onRetry}>
+                    Try again
+                  </button>
+                </>
+              ) : status.state === "stopped" ? (
+                <p className="body muted">The screen stopped.</p>
+              ) : (
+                <p className="body muted">Connecting to {name}.</p>
+              )}
+            </div>
+          )}
+        </div>
       </div>
       <div className="nav-keys" role="group" aria-label="Android navigation">
         <button type="button" className="button" onClick={() => pressNavKey(AndroidKey.back, "back")}>

@@ -21,7 +21,13 @@ Beiträge sind willkommen. Eine iOS-App gibt es nicht. iPhone wird nicht unterst
 
 Sobald die erste Version veröffentlicht ist, lade den Installer (`Ghosthands-<version>-win-x64.exe`) oder das portable
 Zip (`Ghosthands-<version>-win-x64.zip`) von den [GitHub Releases](https://github.com/Tctcl/ghosthands/releases) herunter.
-Der Installer installiert pro Benutzer und lässt dich den Installationsordner wählen.
+Der Installer installiert nur für deinen Benutzer und verlangt keine Administratorrechte. Er zeigt die MIT-Lizenz,
+lässt dich den Installationsordner wählen und bietet optional **Register the virtual camera (needs admin once)** an.
+Dieser optionale Schritt registriert den Kamera-Helfer und fragt Windows nur dann nach Administratorrechten; Windows 10
+braucht die DirectShow-Registrierung für seine virtuelle Kamera. Du kannst das später auch über **Register camera
+(needs admin once)** unter Kamera und Audio im Reiter Setup erledigen. Auf der letzten Seite steht **Launch
+Ghosthands**. Beim Deinstallieren fragt Ghosthands, ob deine Einstellungen, Agent-Tokens, Makros und Protokolle
+behalten werden sollen. Wähle Ja zum Behalten oder Nein zum Löschen.
 
 ### winget
 
@@ -61,6 +67,25 @@ Sobald die erste Version veröffentlicht ist, lade die AppImage-, deb- oder rpm-
 - **Arch Linux (AUR):** das Manifest `ghosthands-bin` liegt in `packaging/aur/` und ist noch nicht veröffentlicht.
   Nach der ersten Veröffentlichung und der Aufnahme in das AUR installierst du es mit `yay -S ghosthands-bin` oder
   `paru -S ghosthands-bin`. Das Paket packt das Release-AppImage neu.
+
+## Aktualisieren
+
+Wenn du Ghosthands mit dem Windows-Installer oder dem Linux-AppImage installiert hast, prüft die App im Hintergrund
+auf GitHub Releases: kurz nach dem Start und dann alle 6 Stunden, solange sie offen ist. Updates werden im Hintergrund
+heruntergeladen. Ghosthands startet nie von selbst neu. Ist ein Update fertig, erscheint oben in der Leiste eine
+**Update ready**-Plakette; **Restart to update** in den Einstellungen unter Updates startet neu und installiert erst,
+wenn du klickst. Unter Updates gibt es außerdem **Check now**, automatische Prüfungen ein oder aus sowie den Kanal
+**Stable** oder **Preview** (Preview enthält Vorabversionen). Update-Ereignisse gehen an stderr und enthalten keine
+persönlichen Daten.
+
+Hast du Ghosthands mit winget, Scoop, dem AUR-Paket, deb oder rpm installiert, ersetzt es seine eigenen Dateien nicht.
+Es zeigt an, dass eine neue Version verfügbar ist, und nennt den Update-Befehl für den Paketmanager:
+
+- **winget:** `winget upgrade --id Tctcl.Ghosthands -e`
+- **Scoop:** `scoop update ghosthands`
+- **AUR:** `yay -S ghosthands-bin` oder `paru -S ghosthands-bin`
+- **Debian und Ubuntu:** `sudo apt update && sudo apt install --only-upgrade ghosthands`
+- **Fedora:** `sudo dnf upgrade ghosthands`
 
 ### adb unter Linux
 

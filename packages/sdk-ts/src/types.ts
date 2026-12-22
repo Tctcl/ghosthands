@@ -6,6 +6,8 @@ export type Wakefulness = "Awake" | "Asleep" | "Dozing";
 
 export type Orientation = "portrait" | "landscape";
 
+export type DeviceOrientation = "auto" | "portrait" | "landscape" | "portrait_reverse" | "landscape_reverse";
+
 export type ScrollDirection = "up" | "down" | "left" | "right";
 
 export type ScrollAmount = "small" | "page";
@@ -92,6 +94,17 @@ export interface DevicesResponse {
 export interface PackagesResponse {
   readonly device: Device;
   readonly packages: readonly string[];
+}
+
+export interface SetOrientationRequest {
+  readonly serial?: string;
+  readonly device?: string;
+  readonly orientation: DeviceOrientation;
+}
+
+export interface SetOrientationResponse {
+  readonly device: Device;
+  readonly orientation: DeviceOrientation;
 }
 
 export interface ActionResult {

@@ -36,6 +36,16 @@ The window lists every device adb can reach, with a chip for its state:
 The list refreshes every 2 seconds. If adb isn't found, the sidebar says so: see [Install](../install/) for where
 Ghosthands looks for it, or set `ADB_PATH`.
 
+On first launch Ghosthands opens a short setup flow. It checks for adb (and offers the one-click download of Google's
+platform-tools after showing Google's terms), opens the Connect wizard, and asks what you want to do first. Ghosthands
+turns on the matching modes.
+
+After setup, a step-by-step guide points out the top bar, mode switcher, control switch, pause, stage controls, right
+panel, activity timeline and settings. Use **Next**, **Back** or **Skip**; the arrow keys and Esc also work. Opening a
+mode for the first time shows a short tour for that mode, such as game mappings and fullscreen or agent permissions and
+pause. Run the guide again from **Settings**, **General**, **Show the guide again**, or from the help button in the top
+bar.
+
 :::note
 Tested on a Pixel 7 Pro and the Android emulator (2026-12-21): live screen, touch, scroll, typing and clipboard.
 Phones connected over Wi-Fi (with `adb connect`), including remembered Wi-Fi devices that reconnect automatically,
@@ -66,6 +76,12 @@ Click the screen once so it has keyboard focus. Then:
 | Back, Home, Recents      | The buttons under the screen                              |
 
 The clipboards are never synced on their own. Text only moves when you press Ctrl+V, Ctrl+C or Ctrl+X.
+
+The phone is always fitted inside the stage, keeping its aspect ratio when you resize the window or collapse the
+sidebar, mode panel or timeline. The **Rotate** control on the stage sets the phone to Auto, Portrait or Landscape,
+with reverse portrait and reverse landscape in the same small menu. **Fullscreen** shows only the stage, with a small
+overlay for exit, rotate and pause; **Esc** or **F11** leaves it. **Pop out** opens the phone in its own small window
+with an optional keep-on-top toggle, and closing that window returns the stage to the main window.
 
 ## 5. When something goes wrong
 

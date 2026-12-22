@@ -20,7 +20,13 @@ welcome. There is no iOS app. iPhone is not supported.
 
 When the first release is published, download the installer (`Ghosthands-<version>-win-x64.exe`) or the portable zip
 (`Ghosthands-<version>-win-x64.zip`) from [GitHub Releases](https://github.com/Tctcl/ghosthands/releases). The
-installer is per-user and lets you choose the installation folder.
+installer installs for your user only and does not ask for administrator rights. It shows the MIT licence, lets you
+choose the installation folder, and offers an optional **Register the virtual camera (needs admin once)** checkbox.
+That optional step registers the virtual camera helper and asks Windows for administrator approval only when it is
+ticked; Windows 10 needs the DirectShow registration for its virtual camera. You can also do it later from **Register
+camera (needs admin once)** in Camera and audio under Setup. The finish page has **Launch Ghosthands**. When you
+uninstall Ghosthands, the uninstaller asks whether to keep your settings, agent tokens, macros and logs. Choose Yes to
+keep them or No to delete them.
 
 ### winget
 
@@ -59,6 +65,24 @@ When the first release is published, download the AppImage, deb or rpm from
 - **Arch Linux (AUR):** the `ghosthands-bin` manifest is in `packaging/aur/` and is not published yet. After the
   first release and AUR publication, install it with `yay -S ghosthands-bin` or `paru -S ghosthands-bin`. The
   package repackages the release AppImage.
+
+## Updating
+
+Installed from the Windows installer or the Linux AppImage, Ghosthands checks GitHub Releases in the background:
+after a short delay on start and every 6 hours while it is open. Updates download in the background. Ghosthands never
+restarts on its own. When an update is ready, an **Update ready** pill appears in the top bar, and **Restart to
+update** in Settings under Updates restarts and installs it only when you click. Settings under Updates also has
+**Check now**, automatic checks on or off, and the **Stable** or **Preview** channel (Preview includes prereleases).
+Update events go to stderr and contain no personal data.
+
+Installed with winget, Scoop, the AUR package, deb or rpm, Ghosthands does not replace its own files. It shows that a
+new version is available and the update command for that package manager:
+
+- **winget:** `winget upgrade --id Tctcl.Ghosthands -e`
+- **Scoop:** `scoop update ghosthands`
+- **AUR:** `yay -S ghosthands-bin`, or `paru -S ghosthands-bin`
+- **Debian and Ubuntu:** `sudo apt update && sudo apt install --only-upgrade ghosthands`
+- **Fedora:** `sudo dnf upgrade ghosthands`
 
 ### adb on Linux
 

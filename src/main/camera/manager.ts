@@ -62,8 +62,19 @@ export class CameraManager {
   private startedBy: string | undefined;
   private deviceName: string | undefined;
   private converter: PcmStreamConverter | undefined;
+  private cameraName: string | undefined;
+  private micName: string | undefined;
 
-  constructor(private readonly deps: CameraManagerDeps) {}
+  constructor(private readonly deps: CameraManagerDeps) {
+    this.cameraName = deps.cameraBaseName;
+    this.micName = deps.micBaseName;
+  }
+
+  /** Updates the base names other programs see, from saved settings. */
+  setDeviceNames(cameraName: string, micName: string): void {
+    this.cameraName = cameraName;
+    this.micName = micName;
+  }
 
   async info(): Promise<CameraModeInfo> {
     const [virtualCamera, virtualMic] = await Promise.all([
@@ -220,7 +231,7 @@ export class CameraManager {
             height: settings.height,
             fps: settings.fps,
             pixelFormat,
-            name: cameraNameFor(deviceName, this.deps.cameraBaseName),
+            name: cameraNameFor(deviceName, this.cameraName),
           });
           this.virtualStarted = true;
         } catch (error) {
@@ -234,7 +245,7 @@ export class CameraManager {
       if (audioState.available) {
         try {
           await this.deps.audioSink.start(
-            audioFormatFor(settings, micNameFor(deviceName, this.deps.micBaseName)),
+            audioFormatFor(settings, micNameFor(deviceName, this.micName)),
           );
           this.audioStarted = true;
         } catch (error) {

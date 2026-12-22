@@ -41,7 +41,9 @@ gamepad connected to the PC works without extra software.
 4. Drag a control on the phone screen to move it. Drag the circle at the end of a swipe to move its end point. Select
    a control to rename it, bind keys or gamepad inputs, and change its radius, dead zone, timing, sensitivity or
    interval.
-5. Press **Save profile**. The profile is saved as a JSON file named after the package in the `games` folder inside
+5. Optionally pick a **Preferred orientation** for the profile: Auto, Portrait, Landscape, Reverse portrait or Reverse
+   landscape. It is applied to the phone when the profile is used in Games mode.
+6. Press **Save profile**. The profile is saved as a JSON file named after the package in the `games` folder inside
    Ghosthands' app data folder.
 
 **Import profile** opens a JSON file, checks it against the profile schema and saves it. **Export profile** writes the
@@ -53,6 +55,17 @@ Switch to **Play**. The controls are drawn faintly over the phone screen so you 
 covering the game. Press the bound keys or use the gamepad; the controls highlight while they are active. If the
 profile has a mouse look control, click the screen to lock the mouse. **Esc** or the mouse look control's bound key
 releases pointer lock.
+
+The phone is always fitted inside the stage with its own aspect ratio, so the video never covers the panels, sidebar
+or timeline. The **Rotate** control on the stage and in the Games panel sets the phone to Auto, Portrait or Landscape,
+with the reverse variants in the same small menu. It uses Android's rotation settings through adb.
+
+For games, **Fullscreen** fills the screen with the stage alone. Move the mouse to show the small control bar for
+exiting, rotating and pausing, while agent presence badges stay visible. **Esc** or **F11** exits fullscreen. In Games
+mode with the mouse locked, the first **Esc** releases the pointer and a second **Esc** exits fullscreen. You can also
+**Pop out** the phone into its own small window; resizing keeps the phone's aspect ratio, an always-on-top toggle keeps
+it above other windows, and closing it returns the stage to the main window. Keys, gamepad input and agent cursors all
+keep working there.
 
 Agents are not hidden in Games mode. Their cursors, presence badges and permission prompts still show over the screen
 as usual, and **Pause agents** (or Ctrl+Alt+P) still stops every agent. Your own game input is separate from agents

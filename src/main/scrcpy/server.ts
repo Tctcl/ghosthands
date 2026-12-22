@@ -3,12 +3,18 @@ import { randomInt } from "node:crypto";
 /** Where the server jar is pushed on the device. */
 export const DEVICE_SERVER_PATH = "/data/local/tmp/ghosthands-scrcpy-server.jar";
 
+import type { VideoCodec } from "../../shared/settings.js";
+
 export interface VideoOptions {
   /** Longest side of the video in pixels; 0 keeps the device's size. */
   readonly maxSize: number;
   readonly maxFps: number;
   readonly bitRate: number;
+  /** Video codec requested from scrcpy-server. H.264 is the only codec Ghosthands decodes. */
+  readonly codec?: VideoCodec;
 }
+
+/** Grid tiles ask for a lower video load: smaller video and fewer frames per second. */
 
 export const DEFAULT_VIDEO_OPTIONS: VideoOptions = { maxSize: 1920, maxFps: 60, bitRate: 8_000_000 };
 
@@ -64,6 +70,7 @@ export function serverShellArgs(
     `max_size=${video.maxSize}`,
     `max_fps=${video.maxFps}`,
     `video_bit_rate=${video.bitRate}`,
+    `video_codec=${video.codec ?? "h264"}`,
   ];
 }
 

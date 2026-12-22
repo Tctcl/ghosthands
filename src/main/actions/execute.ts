@@ -47,6 +47,7 @@ import {
   serialInputSchema,
   setClipboardInputSchema,
   setNicknameInputSchema,
+  setOrientationInputSchema,
   speakSchema,
   speechInfoInputSchema,
   startCameraInputSchema,
@@ -408,6 +409,10 @@ export async function executeAction(ctx: ActionContext, id: string, rawInput: un
     case "set_screen_quality": {
       const data = screenQualityInputSchema.parse(input);
       return hub.setScreenQuality(agent, data.serial, data.display, data.quality);
+    }
+    case "set_orientation": {
+      const data = setOrientationInputSchema.parse(input);
+      return hub.setOrientation(agent, serialOf(data), data.orientation);
     }
     case "broadcast_input": {
       const data = broadcastRequestSchema.parse(input);

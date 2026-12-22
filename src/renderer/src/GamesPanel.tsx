@@ -8,10 +8,18 @@ import {
   type GameControl,
   type GameProfile,
 } from "../../shared/games.js";
+import {
+  DEVICE_ORIENTATIONS,
+  ORIENTATION_LABELS,
+  deviceOrientationSchema,
+  type DeviceOrientation,
+} from "../../shared/orientation.js";
 import { GameControlEditor } from "./GameControlEditor";
 import { formatVersionTime, loadProfileVersions, type GameProfileVersion } from "./gameVersions";
 import { Icon } from "./Icons";
+import { OrientationMenu } from "./OrientationMenu";
 import type { GamesView } from "./useGames";
+import type { OrientationView } from "./useOrientation";
 
 function readVersions(packageName: string | undefined): GameProfileVersion[] {
   if (packageName === undefined) return [];
@@ -138,7 +146,7 @@ function InputTester({ profile }: { profile: GameProfile | undefined }) {
 }
 
 /** The Games mode right panel: profiles, mapping editor, input tester and profile versions. */
-export function GamesPanel({ games }: { games: GamesView }) {
+export function GamesPanel({ games, orientation }: { games: GamesView; orientation: OrientationView }) {
   const [tab, setTab] = useState<"profile" | "edit" | "test">("profile");
   const [showNew, setShowNew] = useState(false);
   const [newPackage, setNewPackage] = useState("");
@@ -180,8 +188,20 @@ export function GamesPanel({ games }: { games: GamesView }) {
   return (
     <div className="panel-stack games-panel-shell">
       <header className="panel-head">
-        <h2>Games</h2>
-        <p>Play with a keyboard, mouse or gamepad.</p>
+        <div className="games-panel-head">
+          <div>
+            <h2>Games</h2>
+            <p>Play with a keyboard, mouse or gamepad.</p>
+          </div>
+          <OrientationMenu
+            orientation={orientation.orientation}
+            disabled={orientation.pending}
+            pending={orientation.pending}
+            label="Rotate"
+            compact
+            onSelect={(next) => void orientation.setOrientation(next)}
+          />
+        </div>
       </header>
       <div className="panel-tabs" role="tablist" aria-label="Games sections">
         <button type="button" role="tab" aria-selected={tab === "profile"} onClick={() => switchTab("profile")}>
@@ -316,6 +336,26 @@ export function GamesPanel({ games }: { games: GamesView }) {
                   onChange={(event) => games.renameProfile(event.target.value)}
                 />
               </label>
+              <label className="games-field small">
+                Preferred orientation
+                <select
+                  value={active.orientation ?? ""}
+                  onChange={(event) => {
+                    const raw = event.target.value;
+                    const parsed = raw === "" ? undefined : deviceOrientationSchema.safeParse(raw);
+                    const next: DeviceOrientation | undefined = parsed?.success === true ? parsed.data : undefined;
+                    games.setOrientation(next);
+                  }}
+                >
+                  <option value="">No preference</option>
+                  {DEVICE_ORIENTATIONS.map((value) => (
+                    <option key={value} value={value}>
+                      {ORIENTATION_LABELS[value]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <p className="hint">Applied when this profile is used in Games mode.</p>
               <div className="games-actions">
                 <button
                   type="button"

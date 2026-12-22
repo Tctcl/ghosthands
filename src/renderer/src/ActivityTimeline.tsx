@@ -29,7 +29,12 @@ export function ActivityTimeline({
   const latest = activity[0];
 
   return (
-    <footer className="shell-timeline" aria-label="Activity timeline" data-collapsed={collapsed ? "true" : "false"}>
+    <footer
+      className="shell-timeline"
+      aria-label="Activity timeline"
+      data-collapsed={collapsed ? "true" : "false"}
+      data-tour="timeline"
+    >
       <div className="timeline-head">
         <button
           type="button"

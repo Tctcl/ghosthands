@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
 import type { Size } from "../../shared/geometry.js";
+import { toVideoNormalized, type QuarterTurn } from "../../shared/screen.js";
 import {
   accumulateMouseLook,
   activationActive,
@@ -108,10 +109,12 @@ function EditorLayer({
   box,
   game,
   canvasRef,
+  rotation,
 }: {
   box: Box;
   game: ScreenGameProps;
   canvasRef: RefObject<HTMLCanvasElement | null>;
+  rotation: QuarterTurn;
 }) {
   const drag = useRef<{ id: string; part: "move" | "end"; pointerId: number } | undefined>(undefined);
   const toNormalized = (clientX: number, clientY: number): GamePoint | undefined => {
@@ -119,7 +122,8 @@ function EditorLayer({
     if (canvas === null) return undefined;
     const rect = canvas.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return undefined;
-    return { x: clamp01((clientX - rect.left) / rect.width), y: clamp01((clientY - rect.top) / rect.height) };
+    const point = toVideoNormalized(clientX, clientY, rect, rotation);
+    return { x: clamp01(point.x), y: clamp01(point.y) };
   };
 
   const onPointerDown = (
@@ -715,16 +719,18 @@ export function GameOverlay({
   canvasRef,
   phoneRef,
   game,
+  rotation = 0,
 }: {
   serial: string;
   canvasRef: RefObject<HTMLCanvasElement | null>;
   phoneRef: RefObject<HTMLDivElement | null>;
   game: ScreenGameProps;
+  rotation?: QuarterTurn;
 }) {
   const box = useCanvasBox(canvasRef);
   if (box === undefined || box.width <= 0 || box.height <= 0) return null;
   return game.editing ? (
-    <EditorLayer box={box} game={game} canvasRef={canvasRef} />
+    <EditorLayer box={box} game={game} canvasRef={canvasRef} rotation={rotation} />
   ) : (
     <PlayLayer
       box={box}

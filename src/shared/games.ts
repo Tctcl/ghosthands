@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { Point, Size } from "./geometry.js";
+import { deviceOrientationSchema } from "./orientation.js";
 
 /** Version written into every game profile file. */
 export const GAME_PROFILE_SCHEMA_VERSION = 1 as const;
@@ -177,6 +178,7 @@ export const gameProfileSchema = z
     schemaVersion: z.literal(GAME_PROFILE_SCHEMA_VERSION).default(GAME_PROFILE_SCHEMA_VERSION),
     package: gamePackageSchema,
     name: z.string().trim().min(1).max(100),
+    orientation: deviceOrientationSchema.optional(),
     controls: z.array(gameControlSchema).max(64),
   })
   .strict()

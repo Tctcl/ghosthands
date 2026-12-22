@@ -20,6 +20,7 @@ import {
   type CameraSettings,
 } from "../../shared/camera.js";
 import { displayName, isReady, type Device } from "../../shared/devices.js";
+import { orientationLabel, type DeviceOrientation } from "../../shared/orientation.js";
 import type {
   ConnectActionOutcome,
   ConnectAdbInfo,
@@ -78,6 +79,7 @@ import {
 } from "../../shared/rescue.js";
 import { ControlManager } from "../control.js";
 import { runMacroBulk } from "../macros/bulk.js";
+import { OrientationManager } from "../orientation.js";
 import type { ScreenStartOptions } from "../screens.js";
 import {
   parseFocusedWindowSecure,
@@ -471,6 +473,8 @@ export function summarize(tool: string, args: Readonly<Record<string, unknown>>)
       return "closed a screen";
     case "set_screen_quality":
       return "changed the screen quality";
+    case "set_orientation":
+      return `set the phone orientation to ${String(args["orientation"] ?? "auto")}`;
     case "fastboot_identify":
       return "identified the phone in fastboot";
     case "fastboot_reboot":
@@ -589,6 +593,7 @@ export class AgentHub {
   private readonly uiElements = new Map<string, readonly Point[]>();
   /** Open rooms by room id. A fallback room's effective display is the main screen. */
   private readonly rooms = new Map<string, Room>();
+  private readonly orientations: OrientationManager;
   private nextRoomNumber = 1;
 
   constructor(private readonly deps: HubDeps) {
@@ -597,6 +602,7 @@ export class AgentHub {
     this.control = deps.control ?? new ControlManager(() => undefined, () => this.now().getTime());
     this.userClickWaitMs = deps.userClickWaitMs ?? 50_000;
     this.health = new DeviceHealthMonitor(deps.runAdb);
+    this.orientations = new OrientationManager(deps.runAdb);
     this.permissionStore =
       deps.permissionStore ??
       new PermissionStore(
@@ -1113,6 +1119,45 @@ export class AgentHub {
       },
       display === undefined ? undefined : { display },
     );
+  }
+
+  /** The last orientation Ghosthands applied to a device, for the window's rotate control. */
+  orientationFor(serial: string): DeviceOrientation {
+    return this.orientations.state(serial);
+  }
+
+  async setOrientation(
+    agent: AgentSession,
+    serial: string | undefined,
+    orientation: DeviceOrientation,
+  ): Promise<{ readonly device: Device; readonly orientation: DeviceOrientation }> {
+    return this.act(
+      agent,
+      serial,
+      "control",
+      "set_orientation",
+      { orientation },
+      async (device) => {
+        await this.orientations.set(device.serial, orientation);
+        return { device, orientation };
+      },
+    );
+  }
+
+  async setOrientationAsUser(
+    serial: string,
+    orientation: DeviceOrientation,
+  ): Promise<{ readonly device: Device; readonly orientation: DeviceOrientation }> {
+    const user: AgentSession = { id: "user", nickname: "you", slot: 1 };
+    const device = await this.resolveDevice(serial);
+    let ok = false;
+    try {
+      await this.orientations.set(device.serial, orientation);
+      ok = true;
+      return { device, orientation };
+    } finally {
+      this.record(user, device, "set_orientation", `rotated the phone to ${orientationLabel(orientation)}`, ok);
+    }
   }
 
   /** Sends one input to several screens as an agent; each target checks pause, hold and control permission. */

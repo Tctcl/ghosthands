@@ -25,6 +25,7 @@ import type {
 import type { Room } from "../../shared/rooms.js";
 import type { BroadcastOutcome } from "../../shared/screen.js";
 import type { NamedTokenInfo, NamedTokenResult } from "../../shared/agents.js";
+import { orientationLabel, type DeviceOrientation } from "../../shared/orientation.js";
 import { executeAction } from "../actions/execute.js";
 import type { AgentHub } from "../agents/hub.js";
 import type { AgentSession } from "../agents/identity.js";
@@ -410,6 +411,11 @@ async function formatResult(
       return text(`Closed the screen of ${inputString(input, "serial") ?? "the device"}.`);
     case "set_screen_quality":
       return text(`Changed the screen quality to ${inputString(input, "quality") ?? "full"}.`);
+    case "set_orientation": {
+      const device = (result as { readonly device: Device }).device;
+      const orientation = (result as { readonly orientation: DeviceOrientation }).orientation;
+      return text(`Set the orientation of ${displayName(device)} to ${orientationLabel(orientation).toLowerCase()}.`);
+    }
     case "broadcast_input": {
       const outcome = result as BroadcastOutcome;
       const failures = outcome.results.filter((item) => !item.ok);

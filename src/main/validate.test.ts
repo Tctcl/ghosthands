@@ -6,6 +6,8 @@ import {
   clientIdSchema,
   configureClientsSchema,
   emulatorCreateSchema,
+  orientationRequestSchema,
+  popoutAlwaysOnTopSchema,
   pullFolderSchema,
   rescueFolderSchema,
   screenInputSchema,
@@ -208,6 +210,25 @@ describe("rescue schemas", () => {
     expect(emulatorCreateSchema.safeParse({ product: "CHEETAH" }).success).toBe(true);
     expect(emulatorCreateSchema.safeParse({ product: "../x" }).success).toBe(false);
     expect(emulatorCreateSchema.safeParse({ product: "pixel 8" }).success).toBe(false);
+  });
+});
+
+describe("orientation and pop-out schemas", () => {
+  it("validates orientation requests and rejects unknown values", () => {
+    expect(orientationRequestSchema.safeParse({ serial: "SERIAL1", orientation: "landscape" }).success).toBe(true);
+    expect(orientationRequestSchema.safeParse({ serial: "SERIAL1", orientation: "auto" }).success).toBe(true);
+    expect(orientationRequestSchema.safeParse({ serial: "bad serial", orientation: "auto" }).success).toBe(false);
+    expect(orientationRequestSchema.safeParse({ serial: "SERIAL1", orientation: "sideways" }).success).toBe(false);
+    expect(orientationRequestSchema.safeParse({ serial: "SERIAL1" }).success).toBe(false);
+  });
+
+  it("validates the always-on-top toggle", () => {
+    expect(popoutAlwaysOnTopSchema.safeParse({ serial: "SERIAL1", alwaysOnTop: true }).success).toBe(true);
+    expect(popoutAlwaysOnTopSchema.safeParse({ serial: "SERIAL1", display: "main", alwaysOnTop: false }).success).toBe(
+      true,
+    );
+    expect(popoutAlwaysOnTopSchema.safeParse({ serial: "SERIAL1", alwaysOnTop: "yes" }).success).toBe(false);
+    expect(popoutAlwaysOnTopSchema.safeParse({ serial: "bad serial", alwaysOnTop: true }).success).toBe(false);
   });
 });
 

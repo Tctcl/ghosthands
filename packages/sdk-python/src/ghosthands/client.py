@@ -15,6 +15,7 @@ from .types import (
     ActionResult,
     ClipboardResponse,
     Device,
+    DeviceOrientation,
     DevicesResponse,
     ElementBounds,
     FindElementResponse,
@@ -839,6 +840,17 @@ class Ghosthands:
             "/api/v1/screen-quality",
             body=_compact({"serial": serial, "display": display, "quality": quality}),
         )
+        return self._parse(response, _parse_object)
+
+    def set_orientation(
+        self,
+        orientation: DeviceOrientation,
+        *,
+        serial: str | None = None,
+        device: str | None = None,
+    ) -> dict[str, object]:
+        body = _compact({"serial": serial, "device": device, "orientation": orientation})
+        response = self._request("POST", "/api/v1/orientation", body=body)
         return self._parse(response, _parse_object)
 
     def broadcast_input(self, targets: list[Mapping[str, object]], input: Mapping[str, object]) -> dict[str, object]:

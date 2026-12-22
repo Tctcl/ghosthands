@@ -18,8 +18,10 @@ import {
   type CameraInfo,
   type CameraSource,
 } from "../../shared/camera.js";
+import type { AppSettings } from "../../shared/settings.js";
 import { displayName, isReady, type Device } from "../../shared/devices.js";
 import { backendDetail, DriverChecklist } from "./CameraPage";
+import { currentCameraPrefs } from "./cameraPrefs";
 import type { CameraView } from "./useCamera";
 import { formatBitrate } from "./useScreenStats";
 
@@ -55,11 +57,13 @@ export function CameraPanel({
   result,
   camera,
   preferredSerial,
+  settings,
 }: {
   devices: readonly Device[];
   result: DeviceListResult | undefined;
   camera: CameraView;
   preferredSerial?: string | undefined;
+  settings?: AppSettings | undefined;
 }) {
   const ready = devices.filter(isReady);
   const [selectedSerial, setSelectedSerial] = useState<string>();
@@ -71,17 +75,23 @@ export function CameraPanel({
         : ready[0]?.serial;
   const [tab, setTab] = useState<"camera" | "audio" | "setup">("camera");
   const [audioOnly, setAudioOnly] = useState<boolean>(DEFAULT_CAMERA_SETTINGS.audioOnly);
-  const [source, setSource] = useState<CameraSource>({ kind: "facing", facing: "back" });
+  const [source, setSource] = useState<CameraSource>(() => ({ kind: "facing", facing: currentCameraPrefs().facing }));
   const [resolution, setResolution] = useState<{ width: number; height: number }>(() => ({
     width: DEFAULT_CAMERA_SETTINGS.width,
     height: DEFAULT_CAMERA_SETTINGS.height,
   }));
   const [fps, setFps] = useState<number>(DEFAULT_CAMERA_SETTINGS.fps);
-  const [mic, setMic] = useState<boolean>(DEFAULT_CAMERA_SETTINGS.mic);
-  const [phoneSpeaker, setPhoneSpeaker] = useState<boolean>(DEFAULT_CAMERA_SETTINGS.phoneSpeaker);
-  const [audioSampleRate, setAudioSampleRate] = useState<AudioSampleRate>(DEFAULT_CAMERA_SETTINGS.audioSampleRate);
+  const [mic, setMic] = useState<boolean>(() => currentCameraPrefs().mic);
+  const [phoneSpeaker, setPhoneSpeaker] = useState<boolean>(
+    settings?.audio.forwarding ?? DEFAULT_CAMERA_SETTINGS.phoneSpeaker,
+  );
+  const [audioSampleRate, setAudioSampleRate] = useState<AudioSampleRate>(
+    settings?.audio.sampleRate ?? DEFAULT_CAMERA_SETTINGS.audioSampleRate,
+  );
   const [audioChannels, setAudioChannels] = useState<AudioChannels>(DEFAULT_CAMERA_SETTINGS.audioChannels);
-  const [audioBufferMs, setAudioBufferMs] = useState<AudioBufferSize>(DEFAULT_CAMERA_SETTINGS.audioBufferMs);
+  const [audioBufferMs, setAudioBufferMs] = useState<AudioBufferSize>(
+    settings?.audio.bufferMs ?? DEFAULT_CAMERA_SETTINGS.audioBufferMs,
+  );
   const [cameraList, setCameraList] = useState<{
     readonly serial: string;
     readonly cameras: readonly CameraInfo[];
@@ -89,12 +99,15 @@ export function CameraPanel({
   }>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  const [registeringCamera, setRegisteringCamera] = useState(false);
+  const [cameraRegisterMessage, setCameraRegisterMessage] = useState<string>();
+  const [cameraRegisterError, setCameraRegisterError] = useState<string>();
 
   const running = camera.state?.running === true;
   const activePhone = ready.find((device) => device.serial === activeSerial);
   const activeModel = activePhone === undefined ? undefined : sanitizeDeviceName(displayName(activePhone));
-  const cameraName = cameraNameFor(activeModel);
-  const micName = micNameFor(activeModel);
+  const cameraName = cameraNameFor(activeModel, settings?.audio.cameraName);
+  const micName = micNameFor(activeModel, settings?.audio.micName);
   const cameras = cameraList !== undefined && cameraList.serial === activeSerial ? cameraList.cameras : [];
   const cameraListError = cameraList !== undefined && cameraList.serial === activeSerial ? cameraList.error : undefined;
   const stream = camera.stream;
@@ -173,6 +186,25 @@ export function CameraPanel({
       setError(cause instanceof Error ? cause.message : String(cause));
     } finally {
       setBusy(false);
+    }
+  };
+
+  const registerCamera = async () => {
+    setRegisteringCamera(true);
+    setCameraRegisterMessage(undefined);
+    setCameraRegisterError(undefined);
+    try {
+      const outcome = await window.ghosthands.registerCamera();
+      if (!outcome.ok) {
+        setCameraRegisterError(outcome.error);
+        return;
+      }
+      await camera.refreshInfo();
+      setCameraRegisterMessage("The camera helper is registered. Other programs can now see the virtual camera.");
+    } catch (cause) {
+      setCameraRegisterError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setRegisteringCamera(false);
     }
   };
 
@@ -481,6 +513,18 @@ export function CameraPanel({
                   {backendDetail(info.virtualCamera)} {backendDetail(info.virtualMic)}
                 </p>
               )}
+              {info?.platform === "win32" && info.virtualCamera.available !== true && (
+                <button
+                  type="button"
+                  className="btn sm"
+                  disabled={registeringCamera}
+                  onClick={() => void registerCamera()}
+                >
+                  {registeringCamera ? "Registering camera" : "Register camera (needs admin once)"}
+                </button>
+              )}
+              {cameraRegisterMessage !== undefined && <p className="hint">{cameraRegisterMessage}</p>}
+              {cameraRegisterError !== undefined && <p className="error-text small">{cameraRegisterError}</p>}
               {info !== undefined && (info.virtualCamera.available !== true || info.virtualMic.available !== true) && (
                 <a className="doc-link small" href={info.virtualCamera.guideUrl ?? CAMERA_GUIDE_URL} target="_blank" rel="noreferrer">
                   Camera and audio setup guide

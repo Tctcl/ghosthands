@@ -3,14 +3,29 @@ import { createConnection } from "node:net";
 import { homedir, release } from "node:os";
 import { join } from "node:path";
 import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, safeStorage, shell, type IpcMainEvent, type IpcMainInvokeEvent } from "electron";
+import { autoUpdater } from "electron-updater";
 import { z } from "zod";
 import scrcpyServer from "../../scrcpy-server.json";
 import type { AgentsEvent, TokenStorage } from "../shared/agents.js";
-import { IPC, type AdbDownloadResult, type AdbSetupInfo, type DeviceListResult, type PopoutStageResult } from "../shared/api.js";
+import {
+  IPC,
+  type ActionLogClearResult,
+  type ActionLogInfo,
+  type AdbDownloadResult,
+  type AdbSetupInfo,
+  type ClientConfigPreview,
+  type DeviceListResult,
+  type OrientationResult,
+  type PopoutStageEvent,
+  type PopoutStageResult,
+  type SettingsUpdateResult,
+} from "../shared/api.js";
 import { controlSetRequestSchema, type ControlState } from "../shared/control.js";
+import type { DeviceOrientation } from "../shared/orientation.js";
 import type { DeviceHealth } from "../shared/health.js";
 import type { WifiDevice } from "../shared/wifi.js";
-import type { CameraEvent, CameraModeInfo, CameraModeState } from "../shared/camera.js";
+import type { CameraActionResult, CameraEvent, CameraModeInfo, CameraModeState } from "../shared/camera.js";
+import { updateSettingsSchema, type UpdateActionResult, type UpdateState } from "../shared/updates.js";
 import {
   gamePackageSchema,
   gameProfileSchema,
@@ -41,7 +56,7 @@ import {
   type ScheduleDeleteResult,
   type ScheduleResult,
 } from "../shared/schedules.js";
-import type { BroadcastOutcome, ScreenEvent } from "../shared/screen.js";
+import { screenKey, type BroadcastOutcome, type ScreenEvent } from "../shared/screen.js";
 import type { ConnectActionOutcome, ConnectAdbInfo, QrPairResult } from "../shared/connect.js";
 import type {
   EmulatorCreateResult,
@@ -75,15 +90,22 @@ import { detectUsbDevices } from "./connect/usb.js";
 import { AgentHub, type AdminControl } from "./agents/hub.js";
 import { createCameraBackends } from "./camera/factory.js";
 import { resolveWindowsCameraHelperPath } from "./camera/windows-helper.js";
+import { registerWindowsCameraHelper } from "./camera/register.js";
 import { CameraManager } from "./camera/manager.js";
+import { DEFAULT_ONBOARDING_PROGRESS, onboardingProgressSchema, type OnboardingProgress } from "../shared/onboarding.js";
+import { nodeSettingsFile, SettingsStore } from "./settings-store.js";
 import { NamedTokenStore } from "./agents/named-tokens.js";
 import { PermissionStore } from "./agents/permission-store.js";
 import { TokenStore, type TokenCipher } from "./agents/store.js";
 import type { ClientEnv, ClientPlatform, McpConnection } from "./clients/clients.js";
+import { actionLogInfo, clearActionLog } from "./action-log.js";
+import { DEFAULT_APP_SETTINGS, appSettingsSchema, type AppSettings } from "../shared/settings.js";
 import {
   configureClients,
   detectClients,
   nodeConfigureFs,
+  previewClient,
+  removeClients,
   type ClientInfo,
   type ClientResult,
 } from "./clients/configure.js";
@@ -99,10 +121,15 @@ import { downloadedAdbPath } from "./platform-tools/paths.js";
 import { hasAcceptedTerms, rememberTermsAcceptance } from "./platform-tools/terms.js";
 import { ScreenManager } from "./screens.js";
 import { parseForegroundApp } from "./screen-state.js";
+import { fetchGitHubReleaseVersions } from "./updates/github.js";
+import { detectPackageManager } from "./updates/package-manager.js";
+import { UpdateService } from "./updates/service.js";
+import { UpdateSettingsStore, nodeUpdateSettingsFile } from "./updates/settings-store.js";
 import {
   broadcastRequestSchema,
   cameraSettingsSchema,
   captureResultSchema,
+  clientPreviewRequestSchema,
   configureClientsSchema,
   copyTextSchema,
   createMacroSchema,
@@ -111,7 +138,9 @@ import {
   fastbootRebootSchema,
   macroTargetAtSchema,
   namedTokenIdSchema,
+  orientationRequestSchema,
   permissionAnswerSchema,
+  popoutAlwaysOnTopSchema,
   popoutStageSchema,
   promptIdSchema,
   pullFolderSchema,
@@ -141,6 +170,8 @@ const PAUSE_SHORTCUT = "CommandOrControl+Alt+P";
 
 const config = loadConfig();
 const dataDir = app.getPath("userData");
+const settingsStore = new SettingsStore(nodeSettingsFile(join(dataDir, "settings.json")));
+let appSettings: AppSettings = settingsStore.get();
 const speechDetection = detectSpeech({
   platform: process.platform,
   pathEnv: readPathEnv(),
@@ -192,6 +223,9 @@ function handleScreenEvent(event: ScreenEvent): void {
       hub.clearDeviceError(event.serial);
     }
   }
+  if (event.kind === "config") {
+    updatePopoutAspect(event.serial, event.display, event.width, event.height);
+  }
   sendToWindows(event);
 }
 
@@ -215,6 +249,7 @@ const screens = new ScreenManager(
     },
   },
 );
+screens.setVideoOptions(appSettings.video);
 
 function sendCameraEvent(event: CameraEvent): void {
   for (const window of BrowserWindow.getAllWindows()) {
@@ -248,6 +283,63 @@ const camera = new CameraManager({
   forwards,
   log: (line) => console.error(line),
   platform: process.platform,
+  cameraBaseName: appSettings.audio.cameraName,
+  micBaseName: appSettings.audio.micName,
+});
+
+function sendUpdateState(state: UpdateState): void {
+  for (const window of BrowserWindow.getAllWindows()) {
+    if (!window.isDestroyed()) window.webContents.send(IPC.updatesEvent, state);
+  }
+}
+
+const updateService = new UpdateService({
+  currentVersion: app.getVersion(),
+  packaged: app.isPackaged,
+  settingsStore: new UpdateSettingsStore(nodeUpdateSettingsFile(join(dataDir, "update-settings.json"))),
+  detectManaged: () =>
+    detectPackageManager({
+      platform: process.platform,
+      execPath: process.execPath,
+      resourcesPath: process.resourcesPath,
+      readTextFile: (path) => {
+        try {
+          return existsSync(path) ? readFileSync(path, "utf8") : undefined;
+        } catch {
+          return undefined;
+        }
+      },
+    }),
+  updater: {
+    configure: (settings) => {
+      autoUpdater.autoDownload = true;
+      autoUpdater.autoInstallOnAppQuit = false;
+      autoUpdater.autoRunAppAfterInstall = true;
+      autoUpdater.allowPrerelease = settings.channel === "preview";
+      autoUpdater.logger = null;
+    },
+    on: (handlers) => {
+      autoUpdater.on("checking-for-update", () => handlers.checking());
+      autoUpdater.on("update-available", (info) => handlers.updateAvailable(info.version));
+      autoUpdater.on("update-not-available", () => handlers.notAvailable());
+      autoUpdater.on("download-progress", (progress) => handlers.progress(progress.percent));
+      autoUpdater.on("update-downloaded", (info) => handlers.downloaded(info.version));
+      autoUpdater.on("error", (error) => handlers.error(error));
+    },
+    check: async () => {
+      const result = await autoUpdater.checkForUpdates();
+      if (result?.downloadPromise != null) {
+        // The error event already reports download failures; keep the rejection from going unhandled.
+        void result.downloadPromise.catch(() => undefined);
+      }
+    },
+    quitAndInstall: () => {
+      autoUpdater.quitAndInstall();
+    },
+  },
+  fetchVersions: fetchGitHubReleaseVersions,
+  sendState: sendUpdateState,
+  log: (line) => console.error(line),
 });
 
 /** Only our own windows' top frames may talk to the hub. */
@@ -290,6 +382,12 @@ function createWindow(query?: Record<string, string>): BrowserWindow {
   });
 
   window.once("ready-to-show", () => window.show());
+  window.on("enter-full-screen", () => {
+    if (!window.isDestroyed()) window.webContents.send(IPC.stageFullscreenChanged, true);
+  });
+  window.on("leave-full-screen", () => {
+    if (!window.isDestroyed()) window.webContents.send(IPC.stageFullscreenChanged, false);
+  });
 
   // Links open in the user's browser, never inside the app.
   window.webContents.setWindowOpenHandler(({ url }) => {
@@ -303,13 +401,53 @@ function createWindow(query?: Record<string, string>): BrowserWindow {
   return window;
 }
 
-/** A small separate window that only shows one device screen. The main window keeps the session alive. */
+interface PopoutEntry {
+  readonly window: BrowserWindow;
+  readonly serial: string;
+  readonly display: string;
+}
+
+const popoutWindows = new Map<string, PopoutEntry>();
+
+function sendPopoutEvent(event: PopoutStageEvent): void {
+  for (const window of BrowserWindow.getAllWindows()) {
+    if (!window.isDestroyed()) window.webContents.send(IPC.stagePopoutChanged, event);
+  }
+}
+
+function popoutAspect(serial: string, display: string): number {
+  const size = screens.size(serial, display);
+  if (size !== undefined && size.width > 0 && size.height > 0) return size.width / size.height;
+  return 1080 / 2400;
+}
+
+function updatePopoutAspect(serial: string, display: string, width: number, height: number): void {
+  const entry = popoutWindows.get(screenKey(serial, display));
+  if (entry === undefined || entry.window.isDestroyed()) return;
+  if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) return;
+  entry.window.setAspectRatio(width / height);
+}
+
+/** A small separate frameless window that only shows one device screen. The main window keeps the session alive. */
 function createPopoutWindow(serial: string, display: string): BrowserWindow {
+  const key = screenKey(serial, display);
+  const existing = popoutWindows.get(key);
+  if (existing !== undefined && !existing.window.isDestroyed()) {
+    existing.window.focus();
+    return existing.window;
+  }
+  const aspect = popoutAspect(serial, display);
+  const landscape = aspect > 1;
+  const height = Math.max(220, landscape ? Math.round(720 / aspect) : 800);
+  const width = Math.max(220, landscape ? 720 : Math.round(800 * aspect));
   const window = new BrowserWindow({
-    width: 420,
-    height: 860,
-    minWidth: 300,
-    minHeight: 420,
+    width,
+    height,
+    minWidth: 220,
+    minHeight: 220,
+    frame: false,
+    maximizable: false,
+    fullscreenable: false,
     title: `Ghosthands stage · ${serial}`,
     backgroundColor: "#0f1115",
     show: false,
@@ -322,6 +460,8 @@ function createPopoutWindow(serial: string, display: string): BrowserWindow {
       backgroundThrottling: false,
     },
   });
+  window.setAspectRatio(aspect);
+  popoutWindows.set(key, { window, serial, display });
   window.once("ready-to-show", () => window.show());
   window.webContents.setWindowOpenHandler(({ url }) => {
     if (url.startsWith("https://")) {
@@ -329,6 +469,12 @@ function createPopoutWindow(serial: string, display: string): BrowserWindow {
     }
     return { action: "deny" };
   });
+  window.on("closed", () => {
+    const current = popoutWindows.get(key);
+    if (current?.window === window) popoutWindows.delete(key);
+    sendPopoutEvent({ serial, display, open: false });
+  });
+  sendPopoutEvent({ serial, display, open: true });
   loadRenderer(window, { popout: "1", serial, display });
   return window;
 }
@@ -339,6 +485,26 @@ ipcMain.handle(IPC.listDevices, async (event): Promise<DeviceListResult> => {
     return { ok: true, devices: await listDevices(runAdb) };
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : String(error) };
+  }
+});
+
+ipcMain.handle(IPC.onboardingGet, (event): OnboardingProgress =>
+  isTrusted(event)
+    ? settingsStore.onboarding()
+    : { ...DEFAULT_ONBOARDING_PROGRESS, setupSteps: [], tourSteps: [], seenModeTours: [] },
+);
+
+ipcMain.handle(IPC.onboardingSet, (event, raw: unknown): OnboardingProgress => {
+  if (!isTrusted(event)) {
+    return { ...DEFAULT_ONBOARDING_PROGRESS, setupSteps: [], tourSteps: [], seenModeTours: [] };
+  }
+  const parsed = onboardingProgressSchema.safeParse(raw);
+  if (!parsed.success) return settingsStore.onboarding();
+  try {
+    return settingsStore.setOnboarding(parsed.data);
+  } catch (error) {
+    console.error("Could not save onboarding progress:", error);
+    return settingsStore.onboarding();
   }
 });
 
@@ -495,12 +661,43 @@ ipcMain.handle(IPC.stagePopout, (event, raw: unknown): PopoutStageResult => {
   }
 });
 
+ipcMain.handle(IPC.stagePopoutAlwaysOnTop, (event, raw: unknown): PopoutStageResult => {
+  if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
+  const parsed = popoutAlwaysOnTopSchema.safeParse(raw);
+  if (!parsed.success) return { ok: false, error: firstIssue(parsed.error) };
+  const entry = popoutWindows.get(screenKey(parsed.data.serial, parsed.data.display ?? "main"));
+  if (entry === undefined || entry.window.isDestroyed()) {
+    return { ok: false, error: "That screen is not open in its own window." };
+  }
+  entry.window.setAlwaysOnTop(parsed.data.alwaysOnTop);
+  return { ok: true };
+});
+
 ipcMain.handle(IPC.stageFullscreen, (event, raw: unknown) => {
   if (!isTrusted(event)) return;
   const parsed = stageFullscreenSchema.safeParse(raw);
   if (!parsed.success) return;
   const window = BrowserWindow.fromWebContents(event.sender);
   if (window !== null) window.setFullScreen(parsed.data);
+});
+
+ipcMain.handle(IPC.orientationState, (event, rawSerial: unknown): DeviceOrientation => {
+  if (!isTrusted(event)) return "auto";
+  const serial = serialSchema.safeParse(rawSerial);
+  if (!serial.success) return "auto";
+  return hub.orientationFor(serial.data);
+});
+
+ipcMain.handle(IPC.orientationSet, async (event, raw: unknown): Promise<OrientationResult> => {
+  if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
+  const parsed = orientationRequestSchema.safeParse(raw);
+  if (!parsed.success) return { ok: false, error: firstIssue(parsed.error) };
+  try {
+    const result = await hub.setOrientationAsUser(parsed.data.serial, parsed.data.orientation);
+    return { ok: true, orientation: result.orientation };
+  } catch (error) {
+    return { ok: false, error: errorText(error) };
+  }
 });
 
 // Games mode is the user's own input, sent as a batch of mapped touches per animation frame.
@@ -525,6 +722,7 @@ void app.whenReady().then(() => {
   openTokens();
   scheduler.start();
   createWindow();
+  updateService.start();
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) {
       createWindow();
@@ -533,6 +731,7 @@ void app.whenReady().then(() => {
 });
 
 app.on("will-quit", () => {
+  updateService.stop();
   wifiReconnector.stop();
   scheduler.stop();
   camera.stopAll();
@@ -553,10 +752,42 @@ function sendAgentsEvent(event: AgentsEvent): void {
   }
 }
 
+ipcMain.handle(IPC.settingsGet, (event): AppSettings => (isTrusted(event) ? appSettings : DEFAULT_APP_SETTINGS));
+
+ipcMain.handle(IPC.settingsSet, (event, raw: unknown): SettingsUpdateResult => {
+  if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
+  const parsed = appSettingsSchema.safeParse(raw);
+  if (!parsed.success) return { ok: false, error: firstIssue(parsed.error) };
+  try {
+    appSettings = settingsStore.set(parsed.data);
+    screens.setVideoOptions(appSettings.video);
+    camera.setDeviceNames(appSettings.audio.cameraName, appSettings.audio.micName);
+    return { ok: true, settings: appSettings };
+  } catch (error) {
+    return { ok: false, error: `Could not save settings: ${errorText(error)}` };
+  }
+});
+
+ipcMain.handle(IPC.logsInfo, (event): ActionLogInfo | undefined => {
+  if (!isTrusted(event)) return undefined;
+  return actionLogInfo(actionLogFile);
+});
+
+ipcMain.handle(IPC.logsClear, (event): ActionLogClearResult => {
+  if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
+  try {
+    clearActionLog(actionLogFile);
+    return { ok: true, info: actionLogInfo(actionLogFile) };
+  } catch (error) {
+    return { ok: false, error: `Could not clear the action log: ${errorText(error)}` };
+  }
+});
+
 const tokenFile = join(dataDir, "token");
 const namedTokenFile = join(dataDir, "named-tokens.json");
 const permissionsFile = join(dataDir, "permissions.json");
 const logDir = join(dataDir, "logs");
+const actionLogFile = join(logDir, "actions.jsonl");
 
 let tokens: TokenStore | undefined;
 let namedTokensStore: NamedTokenStore | undefined;
@@ -683,7 +914,7 @@ hub = new AgentHub({
   appendLog: (line) => {
     try {
       mkdirSync(logDir, { recursive: true });
-      appendFileSync(join(logDir, "actions.jsonl"), `${line}\n`, "utf8");
+      appendFileSync(actionLogFile, `${line}\n`, "utf8");
     } catch (error) {
       console.error("Could not write the action log:", error);
     }
@@ -914,24 +1145,56 @@ ipcMain.handle(IPC.copyText, async (event, raw: unknown) => {
   if (isTrusted(event) && text.success) await clipboard.writeText(text.data);
 });
 
+function mcpConnection(): McpConnection {
+  return {
+    url: `http://127.0.0.1:${config.mcpPort}/mcp`,
+    token: openTokens().token,
+  };
+}
+
 ipcMain.handle(IPC.clientsList, (event): ClientInfo[] => {
   if (!isTrusted(event)) return [];
-  return detectClients({ platform: clientPlatform, env: clientEnv, fs: nodeConfigureFs });
+  return detectClients({
+    platform: clientPlatform,
+    env: clientEnv,
+    fs: nodeConfigureFs,
+    connection: mcpConnection(),
+  });
 });
 
 ipcMain.handle(IPC.clientsConfigure, (event, rawIds: unknown): ClientResult[] => {
   if (!isTrusted(event)) return [];
   const ids = configureClientsSchema.safeParse(rawIds);
   if (!ids.success) return [];
-  const connection: McpConnection = {
-    url: `http://127.0.0.1:${config.mcpPort}/mcp`,
-    token: openTokens().token,
-  };
   return configureClients(ids.data, {
     platform: clientPlatform,
     env: clientEnv,
     fs: nodeConfigureFs,
-    connection,
+    connection: mcpConnection(),
+  });
+});
+
+ipcMain.handle(IPC.clientsRemove, (event, rawIds: unknown): ClientResult[] => {
+  if (!isTrusted(event)) return [];
+  const ids = configureClientsSchema.safeParse(rawIds);
+  if (!ids.success) return [];
+  return removeClients(ids.data, {
+    platform: clientPlatform,
+    env: clientEnv,
+    fs: nodeConfigureFs,
+    connection: mcpConnection(),
+  });
+});
+
+ipcMain.handle(IPC.clientsPreview, (event, raw: unknown): ClientConfigPreview => {
+  if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
+  const parsed = clientPreviewRequestSchema.safeParse(raw);
+  if (!parsed.success) return { ok: false, error: firstIssue(parsed.error) };
+  return previewClient(parsed.data.id, parsed.data.action, {
+    platform: clientPlatform,
+    env: clientEnv,
+    fs: nodeConfigureFs,
+    connection: mcpConnection(),
   });
 });
 
@@ -1194,6 +1457,46 @@ ipcMain.handle(IPC.cameraStart, async (event, rawSettings: unknown) => {
 
 ipcMain.handle(IPC.cameraStop, (event) => {
   if (isTrusted(event)) camera.stop();
+});
+
+const noInputSchema = z.undefined();
+
+ipcMain.handle(IPC.cameraRegister, async (event, raw: unknown): Promise<CameraActionResult> => {
+  if (!isTrusted(event) || !noInputSchema.safeParse(raw).success) return { ok: false, error: "Not allowed." };
+  return registerWindowsCameraHelper({
+    platform: process.platform,
+    helperPath: cameraHelperPath,
+    exists: (path) => existsSync(path),
+  });
+});
+
+// ---- Updates ----
+
+ipcMain.handle(IPC.updatesState, (event, raw: unknown): UpdateState => {
+  if (!isTrusted(event) || !noInputSchema.safeParse(raw).success) return updateService.snapshot();
+  return updateService.snapshot();
+});
+
+ipcMain.handle(IPC.updatesSettings, (event, raw: unknown): UpdateState => {
+  if (!isTrusted(event)) return updateService.snapshot();
+  const parsed = updateSettingsSchema.safeParse(raw);
+  if (!parsed.success) return updateService.snapshot();
+  return updateService.setSettings(parsed.data);
+});
+
+ipcMain.handle(IPC.updatesCheck, async (event, raw: unknown): Promise<UpdateState> => {
+  if (!isTrusted(event) || !noInputSchema.safeParse(raw).success) return updateService.snapshot();
+  try {
+    return await updateService.checkNow();
+  } catch (error) {
+    console.error("[updates] check failed:", error instanceof Error ? error.name : "unknown error");
+    return updateService.snapshot();
+  }
+});
+
+ipcMain.handle(IPC.updatesRestart, (event, raw: unknown): UpdateActionResult => {
+  if (!isTrusted(event) || !noInputSchema.safeParse(raw).success) return { ok: false, error: "Not allowed." };
+  return updateService.restartToUpdate();
 });
 
 // ---- Games ----

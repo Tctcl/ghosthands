@@ -42,7 +42,9 @@ Software.
 4. Zieh ein Bedienelement auf dem Smartphone-Bildschirm, um es zu verschieben. Zieh den Kreis am Ende eines Swipes, um
    seinen Endpunkt zu verschieben. Wähle ein Element aus, um es umzubenennen, Tasten oder Gamepad-Eingaben zu binden und
    Radius, Totzone, Zeit, Empfindlichkeit oder Abstand zu ändern.
-5. Drück **Save profile**. Das Profil wird als JSON-Datei mit dem Paketnamen im Ordner `games` im Datenordner von
+5. Wähle optional eine **Preferred orientation** für das Profil: Auto, Portrait, Landscape, Reverse portrait oder
+   Reverse landscape. Sie wird auf das Smartphone angewendet, sobald das Profil im Modus Games genutzt wird.
+6. Drück **Save profile**. Das Profil wird als JSON-Datei mit dem Paketnamen im Ordner `games` im Datenordner von
    Ghosthands gespeichert.
 
 **Import profile** öffnet eine JSON-Datei, prüft sie gegen das Profil-Schema und speichert sie. **Export profile**
@@ -54,6 +56,18 @@ Wechsle zu **Play**. Die Bedienelemente werden blass über dem Smartphone-Bildsc
 ohne das Spiel zu verdecken. Drück die belegten Tasten oder nutze das Gamepad; aktive Elemente werden hervorgehoben.
 Hat das Profil ein Mouse-look-Element, klick auf den Bildschirm, um die Maus zu sperren. **Esc** oder die belegte Taste
 des Mouse-look-Elements gibt die Maussperre wieder frei.
+
+Das Smartphone wird immer im eigenen Seitenverhältnis in die Bühne eingepasst, sodass das Video nie Panels,
+Seitenleiste oder Timeline verdeckt. Die Schaltfläche **Rotate** auf der Bühne und im Games-Panel stellt das
+Smartphone auf Auto, Portrait oder Landscape, die umgekehrten Varianten stehen im selben kleinen Menü. Sie nutzt die
+Rotationseinstellungen von Android über adb.
+
+Für Spiele füllt **Fullscreen** den Bildschirm nur mit der Bühne. Beweg die Maus, um die kleine Leiste zum Beenden,
+Drehen und Pausieren einzublenden; Präsenz-Badges von Agenten bleiben sichtbar. **Esc** oder **F11** beendet den
+Vollbildmodus. Ist im Modus Games die Maus gesperrt, gibt das erste **Esc** den Mauszeiger frei und ein zweites **Esc**
+beendet den Vollbildmodus. Mit **Pop out** öffnet sich das Smartphone in einem eigenen kleinen Fenster; beim Größe
+ändern bleibt das Seitenverhältnis erhalten, eine Option hält das Fenster über anderen Fenstern, und beim Schließen
+kehrt die Bühne ins Hauptfenster zurück. Tasten, Gamepad-Eingabe und Agenten-Cursor funktionieren dort weiter.
 
 Agenten werden im Modus Games nicht versteckt. Ihre Cursor, Präsenz-Badges und Rechte-Abfragen erscheinen wie gewohnt
 über dem Bildschirm, und **Pause agents** (oder Strg+Alt+P) stoppt weiterhin alle Agenten. Deine eigene Spieleingabe

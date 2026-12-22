@@ -3197,6 +3197,54 @@ paths:
           "$ref": "#/components/responses/Conflict"
         '500':
           "$ref": "#/components/responses/ServerError"
+  /api/v1/orientation:
+    post:
+      operationId: setOrientation
+      summary: "Rotate the phone"
+      description: "Sets the phone's screen orientation: auto (follow the phone's sensors), portrait, landscape, portrait_reverse or landscape_reverse. Uses Android's accelerometer_rotation and user_rotation settings with adb."
+      tags: [control]
+      parameters:
+        - "$ref": "#/components/parameters/AgentHeader"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: object
+              properties:
+                serial:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                  pattern: "^[A-Za-z0-9._:-]+$"
+                device:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                  pattern: "^[A-Za-z0-9._:-]+$"
+                orientation:
+                  type: string
+                  enum: [auto, portrait, landscape, portrait_reverse, landscape_reverse]
+              required: [orientation]
+              additionalProperties: false
+      responses:
+        '200':
+          description: "{ device: Device, orientation: DeviceOrientation }"
+          content:
+            "application/json":
+              schema:
+                type: object
+                description: "{ device: Device, orientation: DeviceOrientation }"
+        '400':
+          "$ref": "#/components/responses/BadRequest"
+        '401':
+          "$ref": "#/components/responses/Unauthorized"
+        '403':
+          "$ref": "#/components/responses/Forbidden"
+        '409':
+          "$ref": "#/components/responses/Conflict"
+        '500':
+          "$ref": "#/components/responses/ServerError"
   /api/v1/broadcast-input:
     post:
       operationId: broadcastInput

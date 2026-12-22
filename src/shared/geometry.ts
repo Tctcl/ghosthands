@@ -16,6 +16,39 @@ export interface Point {
   readonly y: number;
 }
 
+export interface FitRect {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+  /** The scale applied to the content size. */
+  readonly scale: number;
+}
+
+/**
+ * Object-fit: contain for a content box inside a container. Keeps the content's aspect
+ * ratio and returns the largest centered rect that fits completely inside the container.
+ */
+export function fitContain(content: Size, container: Size): FitRect {
+  const contentWidth = Math.max(0, content.width);
+  const contentHeight = Math.max(0, content.height);
+  const containerWidth = Math.max(0, container.width);
+  const containerHeight = Math.max(0, container.height);
+  if (contentWidth <= 0 || contentHeight <= 0 || containerWidth <= 0 || containerHeight <= 0) {
+    return { x: 0, y: 0, width: 0, height: 0, scale: 0 };
+  }
+  const scale = Math.min(containerWidth / contentWidth, containerHeight / contentHeight);
+  const width = contentWidth * scale;
+  const height = contentHeight * scale;
+  return {
+    x: (containerWidth - width) / 2,
+    y: (containerHeight - height) / 2,
+    width,
+    height,
+    scale,
+  };
+}
+
 /** The screenshot size for a video, scaled down (never up) so its longest side is at most maxSide. */
 export function shotSize(video: Size, maxSide: number): Size {
   const scale = Math.min(1, maxSide / Math.max(video.width, video.height));

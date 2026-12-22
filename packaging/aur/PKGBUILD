@@ -26,6 +26,8 @@ prepare() {
 package() {
   install -d "${pkgdir}/opt/ghosthands"
   cp -a "${srcdir}/squashfs-root/." "${pkgdir}/opt/ghosthands/"
+  printf '%s\n' aur > "${pkgdir}/opt/ghosthands/resources/package-manager"
+  chmod 644 "${pkgdir}/opt/ghosthands/resources/package-manager"
   install -d "${pkgdir}/usr/bin"
   ln -s /opt/ghosthands/AppRun "${pkgdir}/usr/bin/ghosthands"
   install -Dm644 "${srcdir}/ghosthands.desktop" "${pkgdir}/usr/share/applications/ghosthands.desktop"

@@ -37,7 +37,9 @@ export type IconName =
   | "refresh"
   | "pointer"
   | "layers"
-  | "timeline";
+  | "timeline"
+  | "pin"
+  | "shield";
 
 function iconContent(name: IconName): ReactNode {
   switch (name) {
@@ -209,6 +211,10 @@ function iconContent(name: IconName): ReactNode {
       return <path d="M12 3l9 5-9 5-9-5 9-5zM3 13l9 5 9-5" />;
     case "timeline":
       return <path d="M4 6h16M4 12h10M4 18h13" />;
+    case "pin":
+      return <path d="M9 3h6l-1 6 4 3v2h-5v7l-1 1-1-1v-7H6v-2l4-3z" />;
+    case "shield":
+      return <path d="M12 3l8 3v5.5c0 4.7-3.2 8.4-8 9.5-4.8-1.1-8-4.8-8-9.5V6zM9 12l2 2 4-4" />;
   }
 }
 

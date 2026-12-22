@@ -66,7 +66,11 @@ import type {
   ScreenInput,
   ScreenQuality,
 } from "./screen.js";
+import type { DeviceOrientation } from "./orientation.js";
 import type { WifiDevice } from "./wifi.js";
+import type { AppSettings } from "./settings.js";
+import type { OnboardingProgress } from "./onboarding.js";
+import type { UpdateActionResult, UpdateSettings, UpdateState } from "./updates.js";
 
 /** Result of asking the main process for devices. adb problems come back as data, not as thrown errors. */
 export type DeviceListResult =
@@ -94,6 +98,12 @@ export interface ClientInfo {
   readonly detected: boolean;
   readonly supported: boolean;
   readonly reason?: string;
+  /** Where the client reads its user-level MCP config file. */
+  readonly configPath: string;
+  /** True when the config file has a Ghosthands entry. */
+  readonly configured: boolean;
+  /** True when the Ghosthands entry matches the current endpoint and token. */
+  readonly upToDate: boolean;
 }
 
 /** What happened when Ghosthands edited one client's config. */
@@ -102,6 +112,38 @@ export interface ConfigureClientResult {
   readonly ok: boolean;
   readonly message: string;
 }
+
+export type ClientConfigAction = "setup" | "remove";
+
+/** A preview of the exact config file change before it is written. */
+export type ClientConfigPreview =
+  | {
+      readonly ok: true;
+      readonly id: string;
+      readonly action: ClientConfigAction;
+      readonly configPath: string;
+      readonly exists: boolean;
+      readonly before: string | undefined;
+      readonly after: string | undefined;
+      readonly backupPath: string | undefined;
+      readonly changed: boolean;
+    }
+  | { readonly ok: false; readonly error: string };
+
+/** Where the action log file lives and how big it is. */
+export interface ActionLogInfo {
+  readonly path: string;
+  readonly exists: boolean;
+  readonly sizeBytes: number;
+}
+
+export type ActionLogClearResult =
+  | { readonly ok: true; readonly info: ActionLogInfo }
+  | { readonly ok: false; readonly error: string };
+
+export type SettingsUpdateResult =
+  | { readonly ok: true; readonly settings: AppSettings }
+  | { readonly ok: false; readonly error: string };
 
 /** What the preload script exposes to the renderer as `window.ghosthands`. */
 export interface CreateMacroInput {
@@ -122,6 +164,28 @@ export interface PopoutStageRequest {
 
 export type PopoutStageResult = { readonly ok: true } | { readonly ok: false; readonly error: string };
 
+export interface PopoutAlwaysOnTopRequest {
+  readonly serial: string;
+  readonly display?: string;
+  readonly alwaysOnTop: boolean;
+}
+
+/** Sent when a screen is opened in or closed from its own window, so the main stage can make room. */
+export interface PopoutStageEvent {
+  readonly serial: string;
+  readonly display: string;
+  readonly open: boolean;
+}
+
+export interface SetOrientationRequest {
+  readonly serial: string;
+  readonly orientation: DeviceOrientation;
+}
+
+export type OrientationResult =
+  | { readonly ok: true; readonly orientation: DeviceOrientation }
+  | { readonly ok: false; readonly error: string };
+
 export interface GhosthandsApi {
   listDevices(): Promise<DeviceListResult>;
   /** Checks whether the one-click adb download is available and whether Google's terms were accepted. */
@@ -141,6 +205,11 @@ export interface GhosthandsApi {
   /** Closes a room and stops its session; the user's own close button. */
   closeRoom(roomId: string): Promise<void>;
 
+  /** Reads onboarding progress from the app's settings storage. */
+  getOnboarding(): Promise<OnboardingProgress>;
+  /** Saves onboarding progress after validation in main. */
+  setOnboarding(progress: OnboardingProgress): Promise<OnboardingProgress>;
+
   /** Reads connection, screen and battery health for every device, or one serial. */
   checkHealth(serial?: string): Promise<DeviceHealth[]>;
 
@@ -152,8 +221,19 @@ export interface GhosthandsApi {
   onControlState(listener: (state: ControlState) => void): () => void;
   /** Opens the selected screen in its own small window. */
   popOutStage(request: PopoutStageRequest): Promise<PopoutStageResult>;
+  /** Turns always-on-top on or off for one pop-out window. */
+  setPopoutAlwaysOnTop(request: PopoutAlwaysOnTopRequest): Promise<PopoutStageResult>;
+  /** Subscribes to pop-out open and close events; returns the unsubscribe function. */
+  onPopoutStageChanged(listener: (event: PopoutStageEvent) => void): () => void;
   /** Puts the window into or out of fullscreen for the stage. */
   setStageFullscreen(fullscreen: boolean): Promise<void>;
+  /** Subscribes to the window's fullscreen state; returns the unsubscribe function. */
+  onStageFullscreenChanged(listener: (fullscreen: boolean) => void): () => void;
+
+  /** Reads the last orientation chosen for a device, defaulting to auto. */
+  orientationState(serial: string): Promise<DeviceOrientation>;
+  /** Sends Android's rotation settings to the device through adb. */
+  setOrientation(request: SetOrientationRequest): Promise<OrientationResult>;
 
   /** Lists remembered Wi-Fi devices and whether each reconnects automatically. */
   listWifiDevices(): Promise<WifiDevice[]>;
@@ -194,7 +274,20 @@ export interface GhosthandsApi {
   listClients(): Promise<ClientInfo[]>;
   /** Adds Ghosthands to the chosen MCP clients' config files. */
   configureClients(ids: readonly string[]): Promise<ConfigureClientResult[]>;
+  /** Removes Ghosthands from the chosen MCP clients' config files, keeping a backup first. */
+  removeClients(ids: readonly string[]): Promise<ConfigureClientResult[]>;
+  /** Shows the exact config change for one client before writing anything. */
+  previewClient(id: string, action: ClientConfigAction): Promise<ClientConfigPreview>;
   onAgentsEvent(listener: (event: AgentsEvent) => void): () => void;
+
+  /** Saved video and audio defaults. */
+  settingsGet(): Promise<AppSettings>;
+  /** Validates and saves video and audio defaults. */
+  settingsSet(settings: AppSettings): Promise<SettingsUpdateResult>;
+  /** Action log location and size. */
+  logsInfo(): Promise<ActionLogInfo | undefined>;
+  /** Deletes the action log file. */
+  clearActionLog(): Promise<ActionLogClearResult>;
 
   listMacros(): Promise<Macro[]>;
   createMacro(input: CreateMacroInput): Promise<MacroResult>;
@@ -226,8 +319,21 @@ export interface GhosthandsApi {
   /** Starts the phone camera stream, preview and optional audio in camera mode. Only the user can call this. */
   startCamera(settings: CameraSettings): Promise<CameraActionResult>;
   stopCamera(): Promise<void>;
+  /** Registers the Windows virtual camera helper, elevating once with Windows administrator approval. */
+  registerCamera(): Promise<CameraActionResult>;
   /** Subscribes to camera state, status, config and video frames; returns the unsubscribe function. */
   onCameraEvent(listener: (event: CameraEvent) => void): () => void;
+
+  /** Current update state, settings and progress. */
+  updateState(): Promise<UpdateState>;
+  /** Saves automatic checks and the update channel. */
+  updateSettings(settings: UpdateSettings): Promise<UpdateState>;
+  /** Checks for updates now, even when automatic checks are off. */
+  checkForUpdates(): Promise<UpdateState>;
+  /** Restarts Ghosthands to install a downloaded update, on the user's click only. */
+  restartToUpdate(): Promise<UpdateActionResult>;
+  /** Subscribes to update state changes; returns the unsubscribe function. */
+  onUpdateState(listener: (state: UpdateState) => void): () => void;
 
   listGameProfiles(): Promise<GameProfile[]>;
   saveGameProfile(profile: GameProfile): Promise<GameProfileResult>;
@@ -265,6 +371,8 @@ export interface GhosthandsApi {
 
 export const IPC = {
   listDevices: "devices:list",
+  onboardingGet: "onboarding:get",
+  onboardingSet: "onboarding:set",
   adbSetup: "adb:setup",
   adbDownload: "adb:download",
   startScreen: "screen:start",
@@ -278,7 +386,12 @@ export const IPC = {
   controlState: "control:state",
   controlSet: "control:set",
   stagePopout: "stage:popout",
+  stagePopoutChanged: "stage:popout-changed",
+  stagePopoutAlwaysOnTop: "stage:popout-always-on-top",
   stageFullscreen: "stage:fullscreen",
+  stageFullscreenChanged: "stage:fullscreen-changed",
+  orientationState: "orientation:state",
+  orientationSet: "orientation:set",
   wifiDevices: "wifi:devices",
   wifiDeviceEnabled: "wifi:device-enabled",
   wifiDeviceForget: "wifi:device-forget",
@@ -302,6 +415,12 @@ export const IPC = {
   agentsEvent: "agents:event",
   clientsList: "clients:list",
   clientsConfigure: "clients:configure",
+  clientsRemove: "clients:remove",
+  clientsPreview: "clients:preview",
+  settingsGet: "settings:get",
+  settingsSet: "settings:set",
+  logsInfo: "logs:info",
+  logsClear: "logs:clear",
   macrosList: "macros:list",
   macrosCreate: "macros:create",
   macrosUpdate: "macros:update",
@@ -320,7 +439,13 @@ export const IPC = {
   cameraList: "camera:list",
   cameraStart: "camera:start",
   cameraStop: "camera:stop",
+  cameraRegister: "camera:register",
   cameraEvent: "camera:event",
+  updatesState: "updates:state",
+  updatesSettings: "updates:settings",
+  updatesCheck: "updates:check",
+  updatesRestart: "updates:restart",
+  updatesEvent: "updates:event",
   gamesProfiles: "games:profiles",
   gamesSaveProfile: "games:save-profile",
   gamesDeleteProfile: "games:delete-profile",

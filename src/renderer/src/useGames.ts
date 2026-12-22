@@ -5,6 +5,7 @@ import {
   type GameControlKind,
   type GameProfile,
 } from "../../shared/games.js";
+import type { DeviceOrientation } from "../../shared/orientation.js";
 import { createDefaultControl } from "./gameDefaults";
 import { pushProfileVersion } from "./gameVersions";
 
@@ -30,6 +31,7 @@ export interface GamesView {
   readonly selectControl: (id: string | undefined) => void;
   readonly updateControl: (control: GameControl) => void;
   readonly removeControl: (id: string) => void;
+  readonly setOrientation: (orientation: DeviceOrientation | undefined) => void;
   readonly restoreVersion: (profile: GameProfile, savedAt: string) => void;
 }
 
@@ -53,7 +55,11 @@ function cloneProfile(profile: GameProfile): GameProfile {
 }
 
 /** The saved game profiles and the profile the Games mode is editing or playing. */
-export function useGames(serial: string | undefined, enabled: boolean): GamesView {
+export function useGames(
+  serial: string | undefined,
+  enabled: boolean,
+  onApplyOrientation?: (orientation: DeviceOrientation) => void,
+): GamesView {
   const [profiles, setProfiles] = useState<readonly GameProfile[]>([]);
   const [active, setActive] = useState<GameProfile>();
   const [baseline, setBaseline] = useState("");
@@ -63,6 +69,10 @@ export function useGames(serial: string | undefined, enabled: boolean): GamesVie
   const [error, setError] = useState<string>();
   const [notice, setNotice] = useState<string>();
   const lastAutoPackage = useRef<string | undefined>(undefined);
+  const applyOrientation = useRef(onApplyOrientation);
+  useEffect(() => {
+    applyOrientation.current = onApplyOrientation;
+  }, [onApplyOrientation]);
 
   const load = useCallback(async (): Promise<GameProfile[]> => {
     try {
@@ -121,6 +131,14 @@ export function useGames(serial: string | undefined, enabled: boolean): GamesVie
       clearInterval(timer);
     };
   }, [enabled, serial, profiles, dirty]);
+
+  // A profile's preferred orientation is applied whenever the profile becomes active in Games mode.
+  const activePackage = active?.package;
+  const activeOrientation = active?.orientation;
+  useEffect(() => {
+    if (!enabled || serial === undefined || activePackage === undefined || activeOrientation === undefined) return;
+    applyOrientation.current?.(activeOrientation);
+  }, [enabled, serial, activePackage, activeOrientation]);
 
   const refresh = useCallback(() => {
     void load();
@@ -255,6 +273,16 @@ export function useGames(serial: string | undefined, enabled: boolean): GamesVie
     setSelectedControlId((current) => (current === id ? undefined : current));
   };
 
+  const setOrientation = (orientation: DeviceOrientation | undefined): void => {
+    setActive((previous) => {
+      if (previous === undefined) return previous;
+      const next: GameProfile = { ...previous };
+      if (orientation === undefined) delete next.orientation;
+      else next.orientation = orientation;
+      return next;
+    });
+  };
+
   const restoreVersion = (profile: GameProfile, savedAt: string): void => {
     const clone = cloneProfile(profile);
     setActive(clone);
@@ -287,6 +315,7 @@ export function useGames(serial: string | undefined, enabled: boolean): GamesVie
     selectControl: setSelectedControlId,
     updateControl,
     removeControl,
+    setOrientation,
     restoreVersion,
   };
 }

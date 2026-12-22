@@ -51,6 +51,10 @@ export interface ClientDefinition {
   readonly configFolder: (platform: ClientPlatform, env: ClientEnv) => string;
   /** Adds or replaces only the ghosthands server entry. */
   readonly update: (existing: string | undefined, connection: McpConnection) => ConfigEdit;
+  /** Removes only the ghosthands server entry, keeping everything else. */
+  readonly remove: (existing: string | undefined) => ConfigEdit;
+  /** True when the existing config has a ghosthands server entry. */
+  readonly hasEntry: (existing: string | undefined) => boolean;
 }
 
 function joinPath(platform: ClientPlatform, ...parts: readonly string[]): string {
@@ -107,6 +111,18 @@ function parseJsonConfig(existing: string | undefined, name: string): JsonParse 
   return { ok: true, value: parsed };
 }
 
+function jsonContainerKey(name: string, key: string, parsed: JsonParse): { readonly ok: true; readonly container: Record<string, unknown> } | { readonly ok: false; readonly error: string } {
+  if (!parsed.ok) return parsed;
+  const current = parsed.value[key];
+  if (current !== undefined && !isRecord(current)) {
+    return {
+      ok: false,
+      error: `The existing ${name} config has a "${key}" value that is not an object. Fix or remove the file, then try again.`,
+    };
+  }
+  return { ok: true, container: current === undefined ? {} : { ...current } };
+}
+
 function jsonUpdater(
   name: string,
   key: string,
@@ -114,18 +130,42 @@ function jsonUpdater(
 ): (existing: string | undefined, connection: McpConnection) => ConfigEdit {
   return (existing, connection) => {
     const parsed = parseJsonConfig(existing, name);
+    const result = jsonContainerKey(name, key, parsed);
+    if (!result.ok) return result;
+    const container: Record<string, unknown> = { ...result.container, ghosthands: entry(connection) };
+    const base = parsed.ok ? parsed.value : {};
+    const next: Record<string, unknown> = { ...base, [key]: container };
+    return { ok: true, text: `${JSON.stringify(next, null, 2)}\n` };
+  };
+}
+
+function jsonRemover(name: string, key: string): (existing: string | undefined) => ConfigEdit {
+  return (existing) => {
+    if (existing === undefined) {
+      return { ok: false, error: `No ${name} config file was found. Nothing to remove.` };
+    }
+    const parsed = parseJsonConfig(existing, name);
     if (!parsed.ok) return parsed;
     const current = parsed.value[key];
-    if (current !== undefined && !isRecord(current)) {
-      return {
-        ok: false,
-        error: `The existing ${name} config has a "${key}" value that is not an object. Fix or remove the file, then try again.`,
-      };
+    if (current === undefined || !isRecord(current) || !("ghosthands" in current)) {
+      return { ok: false, error: `Ghosthands is not set up in ${name}. Nothing to remove.` };
     }
-    const container: Record<string, unknown> = current === undefined ? {} : { ...current };
-    container["ghosthands"] = entry(connection);
-    const next: Record<string, unknown> = { ...parsed.value, [key]: container };
+    const container: Record<string, unknown> = { ...current };
+    delete container["ghosthands"];
+    const next: Record<string, unknown> = { ...parsed.value };
+    if (Object.keys(container).length === 0) delete next[key];
+    else next[key] = container;
     return { ok: true, text: `${JSON.stringify(next, null, 2)}\n` };
+  };
+}
+
+function jsonHasEntry(name: string, key: string): (existing: string | undefined) => boolean {
+  return (existing) => {
+    if (existing === undefined) return false;
+    const parsed = parseJsonConfig(existing, name);
+    if (!parsed.ok) return false;
+    const current = parsed.value[key];
+    return isRecord(current) && Object.prototype.hasOwnProperty.call(current, "ghosthands");
   };
 }
 
@@ -223,6 +263,41 @@ function codexUpdate(existing: string | undefined, connection: McpConnection): C
   return { ok: true, text: upsertTomlSection(existing, table, newline) };
 }
 
+function codexHasEntry(existing: string | undefined): boolean {
+  if (existing === undefined || existing === "") return false;
+  return splitTomlLines(existing).some((line) => GHOSTHANDS_HEADER.test(line.content));
+}
+
+function codexRemove(existing: string | undefined): ConfigEdit {
+  if (existing === undefined) {
+    return { ok: false, error: "No Codex config file was found. Nothing to remove." };
+  }
+  const lines = splitTomlLines(existing);
+  const mainIndex = lines.findIndex((line) => GHOSTHANDS_HEADER.test(line.content));
+  if (mainIndex === -1) {
+    return { ok: false, error: "Ghosthands is not set up in Codex. Nothing to remove." };
+  }
+  let end = lines.length;
+  for (let index = mainIndex + 1; index < lines.length; index++) {
+    const line = lines[index];
+    if (line === undefined) continue;
+    if (isTomlHeader(line.content)) {
+      if (GHOSTHANDS_SUBHEADER.test(line.content)) continue;
+      end = index;
+      break;
+    }
+  }
+  const before = lines.slice(0, mainIndex).map((line) => line.raw).join("");
+  let afterLines = lines.slice(end);
+  // Drop a duplicated blank separator between the text before and after the removed table.
+  if (before.endsWith("\n\n") || before.endsWith("\r\n\r\n")) {
+    const first = afterLines[0];
+    if (first !== undefined && first.content.trim() === "") afterLines = afterLines.slice(1);
+  }
+  const after = afterLines.map((line) => line.raw).join("");
+  return { ok: true, text: before + after };
+}
+
 function vscodeFolder(platform: ClientPlatform, env: ClientEnv): string {
   if (platform === "win32") return joinPath("win32", windowsAppData(env), "Code", "User");
   if (platform === "darwin") return joinPath("darwin", env.homeDir, "Library", "Application Support", "Code", "User");
@@ -258,6 +333,14 @@ function claudeDesktopUpdate(existing: string | undefined, connection: McpConnec
   return { ok: true, text: `${JSON.stringify(next, null, 2)}\n` };
 }
 
+function claudeDesktopRemove(existing: string | undefined): ConfigEdit {
+  return jsonRemover("Claude Desktop", "mcpServers")(existing);
+}
+
+function claudeDesktopHasEntry(existing: string | undefined): boolean {
+  return jsonHasEntry("Claude Desktop", "mcpServers")(existing);
+}
+
 export const clients: readonly ClientDefinition[] = [
   {
     id: "claude-code",
@@ -271,6 +354,8 @@ export const clients: readonly ClientDefinition[] = [
       url: connection.url,
       headers: bearer(connection),
     })),
+    remove: jsonRemover("Claude Code", "mcpServers"),
+    hasEntry: jsonHasEntry("Claude Code", "mcpServers"),
   },
   {
     id: "codex",
@@ -279,6 +364,8 @@ export const clients: readonly ClientDefinition[] = [
     configPath: (platform, env) => homeDir(platform, env, ".codex", "config.toml"),
     configFolder: (platform, env) => homeDir(platform, env, ".codex"),
     update: codexUpdate,
+    remove: codexRemove,
+    hasEntry: codexHasEntry,
   },
   {
     id: "opencode",
@@ -292,6 +379,8 @@ export const clients: readonly ClientDefinition[] = [
       headers: bearer(connection),
       enabled: true,
     })),
+    remove: jsonRemover("OpenCode", "mcp"),
+    hasEntry: jsonHasEntry("OpenCode", "mcp"),
   },
   {
     id: "cursor",
@@ -303,6 +392,8 @@ export const clients: readonly ClientDefinition[] = [
       url: connection.url,
       headers: bearer(connection),
     })),
+    remove: jsonRemover("Cursor", "mcpServers"),
+    hasEntry: jsonHasEntry("Cursor", "mcpServers"),
   },
   {
     id: "vscode",
@@ -315,6 +406,8 @@ export const clients: readonly ClientDefinition[] = [
       url: connection.url,
       headers: bearer(connection),
     })),
+    remove: jsonRemover("VS Code", "servers"),
+    hasEntry: jsonHasEntry("VS Code", "servers"),
   },
   {
     id: "gemini-cli",
@@ -326,6 +419,8 @@ export const clients: readonly ClientDefinition[] = [
       httpUrl: connection.url,
       headers: bearer(connection),
     })),
+    remove: jsonRemover("Gemini CLI", "mcpServers"),
+    hasEntry: jsonHasEntry("Gemini CLI", "mcpServers"),
   },
   {
     id: "claude-desktop",
@@ -334,6 +429,8 @@ export const clients: readonly ClientDefinition[] = [
     configPath: (platform, env) => joinPath(platform, claudeDesktopFolder(platform, env), "claude_desktop_config.json"),
     configFolder: claudeDesktopFolder,
     update: claudeDesktopUpdate,
+    remove: claudeDesktopRemove,
+    hasEntry: claudeDesktopHasEntry,
   },
 ];
 

@@ -9,6 +9,7 @@ import { Icon, type IconName } from "./Icons";
 import { modeLabel, type Mode } from "./modes";
 import { ModeSwitch } from "./ModeSwitch";
 import { SETTINGS_PAGES, type SettingsPageId } from "./settingsPages";
+import { UpdateBanner } from "./updates/UpdateBanner";
 
 type OpenMenu = "modes" | "device" | "settings";
 
@@ -71,6 +72,7 @@ export function TopBar({
   onOpenRequests,
   onOpenConnect,
   onOpenSettings,
+  onOpenGuide,
 }: {
   mode: Mode;
   visibleModes: readonly Mode[];
@@ -88,6 +90,7 @@ export function TopBar({
   onOpenRequests: () => void;
   onOpenConnect: () => void;
   onOpenSettings: (page: SettingsPageId) => void;
+  onOpenGuide: () => void;
 }) {
   const [openMenu, setOpenMenu] = useState<OpenMenu>();
   const modesButton = useRef<HTMLButtonElement>(null);
@@ -144,7 +147,7 @@ export function TopBar({
   };
 
   return (
-    <header className="shell-topbar" aria-label="Application bar">
+    <header className="shell-topbar" aria-label="Application bar" data-tour="top-bar">
       <div className="brand" aria-label="Ghosthands">
         <img className="brand-mark" src={mark} alt="" />
         <span className="brand-name">Ghosthands</span>
@@ -281,6 +284,7 @@ export function TopBar({
           role="group"
           aria-label={selectedDevice === undefined ? "Control for the selected device" : `Control for ${selectedDevice.model?.replaceAll("_", " ") ?? selectedDevice.serial}`}
           title="Who can act on the selected device. Shared holds agents while you use it."
+          data-tour="control-switch"
         >
           {CONTROL_MODES.map((item) => (
             <button
@@ -307,12 +311,15 @@ export function TopBar({
           </button>
         )}
 
+        <UpdateBanner />
+
         <button
           type="button"
           className={paused ? "btn pause-btn active" : "btn pause-btn"}
           aria-pressed={paused}
           title={paused ? "Resume agents, macros and scripts (Ctrl+Alt+P)" : "Pause all agents, macros and scripts (Ctrl+Alt+P)"}
           onClick={onTogglePause}
+          data-tour="pause"
         >
           <Icon name={paused ? "play" : "pause"} size="sm" />
           <span>{paused ? "Resume" : "Pause"}</span>
@@ -321,6 +328,17 @@ export function TopBar({
         <button type="button" className="btn primary connect-btn" title="Connect a phone (Ctrl+Alt+N)" onClick={onOpenConnect}>
           <Icon name="plug" size="sm" />
           <span className="connect-label">Connect</span>
+        </button>
+
+        <button
+          type="button"
+          className="icon-btn outline"
+          aria-label="Open the guide"
+          title="Open the guide"
+          onClick={onOpenGuide}
+          data-tour="help"
+        >
+          <Icon name="info" />
         </button>
 
         <div className="pop-wrap">
@@ -334,6 +352,7 @@ export function TopBar({
             aria-label="Settings"
             title="Settings (Ctrl+,)"
             onClick={() => toggleMenu("settings")}
+            data-tour="settings"
           >
             <Icon name="sliders" />
           </button>

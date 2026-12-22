@@ -11,6 +11,8 @@ Wakefulness = Literal["Awake", "Asleep", "Dozing"]
 
 Orientation = Literal["portrait", "landscape"]
 
+DeviceOrientation = Literal["auto", "portrait", "landscape", "portrait_reverse", "landscape_reverse"]
+
 ScrollDirection = Literal["up", "down", "left", "right"]
 
 ScrollAmount = Literal["small", "page"]

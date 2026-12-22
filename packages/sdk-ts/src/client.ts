@@ -47,6 +47,8 @@ import type {
   ScrollRequest,
   SerialQuery,
   SetClipboardRequest,
+  SetOrientationRequest,
+  SetOrientationResponse,
   StartCameraRequest,
   StartCameraResponse,
   StartScreenRequest,
@@ -290,6 +292,10 @@ export class Ghosthands {
 
   broadcastInput(request: BroadcastInputRequest): Promise<BroadcastOutcome> {
     return this.postJson<BroadcastOutcome>("/api/v1/broadcast-input", request);
+  }
+
+  setOrientation(request: SetOrientationRequest): Promise<SetOrientationResponse> {
+    return this.postJson<SetOrientationResponse>("/api/v1/orientation", request);
   }
 
   listNamedTokens(): Promise<{ readonly tokens: readonly JsonObject[] }> {

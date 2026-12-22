@@ -14,5 +14,7 @@ Installers:
   - Architecture: x64
     InstallerUrl: https://github.com/Tctcl/ghosthands/releases/download/v{{VERSION}}/Ghosthands-{{VERSION}}-win-x64.exe
     InstallerSha256: "{{SHA256}}"
+    InstallerSwitches:
+      Silent: /S /GHOSTHANDS_WINGET
 ManifestType: installer
 ManifestVersion: 1.6.0

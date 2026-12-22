@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ActivityEntry } from "../../shared/agents.js";
 import type { DeviceListResult } from "../../shared/api.js";
 import type { ControlHolder, ControlMode } from "../../shared/control.js";
@@ -16,12 +16,14 @@ import { Icon } from "./Icons";
 import type { LayoutAction, LayoutState } from "./layout";
 import { deviceInGroup, type ManyGroup } from "./many.js";
 import { modeLabel, type Mode } from "./modes";
+import { OrientationMenu } from "./OrientationMenu";
 import { presenceOn } from "./presence";
 import type { AgentsView } from "./useAgents";
 import type { CameraView } from "./useCamera";
 import type { ControlView } from "./useControl";
 import type { GamesView } from "./useGames";
 import type { MacrosView } from "./useMacros";
+import type { OrientationView } from "./useOrientation";
 
 export interface OpenScreen {
   readonly serial: string;
@@ -61,9 +63,12 @@ export function Stage({
   layout,
   onLayoutAction,
   group,
-  firstRun,
-  onDismissFirstRun,
   onOpenDevicesSettings,
+  fullscreen,
+  onToggleFullscreen,
+  onTogglePause,
+  orientation,
+  poppedOut,
 }: {
   mode: Mode;
   devices: readonly Device[];
@@ -92,14 +97,51 @@ export function Stage({
   layout: LayoutState;
   onLayoutAction: (action: LayoutAction) => void;
   group: ManyGroup;
-  firstRun: boolean;
-  onDismissFirstRun: () => void;
   onOpenDevicesSettings: () => void;
+  fullscreen: boolean;
+  onToggleFullscreen: () => void;
+  onTogglePause: () => void;
+  orientation: OrientationView;
+  poppedOut: { readonly serial: string; readonly display: string } | undefined;
 }) {
-  const [fullscreen, setFullscreen] = useState(false);
   const [stageNote, setStageNote] = useState<{ readonly ok: boolean; readonly text: string }>();
+  const [overlayVisible, setOverlayVisible] = useState(true);
+  const overlayTimer = useRef<number | undefined>(undefined);
+
+  useEffect(() => {
+    if (!fullscreen) return;
+    const arm = (): void => {
+      if (overlayTimer.current !== undefined) window.clearTimeout(overlayTimer.current);
+      overlayTimer.current = window.setTimeout(() => setOverlayVisible(false), 2500);
+    };
+    const wake = (): void => {
+      setOverlayVisible(true);
+      arm();
+    };
+    const reveal = window.setTimeout(() => setOverlayVisible(true), 0);
+    arm();
+    window.addEventListener("pointermove", wake);
+    window.addEventListener("pointerdown", wake);
+    window.addEventListener("keydown", wake);
+    return () => {
+      window.clearTimeout(reveal);
+      window.removeEventListener("pointermove", wake);
+      window.removeEventListener("pointerdown", wake);
+      window.removeEventListener("keydown", wake);
+      if (overlayTimer.current !== undefined) window.clearTimeout(overlayTimer.current);
+      overlayTimer.current = undefined;
+    };
+  }, [fullscreen]);
 
   const serial = selected?.serial ?? selectedDevice?.serial;
+  const display = selected?.display ?? "main";
+  const stagePresent = serial === undefined ? [] : presenceOn(serial, agents.activity, now, display);
+  const orientationDisabled = serial === undefined || mode === "camera" || mode === "rescue" || mode === "many";
+  const poppedOutHere =
+    selected !== undefined &&
+    poppedOut !== undefined &&
+    poppedOut.serial === selected.serial &&
+    poppedOut.display === selected.display;
   const controlDevice = serial === undefined ? undefined : control.deviceFor(serial);
   const controlMode: ControlMode = controlDevice?.mode ?? "shared";
   const held = serial !== undefined && control.isHeld(serial);
@@ -130,15 +172,7 @@ export function Stage({
   })();
 
   const toggleFullscreen = (): void => {
-    const next = !fullscreen;
-    setFullscreen(next);
-    void window.ghosthands.setStageFullscreen(next).catch(() => {
-      if (next) {
-        void document.documentElement.requestFullscreen?.().catch(() => undefined);
-      } else {
-        void document.exitFullscreen?.().catch(() => undefined);
-      }
-    });
+    onToggleFullscreen();
   };
 
   const popOut = (): void => {
@@ -194,7 +228,7 @@ export function Stage({
           <span className="stage-dot" aria-hidden="true" />
           <p className="stage-sub">{subtitle}</p>
         </div>
-        <div className="stage-actions">
+        <div className="stage-actions" data-tour="stage-controls">
           {paused && (
             <span className="pause-chip" role="status">
               <span className="dot" />
@@ -212,6 +246,13 @@ export function Stage({
             <span>{controlMode === "you" ? "Release" : "Take over"}</span>
           </button>
           <div className="stage-tools" role="group" aria-label="Stage tools">
+            <OrientationMenu
+              orientation={orientation.orientation}
+              disabled={orientationDisabled}
+              pending={orientation.pending}
+              label="Rotate"
+              onSelect={(next) => void orientation.setOrientation(next)}
+            />
             <button
               type="button"
               className="icon-btn sm"
@@ -228,6 +269,7 @@ export function Stage({
               aria-pressed={fullscreen}
               title={fullscreen ? "Exit fullscreen" : "Fullscreen"}
               onClick={toggleFullscreen}
+              data-tour="stage-fullscreen"
             >
               <Icon name="fullscreen" size="sm" />
             </button>
@@ -276,22 +318,60 @@ export function Stage({
         </div>
       </div>
 
-      {firstRun && (
-        <div className="first-run-card" role="status">
-          <p className="small">Ghosthands is free, open source, and needs no account.</p>
-          <button type="button" className="btn xs" onClick={onDismissFirstRun}>
-            Got it
-          </button>
-        </div>
-      )}
-
       {stageNote !== undefined && (
         <p className={stageNote.ok ? "small muted stage-note" : "small error-text stage-note"} role="status">
           {stageNote.text}
         </p>
       )}
+      {orientation.error !== undefined && (
+        <p className="small error-text stage-note" role="alert">
+          {orientation.error}
+        </p>
+      )}
 
-      <div className={held ? "stage-canvas has-hold" : "stage-canvas"}>
+      {fullscreen && (
+        <>
+          <div className={overlayVisible ? "stage-fs-toolbar visible" : "stage-fs-toolbar"} role="toolbar" aria-label="Fullscreen controls">
+            <button type="button" className="btn sm" onClick={toggleFullscreen}>
+              <Icon name="x" size="sm" />
+              <span>Exit fullscreen</span>
+            </button>
+            <OrientationMenu
+              orientation={orientation.orientation}
+              disabled={orientationDisabled}
+              pending={orientation.pending}
+              label="Rotate"
+              compact
+              onSelect={(next) => void orientation.setOrientation(next)}
+            />
+            <button type="button" className={paused ? "btn sm active" : "btn sm"} aria-pressed={paused} onClick={onTogglePause}>
+              <Icon name={paused ? "play" : "pause"} size="sm" />
+              <span>{paused ? "Resume agents" : "Pause agents"}</span>
+            </button>
+          </div>
+          <div className="stage-fs-presence" aria-label="Agent presence">
+            {paused && (
+              <span className="pause-chip" role="status">
+                <span className="dot" />
+                Paused
+              </span>
+            )}
+            {stagePresent.map((entry) => (
+              <span key={entry.agentName} className="presence-badge small" title={`${entry.agentName}: ${entry.summary}`}>
+                <span className="swatch" style={{ background: `var(--agent-${entry.slot})` }} />
+                {entry.agentName}
+              </span>
+            ))}
+            {agents.prompts.length > 0 && (
+              <span className="presence-badge small" role="status">
+                Waiting for you
+              </span>
+            )}
+          </div>
+        </>
+      )}
+
+      <div className={held ? "stage-canvas has-hold" : "stage-canvas"} data-tour="stage">
         <div className={`scene scene-${mode}${layout.rotated ? " rotated" : ""}`}>
           {mode === "camera" ? (
             <CameraStage camera={camera} deviceName={deviceName} />
@@ -386,14 +466,17 @@ export function Stage({
                     const deviceHealth = health.find((item) => item.serial === screen.serial);
                     const present: readonly ActivityEntry[] = presenceOn(screen.serial, agents.activity, now, screen.display);
                     const isSelected = selected !== undefined && screenKey(selected.serial, selected.display) === key;
+                    const inPopout =
+                      poppedOut !== undefined && poppedOut.serial === screen.serial && poppedOut.display === screen.display;
                     const visible =
-                      mode === "agents"
+                      !inPopout &&
+                      (mode === "agents"
                         ? true
                         : mode === "use" || mode === "games"
                           ? isSelected
                           : mode === "many"
                             ? deviceInGroup(device, screen.serial, group)
-                            : false;
+                            : false);
                     const recordingHere =
                       recordingTarget !== undefined &&
                       recordingTarget.serial === screen.serial &&
@@ -416,6 +499,7 @@ export function Stage({
                         device={device}
                         mode={mode}
                         visible={visible}
+                        rotated={layout.rotated}
                         compact={isGrid}
                         paused={paused}
                         selectable={mode === "many"}
@@ -447,6 +531,12 @@ export function Stage({
                     );
                   })}
                 </div>
+              {poppedOutHere && (mode === "use" || mode === "games") && (
+                <div className="stage-popout-note" role="status">
+                  <strong>This screen is open in its own window.</strong>
+                  <p className="small muted">Close the pop-out window to show the stage here again.</p>
+                </div>
+              )}
             </>
           )}
         </div>

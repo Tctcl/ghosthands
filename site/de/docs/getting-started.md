@@ -35,6 +35,16 @@ Das Fenster zeigt alle Geräte, die adb erreicht, jeweils mit einem Hinweis zum 
 Die Liste wird alle 2 Sekunden aktualisiert. Findet Ghosthands kein adb, steht das in der Seitenleiste. Wo es sucht,
 steht unter [Installation](../install/); alternativ setzt du `ADB_PATH`.
 
+Beim ersten Start öffnet Ghosthands eine kurze Einrichtung. Sie prüft adb (und bietet nach Anzeige von Googles
+Bedingungen den Ein-Klick-Download der Platform-Tools an), öffnet den Assistenten zum Verbinden und fragt, was du
+zuerst tun möchtest. Ghosthands schaltet die passenden Modi ein.
+
+Danach zeigt eine Schritt-für-Schritt-Hilfe die obere Leiste, den Modus-Wechsler, die Steuerung, Pause, die Werkzeuge
+der Bühne, das rechte Panel, den Aktivitätsverlauf und die Einstellungen. Nutze **Next**, **Back** oder **Skip**; die
+Pfeiltasten und Esc gehen auch. Beim ersten Öffnen eines Modus erscheint eine kurze Tour für diesen Modus, etwa
+Tastenbelegung und Vollbild oder Agenten-Rechte und Pause. Du startest die Hilfe erneut unter **Settings**,
+**General**, **Show the guide again** oder über den Hilfe-Button in der oberen Leiste.
+
 :::note
 Getestet auf einem Pixel 7 Pro und dem Android-Emulator (2026-12-21): Live-Bildschirm, Tippen, Scrollen,
 Tastatureingabe und Zwischenablage. Smartphones per WLAN (mit `adb connect`), einschließlich gemerkter WLAN-Geräte
@@ -66,6 +76,13 @@ Klick einmal auf den Bildschirm, damit er die Tastatur bekommt. Dann gilt:
 | Back, Home, Recents        | Die Buttons unter dem Bildschirm                            |
 
 Die Zwischenablagen werden nie von selbst abgeglichen. Text wandert nur, wenn du Strg+V, Strg+C oder Strg+X drückst.
+
+Das Smartphone wird immer in die Bühne eingepasst und behält sein Seitenverhältnis, wenn du das Fenster änderst oder
+Seitenleiste, Modus-Panel oder Timeline einklappst. Die Schaltfläche **Rotate** auf der Bühne stellt das Smartphone auf
+Auto, Portrait oder Landscape, Reverse portrait und Reverse landscape stehen im selben kleinen Menü. **Fullscreen**
+zeigt nur die Bühne mit einer kleinen Leiste zum Beenden, Drehen und Pausieren; **Esc** oder **F11** beendet ihn.
+**Pop out** öffnet das Smartphone in einem eigenen kleinen Fenster mit optionaler Option, es über anderen Fenstern zu
+halten; beim Schließen kehrt die Bühne ins Hauptfenster zurück.
 
 ## 5. Wenn etwas schiefgeht
 

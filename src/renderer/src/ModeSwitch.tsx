@@ -46,7 +46,7 @@ export function ModeSwitch({
   };
 
   return (
-    <div className="mode-tabs" role="tablist" aria-label="Mode">
+    <div className="mode-tabs" role="tablist" aria-label="Mode" data-tour="mode-switcher">
       {modes.map((item, index) => {
         const selected = item === mode;
         return (

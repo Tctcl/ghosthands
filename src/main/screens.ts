@@ -64,6 +64,7 @@ export function videoOptionsFor(quality: ScreenQuality, base: VideoOptions = DEF
     maxSize: base.maxSize <= 0 ? GRID_VIDEO_OPTIONS.maxSize : Math.min(base.maxSize, GRID_VIDEO_OPTIONS.maxSize),
     maxFps: base.maxFps <= 0 ? GRID_VIDEO_OPTIONS.maxFps : Math.min(base.maxFps, GRID_VIDEO_OPTIONS.maxFps),
     bitRate: Math.min(base.bitRate, GRID_VIDEO_OPTIONS.bitRate),
+    ...(base.codec === undefined ? {} : { codec: base.codec }),
   };
 }
 
@@ -81,12 +82,18 @@ export class ScreenManager {
   private readonly waiters = new Map<string, Waiter[]>();
   private readonly reconnectAttempts = new Map<string, number>();
   private readonly retryTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  private baseVideo: VideoOptions | undefined;
 
   constructor(
     private readonly deps: SessionDeps,
     private readonly hooks: ScreenManagerHooks,
     private readonly sessionFactory?: SessionFactory,
   ) {}
+
+  /** Default video options for sessions started after this call, from saved settings. */
+  setVideoOptions(options: VideoOptions): void {
+    this.baseVideo = options;
+  }
 
   start(serial: string, display: string = MAIN_DISPLAY, options: ScreenStartOptions = {}): void {
     const key = screenKey(serial, display);
@@ -247,7 +254,7 @@ export class ScreenManager {
     const spec = this.specs.get(key);
     if (spec === undefined) return;
     const quality = this.qualities.get(key) ?? "full";
-    const baseVideo = this.deps.video ?? DEFAULT_VIDEO_OPTIONS;
+    const baseVideo = this.baseVideo ?? this.deps.video ?? DEFAULT_VIDEO_OPTIONS;
     const sessionOptions: SessionOptions = {
       display: spec.display,
       ...(spec.app === undefined ? {} : { app: spec.app }),

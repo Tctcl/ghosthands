@@ -13,6 +13,7 @@ import type { ScreenInput } from "../shared/screen.js";
 import { isWifiAddress } from "../shared/wifi.js";
 import { CLIENT_IDS } from "./clients/clients.js";
 import { roomIdSchema, serialSchema } from "../shared/actions/schemas.js";
+import { deviceOrientationSchema } from "../shared/orientation.js";
 
 export {
   broadcastInputSchema,
@@ -25,6 +26,7 @@ export {
   rescueSerialSchema,
   roomIdSchema,
   serialSchema,
+  setOrientationInputSchema,
   settingsPageSchema,
   speakSchema,
   uriSchema,
@@ -90,6 +92,12 @@ export const permissionAnswerSchema: z.ZodType<PermissionAnswer | boolean> = z.u
 ]);
 export const clientIdSchema = z.enum(CLIENT_IDS);
 export const configureClientsSchema = z.array(clientIdSchema).max(CLIENT_IDS.length);
+export const clientPreviewRequestSchema = z
+  .object({
+    id: clientIdSchema,
+    action: z.enum(["setup", "remove"]),
+  })
+  .strict();
 
 export const createMacroSchema = z
   .object({
@@ -149,7 +157,22 @@ export const popoutStageSchema = z
   })
   .strict();
 
+export const popoutAlwaysOnTopSchema = z
+  .object({
+    serial: serialSchema,
+    display: roomIdSchema.optional(),
+    alwaysOnTop: z.boolean(),
+  })
+  .strict();
+
 export const stageFullscreenSchema = z.boolean();
+
+export const orientationRequestSchema = z
+  .object({
+    serial: serialSchema,
+    orientation: deviceOrientationSchema,
+  })
+  .strict();
 
 export const macroTargetAtSchema = z
   .object({
