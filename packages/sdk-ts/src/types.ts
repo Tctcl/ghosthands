@@ -423,6 +423,7 @@ export interface OpenRoomRequest {
   readonly width?: number;
   readonly height?: number;
   readonly dpi?: number;
+  readonly keep_screen_off?: boolean;
 }
 
 export interface OpenRoomResponse {
@@ -493,6 +494,27 @@ export interface DeleteMacroRequest {
 export interface StartScreenRequest {
   readonly serial: string;
   readonly display?: string;
+  readonly keep_screen_off?: boolean;
+}
+
+export interface ListDisplaysQuery {
+  readonly serial?: string;
+}
+
+export interface StartVirtualDisplayRequest {
+  readonly serial?: string;
+  readonly device?: string;
+  readonly width?: number;
+  readonly height?: number;
+  readonly dpi?: number;
+  readonly package?: string;
+  readonly app?: string;
+  readonly keep_screen_off?: boolean;
+}
+
+export interface UnlockRequest {
+  readonly serial?: string;
+  readonly device?: string;
 }
 
 export interface StopScreenRequest {

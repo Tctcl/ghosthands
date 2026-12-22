@@ -15,10 +15,19 @@ export const MessageType = {
   uhidCreate: 12,
   uhidInput: 13,
   uhidDestroy: 14,
+  setScreenPowerMode: 10,
 } as const;
 
 export const KeyAction = { down: 0, up: 1 } as const;
 export const MotionAction = { down: 0, up: 1, move: 2 } as const;
+
+/** scrcpy's screen power modes: off keeps the phone's own panel dark; normal is 2 in scrcpy's enum. */
+export const ScreenPowerMode = { off: 0, normal: 2 } as const;
+
+/** Keeps the phone's own screen off or restores it, without sending a wake key. */
+export function encodeSetScreenPowerMode(mode: number): Uint8Array {
+  return new Uint8Array([MessageType.setScreenPowerMode, mode]);
+}
 
 /** KEYCODE_WAKEUP: turns the screen on without unlocking it. */
 export const KEYCODE_WAKEUP = 224;

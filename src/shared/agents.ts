@@ -1,6 +1,7 @@
 import type { ControlState } from "./control.js";
 import type { Point } from "./geometry.js";
 import type { Room } from "./rooms.js";
+import type { ScreenInfo } from "./screen.js";
 
 /** How the single MCP token is stored at rest. */
 export type TokenStorage = "encrypted" | "plain";
@@ -125,7 +126,13 @@ export type AgentsEvent =
   | { readonly kind: "state"; readonly state: AgentsState }
   | { readonly kind: "activity"; readonly entry: ActivityEntry }
   | { readonly kind: "permission"; readonly prompt: PermissionPrompt }
-  | { readonly kind: "openScreen"; readonly serial: string; readonly display: string; readonly room?: Room }
+  | {
+      readonly kind: "openScreen";
+      readonly serial: string;
+      readonly display: string;
+      readonly room?: Room;
+      readonly screen?: ScreenInfo;
+    }
   | { readonly kind: "closeScreen"; readonly serial: string; readonly display: string }
   | { readonly kind: "rooms"; readonly rooms: readonly Room[] }
   | { readonly kind: "control"; readonly state: ControlState }

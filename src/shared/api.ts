@@ -7,6 +7,14 @@ import type {
   PermissionAnswer,
 } from "./agents.js";
 import type {
+  AudioSetupPlan,
+  AudioStateEvent,
+  AudioStatus,
+  PhoneAudioRoute,
+  PhoneMicActionResult,
+  PhoneSpeakerActionResult,
+} from "./audio.js";
+import type {
   CameraActionResult,
   CameraEvent,
   CameraListResult,
@@ -14,7 +22,9 @@ import type {
   CameraModeState,
   CameraSettings,
 } from "./camera.js";
-import type { Device } from "./devices.js";
+import type { Device, DoctorCheck, DoctorFixOutcome, DoctorTarget } from "./devices.js";
+import type { PhysicalDisplay } from "./displays.js";
+import type { ScreenInfo } from "./screen.js";
 import type { ConnectActionOutcome, ConnectAdbInfo, ManualConnectInput, MdnsServicesResult, QrPairInput, QrPairResult, UsbDetectResult } from "./connect.js";
 import type { ControlSetRequest, ControlState } from "./control.js";
 import type { DeviceHealth } from "./health.js";
@@ -71,6 +81,22 @@ import type { WifiDevice } from "./wifi.js";
 import type { AppSettings } from "./settings.js";
 import type { OnboardingProgress } from "./onboarding.js";
 import type { UpdateActionResult, UpdateSettings, UpdateState } from "./updates.js";
+import type {
+  SwitchActionResult,
+  SwitchCapabilities,
+  SwitchChooseFilesResult,
+  SwitchChooseFolderResult,
+  SwitchFileListResult,
+  SwitchInputAction,
+  SwitchNetworkInstallResult,
+  SwitchProject,
+  SwitchScreenshotResult,
+  SwitchSdInstallResult,
+  SwitchSigpatchInstallInput,
+  SwitchSigpatchResult,
+  SwitchTransferResult,
+  SwitchUpdateCheck,
+} from "./switch.js";
 
 /** Result of asking the main process for devices. adb problems come back as data, not as thrown errors. */
 export type DeviceListResult =
@@ -186,6 +212,47 @@ export type OrientationResult =
   | { readonly ok: true; readonly orientation: DeviceOrientation }
   | { readonly ok: false; readonly error: string };
 
+/** Extra options when the window opens a screen session. */
+export interface StartScreenOptions {
+  readonly keepScreenOff?: boolean;
+  readonly app?: string;
+  readonly androidDisplayId?: number;
+  readonly virtualDisplay?: { readonly width: number; readonly height: number; readonly dpi: number };
+}
+
+export type DisplaysResult =
+  | {
+      readonly ok: true;
+      readonly device: Device;
+      readonly displays: readonly PhysicalDisplay[];
+      readonly screens: readonly ScreenInfo[];
+    }
+  | { readonly ok: false; readonly error: string };
+
+export interface StartVirtualDisplayRequest {
+  readonly serial?: string;
+  readonly width?: number;
+  readonly height?: number;
+  readonly dpi?: number;
+  readonly app?: string;
+  readonly keepScreenOff?: boolean;
+}
+
+export type StartVirtualDisplayResult =
+  | { readonly ok: true; readonly screen: ScreenInfo }
+  | { readonly ok: false; readonly error: string };
+
+export type UnlockActionResult =
+  | { readonly ok: true; readonly unlocked: boolean; readonly message: string }
+  | { readonly ok: false; readonly error: string };
+
+export interface DevicePinSetRequest {
+  readonly serial: string;
+  readonly pin: string;
+}
+
+export type DevicePinResult = { readonly ok: true } | { readonly ok: false; readonly error: string };
+
 export interface GhosthandsApi {
   listDevices(): Promise<DeviceListResult>;
   /** Checks whether the one-click adb download is available and whether Google's terms were accepted. */
@@ -193,8 +260,20 @@ export interface GhosthandsApi {
   /** Downloads Google's platform-tools into the app's data folder. acceptTerms records acceptance of Google's terms. */
   downloadAdb(acceptTerms: boolean): Promise<AdbDownloadResult>;
   /** Starts streaming a device screen. The default display is the phone's main screen. */
-  startScreen(serial: string, display?: string): Promise<void>;
+  startScreen(serial: string, display?: string, options?: StartScreenOptions): Promise<void>;
   stopScreen(serial: string, display?: string): Promise<void>;
+  /** Lists physical displays and open screens for one device, or the only ready device. */
+  listDisplays(serial?: string): Promise<DisplaysResult>;
+  /** Starts a virtual display as an extra screen of the device. */
+  startVirtualDisplay(request: StartVirtualDisplayRequest): Promise<StartVirtualDisplayResult>;
+  /** Unlocks a device with the PIN the user saved for it; the PIN is never returned. */
+  unlockDevice(serial: string): Promise<UnlockActionResult>;
+  /** Serials of devices that have a saved PIN. PIN values are never returned over IPC. */
+  savedDevicePins(): Promise<string[]>;
+  /** Encrypts and saves a device PIN with safeStorage. */
+  saveDevicePin(request: DevicePinSetRequest): Promise<DevicePinResult>;
+  /** Removes a saved device PIN. */
+  clearDevicePin(serial: string): Promise<DevicePinResult>;
   /** Asks scrcpy for a lower max_size and max_fps while the screen is shown as a grid tile. */
   setScreenQuality(serial: string, display: string, quality: ScreenQuality): Promise<void>;
   sendInput(serial: string, input: ScreenInput, display?: string): void;
@@ -324,6 +403,23 @@ export interface GhosthandsApi {
   /** Subscribes to camera state, status, config and video frames; returns the unsubscribe function. */
   onCameraEvent(listener: (event: CameraEvent) => void): () => void;
 
+  /** Reports audio endpoints, VB-Cable or PipeWire tools, defaults and what Ghosthands would add. Changes nothing. */
+  audioSetupPlan(): Promise<AudioSetupPlan>;
+  /** Reports the audio setup plan, Phone mic and Phone speaker state, and the phone's audio route. */
+  audioStatus(serial?: string): Promise<AudioStatus>;
+  /** Reports where the phone is playing audio, such as a Bluetooth headset. */
+  audioRoute(serial?: string): Promise<PhoneAudioRoute>;
+  /** Routes the phone microphone to CABLE Input or the Ghosthands phone mic source. */
+  startPhoneMic(serial: string): Promise<PhoneMicActionResult>;
+  /** Stops Phone mic and removes the Linux PipeWire null sink and source. */
+  stopPhoneMic(): Promise<PhoneMicActionResult>;
+  /** Plays this PC's audio on the phone speaker or a connected Bluetooth headset. */
+  startPhoneSpeaker(serial: string): Promise<PhoneSpeakerActionResult>;
+  /** Stops PC audio on the phone. */
+  stopPhoneSpeaker(): Promise<PhoneSpeakerActionResult>;
+  /** Subscribes to Phone mic and Phone speaker state changes; returns the unsubscribe function. */
+  onAudioState(listener: (event: AudioStateEvent) => void): () => void;
+
   /** Current update state, settings and progress. */
   updateState(): Promise<UpdateState>;
   /** Saves automatic checks and the update channel. */
@@ -367,6 +463,49 @@ export interface GhosthandsApi {
   speechInfo(): Promise<SpeechInfo>;
   /** Speaks text on the PC for a voice step, or returns why it cannot. */
   speak(text: string): Promise<RescueActionResult>;
+
+  /** Checks a Switch on the local network and lists the actions its modules enable. */
+  switchProbe(ip: string): Promise<SwitchCapabilities>;
+  /** Takes a JPEG screenshot of the Switch with sys-botbase pixelPeek. */
+  switchScreenshot(ip: string): Promise<SwitchScreenshotResult>;
+  /** Sends one sys-botbase input to the Switch. */
+  switchInput(ip: string, action: SwitchInputAction): Promise<SwitchActionResult>;
+  /** Checks the latest Atmosphere and Hekate GitHub releases and compares versions. */
+  switchReleaseCheck(ip?: string): Promise<SwitchUpdateCheck>;
+  /** Lets the user choose the PC folder used for Switch SD files, copies and backups. */
+  switchChooseFolder(): Promise<SwitchChooseFolderResult>;
+  /** Installs Atmosphere or Hekate into the chosen SD card folder. */
+  switchSdInstall(project: SwitchProject): Promise<SwitchSdInstallResult>;
+  /** Lists a folder on the Switch over FTP. */
+  switchListFiles(ip: string, path: string): Promise<SwitchFileListResult>;
+  /** Copies one file from the Switch into the chosen PC folder. */
+  switchCopyFromSwitch(ip: string, remotePath: string, localPath: string): Promise<SwitchTransferResult>;
+  /** Copies one file from the chosen PC folder to the Switch. */
+  switchCopyToSwitch(ip: string, localPath: string, remotePath: string): Promise<SwitchTransferResult>;
+  /** Copies the Switch save folder into the chosen PC folder. */
+  switchBackupSaves(ip: string, remoteFolder?: string, localFolder?: string): Promise<SwitchTransferResult>;
+  /** Copies a save backup from the chosen PC folder back to the Switch. */
+  switchRestoreSaves(ip: string, localFolder?: string, remoteFolder?: string): Promise<SwitchTransferResult>;
+  /** Copies a homebrew .nro from the chosen PC folder into /switch/. */
+  switchInstallHomebrew(ip: string, localPath: string): Promise<SwitchTransferResult>;
+  /** Copies /Nintendo/Album from the Switch into the chosen PC folder. */
+  switchPullAlbum(ip: string, localFolder?: string): Promise<SwitchTransferResult>;
+  /** Lets the user pick the game files to serve to the Switch installer. */
+  switchChooseInstallFiles(): Promise<SwitchChooseFilesResult>;
+  /** Serves the picked files over LAN HTTP and sends the URL list to Awoo/TinWoo on port 2000. */
+  switchNetworkInstall(ip: string, localPaths?: readonly string[]): Promise<SwitchNetworkInstallResult>;
+  /** Installs a sigpatch zip the user selected into atmosphere/ after target checks. */
+  switchInstallSigpatches(input: SwitchSigpatchInstallInput): Promise<SwitchSigpatchResult>;
+  /** Fixes hbmenu.nro and the title takeover key in the chosen SD folder. */
+  switchHbmenuFix(ip?: string): Promise<DoctorFixOutcome>;
+  /** Holds R and launches the last game through sys-botbase to open the homebrew menu. */
+  switchOpenHbmenu(ip: string): Promise<SwitchActionResult>;
+  /** Lists device doctor checks for an Android phone or a Switch. */
+  doctorList(target: DoctorTarget): Promise<{ readonly checks: readonly DoctorCheck[] }>;
+  /** Runs one device doctor check by id. */
+  doctorCheck(target: DoctorTarget, checkId: string): Promise<{ readonly check: DoctorCheck }>;
+  /** Applies a doctor fix by id. Fixes that write files or settings need the user's click. */
+  doctorFix(target: DoctorTarget, fixId: string): Promise<DoctorFixOutcome>;
 }
 
 export const IPC = {
@@ -377,11 +516,17 @@ export const IPC = {
   adbDownload: "adb:download",
   startScreen: "screen:start",
   stopScreen: "screen:stop",
+  displaysList: "displays:list",
+  screenStartVirtual: "screen:start-virtual",
   screenQuality: "screen:quality",
   screenInput: "screen:input",
   screenBroadcast: "screen:broadcast",
   screenEvent: "screen:event",
   roomsClose: "rooms:close",
+  deviceUnlock: "device:unlock",
+  devicePins: "device:pins",
+  devicePinSet: "device:pin-set",
+  devicePinClear: "device:pin-clear",
   healthCheck: "health:check",
   controlState: "control:state",
   controlSet: "control:set",
@@ -441,6 +586,14 @@ export const IPC = {
   cameraStop: "camera:stop",
   cameraRegister: "camera:register",
   cameraEvent: "camera:event",
+  audioSetupPlan: "audio:setup-plan",
+  audioStatus: "audio:status",
+  audioRoute: "audio:route",
+  audioEvent: "audio:event",
+  phoneMicStart: "audio:phone-mic-start",
+  phoneMicStop: "audio:phone-mic-stop",
+  phoneSpeakerStart: "audio:phone-speaker-start",
+  phoneSpeakerStop: "audio:phone-speaker-stop",
   updatesState: "updates:state",
   updatesSettings: "updates:settings",
   updatesCheck: "updates:check",
@@ -463,4 +616,25 @@ export const IPC = {
   rescuePullFolder: "rescue:pull-folder",
   rescueSpeechInfo: "rescue:speech-info",
   rescueSpeak: "rescue:speak",
+  switchProbe: "switch:probe",
+  switchScreenshot: "switch:screenshot",
+  switchInput: "switch:input",
+  switchReleaseCheck: "switch:releases",
+  switchChooseFolder: "switch:choose-folder",
+  switchSdInstall: "switch:sd-install",
+  switchListFiles: "switch:files",
+  switchCopyFrom: "switch:copy-from",
+  switchCopyTo: "switch:copy-to",
+  switchBackupSaves: "switch:backup-saves",
+  switchRestoreSaves: "switch:restore-saves",
+  switchInstallHomebrew: "switch:install-homebrew",
+  switchPullAlbum: "switch:pull-album",
+  switchChooseInstallFiles: "switch:choose-install-files",
+  switchNetworkInstall: "switch:network-install",
+  switchInstallSigpatches: "switch:sigpatches",
+  switchHbmenuFix: "switch:hbmenu-fix",
+  switchOpenHbmenu: "switch:open-hbmenu",
+  doctorList: "doctor:list",
+  doctorCheck: "doctor:check",
+  doctorFix: "doctor:fix",
 } as const;

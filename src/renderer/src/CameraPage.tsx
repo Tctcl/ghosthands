@@ -30,7 +30,7 @@ const STATUS_TEXT: Readonly<Record<string, string>> = {
   directshow:
     "Windows 10 virtual camera through a DirectShow filter. Media Foundation-only apps such as the Windows Camera app will not see it.",
   v4l2loopback: "Linux virtual camera through v4l2loopback and ffmpeg.",
-  "vb-cable": "VB-Cable was found. CABLE Input is ready for the phone microphone.",
+  "vb-cable": "VB-Cable was found. CABLE Input is ready for Phone mic.",
   pipewire: "Linux virtual microphone through PipeWire.",
   unsupported: "Available on this computer.",
 };
@@ -157,7 +157,7 @@ export function CameraPage({
       return;
     }
     if (audioOnly && !mic && !phoneSpeaker) {
-      setError("Pick the phone microphone or phone audio for audio-only mode.");
+      setError("Pick Phone mic or phone audio for audio-only mode.");
       return;
     }
     setBusy(true);
@@ -215,7 +215,7 @@ export function CameraPage({
         : "Camera";
   const liveTitle = liveAudioOnly
     ? liveState?.mic === true
-      ? "The phone microphone is in use"
+      ? "Phone mic is in use"
       : "Phone audio is in use"
     : "The phone camera is in use";
   const sampleRateNote = AUDIO_SAMPLE_RATE_OPTIONS.find((option) => option.value === audioSampleRate)?.note ?? "";
@@ -354,7 +354,7 @@ export function CameraPage({
                 disabled={running || busy}
                 onChange={(event) => changeAudioSource(event.target.value)}
               >
-                <option value="mic">Phone microphone</option>
+                <option value="mic">Phone mic</option>
                 <option value="output">Phone audio (apps and media)</option>
               </select>
               <span className="small muted">

@@ -12,6 +12,9 @@ import {
   type ClientInfo,
   type ConfigureClientResult,
   type DeviceListResult,
+  type DevicePinResult,
+  type DevicePinSetRequest,
+  type DisplaysResult,
   type GhosthandsApi,
   type OrientationResult,
   type PopoutAlwaysOnTopRequest,
@@ -19,8 +22,21 @@ import {
   type PopoutStageRequest,
   type PopoutStageResult,
   type SettingsUpdateResult,
+  type StartScreenOptions,
+  type StartVirtualDisplayRequest,
+  type StartVirtualDisplayResult,
+  type UnlockActionResult,
 } from "../shared/api.js";
 import type { DeviceOrientation } from "../shared/orientation.js";
+import type { DoctorCheck, DoctorFixOutcome, DoctorTarget } from "../shared/devices.js";
+import type {
+  AudioStateEvent,
+  AudioSetupPlan,
+  AudioStatus,
+  PhoneAudioRoute,
+  PhoneMicActionResult,
+  PhoneSpeakerActionResult,
+} from "../shared/audio.js";
 import type {
   CameraActionResult,
   CameraEvent,
@@ -80,6 +96,22 @@ import type {
   SpeechInfo,
   WifiPairInput,
 } from "../shared/rescue.js";
+import type {
+  SwitchActionResult,
+  SwitchCapabilities,
+  SwitchChooseFilesResult,
+  SwitchChooseFolderResult,
+  SwitchFileListResult,
+  SwitchInputAction,
+  SwitchNetworkInstallResult,
+  SwitchProject,
+  SwitchScreenshotResult,
+  SwitchSdInstallResult,
+  SwitchSigpatchInstallInput,
+  SwitchSigpatchResult,
+  SwitchTransferResult,
+  SwitchUpdateCheck,
+} from "../shared/switch.js";
 
 function subscribe<T>(channel: string, listener: (event: T) => void): () => void {
   const handler = (_event: IpcRendererEvent, payload: T) => listener(payload);
@@ -95,12 +127,23 @@ const api: GhosthandsApi = {
   setOnboarding: async (progress) => (await ipcRenderer.invoke(IPC.onboardingSet, progress)) as OnboardingProgress,
   adbSetupInfo: async () => (await ipcRenderer.invoke(IPC.adbSetup)) as AdbSetupInfo,
   downloadAdb: async (acceptTerms) => (await ipcRenderer.invoke(IPC.adbDownload, acceptTerms)) as AdbDownloadResult,
-  startScreen: async (serial, display) => {
-    await ipcRenderer.invoke(IPC.startScreen, serial, display);
+  startScreen: async (serial, display, options?: StartScreenOptions) => {
+    await ipcRenderer.invoke(IPC.startScreen, serial, display, options);
   },
   stopScreen: async (serial, display) => {
     await ipcRenderer.invoke(IPC.stopScreen, serial, display);
   },
+  listDisplays: async (serial?: string) =>
+    (await ipcRenderer.invoke(IPC.displaysList, serial)) as DisplaysResult,
+  startVirtualDisplay: async (request: StartVirtualDisplayRequest) =>
+    (await ipcRenderer.invoke(IPC.screenStartVirtual, request)) as StartVirtualDisplayResult,
+  unlockDevice: async (serial: string) =>
+    (await ipcRenderer.invoke(IPC.deviceUnlock, { serial })) as UnlockActionResult,
+  savedDevicePins: async () => (await ipcRenderer.invoke(IPC.devicePins)) as string[],
+  saveDevicePin: async (request: DevicePinSetRequest) =>
+    (await ipcRenderer.invoke(IPC.devicePinSet, request)) as DevicePinResult,
+  clearDevicePin: async (serial: string) =>
+    (await ipcRenderer.invoke(IPC.devicePinClear, { serial })) as DevicePinResult,
   setScreenQuality: async (serial: string, display: string, quality: ScreenQuality) => {
     await ipcRenderer.invoke(IPC.screenQuality, { serial, display, quality });
   },
@@ -206,6 +249,20 @@ const api: GhosthandsApi = {
   registerCamera: async () => (await ipcRenderer.invoke(IPC.cameraRegister)) as CameraActionResult,
   onCameraEvent: (listener) => subscribe<CameraEvent>(IPC.cameraEvent, listener),
 
+  audioSetupPlan: async () => (await ipcRenderer.invoke(IPC.audioSetupPlan)) as AudioSetupPlan,
+  audioStatus: async (serial?: string) =>
+    (await ipcRenderer.invoke(IPC.audioStatus, serial)) as AudioStatus,
+  audioRoute: async (serial?: string) =>
+    (await ipcRenderer.invoke(IPC.audioRoute, serial)) as PhoneAudioRoute,
+  startPhoneMic: async (serial: string) =>
+    (await ipcRenderer.invoke(IPC.phoneMicStart, serial)) as PhoneMicActionResult,
+  stopPhoneMic: async () => (await ipcRenderer.invoke(IPC.phoneMicStop)) as PhoneMicActionResult,
+  startPhoneSpeaker: async (serial: string) =>
+    (await ipcRenderer.invoke(IPC.phoneSpeakerStart, serial)) as PhoneSpeakerActionResult,
+  stopPhoneSpeaker: async () =>
+    (await ipcRenderer.invoke(IPC.phoneSpeakerStop)) as PhoneSpeakerActionResult,
+  onAudioState: (listener) => subscribe<AudioStateEvent>(IPC.audioEvent, listener),
+
   updateState: async () => (await ipcRenderer.invoke(IPC.updatesState)) as UpdateState,
   updateSettings: async (settings: UpdateSettings) =>
     (await ipcRenderer.invoke(IPC.updatesSettings, settings)) as UpdateState,
@@ -240,6 +297,87 @@ const api: GhosthandsApi = {
     (await ipcRenderer.invoke(IPC.rescuePullFolder, { serial, folder })) as PullFolderResult,
   speechInfo: async () => (await ipcRenderer.invoke(IPC.rescueSpeechInfo)) as SpeechInfo,
   speak: async (text: string) => (await ipcRenderer.invoke(IPC.rescueSpeak, { text })) as RescueActionResult,
+
+  switchProbe: async (ip: string) => (await ipcRenderer.invoke(IPC.switchProbe, { ip })) as SwitchCapabilities,
+  switchScreenshot: async (ip: string) =>
+    (await ipcRenderer.invoke(IPC.switchScreenshot, { ip })) as SwitchScreenshotResult,
+  switchInput: async (ip: string, action: SwitchInputAction) =>
+    (await ipcRenderer.invoke(IPC.switchInput, { ...action, ip })) as SwitchActionResult,
+  switchReleaseCheck: async (ip?: string) =>
+    (await ipcRenderer.invoke(IPC.switchReleaseCheck, ip === undefined ? {} : { ip })) as SwitchUpdateCheck,
+  switchChooseFolder: async () =>
+    (await ipcRenderer.invoke(IPC.switchChooseFolder)) as SwitchChooseFolderResult,
+  switchSdInstall: async (project: SwitchProject) =>
+    (await ipcRenderer.invoke(IPC.switchSdInstall, { project })) as SwitchSdInstallResult,
+  switchListFiles: async (ip: string, path: string) =>
+    (await ipcRenderer.invoke(IPC.switchListFiles, { ip, path })) as SwitchFileListResult,
+  switchCopyFromSwitch: async (ip: string, remotePath: string, localPath: string) =>
+    (await ipcRenderer.invoke(IPC.switchCopyFrom, {
+      ip,
+      remote_path: remotePath,
+      local_path: localPath,
+    })) as SwitchTransferResult,
+  switchCopyToSwitch: async (ip: string, localPath: string, remotePath: string) =>
+    (await ipcRenderer.invoke(IPC.switchCopyTo, {
+      ip,
+      local_path: localPath,
+      remote_path: remotePath,
+    })) as SwitchTransferResult,
+  switchBackupSaves: async (ip: string, remoteFolder?: string, localFolder?: string) =>
+    (await ipcRenderer.invoke(IPC.switchBackupSaves, {
+      ip,
+      ...(remoteFolder === undefined ? {} : { remote_folder: remoteFolder }),
+      ...(localFolder === undefined ? {} : { local_folder: localFolder }),
+    })) as SwitchTransferResult,
+  switchRestoreSaves: async (ip: string, localFolder?: string, remoteFolder?: string) =>
+    (await ipcRenderer.invoke(IPC.switchRestoreSaves, {
+      ip,
+      ...(localFolder === undefined ? {} : { local_folder: localFolder }),
+      ...(remoteFolder === undefined ? {} : { remote_folder: remoteFolder }),
+    })) as SwitchTransferResult,
+  switchInstallHomebrew: async (ip: string, localPath: string) =>
+    (await ipcRenderer.invoke(IPC.switchInstallHomebrew, { ip, local_path: localPath })) as SwitchTransferResult,
+  switchPullAlbum: async (ip: string, localFolder?: string) =>
+    (await ipcRenderer.invoke(IPC.switchPullAlbum, {
+      ip,
+      ...(localFolder === undefined ? {} : { local_folder: localFolder }),
+    })) as SwitchTransferResult,
+  switchChooseInstallFiles: async () =>
+    (await ipcRenderer.invoke(IPC.switchChooseInstallFiles)) as SwitchChooseFilesResult,
+  switchNetworkInstall: async (ip: string, localPaths?: readonly string[]) =>
+    (await ipcRenderer.invoke(IPC.switchNetworkInstall, {
+      ip,
+      ...(localPaths === undefined ? {} : { local_paths: [...localPaths] }),
+    })) as SwitchNetworkInstallResult,
+  switchInstallSigpatches: async (input: SwitchSigpatchInstallInput) =>
+    (await ipcRenderer.invoke(IPC.switchInstallSigpatches, {
+      ...(input.host === undefined ? {} : { ip: input.host }),
+      ...(input.localPath === undefined ? {} : { local_path: input.localPath }),
+      ...(input.url === undefined ? {} : { url: input.url }),
+    })) as SwitchSigpatchResult,
+  switchHbmenuFix: async (ip?: string) =>
+    (await ipcRenderer.invoke(IPC.switchHbmenuFix, ip === undefined ? {} : { ip })) as DoctorFixOutcome,
+  switchOpenHbmenu: async (ip: string) =>
+    (await ipcRenderer.invoke(IPC.switchOpenHbmenu, { ip })) as SwitchActionResult,
+  doctorList: async (target: DoctorTarget) =>
+    (await ipcRenderer.invoke(IPC.doctorList, doctorTargetPayload(target))) as {
+      readonly checks: readonly DoctorCheck[];
+    },
+  doctorCheck: async (target: DoctorTarget, checkId: string) =>
+    (await ipcRenderer.invoke(IPC.doctorCheck, {
+      ...doctorTargetPayload(target),
+      check_id: checkId,
+    })) as { readonly check: DoctorCheck },
+  doctorFix: async (target: DoctorTarget, fixId: string) =>
+    (await ipcRenderer.invoke(IPC.doctorFix, {
+      ...doctorTargetPayload(target),
+      fix_id: fixId,
+    })) as DoctorFixOutcome,
 };
+
+function doctorTargetPayload(target: DoctorTarget): Record<string, string> {
+  if (target.kind === "switch") return { kind: "switch", ip: target.id };
+  return { kind: "android", ...(target.id === "" ? {} : { serial: target.id }) };
+}
 
 contextBridge.exposeInMainWorld("ghosthands", api);

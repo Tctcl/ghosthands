@@ -768,6 +768,34 @@ class Ghosthands:
         response = self._request("POST", "/api/v1/stop-camera", body=_compact({"serial": serial}))
         return self._parse(response, _parse_object)
 
+    def audio_setup_plan(self) -> dict[str, object]:
+        response = self._request("GET", "/api/v1/audio/setup-plan")
+        return self._parse(response, _parse_object)
+
+    def audio_status(self, *, serial: str | None = None) -> dict[str, object]:
+        response = self._request("GET", "/api/v1/audio/status", query={"serial": serial})
+        return self._parse(response, _parse_object)
+
+    def audio_route(self, *, serial: str | None = None) -> dict[str, object]:
+        response = self._request("GET", "/api/v1/audio/route", query={"serial": serial})
+        return self._parse(response, _parse_object)
+
+    def start_phone_mic(self, *, serial: str | None = None) -> dict[str, object]:
+        response = self._request("POST", "/api/v1/audio/phone-mic/start", body=_compact({"serial": serial}))
+        return self._parse(response, _parse_object)
+
+    def stop_phone_mic(self, *, serial: str | None = None) -> dict[str, object]:
+        response = self._request("POST", "/api/v1/audio/phone-mic/stop", body=_compact({"serial": serial}))
+        return self._parse(response, _parse_object)
+
+    def start_phone_speaker(self, *, serial: str | None = None) -> dict[str, object]:
+        response = self._request("POST", "/api/v1/audio/phone-speaker/start", body=_compact({"serial": serial}))
+        return self._parse(response, _parse_object)
+
+    def stop_phone_speaker(self, *, serial: str | None = None) -> dict[str, object]:
+        response = self._request("POST", "/api/v1/audio/phone-speaker/stop", body=_compact({"serial": serial}))
+        return self._parse(response, _parse_object)
+
     def list_macros(self) -> dict[str, object]:
         response = self._request("GET", "/api/v1/macros")
         return self._parse(response, _parse_object)
@@ -826,8 +854,56 @@ class Ghosthands:
         response = self._request("POST", "/api/v1/import-macro", body=dict(macro))
         return self._parse(response, _parse_object)
 
-    def start_screen(self, serial: str, *, display: str | None = None) -> dict[str, object]:
-        response = self._request("POST", "/api/v1/start-screen", body=_compact({"serial": serial, "display": display}))
+    def start_screen(
+        self,
+        serial: str,
+        *,
+        display: str | None = None,
+        keep_screen_off: bool | None = None,
+    ) -> dict[str, object]:
+        response = self._request(
+            "POST",
+            "/api/v1/start-screen",
+            body=_compact({"serial": serial, "display": display, "keep_screen_off": keep_screen_off}),
+        )
+        return self._parse(response, _parse_object)
+
+    def list_displays(self, *, serial: str | None = None) -> dict[str, object]:
+        response = self._request("GET", "/api/v1/displays", query={"serial": serial})
+        return self._parse(response, _parse_object)
+
+    def start_virtual_display(
+        self,
+        *,
+        serial: str | None = None,
+        device: str | None = None,
+        width: int | None = None,
+        height: int | None = None,
+        dpi: int | None = None,
+        package: str | None = None,
+        app: str | None = None,
+        keep_screen_off: bool | None = None,
+    ) -> dict[str, object]:
+        response = self._request(
+            "POST",
+            "/api/v1/virtual-displays",
+            body=_compact(
+                {
+                    "serial": serial,
+                    "device": device,
+                    "width": width,
+                    "height": height,
+                    "dpi": dpi,
+                    "package": package,
+                    "app": app,
+                    "keep_screen_off": keep_screen_off,
+                }
+            ),
+        )
+        return self._parse(response, _parse_object)
+
+    def unlock(self, *, serial: str | None = None, device: str | None = None) -> dict[str, object]:
+        response = self._request("POST", "/api/v1/unlock", body=_compact({"serial": serial, "device": device}))
         return self._parse(response, _parse_object)
 
     def stop_screen(self, serial: str, *, display: str | None = None) -> dict[str, object]:
@@ -1012,6 +1088,171 @@ class Ghosthands:
     def forget_wifi_device(self, address: str) -> list[dict[str, object]]:
         response = self._request("POST", "/api/v1/wifi-devices/forget", body={"address": address})
         return self._parse(response, _parse_object_list)
+
+    def switch_probe(self, ip: str) -> dict[str, object]:
+        response = self._request("GET", "/api/v1/switch/probe", query={"ip": ip})
+        return self._parse(response, _parse_object)
+
+    def switch_screenshot(self, ip: str) -> TransportResponse:
+        return self._request("GET", "/api/v1/switch/screenshot", query={"ip": ip}, accept="image/jpeg")
+
+    def switch_input(self, ip: str, kind: str, **fields: object) -> dict[str, object]:
+        response = self._request("POST", "/api/v1/switch/input", body=_compact({"ip": ip, "kind": kind, **fields}))
+        return self._parse(response, _parse_object)
+
+    def switch_release_check(self, ip: str | None = None) -> dict[str, object]:
+        response = self._request("GET", "/api/v1/switch/releases", query={"ip": ip})
+        return self._parse(response, _parse_object)
+
+    def switch_choose_folder(self) -> dict[str, object]:
+        response = self._request("POST", "/api/v1/switch/choose-folder", body={})
+        return self._parse(response, _parse_object)
+
+    def switch_sd_install(self, project: str) -> dict[str, object]:
+        response = self._request("POST", "/api/v1/switch/sd-install", body={"project": project})
+        return self._parse(response, _parse_object)
+
+    def switch_list_files(self, ip: str, path: str) -> dict[str, object]:
+        response = self._request("GET", "/api/v1/switch/files", query={"ip": ip, "path": path})
+        return self._parse(response, _parse_object)
+
+    def switch_copy_from_switch(self, ip: str, remote_path: str, local_path: str) -> dict[str, object]:
+        response = self._request(
+            "POST",
+            "/api/v1/switch/copy-from",
+            body={"ip": ip, "remote_path": remote_path, "local_path": local_path},
+        )
+        return self._parse(response, _parse_object)
+
+    def switch_copy_to_switch(self, ip: str, local_path: str, remote_path: str) -> dict[str, object]:
+        response = self._request(
+            "POST",
+            "/api/v1/switch/copy-to",
+            body={"ip": ip, "local_path": local_path, "remote_path": remote_path},
+        )
+        return self._parse(response, _parse_object)
+
+    def switch_backup_saves(
+        self,
+        ip: str,
+        *,
+        remote_folder: str | None = None,
+        local_folder: str | None = None,
+    ) -> dict[str, object]:
+        response = self._request(
+            "POST",
+            "/api/v1/switch/backup-saves",
+            body=_compact({"ip": ip, "remote_folder": remote_folder, "local_folder": local_folder}),
+        )
+        return self._parse(response, _parse_object)
+
+    def switch_restore_saves(
+        self,
+        ip: str,
+        *,
+        local_folder: str | None = None,
+        remote_folder: str | None = None,
+    ) -> dict[str, object]:
+        response = self._request(
+            "POST",
+            "/api/v1/switch/restore-saves",
+            body=_compact({"ip": ip, "local_folder": local_folder, "remote_folder": remote_folder}),
+        )
+        return self._parse(response, _parse_object)
+
+    def switch_install_homebrew(self, ip: str, local_path: str) -> dict[str, object]:
+        response = self._request(
+            "POST",
+            "/api/v1/switch/install-homebrew",
+            body={"ip": ip, "local_path": local_path},
+        )
+        return self._parse(response, _parse_object)
+
+    def switch_pull_album(self, ip: str, *, local_folder: str | None = None) -> dict[str, object]:
+        response = self._request(
+            "POST",
+            "/api/v1/switch/pull-album",
+            body=_compact({"ip": ip, "local_folder": local_folder}),
+        )
+        return self._parse(response, _parse_object)
+
+    def switch_choose_install_files(self) -> dict[str, object]:
+        response = self._request("POST", "/api/v1/switch/choose-install-files", body={})
+        return self._parse(response, _parse_object)
+
+    def switch_network_install(self, ip: str, *, local_paths: list[str] | None = None) -> dict[str, object]:
+        response = self._request(
+            "POST",
+            "/api/v1/switch/network-install",
+            body=_compact({"ip": ip, "local_paths": local_paths}),
+        )
+        return self._parse(response, _parse_object)
+
+    def switch_install_sigpatches(
+        self,
+        *,
+        ip: str | None = None,
+        local_path: str | None = None,
+        url: str | None = None,
+    ) -> dict[str, object]:
+        response = self._request(
+            "POST",
+            "/api/v1/switch/sigpatches",
+            body=_compact({"ip": ip, "local_path": local_path, "url": url}),
+        )
+        return self._parse(response, _parse_object)
+
+    def switch_hbmenu_fix(self, *, ip: str | None = None) -> dict[str, object]:
+        response = self._request("POST", "/api/v1/switch/hbmenu-fix", body=_compact({"ip": ip}))
+        return self._parse(response, _parse_object)
+
+    def switch_open_hbmenu(self, ip: str) -> dict[str, object]:
+        response = self._request("POST", "/api/v1/switch/open-hbmenu", body={"ip": ip})
+        return self._parse(response, _parse_object)
+
+    def doctor_list(
+        self,
+        kind: str,
+        *,
+        serial: str | None = None,
+        ip: str | None = None,
+    ) -> dict[str, object]:
+        response = self._request(
+            "GET",
+            "/api/v1/doctor",
+            query={"kind": kind, "serial": serial, "ip": ip},
+        )
+        return self._parse(response, _parse_object)
+
+    def doctor_check(
+        self,
+        kind: str,
+        check_id: str,
+        *,
+        serial: str | None = None,
+        ip: str | None = None,
+    ) -> dict[str, object]:
+        response = self._request(
+            "GET",
+            "/api/v1/doctor/check",
+            query={"kind": kind, "check_id": check_id, "serial": serial, "ip": ip},
+        )
+        return self._parse(response, _parse_object)
+
+    def doctor_fix(
+        self,
+        kind: str,
+        fix_id: str,
+        *,
+        serial: str | None = None,
+        ip: str | None = None,
+    ) -> dict[str, object]:
+        response = self._request(
+            "POST",
+            "/api/v1/doctor/fix",
+            body=_compact({"kind": kind, "fix_id": fix_id, "serial": serial, "ip": ip}),
+        )
+        return self._parse(response, _parse_object)
 
     def _action(self, path: str, body: dict[str, object]) -> ActionResult:
         response = self._request("POST", path, body=body)

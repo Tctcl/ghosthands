@@ -30,6 +30,10 @@ export interface NewDisplayOptions {
 
 export interface ServerDisplayOptions {
   readonly newDisplay?: NewDisplayOptions;
+  /** Keeps the phone's own screen off while the session runs (power_off_on_close plus screen power off). */
+  readonly keepScreenOff?: boolean;
+  /** Physical Android display id to mirror (main is 0; omitted keeps scrcpy's default display). */
+  readonly displayId?: number;
 }
 
 /** A random session id: 31 bits, as scrcpy uses. */
@@ -54,6 +58,8 @@ export function serverShellArgs(
   display: ServerDisplayOptions | NewDisplayOptions = {},
 ): string[] {
   const newDisplay = "width" in display ? display : display.newDisplay;
+  const keepScreenOff = "width" in display ? false : display.keepScreenOff === true;
+  const displayId = "width" in display ? undefined : display.displayId;
   return [
     `CLASSPATH=${DEVICE_SERVER_PATH}`,
     "app_process",
@@ -67,6 +73,8 @@ export function serverShellArgs(
     "control=true",
     "clipboard_autosync=false",
     ...(newDisplay === undefined ? [] : [`new_display=${formatNewDisplay(newDisplay)}`]),
+    ...(newDisplay === undefined && displayId !== undefined && displayId > 0 ? [`display_id=${displayId}`] : []),
+    ...(keepScreenOff ? ["power_off_on_close=true"] : []),
     `max_size=${video.maxSize}`,
     `max_fps=${video.maxFps}`,
     `video_bit_rate=${video.bitRate}`,

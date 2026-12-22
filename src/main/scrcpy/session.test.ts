@@ -111,6 +111,28 @@ describe("ScrcpySession", () => {
     expect(controlWrites.filter((message) => message[0] === 16)).toHaveLength(1);
   });
 
+  it("connect without waking: keeps the phone screen off with the control message and no wake key", async () => {
+    const { s, spawnAdb, controlWrites } = setup({
+      session: { keepScreenOff: true },
+    });
+    await s.start();
+    const args = spawnAdb.mock.calls[0]?.[0] ?? [];
+    expect(args).toContain("power_off_on_close=true");
+    expect(controlWrites[0]).toEqual(Buffer.from([10, 0]));
+    // Nothing sent KEYCODE_WAKEUP (224) while connecting.
+    for (const message of controlWrites) {
+      expect(message[0] === 0 && message.readInt32BE(2) === 224).toBe(false);
+    }
+    s.stop();
+  });
+
+  it("mirrors a physical display id when the session names one", async () => {
+    const { s, spawnAdb } = setup({ session: { display: "display-2", androidDisplayId: 2 } });
+    await s.start();
+    expect(spawnAdb.mock.calls[0]?.[0]).toContain("display_id=2");
+    s.stop();
+  });
+
   it("sends input on the control socket and cleans up on stop", async () => {
     const { s, events, adbCalls, server, controlWrites } = setup();
     await s.start();

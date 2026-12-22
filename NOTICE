@@ -25,12 +25,12 @@ This product includes or will include third-party software:
 - windows and windows-core (windows-rs)
   Copyright (c) Microsoft Corporation.
   Licensed under the MIT License OR the Apache License, Version 2.0.
-  Used by the native Windows camera helper (native/camera-helper) for Win32, COM,
-  Media Foundation and DirectShow bindings. Its transitive windows-* crates
+  Used by the native Windows camera and audio helpers (native/camera-helper) for Win32, COM,
+  Media Foundation, DirectShow and WASAPI bindings. Its transitive windows-* crates
   from the same project are under the same licences.
 
-- The Rust standard library, linked into the native Windows camera helper
-  executable and DLL by rustc.
+- The Rust standard library, linked into the native Windows camera and audio helper
+  executables and DLL by rustc.
   Copyright the Rust Project Developers.
   Licensed under the MIT License OR the Apache License, Version 2.0.
 
@@ -38,3 +38,41 @@ This product includes or will include third-party software:
   Copyright 2015-2026 Electron Userland and contributors (https://github.com/electron-userland/electron-builder)
   Licensed under the MIT License.
   Used for background update checks, downloads and installing updates.
+
+- Protocol compatibility with sys-botbase (https://github.com/olliz0r/sys-botbase)
+  Copyright olliz0r and contributors.
+  Licensed under the GNU General Public License, version 3.0.
+  Ghosthands includes its own TCP client for the sys-botbase command protocol. The
+  sysmodule itself is not bundled or redistributed; users install it on their
+  console.
+
+- Protocol compatibility with SysDVR (https://github.com/exelix11/SysDVR)
+  Copyright 2018-2026 exelix11 and contributors.
+  Licensed under the GNU General Public License, version 2.0.
+  Ghosthands implements the documented SysDVR TCP bridge and RTSP stream client
+  protocols. The sysmodule and client binaries are not bundled or redistributed.
+
+- Atmosphère (https://github.com/Atmosphere-NX/Atmosphere)
+  Copyright Atmosphère contributors.
+  Licensed under the GNU General Public License, version 2.0.
+  Release files are downloaded from the official GitHub releases at the user's
+  request and are not bundled.
+
+- Hekate (https://github.com/CTCaer/hekate)
+  Copyright CTCaer and contributors.
+  Licensed under the GNU General Public License, version 2.0.
+  Release files are downloaded from the official GitHub releases at the user's
+  request and are not bundled.
+
+- Awoo Installer network install protocol (https://github.com/Huntereb/Awoo-Installer)
+  Copyright Awoo Installer contributors.
+  Licensed under the GNU General Public License, version 3.0.
+  Ghosthands implements the documented TCP port 2000 URL-list and HTTP Range
+  protocol for installers already running on the user's console. No installer
+  code is bundled or redistributed.
+
+- nx-hbmenu (https://github.com/switchbrew/nx-hbmenu)
+  Copyright nx-hbmenu contributors.
+  Licensed under the ISC License.
+  hbmenu.nro is downloaded from the official GitHub releases at the user's
+  request and is not bundled.

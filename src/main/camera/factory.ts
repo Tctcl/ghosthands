@@ -1,3 +1,4 @@
+import { win32 as pathWin32 } from "node:path";
 import { CAMERA_GUIDE_URL } from "../../shared/camera.js";
 import {
   UnavailableAudioBackend,
@@ -8,11 +9,14 @@ import {
   type VirtualCameraBackend,
 } from "./backend.js";
 import type { LinuxAudioEnvironment, LinuxCameraEnvironment } from "./linux.js";
-import { LinuxPipeWireAudioBackend, LinuxVirtualCameraBackend, nodeLinuxAudioEnvironment, nodeLinuxCameraEnvironment } from "./linux.js";
+import { LinuxVirtualCameraBackend, nodeLinuxCameraEnvironment } from "./linux.js";
 import type { SpawnCommand } from "./process.js";
 import { spawnCommand } from "./process.js";
-import { WindowsVbCableAudioBackend, queryWindowsSoundDevices, type WindowsAudioEnvironment } from "./windows.js";
+import type { WindowsAudioEnvironment } from "./windows.js";
 import { WindowsHelperCameraBackend } from "./windows-helper.js";
+import { LinuxPhoneMicBackend, WindowsCablePlaybackBackend } from "../audio/phone-mic-backend.js";
+import { WINDOWS_AUDIO_HELPER_EXECUTABLE } from "../audio/platform.js";
+import { queryWindowsAudioSnapshot } from "../audio/setup.js";
 
 export interface CameraBackendPlatform {
   readonly platform: string;
@@ -53,12 +57,37 @@ export function createCameraBackends(platform: CameraBackendPlatform): {
   const audioKind = selectAudioBackend(platform.platform);
   let audioSink: AudioSinkBackend;
   if (audioKind === "vb-cable") {
-    audioSink = new WindowsVbCableAudioBackend(
-      platform.windowsAudio ?? { queryDevices: queryWindowsSoundDevices, guideUrl: CAMERA_GUIDE_URL },
-    );
+    const cameraHelper = platform.windowsHelperPath;
+    const audioHelper =
+      cameraHelper === undefined
+        ? undefined
+        : pathWin32.join(pathWin32.dirname(cameraHelper), WINDOWS_AUDIO_HELPER_EXECUTABLE);
+    audioSink = new WindowsCablePlaybackBackend({
+      resolveDeviceId: async () => {
+        const snapshot = await queryWindowsAudioSnapshot();
+        return snapshot.endpoints.find((endpoint) => endpoint.isCableInput)?.id;
+      },
+      helperPath: audioHelper,
+      exists: platform.exists,
+      spawn: spawner,
+      guideUrl: CAMERA_GUIDE_URL,
+    });
   } else if (audioKind === "pipewire") {
-    audioSink = new LinuxPipeWireAudioBackend(
-      platform.linuxAudio ?? nodeLinuxAudioEnvironment(platform.pathEnv, spawner),
+    const linux = platform.linuxAudio;
+    audioSink = new LinuxPhoneMicBackend(
+      linux === undefined
+        ? {
+            pathEnv: platform.pathEnv,
+            exists: platform.exists,
+            spawn: spawner,
+            guideUrl: CAMERA_GUIDE_URL,
+          }
+        : {
+            pathEnv: linux.pathEnv,
+            exists: linux.exists,
+            spawn: linux.spawn,
+            guideUrl: linux.guideUrl ?? CAMERA_GUIDE_URL,
+          },
     );
   } else {
     audioSink = new UnavailableAudioBackend("unsupported");

@@ -41,8 +41,26 @@ describe("server helpers", () => {
       newDisplay: { width: 1080, height: 1920, dpi: 320 },
     });
     expect(args).toContain("new_display=1080x1920/320");
+    expect(args).not.toContain("power_off_on_close=true");
     const direct = serverShellArgs("5.1", 0xabc, DEFAULT_VIDEO_OPTIONS, { width: 720, height: 1280, dpi: 240 });
     expect(direct).toContain("new_display=720x1280/240");
+  });
+
+  it("keeps the phone screen off and mirrors a physical display id when asked", () => {
+    const off = serverShellArgs("5.1", 0xabc, DEFAULT_VIDEO_OPTIONS, { keepScreenOff: true });
+    expect(off).toContain("power_off_on_close=true");
+    expect(off.join(" ")).not.toContain("display_id=");
+    const external = serverShellArgs("5.1", 0xabc, DEFAULT_VIDEO_OPTIONS, { displayId: 2 });
+    expect(external).toContain("display_id=2");
+    expect(external).not.toContain("power_off_on_close=true");
+    const main = serverShellArgs("5.1", 0xabc, DEFAULT_VIDEO_OPTIONS, { displayId: 0 });
+    expect(main.join(" ")).not.toContain("display_id=");
+    const virtual = serverShellArgs("5.1", 0xabc, DEFAULT_VIDEO_OPTIONS, {
+      newDisplay: { width: 720, height: 1280, dpi: 240 },
+      displayId: 2,
+    });
+    expect(virtual).toContain("new_display=720x1280/240");
+    expect(virtual.join(" ")).not.toContain("display_id=");
   });
 
   it("reads the port adb forward picked", () => {

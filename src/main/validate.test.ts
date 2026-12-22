@@ -5,17 +5,61 @@ import {
   cameraSettingsSchema,
   clientIdSchema,
   configureClientsSchema,
+  devicePinClearRequestSchema,
+  devicePinSetRequestSchema,
   emulatorCreateSchema,
   orientationRequestSchema,
   popoutAlwaysOnTopSchema,
   pullFolderSchema,
   rescueFolderSchema,
   screenInputSchema,
+  screenStartOptionsSchema,
   serialSchema,
+  startVirtualDisplayRequestSchema,
+  unlockRequestSchema,
   wifiDeviceAddressSchema,
   wifiDeviceEnabledSchema,
   wifiPairSchema,
 } from "./validate.js";
+
+describe("screen, display and PIN IPC schemas", () => {
+  it("validates screen start options and virtual display requests", () => {
+    expect(screenStartOptionsSchema.safeParse({}).success).toBe(true);
+    expect(screenStartOptionsSchema.safeParse({ keepScreenOff: true, app: "com.example.app" }).success).toBe(true);
+    expect(
+      screenStartOptionsSchema.safeParse({
+        virtualDisplay: { width: 720, height: 1280, dpi: 240 },
+      }).success,
+    ).toBe(true);
+    for (const bad of [
+      { keepScreenOff: "yes" },
+      { app: "not a package" },
+      { extra: true },
+      { virtualDisplay: { width: 10, height: 1280, dpi: 240 } },
+      { virtualDisplay: { width: 720, height: 1280, dpi: 1 } },
+    ]) {
+      expect(screenStartOptionsSchema.safeParse(bad).success).toBe(false);
+    }
+    expect(startVirtualDisplayRequestSchema.safeParse({ serial: "SERIAL1", width: 720 }).success).toBe(true);
+    expect(startVirtualDisplayRequestSchema.safeParse({ serial: "SERIAL1", keepScreenOff: true }).success).toBe(true);
+    expect(startVirtualDisplayRequestSchema.safeParse({ serial: "bad serial" }).success).toBe(false);
+    expect(startVirtualDisplayRequestSchema.safeParse({ serial: "SERIAL1", app: "x" }).success).toBe(false);
+    expect(unlockRequestSchema.safeParse({ serial: "SERIAL1" }).success).toBe(true);
+    expect(unlockRequestSchema.safeParse({ serial: "SERIAL1", pin: "1234" }).success).toBe(false);
+  });
+
+  it("validates device PIN messages without accepting plain or malformed PINs", () => {
+    expect(devicePinSetRequestSchema.safeParse({ serial: "SERIAL1", pin: "123456" }).success).toBe(true);
+    expect(devicePinSetRequestSchema.safeParse({ serial: "SERIAL1", pin: "1234" }).success).toBe(true);
+    for (const pin of ["", "123", "1234567890123", "12ab", " 1234", "1234\n"]) {
+      expect(devicePinSetRequestSchema.safeParse({ serial: "SERIAL1", pin }).success).toBe(false);
+    }
+    expect(devicePinSetRequestSchema.safeParse({ serial: "bad serial", pin: "1234" }).success).toBe(false);
+    expect(devicePinSetRequestSchema.safeParse({ serial: "SERIAL1", pin: "1234", extra: true }).success).toBe(false);
+    expect(devicePinClearRequestSchema.safeParse({ serial: "SERIAL1" }).success).toBe(true);
+    expect(devicePinClearRequestSchema.safeParse({ serial: "SERIAL1", pin: "1234" }).success).toBe(false);
+  });
+});
 
 describe("serialSchema", () => {
   it.each(["3A281FDH2000QS", "192.168.1.5:5555", "emulator-5554", "adb-3A281FDH-AbCdEf._adb-tls-connect._tcp"])(

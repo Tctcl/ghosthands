@@ -1,5 +1,12 @@
 import type { Size } from "../shared/geometry.js";
-import { MAIN_DISPLAY, screenKey, type ScreenEvent, type ScreenInput, type ScreenQuality } from "../shared/screen.js";
+import {
+  MAIN_DISPLAY,
+  physicalDisplayIdFor,
+  screenKey,
+  type ScreenEvent,
+  type ScreenInput,
+  type ScreenQuality,
+} from "../shared/screen.js";
 import {
   ScrcpySession,
   type SessionDeps,
@@ -36,6 +43,17 @@ export interface ManagedSession {
 export interface ScreenStartOptions {
   readonly app?: string;
   readonly virtualDisplay?: NewDisplayOptions;
+  /** Keeps the phone's own screen off while mirroring, without a wake key. */
+  readonly keepScreenOff?: boolean;
+  /** Physical Android display id to mirror (main is 0; normally derived from display-<n>). */
+  readonly androidDisplayId?: number;
+}
+
+/** One active or wanted screen session, for list_displays and the canvas. */
+export interface ActiveScreen extends ScreenStartOptions {
+  readonly serial: string;
+  readonly display: string;
+  readonly running: boolean;
 }
 
 export type SessionFactory = (
@@ -100,14 +118,28 @@ export class ScreenManager {
     const previous = this.specs.get(key);
     const app = options.app ?? previous?.app;
     const virtualDisplay = options.virtualDisplay ?? previous?.virtualDisplay;
+    const keepScreenOff = options.keepScreenOff ?? previous?.keepScreenOff;
+    const androidDisplayId = options.androidDisplayId ?? previous?.androidDisplayId;
     this.specs.set(key, {
       serial,
       display,
       ...(app === undefined ? {} : { app }),
       ...(virtualDisplay === undefined ? {} : { virtualDisplay }),
+      ...(keepScreenOff === undefined ? {} : { keepScreenOff }),
+      ...(androidDisplayId === undefined ? {} : { androidDisplayId }),
     });
     this.wanted.add(key);
-    if (this.sessions.has(key)) return;
+    if (this.sessions.has(key)) {
+      const sameOff = (previous?.keepScreenOff ?? false) === (keepScreenOff ?? false);
+      const sameDisplay =
+        previous?.androidDisplayId === androidDisplayId &&
+        JSON.stringify(previous?.virtualDisplay) === JSON.stringify(virtualDisplay);
+      if (sameOff && sameDisplay) return;
+      const old = this.sessions.get(key);
+      this.sessions.delete(key);
+      this.running.delete(key);
+      old?.stop();
+    }
     const timer = this.retryTimers.get(key);
     if (timer !== undefined) {
       clearTimeout(timer);
@@ -142,6 +174,30 @@ export class ScreenManager {
 
   isRunning(serial: string, display: string = MAIN_DISPLAY): boolean {
     return this.running.has(screenKey(serial, display));
+  }
+
+  /** True when the screen was started to keep the phone's own panel off. */
+  isKeepingScreenOff(serial: string, display: string = MAIN_DISPLAY): boolean {
+    return this.specs.get(screenKey(serial, display))?.keepScreenOff === true;
+  }
+
+  /** Every wanted or open screen session, for list_displays and the canvas. */
+  active(serial?: string): ActiveScreen[] {
+    const screens: ActiveScreen[] = [];
+    for (const [key, spec] of this.specs) {
+      if (serial !== undefined && spec.serial !== serial) continue;
+      const derivedDisplayId = spec.androidDisplayId ?? physicalDisplayIdFor(spec.display);
+      screens.push({
+        serial: spec.serial,
+        display: spec.display,
+        running: this.sessions.has(key) && this.running.has(key),
+        ...(spec.app === undefined ? {} : { app: spec.app }),
+        ...(spec.virtualDisplay === undefined ? {} : { virtualDisplay: spec.virtualDisplay }),
+        ...(spec.keepScreenOff === undefined ? {} : { keepScreenOff: spec.keepScreenOff }),
+        ...(derivedDisplayId === undefined || derivedDisplayId === 0 ? {} : { androidDisplayId: derivedDisplayId }),
+      });
+    }
+    return screens;
   }
 
   /** The video size touch positions are relative to, once the screen runs. */
@@ -255,10 +311,13 @@ export class ScreenManager {
     if (spec === undefined) return;
     const quality = this.qualities.get(key) ?? "full";
     const baseVideo = this.baseVideo ?? this.deps.video ?? DEFAULT_VIDEO_OPTIONS;
+    const physicalId = spec.androidDisplayId ?? physicalDisplayIdFor(spec.display);
     const sessionOptions: SessionOptions = {
       display: spec.display,
       ...(spec.app === undefined ? {} : { app: spec.app }),
       ...(spec.virtualDisplay === undefined ? {} : { virtualDisplay: spec.virtualDisplay }),
+      ...(spec.keepScreenOff === true ? { keepScreenOff: true } : {}),
+      ...(physicalId === undefined || physicalId === 0 ? {} : { androidDisplayId: physicalId }),
       video: videoOptionsFor(quality, baseVideo),
     };
     const create =

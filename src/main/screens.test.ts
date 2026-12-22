@@ -217,6 +217,30 @@ describe("ScreenManager device+display sessions", () => {
     expect(sessions[2]?.stop).not.toHaveBeenCalled();
   });
 
+  it("keeps the phone screen off option and physical display id apart per display", () => {
+    const { manager, sessions } = setup();
+    manager.start("SERIAL1", "main", { keepScreenOff: true });
+    manager.start("SERIAL1", "display-2");
+    expect(sessions).toHaveLength(2);
+    expect(sessions[0]?.options?.keepScreenOff).toBe(true);
+    expect(sessions[0]?.options?.androidDisplayId).toBeUndefined();
+    expect(sessions[1]?.options?.androidDisplayId).toBe(2);
+    expect(manager.isKeepingScreenOff("SERIAL1")).toBe(true);
+    expect(manager.isKeepingScreenOff("SERIAL1", "display-2")).toBe(false);
+    expect(manager.active("SERIAL1").map((screen) => [screen.display, screen.keepScreenOff, screen.androidDisplayId])).toEqual([
+      ["main", true, undefined],
+      ["display-2", undefined, 2],
+    ]);
+
+    // Asking for the same screen with keep_screen_off restarts it with the flag; asking again does not.
+    manager.start("SERIAL1", "display-2", { keepScreenOff: true });
+    expect(sessions).toHaveLength(3);
+    expect(sessions[2]?.options?.keepScreenOff).toBe(true);
+    expect(sessions[1]?.stop).toHaveBeenCalledTimes(1);
+    manager.start("SERIAL1", "display-2", { keepScreenOff: true });
+    expect(sessions).toHaveLength(3);
+  });
+
   it("asks scrcpy for lower max_size and max_fps on grid quality and restores full quality per display", () => {
     const { manager, sessions } = setup();
     manager.start("SERIAL1");

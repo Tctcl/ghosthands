@@ -19,12 +19,14 @@ import {
   hidUsageForChar,
   utf8Truncated,
   encodeScroll,
+  encodeSetScreenPowerMode,
   encodeText,
   encodeTouch,
   INJECT_TEXT_MAX_BYTES,
   KEYCODE_WAKEUP,
   KeyAction,
   MotionAction,
+  ScreenPowerMode,
   toI16FixedPoint,
   toU16FixedPoint,
 } from "./control.js";
@@ -53,6 +55,13 @@ describe("encodeKeycode", () => {
   it("encodes KEYCODE_WAKEUP as Android's 224", () => {
     expect(KEYCODE_WAKEUP).toBe(224);
     expect(hex(encodeKeycode(KeyAction.down, KEYCODE_WAKEUP))).toBe(fields("00", "00", "000000e0", "00000000", "00000000"));
+  });
+});
+
+describe("encodeSetScreenPowerMode", () => {
+  it("writes scrcpy's screen power mode message without a wake key", () => {
+    expect(hex(encodeSetScreenPowerMode(ScreenPowerMode.off))).toBe("0a00");
+    expect(hex(encodeSetScreenPowerMode(ScreenPowerMode.normal))).toBe("0a02");
   });
 });
 

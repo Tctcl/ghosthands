@@ -1,6 +1,94 @@
 import { describe, expect, it } from "vitest";
 import { fitContain } from "./geometry.js";
-import { toVideoNormalized, toVideoPosition } from "./screen.js";
+import {
+  buildScreenInfos,
+  displayIdForPhysical,
+  formatScreenId,
+  parseScreenId,
+  physicalDisplayIdFor,
+  screenDisplayKind,
+  screenId,
+  toVideoNormalized,
+  toVideoPosition,
+} from "./screen.js";
+
+describe("screen ids", () => {
+  it("builds, formats and parses a serial and display id", () => {
+    const id = screenId("SERIAL1", "virtual-2");
+    expect(id).toEqual({ serial: "SERIAL1", display: "virtual-2" });
+    expect(formatScreenId(id)).toBe("SERIAL1#virtual-2");
+    expect(parseScreenId("SERIAL1#virtual-2")).toEqual(id);
+    expect(parseScreenId("192.168.1.20:5555#display-1")).toEqual({
+      serial: "192.168.1.20:5555",
+      display: "display-1",
+    });
+    expect(parseScreenId("no-separator")).toBeUndefined();
+    expect(parseScreenId("#main")).toBeUndefined();
+    expect(parseScreenId("SERIAL1#")).toBeUndefined();
+  });
+
+  it("maps display ids to kinds and Android display ids", () => {
+    expect(screenDisplayKind("main")).toBe("main");
+    expect(screenDisplayKind("display-2")).toBe("physical");
+    expect(screenDisplayKind("virtual-1")).toBe("virtual");
+    expect(screenDisplayKind("room-3")).toBe("room");
+    expect(physicalDisplayIdFor("main")).toBe(0);
+    expect(physicalDisplayIdFor("display-2")).toBe(2);
+    expect(physicalDisplayIdFor("virtual-1")).toBeUndefined();
+    expect(displayIdForPhysical(0)).toBe("main");
+    expect(displayIdForPhysical(2)).toBe("display-2");
+  });
+
+  it("lists one panel per physical and virtual screen for a device", () => {
+    const screens = buildScreenInfos(
+      "SERIAL1",
+      [
+        { id: 0, name: "Built-in Screen", width: 1080, height: 2400, dpi: 420 },
+        { id: 1, name: "HDMI Screen", width: 1920, height: 1080, dpi: 213 },
+      ],
+      [
+        {
+          id: screenId("SERIAL1", "virtual-1"),
+          serial: "SERIAL1",
+          display: "virtual-1",
+          kind: "virtual",
+          label: "Virtual display 1",
+          width: 720,
+          height: 1280,
+          dpi: 240,
+          running: true,
+        },
+        {
+          id: screenId("SERIAL2", "virtual-9"),
+          serial: "SERIAL2",
+          display: "virtual-9",
+          kind: "virtual",
+          label: "Other device",
+        },
+      ],
+    );
+    expect(screens.map((screen) => [screen.serial, screen.display, screen.kind, screen.label])).toEqual([
+      ["SERIAL1", "main", "main", "Built-in Screen"],
+      ["SERIAL1", "display-1", "physical", "HDMI Screen"],
+      ["SERIAL1", "virtual-1", "virtual", "Virtual display 1"],
+    ]);
+    expect(screens[0]?.id).toEqual(screenId("SERIAL1", "main"));
+    expect(screens[2]?.running).toBe(true);
+  });
+
+  it("keeps the main screen when dumpsys reports no displays", () => {
+    expect(buildScreenInfos("SERIAL1", [])).toEqual([
+      {
+        id: screenId("SERIAL1", "main"),
+        serial: "SERIAL1",
+        display: "main",
+        kind: "main",
+        label: "Main screen",
+        androidDisplayId: 0,
+      },
+    ]);
+  });
+});
 
 describe("toVideoPosition", () => {
   const video = { width: 1080, height: 2400 };

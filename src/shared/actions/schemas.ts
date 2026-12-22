@@ -9,6 +9,11 @@ import {
   normalizedPointSchema,
 } from "../macros.js";
 import { deviceOrientationSchema } from "../orientation.js";
+import {
+  switchIpSchema,
+  switchRelativePathSchema,
+  switchRemotePathSchema,
+} from "../switch.js";
 import { isWifiAddress } from "../wifi.js";
 
 /** adb serials: USB serials, host:port, emulator-NNNN, mDNS names with dots and underscores. */
@@ -389,6 +394,7 @@ export const openRoomInputSchema = z
     width: z.number().int().min(200).max(4096).optional(),
     height: z.number().int().min(200).max(4096).optional(),
     dpi: z.number().int().min(72).max(1000).optional(),
+    keep_screen_off: z.boolean().optional(),
   })
   .strict()
   .refine((value) => (value.package ?? value.app) !== undefined, {
@@ -413,6 +419,7 @@ export const startScreenInputSchema = z
   .object({
     serial: serialSchema,
     display: roomIdSchema.optional(),
+    keep_screen_off: z.boolean().optional(),
   })
   .strict();
 
@@ -420,6 +427,33 @@ export const stopScreenInputSchema = z
   .object({
     serial: serialSchema,
     display: roomIdSchema.optional(),
+  })
+  .strict();
+
+export const listDisplaysInputSchema = z
+  .object({
+    serial: serialSchema.optional(),
+    device: serialSchema.optional(),
+  })
+  .strict();
+
+export const startVirtualDisplayInputSchema = z
+  .object({
+    serial: serialSchema.optional(),
+    device: serialSchema.optional(),
+    width: z.number().int().min(200).max(4096).optional(),
+    height: z.number().int().min(200).max(4096).optional(),
+    dpi: z.number().int().min(72).max(1000).optional(),
+    package: packageNameSchema.optional(),
+    app: packageNameSchema.optional(),
+    keep_screen_off: z.boolean().optional(),
+  })
+  .strict();
+
+export const unlockInputSchema = z
+  .object({
+    serial: serialSchema.optional(),
+    device: serialSchema.optional(),
   })
   .strict();
 
@@ -743,3 +777,178 @@ export const wifiDeviceAddressInputSchema = z
     address: wifiDeviceAddressSchema,
   })
   .strict();
+
+// ---- Nintendo Switch ----
+
+const switchButtonSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(32)
+  .regex(/^[A-Za-z0-9_]+$/, "a button name such as A, B, HOME or ZR");
+
+const switchCoordinateSchema = z.number().int().min(0).max(32767);
+const switchStickValueSchema = z.number().int().min(-32767).max(32767);
+
+export const switchProbeSchema = z.object({ ip: switchIpSchema }).strict();
+
+export const switchScreenshotSchema = z.object({ ip: switchIpSchema }).strict();
+
+export const switchInputActionSchema = z.discriminatedUnion("kind", [
+  z.object({ ip: switchIpSchema, kind: z.literal("tap"), x: switchCoordinateSchema, y: switchCoordinateSchema }).strict(),
+  z.object({ ip: switchIpSchema, kind: z.literal("touch"), x: switchCoordinateSchema, y: switchCoordinateSchema }).strict(),
+  z.object({ ip: switchIpSchema, kind: z.literal("button_press"), button: switchButtonSchema }).strict(),
+  z.object({ ip: switchIpSchema, kind: z.literal("button_release"), button: switchButtonSchema }).strict(),
+  z
+    .object({
+      ip: switchIpSchema,
+      kind: z.literal("stick"),
+      stick: z.enum(["left", "right"]).optional(),
+      x: switchStickValueSchema,
+      y: switchStickValueSchema,
+    })
+    .strict(),
+]);
+
+export const switchReleaseCheckSchema = z
+  .object({
+    ip: switchIpSchema.optional(),
+  })
+  .strict();
+
+export const switchChooseFolderSchema = z.object({}).strict();
+
+export const switchSdInstallSchema = z
+  .object({
+    project: z.enum(["atmosphere", "hekate"]),
+  })
+  .strict();
+
+export const switchListFilesSchema = z
+  .object({
+    ip: switchIpSchema,
+    path: switchRemotePathSchema,
+  })
+  .strict();
+
+export const switchCopyFromSchema = z
+  .object({
+    ip: switchIpSchema,
+    remote_path: switchRemotePathSchema,
+    local_path: switchRelativePathSchema,
+  })
+  .strict();
+
+export const switchCopyToSchema = z
+  .object({
+    ip: switchIpSchema,
+    local_path: switchRelativePathSchema,
+    remote_path: switchRemotePathSchema,
+  })
+  .strict();
+
+export const switchBackupSavesSchema = z
+  .object({
+    ip: switchIpSchema,
+    remote_folder: switchRemotePathSchema.optional(),
+    local_folder: switchRelativePathSchema.optional(),
+  })
+  .strict();
+
+export const switchRestoreSavesSchema = z
+  .object({
+    ip: switchIpSchema,
+    local_folder: switchRelativePathSchema.optional(),
+    remote_folder: switchRemotePathSchema.optional(),
+  })
+  .strict();
+
+export const switchInstallHomebrewSchema = z
+  .object({
+    ip: switchIpSchema,
+    local_path: switchRelativePathSchema,
+  })
+  .strict();
+
+export const switchPullAlbumSchema = z
+  .object({
+    ip: switchIpSchema,
+    local_folder: switchRelativePathSchema.optional(),
+  })
+  .strict();
+
+export const switchChooseFilesSchema = z.object({}).strict();
+
+export const switchNetworkInstallSchema = z
+  .object({
+    ip: switchIpSchema,
+    local_paths: z.array(switchRelativePathSchema).min(1).max(256).optional(),
+  })
+  .strict();
+
+const httpsUrlSchema = z
+  .string()
+  .trim()
+  .min(8)
+  .max(2000)
+  .refine(
+    (value) => {
+      try {
+        return new URL(value).protocol === "https:";
+      } catch {
+        return false;
+      }
+    },
+    "an https:// URL such as https://example.com/sigpatches.zip",
+  );
+
+export const switchInstallSigpatchesSchema = z
+  .object({
+    ip: switchIpSchema.optional(),
+    local_path: switchRelativePathSchema.optional(),
+    url: httpsUrlSchema.optional(),
+  })
+  .strict()
+  .refine((value) => (value.local_path === undefined) !== (value.url === undefined), {
+    message: "give either local_path or url, not both",
+    path: ["local_path"],
+  });
+
+export const switchHbmenuFixSchema = z
+  .object({
+    ip: switchIpSchema.optional(),
+  })
+  .strict();
+
+export const switchOpenHbmenuSchema = z.object({ ip: switchIpSchema }).strict();
+
+const doctorTargetFields = {
+  kind: z.enum(["android", "switch"]),
+  serial: serialSchema.optional(),
+  ip: switchIpSchema.optional(),
+};
+
+function hasDoctorTarget(value: { readonly kind: "android" | "switch"; readonly ip?: string | undefined }): boolean {
+  return value.kind !== "switch" || value.ip !== undefined;
+}
+
+export const doctorListInputSchema = z
+  .object(doctorTargetFields)
+  .strict()
+  .refine(hasDoctorTarget, { message: "give ip for a Switch", path: ["ip"] });
+
+export const doctorCheckInputSchema = z
+  .object({
+    ...doctorTargetFields,
+    check_id: z.string().trim().min(1).max(64).regex(/^[a-z0-9_]+$/, "a check id such as switch_sys_botbase"),
+  })
+  .strict()
+  .refine(hasDoctorTarget, { message: "give ip for a Switch", path: ["ip"] });
+
+export const doctorFixInputSchema = z
+  .object({
+    ...doctorTargetFields,
+    fix_id: z.string().trim().min(1).max(64).regex(/^[a-z0-9_]+$/, "a fix id from doctor_list"),
+  })
+  .strict()
+  .refine(hasDoctorTarget, { message: "give ip for a Switch", path: ["ip"] });

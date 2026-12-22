@@ -208,6 +208,140 @@ export function GeneralSettings({
   );
 }
 
+function SavedPinCard() {
+  const [devices, setDevices] = useState<readonly { readonly serial: string; readonly label: string }[]>([]);
+  const [saved, setSaved] = useState<readonly string[]>([]);
+  const [serial, setSerial] = useState("");
+  const [pin, setPin] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string>();
+  const [error, setError] = useState<string>();
+
+  useEffect(() => {
+    let cancelled = false;
+    void Promise.all([window.ghosthands.listDevices(), window.ghosthands.savedDevicePins()]).then(
+      ([result, pins]) => {
+        if (cancelled) return;
+        setSaved(pins);
+        if (result.ok) {
+          const choices = result.devices.map((device) => ({
+            serial: device.serial,
+            label: device.model === undefined ? device.serial : `${device.model} (${device.serial})`,
+          }));
+          setDevices(choices);
+          setSerial((current) => (current === "" ? (choices[0]?.serial ?? "") : current));
+        }
+      },
+      (cause: unknown) => {
+        if (!cancelled) setError(cause instanceof Error ? cause.message : String(cause));
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const refreshSaved = async (): Promise<void> => {
+    setSaved(await window.ghosthands.savedDevicePins());
+  };
+
+  const savePin = async (): Promise<void> => {
+    if (serial === "") return;
+    setBusy(true);
+    setError(undefined);
+    setMessage(undefined);
+    const result = await window.ghosthands.saveDevicePin({ serial, pin });
+    setBusy(false);
+    if (result.ok) {
+      setPin("");
+      setMessage("Saved the PIN for this device.");
+      await refreshSaved();
+    } else {
+      setError(result.error);
+    }
+  };
+
+  const clearPin = async (): Promise<void> => {
+    if (serial === "") return;
+    setBusy(true);
+    setError(undefined);
+    setMessage(undefined);
+    const result = await window.ghosthands.clearDevicePin(serial);
+    setBusy(false);
+    if (result.ok) {
+      setMessage("Removed the saved PIN.");
+      await refreshSaved();
+    } else {
+      setError(result.error);
+    }
+  };
+
+  const savedLabel = (value: string): string => devices.find((device) => device.serial === value)?.label ?? value;
+  const hasSaved = saved.includes(serial);
+
+  return (
+    <div className="settings-card">
+      <h3 className="label">Saved lock screen PIN</h3>
+      <p className="small muted">
+        Ghosthands encrypts each PIN with your operating system's secure storage and never shows it to agents or
+        scripts. Agents can use unlock only with control permission, and the activity list says Unlocked with saved
+        PIN.
+      </p>
+      {devices.length === 0 ? (
+        <p className="small muted">Connect a phone to save a PIN for it.</p>
+      ) : (
+        <>
+          <div className="field-grid settings-field-grid">
+            <label className="field">
+              <span className="small muted">Device</span>
+              <select
+                className="input"
+                value={serial}
+                onChange={(event) => {
+                  setSerial(event.target.value);
+                  setMessage(undefined);
+                  setError(undefined);
+                }}
+              >
+                {devices.map((device) => (
+                  <option key={device.serial} value={device.serial}>
+                    {device.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="field">
+              <span className="small muted">PIN</span>
+              <input
+                className="input"
+                type="password"
+                inputMode="numeric"
+                autoComplete="off"
+                maxLength={12}
+                value={pin}
+                onChange={(event) => setPin(event.target.value.replace(/\D/g, ""))}
+              />
+            </label>
+          </div>
+          <div className="settings-links">
+            <button type="button" className="btn sm primary" disabled={busy || pin.length < 4} onClick={() => void savePin()}>
+              Save PIN
+            </button>
+            <button type="button" className="btn sm" disabled={busy || !hasSaved} onClick={() => void clearPin()}>
+              Remove PIN
+            </button>
+          </div>
+          {saved.length > 0 && (
+            <p className="small muted">Saved for: {saved.map(savedLabel).join(", ")}.</p>
+          )}
+          {message !== undefined && <p className="small">{message}</p>}
+          {error !== undefined && <p className="small" role="alert">{error}</p>}
+        </>
+      )}
+    </div>
+  );
+}
+
 export function PhoneSettings({
   appSettings,
   adbError,
@@ -317,6 +451,8 @@ export function PhoneSettings({
           adb details under Advanced options.
         </p>
       </div>
+
+      <SavedPinCard />
 
       <div className="settings-card">
         <h3 className="label">Default video for phone screens</h3>

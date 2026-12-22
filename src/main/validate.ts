@@ -12,8 +12,9 @@ import {
 import type { ScreenInput } from "../shared/screen.js";
 import { isWifiAddress } from "../shared/wifi.js";
 import { CLIENT_IDS } from "./clients/clients.js";
-import { roomIdSchema, serialSchema } from "../shared/actions/schemas.js";
+import { packageNameSchema, roomIdSchema, serialSchema } from "../shared/actions/schemas.js";
 import { deviceOrientationSchema } from "../shared/orientation.js";
+import { pinSchema } from "../shared/device-pins.js";
 
 export {
   broadcastInputSchema,
@@ -31,6 +32,27 @@ export {
   speakSchema,
   uriSchema,
   wifiPairSchema,
+  switchBackupSavesSchema,
+  switchChooseFilesSchema,
+  switchChooseFolderSchema,
+  switchCopyFromSchema,
+  switchCopyToSchema,
+  switchHbmenuFixSchema,
+  switchInputActionSchema,
+  switchInstallHomebrewSchema,
+  switchInstallSigpatchesSchema,
+  switchListFilesSchema,
+  switchNetworkInstallSchema,
+  switchOpenHbmenuSchema,
+  switchProbeSchema,
+  switchPullAlbumSchema,
+  switchReleaseCheckSchema,
+  switchRestoreSavesSchema,
+  switchScreenshotSchema,
+  switchSdInstallSchema,
+  doctorListInputSchema,
+  doctorCheckInputSchema,
+  doctorFixInputSchema,
   type SettingsPage,
 } from "../shared/actions/schemas.js";
 
@@ -147,6 +169,53 @@ export const screenQualitySchema = z
     serial: serialSchema,
     display: roomIdSchema.optional(),
     quality: z.enum(["full", "grid"]),
+  })
+  .strict();
+
+export const virtualDisplayConfigSchema = z
+  .object({
+    width: z.number().int().min(200).max(4096),
+    height: z.number().int().min(200).max(4096),
+    dpi: z.number().int().min(72).max(1000),
+  })
+  .strict();
+
+export const screenStartOptionsSchema = z
+  .object({
+    keepScreenOff: z.boolean().optional(),
+    app: packageNameSchema.optional(),
+    androidDisplayId: z.number().int().min(0).max(64).optional(),
+    virtualDisplay: virtualDisplayConfigSchema.optional(),
+  })
+  .strict();
+
+export const startVirtualDisplayRequestSchema = z
+  .object({
+    serial: serialSchema.optional(),
+    width: z.number().int().min(200).max(4096).optional(),
+    height: z.number().int().min(200).max(4096).optional(),
+    dpi: z.number().int().min(72).max(1000).optional(),
+    app: packageNameSchema.optional(),
+    keepScreenOff: z.boolean().optional(),
+  })
+  .strict();
+
+export const unlockRequestSchema = z
+  .object({
+    serial: serialSchema,
+  })
+  .strict();
+
+export const devicePinSetRequestSchema = z
+  .object({
+    serial: serialSchema,
+    pin: pinSchema,
+  })
+  .strict();
+
+export const devicePinClearRequestSchema = z
+  .object({
+    serial: serialSchema,
   })
   .strict();
 

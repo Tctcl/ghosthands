@@ -1,3 +1,87 @@
+/** Device kinds Ghosthands can drive. Android is the built-in adb + scrcpy path. */
+export type DeviceKind = "android" | "switch";
+
+/** One entry in a device's file list. */
+export interface DeviceFileEntry {
+  readonly name: string;
+  readonly path: string;
+  readonly kind: "file" | "directory";
+  readonly size?: number;
+}
+
+/** One decoded or raw frame from a device video source. */
+export interface DeviceVideoFrame {
+  readonly kind: "video" | "audio";
+  readonly data: Uint8Array;
+  readonly timestampMs?: number;
+}
+
+/** A device video source, such as scrcpy or SysDVR. */
+export interface DeviceVideoSource {
+  readonly kind: string;
+  readonly running: boolean;
+  start(onFrame?: (frame: DeviceVideoFrame) => void): Promise<void>;
+  stop(): void;
+}
+
+/** A device input sink, such as scrcpy control or sys-botbase. */
+export interface DeviceInputSink {
+  tap(x: number, y: number): Promise<void>;
+  pressButton?(button: string): Promise<void>;
+  releaseButton?(button: string): Promise<void>;
+  setStick?(stick: "left" | "right", x: number, y: number): Promise<void>;
+  touch?(x: number, y: number): Promise<void>;
+}
+
+/** Optional file access for a device, such as an FTP client against ftpd. */
+export interface DeviceFiles {
+  list(path: string): Promise<DeviceFileEntry[]>;
+  download(remotePath: string, onChunk: (chunk: Uint8Array) => void | Promise<void>): Promise<number>;
+  upload(remotePath: string, data: Uint8Array): Promise<void>;
+}
+
+/** One doctor check: a plain-language answer with an optional fix the user can approve. */
+export type DoctorStatus = "ok" | "warn" | "fail";
+
+export interface DoctorCheck {
+  readonly id: string;
+  readonly title: string;
+  readonly status: DoctorStatus;
+  readonly explanation: string;
+  /** Fix id passed to doctor_fix. Fixes that write files or settings ask the user first. */
+  readonly fixActionId?: string;
+}
+
+export interface DoctorTarget {
+  readonly kind: DeviceKind;
+  /** Android serial, or a Switch IPv4 address. */
+  readonly id: string;
+}
+
+export interface DoctorFixOutcome {
+  readonly ok: boolean;
+  readonly message: string;
+  readonly checks?: readonly DoctorCheck[];
+}
+
+/** The doctor every device driver can expose: list checks, run one, apply one fix. */
+export interface DeviceDoctor {
+  readonly kind: DeviceKind;
+  checks(target: DoctorTarget): Promise<readonly DoctorCheck[]>;
+  runCheck(target: DoctorTarget, checkId: string): Promise<DoctorCheck>;
+  applyFix(target: DoctorTarget, fixActionId: string): Promise<DoctorFixOutcome>;
+}
+
+/** The common shape every device driver provides. Android will implement this later. */
+export interface DeviceDriver {
+  readonly kind: DeviceKind;
+  readonly id: string;
+  readonly video: DeviceVideoSource;
+  readonly input: DeviceInputSink;
+  readonly files?: DeviceFiles;
+  readonly doctor?: DeviceDoctor;
+}
+
 /** A device as adb reports it in `adb devices -l`. */
 export interface Device {
   readonly serial: string;

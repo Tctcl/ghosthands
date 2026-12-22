@@ -10,6 +10,8 @@ files:
 extraResources:
   - from: resources/scrcpy-server
     to: scrcpy-server
+  - from: resources/phone-audio.dex
+    to: phone-audio.dex
 publish:
   provider: github
   owner: Tctcl
@@ -21,6 +23,8 @@ win:
       to: camera-helper/ghosthands-camera-helper.exe
     - from: native/camera-helper/target/release/ghosthands_camera_helper.dll
       to: camera-helper/ghosthands_camera_helper.dll
+    - from: native/camera-helper/target/release/ghosthands-audio-helper.exe
+      to: camera-helper/ghosthands-audio-helper.exe
   target:
     - target: nsis
       arch:

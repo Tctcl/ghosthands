@@ -159,6 +159,26 @@ function formatResponse(actionId: string, result: unknown): ApiResponse {
       const stopped = result as { readonly stopped: boolean; readonly state: CameraModeState };
       return jsonResponse(200, { stopped: stopped.stopped, camera: stopped.state });
     }
+    case "switch_screenshot": {
+      const shot = result as {
+        readonly ok: boolean;
+        readonly jpeg?: Uint8Array;
+        readonly size?: { readonly width: number; readonly height: number };
+        readonly error?: string;
+      };
+      if (shot.ok !== true || shot.jpeg === undefined || shot.size === undefined) {
+        return jsonResponse(500, { error: shot.error ?? "The Switch screenshot failed." });
+      }
+      return {
+        status: 200,
+        headers: {
+          "content-type": "image/jpeg",
+          "X-Screen-Width": String(shot.size.width),
+          "X-Screen-Height": String(shot.size.height),
+        },
+        body: shot.jpeg,
+      };
+    }
     case "export_macro": {
       const macro = (result as { macro: Macro }).macro;
       return {

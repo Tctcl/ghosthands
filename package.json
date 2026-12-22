@@ -32,6 +32,7 @@
   "scripts": {
     "prepare": "husky",
     "fetch:scrcpy": "node scripts/fetch-scrcpy-server.ts",
+    "build:phone-audio": "node native/phone-audio/build.ts",
     "icons": "node scripts/make-icons.ts",
     "art": "node scripts/make-installer-art.ts",
     "dev": "install-electron && node scripts/fetch-scrcpy-server.ts && electron-vite dev",

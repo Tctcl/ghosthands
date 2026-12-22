@@ -1,14 +1,150 @@
+import type { PhysicalDisplay } from "./displays.js";
 import type { MacroKey, MacroKeyModifiers, NormalizedPoint } from "./macros.js";
 
 /** The display id of the device's own main screen. */
 export const MAIN_DISPLAY = "main";
 
-export type ScreenQuality = "full" | "grid";
+/** First-class screen id: one device serial and one Ghosthands display id. */
+export interface ScreenId {
+  readonly serial: string;
+  readonly display: string;
+}
+
+export type ScreenKind = "main" | "physical" | "virtual" | "room";
+
+/** One panel's screen: a physical display, a virtual display, or a room. */
+export interface ScreenInfo {
+  /** Stable id the canvas and API use for this screen. */
+  readonly id: ScreenId;
+  readonly serial: string;
+  /** Display id to pass to screen and action calls: "main", "display-1", "virtual-1" or "room-1". */
+  readonly display: string;
+  readonly kind: ScreenKind;
+  readonly label: string;
+  readonly androidDisplayId?: number;
+  readonly width?: number;
+  readonly height?: number;
+  readonly dpi?: number;
+  readonly running?: boolean;
+  readonly keepScreenOff?: boolean;
+}
+
+export function screenId(serial: string, display: string = MAIN_DISPLAY): ScreenId {
+  return { serial, display };
+}
+
+/** Canonical string form of a screen id. Serial and display ids never contain "#". */
+export function formatScreenId(id: ScreenId): string {
+  return `${id.serial}#${id.display}`;
+}
+
+export function parseScreenId(raw: string): ScreenId | undefined {
+  const at = raw.indexOf("#");
+  if (at <= 0 || at === raw.length - 1) return undefined;
+  const serial = raw.slice(0, at);
+  const display = raw.slice(at + 1);
+  if (serial === "" || display === "") return undefined;
+  return { serial, display };
+}
 
 /** Stable key for one screen session: a device serial and a display id. */
 export function screenKey(serial: string, display: string = MAIN_DISPLAY): string {
   return `${serial}\u0000${display}`;
 }
+
+export function screenDisplayKind(display: string = MAIN_DISPLAY): ScreenKind {
+  if (display === MAIN_DISPLAY) return "main";
+  if (/^display-\d+$/.test(display)) return "physical";
+  if (/^virtual-\d+$/.test(display)) return "virtual";
+  if (/^room-\d+$/.test(display)) return "room";
+  return "physical";
+}
+
+/** Android display id for a physical screen id, or undefined for a virtual display. */
+export function physicalDisplayIdFor(display: string): number | undefined {
+  if (display === MAIN_DISPLAY) return 0;
+  const match = /^display-(\d+)$/.exec(display);
+  if (match?.[1] === undefined) return undefined;
+  const id = Number.parseInt(match[1], 10);
+  return Number.isInteger(id) && id > 0 ? id : undefined;
+}
+
+export function displayIdForPhysical(androidDisplayId: number): string {
+  return androidDisplayId === 0 ? MAIN_DISPLAY : `display-${androidDisplayId}`;
+}
+
+/** Turns one physical display into a screen panel model. */
+export function physicalDisplayToScreen(serial: string, display: PhysicalDisplay): ScreenInfo {
+  const ghostDisplay = displayIdForPhysical(display.id);
+  return {
+    id: screenId(serial, ghostDisplay),
+    serial,
+    display: ghostDisplay,
+    kind: display.id === 0 ? "main" : "physical",
+    label: display.name.trim() === "" ? (display.id === 0 ? "Main screen" : `Display ${display.id}`) : display.name,
+    androidDisplayId: display.id,
+    ...(display.width === undefined ? {} : { width: display.width }),
+    ...(display.height === undefined ? {} : { height: display.height }),
+    ...(display.dpi === undefined ? {} : { dpi: display.dpi }),
+  };
+}
+
+/**
+ * Builds the canvas screen list for one device: the main screen, every physical display,
+ * then any extra virtual or room screens. Later entries with the same display id win.
+ */
+export function buildScreenInfos(
+  serial: string,
+  displays: readonly PhysicalDisplay[],
+  extras: readonly ScreenInfo[] = [],
+): ScreenInfo[] {
+  const byDisplay = new Map<string, ScreenInfo>();
+  const main: ScreenInfo = {
+    id: screenId(serial, MAIN_DISPLAY),
+    serial,
+    display: MAIN_DISPLAY,
+    kind: "main",
+    label: "Main screen",
+    androidDisplayId: 0,
+  };
+  byDisplay.set(MAIN_DISPLAY, main);
+  for (const display of displays) {
+    const info = physicalDisplayToScreen(serial, display);
+    byDisplay.set(info.display, info);
+  }
+  for (const extra of extras) {
+    if (extra.serial !== serial) continue;
+    const existing = byDisplay.get(extra.display);
+    if (existing === undefined) {
+      byDisplay.set(extra.display, extra);
+      continue;
+    }
+    const width = extra.width ?? existing.width;
+    const height = extra.height ?? existing.height;
+    const dpi = extra.dpi ?? existing.dpi;
+    const androidDisplayId = extra.androidDisplayId ?? existing.androidDisplayId;
+    byDisplay.set(extra.display, {
+      id: existing.id,
+      serial,
+      display: extra.display,
+      kind: extra.kind,
+      label: extra.label === "" ? existing.label : extra.label,
+      ...(androidDisplayId === undefined ? {} : { androidDisplayId }),
+      ...(width === undefined ? {} : { width }),
+      ...(height === undefined ? {} : { height }),
+      ...(dpi === undefined ? {} : { dpi }),
+      ...(extra.running === undefined && existing.running === undefined
+        ? {}
+        : { running: extra.running ?? existing.running }),
+      ...(extra.keepScreenOff === undefined && existing.keepScreenOff === undefined
+        ? {}
+        : { keepScreenOff: extra.keepScreenOff ?? existing.keepScreenOff }),
+    });
+  }
+  return [...byDisplay.values()];
+}
+
+export type ScreenQuality = "full" | "grid";
 
 /** Input the user sends to a device's screen. Positions are in video pixels. */
 export type ScreenInput =

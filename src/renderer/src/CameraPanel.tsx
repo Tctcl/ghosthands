@@ -102,6 +102,7 @@ export function CameraPanel({
   const [registeringCamera, setRegisteringCamera] = useState(false);
   const [cameraRegisterMessage, setCameraRegisterMessage] = useState<string>();
   const [cameraRegisterError, setCameraRegisterError] = useState<string>();
+  const [route, setRoute] = useState<{ readonly serial: string; readonly label: string }>();
 
   const running = camera.state?.running === true;
   const activePhone = ready.find((device) => device.serial === activeSerial);
@@ -132,6 +133,30 @@ export function CameraPanel({
     };
   }, [activeSerial, audioOnly]);
 
+  useEffect(() => {
+    if (activeSerial === undefined) return;
+    const serial = activeSerial;
+    let cancelled = false;
+    const refresh = (): void => {
+      void window.ghosthands
+        .audioRoute(serial)
+        .then((routeInfo) => {
+          if (!cancelled) setRoute({ serial, label: routeInfo.label });
+        })
+        .catch(() => {
+          if (!cancelled) setRoute({ serial, label: "Audio route unknown" });
+        });
+    };
+    refresh();
+    const unsubscribe = window.ghosthands.onAudioState(() => refresh());
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
+  }, [activeSerial]);
+
+  const routeLabel = route !== undefined && route.serial === activeSerial ? route.label : undefined;
+
   const changeAudioOnly = (checked: boolean): void => {
     setAudioOnly(checked);
     if (checked && !mic && !phoneSpeaker) setMic(true);
@@ -150,7 +175,7 @@ export function CameraPanel({
       return;
     }
     if (audioOnly && !mic && !phoneSpeaker) {
-      setError("Pick the phone microphone or phone audio for audio-only mode.");
+      setError("Pick Phone mic or phone audio for audio-only mode.");
       return;
     }
     setBusy(true);
@@ -363,7 +388,7 @@ export function CameraPanel({
                     disabled={running || busy}
                     onChange={(event) => changeAudioSource(event.target.value)}
                   >
-                    <option value="mic">Phone microphone</option>
+                    <option value="mic">Phone mic</option>
                     <option value="output">Phone audio (apps and media)</option>
                   </select>
                 </label>
@@ -371,7 +396,7 @@ export function CameraPanel({
                 <>
                   <label className="switch-row">
                     <span className="switch-copy">
-                      <span className="switch-title">Phone microphone</span>
+                      <span className="switch-title">Phone mic</span>
                       <span className="switch-sub">
                         {info?.virtualMic.backend === "vb-cable" ? "Output: CABLE Input" : micName}
                       </span>
@@ -401,7 +426,10 @@ export function CameraPanel({
                   </label>
                 </>
               )}
-              <p className="hint">One audio source streams at a time. Only one app can record the phone microphone.</p>
+              <p className="hint">One audio source streams at a time. Only one app can record Phone mic.</p>
+              {routeLabel !== undefined && routeLabel !== "Audio route unknown" && (
+                <p className="hint">{routeLabel}.</p>
+              )}
               <div className="field-grid">
                 <label className="field">
                   <span className="small muted">Audio quality</span>
@@ -559,7 +587,7 @@ export function CameraPanel({
           <p className="hint foot-note">
             {running
               ? `Streaming from ${activePhone === undefined ? activeSerial : displayName(activePhone)}.`
-              : "Only one app can record the phone microphone at a time. If another app takes it, the stream stops and says so."}
+              : "Only one app can record Phone mic at a time. If another app takes it, the stream stops and says so."}
           </p>
         </div>
       </form>

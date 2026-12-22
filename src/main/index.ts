@@ -1,7 +1,7 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { createConnection } from "node:net";
 import { homedir, release } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, safeStorage, shell, type IpcMainEvent, type IpcMainInvokeEvent } from "electron";
 import electronUpdater from "electron-updater";
 const { autoUpdater } = electronUpdater;
@@ -16,12 +16,26 @@ import {
   type AdbSetupInfo,
   type ClientConfigPreview,
   type DeviceListResult,
+  type DevicePinResult,
+  type DisplaysResult,
   type OrientationResult,
   type PopoutStageEvent,
   type PopoutStageResult,
   type SettingsUpdateResult,
+  type StartVirtualDisplayResult,
+  type UnlockActionResult,
 } from "../shared/api.js";
 import { controlSetRequestSchema, type ControlState } from "../shared/control.js";
+import {
+  audioPlatformFor,
+  buildAudioSetupPlan,
+  type AudioSetupPlan,
+  type AudioStateEvent,
+  type AudioStatus,
+  type PhoneAudioRoute,
+  type PhoneMicActionResult,
+  type PhoneSpeakerActionResult,
+} from "../shared/audio.js";
 import type { DeviceOrientation } from "../shared/orientation.js";
 import type { DeviceHealth } from "../shared/health.js";
 import type { WifiDevice } from "../shared/wifi.js";
@@ -70,6 +84,24 @@ import type {
   ChooseFolderResult,
   SpeechInfo,
 } from "../shared/rescue.js";
+import {
+  SWITCH_HOMEBREW_FIX_ID,
+  SWITCH_ONLINE_BAN_WARNING,
+  type SwitchActionResult,
+  type SwitchCapabilities,
+  type SwitchChooseFilesResult,
+  type SwitchChooseFolderResult,
+  type SwitchFileListResult,
+  type SwitchInputAction,
+  type SwitchNetworkInstallResult,
+  type SwitchScreenshotResult,
+  type SwitchSdInstallResult,
+  type SwitchSigpatchResult,
+  type SwitchTransferResult,
+  type SwitchUpdateCheck,
+} from "../shared/switch.js";
+import type { DoctorCheck, DoctorFixOutcome, DoctorTarget } from "../shared/devices.js";
+import { SwitchService } from "./devices/switch/service.js";
 import { resolveAdbPath } from "./adb-path.js";
 import { createAdbRunner, createAdbSpawner, listDevices, type AdbRunner, type AdbSpawner } from "./adb.js";
 import { loadConfig, readPathEnv } from "./config.js";
@@ -88,12 +120,29 @@ import { listMdnsServices } from "./connect/mdns.js";
 import { pairWithQr } from "./connect/pair-qr.js";
 import { connectManual as connectWifiManual, switchWiredToWifi } from "./connect/switch-wifi.js";
 import { detectUsbDevices } from "./connect/usb.js";
-import { AgentHub, type AdminControl } from "./agents/hub.js";
+import { AgentHub, type AdminControl, type PhoneAudioControl } from "./agents/hub.js";
+import { UnavailableAudioBackend, type AudioSinkBackend } from "./camera/backend.js";
 import { createCameraBackends } from "./camera/factory.js";
+import { spawnCommand } from "./camera/process.js";
 import { resolveWindowsCameraHelperPath } from "./camera/windows-helper.js";
 import { registerWindowsCameraHelper } from "./camera/register.js";
 import { CameraManager } from "./camera/manager.js";
+import {
+  cableInputEndpointId,
+  detectAudioSetup,
+} from "./audio/setup.js";
+import { readPhoneAudioRoute } from "./audio/route.js";
+import { LinuxPhoneMicBackend, WindowsCablePlaybackBackend } from "./audio/phone-mic-backend.js";
+import { PhoneMicService } from "./audio/phone-mic.js";
+import { PhoneSpeakerService } from "./audio/phone-speaker.js";
+import {
+  createCaptureResolver,
+  resolvePhoneAudioDexPath,
+  resolveWindowsAudioHelperPath,
+} from "./audio/platform.js";
+import { CameraSession } from "./scrcpy/camera-session.js";
 import { DEFAULT_ONBOARDING_PROGRESS, onboardingProgressSchema, type OnboardingProgress } from "../shared/onboarding.js";
+import { DevicePinStore, nodePinFile, type SecretCipher } from "./device-pins.js";
 import { nodeSettingsFile, SettingsStore } from "./settings-store.js";
 import { NamedTokenStore } from "./agents/named-tokens.js";
 import { PermissionStore } from "./agents/permission-store.js";
@@ -134,6 +183,8 @@ import {
   configureClientsSchema,
   copyTextSchema,
   createMacroSchema,
+  devicePinClearRequestSchema,
+  devicePinSetRequestSchema,
   emulatorCreateSchema,
   fastbootIdentifySchema,
   fastbootRebootSchema,
@@ -151,10 +202,13 @@ import {
   runMacroSchema,
   screenInputSchema,
   screenQualitySchema,
+  screenStartOptionsSchema,
   serialSchema,
   speakSchema,
   stageFullscreenSchema,
+  startVirtualDisplayRequestSchema,
   tokenNameSchema,
+  unlockRequestSchema,
   updateMacroSchema,
   wifiDeviceAddressRequestSchema,
   wifiDeviceEnabledSchema,
@@ -162,6 +216,27 @@ import {
   qrPairSchema,
   manualConnectSchema,
   connectSerialSchema,
+  switchBackupSavesSchema,
+  switchChooseFilesSchema,
+  switchChooseFolderSchema,
+  switchCopyFromSchema,
+  switchCopyToSchema,
+  switchHbmenuFixSchema,
+  switchInputActionSchema,
+  switchInstallHomebrewSchema,
+  switchInstallSigpatchesSchema,
+  switchListFilesSchema,
+  switchNetworkInstallSchema,
+  switchOpenHbmenuSchema,
+  switchProbeSchema,
+  switchPullAlbumSchema,
+  switchReleaseCheckSchema,
+  switchRestoreSavesSchema,
+  switchScreenshotSchema,
+  switchSdInstallSchema,
+  doctorListInputSchema,
+  doctorCheckInputSchema,
+  doctorFixInputSchema,
 } from "./validate.js";
 
 /** Longest side of screenshots agents get, in pixels. */
@@ -172,6 +247,21 @@ const PAUSE_SHORTCUT = "CommandOrControl+Alt+P";
 const config = loadConfig();
 const dataDir = app.getPath("userData");
 const settingsStore = new SettingsStore(nodeSettingsFile(join(dataDir, "settings.json")));
+const pinCipher: SecretCipher = {
+  encrypt: (text) => {
+    if (!safeStorage.isEncryptionAvailable()) {
+      throw new Error("Secure storage is unavailable.");
+    }
+    return safeStorage.encryptString(text);
+  },
+  decrypt: (data) => {
+    if (!safeStorage.isEncryptionAvailable()) {
+      throw new Error("Secure storage is unavailable.");
+    }
+    return safeStorage.decryptString(data);
+  },
+};
+const devicePinStore = new DevicePinStore(nodePinFile(join(dataDir, "device-pins.json")), pinCipher);
 let appSettings: AppSettings = settingsStore.get();
 const speechDetection = detectSpeech({
   platform: process.platform,
@@ -287,6 +377,112 @@ const camera = new CameraManager({
   cameraBaseName: appSettings.audio.cameraName,
   micBaseName: appSettings.audio.micName,
 });
+
+const windowsAudioHelperPath = resolveWindowsAudioHelperPath({
+  packaged: app.isPackaged,
+  resourcesPath: process.resourcesPath,
+  appPath: app.getAppPath(),
+});
+const phoneAudioDexPath = resolvePhoneAudioDexPath({
+  packaged: app.isPackaged,
+  resourcesPath: process.resourcesPath,
+  appPath: app.getAppPath(),
+});
+
+function detectAudioPlan(): Promise<AudioSetupPlan> {
+  return detectAudioSetup({
+    platform: process.platform,
+    pathEnv: readPathEnv(),
+    exists: (path) => existsSync(path),
+    windowsAudioHelper: existsSync(windowsAudioHelperPath),
+    phoneAudioDex: existsSync(phoneAudioDexPath),
+  });
+}
+
+function createPhoneMicBackend(): AudioSinkBackend {
+  if (process.platform === "win32") {
+    return new WindowsCablePlaybackBackend({
+      resolveDeviceId: async () => cableInputEndpointId(await detectAudioPlan()),
+      helperPath: windowsAudioHelperPath,
+      exists: (path) => existsSync(path),
+      spawn: spawnCommand,
+      log: (line) => console.error(line),
+    });
+  }
+  if (process.platform === "linux") {
+    return new LinuxPhoneMicBackend({
+      pathEnv: readPathEnv(),
+      exists: (path) => existsSync(path),
+      spawn: spawnCommand,
+      log: (line) => console.error(line),
+    });
+  }
+  return new UnavailableAudioBackend("unsupported");
+}
+
+function sendAudioState(): void {
+  const event: AudioStateEvent = {
+    phoneMic: phoneMicService.state(),
+    phoneSpeaker: phoneSpeakerService.state(),
+  };
+  for (const window of BrowserWindow.getAllWindows()) {
+    if (!window.isDestroyed()) window.webContents.send(IPC.audioEvent, event);
+  }
+}
+
+const phoneMicService = new PhoneMicService({
+  createBackend: createPhoneMicBackend,
+  sessionFactory: (serial, options, onEvent) =>
+    new CameraSession(
+      serial,
+      {
+        runAdb,
+        spawnAdb,
+        connect: (port) => createConnection({ host: "127.0.0.1", port }),
+        serverPath,
+        serverVersion: scrcpyServer.version,
+        options,
+        forwards,
+        log: (line) => console.error(line),
+      },
+      onEvent,
+    ),
+  sinkName:
+    process.platform === "win32" ? "CABLE Input" : process.platform === "linux" ? "Ghosthands phone mic" : "unsupported",
+  log: (line) => console.error(line),
+  onState: () => sendAudioState(),
+});
+
+const phoneSpeakerService = new PhoneSpeakerService({
+  runAdb,
+  spawnAdb,
+  connect: (port) => createConnection({ host: "127.0.0.1", port }),
+  forwards,
+  exists: (path) => existsSync(path),
+  dexPath: phoneAudioDexPath,
+  resolveCapture: createCaptureResolver({
+    platform: process.platform,
+    pathEnv: readPathEnv(),
+    exists: (path) => existsSync(path),
+    windowsHelperPath: windowsAudioHelperPath,
+    log: (line) => console.error(line),
+  }),
+  log: (line) => console.error(line),
+  onState: () => sendAudioState(),
+});
+
+const phoneAudioControl: PhoneAudioControl = {
+  plan: () => detectAudioPlan(),
+  route: (serial) => readPhoneAudioRoute({ runAdb, serial }),
+  state: () => ({
+    phoneMic: phoneMicService.state(),
+    phoneSpeaker: phoneSpeakerService.state(),
+  }),
+  startPhoneMic: (serial, startedBy) => phoneMicService.start(serial, startedBy),
+  stopPhoneMic: () => phoneMicService.stop(),
+  startPhoneSpeaker: (serial, startedBy) => phoneSpeakerService.start(serial, startedBy),
+  stopPhoneSpeaker: () => phoneSpeakerService.stop(),
+};
 
 function sendUpdateState(state: UpdateState): void {
   for (const window of BrowserWindow.getAllWindows()) {
@@ -566,10 +762,11 @@ function optionalRoom(raw: unknown): { readonly success: true; readonly data: st
   return roomIdSchema.optional().safeParse(raw ?? undefined);
 }
 
-ipcMain.handle(IPC.startScreen, (event, rawSerial: unknown, rawDisplay: unknown) => {
+ipcMain.handle(IPC.startScreen, (event, rawSerial: unknown, rawDisplay: unknown, rawOptions?: unknown) => {
   const serial = serialSchema.safeParse(rawSerial);
   const display = optionalRoom(rawDisplay);
-  if (!isTrusted(event) || !serial.success || !display.success) return;
+  const options = screenStartOptionsSchema.safeParse(rawOptions ?? {});
+  if (!isTrusted(event) || !serial.success || !display.success || !options.success) return;
   if (!existsSync(serverPath)) {
     sendToWindows({
       serial: serial.data,
@@ -580,7 +777,85 @@ ipcMain.handle(IPC.startScreen, (event, rawSerial: unknown, rawDisplay: unknown)
     });
     return;
   }
-  screens.start(serial.data, display.data);
+  const startOptions = options.data;
+  screens.start(serial.data, display.data, {
+    ...(startOptions.keepScreenOff === undefined ? {} : { keepScreenOff: startOptions.keepScreenOff }),
+    ...(startOptions.app === undefined ? {} : { app: startOptions.app }),
+    ...(startOptions.androidDisplayId === undefined ? {} : { androidDisplayId: startOptions.androidDisplayId }),
+    ...(startOptions.virtualDisplay === undefined ? {} : { virtualDisplay: startOptions.virtualDisplay }),
+  });
+});
+
+ipcMain.handle(IPC.displaysList, async (event, rawSerial: unknown): Promise<DisplaysResult> => {
+  if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
+  const serial = serialSchema.optional().safeParse(rawSerial ?? undefined);
+  if (!serial.success) return { ok: false, error: firstIssue(serial.error) };
+  try {
+    const data = await hub.listDisplaysForUser(serial.data);
+    return { ok: true, device: data.device, displays: data.displays, screens: data.screens };
+  } catch (error) {
+    return { ok: false, error: errorText(error) };
+  }
+});
+
+ipcMain.handle(IPC.screenStartVirtual, async (event, raw: unknown): Promise<StartVirtualDisplayResult> => {
+  if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
+  const parsed = startVirtualDisplayRequestSchema.safeParse(raw);
+  if (!parsed.success) return { ok: false, error: firstIssue(parsed.error) };
+  if (!existsSync(serverPath)) {
+    return { ok: false, error: "scrcpy-server is missing. Run pnpm fetch:scrcpy, then try again." };
+  }
+  try {
+    const data = parsed.data;
+    const result = await hub.startVirtualDisplayAsUser(data.serial, {
+      ...(data.width === undefined ? {} : { width: data.width }),
+      ...(data.height === undefined ? {} : { height: data.height }),
+      ...(data.dpi === undefined ? {} : { dpi: data.dpi }),
+      ...(data.app === undefined ? {} : { app: data.app }),
+      ...(data.keepScreenOff === undefined ? {} : { keepScreenOff: data.keepScreenOff }),
+    });
+    return { ok: true, screen: result.screen };
+  } catch (error) {
+    return { ok: false, error: errorText(error) };
+  }
+});
+
+ipcMain.handle(IPC.deviceUnlock, async (event, raw: unknown): Promise<UnlockActionResult> => {
+  if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
+  const parsed = unlockRequestSchema.safeParse(raw);
+  if (!parsed.success) return { ok: false, error: firstIssue(parsed.error) };
+  try {
+    const outcome = await hub.unlockAsUser(parsed.data.serial);
+    return { ok: true, unlocked: outcome.unlocked, message: outcome.message };
+  } catch (error) {
+    return { ok: false, error: errorText(error) };
+  }
+});
+
+ipcMain.handle(IPC.devicePins, (event): string[] => (isTrusted(event) ? devicePinStore.serials() : []));
+
+ipcMain.handle(IPC.devicePinSet, (event, raw: unknown): DevicePinResult => {
+  if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
+  const parsed = devicePinSetRequestSchema.safeParse(raw);
+  if (!parsed.success) return { ok: false, error: firstIssue(parsed.error) };
+  try {
+    devicePinStore.set(parsed.data.serial, parsed.data.pin);
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, error: errorText(error) };
+  }
+});
+
+ipcMain.handle(IPC.devicePinClear, (event, raw: unknown): DevicePinResult => {
+  if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
+  const parsed = devicePinClearRequestSchema.safeParse(raw);
+  if (!parsed.success) return { ok: false, error: firstIssue(parsed.error) };
+  try {
+    devicePinStore.clear(parsed.data.serial);
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, error: errorText(error) };
+  }
 });
 
 ipcMain.handle(IPC.stopScreen, (event, rawSerial: unknown, rawDisplay: unknown) => {
@@ -736,6 +1011,8 @@ app.on("will-quit", () => {
   wifiReconnector.stop();
   scheduler.stop();
   camera.stopAll();
+  phoneMicService.stopAll();
+  phoneSpeakerService.stopAll();
   screens.stopAll();
 });
 
@@ -906,6 +1183,51 @@ const adminControl: AdminControl = {
   },
 };
 
+async function pickSwitchFolder(): Promise<SwitchChooseFolderResult> {
+  const parent = BrowserWindow.getFocusedWindow();
+  const options = {
+    title: "Choose a folder for Switch files",
+    properties: ["openDirectory", "createDirectory"] as ("openDirectory" | "createDirectory")[],
+  };
+  const picked = parent === null ? await dialog.showOpenDialog(options) : await dialog.showOpenDialog(parent, options);
+  const chosen = picked.filePaths[0];
+  if (picked.canceled || chosen === undefined) {
+    return { ok: false, error: "No folder was chosen.", cancelled: true };
+  }
+  return { ok: true, path: chosen };
+}
+
+async function pickSwitchInstallFiles(): Promise<SwitchChooseFilesResult> {
+  const parent = BrowserWindow.getFocusedWindow();
+  const options = {
+    title: "Choose files to install on the Switch",
+    properties: ["openFile", "multiSelections"] as ("openFile" | "multiSelections")[],
+    filters: [
+      { name: "Switch titles", extensions: ["nsp", "nsz", "xci", "xcz"] },
+      { name: "All files", extensions: ["*"] },
+    ],
+  };
+  const picked = parent === null ? await dialog.showOpenDialog(options) : await dialog.showOpenDialog(parent, options);
+  if (picked.canceled || picked.filePaths.length === 0) {
+    return { ok: false, error: "No files were chosen.", cancelled: true };
+  }
+  try {
+    const files = picked.filePaths.map((path) => {
+      const stats = statSync(path);
+      return { name: basename(path), path, size: stats.size };
+    });
+    return { ok: true, files };
+  } catch (error) {
+    return { ok: false, error: errorText(error) };
+  }
+}
+
+const switchService = new SwitchService({
+  chooseFolder: pickSwitchFolder,
+  chooseFiles: pickSwitchInstallFiles,
+  log: (line) => console.error(line),
+});
+
 hub = new AgentHub({
   screens,
   runAdb,
@@ -939,9 +1261,12 @@ hub = new AgentHub({
     start: (settings, startedBy) => camera.start(settings, startedBy),
     stop: () => camera.stop(),
   },
+  phoneAudio: phoneAudioControl,
   rescue: rescueService,
+  console: switchService,
   admin: adminControl,
   control,
+  pins: devicePinStore,
 });
 
 handleTokenCreated = () => hub.notifyState();
@@ -1062,6 +1387,233 @@ ipcMain.handle(IPC.connectManual, async (event, raw: unknown): Promise<ConnectAc
     return await connectWifiManual(runAdb, parsed.data.address, { remember: rememberWifiDevice });
   } catch (error) {
     return { ok: false, error: errorText(error) };
+  }
+});
+
+function emptySwitchCapabilities(): SwitchCapabilities {
+  return { ip: "", probe: {}, actions: [], warning: SWITCH_ONLINE_BAN_WARNING };
+}
+
+function failedSwitchUpdateCheck(error: string): SwitchUpdateCheck {
+  return {
+    checkedAt: new Date().toISOString(),
+    installed: {},
+    updates: { atmosphere: "unknown", hekate: "unknown" },
+    errors: [error],
+    warning: SWITCH_ONLINE_BAN_WARNING,
+  };
+}
+
+function switchInputActionFrom(data: z.infer<typeof switchInputActionSchema>): SwitchInputAction {
+  switch (data.kind) {
+    case "tap":
+    case "touch":
+      return { kind: data.kind, x: data.x, y: data.y };
+    case "button_press":
+    case "button_release":
+      return { kind: data.kind, button: data.button };
+    case "stick":
+      return {
+        kind: "stick",
+        ...(data.stick === undefined ? {} : { stick: data.stick }),
+        x: data.x,
+        y: data.y,
+      };
+  }
+}
+
+ipcMain.handle(IPC.switchProbe, async (event, raw: unknown): Promise<SwitchCapabilities> => {
+  if (!isTrusted(event)) return emptySwitchCapabilities();
+  const parsed = switchProbeSchema.safeParse(raw);
+  if (!parsed.success) return emptySwitchCapabilities();
+  try {
+    return await switchService.probe(parsed.data.ip);
+  } catch (error) {
+    console.error("Could not probe the Switch:", error);
+    return emptySwitchCapabilities();
+  }
+});
+
+ipcMain.handle(IPC.switchScreenshot, async (event, raw: unknown): Promise<SwitchScreenshotResult> => {
+  if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
+  const parsed = switchScreenshotSchema.safeParse(raw);
+  if (!parsed.success) return { ok: false, error: firstIssue(parsed.error) };
+  return switchService.screenshot(parsed.data.ip);
+});
+
+ipcMain.handle(IPC.switchInput, async (event, raw: unknown) => {
+  if (!isTrusted(event)) return { ok: false as const, error: "Not allowed." };
+  const parsed = switchInputActionSchema.safeParse(raw);
+  if (!parsed.success) return { ok: false as const, error: firstIssue(parsed.error) };
+  return switchService.input(parsed.data.ip, switchInputActionFrom(parsed.data));
+});
+
+ipcMain.handle(IPC.switchReleaseCheck, async (event, raw: unknown): Promise<SwitchUpdateCheck> => {
+  if (!isTrusted(event)) return failedSwitchUpdateCheck("Not allowed.");
+  const parsed = switchReleaseCheckSchema.safeParse(raw ?? {});
+  if (!parsed.success) return failedSwitchUpdateCheck(firstIssue(parsed.error));
+  try {
+    return await switchService.releaseCheck(parsed.data.ip);
+  } catch (error) {
+    return failedSwitchUpdateCheck(errorText(error));
+  }
+});
+
+ipcMain.handle(IPC.switchChooseFolder, async (event, raw: unknown): Promise<SwitchChooseFolderResult> => {
+  if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
+  const parsed = switchChooseFolderSchema.safeParse(raw ?? {});
+  if (!parsed.success) return { ok: false, error: firstIssue(parsed.error) };
+  try {
+    return await switchService.chooseFolder();
+  } catch (error) {
+    return { ok: false, error: errorText(error) };
+  }
+});
+
+ipcMain.handle(IPC.switchSdInstall, async (event, raw: unknown): Promise<SwitchSdInstallResult> => {
+  if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
+  const parsed = switchSdInstallSchema.safeParse(raw);
+  if (!parsed.success) return { ok: false, error: firstIssue(parsed.error) };
+  return switchService.installSd(parsed.data.project);
+});
+
+ipcMain.handle(IPC.switchListFiles, async (event, raw: unknown): Promise<SwitchFileListResult> => {
+  if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
+  const parsed = switchListFilesSchema.safeParse(raw);
+  if (!parsed.success) return { ok: false, error: firstIssue(parsed.error) };
+  return switchService.listFiles(parsed.data.ip, parsed.data.path);
+});
+
+ipcMain.handle(IPC.switchCopyFrom, async (event, raw: unknown): Promise<SwitchTransferResult> => {
+  if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
+  const parsed = switchCopyFromSchema.safeParse(raw);
+  if (!parsed.success) return { ok: false, error: firstIssue(parsed.error) };
+  return switchService.copyFromSwitch(parsed.data.ip, parsed.data.remote_path, parsed.data.local_path);
+});
+
+ipcMain.handle(IPC.switchCopyTo, async (event, raw: unknown): Promise<SwitchTransferResult> => {
+  if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
+  const parsed = switchCopyToSchema.safeParse(raw);
+  if (!parsed.success) return { ok: false, error: firstIssue(parsed.error) };
+  return switchService.copyToSwitch(parsed.data.ip, parsed.data.local_path, parsed.data.remote_path);
+});
+
+ipcMain.handle(IPC.switchBackupSaves, async (event, raw: unknown): Promise<SwitchTransferResult> => {
+  if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
+  const parsed = switchBackupSavesSchema.safeParse(raw);
+  if (!parsed.success) return { ok: false, error: firstIssue(parsed.error) };
+  return switchService.backupSaves(parsed.data.ip, parsed.data.remote_folder, parsed.data.local_folder);
+});
+
+ipcMain.handle(IPC.switchRestoreSaves, async (event, raw: unknown): Promise<SwitchTransferResult> => {
+  if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
+  const parsed = switchRestoreSavesSchema.safeParse(raw);
+  if (!parsed.success) return { ok: false, error: firstIssue(parsed.error) };
+  return switchService.restoreSaves(parsed.data.ip, parsed.data.local_folder, parsed.data.remote_folder);
+});
+
+ipcMain.handle(IPC.switchInstallHomebrew, async (event, raw: unknown): Promise<SwitchTransferResult> => {
+  if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
+  const parsed = switchInstallHomebrewSchema.safeParse(raw);
+  if (!parsed.success) return { ok: false, error: firstIssue(parsed.error) };
+  return switchService.installHomebrew(parsed.data.ip, parsed.data.local_path);
+});
+
+ipcMain.handle(IPC.switchPullAlbum, async (event, raw: unknown): Promise<SwitchTransferResult> => {
+  if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
+  const parsed = switchPullAlbumSchema.safeParse(raw);
+  if (!parsed.success) return { ok: false, error: firstIssue(parsed.error) };
+  return switchService.pullAlbum(parsed.data.ip, parsed.data.local_folder);
+});
+
+ipcMain.handle(IPC.switchChooseInstallFiles, async (event, raw: unknown): Promise<SwitchChooseFilesResult> => {
+  if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
+  const parsed = switchChooseFilesSchema.safeParse(raw ?? {});
+  if (!parsed.success) return { ok: false, error: firstIssue(parsed.error) };
+  return switchService.chooseInstallFiles();
+});
+
+ipcMain.handle(IPC.switchNetworkInstall, async (event, raw: unknown): Promise<SwitchNetworkInstallResult> => {
+  if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
+  const parsed = switchNetworkInstallSchema.safeParse(raw);
+  if (!parsed.success) return { ok: false, error: firstIssue(parsed.error) };
+  return switchService.networkInstall(parsed.data.ip, parsed.data.local_paths);
+});
+
+ipcMain.handle(IPC.switchInstallSigpatches, async (event, raw: unknown): Promise<SwitchSigpatchResult> => {
+  if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
+  const parsed = switchInstallSigpatchesSchema.safeParse(raw);
+  if (!parsed.success) return { ok: false, error: firstIssue(parsed.error) };
+  return switchService.installSigpatches({
+    ...(parsed.data.ip === undefined ? {} : { host: parsed.data.ip }),
+    ...(parsed.data.local_path === undefined ? {} : { localPath: parsed.data.local_path }),
+    ...(parsed.data.url === undefined ? {} : { url: parsed.data.url }),
+  });
+});
+
+ipcMain.handle(IPC.switchHbmenuFix, async (event, raw: unknown): Promise<DoctorFixOutcome> => {
+  if (!isTrusted(event)) return { ok: false, message: "Not allowed." };
+  const parsed = switchHbmenuFixSchema.safeParse(raw ?? {});
+  if (!parsed.success) return { ok: false, message: firstIssue(parsed.error) };
+  try {
+    return await switchService.doctorFix(parsed.data.ip ?? "", SWITCH_HOMEBREW_FIX_ID);
+  } catch (error) {
+    return { ok: false, message: errorText(error) };
+  }
+});
+
+ipcMain.handle(IPC.switchOpenHbmenu, async (event, raw: unknown): Promise<SwitchActionResult> => {
+  if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
+  const parsed = switchOpenHbmenuSchema.safeParse(raw);
+  if (!parsed.success) return { ok: false, error: firstIssue(parsed.error) };
+  return switchService.openHomebrewMenu(parsed.data.ip);
+});
+
+function doctorTargetFrom(data: {
+  readonly kind: "android" | "switch";
+  readonly serial?: string | undefined;
+  readonly ip?: string | undefined;
+}): DoctorTarget {
+  return {
+    kind: data.kind,
+    id: data.kind === "switch" ? (data.ip ?? "") : (data.serial ?? ""),
+  };
+}
+
+function doctorErrorCheck(explanation: string): DoctorCheck {
+  return { id: "doctor", title: "Device doctor", status: "fail", explanation };
+}
+
+ipcMain.handle(IPC.doctorList, async (event, raw: unknown): Promise<{ checks: readonly DoctorCheck[] }> => {
+  if (!isTrusted(event)) return { checks: [doctorErrorCheck("Not allowed.")] };
+  const parsed = doctorListInputSchema.safeParse(raw);
+  if (!parsed.success) return { checks: [doctorErrorCheck(firstIssue(parsed.error))] };
+  try {
+    return await hub.doctorList({ id: "user", nickname: "you", slot: 1 }, doctorTargetFrom(parsed.data));
+  } catch (error) {
+    return { checks: [doctorErrorCheck(errorText(error))] };
+  }
+});
+
+ipcMain.handle(IPC.doctorCheck, async (event, raw: unknown): Promise<{ check: DoctorCheck }> => {
+  if (!isTrusted(event)) return { check: doctorErrorCheck("Not allowed.") };
+  const parsed = doctorCheckInputSchema.safeParse(raw);
+  if (!parsed.success) return { check: doctorErrorCheck(firstIssue(parsed.error)) };
+  try {
+    return await hub.doctorCheck({ id: "user", nickname: "you", slot: 1 }, doctorTargetFrom(parsed.data), parsed.data.check_id);
+  } catch (error) {
+    return { check: doctorErrorCheck(errorText(error)) };
+  }
+});
+
+ipcMain.handle(IPC.doctorFix, async (event, raw: unknown): Promise<DoctorFixOutcome> => {
+  if (!isTrusted(event)) return { ok: false, message: "Not allowed." };
+  const parsed = doctorFixInputSchema.safeParse(raw);
+  if (!parsed.success) return { ok: false, message: firstIssue(parsed.error) };
+  try {
+    return await hub.doctorFix({ id: "user", nickname: "you", slot: 1 }, doctorTargetFrom(parsed.data), parsed.data.fix_id);
+  } catch (error) {
+    return { ok: false, message: errorText(error) };
   }
 });
 
@@ -1418,6 +1970,22 @@ const UNAVAILABLE_INFO: CameraModeInfo = {
   virtualMic: { available: false, backend: "unsupported", reason: "Not allowed." },
 };
 const STOPPED_CAMERA_STATE: CameraModeState = { running: false, mic: false, phoneSpeaker: false };
+const DENIED_AUDIO_PLAN: AudioSetupPlan = buildAudioSetupPlan({
+  platform: audioPlatformFor(process.platform),
+  scanOk: false,
+  scanError: "Not allowed.",
+  options: {
+    windowsAudioHelper: false,
+    phoneAudioDex: false,
+    tools: { pactl: false, pwDump: false, pwCat: false, pacat: false, parec: false },
+  },
+});
+const UNKNOWN_AUDIO_ROUTE: PhoneAudioRoute = {
+  kind: "unknown",
+  playing: false,
+  bluetoothActive: false,
+  label: "Audio route unknown",
+};
 
 ipcMain.handle(IPC.cameraInfo, async (event): Promise<CameraModeInfo> => {
   if (!isTrusted(event)) return UNAVAILABLE_INFO;
@@ -1469,6 +2037,106 @@ ipcMain.handle(IPC.cameraRegister, async (event, raw: unknown): Promise<CameraAc
     helperPath: cameraHelperPath,
     exists: (path) => existsSync(path),
   });
+});
+
+// ---- Phone audio ----
+
+ipcMain.handle(IPC.audioSetupPlan, async (event, raw: unknown): Promise<AudioSetupPlan> => {
+  if (!isTrusted(event) || !noInputSchema.safeParse(raw).success) return DENIED_AUDIO_PLAN;
+  try {
+    return await detectAudioPlan();
+  } catch (error) {
+    return buildAudioSetupPlan({
+      platform: audioPlatformFor(process.platform),
+      scanOk: false,
+      scanError: errorText(error),
+      options: {
+        windowsAudioHelper: existsSync(windowsAudioHelperPath),
+        phoneAudioDex: existsSync(phoneAudioDexPath),
+        tools: { pactl: false, pwDump: false, pwCat: false, pacat: false, parec: false },
+      },
+    });
+  }
+});
+
+ipcMain.handle(IPC.audioStatus, async (event, rawSerial: unknown): Promise<AudioStatus> => {
+  if (!isTrusted(event)) {
+    return { plan: DENIED_AUDIO_PLAN, phoneMic: phoneMicService.state(), phoneSpeaker: phoneSpeakerService.state() };
+  }
+  let serial: string | undefined;
+  if (rawSerial !== undefined && rawSerial !== null) {
+    const parsed = serialSchema.safeParse(rawSerial);
+    if (!parsed.success) {
+      return { plan: DENIED_AUDIO_PLAN, phoneMic: phoneMicService.state(), phoneSpeaker: phoneSpeakerService.state() };
+    }
+    serial = parsed.data;
+  }
+  const plan = await detectAudioPlan().catch(() => DENIED_AUDIO_PLAN);
+  let route: PhoneAudioRoute | undefined;
+  if (serial !== undefined) {
+    try {
+      route = await readPhoneAudioRoute({ runAdb, serial });
+    } catch {
+      route = undefined;
+    }
+  }
+  return {
+    plan,
+    phoneMic: phoneMicService.state(),
+    phoneSpeaker: phoneSpeakerService.state(),
+    ...(route === undefined ? {} : { route }),
+  };
+});
+
+ipcMain.handle(IPC.audioRoute, async (event, rawSerial: unknown): Promise<PhoneAudioRoute> => {
+  if (!isTrusted(event)) return UNKNOWN_AUDIO_ROUTE;
+  const parsed = serialSchema.safeParse(rawSerial);
+  if (!parsed.success) return UNKNOWN_AUDIO_ROUTE;
+  try {
+    return await readPhoneAudioRoute({ runAdb, serial: parsed.data });
+  } catch {
+    return UNKNOWN_AUDIO_ROUTE;
+  }
+});
+
+ipcMain.handle(IPC.phoneMicStart, async (event, rawSerial: unknown): Promise<PhoneMicActionResult> => {
+  if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
+  const parsed = serialSchema.safeParse(rawSerial);
+  if (!parsed.success) return { ok: false, error: firstIssue(parsed.error) };
+  try {
+    return { ok: true, phoneMic: await phoneMicService.start(parsed.data) };
+  } catch (error) {
+    return { ok: false, error: errorText(error) };
+  }
+});
+
+ipcMain.handle(IPC.phoneMicStop, async (event, raw: unknown): Promise<PhoneMicActionResult> => {
+  if (!isTrusted(event) || !noInputSchema.safeParse(raw).success) return { ok: false, error: "Not allowed." };
+  try {
+    return { ok: true, phoneMic: await phoneMicService.stop() };
+  } catch (error) {
+    return { ok: false, error: errorText(error) };
+  }
+});
+
+ipcMain.handle(IPC.phoneSpeakerStart, async (event, rawSerial: unknown): Promise<PhoneSpeakerActionResult> => {
+  if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
+  const parsed = serialSchema.safeParse(rawSerial);
+  if (!parsed.success) return { ok: false, error: firstIssue(parsed.error) };
+  try {
+    return { ok: true, phoneSpeaker: await phoneSpeakerService.start(parsed.data) };
+  } catch (error) {
+    return { ok: false, error: errorText(error) };
+  }
+});
+
+ipcMain.handle(IPC.phoneSpeakerStop, async (event, raw: unknown): Promise<PhoneSpeakerActionResult> => {
+  if (!isTrusted(event) || !noInputSchema.safeParse(raw).success) return { ok: false, error: "Not allowed." };
+  try {
+    return { ok: true, phoneSpeaker: await phoneSpeakerService.stop() };
+  } catch (error) {
+    return { ok: false, error: errorText(error) };
+  }
 });
 
 // ---- Updates ----

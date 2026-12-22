@@ -9,6 +9,14 @@ import type {
   PermissionAnswer,
   TokenStorage,
 } from "../../shared/agents.js";
+import type {
+  AudioSetupPlan,
+  AudioStateEvent,
+  AudioStatus,
+  PhoneAudioRoute,
+  PhoneMicState,
+  PhoneSpeakerState,
+} from "../../shared/audio.js";
 import type { ControlMode, ControlState, DeviceControl } from "../../shared/control.js";
 import {
   DEFAULT_CAMERA_SETTINGS,
@@ -19,7 +27,14 @@ import {
   type CameraModeState,
   type CameraSettings,
 } from "../../shared/camera.js";
-import { displayName, isReady, type Device } from "../../shared/devices.js";
+import {
+  displayName,
+  isReady,
+  type Device,
+  type DoctorCheck,
+  type DoctorFixOutcome,
+  type DoctorTarget,
+} from "../../shared/devices.js";
 import { orientationLabel, type DeviceOrientation } from "../../shared/orientation.js";
 import type {
   ConnectActionOutcome,
@@ -30,18 +45,43 @@ import type {
   UsbDetectResult,
 } from "../../shared/connect.js";
 import type { WifiDevice } from "../../shared/wifi.js";
+import type {
+  SwitchActionResult,
+  SwitchCapabilities,
+  SwitchChooseFilesResult,
+  SwitchChooseFolderResult,
+  SwitchFileListResult,
+  SwitchInputAction,
+  SwitchNetworkInstallResult,
+  SwitchProject,
+  SwitchScreenshotResult,
+  SwitchSdInstallResult,
+  SwitchSigpatchInstallInput,
+  SwitchSigpatchResult,
+  SwitchTransferResult,
+  SwitchUpdateCheck,
+} from "../../shared/switch.js";
+import { SWITCH_HOMEBREW_FIX_ID } from "../../shared/switch.js";
 import { inside, mapPoint, shotSize, type Point, type Size } from "../../shared/geometry.js";
 import type { DeviceHealth } from "../../shared/health.js";
 import { listDevices, type AdbRunner } from "../adb.js";
 import { DeviceHealthMonitor } from "../health.js";
+import { parsePhysicalDisplays, type PhysicalDisplay } from "../../shared/displays.js";
 import {
   MAIN_DISPLAY,
   AndroidKey,
+  buildScreenInfos,
+  physicalDisplayIdFor,
+  screenDisplayKind,
+  screenId,
   type BroadcastInput,
   type BroadcastOutcome,
   type BroadcastTarget,
+  type ScreenInfo,
   type ScreenInput,
 } from "../../shared/screen.js";
+import type { UnlockOutcome } from "../../shared/device-pins.js";
+import type { PinReader } from "../device-pins.js";
 import { roomEffectiveDisplay, type Room } from "../../shared/rooms.js";
 import { deviceSizeFrom } from "../device-size.js";
 import {
@@ -78,9 +118,11 @@ import {
   type WifiPairInput,
 } from "../../shared/rescue.js";
 import { ControlManager } from "../control.js";
+import { AndroidDoctor } from "../devices/android-doctor.js";
 import { runMacroBulk } from "../macros/bulk.js";
 import { OrientationManager } from "../orientation.js";
 import type { ScreenStartOptions } from "../screens.js";
+import type { ActiveScreen } from "../screens.js";
 import {
   parseFocusedWindowSecure,
   parseForegroundApp,
@@ -188,6 +230,10 @@ export interface ScreenControl {
   start?(serial: string, display?: string, options?: ScreenStartOptions): void;
   /** Stops one display's session without stopping the device's other screens. */
   stop?(serial: string, display?: string): void;
+  /** True when the screen was started to keep the phone's own panel off. */
+  isKeepingScreenOff?(serial: string, display?: string): boolean;
+  /** Every wanted or open screen session, for list_displays. */
+  active?(serial?: string): readonly ActiveScreen[];
 }
 
 /** The camera and audio mode as the hub drives it for agents and scripts. */
@@ -215,6 +261,19 @@ export interface CameraStatusResult {
   readonly info?: CameraModeInfo | undefined;
 }
 
+/** Phone mic, Phone speaker and route detection as the hub drives them for agents and scripts. */
+export interface PhoneAudioControl {
+  plan(): Promise<AudioSetupPlan>;
+  route(serial: string): Promise<PhoneAudioRoute>;
+  state(): AudioStateEvent;
+  startPhoneMic(serial: string, startedBy?: string): Promise<PhoneMicState>;
+  stopPhoneMic(): Promise<PhoneMicState>;
+  startPhoneSpeaker(serial: string, startedBy?: string): Promise<PhoneSpeakerState>;
+  stopPhoneSpeaker(): Promise<PhoneSpeakerState>;
+}
+
+export type AudioStatusResult = AudioStatus & { readonly device: Device };
+
 export const DEFAULT_ROOM_WIDTH = 1080;
 export const DEFAULT_ROOM_HEIGHT = 1920;
 export const DEFAULT_ROOM_DPI = 320;
@@ -226,6 +285,21 @@ export interface OpenRoomOptions {
   readonly width?: number;
   readonly height?: number;
   readonly dpi?: number;
+  readonly keepScreenOff?: boolean;
+}
+
+export interface StartVirtualDisplayOptions {
+  readonly width?: number;
+  readonly height?: number;
+  readonly dpi?: number;
+  readonly app?: string;
+  readonly keepScreenOff?: boolean;
+}
+
+export interface DisplaysData {
+  readonly device: Device;
+  readonly displays: readonly PhysicalDisplay[];
+  readonly screens: readonly ScreenInfo[];
 }
 
 export interface HubDeps {
@@ -255,14 +329,20 @@ export interface HubDeps {
   readonly speak?: (text: string) => Promise<void>;
   /** Camera and audio mode, for camera_status, start_camera and stop_camera. */
   readonly camera?: CameraControl | undefined;
+  /** Phone mic, Phone speaker and Bluetooth audio route. */
+  readonly phoneAudio?: PhoneAudioControl | undefined;
   /** Per-device control state. Defaults to a fresh manager using now. */
   readonly control?: ControlManager;
   /** Admin operations behind the token actions. */
   readonly admin?: AdminControl | undefined;
   /** Rescue operations behind the rescue actions. */
   readonly rescue?: RescueControl | undefined;
+  /** Nintendo Switch operations behind the switch actions. */
+  readonly console?: SwitchControl | undefined;
   /** How long a needs-user action waits for a click before returning needs_user. */
   readonly userClickWaitMs?: number;
+  /** Saved lock screen PINs, read only by the main-process unlock flow. */
+  readonly pins?: PinReader | undefined;
 }
 
 /** Token and permission administration behind the admin actions. */
@@ -298,6 +378,30 @@ export interface RescueControl {
   listWifiDevices?(): WifiDevice[];
   setWifiDeviceEnabled?(address: string, enabled: boolean): WifiDevice[];
   forgetWifiDevice?(address: string): WifiDevice[];
+}
+
+/** Nintendo Switch operations behind the switch actions (PC side and console side). */
+export interface SwitchControl {
+  probe(host: string): Promise<SwitchCapabilities>;
+  screenshot(host: string): Promise<SwitchScreenshotResult>;
+  input(host: string, action: SwitchInputAction): Promise<SwitchActionResult>;
+  releaseCheck(host?: string): Promise<SwitchUpdateCheck>;
+  chooseFolder(): Promise<SwitchChooseFolderResult>;
+  installSd(project: SwitchProject): Promise<SwitchSdInstallResult>;
+  listFiles(host: string, remotePath: string): Promise<SwitchFileListResult>;
+  copyFromSwitch(host: string, remotePath: string, localRelative: string): Promise<SwitchTransferResult>;
+  copyToSwitch(host: string, localRelative: string, remotePath: string): Promise<SwitchTransferResult>;
+  backupSaves(host: string, remoteFolder?: string, localFolder?: string): Promise<SwitchTransferResult>;
+  restoreSaves(host: string, localFolder?: string, remoteFolder?: string): Promise<SwitchTransferResult>;
+  installHomebrew(host: string, localRelative: string): Promise<SwitchTransferResult>;
+  pullAlbum(host: string, localFolder?: string): Promise<SwitchTransferResult>;
+  chooseInstallFiles(): Promise<SwitchChooseFilesResult>;
+  networkInstall(host: string, localPaths?: readonly string[]): Promise<SwitchNetworkInstallResult>;
+  installSigpatches(input: SwitchSigpatchInstallInput): Promise<SwitchSigpatchResult>;
+  doctorChecks(host: string): Promise<readonly DoctorCheck[]>;
+  doctorRunCheck(host: string, checkId: string): Promise<DoctorCheck>;
+  doctorFix(host: string, fixId: string): Promise<DoctorFixOutcome>;
+  openHomebrewMenu(host: string): Promise<SwitchActionResult>;
 }
 
 export interface LogcatOptions {
@@ -467,12 +571,32 @@ export function summarize(tool: string, args: Readonly<Record<string, unknown>>)
     }
     case "stop_camera":
       return "stopped camera mode";
+    case "audio_setup_plan":
+      return "checked the audio setup";
+    case "audio_status":
+      return "read phone audio status";
+    case "audio_route":
+      return "read the phone audio route";
+    case "start_phone_mic":
+      return "started Phone mic";
+    case "stop_phone_mic":
+      return "stopped Phone mic";
+    case "start_phone_speaker":
+      return "started Phone speaker";
+    case "stop_phone_speaker":
+      return "stopped Phone speaker";
     case "start_screen":
       return "opened a screen";
     case "stop_screen":
       return "closed a screen";
     case "set_screen_quality":
       return "changed the screen quality";
+    case "list_displays":
+      return "listed displays";
+    case "start_virtual_display":
+      return "started a virtual display";
+    case "unlock":
+      return "Unlocked with saved PIN";
     case "set_orientation":
       return `set the phone orientation to ${String(args["orientation"] ?? "auto")}`;
     case "fastboot_identify":
@@ -515,6 +639,48 @@ export function summarize(tool: string, args: Readonly<Record<string, unknown>>)
       return "read the shared token";
     case "revoke_permission":
       return "revoked a saved permission";
+    case "switch_probe":
+      return "checked what this Switch can do";
+    case "switch_screenshot":
+      return "took a Switch screenshot";
+    case "switch_input":
+      return `sent Switch ${String(args["kind"] ?? "input")}`;
+    case "switch_release_check":
+      return "checked Atmosphere and Hekate releases";
+    case "switch_choose_folder":
+      return "chose a Switch PC folder";
+    case "switch_sd_install":
+      return `installed Switch ${String(args["project"] ?? "firmware")} files`;
+    case "switch_list_files":
+      return `listed Switch files at ${String(args["path"] ?? "/")}`;
+    case "switch_copy_from_switch":
+      return `copied ${String(args["remote_path"] ?? "a Switch file")} from the Switch`;
+    case "switch_copy_to_switch":
+      return `copied ${String(args["local_path"] ?? "a file")} to the Switch`;
+    case "switch_backup_saves":
+      return "backed up Switch saves";
+    case "switch_restore_saves":
+      return "restored Switch saves";
+    case "switch_install_homebrew":
+      return "installed Switch homebrew";
+    case "switch_pull_album":
+      return "copied Switch album media";
+    case "switch_choose_install_files":
+      return "chose Switch install files";
+    case "switch_network_install":
+      return "served Switch install files over the local network";
+    case "switch_install_sigpatches":
+      return "installed Switch sigpatches";
+    case "switch_hbmenu_fix":
+      return "fixed Switch homebrew menu files";
+    case "switch_open_hbmenu":
+      return "opened the Switch homebrew menu";
+    case "doctor_list":
+      return "ran the device doctor";
+    case "doctor_check":
+      return `ran doctor check ${String(args["check_id"] ?? "")}`;
+    case "doctor_fix":
+      return `applied doctor fix ${String(args["fix_id"] ?? "")}`;
     default:
       return tool;
   }
@@ -593,8 +759,12 @@ export class AgentHub {
   private readonly uiElements = new Map<string, readonly Point[]>();
   /** Open rooms by room id. A fallback room's effective display is the main screen. */
   private readonly rooms = new Map<string, Room>();
+  /** Virtual displays started as extra screens, keyed by Ghosthands display id. */
+  private readonly virtualDisplays = new Map<string, ScreenInfo>();
   private readonly orientations: OrientationManager;
+  private readonly androidDoctor: AndroidDoctor;
   private nextRoomNumber = 1;
+  private nextVirtualDisplayNumber = 1;
 
   constructor(private readonly deps: HubDeps) {
     this.sleep = deps.sleep ?? defaultSleep;
@@ -603,6 +773,9 @@ export class AgentHub {
     this.userClickWaitMs = deps.userClickWaitMs ?? 50_000;
     this.health = new DeviceHealthMonitor(deps.runAdb);
     this.orientations = new OrientationManager(deps.runAdb);
+    const rescue = deps.rescue;
+    const switchToWifi = rescue?.switchWiredToWifi?.bind(rescue);
+    this.androidDoctor = new AndroidDoctor(deps.runAdb, switchToWifi === undefined ? {} : { switchToWifi });
     this.permissionStore =
       deps.permissionStore ??
       new PermissionStore(
@@ -964,6 +1137,113 @@ export class AgentHub {
     }
   }
 
+  // ---- Phone mic, Phone speaker and phone audio route ----
+
+  private requirePhoneAudio(): PhoneAudioControl {
+    if (this.deps.phoneAudio === undefined) {
+      throw new AgentError("Phone audio isn't available in this Ghosthands build.");
+    }
+    return this.deps.phoneAudio;
+  }
+
+  /** Reports the audio setup plan. Needs the audio permission because it describes the PC's audio devices. */
+  async audioSetupPlan(agent: AgentSession): Promise<AudioSetupPlan> {
+    const audio = this.requirePhoneAudio();
+    return this.actPc(agent, "device_audio", "audio_setup_plan", {}, () => audio.plan());
+  }
+
+  /** Reports phone audio setup, Phone mic and Phone speaker state, and the current output route. */
+  async audioStatus(agent: AgentSession, serial: string | undefined): Promise<AudioStatusResult> {
+    const audio = this.requirePhoneAudio();
+    return this.act(agent, serial, "device_audio", "audio_status", {}, async (device) => {
+      const [plan, route] = await Promise.all([audio.plan(), audio.route(device.serial)]);
+      const state = audio.state();
+      return {
+        device,
+        plan,
+        phoneMic: state.phoneMic,
+        phoneSpeaker: state.phoneSpeaker,
+        route,
+      };
+    });
+  }
+
+  /** Reports where the phone is playing audio, such as Pixel Buds over Bluetooth. */
+  async audioRoute(
+    agent: AgentSession,
+    serial: string | undefined,
+  ): Promise<{ readonly device: Device; readonly route: PhoneAudioRoute }> {
+    const audio = this.requirePhoneAudio();
+    return this.act(agent, serial, "device_audio", "audio_route", {}, async (device) => ({
+      device,
+      route: await audio.route(device.serial),
+    }));
+  }
+
+  /** Starts Phone mic after checking microphone permission. */
+  async startPhoneMic(
+    agent: AgentSession,
+    serial: string | undefined,
+  ): Promise<{ readonly device: Device; readonly phoneMic: PhoneMicState }> {
+    const audio = this.requirePhoneAudio();
+    return this.act(agent, serial, "mic", "start_phone_mic", {}, async (device) => ({
+      device,
+      phoneMic: await audio.startPhoneMic(device.serial, agent.nickname),
+    }));
+  }
+
+  /** Stops Phone mic after checking microphone permission. */
+  async stopPhoneMic(
+    agent: AgentSession,
+    serial: string | undefined,
+  ): Promise<{
+    readonly device?: Device;
+    readonly stopped: boolean;
+    readonly phoneMic: PhoneMicState;
+  }> {
+    const audio = this.requirePhoneAudio();
+    const state = audio.state().phoneMic;
+    if (!state.running) return { stopped: false, phoneMic: state };
+    const target = serial ?? state.serial;
+    const result = await this.act(agent, target, "mic", "stop_phone_mic", {}, async (device) => ({
+      device,
+      phoneMic: await audio.stopPhoneMic(),
+    }));
+    return { device: result.device, stopped: true, phoneMic: result.phoneMic };
+  }
+
+  /** Starts Phone speaker after checking device audio permission. */
+  async startPhoneSpeaker(
+    agent: AgentSession,
+    serial: string | undefined,
+  ): Promise<{ readonly device: Device; readonly phoneSpeaker: PhoneSpeakerState }> {
+    const audio = this.requirePhoneAudio();
+    return this.act(agent, serial, "device_audio", "start_phone_speaker", {}, async (device) => ({
+      device,
+      phoneSpeaker: await audio.startPhoneSpeaker(device.serial, agent.nickname),
+    }));
+  }
+
+  /** Stops Phone speaker after checking device audio permission. */
+  async stopPhoneSpeaker(
+    agent: AgentSession,
+    serial: string | undefined,
+  ): Promise<{
+    readonly device?: Device;
+    readonly stopped: boolean;
+    readonly phoneSpeaker: PhoneSpeakerState;
+  }> {
+    const audio = this.requirePhoneAudio();
+    const state = audio.state().phoneSpeaker;
+    if (!state.running) return { stopped: false, phoneSpeaker: state };
+    const target = serial ?? state.serial;
+    const result = await this.act(agent, target, "device_audio", "stop_phone_speaker", {}, async (device) => ({
+      device,
+      phoneSpeaker: await audio.stopPhoneSpeaker(),
+    }));
+    return { device: result.device, stopped: true, phoneSpeaker: result.phoneSpeaker };
+  }
+
   // ---- Control, user clicks, screens, rescue and admin ----
 
   /**
@@ -1035,6 +1315,11 @@ export class AgentHub {
     return this.deps.admin;
   }
 
+  private requireSwitch(): SwitchControl {
+    if (this.deps.console === undefined) throw new AgentError("Switch actions aren't available in this Ghosthands build.");
+    return this.deps.console;
+  }
+
   private async actPc<T>(
     agent: AgentSession,
     capability: Capability,
@@ -1057,23 +1342,33 @@ export class AgentHub {
     }
   }
 
-  async startScreen(agent: AgentSession, serial: string, display?: string): Promise<Device> {
+  async startScreen(
+    agent: AgentSession,
+    serial: string,
+    display?: string,
+    options: { readonly keepScreenOff?: boolean } = {},
+  ): Promise<Device> {
+    const startOptions: ScreenStartOptions | undefined =
+      options.keepScreenOff === true ? { keepScreenOff: true } : undefined;
     return this.act(
       agent,
       serial,
       "view",
       "start_screen",
-      {},
+      options.keepScreenOff === true ? { keep_screen_off: true } : {},
       async (device, activeDisplay) => {
-        if (!this.isRunning(device.serial, activeDisplay)) {
-          const room = this.rooms.get(activeDisplay);
-          this.deps.send({
-            kind: "openScreen",
-            serial: device.serial,
-            display: activeDisplay,
-            ...(room === undefined ? {} : { room }),
-          });
-          this.deps.screens.start?.(device.serial, activeDisplay);
+        const running = this.isRunning(device.serial, activeDisplay);
+        if (!running || startOptions !== undefined) {
+          if (!running) {
+            const room = this.rooms.get(activeDisplay);
+            this.deps.send({
+              kind: "openScreen",
+              serial: device.serial,
+              display: activeDisplay,
+              ...(room === undefined ? {} : { room }),
+            });
+          }
+          this.deps.screens.start?.(device.serial, activeDisplay, startOptions);
           await this.waitRunningOn(device.serial, this.deps.screenStartTimeoutMs ?? 45_000, activeDisplay);
         }
         return device;
@@ -1090,6 +1385,13 @@ export class AgentHub {
       "stop_screen",
       {},
       async (device, activeDisplay) => {
+        const virtual = this.virtualDisplays.get(activeDisplay);
+        if (virtual !== undefined) {
+          if (virtual.serial !== device.serial) {
+            throw new AgentError(`Display ${activeDisplay} is on ${virtual.serial}, not ${device.serial}.`);
+          }
+          this.virtualDisplays.delete(activeDisplay);
+        }
         if (activeDisplay === MAIN_DISPLAY) this.deps.screens.stop?.(device.serial);
         else this.deps.screens.stop?.(device.serial, activeDisplay);
         this.deps.send({ kind: "closeScreen", serial: device.serial, display: activeDisplay });
@@ -1387,6 +1689,361 @@ export class AgentHub {
     );
   }
 
+  // ---- Nintendo Switch ----
+
+  async switchProbe(agent: AgentSession, host: string): Promise<SwitchCapabilities> {
+    const consoleControl = this.requireSwitch();
+    return this.actPc(agent, "view", "switch_probe", { ip: host }, () => consoleControl.probe(host), {
+      serial: host,
+    });
+  }
+
+  async switchScreenshot(agent: AgentSession, host: string): Promise<SwitchScreenshotResult> {
+    const consoleControl = this.requireSwitch();
+    return this.actPc(agent, "view", "switch_screenshot", { ip: host }, () => consoleControl.screenshot(host), {
+      serial: host,
+    });
+  }
+
+  async switchInput(agent: AgentSession, host: string, action: SwitchInputAction): Promise<SwitchActionResult> {
+    const consoleControl = this.requireSwitch();
+    const args: Record<string, unknown> = { ip: host, kind: action.kind };
+    if (action.x !== undefined) args["x"] = action.x;
+    if (action.y !== undefined) args["y"] = action.y;
+    if (action.button !== undefined) args["button"] = action.button;
+    if (action.stick !== undefined) args["stick"] = action.stick;
+    return this.actPc(agent, "control", "switch_input", args, () => consoleControl.input(host, action), {
+      serial: host,
+    });
+  }
+
+  async switchReleaseCheck(agent: AgentSession, host?: string): Promise<SwitchUpdateCheck> {
+    const consoleControl = this.requireSwitch();
+    const options = host === undefined ? {} : { serial: host };
+    return this.actPc(agent, "view", "switch_release_check", {}, () => consoleControl.releaseCheck(host), options);
+  }
+
+  async switchChooseFolder(agent: AgentSession): Promise<SwitchChooseFolderResult> {
+    const consoleControl = this.requireSwitch();
+    return this.actPc(
+      agent,
+      "rescue",
+      "switch_choose_folder",
+      {},
+      () => consoleControl.chooseFolder(),
+      { permit: false },
+    );
+  }
+
+  async switchSdInstall(agent: AgentSession, project: SwitchProject): Promise<SwitchSdInstallResult> {
+    const consoleControl = this.requireSwitch();
+    return this.actPc(
+      agent,
+      "rescue",
+      "switch_sd_install",
+      { project },
+      () => consoleControl.installSd(project),
+      { permit: false },
+    );
+  }
+
+  async switchListFiles(agent: AgentSession, host: string, path: string): Promise<SwitchFileListResult> {
+    const consoleControl = this.requireSwitch();
+    return this.actPc(
+      agent,
+      "view",
+      "switch_list_files",
+      { ip: host, path },
+      () => consoleControl.listFiles(host, path),
+      { serial: host },
+    );
+  }
+
+  async switchCopyFromSwitch(
+    agent: AgentSession,
+    host: string,
+    remotePath: string,
+    localRelative: string,
+  ): Promise<SwitchTransferResult> {
+    const consoleControl = this.requireSwitch();
+    return this.actPc(
+      agent,
+      "rescue",
+      "switch_copy_from_switch",
+      { ip: host, remote_path: remotePath, local_path: localRelative },
+      () => consoleControl.copyFromSwitch(host, remotePath, localRelative),
+      { permit: false, serial: host },
+    );
+  }
+
+  async switchCopyToSwitch(
+    agent: AgentSession,
+    host: string,
+    localRelative: string,
+    remotePath: string,
+  ): Promise<SwitchTransferResult> {
+    const consoleControl = this.requireSwitch();
+    return this.actPc(
+      agent,
+      "rescue",
+      "switch_copy_to_switch",
+      { ip: host, local_path: localRelative, remote_path: remotePath },
+      () => consoleControl.copyToSwitch(host, localRelative, remotePath),
+      { permit: false, serial: host },
+    );
+  }
+
+  async switchBackupSaves(
+    agent: AgentSession,
+    host: string,
+    remoteFolder?: string,
+    localFolder?: string,
+  ): Promise<SwitchTransferResult> {
+    const consoleControl = this.requireSwitch();
+    return this.actPc(
+      agent,
+      "rescue",
+      "switch_backup_saves",
+      {
+        ip: host,
+        ...(remoteFolder === undefined ? {} : { remote_folder: remoteFolder }),
+        ...(localFolder === undefined ? {} : { local_folder: localFolder }),
+      },
+      () => consoleControl.backupSaves(host, remoteFolder, localFolder),
+      { permit: false, serial: host },
+    );
+  }
+
+  async switchRestoreSaves(
+    agent: AgentSession,
+    host: string,
+    localFolder?: string,
+    remoteFolder?: string,
+  ): Promise<SwitchTransferResult> {
+    const consoleControl = this.requireSwitch();
+    return this.actPc(
+      agent,
+      "rescue",
+      "switch_restore_saves",
+      {
+        ip: host,
+        ...(localFolder === undefined ? {} : { local_folder: localFolder }),
+        ...(remoteFolder === undefined ? {} : { remote_folder: remoteFolder }),
+      },
+      () => consoleControl.restoreSaves(host, localFolder, remoteFolder),
+      { permit: false, serial: host },
+    );
+  }
+
+  async switchInstallHomebrew(
+    agent: AgentSession,
+    host: string,
+    localRelative: string,
+  ): Promise<SwitchTransferResult> {
+    const consoleControl = this.requireSwitch();
+    return this.actPc(
+      agent,
+      "rescue",
+      "switch_install_homebrew",
+      { ip: host, local_path: localRelative },
+      () => consoleControl.installHomebrew(host, localRelative),
+      { permit: false, serial: host },
+    );
+  }
+
+  async switchPullAlbum(agent: AgentSession, host: string, localFolder?: string): Promise<SwitchTransferResult> {
+    const consoleControl = this.requireSwitch();
+    return this.actPc(
+      agent,
+      "rescue",
+      "switch_pull_album",
+      { ip: host, ...(localFolder === undefined ? {} : { local_folder: localFolder }) },
+      () => consoleControl.pullAlbum(host, localFolder),
+      { permit: false, serial: host },
+    );
+  }
+
+  async switchChooseInstallFiles(agent: AgentSession): Promise<SwitchChooseFilesResult> {
+    const consoleControl = this.requireSwitch();
+    return this.actPc(
+      agent,
+      "rescue",
+      "switch_choose_install_files",
+      {},
+      () => consoleControl.chooseInstallFiles(),
+      { permit: false },
+    );
+  }
+
+  async switchNetworkInstall(
+    agent: AgentSession,
+    host: string,
+    localPaths?: readonly string[],
+  ): Promise<SwitchNetworkInstallResult> {
+    const consoleControl = this.requireSwitch();
+    return this.actPc(
+      agent,
+      "rescue",
+      "switch_network_install",
+      { ip: host, ...(localPaths === undefined ? {} : { local_paths: localPaths }) },
+      () => consoleControl.networkInstall(host, localPaths),
+      { permit: false, serial: host },
+    );
+  }
+
+  async switchInstallSigpatches(
+    agent: AgentSession,
+    input: SwitchSigpatchInstallInput,
+  ): Promise<SwitchSigpatchResult> {
+    const consoleControl = this.requireSwitch();
+    const args: Record<string, unknown> = {
+      ...(input.host === undefined ? {} : { ip: input.host }),
+      ...(input.localPath === undefined ? {} : { local_path: input.localPath }),
+      ...(input.url === undefined ? {} : { url: input.url }),
+    };
+    return this.actPc(
+      agent,
+      "rescue",
+      "switch_install_sigpatches",
+      args,
+      () => consoleControl.installSigpatches(input),
+      {
+        permit: false,
+        ...(input.host === undefined ? {} : { serial: input.host }),
+      },
+    );
+  }
+
+  async switchHbmenuFix(agent: AgentSession, host?: string): Promise<DoctorFixOutcome> {
+    const consoleControl = this.requireSwitch();
+    return this.actPc(
+      agent,
+      "rescue",
+      "switch_hbmenu_fix",
+      host === undefined ? {} : { ip: host },
+      () => consoleControl.doctorFix(host ?? "", SWITCH_HOMEBREW_FIX_ID),
+      {
+        permit: false,
+        ...(host === undefined ? {} : { serial: host }),
+      },
+    );
+  }
+
+  async switchOpenHbmenu(agent: AgentSession, host: string): Promise<SwitchActionResult> {
+    const consoleControl = this.requireSwitch();
+    return this.actPc(
+      agent,
+      "control",
+      "switch_open_hbmenu",
+      { ip: host },
+      () => consoleControl.openHomebrewMenu(host),
+      { serial: host },
+    );
+  }
+
+  // ---- Device doctor ----
+
+  private async resolveDoctorTarget(target: DoctorTarget): Promise<DoctorTarget> {
+    if (target.kind === "switch") {
+      if (target.id.trim() === "") throw new AgentError("Pass the Switch IP address as ip.");
+      return target;
+    }
+    const devices = await this.listDevices();
+    if (target.id !== "") {
+      const device = devices.find((item) => item.serial === target.id);
+      if (device === undefined) {
+        throw new AgentError(`No device ${target.id}. Call list_devices to see what is connected.`);
+      }
+      return { kind: "android", id: device.serial };
+    }
+    const ready = devices.filter(isReady);
+    const [onlyReady, ...moreReady] = ready;
+    if (onlyReady !== undefined) {
+      if (moreReady.length > 0) {
+        throw new AgentError(`Several ready devices are connected (${ready.map((item) => item.serial).join(", ")}). Pass a serial.`);
+      }
+      return { kind: "android", id: onlyReady.serial };
+    }
+    if (devices.length === 1) {
+      const only = devices[0];
+      if (only !== undefined) return { kind: "android", id: only.serial };
+    }
+    if (devices.length === 0) throw new AgentError("No Android device is connected.");
+    throw new AgentError("No ready Android device is connected. Authorize USB debugging or pass a serial.");
+  }
+
+  async doctorList(
+    agent: AgentSession,
+    target: DoctorTarget,
+  ): Promise<{ readonly checks: readonly DoctorCheck[] }> {
+    const resolved = await this.resolveDoctorTarget(target);
+    const args =
+      resolved.kind === "switch" ? { kind: resolved.kind, ip: resolved.id } : { kind: resolved.kind, serial: resolved.id };
+    return this.actPc(
+      agent,
+      "view",
+      "doctor_list",
+      args,
+      async () => {
+        const checks =
+          resolved.kind === "switch"
+            ? await this.requireSwitch().doctorChecks(resolved.id)
+            : await this.androidDoctor.checks(resolved);
+        return { checks };
+      },
+      { serial: resolved.id },
+    );
+  }
+
+  async doctorCheck(
+    agent: AgentSession,
+    target: DoctorTarget,
+    checkId: string,
+  ): Promise<{ readonly check: DoctorCheck }> {
+    const resolved = await this.resolveDoctorTarget(target);
+    const args =
+      resolved.kind === "switch"
+        ? { kind: resolved.kind, ip: resolved.id, check_id: checkId }
+        : { kind: resolved.kind, serial: resolved.id, check_id: checkId };
+    return this.actPc(
+      agent,
+      "view",
+      "doctor_check",
+      args,
+      async () => {
+        const check =
+          resolved.kind === "switch"
+            ? await this.requireSwitch().doctorRunCheck(resolved.id, checkId)
+            : await this.androidDoctor.runCheck(resolved, checkId);
+        return { check };
+      },
+      { serial: resolved.id },
+    );
+  }
+
+  async doctorFix(
+    agent: AgentSession,
+    target: DoctorTarget,
+    fixId: string,
+  ): Promise<DoctorFixOutcome> {
+    const resolved = await this.resolveDoctorTarget(target);
+    const args =
+      resolved.kind === "switch"
+        ? { kind: resolved.kind, ip: resolved.id, fix_id: fixId }
+        : { kind: resolved.kind, serial: resolved.id, fix_id: fixId };
+    return this.actPc(
+      agent,
+      "rescue",
+      "doctor_fix",
+      args,
+      async () =>
+        resolved.kind === "switch"
+          ? await this.requireSwitch().doctorFix(resolved.id, fixId)
+          : await this.androidDoctor.applyFix(resolved, fixId),
+      { permit: false, serial: resolved.id },
+    );
+  }
+
   // ---- Admin ----
 
   async adminListNamedTokens(agent: AgentSession): Promise<{ readonly tokens: readonly NamedTokenInfo[] }> {
@@ -1634,6 +2291,301 @@ export class AgentHub {
     }
   }
 
+  // ---- Displays, virtual displays and unlock ----
+
+  private nextVirtualDisplayId(): string {
+    let id: string;
+    do {
+      id = `virtual-${this.nextVirtualDisplayNumber}`;
+      this.nextVirtualDisplayNumber += 1;
+    } while (this.rooms.has(id) || this.virtualDisplays.has(id));
+    return id;
+  }
+
+  /** Reads physical displays from dumpsys and combines them with active virtual and room screens. */
+  private async collectDisplays(device: Device): Promise<{ displays: PhysicalDisplay[]; screens: ScreenInfo[] }> {
+    let displays: PhysicalDisplay[] = [];
+    try {
+      const output = await this.deps.runAdb(["-s", device.serial, "shell", "dumpsys", "display"], { timeoutMs: 4000 });
+      displays = parsePhysicalDisplays(output.toString("utf8"));
+    } catch {
+      displays = [];
+    }
+    const extras: ScreenInfo[] = [];
+    for (const active of this.deps.screens.active?.(device.serial) ?? []) {
+      const kind = active.virtualDisplay !== undefined ? "virtual" : screenDisplayKind(active.display);
+      const stored = this.virtualDisplays.get(active.display);
+      const label =
+        stored?.label ??
+        (kind === "virtual"
+          ? `Virtual display ${active.display.replace(/^virtual-/, "")}`
+          : kind === "room"
+            ? `Room ${active.display}`
+            : active.display === MAIN_DISPLAY
+              ? "Main screen"
+              : `Display ${active.display.replace(/^display-/, "")}`);
+      const androidDisplayId = active.androidDisplayId ?? physicalDisplayIdFor(active.display);
+      extras.push({
+        id: screenId(device.serial, active.display),
+        serial: device.serial,
+        display: active.display,
+        kind,
+        label,
+        ...(androidDisplayId === undefined ? {} : { androidDisplayId }),
+        ...(active.virtualDisplay === undefined
+          ? {}
+          : { width: active.virtualDisplay.width, height: active.virtualDisplay.height, dpi: active.virtualDisplay.dpi }),
+        running: active.running,
+        ...(active.keepScreenOff === undefined ? {} : { keepScreenOff: active.keepScreenOff }),
+      });
+    }
+    for (const room of this.rooms.values()) {
+      if (room.serial !== device.serial || room.fallback) continue;
+      extras.push({
+        id: screenId(device.serial, room.display),
+        serial: device.serial,
+        display: room.display,
+        kind: "room",
+        label: `Room ${room.display}`,
+        ...(room.width === undefined ? {} : { width: room.width }),
+        ...(room.height === undefined ? {} : { height: room.height }),
+        ...(room.dpi === undefined ? {} : { dpi: room.dpi }),
+        running: this.isRunning(device.serial, room.display),
+      });
+    }
+    const screens = buildScreenInfos(device.serial, displays, extras).map((screen) => ({
+      ...screen,
+      running: this.isRunning(device.serial, screen.display),
+    }));
+    return { displays, screens };
+  }
+
+  /** Lists physical displays and open screens for an agent or script, with view permission and a log line. */
+  async listDisplays(agent: AgentSession, serial?: string): Promise<DisplaysData> {
+    return this.act(agent, serial, "view", "list_displays", {}, async (device) => {
+      const { displays, screens } = await this.collectDisplays(device);
+      return { device, displays, screens };
+    });
+  }
+
+  /** Lists physical displays and open screens for the window or settings, without a permission prompt. */
+  async listDisplaysForUser(serial?: string): Promise<DisplaysData> {
+    const device = await this.resolveDevice(serial);
+    const { displays, screens } = await this.collectDisplays(device);
+    return { device, displays, screens };
+  }
+
+  private async openVirtualDisplay(device: Device, options: StartVirtualDisplayOptions): Promise<ScreenInfo> {
+    if (options.app !== undefined && !PACKAGE_NAME.test(options.app)) {
+      throw new AgentError("That is not an app package name. Use a name such as com.android.chrome.");
+    }
+    const sdk = await this.readSdkInt(device.serial);
+    if (sdk !== undefined && sdk < MIN_VIRTUAL_DISPLAY_API) {
+      throw new AgentError(
+        `Virtual displays need Android 10 or later. ${displayName(device)} reported Android API ${sdk}.`,
+      );
+    }
+    const id = this.nextVirtualDisplayId();
+    const width = options.width ?? DEFAULT_ROOM_WIDTH;
+    const height = options.height ?? DEFAULT_ROOM_HEIGHT;
+    const dpi = options.dpi ?? DEFAULT_ROOM_DPI;
+    const screen: ScreenInfo = {
+      id: screenId(device.serial, id),
+      serial: device.serial,
+      display: id,
+      kind: "virtual",
+      label: `Virtual display ${id.replace(/^virtual-/, "")}`,
+      width,
+      height,
+      dpi,
+      keepScreenOff: options.keepScreenOff === true,
+    };
+    try {
+      await this.lockFor(device.serial, id).run(async () => {
+        this.deps.send({ kind: "openScreen", serial: device.serial, display: id, screen });
+        this.deps.screens.start?.(device.serial, id, {
+          ...(options.app === undefined ? {} : { app: options.app }),
+          virtualDisplay: { width, height, dpi },
+          ...(options.keepScreenOff === true ? { keepScreenOff: true } : {}),
+        });
+        await this.waitRunningOn(device.serial, this.deps.screenStartTimeoutMs ?? 45_000, id);
+      });
+    } catch (error) {
+      this.deps.screens.stop?.(device.serial, id);
+      this.deps.send({ kind: "closeScreen", serial: device.serial, display: id });
+      const reason = error instanceof Error ? error.message : String(error);
+      throw new AgentError(
+        `Could not start a virtual display on ${displayName(device)}: ${reason}. Check that the device supports virtual displays and try again.`,
+      );
+    }
+    this.virtualDisplays.set(id, screen);
+    return screen;
+  }
+
+  /** Starts a virtual display as an extra screen for an agent or script. */
+  async startVirtualDisplay(
+    agent: AgentSession,
+    serial: string | undefined,
+    options: StartVirtualDisplayOptions = {},
+  ): Promise<{ readonly device: Device; readonly screen: ScreenInfo }> {
+    return this.act(
+      agent,
+      serial,
+      "control",
+      "start_virtual_display",
+      {},
+      async (device) => {
+        const screen = await this.openVirtualDisplay(device, options);
+        return { device, screen };
+      },
+      { summary: (result) => `started virtual display ${result.screen.display}` },
+    );
+  }
+
+  /** Starts a virtual display from the window's own UI. */
+  async startVirtualDisplayAsUser(
+    serial: string | undefined,
+    options: StartVirtualDisplayOptions = {},
+  ): Promise<{ readonly device: Device; readonly screen: ScreenInfo }> {
+    const user: AgentSession = { id: "user", nickname: "you", slot: 1 };
+    const device = await this.resolveDevice(serial);
+    let ok = false;
+    let summary = "Could not start a virtual display";
+    try {
+      const screen = await this.openVirtualDisplay(device, options);
+      ok = true;
+      summary = `started virtual display ${screen.display}`;
+      return { device, screen };
+    } finally {
+      this.record(user, device, "start_virtual_display", summary, ok);
+    }
+  }
+
+  /** Opens the screen if needed, wakes, swipes up, types the saved PIN, presses Enter and checks the lock screen. */
+  async unlock(agent: AgentSession, serial?: string): Promise<UnlockOutcome> {
+    if (this.paused) throw new AgentError("The user paused all agents in Ghosthands. Wait until they resume.");
+    const resolved = await this.resolveDevice(serial);
+    const pin = this.deps.pins?.get(resolved.serial);
+    if (pin === undefined) {
+      throw new AgentError(`No saved PIN for ${displayName(resolved)}. Ask the user to save one in Ghosthands settings.`);
+    }
+    return this.act(
+      agent,
+      resolved.serial,
+      "control",
+      "unlock",
+      {},
+      async (device) => {
+        const result = await this.unlockWithPin(agent, device, MAIN_DISPLAY, pin);
+        return { device, ...result };
+      },
+      {
+        wake: false,
+        ok: (result) => result.unlocked,
+        summary: (result) => (result.unlocked ? "Unlocked with saved PIN" : "Could not unlock with saved PIN"),
+      },
+    );
+  }
+
+  /** Unlocks from the window's own UI, with the saved PIN and a "you" activity entry. */
+  async unlockAsUser(serial: string): Promise<UnlockOutcome> {
+    const user: AgentSession = { id: "user", nickname: "you", slot: 1 };
+    const device = await this.resolveDevice(serial);
+    const pin = this.deps.pins?.get(device.serial);
+    if (pin === undefined) {
+      throw new AgentError(`No saved PIN for ${displayName(device)}. Save one in Settings, then try again.`);
+    }
+    let ok = false;
+    let summary = "Could not unlock with saved PIN";
+    try {
+      const result = await this.lockFor(device.serial, MAIN_DISPLAY).run(() =>
+        this.unlockWithPin(user, device, MAIN_DISPLAY, pin),
+      );
+      ok = result.unlocked;
+      if (ok) summary = "Unlocked with saved PIN";
+      return { device, ...result };
+    } finally {
+      this.record(user, device, "unlock", summary, ok, MAIN_DISPLAY);
+    }
+  }
+
+  private async ensureScreenRunning(serial: string, display: string): Promise<void> {
+    if (!this.isRunning(serial, display)) {
+      const room = this.rooms.get(display);
+      this.deps.send({
+        kind: "openScreen",
+        serial,
+        display,
+        ...(room === undefined ? {} : { room }),
+      });
+      this.deps.screens.start?.(serial, display);
+      await this.waitRunningOn(serial, this.deps.screenStartTimeoutMs ?? 45_000, display);
+    }
+    if (this.sizeOf(serial, display) === undefined) {
+      throw new AgentError("The screen isn't running. Try again.");
+    }
+  }
+
+  private async unlockWithPin(
+    agent: AgentSession,
+    device: Device,
+    display: string,
+    pin: string,
+  ): Promise<{ readonly unlocked: boolean; readonly message: string }> {
+    await this.ensureScreenRunning(device.serial, display);
+    this.wakeOn(device.serial, display);
+    this.wakeCache.set(device.serial, { asleep: false, at: this.now().getTime() });
+    await this.sleep(250);
+    const video = this.sizeOf(device.serial, display);
+    if (video === undefined) throw new AgentError("The screen isn't running. Try again.");
+    const from = { x: Math.round(video.width * 0.5), y: Math.round(video.height * 0.82) };
+    const to = { x: Math.round(video.width * 0.5), y: Math.round(video.height * 0.2) };
+    this.cursor(agent, device, display, "swipe", [from, to], 250, "swipe up");
+    const path = linePath(from, to, 250);
+    let elapsed = 0;
+    for (const [i, point] of path.entries()) {
+      await this.sleep(point.at - elapsed);
+      elapsed = point.at;
+      const action = i === 0 ? "down" : i === path.length - 1 ? "up" : "move";
+      this.sendInput(device.serial, display, {
+        kind: "touch",
+        action,
+        x: point.x,
+        y: point.y,
+        pointerId: agent.slot,
+      });
+    }
+    await this.sleep(300);
+    // Type the PIN through the existing UHID keyboard input path, never in a cursor label or log.
+    this.cursor(agent, device, display, "text", [], 0, "typing saved PIN");
+    this.sendInput(device.serial, display, { kind: "hidText", text: pin });
+    await this.sleep(150);
+    this.cursor(agent, device, display, "key", [], 0, "enter");
+    this.sendInput(device.serial, display, { kind: "hidKey", key: "enter" });
+    await this.sleep(200);
+    const unlocked = await this.verifyUnlocked(device.serial);
+    return {
+      unlocked,
+      message: unlocked
+        ? "Unlocked with the saved PIN."
+        : "The phone is still on the lock screen. Check the saved PIN in settings and try again.",
+    };
+  }
+
+  /** Polls `dumpsys window` briefly for the keyguard state after Enter. */
+  private async verifyUnlocked(serial: string): Promise<boolean> {
+    for (let attempt = 0; attempt < 6; attempt++) {
+      try {
+        const output = await this.dumpSystem(serial, "window");
+        if (parseKeyguardShowing(output) === false) return true;
+      } catch {
+        // Retry while the lock screen animates.
+      }
+      if (attempt < 5) await this.sleep(250);
+    }
+    return false;
+  }
+
   // ---- Rooms ----
 
   listRooms(): readonly Room[] {
@@ -1666,7 +2618,7 @@ export class AgentHub {
       const sdk = await this.readSdkInt(device.serial);
       if (sdk !== undefined && sdk < MIN_VIRTUAL_DISPLAY_API) {
         const message = `Virtual displays need Android 10 or later. This device reported Android API ${sdk}, so ${app} opened on the main screen instead.`;
-        const fallback = await this.openRoomFallback(agent, device, base, message);
+        const fallback = await this.openRoomFallback(agent, device, base, message, options.keepScreenOff === true);
         summary = summarize("open_room", { app, fallback: true });
         displayForLog = MAIN_DISPLAY;
         ok = true;
@@ -1675,7 +2627,11 @@ export class AgentHub {
       try {
         await this.lockFor(device.serial, id).run(async () => {
           this.deps.send({ kind: "openScreen", serial: device.serial, display: id, room: base });
-          this.deps.screens.start?.(device.serial, id, { app, virtualDisplay: { width, height, dpi } });
+          this.deps.screens.start?.(device.serial, id, {
+            app,
+            virtualDisplay: { width, height, dpi },
+            ...(options.keepScreenOff === true ? { keepScreenOff: true } : {}),
+          });
           await this.deps.screens.waitRunning(device.serial, this.deps.screenStartTimeoutMs ?? 45_000, id);
         });
         this.rooms.set(id, base);
@@ -1688,7 +2644,7 @@ export class AgentHub {
         this.deps.send({ kind: "closeScreen", serial: device.serial, display: id });
         const reason = error instanceof Error ? error.message : String(error);
         const message = `Virtual displays aren't supported here, so ${app} opened on the main screen instead. (${reason})`;
-        const fallback = await this.openRoomFallback(agent, device, base, message);
+        const fallback = await this.openRoomFallback(agent, device, base, message, options.keepScreenOff === true);
         summary = summarize("open_room", { app, fallback: true });
         displayForLog = MAIN_DISPLAY;
         ok = true;
@@ -1699,15 +2655,21 @@ export class AgentHub {
     }
   }
 
-  private async openRoomFallback(agent: AgentSession, device: Device, base: Room, message: string): Promise<Room> {
+  private async openRoomFallback(
+    agent: AgentSession,
+    device: Device,
+    base: Room,
+    message: string,
+    keepScreenOff: boolean,
+  ): Promise<Room> {
     const room: Room = { ...base, display: MAIN_DISPLAY, fallback: true, message };
     await this.lockFor(device.serial, MAIN_DISPLAY).run(async () => {
       if (!this.isRunning(device.serial, MAIN_DISPLAY)) {
         this.deps.send({ kind: "openScreen", serial: device.serial, display: MAIN_DISPLAY });
-        this.deps.screens.start?.(device.serial, MAIN_DISPLAY);
+        this.deps.screens.start?.(device.serial, MAIN_DISPLAY, keepScreenOff ? { keepScreenOff: true } : undefined);
         await this.waitRunningOn(device.serial, this.deps.screenStartTimeoutMs ?? 45_000, MAIN_DISPLAY);
       }
-      await this.wakeIfAsleep(device.serial, MAIN_DISPLAY);
+      if (!keepScreenOff) await this.wakeIfAsleep(device.serial, MAIN_DISPLAY);
       this.startAppOn(device.serial, MAIN_DISPLAY, base.app);
     });
     this.rooms.set(room.id, room);
@@ -2743,13 +3705,22 @@ export class AgentHub {
     tool: string,
     args: Readonly<Record<string, unknown>>,
     work: (device: Device, display: string) => Promise<T>,
-    options?: { readonly permission?: boolean; readonly ok?: (result: T) => boolean; readonly display?: string },
+    options?: {
+      readonly permission?: boolean;
+      readonly ok?: (result: T) => boolean;
+      readonly display?: string;
+      /** False for unlock, which sends its own explicit wake before entering the PIN. */
+      readonly wake?: boolean;
+      /** Overrides summarize when the plain summary depends on the result. */
+      readonly summary?: (result: T) => string;
+    },
   ): Promise<T> {
     if (this.paused) throw new AgentError("The user paused all agents in Ghosthands. Wait until they resume.");
     const device = await this.resolveDevice(serial);
     const display = this.resolveDisplay(device.serial, options?.display);
     if (capability === "control") this.assertControlAvailable(agent, device);
     let ok = false;
+    let summary = summarize(tool, args);
     try {
       if (options?.permission !== false) await this.permit(agent, device, capability, tool);
       if (this.paused) throw new AgentError("The user paused all agents in Ghosthands. Wait until they resume.");
@@ -2757,14 +3728,15 @@ export class AgentHub {
       const serialized = capability === "control" || capability === "clipboard";
       const result = serialized
         ? await this.lockFor(device.serial, display).run(async () => {
-            if (capability === "control") await this.wakeIfAsleep(device.serial, display);
+            if (capability === "control" && options?.wake !== false) await this.wakeIfAsleep(device.serial, display);
             return work(device, display);
           })
         : await work(device, display);
       ok = options?.ok === undefined ? true : options.ok(result);
+      if (options?.summary !== undefined) summary = options.summary(result);
       return result;
     } finally {
-      this.record(agent, device, tool, summarize(tool, args), ok, display);
+      this.record(agent, device, tool, summary, ok, display);
     }
   }
 
@@ -2788,13 +3760,19 @@ export class AgentHub {
     }
   }
 
-  /** Maps a room id to the display its actions act on; the main screen and unknown ids pass through. */
+  /** Maps a room or virtual display id to the display its actions act on; the main screen passes through. */
   private resolveDisplay(serial: string, raw: string | undefined): string {
     if (raw === undefined || raw === "" || raw === MAIN_DISPLAY) return MAIN_DISPLAY;
     const room = this.rooms.get(raw);
-    if (room === undefined) return raw;
-    if (room.serial !== serial) throw new AgentError(`Room ${raw} is on ${room.serial}, not ${serial}.`);
-    return room.display;
+    if (room !== undefined) {
+      if (room.serial !== serial) throw new AgentError(`Room ${raw} is on ${room.serial}, not ${serial}.`);
+      return room.display;
+    }
+    const virtual = this.virtualDisplays.get(raw);
+    if (virtual !== undefined && virtual.serial !== serial) {
+      throw new AgentError(`Display ${raw} is on ${virtual.serial}, not ${serial}.`);
+    }
+    return raw;
   }
 
   private lockFor(serial: string, display: string = MAIN_DISPLAY): AsyncMutex {
@@ -2925,6 +3903,7 @@ export class AgentHub {
 
   /** Wakes a sleeping device before an agent acts on it; skips the check for a moment after the last one. */
   private async wakeIfAsleep(serial: string, display: string = MAIN_DISPLAY): Promise<void> {
+    if (this.deps.screens.isKeepingScreenOff?.(serial, display) === true) return;
     const at = this.now().getTime();
     const cached = this.wakeCache.get(serial);
     let asleep: boolean;

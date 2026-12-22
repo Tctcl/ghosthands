@@ -154,7 +154,7 @@ export function DeviceScreen({
               title={
                 live.audioOnly === true
                   ? live.mic
-                    ? "Phone microphone in use"
+                    ? "Phone mic in use"
                     : "Phone audio in use"
                   : live.mic
                     ? "Camera and microphone in use"

@@ -23,6 +23,7 @@ import {
   installApkInputSchema,
   keyInputSchema,
   launchAppInputSchema,
+  listDisplaysInputSchema,
   listPackagesInputSchema,
   logcatInputSchema,
   longPressInputSchema,
@@ -52,21 +53,45 @@ import {
   speechInfoInputSchema,
   startCameraInputSchema,
   startScreenInputSchema,
+  startVirtualDisplayInputSchema,
   stopCameraInputSchema,
   stopScreenInputSchema,
   swipeInputSchema,
   tapElementInputSchema,
   tapInputSchema,
   typeTextInputSchema,
+  unlockInputSchema,
   updateMacroInputSchema,
   waitForElementInputSchema,
   wifiConnectInputSchema,
   wifiDeviceAddressInputSchema,
   wifiDeviceEnabledInputSchema,
   wifiPairSchema,
+  switchBackupSavesSchema,
+  switchChooseFilesSchema,
+  switchChooseFolderSchema,
+  switchCopyFromSchema,
+  switchCopyToSchema,
+  switchHbmenuFixSchema,
+  switchInputActionSchema,
+  switchInstallHomebrewSchema,
+  switchInstallSigpatchesSchema,
+  switchListFilesSchema,
+  switchNetworkInstallSchema,
+  switchOpenHbmenuSchema,
+  switchProbeSchema,
+  switchPullAlbumSchema,
+  switchReleaseCheckSchema,
+  switchRestoreSavesSchema,
+  switchScreenshotSchema,
+  switchSdInstallSchema,
+  doctorListInputSchema,
+  doctorCheckInputSchema,
+  doctorFixInputSchema,
 } from "../../shared/actions/schemas.js";
 import { actionById } from "../../shared/actions/registry.js";
 import type { Device } from "../../shared/devices.js";
+import type { SwitchInputAction } from "../../shared/switch.js";
 
 export interface ActionContext {
   readonly hub: AgentHub;
@@ -110,7 +135,7 @@ function selectorOf(value: {
 
 function serialFromInput(input: unknown): string | undefined {
   if (!isRecord(input)) return undefined;
-  const value = input["serial"] ?? input["device"];
+  const value = input["serial"] ?? input["device"] ?? input["ip"];
   return typeof value === "string" ? value : undefined;
 }
 
@@ -165,6 +190,7 @@ export async function executeAction(ctx: ActionContext, id: string, rawInput: un
         ...(data.width === undefined ? {} : { width: data.width }),
         ...(data.height === undefined ? {} : { height: data.height }),
         ...(data.dpi === undefined ? {} : { dpi: data.dpi }),
+        ...(data.keep_screen_off === undefined ? {} : { keepScreenOff: data.keep_screen_off }),
       });
       return { room };
     }
@@ -356,6 +382,33 @@ export async function executeAction(ctx: ActionContext, id: string, rawInput: un
       const data = stopCameraInputSchema.parse(input);
       return hub.stopCamera(agent, data.serial);
     }
+    case "audio_setup_plan":
+      getTokenInputSchema.parse(input);
+      return hub.audioSetupPlan(agent);
+    case "audio_status": {
+      const data = serialInputSchema.parse(input);
+      return hub.audioStatus(agent, data.serial);
+    }
+    case "audio_route": {
+      const data = serialInputSchema.parse(input);
+      return hub.audioRoute(agent, data.serial);
+    }
+    case "start_phone_mic": {
+      const data = serialInputSchema.parse(input);
+      return hub.startPhoneMic(agent, data.serial);
+    }
+    case "stop_phone_mic": {
+      const data = serialInputSchema.parse(input);
+      return hub.stopPhoneMic(agent, data.serial);
+    }
+    case "start_phone_speaker": {
+      const data = serialInputSchema.parse(input);
+      return hub.startPhoneSpeaker(agent, data.serial);
+    }
+    case "stop_phone_speaker": {
+      const data = serialInputSchema.parse(input);
+      return hub.stopPhoneSpeaker(agent, data.serial);
+    }
     case "list_macros":
       getTokenInputSchema.parse(input);
       return { macros: hub.listMacros() };
@@ -399,8 +452,32 @@ export async function executeAction(ctx: ActionContext, id: string, rawInput: un
     }
     case "start_screen": {
       const data = startScreenInputSchema.parse(input);
-      const device = await hub.startScreen(agent, data.serial, data.display);
+      const device = await hub.startScreen(
+        agent,
+        data.serial,
+        data.display,
+        data.keep_screen_off === undefined ? {} : { keepScreenOff: data.keep_screen_off },
+      );
       return { device };
+    }
+    case "list_displays": {
+      const data = listDisplaysInputSchema.parse(input);
+      return hub.listDisplays(agent, serialOf(data));
+    }
+    case "start_virtual_display": {
+      const data = startVirtualDisplayInputSchema.parse(input);
+      const app = data.package ?? data.app;
+      return hub.startVirtualDisplay(agent, serialOf(data), {
+        ...(data.width === undefined ? {} : { width: data.width }),
+        ...(data.height === undefined ? {} : { height: data.height }),
+        ...(data.dpi === undefined ? {} : { dpi: data.dpi }),
+        ...(app === undefined ? {} : { app }),
+        ...(data.keep_screen_off === undefined ? {} : { keepScreenOff: data.keep_screen_off }),
+      });
+    }
+    case "unlock": {
+      const data = unlockInputSchema.parse(input);
+      return hub.unlock(agent, serialOf(data));
     }
     case "stop_screen": {
       const data = stopScreenInputSchema.parse(input);
@@ -534,6 +611,128 @@ export async function executeAction(ctx: ActionContext, id: string, rawInput: un
     case "forget_wifi_device": {
       const data = wifiDeviceAddressInputSchema.parse(input);
       return hub.forgetWifiDevice(agent, data.address);
+    }
+    case "switch_probe": {
+      const data = switchProbeSchema.parse(input);
+      return hub.switchProbe(agent, data.ip);
+    }
+    case "switch_screenshot": {
+      const data = switchScreenshotSchema.parse(input);
+      return hub.switchScreenshot(agent, data.ip);
+    }
+    case "switch_input": {
+      const data = switchInputActionSchema.parse(input);
+      let inputAction: SwitchInputAction;
+      switch (data.kind) {
+        case "tap":
+        case "touch":
+          inputAction = { kind: data.kind, x: data.x, y: data.y };
+          break;
+        case "button_press":
+        case "button_release":
+          inputAction = { kind: data.kind, button: data.button };
+          break;
+        case "stick":
+          inputAction = {
+            kind: "stick",
+            ...(data.stick === undefined ? {} : { stick: data.stick }),
+            x: data.x,
+            y: data.y,
+          };
+          break;
+      }
+      return hub.switchInput(agent, data.ip, inputAction);
+    }
+    case "switch_release_check": {
+      const data = switchReleaseCheckSchema.parse(input);
+      return hub.switchReleaseCheck(agent, data.ip);
+    }
+    case "switch_choose_folder":
+      switchChooseFolderSchema.parse(input);
+      return hub.switchChooseFolder(agent);
+    case "switch_sd_install": {
+      const data = switchSdInstallSchema.parse(input);
+      return hub.switchSdInstall(agent, data.project);
+    }
+    case "switch_list_files": {
+      const data = switchListFilesSchema.parse(input);
+      return hub.switchListFiles(agent, data.ip, data.path);
+    }
+    case "switch_copy_from_switch": {
+      const data = switchCopyFromSchema.parse(input);
+      return hub.switchCopyFromSwitch(agent, data.ip, data.remote_path, data.local_path);
+    }
+    case "switch_copy_to_switch": {
+      const data = switchCopyToSchema.parse(input);
+      return hub.switchCopyToSwitch(agent, data.ip, data.local_path, data.remote_path);
+    }
+    case "switch_backup_saves": {
+      const data = switchBackupSavesSchema.parse(input);
+      return hub.switchBackupSaves(agent, data.ip, data.remote_folder, data.local_folder);
+    }
+    case "switch_restore_saves": {
+      const data = switchRestoreSavesSchema.parse(input);
+      return hub.switchRestoreSaves(agent, data.ip, data.local_folder, data.remote_folder);
+    }
+    case "switch_install_homebrew": {
+      const data = switchInstallHomebrewSchema.parse(input);
+      return hub.switchInstallHomebrew(agent, data.ip, data.local_path);
+    }
+    case "switch_pull_album": {
+      const data = switchPullAlbumSchema.parse(input);
+      return hub.switchPullAlbum(agent, data.ip, data.local_folder);
+    }
+    case "switch_choose_install_files":
+      switchChooseFilesSchema.parse(input);
+      return hub.switchChooseInstallFiles(agent);
+    case "switch_network_install": {
+      const data = switchNetworkInstallSchema.parse(input);
+      return hub.switchNetworkInstall(agent, data.ip, data.local_paths);
+    }
+    case "switch_install_sigpatches": {
+      const data = switchInstallSigpatchesSchema.parse(input);
+      return hub.switchInstallSigpatches(agent, {
+        ...(data.ip === undefined ? {} : { host: data.ip }),
+        ...(data.local_path === undefined ? {} : { localPath: data.local_path }),
+        ...(data.url === undefined ? {} : { url: data.url }),
+      });
+    }
+    case "switch_hbmenu_fix": {
+      const data = switchHbmenuFixSchema.parse(input);
+      return hub.switchHbmenuFix(agent, data.ip);
+    }
+    case "switch_open_hbmenu": {
+      const data = switchOpenHbmenuSchema.parse(input);
+      return hub.switchOpenHbmenu(agent, data.ip);
+    }
+    case "doctor_list": {
+      const data = doctorListInputSchema.parse(input);
+      return hub.doctorList(agent, {
+        kind: data.kind,
+        id: data.kind === "switch" ? (data.ip ?? "") : (data.serial ?? ""),
+      });
+    }
+    case "doctor_check": {
+      const data = doctorCheckInputSchema.parse(input);
+      return hub.doctorCheck(
+        agent,
+        {
+          kind: data.kind,
+          id: data.kind === "switch" ? (data.ip ?? "") : (data.serial ?? ""),
+        },
+        data.check_id,
+      );
+    }
+    case "doctor_fix": {
+      const data = doctorFixInputSchema.parse(input);
+      return hub.doctorFix(
+        agent,
+        {
+          kind: data.kind,
+          id: data.kind === "switch" ? (data.ip ?? "") : (data.serial ?? ""),
+        },
+        data.fix_id,
+      );
     }
     default:
       throw new AgentError(`Action ${id} is not implemented.`);

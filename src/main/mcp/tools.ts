@@ -2,6 +2,13 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { ACTIONS } from "../../shared/actions/registry.js";
 import type {
+  AudioSetupPlan,
+  AudioStatus,
+  PhoneAudioRoute,
+  PhoneMicState,
+  PhoneSpeakerState,
+} from "../../shared/audio.js";
+import type {
   CameraModeInfo,
   CameraModeState,
 } from "../../shared/camera.js";
@@ -23,8 +30,23 @@ import type {
   SpeechInfo,
 } from "../../shared/rescue.js";
 import type { Room } from "../../shared/rooms.js";
-import type { BroadcastOutcome } from "../../shared/screen.js";
+import type { PhysicalDisplay } from "../../shared/displays.js";
+import { formatScreenId, type BroadcastOutcome, type ScreenInfo } from "../../shared/screen.js";
 import type { NamedTokenInfo, NamedTokenResult } from "../../shared/agents.js";
+import type {
+  SwitchActionResult,
+  SwitchCapabilities,
+  SwitchChooseFilesResult,
+  SwitchChooseFolderResult,
+  SwitchFileListResult,
+  SwitchNetworkInstallResult,
+  SwitchScreenshotResult,
+  SwitchSdInstallResult,
+  SwitchSigpatchResult,
+  SwitchTransferResult,
+  SwitchUpdateCheck,
+} from "../../shared/switch.js";
+import type { DoctorCheck, DoctorFixOutcome } from "../../shared/devices.js";
 import { orientationLabel, type DeviceOrientation } from "../../shared/orientation.js";
 import { executeAction } from "../actions/execute.js";
 import type { AgentHub } from "../agents/hub.js";
@@ -342,6 +364,55 @@ async function formatResult(
       const where = stopped.state.serial ?? inputString(input, "serial") ?? "the phone";
       return text(`Stopped camera mode on ${where}.`);
     }
+    case "audio_setup_plan": {
+      const plan = result as AudioSetupPlan;
+      const lines: string[] = [];
+      if (!plan.scanOk) lines.push(plan.scanError ?? "The audio devices could not be read.");
+      lines.push(
+        `Phone mic: ${plan.ready.phoneMic ? "ready" : "not ready"}${plan.exists.phoneMicSource ? " (source exists)" : ""}.`,
+      );
+      lines.push(`Phone speaker: ${plan.ready.phoneSpeaker ? "ready" : "not ready"}.`);
+      if (plan.cableInUseAsDefault) {
+        lines.push("CABLE is already a default Windows device; Ghosthands will not change it.");
+      }
+      lines.push(...plan.notes);
+      lines.push(`Never changes: ${plan.willNotTouch.join(" ")}`);
+      return text(lines.join("\n"));
+    }
+    case "audio_status": {
+      const status = result as AudioStatus & { readonly device: Device };
+      const lines = [
+        `Device ${displayName(status.device)} (${status.device.serial}).`,
+        `Phone mic: ${status.phoneMic.running ? `running${status.phoneMic.startedBy === undefined ? "" : `, started by ${status.phoneMic.startedBy}`} (${status.phoneMic.sink})` : "stopped"}.`,
+        `Phone speaker: ${status.phoneSpeaker.running ? `running${status.phoneSpeaker.startedBy === undefined ? "" : `, started by ${status.phoneSpeaker.startedBy}`}` : "stopped"}.`,
+        `Route: ${status.route?.label ?? "unknown"}.`,
+      ];
+      return text(lines.join("\n"));
+    }
+    case "audio_route": {
+      const data = result as { readonly device: Device; readonly route: PhoneAudioRoute };
+      return text(`${displayName(data.device)}: ${data.route.label}.`);
+    }
+    case "start_phone_mic": {
+      const data = result as { readonly device: Device; readonly phoneMic: PhoneMicState };
+      return text(
+        `Started Phone mic on ${displayName(data.device)}${data.phoneMic.startedBy === undefined ? "" : ` for ${data.phoneMic.startedBy}`}. Output: ${data.phoneMic.sink}.`,
+      );
+    }
+    case "stop_phone_mic": {
+      const data = result as { readonly stopped: boolean; readonly phoneMic: PhoneMicState };
+      return text(data.stopped ? "Stopped Phone mic." : "Phone mic was not running.");
+    }
+    case "start_phone_speaker": {
+      const data = result as { readonly device: Device; readonly phoneSpeaker: PhoneSpeakerState };
+      return text(
+        `Started Phone speaker on ${displayName(data.device)}${data.phoneSpeaker.startedBy === undefined ? "" : ` for ${data.phoneSpeaker.startedBy}`}. PC audio is playing on the phone.`,
+      );
+    }
+    case "stop_phone_speaker": {
+      const data = result as { readonly stopped: boolean; readonly phoneSpeaker: PhoneSpeakerState };
+      return text(data.stopped ? "Stopped Phone speaker." : "Phone speaker was not running.");
+    }
     case "list_macros": {
       const macros = (result as { macros: readonly Macro[] }).macros;
       if (macros.length === 0) return text("No macros are saved. Save one with save_macro.");
@@ -407,6 +478,43 @@ async function formatResult(
     }
     case "start_screen":
       return text(`Opened the screen of ${displayName((result as { device: Device }).device)}.`);
+    case "list_displays": {
+      const data = result as {
+        readonly device: Device;
+        readonly displays: readonly PhysicalDisplay[];
+        readonly screens: readonly ScreenInfo[];
+      };
+      const lines = [`Displays on ${displayName(data.device)} (${data.device.serial}):`];
+      if (data.displays.length === 0) lines.push("No physical displays were reported.");
+      for (const display of data.displays) {
+        const size =
+          display.width === undefined || display.height === undefined
+            ? ""
+            : `, ${display.width}x${display.height}${display.dpi === undefined ? "" : ` @ ${display.dpi} dpi`}`;
+        lines.push(`- display ${display.id}: ${display.name}${size}`);
+      }
+      lines.push("Screens:");
+      for (const screen of data.screens) {
+        const state = screen.running === true ? "open" : "closed";
+        const extra = screen.keepScreenOff === true ? ", phone screen kept off" : "";
+        lines.push(`- ${screen.display}: ${screen.label} (${screen.kind}, ${state}${extra}, id ${formatScreenId(screen.id)})`);
+      }
+      return text(lines.join("\n"));
+    }
+    case "start_virtual_display": {
+      const started = result as { readonly device: Device; readonly screen: ScreenInfo };
+      const size =
+        started.screen.width === undefined || started.screen.height === undefined
+          ? ""
+          : `, ${started.screen.width}x${started.screen.height}`;
+      return text(
+        `Started ${started.screen.label}${size} on ${displayName(started.device)}. Use display: "${started.screen.display}" with the other tools.`,
+      );
+    }
+    case "unlock": {
+      const outcome = result as { readonly device: Device; readonly unlocked: boolean; readonly message: string };
+      return text(`${outcome.message} (${displayName(outcome.device)}, ${outcome.device.serial}).`);
+    }
     case "stop_screen":
       return text(`Closed the screen of ${inputString(input, "serial") ?? "the device"}.`);
     case "set_screen_quality":
@@ -512,6 +620,119 @@ async function formatResult(
       return text((result as RehearsalExportResult).markdown);
     case "rescue_progress":
       return text(JSON.stringify(result as RescueProgress, null, 2));
+    case "switch_probe": {
+      const capabilities = result as SwitchCapabilities;
+      const probe = capabilities.probe;
+      const lines = [
+        `Switch ${capabilities.ip}:`,
+        `sys-botbase: ${probe.sysBotbaseVersion ?? "not detected"}`,
+        `SysDVR: ${probe.sysDvrModes === undefined || probe.sysDvrModes.length === 0 ? "not detected" : probe.sysDvrModes.join(", ")}`,
+        `ftpd: ${probe.ftpd === true ? "available on port 5000" : "not detected"}`,
+        `Atmosphere: ${probe.atmosphereVersion ?? "version not readable"}`,
+        "Actions:",
+        ...capabilities.actions.map(
+          (item) => `- ${item.label}: ${item.available ? "available" : `unavailable (${item.reason ?? "missing module"})`}`,
+        ),
+        capabilities.warning,
+      ];
+      return text(lines.join("\n"));
+    }
+    case "switch_screenshot": {
+      const shot = result as SwitchScreenshotResult;
+      if (!shot.ok) return text(shot.error);
+      return {
+        content: [
+          { type: "image", data: Buffer.from(shot.jpeg).toString("base64"), mimeType: "image/jpeg" },
+          { type: "text", text: `Switch screenshot, ${shot.size.width}x${shot.size.height} pixels.` },
+        ],
+      };
+    }
+    case "switch_input": {
+      const outcome = result as SwitchActionResult;
+      return text(outcome.ok ? outcome.message : outcome.error);
+    }
+    case "switch_release_check": {
+      const check = result as SwitchUpdateCheck;
+      const lines: string[] = [];
+      lines.push(`Atmosphere: ${check.atmosphere === undefined ? "not fetched" : `${check.atmosphere.version} (${check.atmosphere.archive.name}, ${check.atmosphere.archive.size} bytes)`}`);
+      lines.push(`Hekate: ${check.hekate === undefined ? "not fetched" : `${check.hekate.version} (${check.hekate.archive.name}, ${check.hekate.archive.size} bytes)`}`);
+      lines.push(`Installed Atmosphere: ${check.installed.atmosphereVersion ?? "not detected"}`);
+      lines.push(`Atmosphere update: ${check.updates.atmosphere}`);
+      lines.push(`Hekate update: ${check.updates.hekate === "unknown" ? "unknown (installed version not readable)" : check.updates.hekate}`);
+      if (check.patchWarning !== undefined) lines.push(check.patchWarning);
+      for (const error of check.errors) lines.push(error);
+      lines.push(check.warning);
+      return text(lines.join("\n"));
+    }
+    case "switch_choose_folder": {
+      const chosen = result as SwitchChooseFolderResult;
+      return text(chosen.ok ? `Chose ${chosen.path}.` : chosen.error);
+    }
+    case "switch_sd_install": {
+      const installed = result as SwitchSdInstallResult;
+      return text(installed.ok ? installed.message : installed.error);
+    }
+    case "switch_list_files": {
+      const listed = result as SwitchFileListResult;
+      if (!listed.ok) return text(listed.error);
+      if (listed.entries.length === 0) return text(`${listed.path} is empty.`);
+      return text(
+        listed.entries
+          .map((entry) => `${entry.kind === "directory" ? "dir " : "file"} ${entry.path}${entry.size === undefined ? "" : ` (${entry.size} bytes)`}`)
+          .join("\n"),
+      );
+    }
+    case "switch_copy_from_switch":
+    case "switch_copy_to_switch":
+    case "switch_backup_saves":
+    case "switch_restore_saves":
+    case "switch_install_homebrew":
+    case "switch_pull_album": {
+      const outcome = result as SwitchTransferResult;
+      return text(outcome.ok ? outcome.message : outcome.error);
+    }
+    case "switch_choose_install_files": {
+      const chosen = result as SwitchChooseFilesResult;
+      if (!chosen.ok) return text(chosen.error);
+      return text(`Chose ${chosen.files.length} file${chosen.files.length === 1 ? "" : "s"}: ${chosen.files.map((file) => file.name).join(", ")}.`);
+    }
+    case "switch_network_install": {
+      const outcome = result as SwitchNetworkInstallResult;
+      return text(outcome.ok ? outcome.message : outcome.error);
+    }
+    case "switch_install_sigpatches": {
+      const outcome = result as SwitchSigpatchResult;
+      return text(outcome.ok ? outcome.message : outcome.error);
+    }
+    case "switch_hbmenu_fix":
+    case "doctor_fix": {
+      const outcome = result as DoctorFixOutcome;
+      const lines = [outcome.message];
+      for (const check of outcome.checks ?? []) lines.push(`${check.status.toUpperCase()} ${check.title}: ${check.explanation}`);
+      return text(lines.join("\n"));
+    }
+    case "switch_open_hbmenu": {
+      const outcome = result as SwitchActionResult;
+      return text(outcome.ok ? outcome.message : outcome.error);
+    }
+    case "doctor_list": {
+      const checks = (result as { readonly checks: readonly DoctorCheck[] }).checks;
+      if (checks.length === 0) return text("No doctor checks ran.");
+      return text(
+        checks
+          .map(
+            (check) =>
+              `${check.status.toUpperCase()} ${check.title}: ${check.explanation}${check.fixActionId === undefined ? "" : ` (fix: ${check.fixActionId})`}`,
+          )
+          .join("\n"),
+      );
+    }
+    case "doctor_check": {
+      const check = (result as { readonly check: DoctorCheck }).check;
+      return text(
+        `${check.status.toUpperCase()} ${check.title}: ${check.explanation}${check.fixActionId === undefined ? "" : ` (fix: ${check.fixActionId})`}`,
+      );
+    }
     default:
       return text(JSON.stringify(result));
   }
@@ -527,7 +748,9 @@ export function buildMcpServer(agent: AgentSession, hub: AgentHub): McpServer {
         "Start with list_devices, then screenshot or ui_tree, then act. " +
         "ui_tree numbers the elements on screen; tap_element taps one by its number. " +
         "Rooms are virtual displays for one agent: open_room starts an app in one, list_rooms shows them, close_room closes one. " +
-        "Every action tool accepts an optional display set to the room id to act in that room instead of the main screen. " +
+        "list_displays lists physical displays and open screens; start_virtual_display starts an extra virtual display with its own display id and stop_screen closes it. " +
+        "Every action tool accepts an optional display set to the room id, virtual display id or display-<n> to act on that screen instead of the main screen. " +
+        "unlock wakes the phone and enters the PIN the user saved for it; you never see the PIN and need control permission. " +
         "Macros replay saved sequences of steps: list_macros, then run_macro instead of repeating every tap. " +
         "find_element and wait_for_element find UI elements by text, resource id, content description or class, with bounds; " +
         "tap_element can tap an element by number or by those fields. " +

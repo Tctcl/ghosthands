@@ -10,6 +10,7 @@ import {
   encodeKeycode,
   encodeScroll,
   encodeSetClipboard,
+  encodeSetScreenPowerMode,
   encodeStartApp,
   encodeText,
   encodeTouch,
@@ -18,6 +19,7 @@ import {
   META_CTRL,
   MotionAction,
   POINTER_ID_GENERIC_FINGER,
+  ScreenPowerMode,
 } from "./control.js";
 import { DeviceMessageParser } from "./device-messages.js";
 import { VideoAssembler, type VideoEvent } from "./h264.js";
@@ -44,6 +46,10 @@ export interface SessionOptions {
   readonly app?: string;
   /** Creates a scrcpy virtual display with `new_display=WIDTHxHEIGHT/DPI`. */
   readonly virtualDisplay?: NewDisplayOptions;
+  /** Keeps the phone's own screen off while mirroring: no wake key, screen power off control message. */
+  readonly keepScreenOff?: boolean;
+  /** Physical Android display id to mirror (main is 0). */
+  readonly androidDisplayId?: number;
   /** Overrides the session's video size, frame rate and bit rate (used by the grid). */
   readonly video?: VideoOptions;
 }
@@ -196,7 +202,11 @@ export class ScrcpySession {
         serverVersion,
         scid,
         video,
-        this.options.virtualDisplay === undefined ? {} : { newDisplay: this.options.virtualDisplay },
+        {
+          ...(this.options.virtualDisplay === undefined ? {} : { newDisplay: this.options.virtualDisplay }),
+          ...(this.options.keepScreenOff === true ? { keepScreenOff: true } : {}),
+          ...(this.options.androidDisplayId === undefined ? {} : { displayId: this.options.androidDisplayId }),
+        },
       ),
     ]);
     this.server = server;
@@ -256,6 +266,11 @@ export class ScrcpySession {
       }
     });
     this.control.on("error", () => undefined);
+    // Connect without waking: keep the phone's own panel off with scrcpy's screen power
+    // control message (never KEYCODE_WAKEUP). power_off_on_close also covers a crash exit.
+    if (this.options.keepScreenOff === true) {
+      this.control.write(encodeSetScreenPowerMode(ScreenPowerMode.off));
+    }
     // scrcpy-server waits up to a second for the new virtual display id, so ask for the room's app
     // as soon as the control socket is open. Waiting for the first video frame could deadlock an
     // empty virtual display that only starts drawing once the app launches.

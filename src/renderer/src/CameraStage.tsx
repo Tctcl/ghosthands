@@ -22,8 +22,8 @@ export function CameraStage({
   const micLabel =
     state?.mic === true
       ? audioOnly
-        ? "Phone microphone"
-        : "Phone microphone on"
+        ? "Phone mic"
+        : "Phone mic on"
       : state?.phoneSpeaker === true
         ? "Phone audio on"
         : "No audio";

@@ -5,4 +5,5 @@ dist
 .env*
 coverage
 resources/scrcpy-server
+resources/phone-audio.dex
 resources/*.tmp

@@ -49,9 +49,11 @@ import type {
   SetClipboardRequest,
   SetOrientationRequest,
   SetOrientationResponse,
+  ListDisplaysQuery,
   StartCameraRequest,
   StartCameraResponse,
   StartScreenRequest,
+  StartVirtualDisplayRequest,
   StopCameraResponse,
   StopScreenRequest,
   SwipeRequest,
@@ -60,6 +62,7 @@ import type {
   TokenResponse,
   TypeTextRequest,
   UiTreeResponse,
+  UnlockRequest,
   UpdateMacroRequest,
   WaitForElementRequest,
   WifiConnectRequest,
@@ -270,6 +273,34 @@ export class Ghosthands {
     return this.postJson<StopCameraResponse>("/api/v1/stop-camera", request);
   }
 
+  audioSetupPlan(): Promise<JsonObject> {
+    return this.getJson<JsonObject>("/api/v1/audio/setup-plan");
+  }
+
+  audioStatus(options: SerialQuery = {}): Promise<JsonObject> {
+    return this.getJson<JsonObject>("/api/v1/audio/status", { serial: options.serial });
+  }
+
+  audioRoute(options: SerialQuery = {}): Promise<JsonObject> {
+    return this.getJson<JsonObject>("/api/v1/audio/route", { serial: options.serial });
+  }
+
+  startPhoneMic(request: SerialQuery = {}): Promise<JsonObject> {
+    return this.postJson<JsonObject>("/api/v1/audio/phone-mic/start", request);
+  }
+
+  stopPhoneMic(request: SerialQuery = {}): Promise<JsonObject> {
+    return this.postJson<JsonObject>("/api/v1/audio/phone-mic/stop", request);
+  }
+
+  startPhoneSpeaker(request: SerialQuery = {}): Promise<JsonObject> {
+    return this.postJson<JsonObject>("/api/v1/audio/phone-speaker/start", request);
+  }
+
+  stopPhoneSpeaker(request: SerialQuery = {}): Promise<JsonObject> {
+    return this.postJson<JsonObject>("/api/v1/audio/phone-speaker/stop", request);
+  }
+
   updateMacro(request: UpdateMacroRequest): Promise<SaveMacroResponse> {
     return this.postJson<SaveMacroResponse>("/api/v1/update-macro", request);
   }
@@ -280,6 +311,18 @@ export class Ghosthands {
 
   startScreen(request: StartScreenRequest): Promise<ActionResult> {
     return this.postJson<ActionResult>("/api/v1/start-screen", request);
+  }
+
+  listDisplays(options: ListDisplaysQuery = {}): Promise<JsonObject> {
+    return this.getJson<JsonObject>("/api/v1/displays", { serial: options.serial });
+  }
+
+  startVirtualDisplay(request: StartVirtualDisplayRequest = {}): Promise<JsonObject> {
+    return this.postJson<JsonObject>("/api/v1/virtual-displays", request);
+  }
+
+  unlock(request: UnlockRequest = {}): Promise<JsonObject> {
+    return this.postJson<JsonObject>("/api/v1/unlock", request);
   }
 
   stopScreen(request: StopScreenRequest): Promise<{ readonly ok: true }> {
@@ -416,6 +459,137 @@ export class Ghosthands {
 
   forgetWifiDevice(address: string): Promise<JsonObject[]> {
     return this.postJson<JsonObject[]>("/api/v1/wifi-devices/forget", { address });
+  }
+
+  switchProbe(ip: string): Promise<JsonObject> {
+    return this.getJson<JsonObject>("/api/v1/switch/probe", { ip });
+  }
+
+  switchScreenshot(ip: string): Promise<Response> {
+    return this.send("GET", "/api/v1/switch/screenshot", {
+      query: queryString({ ip }),
+      accept: "image/jpeg",
+    });
+  }
+
+  switchInput(action: JsonObject): Promise<JsonObject> {
+    return this.postJson<JsonObject>("/api/v1/switch/input", action);
+  }
+
+  switchReleaseCheck(ip?: string): Promise<JsonObject> {
+    return this.getJson<JsonObject>("/api/v1/switch/releases", { ip });
+  }
+
+  switchChooseFolder(): Promise<JsonObject> {
+    return this.postJson<JsonObject>("/api/v1/switch/choose-folder", {});
+  }
+
+  switchSdInstall(project: "atmosphere" | "hekate"): Promise<JsonObject> {
+    return this.postJson<JsonObject>("/api/v1/switch/sd-install", { project });
+  }
+
+  switchListFiles(ip: string, path: string): Promise<JsonObject> {
+    return this.getJson<JsonObject>("/api/v1/switch/files", { ip, path });
+  }
+
+  switchCopyFromSwitch(ip: string, remotePath: string, localPath: string): Promise<JsonObject> {
+    return this.postJson<JsonObject>("/api/v1/switch/copy-from", {
+      ip,
+      remote_path: remotePath,
+      local_path: localPath,
+    });
+  }
+
+  switchCopyToSwitch(ip: string, localPath: string, remotePath: string): Promise<JsonObject> {
+    return this.postJson<JsonObject>("/api/v1/switch/copy-to", {
+      ip,
+      local_path: localPath,
+      remote_path: remotePath,
+    });
+  }
+
+  switchBackupSaves(ip: string, remoteFolder?: string, localFolder?: string): Promise<JsonObject> {
+    return this.postJson<JsonObject>("/api/v1/switch/backup-saves", {
+      ip,
+      ...(remoteFolder === undefined ? {} : { remote_folder: remoteFolder }),
+      ...(localFolder === undefined ? {} : { local_folder: localFolder }),
+    });
+  }
+
+  switchRestoreSaves(ip: string, localFolder?: string, remoteFolder?: string): Promise<JsonObject> {
+    return this.postJson<JsonObject>("/api/v1/switch/restore-saves", {
+      ip,
+      ...(localFolder === undefined ? {} : { local_folder: localFolder }),
+      ...(remoteFolder === undefined ? {} : { remote_folder: remoteFolder }),
+    });
+  }
+
+  switchInstallHomebrew(ip: string, localPath: string): Promise<JsonObject> {
+    return this.postJson<JsonObject>("/api/v1/switch/install-homebrew", {
+      ip,
+      local_path: localPath,
+    });
+  }
+
+  switchPullAlbum(ip: string, localFolder?: string): Promise<JsonObject> {
+    return this.postJson<JsonObject>("/api/v1/switch/pull-album", {
+      ip,
+      ...(localFolder === undefined ? {} : { local_folder: localFolder }),
+    });
+  }
+
+  switchChooseInstallFiles(): Promise<JsonObject> {
+    return this.postJson<JsonObject>("/api/v1/switch/choose-install-files", {});
+  }
+
+  switchNetworkInstall(ip: string, localPaths?: readonly string[]): Promise<JsonObject> {
+    return this.postJson<JsonObject>("/api/v1/switch/network-install", {
+      ip,
+      ...(localPaths === undefined ? {} : { local_paths: [...localPaths] }),
+    });
+  }
+
+  switchInstallSigpatches(input: JsonObject): Promise<JsonObject> {
+    return this.postJson<JsonObject>("/api/v1/switch/sigpatches", input);
+  }
+
+  switchHbmenuFix(ip?: string): Promise<JsonObject> {
+    return this.postJson<JsonObject>("/api/v1/switch/hbmenu-fix", ip === undefined ? {} : { ip });
+  }
+
+  switchOpenHbmenu(ip: string): Promise<JsonObject> {
+    return this.postJson<JsonObject>("/api/v1/switch/open-hbmenu", { ip });
+  }
+
+  doctorList(target: { readonly kind: "android" | "switch"; readonly serial?: string | undefined; readonly ip?: string | undefined }): Promise<JsonObject> {
+    return this.getJson<JsonObject>("/api/v1/doctor", {
+      kind: target.kind,
+      serial: target.serial,
+      ip: target.ip,
+    });
+  }
+
+  doctorCheck(request: {
+    readonly kind: "android" | "switch";
+    readonly serial?: string | undefined;
+    readonly ip?: string | undefined;
+    readonly check_id: string;
+  }): Promise<JsonObject> {
+    return this.getJson<JsonObject>("/api/v1/doctor/check", {
+      kind: request.kind,
+      serial: request.serial,
+      ip: request.ip,
+      check_id: request.check_id,
+    });
+  }
+
+  doctorFix(request: {
+    readonly kind: "android" | "switch";
+    readonly serial?: string | undefined;
+    readonly ip?: string | undefined;
+    readonly fix_id: string;
+  }): Promise<JsonObject> {
+    return this.postJson<JsonObject>("/api/v1/doctor/fix", request);
   }
 
   async screenshot(options: SerialQuery = {}): Promise<Screenshot> {
