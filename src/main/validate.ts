@@ -15,6 +15,7 @@ import { CLIENT_IDS } from "./clients/clients.js";
 import { packageNameSchema, roomIdSchema, serialSchema } from "../shared/actions/schemas.js";
 import { deviceOrientationSchema } from "../shared/orientation.js";
 import { pinSchema } from "../shared/device-pins.js";
+import { isSafeAndroidPath } from "../shared/files.js";
 
 export {
   broadcastInputSchema,
@@ -310,3 +311,27 @@ export const captureResultSchema = z.union([
   }),
   z.object({ id: promptIdSchema, ok: z.literal(false), error: z.string().max(500) }),
 ]);
+
+const localBrowsePathSchema = z.string().min(1).max(1024);
+const androidBrowsePathSchema = z
+  .string()
+  .max(1024)
+  .refine(isSafeAndroidPath, "a path under /sdcard with no .. segments");
+
+/** Lists a folder inside the chosen PC root. */
+export const filesListLocalSchema = z.object({ path: localBrowsePathSchema.optional() }).strict();
+
+/** Lists a folder on the phone under /sdcard. */
+export const filesListAndroidSchema = z
+  .object({ serial: serialSchema, path: androidBrowsePathSchema })
+  .strict();
+
+/** Copies a phone path into a folder inside the chosen PC root. */
+export const filesPullAndroidSchema = z
+  .object({ serial: serialSchema, remote_path: androidBrowsePathSchema, local_dir: localBrowsePathSchema })
+  .strict();
+
+/** Copies a file or folder from the chosen PC root onto the phone. */
+export const filesPushAndroidSchema = z
+  .object({ serial: serialSchema, local_path: localBrowsePathSchema, remote_dir: androidBrowsePathSchema })
+  .strict();

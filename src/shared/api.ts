@@ -77,6 +77,7 @@ import type {
   SpeechInfo,
   WifiPairInput,
 } from "./rescue.js";
+import type { DeviceFileListResult, FileTransferResult, LocalListResult } from "./files.js";
 import type {
   BroadcastInput,
   BroadcastOutcome,
@@ -544,6 +545,17 @@ export interface GhosthandsApi {
   doctorCheck(target: DoctorTarget, checkId: string): Promise<{ readonly check: DoctorCheck }>;
   /** Applies a doctor fix by id. Fixes that write files or settings need the user's click. */
   doctorFix(target: DoctorTarget, fixId: string): Promise<DoctorFixOutcome>;
+
+  /** Lets the user choose the PC folder the file browser's right pane stays inside. */
+  filesChooseRoot(): Promise<ChooseFolderResult>;
+  /** Lists a folder inside the chosen PC folder. */
+  filesListLocal(path?: string): Promise<LocalListResult>;
+  /** Lists a folder on the phone under /sdcard. */
+  filesListAndroid(serial: string, path: string): Promise<DeviceFileListResult>;
+  /** Copies a phone path into a folder inside the chosen PC folder. Deletes nothing on the phone. */
+  filesPullAndroid(serial: string, remotePath: string, localDir: string): Promise<FileTransferResult>;
+  /** Copies a file or folder from the chosen PC folder onto the phone under /sdcard. */
+  filesPushAndroid(serial: string, localPath: string, remoteDir: string): Promise<FileTransferResult>;
 }
 
 export const IPC = {
@@ -686,4 +698,9 @@ export const IPC = {
   doctorList: "doctor:list",
   doctorCheck: "doctor:check",
   doctorFix: "doctor:fix",
+  filesChooseRoot: "files:choose-root",
+  filesListLocal: "files:list-local",
+  filesListAndroid: "files:list-android",
+  filesPullAndroid: "files:pull-android",
+  filesPushAndroid: "files:push-android",
 } as const;

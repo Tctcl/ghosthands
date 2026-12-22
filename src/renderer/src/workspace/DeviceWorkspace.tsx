@@ -241,9 +241,6 @@ export function DeviceWorkspace({
             isSwitch={isSwitch}
             reachable={reachable}
             capabilities={capabilities}
-            androidDestination={androidDestination}
-            androidDestinationError={androidDestinationError}
-            onChooseAndroidDestination={chooseAndroidDestination}
             switchFolder={switchFolder}
             onSwitchFolderChosen={onSwitchFolderChosen}
           />

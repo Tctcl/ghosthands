@@ -98,6 +98,7 @@ import type {
   SpeechInfo,
   WifiPairInput,
 } from "../shared/rescue.js";
+import type { DeviceFileListResult, FileTransferResult, LocalListResult } from "../shared/files.js";
 import type {
   SwitchActionResult,
   SwitchCapabilities,
@@ -334,6 +335,23 @@ const api: GhosthandsApi = {
     (await ipcRenderer.invoke(IPC.switchSdInstall, { project })) as SwitchSdInstallResult,
   switchListFiles: async (ip: string, path: string) =>
     (await ipcRenderer.invoke(IPC.switchListFiles, { ip, path })) as SwitchFileListResult,
+  filesChooseRoot: async () => (await ipcRenderer.invoke(IPC.filesChooseRoot)) as ChooseFolderResult,
+  filesListLocal: async (path?: string) =>
+    (await ipcRenderer.invoke(IPC.filesListLocal, path === undefined ? {} : { path })) as LocalListResult,
+  filesListAndroid: async (serial: string, path: string) =>
+    (await ipcRenderer.invoke(IPC.filesListAndroid, { serial, path })) as DeviceFileListResult,
+  filesPullAndroid: async (serial: string, remotePath: string, localDir: string) =>
+    (await ipcRenderer.invoke(IPC.filesPullAndroid, {
+      serial,
+      remote_path: remotePath,
+      local_dir: localDir,
+    })) as FileTransferResult,
+  filesPushAndroid: async (serial: string, localPath: string, remoteDir: string) =>
+    (await ipcRenderer.invoke(IPC.filesPushAndroid, {
+      serial,
+      local_path: localPath,
+      remote_dir: remoteDir,
+    })) as FileTransferResult,
   switchCopyFromSwitch: async (ip: string, remotePath: string, localPath: string) =>
     (await ipcRenderer.invoke(IPC.switchCopyFrom, {
       ip,

@@ -110,6 +110,8 @@ import {
 import type { DoctorCheck, DoctorFixOutcome, DoctorTarget } from "../shared/devices.js";
 import { displayName } from "../shared/devices.js";
 import { SwitchService } from "./devices/switch/service.js";
+import { FilesService } from "./files/service.js";
+import type { DeviceFileListResult, FileTransferResult, LocalListResult } from "../shared/files.js";
 import { detectAcpAgents, nodeAcpDetectRuntime } from "./acp/detect.js";
 import { AcpManager } from "./acp/host.js";
 import { spawnAcpProcess } from "./acp/process.js";
@@ -241,6 +243,10 @@ import {
   switchInstallHomebrewSchema,
   switchInstallSigpatchesSchema,
   switchListFilesSchema,
+  filesListLocalSchema,
+  filesListAndroidSchema,
+  filesPullAndroidSchema,
+  filesPushAndroidSchema,
   switchNetworkInstallSchema,
   switchOpenHbmenuSchema,
   switchProbeSchema,
@@ -1256,6 +1262,8 @@ const switchService = new SwitchService({
   log: (line) => console.error(line),
 });
 
+const filesService = new FilesService({ runAdb, chooseFolder: pickRescueFolder });
+
 hub = new AgentHub({
   screens,
   runAdb,
@@ -1560,6 +1568,39 @@ ipcMain.handle(IPC.switchCopyFrom, async (event, raw: unknown): Promise<SwitchTr
   const parsed = switchCopyFromSchema.safeParse(raw);
   if (!parsed.success) return { ok: false, error: firstIssue(parsed.error) };
   return switchService.copyFromSwitch(parsed.data.ip, parsed.data.remote_path, parsed.data.local_path);
+});
+
+ipcMain.handle(IPC.filesChooseRoot, async (event): Promise<ChooseFolderResult> => {
+  if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
+  return filesService.chooseRoot();
+});
+
+ipcMain.handle(IPC.filesListLocal, (event, raw: unknown): LocalListResult => {
+  if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
+  const parsed = filesListLocalSchema.safeParse(raw ?? {});
+  if (!parsed.success) return { ok: false, error: firstIssue(parsed.error) };
+  return filesService.listLocal(parsed.data.path);
+});
+
+ipcMain.handle(IPC.filesListAndroid, async (event, raw: unknown): Promise<DeviceFileListResult> => {
+  if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
+  const parsed = filesListAndroidSchema.safeParse(raw);
+  if (!parsed.success) return { ok: false, error: firstIssue(parsed.error) };
+  return filesService.listAndroid(parsed.data.serial, parsed.data.path);
+});
+
+ipcMain.handle(IPC.filesPullAndroid, async (event, raw: unknown): Promise<FileTransferResult> => {
+  if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
+  const parsed = filesPullAndroidSchema.safeParse(raw);
+  if (!parsed.success) return { ok: false, error: firstIssue(parsed.error) };
+  return filesService.pullAndroid(parsed.data.serial, parsed.data.remote_path, parsed.data.local_dir);
+});
+
+ipcMain.handle(IPC.filesPushAndroid, async (event, raw: unknown): Promise<FileTransferResult> => {
+  if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
+  const parsed = filesPushAndroidSchema.safeParse(raw);
+  if (!parsed.success) return { ok: false, error: firstIssue(parsed.error) };
+  return filesService.pushAndroid(parsed.data.serial, parsed.data.local_path, parsed.data.remote_dir);
 });
 
 ipcMain.handle(IPC.switchCopyTo, async (event, raw: unknown): Promise<SwitchTransferResult> => {
