@@ -1,58 +1,138 @@
+import { useState } from "react";
 import type { DeviceListResult } from "../../shared/api.js";
-import type { ActivityEntry } from "../../shared/agents.js";
-import type { CameraModeState } from "../../shared/camera.js";
 import type { Device } from "../../shared/devices.js";
-import { displayName, connectionKind } from "../../shared/devices.js";
-import type { DeviceHealth } from "../../shared/health.js";
+import { displayName, isReady } from "../../shared/devices.js";
+import type { DeviceLook } from "../../shared/looks.js";
+import { deviceColorValue } from "../../shared/looks.js";
 import type { Room } from "../../shared/rooms.js";
 import { MAIN_DISPLAY } from "../../shared/screen.js";
-import { FIRST_RUN_TEXT } from "./disclosure";
-import { DeviceRow, connectionLabel } from "./DeviceRow";
-import { Icon } from "./Icons";
-import { presenceOn } from "./presence";
-import { formatBitrate, type ScreenPerformance } from "./useScreenStats";
+import { connectionLabel } from "./DeviceRow";
+import { Icon, type IconName } from "./Icons";
+import { resolveDeviceLook } from "./lookUtils";
+import { DeviceIconGlyph } from "./settings/DeviceIcon";
 
-function temperatureText(value: number | undefined): string {
-  if (value === undefined) return "—";
-  return `${Number.isInteger(value) ? String(value) : value.toFixed(1)}`;
+export interface DeviceScreenOption {
+  readonly id: string;
+  readonly serial: string;
+  readonly display: string;
+  readonly label: string;
+  readonly kind: "main" | "virtual" | "camera-front" | "camera-back" | "switch";
+  readonly icon: IconName;
+  readonly room?: Room;
 }
 
+function looksLikeSwitch(device: Device): boolean {
+  return /switch/i.test(device.model ?? "") || /switch/i.test(device.serial);
+}
+
+/** The screens a device can add to the canvas: main, virtual displays, cameras or the Switch screen. */
+export function deviceScreens(device: Device, rooms: readonly Room[]): DeviceScreenOption[] {
+  if (looksLikeSwitch(device)) {
+    return [
+      {
+        id: `${device.serial}:switch`,
+        serial: device.serial,
+        display: MAIN_DISPLAY,
+        label: "Switch screen",
+        kind: "switch",
+        icon: "gamepad",
+      },
+    ];
+  }
+  const screens: DeviceScreenOption[] = [
+    {
+      id: `${device.serial}:main`,
+      serial: device.serial,
+      display: MAIN_DISPLAY,
+      label: "Main screen",
+      kind: "main",
+      icon: "phone",
+    },
+  ];
+  for (const room of rooms) {
+    if (room.serial !== device.serial) continue;
+    const display = room.fallback ? MAIN_DISPLAY : room.display;
+    screens.push({
+      id: `${device.serial}:${room.id}`,
+      serial: device.serial,
+      display,
+      label: room.fallback ? "Virtual display (main screen)" : "Virtual display",
+      kind: "virtual",
+      icon: "layers",
+      ...(room.fallback ? {} : { room }),
+    });
+  }
+  screens.push(
+    {
+      id: `${device.serial}:front-camera`,
+      serial: device.serial,
+      display: "front-camera",
+      label: "Front camera",
+      kind: "camera-front",
+      icon: "camera",
+    },
+    {
+      id: `${device.serial}:back-camera`,
+      serial: device.serial,
+      display: "back-camera",
+      label: "Back camera",
+      kind: "camera-back",
+      icon: "camera",
+    },
+  );
+  return screens;
+}
+
+/** The collapsible left sidebar: devices with their screens, and the Macros and agents section. */
 export function Sidebar({
   result,
   devices,
-  openScreens,
+  looks,
+  lookFor,
   rooms,
+  openScreens,
   selectedSerial,
-  health,
-  stats,
-  activity,
-  now,
-  camera,
   collapsed,
-  onOpen,
+  onOpenWorkspace,
+  onAddPanel,
+  onOpenMacros,
+  onOpenAgents,
   onToggleCollapse,
+  onOpenConnect,
   onOpenDevicesSettings,
 }: {
-  result: DeviceListResult | undefined;
-  devices: readonly Device[];
-  openScreens: readonly { readonly serial: string; readonly display: string }[];
-  rooms: readonly Room[];
-  selectedSerial: string | undefined;
-  health: readonly DeviceHealth[];
-  stats: Readonly<Record<string, ScreenPerformance>>;
-  activity: readonly ActivityEntry[];
-  now: number;
-  camera: CameraModeState | undefined;
-  collapsed: boolean;
-  onOpen: (serial: string, display?: string, room?: Room) => void;
-  onToggleCollapse: () => void;
-  onOpenDevicesSettings: () => void;
+  readonly result: DeviceListResult | undefined;
+  readonly devices: readonly Device[];
+  readonly looks?: Readonly<Record<string, DeviceLook>> | undefined;
+  readonly lookFor?: ((device: Device) => DeviceLook | undefined) | undefined;
+  readonly rooms: readonly Room[];
+  readonly openScreens: readonly { readonly serial: string; readonly display: string }[];
+  readonly selectedSerial?: string | undefined;
+  readonly collapsed: boolean;
+  readonly onOpenWorkspace: (serial: string) => void;
+  readonly onAddPanel: (screen: DeviceScreenOption) => void;
+  readonly onOpenMacros: () => void;
+  readonly onOpenAgents: () => void;
+  readonly onToggleCollapse: () => void;
+  readonly onOpenConnect: () => void;
+  readonly onOpenDevicesSettings: () => void;
 }) {
-  const hasOpen = (serial: string, display: string) =>
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
+
+  const lookOf = (device: Device): DeviceLook =>
+    lookFor?.(device) ?? resolveDeviceLook(device, looks);
+
+  const toggleDevice = (serial: string): void => {
+    setExpanded((current) => {
+      const next = new Set(current);
+      if (next.has(serial)) next.delete(serial);
+      else next.add(serial);
+      return next;
+    });
+  };
+
+  const isOpen = (serial: string, display: string): boolean =>
     openScreens.some((screen) => screen.serial === serial && screen.display === display);
-  const selectedDevice = devices.find((device) => device.serial === selectedSerial) ?? devices[0];
-  const selectedHealth = health.find((item) => item.serial === selectedDevice?.serial);
-  const selectedStats = selectedDevice === undefined ? undefined : stats[selectedDevice.serial];
 
   if (collapsed) {
     return (
@@ -60,7 +140,7 @@ export function Sidebar({
         <div className="side-rail">
           <button
             type="button"
-            className="icon-btn outline"
+            className="icon-btn outline rail-collapse"
             aria-label="Expand sidebar"
             aria-expanded="false"
             title="Expand sidebar (Ctrl+B)"
@@ -69,28 +149,73 @@ export function Sidebar({
             <Icon name="collapse" className="flip" />
           </button>
           <div className="rail-devices" role="group" aria-label="Devices">
+            {devices.length === 0 && (
+              <button
+                type="button"
+                className="rail-link"
+                aria-label="Connect a device"
+                title="Connect a device"
+                onClick={onOpenConnect}
+              >
+                <span className="rail-icon-wrap">
+                  <Icon name="plug" size="sm" />
+                </span>
+                <span className="rail-label">Connect</span>
+              </button>
+            )}
             {devices.map((device) => {
-              const ready = device.state === "device";
-              const present = presenceOn(device.serial, activity, now);
-              const slot = present[0]?.slot;
+              const look = lookOf(device);
+              const ready = isReady(device);
+              const name = look.nickname === "" ? displayName(device) : look.nickname;
               return (
                 <button
                   key={device.serial}
                   type="button"
                   className="rail-btn"
-                  aria-pressed={device.serial === selectedDevice?.serial}
-                  aria-label={`${displayName(device)}, ${connectionLabel(device)}${ready ? ", ready" : ""}`}
-                  title={`${displayName(device)} · ${connectionLabel(device)} · ${connectionKind(device)}`}
-                  onClick={() => onOpen(device.serial)}
+                  aria-pressed={device.serial === selectedSerial}
+                  aria-label={`${name}, ${connectionLabel(device)}${ready ? ", ready" : ""}`}
+                  title={`${name} · ${connectionLabel(device)}`}
+                  onClick={() => onOpenWorkspace(device.serial)}
                 >
-                  <Icon name="phone" size="sm" />
-                  {slot !== undefined && (
-                    <span className="rail-agents" style={{ background: `var(--agent-${slot})` }} />
-                  )}
-                  <span className={`rail-state ${ready ? "" : "warn"}`} />
+                  <span className="rail-icon-wrap" style={{ color: deviceColorValue(look.color) }}>
+                    <DeviceIconGlyph icon={look.icon} size="sm" />
+                    <span className={`rail-state ${ready ? "" : "warn"}`} />
+                  </span>
+                  <span className="rail-label">{name}</span>
                 </button>
               );
             })}
+          </div>
+          <div className="rail-section-label" aria-hidden="true">
+            Macros +
+            <br />
+            agents
+          </div>
+          <div className="rail-devices" role="group" aria-label="Macros and agents">
+            <button
+              type="button"
+              className="rail-link"
+              aria-label="Macros"
+              title="Macros"
+              onClick={onOpenMacros}
+            >
+              <span className="rail-icon-wrap rail-macros">
+                <Icon name="play" size="sm" />
+              </span>
+              <span className="rail-label">Macros</span>
+            </button>
+            <button
+              type="button"
+              className="rail-link"
+              aria-label="Agents"
+              title="Agents"
+              onClick={onOpenAgents}
+            >
+              <span className="rail-icon-wrap rail-agents-icon">
+                <Icon name="terminal" size="sm" />
+              </span>
+              <span className="rail-label">Agents</span>
+            </button>
           </div>
         </div>
       </aside>
@@ -98,8 +223,8 @@ export function Sidebar({
   }
 
   return (
-    <aside className="shell-sidebar" aria-label="Devices and live stats">
-      <div className="side-full">
+    <aside className="shell-sidebar" aria-label="Devices and workspace">
+      <div className="side-panel">
         <div className="side-head">
           <div className="side-head-title">
             <span className="label">Devices</span>
@@ -107,7 +232,7 @@ export function Sidebar({
           </div>
           <button
             type="button"
-            className="icon-btn"
+            className="icon-btn sm"
             aria-label="Collapse sidebar"
             aria-expanded="true"
             title="Collapse sidebar (Ctrl+B)"
@@ -121,114 +246,108 @@ export function Sidebar({
           <div className="side-adb-note">
             <p className="small">adb isn't working.</p>
             <button type="button" className="btn sm" onClick={onOpenDevicesSettings}>
-              Fix in Phone, video and audio
+              Fix adb in settings
             </button>
           </div>
         ) : devices.length === 0 ? (
-          <p className="side-empty small muted">No devices yet. Plug in a phone with USB debugging on.</p>
-        ) : (
-          <div className="devices" role="group" aria-label="Devices">
-            <ul className="device-list">
-              {devices.map((device) => (
-                <DeviceRow
-                  key={device.serial}
-                  device={device}
-                  selected={device.serial === selectedDevice?.serial}
-                  open={hasOpen(device.serial, MAIN_DISPLAY)}
-                  live={camera?.running === true && camera.serial === device.serial}
-                  health={health.find((item) => item.serial === device.serial)}
-                  performance={stats[device.serial]}
-                  present={presenceOn(device.serial, activity, now)}
-                  onOpen={() => onOpen(device.serial)}
-                />
-              ))}
-            </ul>
+          <div className="side-empty">
+            <p className="small muted">No devices yet. Plug in a phone with USB debugging on.</p>
+            <button type="button" className="btn sm primary" onClick={onOpenConnect}>
+              <Icon name="plug" size="sm" />
+              Connect
+            </button>
           </div>
-        )}
-
-        {rooms.length > 0 && (
-          <div className="side-rooms">
-            <div className="section-label">
-              <span>Rooms</span>
-              <span className="label-extra">{rooms.length}</span>
-            </div>
-            <ul className="room-list">
-              {rooms.map((room) => {
-                const display = room.fallback ? MAIN_DISPLAY : room.display;
-                const current = hasOpen(room.serial, display);
-                return (
-                  <li key={room.id}>
+        ) : (
+          <div className="side-devices" role="group" aria-label="Devices">
+            {devices.map((device) => {
+              const look = lookOf(device);
+              const ready = isReady(device);
+              const name = look.nickname === "" ? displayName(device) : look.nickname;
+              const screens = deviceScreens(device, rooms);
+              const isExpanded = expanded.has(device.serial);
+              return (
+                <div key={device.serial} className="side-device">
+                  <div className={device.serial === selectedSerial ? "side-device-row selected" : "side-device-row"}>
                     <button
                       type="button"
-                      className="room-row"
-                      aria-current={current}
-                      onClick={() => onOpen(room.serial, display, room.fallback ? undefined : room)}
+                      className="side-device-open"
+                      aria-current={device.serial === selectedSerial ? "true" : undefined}
+                      title={`${name} · ${connectionLabel(device)}`}
+                      onClick={() => onOpenWorkspace(device.serial)}
                     >
-                      <span className="name">{room.id}</span>
-                      <span className="chip">
-                        <span className={`dot ${room.fallback ? "warn" : "ready"}`} />
-                        {room.fallback ? "Main screen" : "Virtual"}
+                      <span className="side-device-icon" style={{ color: deviceColorValue(look.color), borderColor: deviceColorValue(look.color) }}>
+                        <DeviceIconGlyph icon={look.icon} size="sm" />
                       </span>
-                      <span className="serial code">{room.app}</span>
+                      <span className="side-device-copy">
+                        <span className="side-device-name">{name}</span>
+                        <span className="side-device-sub">{connectionLabel(device)}</span>
+                      </span>
+                      <span className={`dot ${ready ? "ecto" : "warn"}`} aria-hidden="true" />
                     </button>
-                  </li>
-                );
-              })}
-            </ul>
+                    <button
+                      type="button"
+                      className="icon-btn sm side-expand"
+                      aria-expanded={isExpanded}
+                      aria-label={isExpanded ? `Hide screens of ${name}` : `Show screens of ${name}`}
+                      title={isExpanded ? "Hide screens" : "Show screens"}
+                      onClick={() => toggleDevice(device.serial)}
+                    >
+                      <Icon name="chevron" size="xs" className={isExpanded ? "flip" : undefined} />
+                    </button>
+                  </div>
+                  {isExpanded && (
+                    <ul className="side-screens" aria-label={`Screens of ${name}`}>
+                      {screens.map((screen) => (
+                        <li key={screen.id} className="side-screen-row">
+                          <span className="side-screen-copy">
+                            <Icon name={screen.icon} size="xs" />
+                            <span className="side-screen-label">{screen.label}</span>
+                            {isOpen(screen.serial, screen.display) && (
+                              <span className="side-screen-open" title="Shown on the canvas">
+                                Open
+                              </span>
+                            )}
+                          </span>
+                          <button
+                            type="button"
+                            className="side-add-panel"
+                            title={`Add ${screen.label} of ${name} as a panel`}
+                            onClick={() => onAddPanel(screen)}
+                          >
+                            Add panel
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              );
+            })}
           </div>
         )}
 
-        <div className="side-stats">
+        <div className="side-section">
           <div className="section-label">
-            <span>Live stats</span>
-            <span className="label-extra">
-              <span className="pulse-dot" />
-              now
-            </span>
+            <span>Macros and agents</span>
           </div>
-          {selectedDevice === undefined ? (
-            <p className="small muted">Stats show when a device is selected.</p>
-          ) : (
-            <>
-              <div className="stats-grid" aria-live="off">
-                <div className="stat">
-                  <div className="stat-label">FPS</div>
-                  <div className="stat-value">{selectedStats?.fps === undefined ? "—" : selectedStats.fps}</div>
-                </div>
-                <div className="stat">
-                  <div className="stat-label">Latency</div>
-                  <div className="stat-value">
-                    {selectedStats?.latencyMs === undefined ? "—" : selectedStats.latencyMs}
-                    <small>ms</small>
-                  </div>
-                </div>
-                <div className="stat">
-                  <div className="stat-label">Bitrate</div>
-                  <div className="stat-value stat-value-sm">{formatBitrate(selectedStats?.bitrateKbps)}</div>
-                </div>
-                <div className="stat">
-                  <div className="stat-label">Battery</div>
-                  <div className="stat-value">
-                    {selectedHealth?.battery.level === undefined ? "—" : selectedHealth.battery.level}
-                    <small>%</small>
-                  </div>
-                </div>
-                <div className="stat">
-                  <div className="stat-label">Temp</div>
-                  <div className="stat-value">
-                    {temperatureText(selectedHealth?.battery.temperatureCelsius)}
-                    <small>°C</small>
-                  </div>
-                </div>
-              </div>
-              <p className="side-note">
-                <span className="pulse-dot" />
-                <span>
-                  Live stats for <strong>{displayName(selectedDevice)}</strong>. {FIRST_RUN_TEXT}
-                </span>
-              </p>
-            </>
-          )}
+          <button type="button" className="side-link" onClick={onOpenMacros}>
+            <span className="side-link-icon">
+              <Icon name="play" size="sm" />
+            </span>
+            <span className="side-link-copy">
+              <span className="side-link-title">Macros</span>
+              <span className="side-link-sub">Recorded steps</span>
+            </span>
+          </button>
+          <button type="button" className="side-link" onClick={onOpenAgents}>
+            <span className="side-link-icon">
+              <Icon name="terminal" size="sm" />
+            </span>
+            <span className="side-link-copy">
+              <span className="side-link-title">Agents</span>
+              <span className="side-link-sub">Permissions and tokens</span>
+            </span>
+          </button>
         </div>
       </div>
     </aside>

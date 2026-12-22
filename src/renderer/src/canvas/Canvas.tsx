@@ -1,0 +1,550 @@
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
+import type { PermissionPrompt } from "../../../shared/agents.js";
+import { DEFAULT_CAMERA_SETTINGS, type CameraFacing } from "../../../shared/camera.js";
+import type { DoctorTarget } from "../../../shared/devices.js";
+import { displayName, isReady } from "../../../shared/devices.js";
+import { MAIN_DISPLAY } from "../../../shared/screen.js";
+import { Icon } from "../Icons";
+import { PermissionDialog } from "../PermissionDialog";
+import type { AgentsView } from "../useAgents";
+import { useCamera } from "../useCamera";
+import { useControl } from "../useControl";
+import { useDevices } from "../useDevices";
+import { GridIcon, MonitorIcon } from "./CanvasIcons";
+import {
+  MAX_GRID,
+  MIN_GRID,
+  movePanel as movePanelInLayout,
+  nextPanelSelection,
+  resizePanel as resizePanelInLayout,
+  type CanvasDirection,
+  type CellRect,
+} from "./layout";
+import { PanelFrame, type PanelPrompt, type PanelSourceTarget } from "./PanelFrame";
+import {
+  cameraScreenRef,
+  displayForScreenRef,
+  displayScreenRef,
+} from "./screens";
+import { agentPointKey, useAgentPoints } from "./useAgentPoints";
+import { useAudioRouting } from "./useAudioRouting";
+import { useCanvasRoom } from "./useCanvasRoom";
+import { doctorTargetKey, useDoctorWarnings } from "./useDoctorWarnings";
+import type { DeviceLook } from "../../../shared/looks.js";
+import "../styles/canvas.css";
+
+export interface CanvasProps {
+  readonly roomId: string;
+  readonly agents: AgentsView;
+  /** Remembered looks keyed by device serial. */
+  readonly looks: Readonly<Record<string, DeviceLook>>;
+  readonly onOpenAudio: (deviceKey?: string) => void;
+  readonly onOpenWorkspace: (deviceKey: string) => void;
+}
+
+interface DragState {
+  readonly kind: "move" | "resize";
+  readonly panelId: string;
+  readonly pointerId: number;
+  readonly startX: number;
+  readonly startY: number;
+  readonly origin: CellRect;
+}
+
+interface DragPreview {
+  readonly kind: "move" | "resize";
+  readonly panelId: string;
+  readonly rect: CellRect;
+}
+
+const DEFAULT_GAP = 16;
+const NO_DEVICES = [] as const;
+
+function clampValue(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value));
+}
+
+function roomTitle(roomId: string): string {
+  const trimmed = roomId.trim();
+  if (trimmed === "") return "this room";
+  return `${trimmed.charAt(0).toUpperCase()}${trimmed.slice(1)}`;
+}
+
+function arrowDirection(key: string): CanvasDirection | undefined {
+  switch (key) {
+    case "ArrowLeft":
+      return "left";
+    case "ArrowRight":
+      return "right";
+    case "ArrowUp":
+      return "up";
+    case "ArrowDown":
+      return "down";
+    default:
+      return undefined;
+  }
+}
+
+function isTypingTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.isContentEditable) return true;
+  const tag = target.tagName;
+  return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
+}
+
+/** The main canvas for one room: a grid of live panels, drag to move, resize, select and zoom out. */
+export function Canvas({ roomId, agents, looks, onOpenAudio, onOpenWorkspace }: CanvasProps) {
+  const room = useCanvasRoom(roomId);
+  const result = useDevices();
+  const devices = result?.ok === true ? result.devices : NO_DEVICES;
+  const camera = useCamera();
+  const control = useControl();
+  const audio = useAudioRouting();
+  const agentPoints = useAgentPoints();
+
+  const gridRef = useRef<HTMLDivElement>(null);
+  const layoutRef = useRef(room.layout);
+  const devicesRef = useRef(devices);
+  const cameraRef = useRef(camera);
+  const controlRef = useRef(control);
+  const roomRef = useRef(room);
+  const removePanelRef = useRef(room.removePanel);
+  const movePanelRef = useRef(room.movePanel);
+  const resizePanelRef = useRef(room.resizePanel);
+  const selectRef = useRef(room.select);
+
+  useEffect(() => {
+    layoutRef.current = room.layout;
+    devicesRef.current = devices;
+    cameraRef.current = camera;
+    controlRef.current = control;
+    roomRef.current = room;
+    removePanelRef.current = room.removePanel;
+    movePanelRef.current = room.movePanel;
+    resizePanelRef.current = room.resizePanel;
+    selectRef.current = room.select;
+  });
+
+  const [dragPreview, setDragPreview] = useState<DragPreview>();
+  const dragRef = useRef<DragState | undefined>(undefined);
+  const previewRef = useRef<DragPreview | undefined>(undefined);
+  const [gridOpen, setGridOpen] = useState(false);
+  const gridButtonRef = useRef<HTMLButtonElement>(null);
+  const gridPopoverRef = useRef<HTMLDivElement>(null);
+
+  const doctorTargets = useMemo<readonly DoctorTarget[]>(() => {
+    const targets: DoctorTarget[] = [];
+    for (const device of devices) {
+      if (isReady(device)) targets.push({ kind: "android", id: device.serial });
+    }
+    for (const panel of room.panels) {
+      if (panel.screen.kind !== "switch") continue;
+      if (targets.some((target) => target.kind === "switch" && target.id === panel.screen.deviceKey)) continue;
+      targets.push({ kind: "switch", id: panel.screen.deviceKey });
+    }
+    return targets;
+  }, [devices, room.panels]);
+  const doctorWarnings = useDoctorWarnings(doctorTargets);
+
+  const deviceByKey = useMemo(() => new Map(devices.map((device) => [device.serial, device] as const)), [devices]);
+
+  // Close the grid popover on an outside click or Escape.
+  useEffect(() => {
+    if (!gridOpen) return;
+    const onPointerDown = (event: PointerEvent): void => {
+      const target = event.target;
+      if (!(target instanceof Node)) return;
+      if (gridPopoverRef.current?.contains(target) === true) return;
+      if (gridButtonRef.current?.contains(target) === true) return;
+      setGridOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === "Escape") setGridOpen(false);
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [gridOpen]);
+
+  // Arrow keys move the selection between panels unless focus is in a field or the phone.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
+      if (dragRef.current !== undefined) return;
+      if (isTypingTarget(event.target)) return;
+      const direction = arrowDirection(event.key);
+      if (direction === undefined) return;
+      const layout = layoutRef.current;
+      const next = nextPanelSelection(layout, direction);
+      if (next === undefined || next === layout.selectedId) return;
+      event.preventDefault();
+      selectRef.current(next);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
+  const beginDrag = useCallback(
+    (kind: "move" | "resize", panelId: string, event: ReactPointerEvent<HTMLElement>) => {
+      const panel = layoutRef.current.panels.find((item) => item.id === panelId);
+      if (panel === undefined) return;
+      event.preventDefault();
+      try {
+        gridRef.current?.setPointerCapture(event.pointerId);
+      } catch {
+        // Pointer capture is best effort; the window listeners still track the drag.
+      }
+      dragRef.current = {
+        kind,
+        panelId,
+        pointerId: event.pointerId,
+        startX: event.clientX,
+        startY: event.clientY,
+        origin: panel.rect,
+      };
+      const preview: DragPreview = { kind, panelId, rect: panel.rect };
+      previewRef.current = preview;
+      setDragPreview(preview);
+    },
+    [],
+  );
+  const onMoveStart = useCallback(
+    (panelId: string, event: ReactPointerEvent<HTMLElement>) => beginDrag("move", panelId, event),
+    [beginDrag],
+  );
+  const onResizeStart = useCallback(
+    (panelId: string, event: ReactPointerEvent<HTMLElement>) => beginDrag("resize", panelId, event),
+    [beginDrag],
+  );
+
+  const draggingActive = dragPreview !== undefined;
+
+  useEffect(() => {
+    if (!draggingActive) return;
+    const onPointerMove = (event: PointerEvent): void => {
+      const drag = dragRef.current;
+      if (drag === undefined || event.pointerId !== drag.pointerId) return;
+      const gridElement = gridRef.current;
+      if (gridElement === null) return;
+      const bounds = gridElement.getBoundingClientRect();
+      if (bounds.width <= 0 || bounds.height <= 0) return;
+      const grid = layoutRef.current.grid;
+      const style = getComputedStyle(gridElement);
+      const parsedGapX = Number.parseFloat(style.columnGap);
+      const parsedGapY = Number.parseFloat(style.rowGap);
+      const gapX = Number.isFinite(parsedGapX) ? parsedGapX : DEFAULT_GAP;
+      const gapY = Number.isFinite(parsedGapY) ? parsedGapY : DEFAULT_GAP;
+      const stepX = (bounds.width + gapX) / grid.cols;
+      const stepY = (bounds.height + gapY) / grid.rows;
+      if (stepX <= 0 || stepY <= 0) return;
+      const dx = (event.clientX - drag.startX) / stepX;
+      const dy = (event.clientY - drag.startY) / stepY;
+      let rect: CellRect;
+      if (drag.kind === "move") {
+        const x = clampValue(drag.origin.x + Math.round(dx), 0, grid.cols - drag.origin.w);
+        const y = clampValue(drag.origin.y + Math.round(dy), 0, grid.rows - drag.origin.h);
+        const next = movePanelInLayout(layoutRef.current, drag.panelId, x, y);
+        rect = next.panels.find((panel) => panel.id === drag.panelId)?.rect ?? drag.origin;
+      } else {
+        const w = clampValue(drag.origin.w + Math.round(dx), 1, grid.cols - drag.origin.x);
+        const h = clampValue(drag.origin.h + Math.round(dy), 1, grid.rows - drag.origin.y);
+        const next = resizePanelInLayout(layoutRef.current, drag.panelId, w, h);
+        rect = next.panels.find((panel) => panel.id === drag.panelId)?.rect ?? drag.origin;
+      }
+      const preview: DragPreview = { kind: drag.kind, panelId: drag.panelId, rect };
+      previewRef.current = preview;
+      setDragPreview(preview);
+    };
+    const finish = (event: PointerEvent): void => {
+      const drag = dragRef.current;
+      if (drag === undefined || event.pointerId !== drag.pointerId) return;
+      const preview = previewRef.current;
+      dragRef.current = undefined;
+      previewRef.current = undefined;
+      setDragPreview(undefined);
+      if (preview === undefined) return;
+      if (drag.kind === "move") movePanelRef.current(drag.panelId, preview.rect.x, preview.rect.y);
+      else resizePanelRef.current(drag.panelId, preview.rect.w, preview.rect.h);
+    };
+    window.addEventListener("pointermove", onPointerMove);
+    window.addEventListener("pointerup", finish);
+    window.addEventListener("pointercancel", finish);
+    return () => {
+      window.removeEventListener("pointermove", onPointerMove);
+      window.removeEventListener("pointerup", finish);
+      window.removeEventListener("pointercancel", finish);
+    };
+  }, [draggingActive]);
+
+  const startCamera = useCallback((serial: string, facing: CameraFacing) => {
+    const current = cameraRef.current;
+    void current
+      .start({
+        ...DEFAULT_CAMERA_SETTINGS,
+        serial,
+        audioOnly: false,
+        camera: { kind: "facing", facing },
+      })
+      .catch(() => undefined);
+  }, []);
+  const stopCamera = useCallback(() => {
+    void cameraRef.current.stop().catch(() => undefined);
+  }, []);
+
+  const switchSource = useCallback(
+    (panelId: string, target: PanelSourceTarget) => {
+      const layout = layoutRef.current;
+      const panel = layout.panels.find((item) => item.id === panelId);
+      if (panel === undefined) return;
+      const deviceKey = panel.screen.deviceKey;
+      const device = devicesRef.current.find((item) => item.serial === deviceKey);
+      const name = device === undefined ? panel.screen.title : displayName(device);
+      if (target === "screen") {
+        if (displayForScreenRef(panel.screen) !== undefined) return;
+        roomRef.current.setPanelScreen(panelId, displayScreenRef(deviceKey, MAIN_DISPLAY, name));
+        const state = cameraRef.current.state;
+        if (state?.running === true && state.serial === deviceKey) stopCamera();
+        return;
+      }
+      const facing: CameraFacing = target === "front" ? "front" : "back";
+      const kind = target === "front" ? "front-cam" : "back-cam";
+      if (panel.screen.kind !== kind) {
+        roomRef.current.setPanelScreen(panelId, cameraScreenRef(deviceKey, facing, name));
+      }
+      startCamera(deviceKey, facing);
+    },
+    [startCamera, stopCamera],
+  );
+
+  const onUserInput = useCallback((serial: string) => {
+    controlRef.current.noteUserInput(serial);
+  }, []);
+
+  const closePanel = (panelId: string): void => {
+    const panel = layoutRef.current.panels.find((item) => item.id === panelId);
+    if (panel === undefined) return;
+    const display = displayForScreenRef(panel.screen);
+    const open = agents.rooms.find(
+      (item) => item.serial === panel.screen.deviceKey && item.display === display && !item.fallback,
+    );
+    if (open !== undefined) void window.ghosthands.closeRoom(open.id);
+    removePanelRef.current(panelId);
+  };
+
+  // Permission requests go next to the agent cursor when its position on the panel is known.
+  const pendingByPanel = new Map<string, PanelPrompt[]>();
+  const fallbackPrompts: PermissionPrompt[] = [];
+  for (const prompt of agents.prompts) {
+    if (prompt.serial === "pc") {
+      fallbackPrompts.push(prompt);
+      continue;
+    }
+    const screenPanels = room.panels.filter(
+      (panel) => panel.screen.deviceKey === prompt.serial && displayForScreenRef(panel.screen) !== undefined,
+    );
+    const target =
+      screenPanels.find((panel) => panel.id === room.selectedId) ??
+      screenPanels.find((panel) => displayForScreenRef(panel.screen) === MAIN_DISPLAY) ??
+      screenPanels[0];
+    if (target === undefined) {
+      fallbackPrompts.push(prompt);
+      continue;
+    }
+    const display = displayForScreenRef(target.screen) ?? MAIN_DISPLAY;
+    const point = agentPoints.get(agentPointKey(prompt.agentName, prompt.serial, display));
+    if (point === undefined) {
+      fallbackPrompts.push(prompt);
+      continue;
+    }
+    const list = pendingByPanel.get(target.id);
+    if (list === undefined) pendingByPanel.set(target.id, [{ prompt, point }]);
+    else list.push({ prompt, point });
+  }
+  const fallbackPrompt = fallbackPrompts[0];
+
+  const panelCount = room.panels.length;
+  const isDragging = dragPreview !== undefined;
+
+  return (
+    <div className={isDragging ? "canvas-shell is-dragging" : "canvas-shell"} aria-label={`${roomTitle(roomId)} canvas`}>
+      <div
+        ref={gridRef}
+        className={panelCount === 0 ? "canvas-grid is-empty" : "canvas-grid"}
+        style={{
+          gridTemplateColumns: `repeat(${room.grid.cols}, minmax(0, 1fr))`,
+          gridTemplateRows: `repeat(${room.grid.rows}, minmax(0, 1fr))`,
+        }}
+      >
+        {panelCount === 0 && (
+          <>
+            {Array.from({ length: room.grid.rows }, (_rowIndex, rowIndex) =>
+              Array.from({ length: room.grid.cols }, (_columnIndex, columnIndex) => (
+                <div
+                  key={`cell-${columnIndex}-${rowIndex}`}
+                  className="canvas-cell"
+                  style={{ gridColumn: `${columnIndex + 1}`, gridRow: `${rowIndex + 1}` }}
+                  aria-hidden="true"
+                />
+              )),
+            )}
+            <div className="canvas-empty">
+              <span className="canvas-empty-icon" aria-hidden="true">
+                <MonitorIcon size={22} />
+              </span>
+              <h2 className="canvas-empty-title">No panels yet</h2>
+              <p className="small muted">Pick a screen in the sidebar, or drag one onto the grid.</p>
+            </div>
+          </>
+        )}
+
+        {room.panels.map((panel) => {
+          const screen = panel.screen;
+          const device = deviceByKey.get(screen.deviceKey);
+          const deviceName =
+            screen.kind === "switch"
+              ? screen.title
+              : (looks[screen.deviceKey]?.nickname ?? (device === undefined ? screen.title : displayName(device)));
+          const target: DoctorTarget =
+            screen.kind === "switch"
+              ? { kind: "switch", id: screen.deviceKey }
+              : { kind: "android", id: screen.deviceKey };
+          const warnings = doctorWarnings[doctorTargetKey(target)] ?? 0;
+          return (
+            <PanelFrame
+              key={panel.id}
+              panel={panel}
+              selected={room.selectedId === panel.id}
+              device={device}
+              deviceName={deviceName}
+              look={looks[screen.deviceKey]}
+              onClose={() => closePanel(panel.id)}
+              doctorWarnings={warnings}
+              camera={camera}
+              audio={audio}
+              control={control}
+              inlinePrompts={pendingByPanel.get(panel.id) ?? []}
+              dragging={dragPreview?.panelId === panel.id}
+              style={{
+                gridColumn: `${panel.rect.x + 1} / span ${panel.rect.w}`,
+                gridRow: `${panel.rect.y + 1} / span ${panel.rect.h}`,
+              }}
+              onSelect={(panelId) => selectRef.current(panelId)}
+              onAnswerPrompt={(id, answer) => agents.answer(id, answer)}
+              onSwitchSource={switchSource}
+              onStartCamera={startCamera}
+              onStopCamera={stopCamera}
+              onOpenAudio={(deviceKey) => onOpenAudio(deviceKey)}
+              onOpenWorkspace={onOpenWorkspace}
+              onUserInput={onUserInput}
+              onMoveStart={onMoveStart}
+              onResizeStart={onResizeStart}
+            />
+          );
+        })}
+
+        {dragPreview !== undefined && (
+          <div
+            className="canvas-drag-ghost"
+            style={{
+              gridColumn: `${dragPreview.rect.x + 1} / span ${dragPreview.rect.w}`,
+              gridRow: `${dragPreview.rect.y + 1} / span ${dragPreview.rect.h}`,
+            }}
+            aria-hidden="true"
+          />
+        )}
+      </div>
+
+      <div className="canvas-grid-chip-wrap">
+        <button
+          ref={gridButtonRef}
+          type="button"
+          className="canvas-grid-chip"
+          aria-haspopup="dialog"
+          aria-expanded={gridOpen}
+          onClick={() => setGridOpen((open) => !open)}
+        >
+          <GridIcon size={14} />
+          <span>
+            Grid {room.grid.cols} x {room.grid.rows}
+          </span>
+          <Icon name="chevron" size="xs" />
+        </button>
+        {gridOpen && (
+          <div ref={gridPopoverRef} className="canvas-grid-popover" role="dialog" aria-label="Grid size">
+            <span className="label">Grid size</span>
+            <div className="grid-size-row">
+              <span>Columns</span>
+              <div className="grid-step-group" role="group" aria-label="Columns">
+                <button
+                  type="button"
+                  className="grid-step"
+                  aria-label="Fewer columns"
+                  disabled={room.grid.cols <= MIN_GRID}
+                  onClick={() => room.setGridSize(room.grid.cols - 1, room.grid.rows)}
+                >
+                  -
+                </button>
+                <span className="grid-value" aria-live="polite">
+                  {room.grid.cols}
+                </span>
+                <button
+                  type="button"
+                  className="grid-step"
+                  aria-label="More columns"
+                  disabled={room.grid.cols >= MAX_GRID}
+                  onClick={() => room.setGridSize(room.grid.cols + 1, room.grid.rows)}
+                >
+                  +
+                </button>
+              </div>
+            </div>
+            <div className="grid-size-row">
+              <span>Rows</span>
+              <div className="grid-step-group" role="group" aria-label="Rows">
+                <button
+                  type="button"
+                  className="grid-step"
+                  aria-label="Fewer rows"
+                  disabled={room.grid.rows <= MIN_GRID}
+                  onClick={() => room.setGridSize(room.grid.cols, room.grid.rows - 1)}
+                >
+                  -
+                </button>
+                <span className="grid-value" aria-live="polite">
+                  {room.grid.rows}
+                </span>
+                <button
+                  type="button"
+                  className="grid-step"
+                  aria-label="More rows"
+                  disabled={room.grid.rows >= MAX_GRID}
+                  onClick={() => room.setGridSize(room.grid.cols, room.grid.rows + 1)}
+                >
+                  +
+                </button>
+              </div>
+            </div>
+            <p className="grid-note">Panels snap to cells. Saved for {roomTitle(roomId)}.</p>
+          </div>
+        )}
+      </div>
+
+      {fallbackPrompt !== undefined && (
+        <PermissionDialog
+          prompt={fallbackPrompt}
+          onAnswer={(answer) => agents.answer(fallbackPrompt.id, answer)}
+        />
+      )}
+    </div>
+  );
+}

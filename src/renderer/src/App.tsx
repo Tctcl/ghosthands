@@ -1,74 +1,60 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import type { ActivityEntry } from "../../shared/agents.js";
-import type { PopoutStageEvent, SettingsUpdateResult } from "../../shared/api.js";
-import type { Device } from "../../shared/devices.js";
-import { appendRecordedStep, type MacroStep } from "../../shared/macros.js";
-import type { DeviceOrientation } from "../../shared/orientation.js";
-import type { Room } from "../../shared/rooms.js";
+import type { SettingsUpdateResult } from "../../shared/api.js";
 import { DEFAULT_APP_SETTINGS, type AppSettings } from "../../shared/settings.js";
-import { MAIN_DISPLAY, screenKey, type BroadcastInput, type ScreenQuality } from "../../shared/screen.js";
-import { AgentsPanel } from "./AgentsPanel";
-import { CameraPanel } from "./CameraPanel";
+import type { Device } from "../../shared/devices.js";
+import { displayName, isReady } from "../../shared/devices.js";
+import { defaultDeviceLook } from "../../shared/looks.js";
+import { AndroidKey, MAIN_DISPLAY } from "../../shared/screen.js";
 import {
   completeSetup,
-  completeTour,
   dismissSetup,
-  dismissTour,
   firstIncompleteSetupStep,
-  isTourStepId,
-  markModeTourSeen,
   restartSetup,
-  restartTour,
   withSetupStep,
-  withTourStep,
   type SetupChoice,
   type SetupStepId,
-  type TourMode,
 } from "../../shared/onboarding.js";
+import { ActivityTimeline } from "./ActivityTimeline";
+import { buildCommandCatalog, type CommandQuickInput } from "./command/catalog";
+import { CommandBar } from "./command/CommandBar";
 import { ConnectWizard } from "./connect/ConnectWizard";
+import { captureScreenshot } from "./capture";
+import { connectionLabel } from "./DeviceRow";
+import { Icon } from "./Icons";
 import {
-  fallbackMode,
-  loadVisibleModes,
-  modeForShortcut,
-  normalizeVisibleModes,
-  saveVisibleModes,
-} from "./disclosure";
-import { GamesPanel } from "./GamesPanel";
-import { layoutReducer, loadLayout, saveLayout, type LayoutAction, type LayoutState } from "./layout";
-import { ManyPanel } from "./ManyPanel";
-import { deviceInGroup, type ManyGroup } from "./many";
-import { loadMode, saveMode, type Mode } from "./modes";
-import { panelId } from "./ModeSwitch";
-import { SetupFlow } from "./onboarding/SetupFlow";
-import { setupChoiceOption } from "./onboarding/setupChoices";
-import { TourOverlay, type TourOutcome } from "./onboarding/TourOverlay";
-import { GENERAL_TOUR_STEPS, modeTour, modeTourTitle } from "./onboarding/tourSteps";
+  layoutReducer,
+  loadLayout,
+  saveLayout,
+  storedTheme,
+  type LayoutAction,
+  type LayoutState,
+} from "./layout";
+import { lookIcon, resolveDeviceLook } from "./lookUtils";
+import { MainArea } from "./MainArea";
+import { SetupFlow, type SetupFlowProps } from "./onboarding/SetupFlow";
 import { useOnboarding } from "./onboarding/useOnboarding";
 import { PermissionDialog } from "./PermissionDialog";
-import { RescuePanel } from "./rescue/RescuePanel";
-import { SettingsDialog } from "./SettingsDialog";
-import type { SettingsPageId } from "./settingsPages";
-import { Sidebar } from "./Sidebar";
-import { Stage, type OpenScreen, type RecordingTarget } from "./Stage";
-import {
-  loadStartOptions,
-  resolveStartMode,
-  saveStartOptions,
-  type StartOptions,
-} from "./startOptions";
-import { ActivityTimeline } from "./ActivityTimeline";
+import { Sidebar, deviceScreens } from "./Sidebar";
 import { mergeTimeline, userActivityEntry } from "./timeline";
 import { TopBar } from "./TopBar";
-import { UsePanel } from "./UsePanel";
 import { useAgents } from "./useAgents";
-import { useCamera } from "./useCamera";
 import { useControl } from "./useControl";
 import { useDevices } from "./useDevices";
-import { useGames } from "./useGames";
-import { useHealth } from "./useHealth";
-import { useMacros } from "./useMacros";
-import { useOrientation } from "./useOrientation";
-import { useScreenStats } from "./useScreenStats";
+import { AgentPermissionPrompt } from "./agentchat/AgentPermissionPrompt";
+import { AskAgentPanel } from "./agentchat/AskAgentPanel";
+import { useAcpPermissions } from "./agentchat/useAcpPermissions";
+import { useDetectedAgents } from "./agentchat/useDetectedAgents";
+import { AudioRoutingView } from "./audio/AudioRoutingView";
+import { displayForScreenRef, displayScreenRef } from "./canvas/screens";
+import { useCanvasRoom } from "./canvas/useCanvasRoom";
+import { MacrosAgentsView } from "./macros/MacrosAgentsView";
+import { SettingsPage } from "./settings/SettingsPage";
+import { useDeviceLooks } from "./settings/useDeviceLooks";
+import { SETTINGS_PAGES, type SettingsPageId } from "./settingsPages";
+import { DeviceWorkspace } from "./workspace/DeviceWorkspace";
+import { isWorkspaceSection } from "./workspace/model";
+import { INITIAL_VIEW, routeReducer } from "./views/routing";
 
 /** The current time, refreshed every 15 seconds, for presence badges. */
 function useNow(): number {
@@ -80,43 +66,18 @@ function useNow(): number {
   return now;
 }
 
-function initialStartOptions(): StartOptions {
-  try {
-    return loadStartOptions(window.localStorage);
-  } catch {
-    return { startMode: "last", showWelcome: false };
-  }
-}
-
-function initialMode(options: StartOptions): Mode {
-  try {
-    const stored = loadMode(window.localStorage);
-    const visible = loadVisibleModes(window.localStorage);
-    return resolveStartMode(options, visible, stored);
-  } catch {
-    return "use";
-  }
+function prefersLight(): boolean {
+  return typeof window.matchMedia === "function" && window.matchMedia("(prefers-color-scheme: light)").matches;
 }
 
 function initialLayout(): LayoutState {
   try {
-    return loadLayout(window.localStorage);
+    const parsed = loadLayout(window.localStorage);
+    return { ...parsed, theme: storedTheme(window.localStorage, prefersLight()) };
   } catch {
-    return loadLayout({ getItem: () => null, setItem: () => undefined });
+    return { ...loadLayout({ getItem: () => null, setItem: () => undefined }), theme: prefersLight() ? "light" : "dark" };
   }
 }
-
-function initialVisibleModes(): readonly Mode[] {
-  try {
-    return loadVisibleModes(window.localStorage);
-  } catch {
-    return ["use"];
-  }
-}
-
-const NO_DEVICES: readonly Device[] = [];
-
-type ActiveTour = { readonly kind: "general" } | { readonly kind: "mode"; readonly mode: TourMode };
 
 function isTypingTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
@@ -124,171 +85,107 @@ function isTypingTarget(target: EventTarget | null): boolean {
   return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target.isContentEditable;
 }
 
+function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+const NO_DEVICES: readonly Device[] = [];
+const ROOMS = ["Studio"] as const;
+
+function toSettingsPage(section: string): SettingsPageId {
+  return SETTINGS_PAGES.find((page) => page.id === section)?.id ?? "general";
+}
+
+function SetupWithAgents(props: Omit<SetupFlowProps, "detectedAgents">) {
+  const { agents } = useDetectedAgents();
+  return <SetupFlow {...props} detectedAgents={agents} />;
+}
+
 export function App() {
   const result = useDevices();
   const devices = result?.ok === true ? result.devices : NO_DEVICES;
-  const health = useHealth();
-  const macros = useMacros();
-  const stats = useScreenStats();
   const [layout, setLayout] = useState<LayoutState>(initialLayout);
-  const [visibleModes, setVisibleModes] = useState<readonly Mode[]>(initialVisibleModes);
-  const [startOptions, setStartOptions] = useState<StartOptions>(initialStartOptions);
-  const [appSettings, setAppSettings] = useState<AppSettings>(DEFAULT_APP_SETTINGS);
-  const [mode, setMode] = useState<Mode>(() => initialMode(startOptions));
+  const [route, dispatchRoute] = useReducer(routeReducer, INITIAL_VIEW);
+  const [roomName, setRoomName] = useState("Studio");
   const { progress, update: updateOnboarding } = useOnboarding();
-  const [activeTour, setActiveTour] = useState<ActiveTour>();
-  const [settingsPage, setSettingsPage] = useState<SettingsPageId>();
   const [connectOpen, setConnectOpen] = useState(false);
+  const [commandOpen, setCommandOpen] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
-  const [popout, setPopout] = useState<PopoutStageEvent>();
-  const [group, setGroup] = useState<ManyGroup>("all");
   const [userActivity, setUserActivity] = useState<readonly ActivityEntry[]>([]);
 
-  const [recording, setRecording] = useState<RecordingTarget>();
-  const recordingRef = useRef<RecordingTarget | undefined>(undefined);
-  const recordingSession = useRef(0);
-  const recordQueue = useRef<Promise<void>>(Promise.resolve());
-  const [draftSteps, setDraftSteps] = useState<readonly MacroStep[]>([]);
-  // Screens open only when the user clicks a device or an agent with permission needs one.
-  const [openScreens, setOpenScreens] = useState<readonly OpenScreen[]>([]);
-  const [selectedKey, setSelectedKey] = useState<string>();
-  const [selectedKeys, setSelectedKeys] = useState<readonly string[]>([]);
-  const [broadcastActive, setBroadcastActive] = useState(false);
-  const [broadcastMessage, setBroadcastMessage] = useState<string>();
-  const [bulkMacroId, setBulkMacroId] = useState("");
-  const [bulkRunning, setBulkRunning] = useState(false);
-  const [bulkMessage, setBulkMessage] = useState<{ readonly ok: boolean; readonly text: string }>();
+  const room = useCanvasRoom(roomName);
+  const roomRef = useRef(room);
+  const devicesRef = useRef(devices);
+  useEffect(() => {
+    roomRef.current = room;
+    devicesRef.current = devices;
+  });
+  const deviceLooks = useDeviceLooks();
+  const looks = deviceLooks.looks;
+  const refreshLooks = deviceLooks.refresh;
+  const serialKey = devices.map((device) => `${device.serial}:${device.state}`).join(" ");
+  useEffect(() => {
+    void refreshLooks();
+  }, [serialKey, refreshLooks]);
 
-  const stopRecording = useCallback(() => {
-    recordingRef.current = undefined;
-    setRecording(undefined);
+  const panelFor = (serial: string, display: string) =>
+    roomRef.current.panels.find(
+      (panel) => panel.screen.deviceKey === serial && displayForScreenRef(panel.screen) === display,
+    );
+
+  // An agent with permission needs a screen: put it on the canvas, where the user can see it.
+  const openScreen = useCallback((serial: string, display: string = MAIN_DISPLAY) => {
+    const device = devicesRef.current.find((item) => item.serial === serial);
+    const name = device === undefined ? serial : displayName(device);
+    roomRef.current.addPanel(displayScreenRef(serial, display, name));
+    dispatchRoute({ type: "open-canvas" });
+  }, []);
+  const closeScreen = useCallback((serial: string, display: string) => {
+    const panel = panelFor(serial, display);
+    if (panel !== undefined) roomRef.current.removePanel(panel.id);
+  }, []);
+  const selectForAgent = useCallback((serial: string, display: string) => {
+    const panel = panelFor(serial, display);
+    if (panel !== undefined) roomRef.current.select(panel.id);
   }, []);
 
-  const openScreen = useCallback(
-    (serial: string, display: string = MAIN_DISPLAY, room?: Room) => {
-      const key = screenKey(serial, display);
-      setOpenScreens((list) => {
-        const index = list.findIndex((screen) => screenKey(screen.serial, screen.display) === key);
-        if (index === -1) {
-          return [...list, { serial, display, ...(room === undefined ? {} : { room }) }];
-        }
-        if (room === undefined) return list;
-        return list.map((screen, i) => (i === index ? { serial, display, room } : screen));
-      });
-      setSelectedKey(key);
-      if (
-        recordingRef.current !== undefined &&
-        (recordingRef.current.serial !== serial || recordingRef.current.display !== display)
-      ) {
-        stopRecording();
-      }
-    },
-    [stopRecording],
-  );
-
-  const closeScreen = useCallback(
-    (serial: string, display: string) => {
-      const key = screenKey(serial, display);
-      setOpenScreens((list) => list.filter((screen) => screenKey(screen.serial, screen.display) !== key));
-      setSelectedKey((selected) => (selected === key ? undefined : selected));
-      if (selectedKeys.includes(key)) {
-        const remaining = selectedKeys.filter((item) => item !== key);
-        setSelectedKeys(remaining);
-        if (remaining.length === 0) {
-          setBroadcastActive(false);
-          setBroadcastMessage(undefined);
-        }
-      }
-      if (
-        recordingRef.current !== undefined &&
-        recordingRef.current.serial === serial &&
-        recordingRef.current.display === display
-      ) {
-        stopRecording();
-      }
-    },
-    [selectedKeys, stopRecording],
-  );
-
-  const selectForAgent = useCallback(
-    (serial: string, display: string) => {
-      setSelectedKey(screenKey(serial, display));
-      if (
-        recordingRef.current !== undefined &&
-        (recordingRef.current.serial !== serial || recordingRef.current.display !== display)
-      ) {
-        stopRecording();
-      }
-    },
-    [stopRecording],
-  );
-
   const agents = useAgents(openScreen, closeScreen, selectForAgent);
-  const camera = useCamera();
   const control = useControl();
   const paused = agents.state?.paused === true;
   const now = useNow();
 
-  const changeMode = useCallback(
-    (next: Mode) => {
-      if (next !== "use" && recordingRef.current !== undefined) stopRecording();
-      if (next !== "many") {
-        setBroadcastActive(false);
-        setBroadcastMessage(undefined);
-      }
-      setMode(next);
-    },
-    [stopRecording],
+  const selectedPanel = room.panels.find((panel) => panel.id === room.selectedId) ?? room.panels[0];
+  const selectedDisplay = selectedPanel === undefined ? undefined : displayForScreenRef(selectedPanel.screen);
+  const selectedSerialOnCanvas = selectedPanel?.screen.deviceKey;
+  const selectedPanelId = selectedPanel?.id;
+  const selectedScreen = useMemo(
+    () =>
+      selectedSerialOnCanvas === undefined || selectedPanelId === undefined || selectedDisplay === undefined
+        ? undefined
+        : { serial: selectedSerialOnCanvas, display: selectedDisplay, panelId: selectedPanelId },
+    [selectedSerialOnCanvas, selectedDisplay, selectedPanelId],
   );
+  const selectedDevice =
+    devices.find((device) => device.serial === selectedPanel?.screen.deviceKey) ?? devices[0];
+  const controlSerial = selectedScreen?.serial ?? selectedDevice?.serial;
+  const controlDevice = controlSerial === undefined ? undefined : control.deviceFor(controlSerial);
+  const controlMode = controlDevice?.mode ?? "shared";
+  const deviceName = selectedDevice === undefined ? "No device" : displayName(selectedDevice);
+  const selectedLook = selectedDevice === undefined ? undefined : resolveDeviceLook(selectedDevice, looks);
+  const deviceLabel = selectedLook?.nickname ?? deviceName;
 
+  const layoutSaved = useRef(false);
   useEffect(() => {
-    try {
-      saveMode(window.localStorage, mode);
-    } catch {
-      // Storage can be unavailable; the mode still works for this window.
+    if (!layoutSaved.current) {
+      layoutSaved.current = true;
+      return;
     }
-  }, [mode]);
-
-  useEffect(() => {
-    try {
-      saveVisibleModes(window.localStorage, visibleModes);
-    } catch {
-      // Storage can be unavailable; the setting still works for this window.
-    }
-  }, [visibleModes]);
-
-  useEffect(() => {
     try {
       saveLayout(window.localStorage, layout);
     } catch {
       // Storage can be unavailable; the layout still works for this window.
     }
   }, [layout]);
-
-  useEffect(() => {
-    try {
-      saveStartOptions(window.localStorage, startOptions);
-    } catch {
-      // Storage can be unavailable; the setting still works for this window.
-    }
-  }, [startOptions]);
-
-  useEffect(() => {
-    void window.ghosthands.settingsGet().then(
-      (next) => setAppSettings(next),
-      () => undefined,
-    );
-  }, []);
-
-  const saveAppSettings = useCallback(async (next: AppSettings): Promise<SettingsUpdateResult> => {
-    try {
-      const outcome = await window.ghosthands.settingsSet(next);
-      if (outcome.ok) setAppSettings(outcome.settings);
-      return outcome;
-    } catch (error) {
-      return { ok: false, error: error instanceof Error ? error.message : String(error) };
-    }
-  }, []);
 
   useEffect(() => {
     document.documentElement.dataset.theme = layout.theme;
@@ -300,39 +197,52 @@ export function App() {
     setLayout((current) => layoutReducer(current, action));
   }, []);
 
-  const openSettings = useCallback((page: SettingsPageId) => {
-    setSettingsPage(page);
+  const onboardingChecked = useRef(false);
+  useEffect(() => {
+    if (progress === undefined || onboardingChecked.current) return;
+    onboardingChecked.current = true;
+    if (!progress.setupCompleted && !progress.setupDismissed) dispatchRoute({ type: "open-setup" });
+  }, [progress]);
+
+  const openSettings = useCallback((section?: string) => {
+    dispatchRoute({ type: "open-settings", ...(section === undefined ? {} : { section }) });
   }, []);
 
-  const selected = openScreens.find((screen) => screenKey(screen.serial, screen.display) === selectedKey) ?? openScreens[0];
-  const selectedDevice =
-    devices.find((device) => device.serial === selected?.serial) ?? devices[0];
-  const controlSerial = selected?.serial ?? selectedDevice?.serial;
-  const controlMode = controlSerial === undefined ? "shared" : control.deviceFor(controlSerial).mode;
-  const deviceName = selectedDevice === undefined ? "No device" : selectedDevice.model?.replaceAll("_", " ") ?? selectedDevice.serial;
-
-  const selectDevice = useCallback(
-    (serial: string) => {
-      openScreen(serial, MAIN_DISPLAY);
+  const openDeviceWorkspace = useCallback(
+    (serial: string, section?: string) => {
+      const device = devices.find((item) => item.serial === serial);
+      const next = section ?? (device !== undefined && isReady(device) ? "overview" : "rescue");
+      dispatchRoute({ type: "open-workspace", deviceKey: serial, section: next });
     },
-    [openScreen],
+    [devices],
   );
 
+  const openMacros = useCallback(() => dispatchRoute({ type: "open-macros" }), []);
+  const openAudio = useCallback((filter = "all") => dispatchRoute({ type: "open-audio", filter }), []);
+  const openAgents = useCallback(() => dispatchRoute({ type: "open-settings", section: "agents" }), []);
+  const openConnect = useCallback(() => setConnectOpen(true), []);
+  const openSetupAgain = useCallback(() => {
+    if (progress !== undefined) updateOnboarding(restartSetup(progress));
+    dispatchRoute({ type: "open-setup" });
+  }, [progress, updateOnboarding]);
+
   const addUserAction = useCallback(
-    (summary: string, tool = "user") => {
-      if (selected === undefined) return;
-      const name = devices.find((device) => device.serial === selected.serial);
+    (summary: string, tool = "user", ok = true) => {
+      const serial = selectedScreen?.serial ?? selectedDevice?.serial;
+      if (serial === undefined) return;
+      const device = devices.find((item) => item.serial === serial);
       const entry = userActivityEntry({
         time: new Date().toISOString(),
-        serial: selected.serial,
-        display: selected.display,
-        deviceName: name === undefined ? selected.serial : name.model?.replaceAll("_", " ") ?? name.serial,
+        serial,
+        display: selectedScreen?.display ?? MAIN_DISPLAY,
+        deviceName: device === undefined ? serial : resolveDeviceLook(device, looks).nickname,
         summary,
         tool,
+        ok,
       });
       setUserActivity((list) => [entry, ...list].slice(0, 80));
     },
-    [selected, devices],
+    [selectedScreen, selectedDevice, devices, looks],
   );
 
   const noteUserInput = useCallback(
@@ -342,145 +252,88 @@ export function App() {
     [control],
   );
 
-  const changeVisibleModes = (next: readonly Mode[]): void => {
-    const normalized = normalizeVisibleModes(next);
-    setVisibleModes(normalized);
-    if (!normalized.includes(mode)) changeMode(fallbackMode(normalized));
-  };
+  const quickSerial = selectedScreen?.serial;
+  const quickDisplay = selectedScreen?.display ?? MAIN_DISPLAY;
 
-  const completeSetupStep = useCallback(
-    (step: SetupStepId) => {
-      if (progress === undefined) return;
-      updateOnboarding(withSetupStep(progress, step));
+  const pressKey = useCallback(
+    (keycode: number, label: string) => {
+      if (quickSerial === undefined) return;
+      window.ghosthands.sendInput(quickSerial, { kind: "key", keycode, ctrl: false }, quickDisplay);
+      noteUserInput(quickSerial);
+      addUserAction(`pressed ${label}`, "key");
     },
-    [progress, updateOnboarding],
+    [quickSerial, quickDisplay, noteUserInput, addUserAction],
   );
 
-  const skipSetup = useCallback(() => {
-    if (progress === undefined) return;
-    updateOnboarding(dismissSetup(progress));
-  }, [progress, updateOnboarding]);
+  const takeScreenshot = useCallback(() => {
+    if (quickSerial === undefined) return;
+    void captureScreenshot(quickSerial, quickDisplay).then(
+      ({ data }) => {
+        const buffer = new ArrayBuffer(data.byteLength);
+        new Uint8Array(buffer).set(data);
+        const blob = new Blob([buffer], { type: "image/jpeg" });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+        link.download = `ghosthands-${deviceLabel.replace(/[^A-Za-z0-9._-]+/g, "-")}-${stamp}.jpg`;
+        link.click();
+        URL.revokeObjectURL(url);
+        addUserAction("took a screenshot", "screenshot");
+      },
+      (error: unknown) => {
+        addUserAction(`could not take a screenshot: ${errorText(error)}`, "screenshot", false);
+      },
+    );
+  }, [quickSerial, quickDisplay, deviceLabel, addUserAction]);
 
-  const finishSetup = useCallback(
-    (choice: SetupChoice) => {
-      if (progress === undefined) return;
-      const option = setupChoiceOption(choice);
-      const nextProgress = completeSetup(progress);
-      updateOnboarding(nextProgress);
-      setVisibleModes(normalizeVisibleModes([...visibleModes, ...option.modes]));
-      changeMode(option.mode);
-      if (!nextProgress.tourCompleted && !nextProgress.tourDismissed) {
-        setActiveTour({ kind: "general" });
-      }
+  const typeText = useCallback(
+    (text: string) => {
+      if (quickSerial === undefined) return;
+      const value = text.trim();
+      if (value === "") return;
+      window.ghosthands.sendInput(quickSerial, { kind: "text", text: value }, quickDisplay);
+      noteUserInput(quickSerial);
+      const count = [...value].length;
+      addUserAction(`typed ${count} character${count === 1 ? "" : "s"}`, "type_text");
     },
-    [progress, updateOnboarding, visibleModes, changeMode],
+    [quickSerial, quickDisplay, noteUserInput, addUserAction],
   );
 
-  const openGuide = useCallback(() => {
-    setSettingsPage(undefined);
-    if (progress !== undefined) updateOnboarding(restartTour(progress));
-    setActiveTour({ kind: "general" });
-  }, [progress, updateOnboarding]);
+  const sendClipboard = useCallback(
+    (action: "paste" | "copy" | "cut") => {
+      if (quickSerial === undefined) return;
+      window.ghosthands.sendInput(quickSerial, { kind: "clipboard", action }, quickDisplay);
+      noteUserInput(quickSerial);
+      const summary =
+        action === "paste"
+          ? "pasted text from this PC"
+          : action === "copy"
+            ? "copied the phone selection"
+            : "cut the phone selection";
+      addUserAction(summary, "clipboard");
+    },
+    [quickSerial, quickDisplay, noteUserInput, addUserAction],
+  );
 
-  const openSetupAgain = useCallback(() => {
-    setSettingsPage(undefined);
-    if (progress === undefined) return;
-    updateOnboarding(restartSetup(progress));
-  }, [progress, updateOnboarding]);
-
-  const finishTour = useCallback(
-    (current: ActiveTour | undefined, outcome: TourOutcome) => {
-      if (activeTour !== undefined) setActiveTour(undefined);
-      if (current === undefined || progress === undefined) return;
-      if (current.kind === "general") {
-        let next = progress;
-        for (const id of outcome.visited) {
-          if (isTourStepId(id)) next = withTourStep(next, id);
+  const unlockDevice = useCallback(() => {
+    const serial = selectedScreen?.serial;
+    if (serial === undefined) return;
+    void window.ghosthands.unlockDevice(serial).then(
+      (outcome) => {
+        if (!outcome.ok) {
+          addUserAction(outcome.error, "unlock", false);
+          return;
         }
-        next = outcome.completed ? completeTour(next) : dismissTour(next);
-        if (!outcome.completed && mode !== "use") next = markModeTourSeen(next, mode);
-        updateOnboarding(next);
-        return;
-      }
-      updateOnboarding(markModeTourSeen(progress, current.mode));
-    },
-    [activeTour, progress, updateOnboarding, mode],
-  );
-
-  useEffect(() => {
-    for (const screen of openScreens) {
-      const key = screenKey(screen.serial, screen.display);
-      const quality: ScreenQuality = mode === "many" && selectedKey !== key ? "grid" : "full";
-      void window.ghosthands.setScreenQuality(screen.serial, screen.display, quality);
-    }
-  }, [mode, selectedKey, openScreens]);
-
-  const activeSelectedKeys = selectedKeys.filter((key) =>
-    openScreens.some((screen) => screenKey(screen.serial, screen.display) === key),
-  );
-  const groupScreens = openScreens.filter((screen) =>
-    deviceInGroup(devices.find((device) => device.serial === screen.serial), screen.serial, group),
-  );
-  const selectedInGroup = activeSelectedKeys.filter((key) =>
-    groupScreens.some((screen) => screenKey(screen.serial, screen.display) === key),
-  );
-  const allSelected =
-    groupScreens.length > 0 &&
-    groupScreens.every((screen) => activeSelectedKeys.includes(screenKey(screen.serial, screen.display)));
-  const broadcasting = mode === "many" && broadcastActive && activeSelectedKeys.length > 0;
-
-  const toggleSelect = useCallback((key: string) => {
-    setSelectedKeys((current) => {
-      const next = current.includes(key) ? current.filter((item) => item !== key) : [...current, key];
-      if (next.length === 0) {
-        setBroadcastActive(false);
-        setBroadcastMessage(undefined);
-      }
-      return next;
-    });
-  }, []);
-
-  const broadcastToSelected = useCallback(
-    (input: BroadcastInput): void => {
-      const chosen = new Set(activeSelectedKeys);
-      const targets = openScreens
-        .filter((screen) => chosen.has(screenKey(screen.serial, screen.display)))
-        .map((screen) => ({ serial: screen.serial, display: screen.display }));
-      if (targets.length === 0) return;
-      void window.ghosthands.broadcastInput(targets, input).then(
-        (outcome) => {
-          const failures = outcome.results.filter((item) => !item.ok);
-          if (failures.length === 0) {
-            setBroadcastMessage(undefined);
-            return;
-          }
-          const okCount = outcome.results.length - failures.length;
-          const first = failures[0];
-          setBroadcastMessage(
-            `Input reached ${okCount} of ${outcome.results.length} selected screens.${
-              first === undefined ? "" : ` ${first.serial}: ${first.error ?? "It failed."}`
-            }`,
-          );
-        },
-        (error: unknown) => {
-          setBroadcastMessage(error instanceof Error ? error.message : String(error));
-        },
-      );
-    },
-    [openScreens, activeSelectedKeys],
-  );
-
-  const orientation = useOrientation(selected?.serial);
-  const setDeviceOrientation = orientation.setOrientation;
-  const applyGameOrientation = useCallback(
-    (next: DeviceOrientation) => {
-      void setDeviceOrientation(next);
-    },
-    [setDeviceOrientation],
-  );
-  const games = useGames(selected?.serial, mode === "games", applyGameOrientation);
-  const poppedOut =
-    popout?.open === true ? { serial: popout.serial, display: popout.display } : undefined;
+        addUserAction(
+          outcome.unlocked ? "unlocked with saved PIN" : outcome.message,
+          "unlock",
+          outcome.unlocked,
+        );
+      },
+      (error: unknown) => addUserAction(errorText(error), "unlock", false),
+    );
+  }, [selectedScreen, addUserAction]);
 
   const toggleFullscreen = useCallback(() => {
     const next = !fullscreen;
@@ -495,152 +348,65 @@ export function App() {
   }, [fullscreen]);
 
   useEffect(() => window.ghosthands.onStageFullscreenChanged((value) => setFullscreen(value)), []);
-  useEffect(
-    () =>
-      window.ghosthands.onPopoutStageChanged((event) => {
-        setPopout((current) => {
-          if (event.open) return event;
-          if (current !== undefined && current.serial === event.serial && current.display === event.display) {
-            return undefined;
-          }
-          return current;
-        });
-      }),
-    [],
+  const completeSetupStep = useCallback(
+    (step: SetupStepId) => {
+      if (progress === undefined) return;
+      updateOnboarding(withSetupStep(progress, step));
+    },
+    [progress, updateOnboarding],
   );
 
-  const startRecording = useCallback(() => {
-    if (selected === undefined) return;
-    recordingSession.current += 1;
-    const target: RecordingTarget = { serial: selected.serial, display: selected.display };
-    recordingRef.current = target;
-    setDraftSteps([]);
-    setRecording(target);
-  }, [selected]);
+  const skipSetup = useCallback(() => {
+    if (progress !== undefined) updateOnboarding(dismissSetup(progress));
+    dispatchRoute({ type: "open-canvas" });
+  }, [progress, updateOnboarding]);
 
-  const discardDraft = useCallback(() => {
-    recordingSession.current += 1;
-    recordingRef.current = undefined;
-    setRecording(undefined);
-    setDraftSteps([]);
+  const finishSetup = useCallback(
+    (choice: SetupChoice) => {
+      if (progress !== undefined) updateOnboarding(completeSetup(progress));
+      if (choice === "agents") dispatchRoute({ type: "open-settings", section: "agents" });
+      else if (choice === "automate") dispatchRoute({ type: "open-macros" });
+      else if (choice === "camera") dispatchRoute({ type: "open-audio", filter: "all" });
+      else dispatchRoute({ type: "open-canvas" });
+    },
+    [progress, updateOnboarding],
+  );
+
+  const acp = useAcpPermissions();
+  const [appSettings, setAppSettings] = useState<AppSettings>(DEFAULT_APP_SETTINGS);
+  useEffect(() => {
+    void window.ghosthands.settingsGet().then(
+      (next) => setAppSettings(next),
+      () => undefined,
+    );
   }, []);
-
-  const onRecordedStep = useCallback((step: MacroStep) => {
-    const target = recordingRef.current;
-    if (target === undefined) return;
-    const session = recordingSession.current;
-    recordQueue.current = recordQueue.current.then(async () => {
-      if (recordingSession.current !== session) return;
-      let finalStep = step;
-      if (step.kind === "tap" || step.kind === "swipe") {
-        const point = step.kind === "tap" ? step.position : step.from;
-        try {
-          const macroTarget = await window.ghosthands.macroTargetAt(target.serial, point);
-          if (macroTarget !== undefined) finalStep = { ...step, target: macroTarget };
-        } catch {
-          // Keep the stored position as the fallback.
-        }
-      }
-      if (recordingSession.current !== session) return;
-      setDraftSteps((previous) => appendRecordedStep(previous, finalStep));
-    });
-  }, []);
-
-  const userCloseScreen = (screen: OpenScreen): void => {
-    if (screen.room !== undefined && !screen.room.fallback) {
-      void window.ghosthands.closeRoom(screen.room.id);
-    }
-    closeScreen(screen.serial, screen.display);
-  };
-
-  const selectedMacro = macros.macros.find((macro) => macro.id === bulkMacroId) ?? macros.macros[0];
-  const selectedMacroId = selectedMacro?.id ?? "";
-
-  const runBulk = async (): Promise<void> => {
-    if (selectedMacro === undefined || activeSelectedKeys.length === 0) return;
-    const targets = openScreens
-      .filter((screen) => activeSelectedKeys.includes(screenKey(screen.serial, screen.display)))
-      .map((screen) => ({ serial: screen.serial, display: screen.display }));
-    if (targets.length === 0) return;
-    setBulkRunning(true);
-    setBulkMessage(undefined);
+  const saveAppSettings = useCallback(async (next: AppSettings): Promise<SettingsUpdateResult> => {
     try {
-      const outcome = await macros.runMany(targets, selectedMacro.id);
-      if (!outcome.ok) {
-        setBulkMessage({ ok: false, text: outcome.error });
-        return;
-      }
-      const okCount = outcome.results.filter((item) => item.ok).length;
-      const failures = outcome.results
-        .filter((item) => !item.ok)
-        .map((item) => {
-          const where = item.display === MAIN_DISPLAY ? item.serial : `${item.serial} (${item.display})`;
-          const failed = item.result?.failedStep;
-          const reason =
-            item.error ??
-            (failed === undefined ? "stopped early" : `step ${failed.index} (${failed.kind}): ${failed.error}`);
-          return `${where}: ${reason}`;
-        });
-      if (failures.length === 0) {
-        setBulkMessage({
-          ok: true,
-          text: `Ran ${selectedMacro.name} on ${okCount} screen${okCount === 1 ? "" : "s"}.`,
-        });
-      } else {
-        setBulkMessage({
-          ok: false,
-          text: `Ran ${selectedMacro.name} on ${okCount} of ${outcome.results.length} screens. ${failures.join("; ")}`,
-        });
-      }
-    } catch (error) {
-      setBulkMessage({ ok: false, text: error instanceof Error ? error.message : String(error) });
-    } finally {
-      setBulkRunning(false);
+      const outcome = await window.ghosthands.settingsSet(next);
+      if (outcome.ok) setAppSettings(outcome.settings);
+      return outcome;
+    } catch (cause) {
+      return { ok: false, error: errorText(cause) };
     }
-  };
+  }, []);
+  const openPanels = room.panels.flatMap((panel) => {
+    const display = displayForScreenRef(panel.screen);
+    return display === undefined ? [] : [{ serial: panel.screen.deviceKey, display }];
+  });
 
-  const pendingPrompt = agents.prompts[0];
-  const timelineEntries = mergeTimeline(agents.activity, userActivity, 120);
-  const setupOpen = progress !== undefined && !progress.setupCompleted && !progress.setupDismissed;
-  const pendingModeTour: TourMode | undefined =
-    progress !== undefined &&
-    (progress.setupCompleted || progress.setupDismissed) &&
-    settingsPage === undefined &&
-    !connectOpen &&
-    mode !== "use" &&
-    !progress.seenModeTours.includes(mode) &&
-    modeTour(mode) !== undefined
-      ? mode
-      : undefined;
-  const activeTourView: ActiveTour | undefined =
-    activeTour ?? (pendingModeTour === undefined ? undefined : { kind: "mode", mode: pendingModeTour });
-  const activeTourSteps =
-    activeTourView === undefined
-      ? undefined
-      : activeTourView.kind === "general"
-        ? GENERAL_TOUR_STEPS
-        : modeTour(activeTourView.mode);
-  const activeTourLabel =
-    activeTourView === undefined
-      ? ""
-      : activeTourView.kind === "general"
-        ? "Guide"
-        : modeTourTitle(activeTourView.mode);
-
-  const openConnect = useCallback(() => setConnectOpen(true), []);
-  const closeConnect = useCallback(() => setConnectOpen(false), []);
-
-  const openRequests = (): void => {
-    if (!visibleModes.includes("agents")) {
-      setVisibleModes(normalizeVisibleModes([...visibleModes, "agents"]));
-    }
-    changeMode("agents");
-  };
+  const togglePause = useCallback(() => {
+    void window.ghosthands.setPaused(!paused);
+  }, [paused]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
       const typing = isTypingTarget(event.target);
       const ctrl = event.ctrlKey || event.metaKey;
+      if (ctrl && !event.altKey && event.code === "KeyK") {
+        event.preventDefault();
+        setCommandOpen((open) => !open);
+        return;
+      }
       if (!ctrl && event.key === "F11") {
         event.preventDefault();
         toggleFullscreen();
@@ -649,8 +415,8 @@ export function App() {
       if (
         event.key === "Escape" &&
         fullscreen &&
-        settingsPage === undefined &&
         !connectOpen &&
+        !commandOpen &&
         !event.defaultPrevented &&
         document.pointerLockElement === null
       ) {
@@ -664,6 +430,11 @@ export function App() {
         control.setMode(controlSerial, controlMode === "you" ? "shared" : "you");
         return;
       }
+      if (ctrl && event.altKey && event.code === "KeyP") {
+        event.preventDefault();
+        togglePause();
+        return;
+      }
       if (typing) return;
       if (ctrl && event.altKey && event.code === "KeyN") {
         event.preventDefault();
@@ -672,7 +443,7 @@ export function App() {
       }
       if (ctrl && event.key === ",") {
         event.preventDefault();
-        setSettingsPage("general");
+        dispatchRoute({ type: "open-settings", section: "general" });
         return;
       }
       if (ctrl && event.code === "KeyB") {
@@ -680,20 +451,9 @@ export function App() {
         onLayoutAction({ type: "toggle-sidebar" });
         return;
       }
-      if (ctrl && /^[1-6]$/.test(event.key)) {
-        const index = Number(event.key) - 1;
-        const next = modeForShortcut(visibleModes, index);
-        if (next !== undefined) {
-          event.preventDefault();
-          changeMode(next);
-        }
-        return;
-      }
-      if (event.key === "Escape" && settingsPage === undefined && !connectOpen) {
+      if (event.key === "Escape" && route.kind === "canvas" && !connectOpen && !commandOpen) {
         const phone = document.querySelector<HTMLElement>(".phone");
-        if (phone !== null && phone.contains(document.activeElement)) {
-          phone.blur();
-        }
+        if (phone !== null && phone.contains(document.activeElement)) phone.blur();
       }
     };
     window.addEventListener("keydown", onKeyDown);
@@ -702,241 +462,257 @@ export function App() {
     controlSerial,
     controlMode,
     control,
-    visibleModes,
-    settingsPage,
+    route.kind,
     connectOpen,
-    changeMode,
-    onLayoutAction,
+    commandOpen,
     fullscreen,
+    onLayoutAction,
     toggleFullscreen,
+    togglePause,
   ]);
+
+  if (route.kind === "setup") {
+    return (
+      <SetupWithAgents
+        initialStep={progress === undefined ? "welcome" : firstIncompleteSetupStep(progress)}
+        completedSteps={progress?.setupSteps ?? []}
+        onStepComplete={completeSetupStep}
+        onSkip={skipSetup}
+        onFinish={finishSetup}
+      />
+    );
+  }
+
+  const workspaceDevice = route.kind === "workspace" ? devices.find((device) => device.serial === route.deviceKey) : undefined;
+  const workspaceLook = route.kind === "workspace"
+    ? workspaceDevice === undefined
+      ? defaultDeviceLook(route.deviceKey, undefined, "android")
+      : resolveDeviceLook(workspaceDevice, looks)
+    : undefined;
+  const timelineEntries = mergeTimeline(agents.activity, userActivity, 120);
+  const pendingPrompt = agents.prompts[0];
+
+  const quickActions: readonly CommandQuickInput[] =
+    quickSerial === undefined
+      ? []
+      : [
+          { id: "back", title: "Back", group: "panel", icon: "back", registryActionId: "key", extraKeywords: ["back button"], run: () => pressKey(AndroidKey.back, "Back") },
+          { id: "home", title: "Home", group: "panel", icon: "home", registryActionId: "key", extraKeywords: ["home button"], run: () => pressKey(AndroidKey.home, "Home") },
+          { id: "recents", title: "Recents", group: "panel", icon: "recents", registryActionId: "key", extraKeywords: ["app switcher", "recent apps"], run: () => pressKey(AndroidKey.appSwitch, "Recents") },
+          { id: "wake", title: "Wake screen", group: "panel", icon: "wake", registryActionId: "key", extraKeywords: ["wake", "power button"], run: () => pressKey(224, "Wake") },
+          { id: "volume-up", title: "Volume up", group: "panel", icon: "volume", registryActionId: "key", extraKeywords: ["volume"], run: () => pressKey(24, "Volume up") },
+          { id: "volume-down", title: "Volume down", group: "panel", icon: "volume", registryActionId: "key", extraKeywords: ["volume"], run: () => pressKey(25, "Volume down") },
+          { id: "screenshot", title: "Take a screenshot", group: "panel", icon: "camera", registryActionId: "screenshot", run: takeScreenshot },
+          {
+            id: "type-text",
+            title: `Type text on ${deviceLabel}`,
+            group: "panel",
+            icon: "keyboard",
+            registryActionId: "type_text",
+            run: () => undefined,
+            prompt: {
+              label: `Type text on ${deviceLabel}`,
+              placeholder: "Text to type on the phone",
+              submit: typeText,
+            },
+          },
+          { id: "paste", title: "Paste from PC", group: "panel", icon: "clipboard", registryActionId: "set_clipboard", extraKeywords: ["clipboard", "paste"], run: () => sendClipboard("paste") },
+          { id: "copy", title: "Copy selection", group: "panel", icon: "copy", registryActionId: "get_clipboard", extraKeywords: ["clipboard", "copy"], run: () => sendClipboard("copy") },
+          { id: "cut", title: "Cut selection", group: "panel", icon: "copy", registryActionId: "get_clipboard", extraKeywords: ["clipboard", "cut"], run: () => sendClipboard("cut") },
+          { id: "unlock", title: "Unlock with saved PIN", group: "panel", icon: "key", registryActionId: "unlock", run: unlockDevice },
+          ...(selectedScreen === undefined
+            ? []
+            : [
+                {
+                  id: "close-panel",
+                  title: "Close panel",
+                  group: "panel" as const,
+                  icon: "x" as const,
+                  registryActionId: "stop_screen",
+                  extraKeywords: ["close screen", "stop screen"],
+                  run: () => room.removePanel(selectedScreen.panelId),
+                },
+              ]),
+        ];
+
+  const commandItems = commandOpen
+    ? buildCommandCatalog({
+        quick: quickActions,
+        devices: devices.map((device) => {
+          const look = resolveDeviceLook(device, looks);
+          return {
+            serial: device.serial,
+            name: look.nickname,
+            subtitle: `Device workspace · ${connectionLabel(device)}`,
+            look,
+            keywords: [device.serial, device.model ?? "", connectionLabel(device)],
+            onOpen: () => openDeviceWorkspace(device.serial),
+          };
+        }),
+        screens: devices.flatMap((device) => {
+          const look = resolveDeviceLook(device, looks);
+          return deviceScreens(device, agents.rooms).map((screen) => ({
+            id: screen.id,
+            title: screen.label,
+            subtitle: look.nickname,
+            icon: screen.icon,
+            keywords: [look.nickname, device.serial, ...(screen.room === undefined ? [] : [screen.room.app])],
+            onAdd: () => {
+              openScreen(screen.serial, screen.display);
+            },
+          }));
+        }),
+        onOpenSettings: openSettings,
+        onOpenAudio: () => openAudio("all"),
+        onOpenMacros: openMacros,
+        onOpenSetup: openSetupAgain,
+        onOpenConnect: openConnect,
+      })
+    : [];
 
   return (
     <div
       className="shell"
       data-sidebar={layout.sidebarCollapsed ? "collapsed" : "expanded"}
-      data-panel={layout.panelHidden ? "hidden" : "shown"}
-      data-mode={mode}
+      data-view={route.kind}
       data-fullscreen={fullscreen ? "true" : "false"}
     >
       <TopBar
-        mode={mode}
-        visibleModes={visibleModes}
-        onModeChange={changeMode}
-        onVisibleModesChange={changeVisibleModes}
-        devices={devices}
-        selectedSerial={selectedDevice?.serial}
-        onDeviceSelect={selectDevice}
+        view={route}
+        workspaceLabel={workspaceLook?.nickname}
+        workspaceIcon={workspaceLook === undefined ? "phone" : lookIcon(workspaceLook.icon)}
+        roomName={roomName}
+        rooms={ROOMS}
+        onRoomChange={setRoomName}
+        onBack={() => dispatchRoute({ type: "back" })}
+        onOpenCommandBar={() => setCommandOpen(true)}
+        onOpenAudio={() => openAudio("all")}
+        onOpenConnect={openConnect}
+        onTogglePause={togglePause}
+        paused={paused}
+        requestCount={agents.prompts.length + acp.permissions.length}
+        onOpenRequests={openAgents}
         controlMode={controlMode}
         controlDisabled={controlSerial === undefined}
         onControlModeChange={(next) => {
           if (controlSerial !== undefined) control.setMode(controlSerial, next);
         }}
-        paused={paused}
-        onTogglePause={() => void window.ghosthands.setPaused(!paused)}
-        requestCount={agents.prompts.length}
-        onOpenRequests={openRequests}
-        onOpenConnect={openConnect}
-        onOpenSettings={openSettings}
-        onOpenGuide={openGuide}
+        theme={layout.theme}
+        onToggleTheme={() => onLayoutAction({ type: "set-theme", theme: layout.theme === "dark" ? "light" : "dark" })}
       />
 
       <Sidebar
         result={result}
         devices={devices}
-        openScreens={openScreens}
+        looks={looks}
         rooms={agents.rooms}
-        selectedSerial={selectedDevice?.serial}
-        health={health.health}
-        stats={stats}
-        activity={agents.activity}
-        now={now}
-        camera={camera.state}
+        openScreens={openPanels}
+        selectedSerial={controlSerial}
         collapsed={layout.sidebarCollapsed}
-        onOpen={(serial, display, room) => openScreen(serial, display ?? MAIN_DISPLAY, room)}
+        onOpenWorkspace={(serial) => openDeviceWorkspace(serial)}
+        onAddPanel={(screen) => openScreen(screen.serial, screen.display)}
+        onOpenMacros={openMacros}
+        onOpenAgents={openAgents}
         onToggleCollapse={() => onLayoutAction({ type: "toggle-sidebar" })}
-        onOpenDevicesSettings={() => openSettings("phone")}
+        onOpenConnect={openConnect}
+        onOpenDevicesSettings={() => openSettings("devices")}
       />
 
-      <div className="shell-workspace">
-        <Stage
-          mode={mode}
-          devices={devices}
-          result={result}
-          openScreens={openScreens}
-          selected={selected}
-          selectedDevice={selectedDevice}
-          health={health.health}
-          agents={agents}
-          now={now}
-          paused={paused}
-          control={control}
-          setControlMode={(serial, next) => control.setMode(serial, next)}
-          activeSelectedKeys={activeSelectedKeys}
-          onToggleSelect={toggleSelect}
-          broadcasting={broadcasting}
-          onBroadcastInput={broadcastToSelected}
-          onCloseScreen={userCloseScreen}
-          onOpenConnect={openConnect}
-          onUserInput={noteUserInput}
-          recordingTarget={recording}
-          onRecordedStep={onRecordedStep}
-          games={games}
-          camera={camera}
-          macros={macros}
-          layout={layout}
-          onLayoutAction={onLayoutAction}
-          group={group}
-          onOpenDevicesSettings={() => openSettings("phone")}
-          fullscreen={fullscreen}
-          onToggleFullscreen={toggleFullscreen}
-          onTogglePause={() => void window.ghosthands.setPaused(!paused)}
-          orientation={orientation}
-          poppedOut={poppedOut}
-        />
-
-        {!layout.panelHidden && (
-          <aside
-            className="shell-mode-panel"
-            id={panelId(mode)}
-            role="tabpanel"
-            aria-labelledby={`mode-tab-${mode}`}
-            aria-label="Mode panel"
-            data-tour="mode-panel"
-          >
-            {mode === "use" && (
-              <UsePanel
-                serial={selected?.serial}
-                display={selected?.display}
-                deviceName={deviceName}
-                devices={devices}
-                macros={macros}
-                recording={
-                  recording !== undefined &&
-                  selected !== undefined &&
-                  recording.serial === selected.serial &&
-                  recording.display === selected.display
-                }
-                draftSteps={draftSteps}
-                onStartRecording={startRecording}
-                onStopRecording={stopRecording}
-                onDraftStepsChange={setDraftSteps}
-                onDiscardDraft={discardDraft}
-                onRotate={() => onLayoutAction({ type: "toggle-rotate" })}
-                onUserAction={addUserAction}
-              />
-            )}
-            {mode === "agents" && (
-              <AgentsPanel
-                state={agents.state}
-                prompts={agents.prompts}
-                activity={agents.activity}
-                now={now}
-                onAnswer={(id, answer) => agents.answer(id, answer)}
-                onConfigureAgents={() => openSettings("agents")}
-              />
-            )}
-            {mode === "camera" && (
-              <CameraPanel
-                devices={devices}
-                result={result}
-                camera={camera}
-                preferredSerial={selectedDevice?.serial}
-                settings={appSettings}
-              />
-            )}
-            {mode === "games" && <GamesPanel games={games} orientation={orientation} />}
-            {mode === "rescue" && <RescuePanel devices={devices} result={result} macros={macros} />}
-            {mode === "many" && (
-              <ManyPanel
-                openCount={groupScreens.length}
-                selectedCount={selectedInGroup.length}
-                allSelected={allSelected}
-                group={group}
-                onGroupChange={setGroup}
-                onSelectAll={() => {
-                  setSelectedKeys(groupScreens.map((screen) => screenKey(screen.serial, screen.display)));
-                }}
-                onClearSelection={() => {
-                  setSelectedKeys([]);
-                  setBroadcastActive(false);
-                  setBroadcastMessage(undefined);
-                }}
-                macros={macros}
-                selectedMacroId={selectedMacroId}
-                onSelectMacro={setBulkMacroId}
-                bulkRunning={bulkRunning}
-                bulkMessage={bulkMessage}
-                onRunBulk={() => void runBulk()}
-                broadcasting={broadcasting}
-                broadcastMessage={broadcastMessage}
-                onToggleBroadcast={() => {
-                  setBroadcastMessage(undefined);
-                  setBroadcastActive((current) => (activeSelectedKeys.length === 0 ? false : !current));
-                }}
-                health={health.health}
-              />
-            )}
-          </aside>
+      <main className="shell-main">
+        {route.kind === "canvas" && (
+          <MainArea
+            roomId={roomName}
+            agents={agents}
+            looks={looks}
+            onOpenAudio={(deviceKey) => openAudio(deviceKey ?? "all")}
+            onOpenWorkspace={(deviceKey) => openDeviceWorkspace(deviceKey)}
+          />
         )}
-      </div>
+        {route.kind === "workspace" && (
+          <DeviceWorkspace
+            key={route.deviceKey}
+            deviceKey={route.deviceKey}
+            {...(isWorkspaceSection(route.section) ? { section: route.section } : {})}
+            onSection={(section) => dispatchRoute({ type: "open-workspace", deviceKey: route.deviceKey, section })}
+            onBack={() => dispatchRoute({ type: "back" })}
+          />
+        )}
+        {route.kind === "audio" && (
+          <AudioRoutingView
+            {...(route.filter === "all" ? {} : { filterDeviceKey: route.filter })}
+            onBack={() => dispatchRoute({ type: "back" })}
+          />
+        )}
+        {route.kind === "macros" && <MacrosAgentsView onBack={() => dispatchRoute({ type: "back" })} />}
+        {route.kind === "settings" && (
+          <SettingsPage
+            section={toSettingsPage(route.section)}
+            onSection={openSettings}
+            agents={agents}
+            looks={deviceLooks}
+            now={now}
+            layout={layout}
+            onLayoutAction={onLayoutAction}
+            appSettings={appSettings}
+            onSaveSettings={saveAppSettings}
+            adbError={result?.ok === false ? result.error : undefined}
+            onShowSetup={openSetupAgain}
+          />
+        )}
+      </main>
 
-      <ActivityTimeline
-        activity={timelineEntries}
-        collapsed={layout.timelineCollapsed}
-        onToggleCollapse={() => onLayoutAction({ type: "toggle-timeline" })}
-      />
-
-      {pendingPrompt !== undefined && (
-        <PermissionDialog prompt={pendingPrompt} onAnswer={(answer) => agents.answer(pendingPrompt.id, answer)} />
-      )}
-
-      {settingsPage !== undefined && (
-        <SettingsDialog
-          page={settingsPage}
-          onPageChange={setSettingsPage}
-          onClose={() => setSettingsPage(undefined)}
-          agents={agents}
-          now={now}
-          layout={layout}
-          onLayoutAction={onLayoutAction}
-          startOptions={startOptions}
-          onStartOptionsChange={setStartOptions}
-          appSettings={appSettings}
-          onSaveSettings={saveAppSettings}
-          adbError={result?.ok === false ? result.error : undefined}
-          onShowGuide={openGuide}
-          onShowSetup={openSetupAgain}
-        />
-      )}
-
-      {connectOpen && (
-        <ConnectWizard
-          onClose={closeConnect}
-          onOpenAdbSettings={() => {
-            setConnectOpen(false);
-            setSettingsPage("phone");
+      {route.kind === "canvas" && (
+        <ActivityTimeline
+          activity={timelineEntries}
+          collapsed={layout.timelineCollapsed}
+          onToggleCollapse={() => onLayoutAction({ type: "toggle-timeline" })}
+          lookFor={(serial, fallbackName) => {
+            const device = devices.find((item) => item.serial === serial);
+            return device === undefined
+              ? defaultDeviceLook(serial, fallbackName, "android")
+              : resolveDeviceLook(device, looks);
           }}
         />
       )}
 
-      {setupOpen && progress !== undefined && (
-        <SetupFlow
-          initialStep={firstIncompleteSetupStep(progress)}
-          completedSteps={progress.setupSteps}
-          onStepComplete={completeSetupStep}
-          onSkip={skipSetup}
-          onFinish={finishSetup}
+      {commandOpen && (
+        <CommandBar
+          open={commandOpen}
+          onClose={() => setCommandOpen(false)}
+          items={commandItems}
+          contextLabel={deviceLabel}
+          askAgent={<AskAgentPanel onClose={() => setCommandOpen(false)} />}
         />
       )}
 
-      {activeTourView !== undefined && activeTourSteps !== undefined && activeTourSteps.length > 0 && (
-        <TourOverlay
-          key={activeTourView.kind === "general" ? "general" : `mode-${activeTourView.mode}`}
-          steps={activeTourSteps}
-          label={activeTourLabel}
-          onDone={(outcome) => finishTour(activeTourView, outcome)}
+      {acp.permissions.length > 0 && (
+        <div className="acp-prompts">
+          {acp.permissions.map((request) => (
+            <AgentPermissionPrompt key={request.requestId} request={request} onRespond={acp.respondPermission} />
+          ))}
+        </div>
+      )}
+
+      {route.kind !== "canvas" && pendingPrompt !== undefined && (
+        <PermissionDialog prompt={pendingPrompt} onAnswer={(answer) => agents.answer(pendingPrompt.id, answer)} />
+      )}
+
+      {connectOpen && (
+        <ConnectWizard
+          onClose={() => setConnectOpen(false)}
+          onOpenAdbSettings={() => {
+            setConnectOpen(false);
+            dispatchRoute({ type: "open-settings", section: "devices" });
+          }}
         />
       )}
-    </div>);
+
+      {route.kind === "canvas" && fullscreen && (
+        <button type="button" className="fs-exit" onClick={toggleFullscreen}>
+          <Icon name="x" size="sm" />
+          Exit fullscreen
+        </button>
+      )}
+    </div>
+  );
 }

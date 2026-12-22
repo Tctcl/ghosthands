@@ -7,6 +7,7 @@ import {
   panelsVisible,
   parseLayout,
   saveLayout,
+  storedTheme,
 } from "./layout";
 import type { ModeStorage } from "./modes";
 
@@ -98,5 +99,12 @@ describe("layout storage", () => {
     };
     expect(loadLayout(broken)).toEqual(DEFAULT_LAYOUT);
     expect(() => saveLayout(broken, DEFAULT_LAYOUT)).not.toThrow();
+  });
+
+  it("uses the stored theme, otherwise the system preference", () => {
+    expect(storedTheme(fakeStorage(), true)).toBe("light");
+    expect(storedTheme(fakeStorage(), false)).toBe("dark");
+    expect(storedTheme(fakeStorage({ [LAYOUT_STORAGE_KEY]: JSON.stringify({ theme: "dark" }) }), true)).toBe("dark");
+    expect(storedTheme(fakeStorage({ [LAYOUT_STORAGE_KEY]: JSON.stringify({ theme: "light" }) }), false)).toBe("light");
   });
 });

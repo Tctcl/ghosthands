@@ -7,6 +7,15 @@ import type {
   PermissionAnswer,
 } from "./agents.js";
 import type {
+  AcpAgentInfo,
+  AcpEvent,
+  AcpPermissionResponse,
+  AcpPromptRequest,
+  AcpPromptResult,
+  AcpStartRequest,
+  AcpStartResult,
+} from "./acp.js";
+import type {
   AudioSetupPlan,
   AudioStateEvent,
   AudioStatus,
@@ -77,6 +86,7 @@ import type {
   ScreenQuality,
 } from "./screen.js";
 import type { DeviceOrientation } from "./orientation.js";
+import type { DeviceLook, LooksResult } from "./looks.js";
 import type { WifiDevice } from "./wifi.js";
 import type { AppSettings } from "./settings.js";
 import type { OnboardingProgress } from "./onboarding.js";
@@ -253,7 +263,27 @@ export interface DevicePinSetRequest {
 
 export type DevicePinResult = { readonly ok: true } | { readonly ok: false; readonly error: string };
 
+/** Typed bridge for in-app agents over ACP. Prompts and agent messages stay in memory, never disk logs. */
+export interface AcpApi {
+  /** Lists the known ACP agents and whether each is installed. */
+  detect(): Promise<AcpAgentInfo[]>;
+  /** Starts a detected agent and creates its session with a Ghosthands MCP server. */
+  start(request: AcpStartRequest): Promise<AcpStartResult>;
+  /** Sends one request to a running session; resolves when that turn ends. */
+  prompt(request: AcpPromptRequest): Promise<AcpPromptResult>;
+  /** Sends session/cancel for the current turn and cancels pending permission prompts. */
+  cancel(sessionId: string): Promise<void>;
+  /** Sends session/cancel and kills the agent process. */
+  stop(sessionId: string): Promise<void>;
+  /** Answers a session/request_permission prompt. Omit optionId to cancel it. */
+  respondPermission(response: AcpPermissionResponse): Promise<void>;
+  /** Subscribes to session snapshots, message chunks and permission prompts; returns the unsubscribe function. */
+  onUpdate(listener: (event: AcpEvent) => void): () => void;
+}
+
 export interface GhosthandsApi {
+  /** In-app agents over the Agent Client Protocol (ACP). */
+  acp: AcpApi;
   listDevices(): Promise<DeviceListResult>;
   /** Checks whether the one-click adb download is available and whether Google's terms were accepted. */
   adbSetupInfo(): Promise<AdbSetupInfo>;
@@ -363,6 +393,12 @@ export interface GhosthandsApi {
   settingsGet(): Promise<AppSettings>;
   /** Validates and saves video and audio defaults. */
   settingsSet(settings: AppSettings): Promise<SettingsUpdateResult>;
+  /** Remembered device looks by hardware id, mapped to connection serials. */
+  looks: {
+    list(): Promise<LooksResult>;
+    set(look: DeviceLook): Promise<LooksResult>;
+    forget(hardwareId: string): Promise<LooksResult>;
+  };
   /** Action log location and size. */
   logsInfo(): Promise<ActionLogInfo | undefined>;
   /** Deletes the action log file. */
@@ -407,6 +443,8 @@ export interface GhosthandsApi {
   audioSetupPlan(): Promise<AudioSetupPlan>;
   /** Reports the audio setup plan, Phone mic and Phone speaker state, and the phone's audio route. */
   audioStatus(serial?: string): Promise<AudioStatus>;
+  /** Reports Phone mic and Phone speaker state without scanning PC audio devices. */
+  audioState(): Promise<AudioStateEvent>;
   /** Reports where the phone is playing audio, such as a Bluetooth headset. */
   audioRoute(serial?: string): Promise<PhoneAudioRoute>;
   /** Routes the phone microphone to CABLE Input or the Ghosthands phone mic source. */
@@ -558,12 +596,22 @@ export const IPC = {
   captureResult: "agents:capture",
   copyText: "agents:copy",
   agentsEvent: "agents:event",
+  acpDetect: "acp:detect",
+  acpStart: "acp:start",
+  acpPrompt: "acp:prompt",
+  acpCancel: "acp:cancel",
+  acpStop: "acp:stop",
+  acpPermission: "acp:permission",
+  acpEvent: "acp:event",
   clientsList: "clients:list",
   clientsConfigure: "clients:configure",
   clientsRemove: "clients:remove",
   clientsPreview: "clients:preview",
   settingsGet: "settings:get",
   settingsSet: "settings:set",
+  looksList: "looks:list",
+  looksSet: "looks:set",
+  looksForget: "looks:forget",
   logsInfo: "logs:info",
   logsClear: "logs:clear",
   macrosList: "macros:list",
@@ -590,6 +638,7 @@ export const IPC = {
   audioStatus: "audio:status",
   audioRoute: "audio:route",
   audioEvent: "audio:event",
+  audioState: "audio:state",
   phoneMicStart: "audio:phone-mic-start",
   phoneMicStop: "audio:phone-mic-stop",
   phoneSpeakerStart: "audio:phone-speaker-start",

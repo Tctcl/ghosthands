@@ -1,6 +1,9 @@
 import { useState } from "react";
 import type { ActivityEntry } from "../../shared/agents.js";
+import type { DeviceLook } from "../../shared/looks.js";
+import { defaultDeviceLook, deviceColorValue } from "../../shared/looks.js";
 import { Icon } from "./Icons";
+import { lookIcon } from "./lookUtils";
 import {
   actorOf,
   filterTimeline,
@@ -8,25 +11,36 @@ import {
   readableAction,
   timelineActorLabel,
   timelineEmptyMessage,
-  timelineResult,
   TIMELINE_FILTER_LABELS,
   TIMELINE_FILTERS,
   type TimelineFilter,
 } from "./timeline";
 
-/** The bottom activity timeline: newest first, filters by actor, collapses to one line. */
+function resultLabel(entry: ActivityEntry): string {
+  if (entry.paused === true) return "Paused";
+  if (entry.held === true) return "Held";
+  if (!entry.ok) return "Failed";
+  return "ok";
+}
+
+/** The bottom activity strip: newest first, filters by actor, collapses to one line. */
 export function ActivityTimeline({
   activity,
   collapsed,
   onToggleCollapse,
+  lookFor,
 }: {
-  activity: readonly ActivityEntry[];
-  collapsed: boolean;
-  onToggleCollapse: () => void;
+  readonly activity: readonly ActivityEntry[];
+  readonly collapsed: boolean;
+  readonly onToggleCollapse: () => void;
+  readonly lookFor?: ((serial: string, deviceName: string) => DeviceLook) | undefined;
 }) {
   const [filter, setFilter] = useState<TimelineFilter>("all");
   const rows = filterTimeline(activity, filter);
   const latest = activity[0];
+
+  const deviceLook = (entry: ActivityEntry): DeviceLook =>
+    lookFor?.(entry.serial, entry.deviceName) ?? defaultDeviceLook(entry.serial, entry.deviceName, "android");
 
   return (
     <footer
@@ -44,10 +58,17 @@ export function ActivityTimeline({
           title={collapsed ? "Expand activity timeline" : "Collapse activity timeline"}
           onClick={onToggleCollapse}
         >
-          <Icon name="timeline" size="sm" />
           <span className="timeline-title">Activity</span>
           <Icon name="chevron" size="xs" className={collapsed ? "flip" : undefined} />
         </button>
+
+        {collapsed && (
+          <span className="timeline-preview small muted">
+            {latest === undefined
+              ? "No activity yet. Actions from you, agents and scripts appear here."
+              : `${formatTimelineTime(latest.time)} · ${timelineActorLabel(latest)} · ${readableAction(latest)}`}
+          </span>
+        )}
 
         {!collapsed && (
           <div className="tl-filters" role="group" aria-label="Filter activity">
@@ -64,18 +85,6 @@ export function ActivityTimeline({
             ))}
           </div>
         )}
-
-        {collapsed && (
-          <span className="timeline-preview small muted">
-            {latest === undefined
-              ? "No activity yet"
-              : `${formatTimelineTime(latest.time)} · ${timelineActorLabel(latest)} · ${readableAction(latest)}`}
-          </span>
-        )}
-
-        <div className="timeline-meta">
-          <span className="small muted">Newest first · text redacted</span>
-        </div>
       </div>
 
       {!collapsed && (
@@ -85,7 +94,9 @@ export function ActivityTimeline({
           ) : (
             rows.slice(0, 40).map((entry, index) => {
               const actor = actorOf(entry);
-              const result = timelineResult(entry);
+              const look = deviceLook(entry);
+              const result = resultLabel(entry);
+              const actorColor = actor === "you" ? "var(--ink)" : `var(--agent-${entry.slot})`;
               const resultClass =
                 entry.paused === true || entry.held === true
                   ? "tl-result held"
@@ -93,24 +104,22 @@ export function ActivityTimeline({
                     ? "tl-result"
                     : "tl-result failed";
               return (
-                <div key={`${entry.time}-${entry.agentName}-${index}`} className="tl-row" data-actor={actor}>
+                <div key={`${entry.time}-${entry.agentName}-${index}`} className="tl-row">
                   <span className="tl-time code">{formatTimelineTime(entry.time)}</span>
-                  <span className={`actor actor-${actor}`}>
-                    <span
-                      className="actor-dot"
-                      style={{
-                        background:
-                          actor === "you"
-                            ? "var(--lantern)"
-                            : `var(--agent-${entry.slot})`,
-                      }}
-                    />
-                    {actor === "script" && <span className="actor-kind">script</span>}
+                  <span className="tl-actor" style={{ color: actorColor }}>
                     {timelineActorLabel(entry)}
                   </span>
                   <span className="tl-action">
                     {readableAction(entry)}
-                    <span className="muted"> · {entry.display === undefined || entry.display === "main" ? entry.deviceName : `${entry.deviceName} (${entry.display})`}</span>
+                    {entry.display !== undefined && entry.display !== "main" && entry.display !== "switch-screen" && (
+                      <span className="tl-display"> · {entry.display}</span>
+                    )}
+                  </span>
+                  <span className="tl-device">
+                    <span className="tl-device-icon" style={{ color: deviceColorValue(look.color) }}>
+                      <Icon name={lookIcon(look.icon)} size="xs" />
+                    </span>
+                    <span className="tl-device-name">{look.nickname === "" ? entry.deviceName : look.nickname}</span>
                   </span>
                   <span className={resultClass}>{result}</span>
                 </div>

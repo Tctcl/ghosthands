@@ -1,0 +1,344 @@
+import { describe, expect, it } from "vitest";
+import {
+  addPanel,
+  clampGrid,
+  DEFAULT_GRID,
+  DEFAULT_ROOM_LAYOUT,
+  loadRoomLayout,
+  movePanel,
+  nextPanelSelection,
+  parseRoomLayout,
+  preferredPanelSize,
+  rectsOverlap,
+  removePanel,
+  resizePanel,
+  ROOM_STORAGE_PREFIX,
+  roomStorageKey,
+  saveRoomLayout,
+  selectPanel,
+  serializeRoomLayout,
+  setGridSize,
+  setPanelScreen,
+  type CanvasPanel,
+  type CanvasStorage,
+  type GridSize,
+  type RoomLayout,
+} from "./layout";
+import { displayScreenRef, cameraScreenRef, switchScreenRef, type ScreenRef } from "./screens";
+
+const PIXEL = displayScreenRef("PIXEL", "main", "Pixel 7 Pro");
+const PIXEL_VIRTUAL = displayScreenRef("PIXEL", "virtual-1", "Pixel 7 Pro");
+const PIXEL_FRONT = cameraScreenRef("PIXEL", "front", "Pixel 7 Pro");
+const PIXEL_BACK = cameraScreenRef("PIXEL", "back", "Pixel 7 Pro");
+const SWITCH = switchScreenRef("192.168.1.50", "Nintendo Switch");
+const SWITCH_2 = switchScreenRef("192.168.1.51", "Nintendo Switch");
+
+function panel(id: string, screen: ScreenRef, x: number, y: number, w: number, h: number, pinned = false): CanvasPanel {
+  return { id, screen, rect: { x, y, w, h }, pinned };
+}
+
+function layoutOf(grid: GridSize, panels: readonly CanvasPanel[], selectedId?: string): RoomLayout {
+  return { grid, panels, ...(selectedId === undefined ? {} : { selectedId }) };
+}
+
+function fakeStorage(initial: Record<string, string> = {}): CanvasStorage & { readonly values: Record<string, string> } {
+  const values: Record<string, string> = { ...initial };
+  return {
+    values,
+    getItem: (key) => values[key] ?? null,
+    setItem: (key, value) => {
+      values[key] = value;
+    },
+  };
+}
+
+function noOverlap(panels: readonly CanvasPanel[]): boolean {
+  for (let i = 0; i < panels.length; i++) {
+    for (let j = i + 1; j < panels.length; j++) {
+      const a = panels[i];
+      const b = panels[j];
+      if (a !== undefined && b !== undefined && rectsOverlap(a.rect, b.rect)) return false;
+    }
+  }
+  return true;
+}
+
+describe("grid basics", () => {
+  it("starts with a 4 x 3 grid and no panels", () => {
+    expect(DEFAULT_GRID).toEqual({ cols: 4, rows: 3 });
+    expect(DEFAULT_ROOM_LAYOUT).toEqual({ grid: { cols: 4, rows: 3 }, panels: [] });
+  });
+
+  it("clamps grid sizes to whole cells in range", () => {
+    expect(clampGrid({ cols: 0, rows: 99 })).toEqual({ cols: 1, rows: 8 });
+    expect(clampGrid({ cols: 4.6, rows: 3.2 })).toEqual({ cols: 5, rows: 3 });
+    expect(clampGrid({ cols: Number.NaN, rows: 2 })).toEqual({ cols: DEFAULT_GRID.cols, rows: 2 });
+  });
+
+  it("gives phone screens a taller preferred size and virtual screens a wide one", () => {
+    expect(preferredPanelSize(PIXEL)).toEqual({ w: 1, h: 2 });
+    expect(preferredPanelSize(PIXEL_VIRTUAL)).toEqual({ w: 2, h: 1 });
+    expect(preferredPanelSize(PIXEL_FRONT)).toEqual({ w: 1, h: 2 });
+    expect(preferredPanelSize(PIXEL_BACK)).toEqual({ w: 1, h: 2 });
+    expect(preferredPanelSize(SWITCH)).toEqual({ w: 2, h: 2 });
+  });
+});
+
+describe("auto placement", () => {
+  it("places a new phone screen at the top left, selected and auto-placed", () => {
+    const next = addPanel(DEFAULT_ROOM_LAYOUT, PIXEL);
+    expect(next.panels).toHaveLength(1);
+    expect(next.panels[0]?.rect).toEqual({ x: 0, y: 0, w: 1, h: 2 });
+    expect(next.panels[0]?.pinned).toBe(false);
+    expect(next.selectedId).toBe(next.panels[0]?.id);
+  });
+
+  it("selects the existing panel instead of adding the same screen twice", () => {
+    let layout = addPanel(DEFAULT_ROOM_LAYOUT, PIXEL);
+    layout = addPanel(layout, PIXEL_VIRTUAL);
+    layout = selectPanel(layout, layout.panels[0]?.id);
+    const again = addPanel(layout, PIXEL);
+    expect(again.panels).toHaveLength(2);
+    expect(again.selectedId).toBe(layout.panels[0]?.id);
+  });
+
+  it("fills free cells without disturbing existing panels and never overlaps", () => {
+    let layout = addPanel(DEFAULT_ROOM_LAYOUT, PIXEL);
+    layout = addPanel(layout, SWITCH);
+    layout = addPanel(layout, PIXEL_BACK);
+    layout = addPanel(layout, PIXEL_VIRTUAL);
+    expect(layout.panels).toHaveLength(4);
+    expect(noOverlap(layout.panels)).toBe(true);
+    const byScreen = new Map(layout.panels.map((item) => [item.screen.id, item.rect]));
+    expect(byScreen.get(PIXEL.id)).toEqual({ x: 0, y: 0, w: 1, h: 2 });
+    expect(byScreen.get(SWITCH.id)).toEqual({ x: 1, y: 0, w: 2, h: 2 });
+    expect(byScreen.get(PIXEL_BACK.id)).toEqual({ x: 3, y: 0, w: 1, h: 2 });
+    expect(byScreen.get(PIXEL_VIRTUAL.id)).toEqual({ x: 0, y: 2, w: 2, h: 1 });
+  });
+
+  it("shrinks auto-placed panels to make room when free cells are too small", () => {
+    let layout = addPanel(layoutOf({ cols: 3, rows: 2 }, []), SWITCH);
+    layout = addPanel(layout, PIXEL);
+    expect(layout.panels).toHaveLength(2);
+    expect(noOverlap(layout.panels)).toBe(true);
+  });
+
+  it("never moves or shrinks a panel the user placed by hand", () => {
+    const pinned = panel("pinned", PIXEL, 0, 0, 1, 2, true);
+    let layout = layoutOf({ cols: 3, rows: 2 }, [pinned]);
+    layout = addPanel(layout, PIXEL_BACK);
+    expect(layout.panels.find((item) => item.id === "pinned")?.rect).toEqual({ x: 0, y: 0, w: 1, h: 2 });
+    expect(layout.panels.find((item) => item.id === "pinned")?.pinned).toBe(true);
+    expect(layout.panels).toHaveLength(2);
+    expect(noOverlap(layout.panels)).toBe(true);
+  });
+
+  it("shrinks a larger auto-placed panel before leaving the new panel small", () => {
+    const autoSwitch = panel("auto", SWITCH, 1, 0, 2, 2, false);
+    const autoMain = panel("main", PIXEL, 0, 0, 1, 2, false);
+    let layout = layoutOf({ cols: 4, rows: 2 }, [autoMain, autoSwitch]);
+    layout = addPanel(layout, SWITCH_2);
+    expect(layout.panels).toHaveLength(3);
+    expect(noOverlap(layout.panels)).toBe(true);
+    const added = layout.panels[2];
+    expect(added?.screen.id).toBe(SWITCH_2.id);
+    // The original 2 x 2 auto panel gave up a column so the new panel could keep its size.
+    expect(layout.panels.find((item) => item.id === "auto")?.rect.w).toBeLessThan(2);
+  });
+});
+
+describe("moving and resizing", () => {
+  it("snaps moves to the grid and pins the panel", () => {
+    const start = layoutOf({ cols: 4, rows: 3 }, [panel("a", PIXEL, 0, 0, 1, 2)]);
+    const moved = movePanel(start, "a", 2, 1);
+    expect(moved.panels[0]?.rect).toEqual({ x: 2, y: 1, w: 1, h: 2 });
+    expect(moved.panels[0]?.pinned).toBe(true);
+  });
+
+  it("clamps a drag to the grid edges", () => {
+    const start = layoutOf({ cols: 4, rows: 3 }, [panel("a", PIXEL, 0, 0, 1, 2)]);
+    expect(movePanel(start, "a", 9, 9).panels[0]?.rect).toEqual({ x: 3, y: 1, w: 1, h: 2 });
+    expect(movePanel(start, "a", -5, -5).panels[0]?.rect).toEqual({ x: 0, y: 0, w: 1, h: 2 });
+  });
+
+  it("collides into the nearest free cell instead of overlapping", () => {
+    const start = layoutOf({ cols: 4, rows: 3 }, [
+      panel("a", PIXEL, 0, 0, 1, 2),
+      panel("b", PIXEL_BACK, 2, 0, 1, 2),
+    ]);
+    const moved = movePanel(start, "a", 2, 0);
+    expect(moved.panels[0]?.rect).toEqual({ x: 1, y: 0, w: 1, h: 2 });
+    expect(noOverlap(moved.panels)).toBe(true);
+  });
+
+  it("keeps a panel in place when every nearby cell is blocked", () => {
+    const start = layoutOf({ cols: 1, rows: 1 }, [
+      panel("a", PIXEL, 0, 0, 1, 1),
+      panel("b", PIXEL_BACK, 0, 0, 1, 1),
+    ]);
+    const moved = movePanel(start, "a", 0, 0);
+    expect(moved.panels[0]?.rect).toEqual({ x: 0, y: 0, w: 1, h: 1 });
+  });
+
+  it("resizes within the grid and clamps to the largest free size", () => {
+    const start = layoutOf({ cols: 4, rows: 3 }, [
+      panel("a", PIXEL, 0, 0, 1, 1),
+      panel("b", PIXEL_BACK, 2, 0, 1, 1),
+    ]);
+    const resized = resizePanel(start, "a", 9, 9);
+    expect(resized.panels[0]?.rect).toEqual({ x: 0, y: 0, w: 2, h: 3 });
+    expect(resized.panels[0]?.pinned).toBe(true);
+    expect(noOverlap(resized.panels)).toBe(true);
+  });
+
+  it("cannot resize over another panel and keeps a minimum of one cell", () => {
+    const start = layoutOf({ cols: 2, rows: 2 }, [
+      panel("a", PIXEL, 0, 0, 1, 1),
+      panel("b", PIXEL_BACK, 1, 0, 1, 2),
+    ]);
+    const resized = resizePanel(start, "a", 4, 4);
+    expect(resized.panels[0]?.rect).toEqual({ x: 0, y: 0, w: 1, h: 2 });
+  });
+
+  it("returns the same layout for an unknown panel", () => {
+    const start = layoutOf({ cols: 2, rows: 2 }, []);
+    expect(movePanel(start, "missing", 1, 1)).toBe(start);
+    expect(resizePanel(start, "missing", 1, 1)).toBe(start);
+  });
+});
+
+describe("grid size changes", () => {
+  it("reflows auto-placed panels but leaves pinned panels where the user put them", () => {
+    const pinned = panel("pinned", PIXEL, 3, 2, 1, 1, true);
+    const auto = panel("auto", SWITCH, 2, 2, 2, 1, false);
+    const layout = layoutOf({ cols: 4, rows: 3 }, [pinned, auto], "pinned");
+    const next = setGridSize(layout, 6, 4);
+    expect(next.grid).toEqual({ cols: 6, rows: 4 });
+    expect(next.selectedId).toBe("pinned");
+    expect(next.panels.find((item) => item.id === "pinned")?.rect).toEqual({ x: 3, y: 2, w: 1, h: 1 });
+    // The auto panel prefers 2 x 2 for a Switch and reflows to the first free area.
+    expect(next.panels.find((item) => item.id === "auto")?.rect).toEqual({ x: 0, y: 0, w: 2, h: 2 });
+    expect(noOverlap(next.panels)).toBe(true);
+  });
+
+  it("clamps pinned panels and refits auto panels when the grid shrinks", () => {
+    const pinned = panel("pinned", PIXEL, 3, 2, 2, 1, true);
+    const auto = panel("auto", PIXEL_BACK, 0, 0, 1, 2, false);
+    const layout = layoutOf({ cols: 4, rows: 3 }, [pinned, auto]);
+    const next = setGridSize(layout, 2, 2);
+    expect(next.panels).toHaveLength(2);
+    expect(noOverlap(next.panels)).toBe(true);
+    for (const item of next.panels) {
+      expect(item.rect.x + item.rect.w).toBeLessThanOrEqual(2);
+      expect(item.rect.y + item.rect.h).toBeLessThanOrEqual(2);
+    }
+  });
+
+  it("ignores an unchanged grid size", () => {
+    const layout = addPanel(DEFAULT_ROOM_LAYOUT, PIXEL);
+    expect(setGridSize(layout, 4, 3)).toBe(layout);
+  });
+});
+
+describe("selection, removal and source changes", () => {
+  it("removes a panel and moves the selection to a remaining panel", () => {
+    let layout = addPanel(DEFAULT_ROOM_LAYOUT, PIXEL);
+    layout = addPanel(layout, PIXEL_VIRTUAL);
+    const first = layout.panels[0];
+    const second = layout.panels[1];
+    expect(first).toBeDefined();
+    expect(second).toBeDefined();
+    if (first === undefined || second === undefined) return;
+    const next = removePanel(selectPanel(layout, first.id), first.id);
+    expect(next.panels.map((item) => item.id)).toEqual([second.id]);
+    expect(next.selectedId).toBe(second.id);
+    const empty = removePanel(next, second.id);
+    expect(empty.panels).toEqual([]);
+    expect(empty.selectedId).toBeUndefined();
+  });
+
+  it("switches a panel's screen in place and selects an existing panel instead of duplicating", () => {
+    const layout = layoutOf({ cols: 4, rows: 3 }, [
+      panel("a", PIXEL_FRONT, 0, 0, 1, 2, true),
+      panel("b", PIXEL_BACK, 1, 0, 1, 2, false),
+    ]);
+    const changed = setPanelScreen(layout, "a", PIXEL);
+    expect(changed.panels[0]?.screen).toEqual(PIXEL);
+    expect(changed.panels[0]?.rect).toEqual({ x: 0, y: 0, w: 1, h: 2 });
+    const duplicate = setPanelScreen(layout, "a", PIXEL_BACK);
+    expect(duplicate.panels[0]?.screen.id).toBe(PIXEL_FRONT.id);
+    expect(duplicate.selectedId).toBe("b");
+  });
+
+  it("moves the selection with arrow keys by direction", () => {
+    const layout = layoutOf({ cols: 3, rows: 2 }, [
+      panel("a", PIXEL, 0, 0, 1, 1),
+      panel("b", PIXEL_BACK, 1, 0, 1, 1),
+      panel("c", PIXEL_FRONT, 0, 1, 1, 1),
+    ], "a");
+    expect(nextPanelSelection(layout, "right")).toBe("b");
+    expect(nextPanelSelection(layout, "down")).toBe("c");
+    expect(nextPanelSelection(layout, "left")).toBeUndefined();
+    expect(nextPanelSelection(layout, "up")).toBeUndefined();
+    expect(nextPanelSelection(layout, "right")).toBe("b");
+    const fromB = layoutOf(layout.grid, layout.panels, "b");
+    expect(nextPanelSelection(fromB, "left")).toBe("a");
+    expect(nextPanelSelection(layoutOf(layout.grid, layout.panels), "right")).toBe("a");
+    expect(nextPanelSelection(layoutOf(layout.grid, []), "right")).toBeUndefined();
+  });
+});
+
+describe("per-room storage", () => {
+  it("saves and loads each room under its own key", () => {
+    const storage = fakeStorage();
+    const studio = addPanel(DEFAULT_ROOM_LAYOUT, PIXEL);
+    const work = addPanel(layoutOf({ cols: 2, rows: 2 }, []), SWITCH);
+    saveRoomLayout(storage, "studio", studio);
+    saveRoomLayout(storage, "work", work);
+    expect(roomStorageKey("studio")).toBe(`${ROOM_STORAGE_PREFIX}studio`);
+    expect(Object.keys(storage.values).toSorted()).toEqual(["ghosthands.canvas.studio", "ghosthands.canvas.work"]);
+    expect(loadRoomLayout(storage, "studio")).toEqual(studio);
+    expect(loadRoomLayout(storage, "work")).toEqual(work);
+    expect(loadRoomLayout(storage, "missing")).toEqual(DEFAULT_ROOM_LAYOUT);
+  });
+
+  it("round-trips through serialisation", () => {
+    const layout = addPanel(layoutOf({ cols: 5, rows: 4 }, []), SWITCH);
+    const parsed = parseRoomLayout(serializeRoomLayout(layout));
+    expect(parsed).toEqual(layout);
+  });
+
+  it("tolerates malformed stored layouts", () => {
+    expect(parseRoomLayout(null)).toEqual(DEFAULT_ROOM_LAYOUT);
+    expect(parseRoomLayout("")).toEqual(DEFAULT_ROOM_LAYOUT);
+    expect(parseRoomLayout("{bad json")).toEqual(DEFAULT_ROOM_LAYOUT);
+    expect(parseRoomLayout("[]")).toEqual(DEFAULT_ROOM_LAYOUT);
+    expect(parseRoomLayout(JSON.stringify({
+      grid: { cols: 99, rows: 0 },
+      panels: [
+        { id: "ok", screen: PIXEL, rect: { x: 0, y: 0, w: 1, h: 2 }, pinned: true },
+        { id: "bad-screen", screen: { id: "x" }, rect: { x: 1, y: 0, w: 1, h: 1 } },
+        { id: "bad-rect", screen: PIXEL_VIRTUAL, rect: { x: 0, y: 0, w: 0, h: 1 } },
+        { id: "overlap", screen: PIXEL_BACK, rect: { x: 0, y: 0, w: 1, h: 1 } },
+        { id: "duplicate-screen", screen: PIXEL, rect: { x: 2, y: 0, w: 1, h: 1 } },
+      ],
+      selectedId: "missing",
+    }))).toEqual({
+      grid: { cols: 8, rows: 1 },
+      panels: [{ id: "ok", screen: PIXEL, rect: { x: 0, y: 0, w: 1, h: 1 }, pinned: true }],
+    });
+  });
+
+  it("survives storage that throws", () => {
+    const broken: CanvasStorage = {
+      getItem: () => {
+        throw new Error("unavailable");
+      },
+      setItem: () => {
+        throw new Error("unavailable");
+      },
+    };
+    expect(loadRoomLayout(broken, "studio")).toEqual(DEFAULT_ROOM_LAYOUT);
+    expect(() => saveRoomLayout(broken, "studio", addPanel(DEFAULT_ROOM_LAYOUT, PIXEL))).not.toThrow();
+  });
+});

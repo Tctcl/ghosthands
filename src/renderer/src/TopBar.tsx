@@ -2,16 +2,16 @@ import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import mark from "./assets/mark.svg";
 import type { ControlMode } from "../../shared/control";
 import { CONTROL_MODE_LABELS, CONTROL_MODES } from "../../shared/control";
-import type { Device } from "../../shared/devices";
-import { connectionLabel } from "./DeviceRow";
-import { ADVANCED_MODES, toggleVisibleMode } from "./disclosure";
-import { Icon, type IconName } from "./Icons";
-import { modeLabel, type Mode } from "./modes";
-import { ModeSwitch } from "./ModeSwitch";
-import { SETTINGS_PAGES, type SettingsPageId } from "./settingsPages";
+import type { IconName } from "./Icons";
+import { Icon } from "./Icons";
 import { UpdateBanner } from "./updates/UpdateBanner";
+import {
+  settingsSectionLabel,
+  workspaceSectionLabel,
+  type AppView,
+} from "./views/routing";
 
-type OpenMenu = "modes" | "device" | "settings";
+type OpenMenu = "room" | "control";
 
 function menuItems(container: HTMLElement | null): HTMLButtonElement[] {
   if (container === null) return [];
@@ -51,75 +51,132 @@ function handleMenuKeyDown(event: KeyboardEvent<HTMLElement>, onClose: () => voi
   }
 }
 
-function MenuIcon({ name }: { name: IconName }) {
-  return <Icon name={name} size="sm" />;
+const CONTROL_NOTES: Readonly<Record<ControlMode, string>> = {
+  you: "Agents wait until you release",
+  shared: "You and allowed agents can act",
+  agents: "Agents act; your input still wins",
+};
+
+function Breadcrumb({
+  view,
+  workspaceLabel,
+  workspaceIcon,
+}: {
+  readonly view: AppView;
+  readonly workspaceLabel: string | undefined;
+  readonly workspaceIcon: IconName;
+}) {
+  let icon: IconName = "phone";
+  let crumbs: readonly string[];
+  switch (view.kind) {
+    case "canvas":
+      return null;
+    case "workspace":
+      icon = workspaceIcon;
+      crumbs = [workspaceLabel ?? view.deviceKey, workspaceSectionLabel(view.section)];
+      break;
+    case "audio":
+      icon = "volume";
+      crumbs = ["Audio routing"];
+      break;
+    case "macros":
+      icon = "play";
+      crumbs = ["Macros and agents"];
+      break;
+    case "settings":
+      icon = "sliders";
+      crumbs = ["Settings", settingsSectionLabel(view.section)];
+      break;
+    case "setup":
+      icon = "plug";
+      crumbs = ["Set up Ghosthands"];
+      break;
+  }
+  return (
+    <div className="top-crumbs" aria-label="Breadcrumb">
+      <Icon name={icon} size="sm" />
+      <span className="top-crumb-path">
+        {crumbs.map((crumb, index) => {
+          const last = index === crumbs.length - 1;
+          return (
+            <span key={`${crumb}-${index}`} className="top-crumb-part">
+              {index > 0 && <span className="top-crumb-sep" aria-hidden="true">/</span>}
+              <span className={last ? "top-crumb current" : "top-crumb"} aria-current={last ? "page" : undefined}>
+                {crumb}
+              </span>
+            </span>
+          );
+        })}
+      </span>
+    </div>
+  );
 }
 
+/** The shell top bar: brand, room picker or sub-page breadcrumb, command search and global controls. */
 export function TopBar({
-  mode,
-  visibleModes,
-  onModeChange,
-  onVisibleModesChange,
-  devices,
-  selectedSerial,
-  onDeviceSelect,
+  view,
+  workspaceLabel,
+  workspaceIcon = "phone",
+  roomName,
+  rooms,
+  onRoomChange,
+  onBack,
+  onOpenCommandBar,
+  onOpenAudio,
+  onOpenConnect,
+  onTogglePause,
+  paused,
+  requestCount,
+  onOpenRequests,
   controlMode,
   controlDisabled,
   onControlModeChange,
-  paused,
-  onTogglePause,
-  requestCount,
-  onOpenRequests,
-  onOpenConnect,
-  onOpenSettings,
-  onOpenGuide,
+  theme,
+  onToggleTheme,
 }: {
-  mode: Mode;
-  visibleModes: readonly Mode[];
-  onModeChange: (mode: Mode) => void;
-  onVisibleModesChange: (modes: readonly Mode[]) => void;
-  devices: readonly Device[];
-  selectedSerial: string | undefined;
-  onDeviceSelect: (serial: string) => void;
-  controlMode: ControlMode;
-  controlDisabled: boolean;
-  onControlModeChange: (mode: ControlMode) => void;
-  paused: boolean;
-  onTogglePause: () => void;
-  requestCount: number;
-  onOpenRequests: () => void;
-  onOpenConnect: () => void;
-  onOpenSettings: (page: SettingsPageId) => void;
-  onOpenGuide: () => void;
+  readonly view: AppView;
+  readonly workspaceLabel?: string | undefined;
+  readonly workspaceIcon?: IconName | undefined;
+  readonly roomName: string;
+  readonly rooms: readonly string[];
+  readonly onRoomChange: (room: string) => void;
+  readonly onBack: () => void;
+  readonly onOpenCommandBar: () => void;
+  readonly onOpenAudio: () => void;
+  readonly onOpenConnect: () => void;
+  readonly onTogglePause: () => void;
+  readonly paused: boolean;
+  readonly requestCount: number;
+  readonly onOpenRequests: () => void;
+  readonly controlMode: ControlMode;
+  readonly controlDisabled: boolean;
+  readonly onControlModeChange: (mode: ControlMode) => void;
+  readonly theme: "dark" | "light";
+  readonly onToggleTheme: () => void;
 }) {
   const [openMenu, setOpenMenu] = useState<OpenMenu>();
-  const modesButton = useRef<HTMLButtonElement>(null);
-  const deviceButton = useRef<HTMLButtonElement>(null);
-  const settingsButton = useRef<HTMLButtonElement>(null);
-  const modesMenu = useRef<HTMLDivElement>(null);
-  const deviceMenu = useRef<HTMLDivElement>(null);
-  const settingsMenu = useRef<HTMLDivElement>(null);
+  const roomButton = useRef<HTMLButtonElement>(null);
+  const controlButton = useRef<HTMLButtonElement>(null);
+  const roomMenu = useRef<HTMLDivElement>(null);
+  const controlMenu = useRef<HTMLDivElement>(null);
+  const subPage = view.kind !== "canvas";
 
-  const selectedDevice = devices.find((device) => device.serial === selectedSerial) ?? devices[0];
-
-  const closeMenu = (restoreFocus: boolean) => {
+  const closeMenu = (restoreFocus: boolean): void => {
     const previous = openMenu;
     setOpenMenu(undefined);
     if (!restoreFocus) return;
-    if (previous === "modes") modesButton.current?.focus();
-    else if (previous === "device") deviceButton.current?.focus();
-    else if (previous === "settings") settingsButton.current?.focus();
+    if (previous === "room") roomButton.current?.focus();
+    else if (previous === "control") controlButton.current?.focus();
   };
 
-  const toggleMenu = (menu: OpenMenu) => {
+  const toggleMenu = (menu: OpenMenu): void => {
     if (openMenu === menu) {
       closeMenu(true);
       return;
     }
     setOpenMenu(menu);
     requestAnimationFrame(() => {
-      const container =
-        menu === "modes" ? modesMenu.current : menu === "device" ? deviceMenu.current : settingsMenu.current;
+      const container = menu === "room" ? roomMenu.current : controlMenu.current;
       menuItems(container)[0]?.focus();
     });
   };
@@ -129,22 +186,15 @@ export function TopBar({
     const onPointerDown = (event: PointerEvent): void => {
       const target = event.target;
       if (!(target instanceof Node)) return;
-      const container =
-        openMenu === "modes" ? modesMenu.current : openMenu === "device" ? deviceMenu.current : settingsMenu.current;
+      const container = openMenu === "room" ? roomMenu.current : controlMenu.current;
       if (container?.contains(target) === true) return;
-      if (modesButton.current?.contains(target) === true) return;
-      if (deviceButton.current?.contains(target) === true) return;
-      if (settingsButton.current?.contains(target) === true) return;
+      if (roomButton.current?.contains(target) === true) return;
+      if (controlButton.current?.contains(target) === true) return;
       setOpenMenu(undefined);
     };
     document.addEventListener("pointerdown", onPointerDown);
     return () => document.removeEventListener("pointerdown", onPointerDown);
   }, [openMenu]);
-
-  const selectSettings = (page: SettingsPageId): void => {
-    closeMenu(true);
-    onOpenSettings(page);
-  };
 
   return (
     <header className="shell-topbar" aria-label="Application bar" data-tour="top-bar">
@@ -153,151 +203,105 @@ export function TopBar({
         <span className="brand-name">Ghosthands</span>
       </div>
 
-      <ModeSwitch mode={mode} visible={visibleModes} onChange={onModeChange} />
-
-      <div className="pop-wrap">
-        <button
-          ref={modesButton}
-          type="button"
-          className="btn sm modes-btn"
-          aria-haspopup="menu"
-          aria-expanded={openMenu === "modes"}
-          aria-controls="modes-menu"
-          title="Choose which modes show in the top bar"
-          onClick={() => toggleMenu("modes")}
-        >
-          <Icon name="layers" size="sm" />
-          Modes
-        </button>
-        {openMenu === "modes" && (
-          <div
-            id="modes-menu"
-            ref={modesMenu}
-            className="menu"
-            role="menu"
-            aria-label="Show modes"
-            onKeyDown={(event) =>
-              handleMenuKeyDown(event, () => {
-                closeMenu(true);
-              })
-            }
-          >
-            <div className="menu-head">
-              <span className="label">Show modes</span>
-              <span className="label-extra">Remembered</span>
-            </div>
-            <button type="button" className="menu-item" role="menuitemcheckbox" aria-checked="true" disabled>
-              <MenuIcon name="check" />
-              Use
-              <span className="menu-note">Always</span>
+      {subPage ? (
+        <>
+          <button type="button" className="btn sm top-back" onClick={onBack}>
+            <Icon name="back" size="sm" />
+            <span>Back to canvas</span>
+          </button>
+          <Breadcrumb view={view} workspaceLabel={workspaceLabel} workspaceIcon={workspaceIcon} />
+        </>
+      ) : (
+        <>
+          <div className="pop-wrap">
+            <button
+              ref={roomButton}
+              type="button"
+              className="room-picker"
+              aria-haspopup="menu"
+              aria-expanded={openMenu === "room"}
+              aria-controls="room-menu"
+              title="Room: layouts are saved for each room"
+              onClick={() => toggleMenu("room")}
+            >
+              <Icon name="layers" size="sm" />
+              <span>{roomName}</span>
+              <Icon name="chevron" size="xs" />
             </button>
-            {ADVANCED_MODES.map((item) => {
-              const shown = visibleModes.includes(item);
-              return (
-                <button
-                  key={item}
-                  type="button"
-                  className="menu-item"
-                  role="menuitemcheckbox"
-                  aria-checked={shown}
-                  onClick={() => onVisibleModesChange(toggleVisibleMode(visibleModes, item))}
-                >
-                  <MenuIcon name={shown ? "check" : "chevron"} />
-                  {modeLabel(item)}
-                  <span className="menu-note">{shown ? "Shown" : "Hidden"}</span>
-                </button>
-              );
-            })}
-            <p className="menu-hint">Hidden modes keep working in the background. Use is always shown.</p>
+            {openMenu === "room" && (
+              <div
+                id="room-menu"
+                ref={roomMenu}
+                className="menu room-menu"
+                role="menu"
+                aria-label="Rooms"
+                onKeyDown={(event) => handleMenuKeyDown(event, () => closeMenu(true))}
+              >
+                <div className="menu-head">
+                  <span className="label">Rooms</span>
+                </div>
+                {rooms.map((room) => (
+                  <button
+                    key={room}
+                    type="button"
+                    className="menu-item"
+                    role="menuitemradio"
+                    aria-checked={room === roomName}
+                    onClick={() => {
+                      onRoomChange(room);
+                      closeMenu(true);
+                    }}
+                  >
+                    <Icon name="layers" size="sm" />
+                    {room}
+                    {room === roomName && <Icon name="check" size="xs" className="menu-check" />}
+                  </button>
+                ))}
+                <p className="menu-hint">Each room keeps its own panel layout.</p>
+              </div>
+            )}
           </div>
-        )}
-      </div>
+          <button
+            type="button"
+            className="top-search"
+            aria-label="Search or run a command (Ctrl+K)"
+            title="Search or run a command (Ctrl+K)"
+            onClick={onOpenCommandBar}
+          >
+            <Icon name="search" size="sm" />
+            <span className="top-search-text">Search or run a command</span>
+            <kbd>Ctrl K</kbd>
+          </button>
+        </>
+      )}
+
+      {subPage && (
+        <button
+          type="button"
+          className="top-search top-search-sub"
+          aria-label="Search or run a command (Ctrl+K)"
+          title="Search or run a command (Ctrl+K)"
+          onClick={onOpenCommandBar}
+        >
+          <Icon name="search" size="sm" />
+          <span className="top-search-text">Search or run a command</span>
+          <kbd>Ctrl K</kbd>
+        </button>
+      )}
 
       <div className="top-spacer" />
 
       <div className="top-actions">
-        <div className="pop-wrap">
-          <button
-            ref={deviceButton}
-            type="button"
-            className="device-picker"
-            aria-haspopup="menu"
-            aria-expanded={openMenu === "device"}
-            aria-controls="device-menu"
-            title="Device picker"
-            onClick={() => toggleMenu("device")}
-          >
-            <Icon name="phone" size="sm" className="lead" />
-            <span className={`dot ${selectedDevice?.state === "device" ? "ecto" : "warn"}`} />
-            <span className="dev-name">{selectedDevice === undefined ? "No device" : (selectedDevice.model?.replaceAll("_", " ") ?? selectedDevice.serial)}</span>
-            {selectedDevice !== undefined && <span className="dev-conn">{connectionLabel(selectedDevice)}</span>}
-            <Icon name="chevron" size="xs" />
-          </button>
-          {openMenu === "device" && (
-            <div
-              id="device-menu"
-              ref={deviceMenu}
-              className="menu device-menu"
-              role="menu"
-              aria-label="Choose device"
-              onKeyDown={(event) =>
-                handleMenuKeyDown(event, () => {
-                  closeMenu(true);
-                })
-              }
-            >
-              <div className="menu-head">
-                <span className="label">Choose device</span>
-                <span className="label-extra">{devices.length} connected</span>
-              </div>
-              {devices.length === 0 ? (
-                <p className="menu-hint">No devices found yet. Plug in a phone with USB debugging on.</p>
-              ) : (
-                devices.map((device) => {
-                  const name = device.model?.replaceAll("_", " ") ?? device.serial;
-                  return (
-                    <button
-                      key={device.serial}
-                      type="button"
-                      className="menu-item dev-item"
-                      role="menuitemradio"
-                      aria-checked={device.serial === selectedDevice?.serial}
-                      onClick={() => {
-                        closeMenu(true);
-                        onDeviceSelect(device.serial);
-                      }}
-                    >
-                      <span className={`dot ${device.state === "device" ? "ecto" : "warn"}`} />
-                      <span className="dev-item-name">{name}</span>
-                      <span className="dev-item-conn">{connectionLabel(device)}</span>
-                      <Icon name="check" size="xs" className="menu-check" />
-                    </button>
-                  );
-                })
-              )}
-            </div>
-          )}
-        </div>
-
-        <div
-          className="control-segmented"
-          role="group"
-          aria-label={selectedDevice === undefined ? "Control for the selected device" : `Control for ${selectedDevice.model?.replaceAll("_", " ") ?? selectedDevice.serial}`}
-          title="Who can act on the selected device. Shared holds agents while you use it."
-          data-tour="control-switch"
+        <button
+          type="button"
+          className={view.kind === "audio" ? "icon-btn outline active" : "icon-btn outline"}
+          aria-label="Audio routing"
+          aria-pressed={view.kind === "audio"}
+          title="Audio routing"
+          onClick={onOpenAudio}
         >
-          {CONTROL_MODES.map((item) => (
-            <button
-              key={item}
-              type="button"
-              aria-pressed={controlMode === item}
-              disabled={controlDisabled}
-              onClick={() => onControlModeChange(item)}
-            >
-              {CONTROL_MODE_LABELS[item]}
-            </button>
-          ))}
-        </div>
+          <Icon name="volume" />
+        </button>
 
         {requestCount > 0 && (
           <button
@@ -310,6 +314,62 @@ export function TopBar({
             {requestCount} request{requestCount === 1 ? "" : "s"}
           </button>
         )}
+
+        <div className="pop-wrap">
+          <button
+            ref={controlButton}
+            type="button"
+            className="control-chip"
+            aria-haspopup="menu"
+            aria-expanded={openMenu === "control"}
+            aria-controls="control-menu"
+            aria-label={`Control: ${CONTROL_MODE_LABELS[controlMode]}`}
+            disabled={controlDisabled}
+            title="Who can act on the selected device. Shared holds agents while you use it."
+            data-tour="control-switch"
+            onClick={() => toggleMenu("control")}
+          >
+            <span className={`dot ${controlMode === "shared" ? "ecto" : controlMode === "you" ? "warn" : "ready"}`} />
+            <span>{CONTROL_MODE_LABELS[controlMode]}</span>
+            <Icon name="chevron" size="xs" />
+          </button>
+          {openMenu === "control" && (
+            <div
+              id="control-menu"
+              ref={controlMenu}
+              className="menu control-menu"
+              role="menu"
+              aria-label="Who can act on this device"
+              onKeyDown={(event) => handleMenuKeyDown(event, () => closeMenu(true))}
+            >
+              <div className="menu-head">
+                <span className="label">Control</span>
+              </div>
+              {CONTROL_MODES.map((item) => (
+                <button
+                  key={item}
+                  type="button"
+                  className="menu-item control-item"
+                  role="menuitemradio"
+                  aria-checked={controlMode === item}
+                  onClick={() => {
+                    onControlModeChange(item);
+                    closeMenu(true);
+                  }}
+                >
+                  <span className="control-item-check">
+                    {controlMode === item && <Icon name="check" size="xs" />}
+                  </span>
+                  <span className="control-item-copy">
+                    <span className="control-item-label">{CONTROL_MODE_LABELS[item]}</span>
+                    <span className="control-item-note">{CONTROL_NOTES[item]}</span>
+                  </span>
+                </button>
+              ))}
+              <p className="menu-hint">Pause is separate and stops every agent on every device.</p>
+            </div>
+          )}
+        </div>
 
         <UpdateBanner />
 
@@ -325,81 +385,25 @@ export function TopBar({
           <span>{paused ? "Resume" : "Pause"}</span>
         </button>
 
-        <button type="button" className="btn primary connect-btn" title="Connect a phone (Ctrl+Alt+N)" onClick={onOpenConnect}>
+        <button
+          type="button"
+          className="btn primary connect-btn"
+          title="Connect a phone (Ctrl+Alt+N)"
+          onClick={onOpenConnect}
+        >
           <Icon name="plug" size="sm" />
           <span className="connect-label">Connect</span>
         </button>
 
         <button
           type="button"
-          className="icon-btn outline"
-          aria-label="Open the guide"
-          title="Open the guide"
-          onClick={onOpenGuide}
-          data-tour="help"
+          className="icon-btn outline theme-btn"
+          aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
+          title={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
+          onClick={onToggleTheme}
         >
-          <Icon name="info" />
+          <Icon name={theme === "dark" ? "sun" : "moon"} />
         </button>
-
-        <div className="pop-wrap">
-          <button
-            ref={settingsButton}
-            type="button"
-            className="icon-btn outline"
-            aria-haspopup="menu"
-            aria-expanded={openMenu === "settings"}
-            aria-controls="settings-menu"
-            aria-label="Settings"
-            title="Settings (Ctrl+,)"
-            onClick={() => toggleMenu("settings")}
-            data-tour="settings"
-          >
-            <Icon name="sliders" />
-          </button>
-          {openMenu === "settings" && (
-            <div
-              id="settings-menu"
-              ref={settingsMenu}
-              className="menu settings-menu"
-              role="menu"
-              aria-label="Settings"
-              onKeyDown={(event) =>
-                handleMenuKeyDown(event, () => {
-                  closeMenu(true);
-                })
-              }
-            >
-              <div className="menu-head">
-                <span className="label">Settings</span>
-              </div>
-              {SETTINGS_PAGES.slice(0, 4).map((page) => (
-                <button
-                  key={page.id}
-                  type="button"
-                  className="menu-item"
-                  role="menuitem"
-                  onClick={() => selectSettings(page.id)}
-                >
-                  <Icon name={page.icon} size="sm" />
-                  {page.label}
-                </button>
-              ))}
-              <div className="menu-sep" role="separator" />
-              {SETTINGS_PAGES.slice(4).map((page) => (
-                <button
-                  key={page.id}
-                  type="button"
-                  className="menu-item"
-                  role="menuitem"
-                  onClick={() => selectSettings(page.id)}
-                >
-                  <Icon name={page.icon} size="sm" />
-                  {page.label}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
       </div>
     </header>
   );

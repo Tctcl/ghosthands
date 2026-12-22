@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron";
 import type { AgentsEvent, AgentsState, NamedToken, NamedTokenResult, PermissionAnswer } from "../shared/agents.js";
+import type { AcpAgentInfo, AcpEvent, AcpPromptResult, AcpStartResult } from "../shared/acp.js";
 import type { ControlSetRequest, ControlState } from "../shared/control.js";
 import {
   IPC,
@@ -72,6 +73,7 @@ import type {
 import type { BroadcastInput, BroadcastOutcome, BroadcastTarget, ScreenEvent, ScreenQuality } from "../shared/screen.js";
 import type { WifiDevice } from "../shared/wifi.js";
 import type { AppSettings } from "../shared/settings.js";
+import type { LooksResult } from "../shared/looks.js";
 import type { OnboardingProgress } from "../shared/onboarding.js";
 import type { UpdateActionResult, UpdateSettings, UpdateState } from "../shared/updates.js";
 import type {
@@ -122,6 +124,21 @@ function subscribe<T>(channel: string, listener: (event: T) => void): () => void
 }
 
 const api: GhosthandsApi = {
+  acp: {
+    detect: async () => (await ipcRenderer.invoke(IPC.acpDetect)) as AcpAgentInfo[],
+    start: async (request) => (await ipcRenderer.invoke(IPC.acpStart, request)) as AcpStartResult,
+    prompt: async (request) => (await ipcRenderer.invoke(IPC.acpPrompt, request)) as AcpPromptResult,
+    cancel: async (sessionId) => {
+      await ipcRenderer.invoke(IPC.acpCancel, sessionId);
+    },
+    stop: async (sessionId) => {
+      await ipcRenderer.invoke(IPC.acpStop, sessionId);
+    },
+    respondPermission: async (response) => {
+      await ipcRenderer.invoke(IPC.acpPermission, response);
+    },
+    onUpdate: (listener) => subscribe<AcpEvent>(IPC.acpEvent, listener),
+  },
   listDevices: async () => (await ipcRenderer.invoke(IPC.listDevices)) as DeviceListResult,
   getOnboarding: async () => (await ipcRenderer.invoke(IPC.onboardingGet)) as OnboardingProgress,
   setOnboarding: async (progress) => (await ipcRenderer.invoke(IPC.onboardingSet, progress)) as OnboardingProgress,
@@ -218,6 +235,11 @@ const api: GhosthandsApi = {
 
   settingsGet: async () => (await ipcRenderer.invoke(IPC.settingsGet)) as AppSettings,
   settingsSet: async (settings) => (await ipcRenderer.invoke(IPC.settingsSet, settings)) as SettingsUpdateResult,
+  looks: {
+    list: async () => (await ipcRenderer.invoke(IPC.looksList)) as LooksResult,
+    set: async (look) => (await ipcRenderer.invoke(IPC.looksSet, look)) as LooksResult,
+    forget: async (hardwareId) => (await ipcRenderer.invoke(IPC.looksForget, hardwareId)) as LooksResult,
+  },
   logsInfo: async () => (await ipcRenderer.invoke(IPC.logsInfo)) as ActionLogInfo | undefined,
   clearActionLog: async () => (await ipcRenderer.invoke(IPC.logsClear)) as ActionLogClearResult,
 
@@ -252,6 +274,7 @@ const api: GhosthandsApi = {
   audioSetupPlan: async () => (await ipcRenderer.invoke(IPC.audioSetupPlan)) as AudioSetupPlan,
   audioStatus: async (serial?: string) =>
     (await ipcRenderer.invoke(IPC.audioStatus, serial)) as AudioStatus,
+  audioState: async () => (await ipcRenderer.invoke(IPC.audioState)) as AudioStateEvent,
   audioRoute: async (serial?: string) =>
     (await ipcRenderer.invoke(IPC.audioRoute, serial)) as PhoneAudioRoute,
   startPhoneMic: async (serial: string) =>

@@ -8,6 +8,13 @@ const { autoUpdater } = electronUpdater;
 import { z } from "zod";
 import scrcpyServer from "../../scrcpy-server.json";
 import type { AgentsEvent, TokenStorage } from "../shared/agents.js";
+import type { AcpAgentInfo, AcpEvent, AcpPromptResult, AcpStartResult } from "../shared/acp.js";
+import {
+  acpPermissionResponseSchema,
+  acpPromptRequestSchema,
+  acpSessionIdSchema,
+  acpStartRequestSchema,
+} from "../shared/acp.js";
 import {
   IPC,
   type ActionLogClearResult,
@@ -101,7 +108,12 @@ import {
   type SwitchUpdateCheck,
 } from "../shared/switch.js";
 import type { DoctorCheck, DoctorFixOutcome, DoctorTarget } from "../shared/devices.js";
+import { displayName } from "../shared/devices.js";
 import { SwitchService } from "./devices/switch/service.js";
+import { detectAcpAgents, nodeAcpDetectRuntime } from "./acp/detect.js";
+import { AcpManager } from "./acp/host.js";
+import { spawnAcpProcess } from "./acp/process.js";
+import type { AcpStdioBridge } from "./acp/session.js";
 import { resolveAdbPath } from "./adb-path.js";
 import { createAdbRunner, createAdbSpawner, listDevices, type AdbRunner, type AdbSpawner } from "./adb.js";
 import { loadConfig, readPathEnv } from "./config.js";
@@ -144,6 +156,9 @@ import { CameraSession } from "./scrcpy/camera-session.js";
 import { DEFAULT_ONBOARDING_PROGRESS, onboardingProgressSchema, type OnboardingProgress } from "../shared/onboarding.js";
 import { DevicePinStore, nodePinFile, type SecretCipher } from "./device-pins.js";
 import { nodeSettingsFile, SettingsStore } from "./settings-store.js";
+import { nodeLooksFile, LookStore } from "./looks/store.js";
+import { HardwareIdentityResolver } from "./looks/identity.js";
+import { registerLooksIpc } from "./looks/ipc.js";
 import { NamedTokenStore } from "./agents/named-tokens.js";
 import { PermissionStore } from "./agents/permission-store.js";
 import { TokenStore, type TokenCipher } from "./agents/store.js";
@@ -262,6 +277,7 @@ const pinCipher: SecretCipher = {
   },
 };
 const devicePinStore = new DevicePinStore(nodePinFile(join(dataDir, "device-pins.json")), pinCipher);
+const looksStore = new LookStore(nodeLooksFile(join(dataDir, "device-looks.json")));
 let appSettings: AppSettings = settingsStore.get();
 const speechDetection = detectSpeech({
   platform: process.platform,
@@ -278,6 +294,10 @@ let directRunAdb = createAdbRunner(adbPath);
 let directSpawnAdb = createAdbSpawner(adbPath);
 /** Delegates pick up a downloaded adb after it is installed, without a restart. */
 const runAdb: AdbRunner = (args, options) => directRunAdb(args, options);
+const identityResolver = new HardwareIdentityResolver({
+  runAdb,
+  log: (line) => console.error(line),
+});
 const spawnAdb: AdbSpawner = (args) => directSpawnAdb(args);
 const clientPlatform: ClientPlatform =
   process.platform === "win32" || process.platform === "darwin" ? process.platform : "linux";
@@ -543,6 +563,8 @@ const updateService = new UpdateService({
 function isTrusted(event: IpcMainEvent | IpcMainInvokeEvent): boolean {
   return BrowserWindow.fromWebContents(event.sender) !== null && event.senderFrame === event.sender.mainFrame;
 }
+
+registerLooksIpc({ store: looksStore, resolver: identityResolver, runAdb, isTrusted });
 
 function loadRenderer(window: BrowserWindow, query?: Record<string, string>): void {
   if (!app.isPackaged && config.rendererDevUrl !== undefined) {
@@ -1030,6 +1052,12 @@ function sendAgentsEvent(event: AgentsEvent): void {
   }
 }
 
+function sendAcpEvent(event: AcpEvent): void {
+  for (const window of BrowserWindow.getAllWindows()) {
+    if (!window.isDestroyed()) window.webContents.send(IPC.acpEvent, event);
+  }
+}
+
 ipcMain.handle(IPC.settingsGet, (event): AppSettings => (isTrusted(event) ? appSettings : DEFAULT_APP_SETTINGS));
 
 ipcMain.handle(IPC.settingsSet, (event, raw: unknown): SettingsUpdateResult => {
@@ -1271,6 +1299,49 @@ hub = new AgentHub({
 
 handleTokenCreated = () => hub.notifyState();
 handleTokenRevoked = (name) => hub.revokeNamedToken(name);
+
+function resolveStdioBridge(): AcpStdioBridge | undefined {
+  const candidates = [
+    join(app.getAppPath(), "packages", "mcp-bridge", "dist", "index.js"),
+    join(process.resourcesPath, "mcp-bridge", "dist", "index.js"),
+  ];
+  const found = candidates.find((path) => existsSync(path));
+  if (found === undefined) return undefined;
+  return {
+    command: process.execPath,
+    args: [found],
+    env: [{ name: "ELECTRON_RUN_AS_NODE", value: "1" }],
+  };
+}
+
+const acpDetectRuntime = nodeAcpDetectRuntime(process.platform, readPathEnv());
+const acpStdioBridge = resolveStdioBridge();
+const acp = new AcpManager({
+  detect: () => detectAcpAgents(acpDetectRuntime),
+  spawn: spawnAcpProcess,
+  createToken: (name) => {
+    const token = openNamedTokens().create(name);
+    handleTokenCreated();
+    return token;
+  },
+  revokeToken: (tokenId) => {
+    const removed = openNamedTokens().revoke(tokenId);
+    if (removed !== undefined) handleTokenRevoked(removed.name);
+  },
+  mcpPort: config.mcpPort,
+  ...(acpStdioBridge === undefined ? {} : { stdioBridge: acpStdioBridge }),
+  cwd: () => app.getPath("home"),
+  resolveDeviceName: async (serial) => {
+    try {
+      const devices = await listDevices(runAdb);
+      const device = devices.find((item) => item.serial === serial);
+      return device === undefined ? undefined : displayName(device);
+    } catch {
+      return undefined;
+    }
+  },
+  send: sendAcpEvent,
+});
 
 const wifiReconnector = new WifiReconnector({
   runAdb,
@@ -1693,6 +1764,40 @@ ipcMain.on(IPC.captureResult, (event, raw: unknown) => {
   if (isTrusted(event) && result.success) hub.captureResult(result.data);
 });
 
+ipcMain.handle(IPC.acpDetect, (event): AcpAgentInfo[] => (isTrusted(event) ? acp.detect() : []));
+
+ipcMain.handle(IPC.acpStart, async (event, raw: unknown): Promise<AcpStartResult> => {
+  if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
+  const parsed = acpStartRequestSchema.safeParse(raw);
+  if (!parsed.success) return { ok: false, error: firstIssue(parsed.error) };
+  return acp.start(parsed.data.agentId);
+});
+
+ipcMain.handle(IPC.acpPrompt, async (event, raw: unknown): Promise<AcpPromptResult> => {
+  if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
+  const parsed = acpPromptRequestSchema.safeParse(raw);
+  if (!parsed.success) return { ok: false, error: firstIssue(parsed.error) };
+  return acp.prompt(parsed.data.sessionId, parsed.data.text);
+});
+
+ipcMain.handle(IPC.acpCancel, (event, raw: unknown) => {
+  if (!isTrusted(event)) return;
+  const parsed = acpSessionIdSchema.safeParse(raw);
+  if (parsed.success) acp.cancel(parsed.data);
+});
+
+ipcMain.handle(IPC.acpStop, (event, raw: unknown) => {
+  if (!isTrusted(event)) return;
+  const parsed = acpSessionIdSchema.safeParse(raw);
+  if (parsed.success) acp.stop(parsed.data);
+});
+
+ipcMain.handle(IPC.acpPermission, (event, raw: unknown) => {
+  if (!isTrusted(event)) return;
+  const parsed = acpPermissionResponseSchema.safeParse(raw);
+  if (parsed.success) acp.respondPermission(parsed.data.requestId, parsed.data.optionId);
+});
+
 ipcMain.handle(IPC.copyText, async (event, raw: unknown) => {
   const text = copyTextSchema.safeParse(raw);
   if (isTrusted(event) && text.success) await clipboard.writeText(text.data);
@@ -2088,6 +2193,13 @@ ipcMain.handle(IPC.audioStatus, async (event, rawSerial: unknown): Promise<Audio
   };
 });
 
+ipcMain.handle(IPC.audioState, (event, raw: unknown): AudioStateEvent => {
+  if (!isTrusted(event) || !noInputSchema.safeParse(raw).success) {
+    return { phoneMic: phoneMicService.state(), phoneSpeaker: phoneSpeakerService.state() };
+  }
+  return { phoneMic: phoneMicService.state(), phoneSpeaker: phoneSpeakerService.state() };
+});
+
 ipcMain.handle(IPC.audioRoute, async (event, rawSerial: unknown): Promise<PhoneAudioRoute> => {
   if (!isTrusted(event)) return UNKNOWN_AUDIO_ROUTE;
   const parsed = serialSchema.safeParse(rawSerial);
@@ -2398,4 +2510,5 @@ void app.whenReady().then(async () => {
 app.on("will-quit", () => {
   globalShortcut.unregisterAll();
   rescueService.stop();
+  acp.stopAll();
 });

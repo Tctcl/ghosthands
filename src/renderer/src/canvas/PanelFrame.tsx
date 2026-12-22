@@ -1,0 +1,541 @@
+import {
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
+import type { PermissionAnswer, PermissionPrompt } from "../../../shared/agents.js";
+import type { CameraFacing } from "../../../shared/camera.js";
+import { isReady, type Device } from "../../../shared/devices.js";
+import { MAIN_DISPLAY } from "../../../shared/screen.js";
+import { deviceColorValue, type DeviceLook } from "../../../shared/looks.js";
+import { PanelAudioButton } from "../audio/PanelAudioButton";
+import { switchDeviceKey } from "../audio/routing";
+import { Icon } from "../Icons";
+import { DeviceIconGlyph } from "../settings/DeviceIcon";
+import { startedScreens } from "./started";
+import { ScreenView } from "../ScreenView";
+import type { CameraView } from "../useCamera";
+import type { ControlView } from "../useControl";
+import { CanvasCameraView } from "./CameraView";
+import { SpeakerIcon, WarningIcon, DisplayIcon } from "./CanvasIcons";
+import { InlinePermissionPrompt } from "./InlinePrompt";
+import type { CanvasPanel } from "./layout";
+import { CanvasNavBar } from "./NavBar";
+import {
+  displayForScreenRef,
+  facingForScreenRef,
+  isMainScreenRef,
+} from "./screens";
+import { SwitchView } from "./SwitchView";
+import {
+  panelAudioLinks,
+  panelAudioState,
+  type AudioRoutingState,
+} from "./useAudioRouting";
+import type { AgentPoint } from "./useAgentPoints";
+
+export interface PanelPrompt {
+  readonly prompt: PermissionPrompt;
+  readonly point: AgentPoint;
+}
+
+export type PanelSourceTarget = "screen" | "front" | "back";
+
+export function PanelFrame({
+  panel,
+  selected,
+  device,
+  deviceName,
+  look,
+  onClose,
+  doctorWarnings,
+  camera,
+  audio,
+  control,
+  inlinePrompts,
+  dragging,
+  style,
+  onSelect,
+  onAnswerPrompt,
+  onSwitchSource,
+  onStartCamera,
+  onStopCamera,
+  onOpenAudio,
+  onOpenWorkspace,
+  onUserInput,
+  onMoveStart,
+  onResizeStart,
+}: {
+  readonly panel: CanvasPanel;
+  readonly selected: boolean;
+  readonly device: Device | undefined;
+  readonly deviceName: string;
+  readonly look: DeviceLook | undefined;
+  readonly onClose: () => void;
+  readonly doctorWarnings: number;
+  readonly camera: CameraView;
+  readonly audio: AudioRoutingState;
+  readonly control: ControlView;
+  readonly inlinePrompts: readonly PanelPrompt[];
+  readonly dragging: boolean;
+  readonly style: CSSProperties;
+  readonly onSelect: (panelId: string) => void;
+  readonly onAnswerPrompt: (id: string, answer: PermissionAnswer) => void;
+  readonly onSwitchSource: (panelId: string, target: PanelSourceTarget) => void;
+  readonly onStartCamera: (serial: string, facing: CameraFacing) => void;
+  readonly onStopCamera: () => void;
+  readonly onOpenAudio: (deviceKey: string) => void;
+  readonly onOpenWorkspace: (deviceKey: string) => void;
+  readonly onUserInput: (serial: string) => void;
+  readonly onMoveStart: (panelId: string, event: ReactPointerEvent<HTMLElement>) => void;
+  readonly onResizeStart: (panelId: string, event: ReactPointerEvent<HTMLElement>) => void;
+}) {
+  const screen = panel.screen;
+  const display = displayForScreenRef(screen);
+  const facing = facingForScreenRef(screen);
+  const isSwitch = screen.kind === "switch";
+  const isCamera = facing !== undefined;
+  const isDisplay = display !== undefined;
+  const deviceKey = screen.deviceKey;
+  const ready = device !== undefined && isReady(device);
+  const mainScreen = isMainScreenRef(screen);
+
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
+  const [panelSize, setPanelSize] = useState<{ readonly width: number; readonly height: number }>();
+  const panelRef = useRef<HTMLElement>(null);
+  const [, setStarted] = useState(false);
+  const started = startedScreens.has(screen.id);
+  const settingsWrapRef = useRef<HTMLDivElement>(null);
+  const shareWrapRef = useRef<HTMLDivElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
+
+  // A panel counts as small by its rendered size, so the selected tag stays on roomy panels
+  // even when they fill a single grid cell of a small grid.
+  const isSmall = panelSize !== undefined && (panelSize.width < 250 || panelSize.height < 170);
+
+  useEffect(() => {
+    const element = panelRef.current;
+    if (element === null) return;
+    const measure = (): void => {
+      const width = element.clientWidth;
+      const height = element.clientHeight;
+      setPanelSize((previous) =>
+        previous !== undefined && previous.width === width && previous.height === height
+          ? previous
+          : { width, height },
+      );
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+
+  const cameraState = camera.state;
+  const cameraOnDevice =
+    cameraState?.running === true && cameraState.serial === deviceKey && cameraState.audioOnly !== true;
+  const webcamActive =
+    cameraOnDevice && facing !== undefined && cameraState?.cameraFacing === facing;
+  const canShare = facing !== undefined && camera.info?.virtualCamera.available === true;
+  const sharedWebcam = cameraOnDevice && camera.info?.virtualCamera.available === true;
+
+  const audioState = panelAudioState(audio, cameraState, deviceKey);
+  const links = panelAudioLinks(audio, deviceKey);
+  const linksText = links === 0 ? "None" : `${links} link${links === 1 ? "" : "s"}`;
+  const agentsAllowed = !isSwitch && control.deviceFor(deviceKey).mode !== "you";
+  const cameraAudioLive =
+    cameraState?.running === true &&
+    cameraState.serial === deviceKey &&
+    (cameraState.mic || cameraState.phoneSpeaker || cameraState.audioOnly === true);
+
+  useEffect(() => {
+    if (!settingsOpen && !shareOpen) return;
+    const onPointerDown = (event: PointerEvent): void => {
+      const target = event.target;
+      if (!(target instanceof Node)) return;
+      if (settingsOpen && settingsWrapRef.current?.contains(target) !== true) setSettingsOpen(false);
+      if (shareOpen && shareWrapRef.current?.contains(target) !== true) setShareOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === "Escape") {
+        setSettingsOpen(false);
+        setShareOpen(false);
+      }
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [settingsOpen, shareOpen]);
+
+  const toggleWebcam = (): void => {
+    setShareOpen(false);
+    setSettingsOpen(false);
+    if (webcamActive) {
+      onStopCamera();
+    } else if (facing !== undefined) {
+      onStartCamera(deviceKey, facing);
+    }
+  };
+
+  const startMove = (event: ReactPointerEvent<HTMLDivElement>): void => {
+    if (event.button !== 0) return;
+    const target = event.target;
+    if (target instanceof Element && target.closest("button, a, input, select, [data-no-drag]") !== null) return;
+    onSelect(panel.id);
+    onMoveStart(panel.id, event);
+  };
+
+  const panelClass = [
+    "canvas-panel",
+    `kind-${screen.kind}`,
+    selected ? "is-selected" : "",
+    isSmall ? "is-small" : "",
+    dragging ? "is-dragging" : "",
+  ]
+    .filter((part) => part !== "")
+    .join(" ");
+
+  return (
+    <section
+      ref={panelRef}
+      className={panelClass}
+      style={style}
+      aria-label={`${screen.title}${screen.subtitle === "" ? "" : `, ${screen.subtitle}`}`}
+      data-panel-id={panel.id}
+      onPointerDown={() => onSelect(panel.id)}
+    >
+      {selected && !isSmall && <span className="panel-selected-tag">Selected</span>}
+      {selected && isSmall && <span className="panel-selected-dot" aria-hidden="true" />}
+
+      <header className="panel-head">
+        <div className="panel-grab" onPointerDown={startMove} title="Drag to move this panel">
+          <span className="panel-device-icon" aria-hidden="true">
+            {look !== undefined && !isCamera ? (
+              <span style={{ color: deviceColorValue(look.color) }}>
+                <DeviceIconGlyph icon={look.icon} size="sm" />
+              </span>
+            ) : (
+              <Icon name={isSwitch ? "gamepad" : isCamera ? "camera" : "phone"} size="sm" />
+            )}
+          </span>
+          <span className="panel-title">{isDisplay ? deviceName : screen.title}</span>
+          {screen.subtitle !== "" && <span className="panel-subtitle">{isCamera ? deviceName : screen.subtitle}</span>}
+          {mainScreen && doctorWarnings > 0 && (
+            <button
+              type="button"
+              className="panel-doctor-chip"
+              title="Open the device doctor"
+              onClick={(event) => {
+                event.stopPropagation();
+                onOpenWorkspace(deviceKey);
+              }}
+            >
+              <WarningIcon size={11} />
+              {doctorWarnings} warning{doctorWarnings === 1 ? "" : "s"}
+            </button>
+          )}
+          {sharedWebcam && (
+            <span className="panel-share-chip" title="This camera is shared as a webcam">
+              <span className="dot live" aria-hidden="true" />
+              Webcam: {deviceName}
+            </span>
+          )}
+        </div>
+
+        <div className="panel-head-right">
+          <div className="panel-active-icons" aria-hidden="true">
+            {cameraOnDevice && (
+              <span className="panel-active-icon live" title="Camera live">
+                <Icon name="camera" size="xs" />
+              </span>
+            )}
+            {(audioState !== "muted" || cameraAudioLive) && (
+              <span className="panel-active-icon" title="Audio in use">
+                <SpeakerIcon size={13} />
+              </span>
+            )}
+          </div>
+
+          <div className="panel-controls">
+            {!isSwitch && (
+              <div className="panel-source-toggles" role="group" aria-label="Panel source">
+                <button
+                  type="button"
+                  className="panel-ctl"
+                  aria-label="Show screen"
+                  aria-pressed={screen.kind === "display" || screen.kind === "virtual"}
+                  title="Screen"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    onSwitchSource(panel.id, "screen");
+                  }}
+                >
+                  <DisplayIcon size={15} />
+                </button>
+                <button
+                  type="button"
+                  className="panel-ctl has-side"
+                  aria-label="Show front camera"
+                  aria-pressed={screen.kind === "front-cam"}
+                  title="Front cam"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    onSwitchSource(panel.id, "front");
+                  }}
+                >
+                  <Icon name="camera" size="sm" />
+                  <span className="cam-side" aria-hidden="true">
+                    F
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  className="panel-ctl has-side"
+                  aria-label="Show back camera"
+                  aria-pressed={screen.kind === "back-cam"}
+                  title="Back cam"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    onSwitchSource(panel.id, "back");
+                  }}
+                >
+                  <Icon name="camera" size="sm" />
+                  <span className="cam-side" aria-hidden="true">
+                    B
+                  </span>
+                </button>
+              </div>
+            )}
+
+            {canShare && (
+              <div className="panel-share-wrap" ref={shareWrapRef}>
+                <button
+                  type="button"
+                  className="panel-ctl"
+                  aria-label="Share"
+                  title="Share"
+                  aria-haspopup="menu"
+                  aria-expanded={shareOpen}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    setSettingsOpen(false);
+                    setShareOpen((open) => !open);
+                  }}
+                >
+                  <Icon name="external" size="sm" />
+                </button>
+                {shareOpen && (
+                  <div className="panel-popover panel-share-popover" role="menu" aria-label="Share">
+                    <span className="popover-heading">Share</span>
+                    <button
+                      type="button"
+                      role="menuitemcheckbox"
+                      aria-checked={webcamActive}
+                      className="pop-row pop-share-toggle"
+                      onClick={toggleWebcam}
+                    >
+                      <span className="pop-row-main">
+                        <Icon name="video" size="sm" />
+                        <span>Use as webcam</span>
+                      </span>
+                      <span className={webcamActive ? "pop-switch is-on" : "pop-switch"} aria-hidden="true" />
+                    </button>
+                    <p className="pop-share-desc">Video only. Shows up in other apps as a camera.</p>
+                  </div>
+                )}
+              </div>
+            )}
+
+            <PanelAudioButton
+              deviceKey={isSwitch ? switchDeviceKey(deviceKey) : deviceKey}
+              deviceName={deviceName}
+              onOpen={onOpenAudio}
+            />
+
+            <div className="panel-settings-wrap" ref={settingsWrapRef}>
+              <button
+                type="button"
+                className="panel-ctl"
+                aria-label="Panel settings"
+                title="Panel settings"
+                aria-haspopup="dialog"
+                aria-expanded={settingsOpen}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  setShareOpen(false);
+                  setSettingsOpen((open) => !open);
+                }}
+              >
+                <Icon name="sliders" size="sm" />
+              </button>
+              {settingsOpen && (
+                <div className="panel-popover panel-settings-popover" role="dialog" aria-label="Panel settings">
+                  <button
+                    type="button"
+                    className="pop-row"
+                    onClick={() => {
+                      setSettingsOpen(false);
+                      onOpenAudio(isSwitch ? switchDeviceKey(deviceKey) : deviceKey);
+                    }}
+                  >
+                    <span className="pop-row-main">
+                      <SpeakerIcon size={14} />
+                      <span>Audio routing</span>
+                    </span>
+                    <span className="pop-meta">{linksText}</span>
+                  </button>
+                  {!isSwitch && (
+                    <label className="pop-row pop-toggle">
+                      <span className="pop-row-main">
+                        <Icon name="shield" size="sm" />
+                        <span>Agents allowed</span>
+                      </span>
+                      <input
+                        type="checkbox"
+                        className="switch-input"
+                        checked={agentsAllowed}
+                        onChange={(event) => {
+                          control.setMode(deviceKey, event.target.checked ? "shared" : "you");
+                        }}
+                      />
+                      <span className="switch" />
+                    </label>
+                  )}
+                  {canShare && (
+                    <button type="button" className="pop-row" onClick={toggleWebcam}>
+                      <span className="pop-row-main">
+                        <Icon name="external" size="sm" />
+                        <span>Share</span>
+                      </span>
+                      <span className="pop-meta">{webcamActive ? "Webcam on" : "Webcam"}</span>
+                    </button>
+                  )}
+                  {isDisplay && (
+                    <button
+                      type="button"
+                      className="pop-row"
+                      onClick={() => {
+                        setSettingsOpen(false);
+                        void window.ghosthands.popOutStage({ serial: deviceKey, display: display ?? MAIN_DISPLAY });
+                      }}
+                    >
+                      <span className="pop-row-main">
+                        <Icon name="popout" size="sm" />
+                        <span>Pop out window</span>
+                      </span>
+                    </button>
+                  )}
+                  <p className="pop-foot">Applies to this panel only.</p>
+                </div>
+              )}
+            </div>
+            <button
+              type="button"
+              className="panel-ctl"
+              aria-label="Close panel"
+              title="Close panel"
+              onClick={(event) => {
+                event.stopPropagation();
+                onClose();
+              }}
+            >
+              <Icon name="x" size="sm" />
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <div className="panel-body" ref={bodyRef}>
+        {!started && (isSwitch || isDisplay) ? (
+          <div className="panel-message">
+            <strong>Not started</strong>
+            <button
+              type="button"
+              className="btn sm primary"
+              onClick={() => {
+                startedScreens.add(screen.id);
+                setStarted(true);
+              }}
+            >
+              Show screen
+            </button>
+          </div>
+        ) : isSwitch ? (
+          <SwitchView ip={deviceKey} name={screen.title} />
+        ) : facing !== undefined ? (
+          <CanvasCameraView
+            serial={deviceKey}
+            facing={facing}
+            camera={camera}
+            deviceName={deviceName}
+            ready={ready}
+            onStart={onStartCamera}
+            onStop={onStopCamera}
+          />
+        ) : isDisplay ? (
+          device === undefined ? (
+            <div className="panel-message">
+              <strong>Device disconnected</strong>
+              <p className="small">Ghosthands no longer sees this device. Reconnect it, or remove this panel.</p>
+            </div>
+          ) : !ready ? (
+            <div className="panel-message">
+              <strong>{device.state === "unauthorized" ? "Allow USB debugging" : "Device not ready"}</strong>
+              <p className="small">
+                {device.state === "unauthorized"
+                  ? "Unlock the phone and accept the USB debugging prompt for this computer."
+                  : `adb reports this device as ${device.state}. Reconnect it and try again.`}
+              </p>
+            </div>
+          ) : (
+            <ScreenView
+              serial={deviceKey}
+              display={display ?? MAIN_DISPLAY}
+              name={deviceName}
+              onUserInput={() => onUserInput(deviceKey)}
+            />
+          )
+        ) : null}
+
+        {started && isDisplay && ready && (
+          <CanvasNavBar
+            serial={deviceKey}
+            display={display ?? MAIN_DISPLAY}
+            onUserInput={() => onUserInput(deviceKey)}
+          />
+        )}
+
+        {inlinePrompts.map((entry, index) => (
+          <InlinePermissionPrompt
+            key={entry.prompt.id}
+            prompt={entry.prompt}
+            point={entry.point}
+            bodyRef={bodyRef}
+            stackIndex={index}
+            onAnswer={onAnswerPrompt}
+          />
+        ))}
+      </div>
+
+      <button
+        type="button"
+        className="panel-resize"
+        aria-label="Resize panel"
+        title="Drag to resize"
+        data-no-drag="true"
+        onPointerDown={(event) => {
+          if (event.button !== 0) return;
+          event.stopPropagation();
+          onSelect(panel.id);
+          onResizeStart(panel.id, event);
+        }}
+      />
+    </section>
+  );
+}

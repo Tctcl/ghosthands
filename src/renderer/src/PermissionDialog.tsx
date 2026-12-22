@@ -57,7 +57,7 @@ export function PermissionDialog({
             Deny
           </button>
           <button type="button" className="button primary" onClick={() => onAnswer("allow")}>
-            Allow
+            Allow once
           </button>
           {prompt.needsUserClick !== true && (
             <button type="button" className="button" onClick={() => onAnswer("always")}>

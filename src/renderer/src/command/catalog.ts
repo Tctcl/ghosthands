@@ -1,0 +1,175 @@
+import { actionById } from "../../../shared/actions/registry.js";
+import type { DeviceLook } from "../../../shared/looks.js";
+import type { IconName } from "../Icons";
+import { lookIcon } from "../lookUtils";
+import { SETTINGS_SECTIONS, settingSectionIcon } from "../views/routing";
+import type { Searchable } from "./search";
+
+export type CommandGroup = "panel" | "device" | "screen" | "setting" | "action";
+
+export interface CommandPrompt {
+  readonly label: string;
+  readonly placeholder: string;
+  readonly submit: (text: string) => void;
+}
+
+export interface CommandItem extends Searchable {
+  readonly id: string;
+  readonly group: CommandGroup;
+  readonly title: string;
+  readonly icon: IconName;
+  readonly hint?: string;
+  readonly run: () => void;
+  readonly prompt?: CommandPrompt;
+}
+
+export interface CommandQuickInput {
+  readonly id: string;
+  readonly title: string;
+  readonly group: "panel" | "action";
+  readonly subtitle?: string;
+  readonly icon: IconName;
+  readonly registryActionId: string;
+  readonly extraKeywords?: readonly string[];
+  readonly run: () => void;
+  readonly prompt?: CommandPrompt;
+}
+
+export interface CommandDeviceInput {
+  readonly serial: string;
+  readonly name: string;
+  readonly subtitle: string;
+  readonly look: DeviceLook;
+  readonly keywords: readonly string[];
+  readonly onOpen: () => void;
+}
+
+export interface CommandScreenInput {
+  readonly id: string;
+  readonly title: string;
+  readonly subtitle: string;
+  readonly icon: IconName;
+  readonly keywords: readonly string[];
+  readonly onAdd: () => void;
+}
+
+export interface CommandCatalogInput {
+  readonly quick: readonly CommandQuickInput[];
+  readonly devices: readonly CommandDeviceInput[];
+  readonly screens: readonly CommandScreenInput[];
+  readonly onOpenSettings: (section: string) => void;
+  readonly onOpenAudio: () => void;
+  readonly onOpenMacros: () => void;
+  readonly onOpenSetup: () => void;
+  readonly onOpenConnect: () => void;
+}
+
+function registryKeywords(registryActionId: string): string[] {
+  const action = actionById(registryActionId);
+  if (action === undefined) return [registryActionId.replaceAll("_", " ")];
+  return [action.id.replaceAll("_", " "), action.title, action.description];
+}
+
+function quickItem(input: CommandQuickInput): CommandItem {
+  return {
+    id: `quick:${input.id}`,
+    group: input.group,
+    title: input.title,
+    ...(input.subtitle === undefined ? {} : { subtitle: input.subtitle }),
+    icon: input.icon,
+    keywords: [input.registryActionId.replaceAll("_", " "), ...registryKeywords(input.registryActionId), ...(input.extraKeywords ?? [])],
+    ...(input.prompt === undefined ? {} : { prompt: input.prompt }),
+    run: input.run,
+  };
+}
+
+/** Builds the command bar catalog from devices, screens, registry actions and settings sections. */
+export function buildCommandCatalog(input: CommandCatalogInput): CommandItem[] {
+  const items: CommandItem[] = [];
+
+  for (const quick of input.quick) items.push(quickItem(quick));
+
+  for (const device of input.devices) {
+    items.push({
+      id: `device:${device.serial}`,
+      group: "device",
+      title: device.name,
+      subtitle: device.subtitle,
+      icon: lookIcon(device.look.icon),
+      keywords: ["device", "workspace", device.serial, ...device.keywords],
+      hint: "Device workspace",
+      run: device.onOpen,
+    });
+  }
+
+  for (const screen of input.screens) {
+    items.push({
+      id: `screen:${screen.id}`,
+      group: "screen",
+      title: screen.title,
+      subtitle: screen.subtitle,
+      icon: screen.icon,
+      keywords: ["screen", "panel", "add panel", ...screen.keywords],
+      hint: "Add panel",
+      run: screen.onAdd,
+    });
+  }
+
+  for (const section of SETTINGS_SECTIONS) {
+    items.push({
+      id: `setting:${section.id}`,
+      group: "setting",
+      title: section.label,
+      subtitle: "Settings",
+      icon: settingSectionIcon(section.id),
+      keywords: ["settings", "preferences", section.id],
+      hint: "Open settings",
+      run: () => input.onOpenSettings(section.id),
+    });
+  }
+
+  items.push(
+    {
+      id: "action:audio",
+      group: "action",
+      title: "Audio routing",
+      subtitle: "Link phone audio to PC devices",
+      icon: "volume",
+      keywords: ["sound", "microphone", "speaker", "audio routing", "mixer"],
+      hint: "Open audio routing",
+      run: input.onOpenAudio,
+    },
+    {
+      id: "action:macros",
+      group: "action",
+      title: "Macros and agents",
+      subtitle: "Recorded steps and connected agents",
+      icon: "play",
+      keywords: ["macro", "automation", "agent", "run macro"],
+      hint: "Open macros and agents",
+      run: input.onOpenMacros,
+    },
+    {
+      id: "action:connect",
+      group: "action",
+      title: "Connect a device",
+      subtitle: "Wired or Wi-Fi phone, or a Switch",
+      icon: "plug",
+      keywords: ["connect", "wireless", "wifi", "usb", "pair"],
+      hint: "Open Connect",
+      run: input.onOpenConnect,
+    },
+    {
+      id: "action:setup",
+      group: "action",
+      title: "Set up Ghosthands",
+      subtitle: "Check adb, devices, audio and video, and agents",
+      icon: "info",
+      keywords: ["setup", "guide", "first run", "welcome"],
+      hint: "Open setup",
+      run: input.onOpenSetup,
+    },
+  );
+
+  return items;
+}

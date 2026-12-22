@@ -31,9 +31,6 @@ import {
 import { FIRST_RUN_TEXT } from "./disclosure";
 import { Icon } from "./Icons";
 import type { LayoutAction, LayoutState } from "./layout";
-import { MODES, modeLabel } from "./modes";
-import { UpdatesSection } from "./updates/UpdatesSection";
-import { parseStartMode, type StartOptions } from "./startOptions";
 import type { AgentsView } from "./useAgents";
 
 const DOCS_URL = "https://tctcl.de/apps/ghosthands/";
@@ -58,21 +55,15 @@ function updateAudio(draft: AppSettings, patch: Partial<AudioDefaults>): AppSett
 export function GeneralSettings({
   layout,
   onLayoutAction,
-  startOptions,
-  onStartOptionsChange,
-  onShowGuide,
   onShowSetup,
 }: {
   layout: LayoutState;
   onLayoutAction: (action: LayoutAction) => void;
-  startOptions: StartOptions;
-  onStartOptionsChange: (options: StartOptions) => void;
-  onShowGuide: () => void;
   onShowSetup: () => void;
 }) {
   return (
     <div className="settings-section">
-      <p className="body muted">Appearance, what opens at start, and the keyboard shortcuts that work anywhere in Ghosthands.</p>
+      <p className="body muted">Appearance and motion.</p>
       <div className="settings-card">
         <h3 className="label">Theme</h3>
         <div className="segmented" role="group" aria-label="Theme">
@@ -117,44 +108,32 @@ export function GeneralSettings({
         </p>
       </div>
       <div className="settings-card">
-        <h3 className="label">Start options</h3>
-        <label className="field settings-field">
-          <span className="small muted">Start in mode</span>
-          <select
-            className="input"
-            value={startOptions.startMode}
-            onChange={(event) =>
-              onStartOptionsChange({ ...startOptions, startMode: parseStartMode(event.target.value) })
-            }
-          >
-            <option value="last">Last used mode</option>
-            {MODES.map((mode) => (
-              <option key={mode.id} value={mode.id}>
-                {modeLabel(mode.id)}
-              </option>
-            ))}
-          </select>
-        </label>
-      </div>
-      <div className="settings-card">
-        <h3 className="label">Guide and setup</h3>
-        <p className="small muted">
-          The guide points out the top bar, modes, control, pause, stage controls, right panel, activity timeline and
-          settings. Setup checks adb, connects a phone, and covers camera and audio if you want them.
-        </p>
+        <h3 className="label">Setup</h3>
+        <p className="small muted">Setup checks adb, connects a device, and covers audio, video and agents.</p>
         <div className="settings-links">
-          <button type="button" className="btn sm primary" onClick={onShowGuide}>
-            Show the guide again
-          </button>
           <button type="button" className="btn sm" onClick={onShowSetup}>
             Show setup again
           </button>
         </div>
       </div>
+    </div>
+  );
+}
+
+export function ShortcutsSettings() {
+  return (
+    <div className="settings-section">
+      <p className="body muted">Keys that work anywhere in Ghosthands.</p>
       <div className="settings-card">
         <h3 className="label">Keyboard shortcuts</h3>
         <table className="shortcut-table">
           <tbody>
+            <tr>
+              <th scope="row">
+                <kbd>Ctrl</kbd>+<kbd>K</kbd>
+              </th>
+              <td>Open the command bar.</td>
+            </tr>
             <tr>
               <th scope="row">
                 <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>P</kbd>
@@ -166,12 +145,6 @@ export function GeneralSettings({
                 <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>T</kbd>
               </th>
               <td>Take over the selected device, or release it.</td>
-            </tr>
-            <tr>
-              <th scope="row">
-                <kbd>Ctrl</kbd>+<kbd>1</kbd> to <kbd>6</kbd>
-              </th>
-              <td>Switch mode in tab order.</td>
             </tr>
             <tr>
               <th scope="row">
@@ -193,6 +166,12 @@ export function GeneralSettings({
             </tr>
             <tr>
               <th scope="row">
+                <kbd>F11</kbd>
+              </th>
+              <td>Enter or leave fullscreen.</td>
+            </tr>
+            <tr>
+              <th scope="row">
                 <kbd>Esc</kbd>
               </th>
               <td>Close a menu or dialog; otherwise it goes to the phone.</td>
@@ -208,153 +187,7 @@ export function GeneralSettings({
   );
 }
 
-function SavedPinCard() {
-  const [devices, setDevices] = useState<readonly { readonly serial: string; readonly label: string }[]>([]);
-  const [saved, setSaved] = useState<readonly string[]>([]);
-  const [serial, setSerial] = useState("");
-  const [pin, setPin] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<string>();
-  const [error, setError] = useState<string>();
-
-  useEffect(() => {
-    let cancelled = false;
-    void Promise.all([window.ghosthands.listDevices(), window.ghosthands.savedDevicePins()]).then(
-      ([result, pins]) => {
-        if (cancelled) return;
-        setSaved(pins);
-        if (result.ok) {
-          const choices = result.devices.map((device) => ({
-            serial: device.serial,
-            label: device.model === undefined ? device.serial : `${device.model} (${device.serial})`,
-          }));
-          setDevices(choices);
-          setSerial((current) => (current === "" ? (choices[0]?.serial ?? "") : current));
-        }
-      },
-      (cause: unknown) => {
-        if (!cancelled) setError(cause instanceof Error ? cause.message : String(cause));
-      },
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  const refreshSaved = async (): Promise<void> => {
-    setSaved(await window.ghosthands.savedDevicePins());
-  };
-
-  const savePin = async (): Promise<void> => {
-    if (serial === "") return;
-    setBusy(true);
-    setError(undefined);
-    setMessage(undefined);
-    const result = await window.ghosthands.saveDevicePin({ serial, pin });
-    setBusy(false);
-    if (result.ok) {
-      setPin("");
-      setMessage("Saved the PIN for this device.");
-      await refreshSaved();
-    } else {
-      setError(result.error);
-    }
-  };
-
-  const clearPin = async (): Promise<void> => {
-    if (serial === "") return;
-    setBusy(true);
-    setError(undefined);
-    setMessage(undefined);
-    const result = await window.ghosthands.clearDevicePin(serial);
-    setBusy(false);
-    if (result.ok) {
-      setMessage("Removed the saved PIN.");
-      await refreshSaved();
-    } else {
-      setError(result.error);
-    }
-  };
-
-  const savedLabel = (value: string): string => devices.find((device) => device.serial === value)?.label ?? value;
-  const hasSaved = saved.includes(serial);
-
-  return (
-    <div className="settings-card">
-      <h3 className="label">Saved lock screen PIN</h3>
-      <p className="small muted">
-        Ghosthands encrypts each PIN with your operating system's secure storage and never shows it to agents or
-        scripts. Agents can use unlock only with control permission, and the activity list says Unlocked with saved
-        PIN.
-      </p>
-      {devices.length === 0 ? (
-        <p className="small muted">Connect a phone to save a PIN for it.</p>
-      ) : (
-        <>
-          <div className="field-grid settings-field-grid">
-            <label className="field">
-              <span className="small muted">Device</span>
-              <select
-                className="input"
-                value={serial}
-                onChange={(event) => {
-                  setSerial(event.target.value);
-                  setMessage(undefined);
-                  setError(undefined);
-                }}
-              >
-                {devices.map((device) => (
-                  <option key={device.serial} value={device.serial}>
-                    {device.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="field">
-              <span className="small muted">PIN</span>
-              <input
-                className="input"
-                type="password"
-                inputMode="numeric"
-                autoComplete="off"
-                maxLength={12}
-                value={pin}
-                onChange={(event) => setPin(event.target.value.replace(/\D/g, ""))}
-              />
-            </label>
-          </div>
-          <div className="settings-links">
-            <button type="button" className="btn sm primary" disabled={busy || pin.length < 4} onClick={() => void savePin()}>
-              Save PIN
-            </button>
-            <button type="button" className="btn sm" disabled={busy || !hasSaved} onClick={() => void clearPin()}>
-              Remove PIN
-            </button>
-          </div>
-          {saved.length > 0 && (
-            <p className="small muted">Saved for: {saved.map(savedLabel).join(", ")}.</p>
-          )}
-          {message !== undefined && <p className="small">{message}</p>}
-          {error !== undefined && <p className="small" role="alert">{error}</p>}
-        </>
-      )}
-    </div>
-  );
-}
-
-export function PhoneSettings({
-  appSettings,
-  adbError,
-  onSaveSettings,
-}: {
-  appSettings: AppSettings;
-  adbError: string | undefined;
-  onSaveSettings: (settings: AppSettings) => Promise<SettingsUpdateResult>;
-}) {
-  const [draft, setDraft] = useState<AppSettings>(appSettings);
-  const [saving, setSaving] = useState(false);
-  const [saved, setSaved] = useState(false);
-  const [saveError, setSaveError] = useState<string>();
+export function AdbSettingsCard({ adbError }: { adbError: string | undefined }) {
   const [adbInfo, setAdbInfo] = useState<{ adbPath: string; platform: string; version?: string; error?: string }>();
   const [adbLoading, setAdbLoading] = useState(true);
 
@@ -396,6 +229,49 @@ export function PhoneSettings({
     };
   }, []);
 
+  return (
+    <div className="settings-card">
+      <div className="settings-card-head">
+        <h3 className="label">adb</h3>
+        <button type="button" className="btn xs" onClick={() => void loadAdbInfo()} disabled={adbLoading}>
+          {adbLoading ? "Checking" : "Check again"}
+        </button>
+      </div>
+      <dl className="settings-facts">
+        <dt>Path</dt>
+        <dd className="code">{adbLoading && adbInfo === undefined ? "Checking..." : adbInfo?.adbPath ?? "Not found"}</dd>
+        <dt>Version</dt>
+        <dd className="code">
+          {adbInfo?.version === undefined
+            ? adbLoading && adbInfo === undefined
+              ? "Checking..."
+              : "Not reported"
+            : adbInfo.version.split("\n")[0]}
+        </dd>
+        <dt>Platform</dt>
+        <dd className="code">{adbInfo?.platform ?? "unknown"}</dd>
+      </dl>
+      <AdbSetup error={adbError ?? adbInfo?.error} onDownloaded={() => void loadAdbInfo()} />
+      <p className="small muted">
+        Connecting phones lives in the Connect wizard. It has the wired steps, Wi-Fi pairing and a link back to these adb
+        details under Advanced options.
+      </p>
+    </div>
+  );
+}
+
+export function AudioVideoSettings({
+  appSettings,
+  onSaveSettings,
+}: {
+  appSettings: AppSettings;
+  onSaveSettings: (settings: AppSettings) => Promise<SettingsUpdateResult>;
+}) {
+  const [draft, setDraft] = useState<AppSettings>(appSettings);
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const [saveError, setSaveError] = useState<string>();
+
   const dirty = JSON.stringify(draft) !== JSON.stringify(appSettings);
   const namesMissing = draft.audio.cameraName.trim() === "" || draft.audio.micName.trim() === "";
 
@@ -419,41 +295,6 @@ export function PhoneSettings({
 
   return (
     <div className="settings-section">
-      <p className="body muted">
-        adb, the default video for phone screens, and the default audio and virtual device names for camera and audio
-        mode.
-      </p>
-
-      <div className="settings-card">
-        <div className="settings-card-head">
-          <h3 className="label">adb</h3>
-          <button type="button" className="btn xs" onClick={() => void loadAdbInfo()} disabled={adbLoading}>
-            {adbLoading ? "Checking" : "Check again"}
-          </button>
-        </div>
-        <dl className="settings-facts">
-          <dt>Path</dt>
-          <dd className="code">{adbLoading && adbInfo === undefined ? "Checking..." : adbInfo?.adbPath ?? "Not found"}</dd>
-          <dt>Version</dt>
-          <dd className="code">
-            {adbInfo?.version === undefined
-              ? adbLoading && adbInfo === undefined
-                ? "Checking..."
-                : "Not reported"
-              : adbInfo.version.split("\n")[0]}
-          </dd>
-          <dt>Platform</dt>
-          <dd className="code">{adbInfo?.platform ?? "unknown"}</dd>
-        </dl>
-        <AdbSetup error={adbError ?? adbInfo?.error} onDownloaded={() => void loadAdbInfo()} />
-        <p className="small muted">
-          Connecting phones lives in the Connect wizard. It has the wired steps, Wi-Fi pairing and a link back to these
-          adb details under Advanced options.
-        </p>
-      </div>
-
-      <SavedPinCard />
-
       <div className="settings-card">
         <h3 className="label">Default video for phone screens</h3>
         <div className="field-grid settings-field-grid">
@@ -869,7 +710,6 @@ export function PrivacySettings() {
 export function AboutSettings() {
   return (
     <div className="settings-section">
-      <UpdatesSection />
       <div className="settings-card about-card">
         <h3 className="heading">Ghosthands</h3>
         <p className="body">Use, automate and play your Android phone from your PC. See every touch.</p>

@@ -93,6 +93,23 @@ export function loadLayout(storage: ModeStorage): LayoutState {
   }
 }
 
+/** The remembered theme, or the system preference when the user has not chosen one yet. */
+export function storedTheme(storage: ModeStorage, prefersLight: boolean): Theme {
+  try {
+    const raw = storage.getItem(LAYOUT_STORAGE_KEY);
+    if (raw !== null) {
+      const value: unknown = JSON.parse(raw);
+      if (typeof value === "object" && value !== null && !Array.isArray(value)) {
+        const theme = (value as Record<string, unknown>)["theme"];
+        if (theme === "light" || theme === "dark") return theme;
+      }
+    }
+  } catch {
+    // Storage can be unavailable or malformed; fall through to the system preference.
+  }
+  return prefersLight ? "light" : "dark";
+}
+
 export function saveLayout(storage: ModeStorage, state: LayoutState): void {
   try {
     storage.setItem(LAYOUT_STORAGE_KEY, JSON.stringify(state));

@@ -1,0 +1,120 @@
+import { useMemo, useSyncExternalStore } from "react";
+import {
+  addPanel as addPanelToLayout,
+  loadRoomLayout,
+  movePanel as movePanelInLayout,
+  removePanel as removePanelFromLayout,
+  resizePanel as resizePanelInLayout,
+  saveRoomLayout,
+  selectPanel as selectPanelInLayout,
+  setGridSize as setGridSizeInLayout,
+  setPanelScreen as setPanelScreenInLayout,
+  type CanvasPanel,
+  type CanvasStorage,
+  type GridSize,
+  type RoomLayout,
+} from "./layout";
+import type { ScreenRef } from "./screens";
+import { startedScreens } from "./started";
+
+export interface CanvasRoomActions {
+  /** Adds a panel for this screen, or selects it when the screen is already on the canvas. */
+  readonly addPanel: (screen: ScreenRef) => void;
+  readonly removePanel: (panelId: string) => void;
+  readonly select: (panelId: string | undefined) => void;
+  readonly movePanel: (panelId: string, x: number, y: number) => void;
+  readonly resizePanel: (panelId: string, w: number, h: number) => void;
+  readonly setGridSize: (cols: number, rows: number) => void;
+  readonly setPanelScreen: (panelId: string, screen: ScreenRef) => void;
+}
+
+export interface CanvasRoomView extends CanvasRoomActions {
+  readonly layout: RoomLayout;
+  readonly panels: readonly CanvasPanel[];
+  readonly grid: GridSize;
+  readonly selectedId: string | undefined;
+}
+
+interface RoomStore {
+  readonly getSnapshot: () => RoomLayout;
+  readonly subscribe: (listener: () => void) => () => void;
+  readonly actions: CanvasRoomActions;
+}
+
+const stores = new Map<string, RoomStore>();
+
+function browserStorage(): CanvasStorage | undefined {
+  try {
+    if (typeof window === "undefined") return undefined;
+    return window.localStorage;
+  } catch {
+    return undefined;
+  }
+}
+
+function createStore(roomId: string): RoomStore {
+  const storage = browserStorage();
+  let layout = loadRoomLayout(storage, roomId);
+  const listeners = new Set<() => void>();
+
+  const update = (next: RoomLayout): void => {
+    if (next === layout) return;
+    layout = next;
+    saveRoomLayout(storage, roomId, next);
+    for (const listener of listeners) listener();
+  };
+
+  const actions: CanvasRoomActions = {
+    addPanel: (screen) => {
+      startedScreens.add(screen.id);
+      update(addPanelToLayout(layout, screen));
+    },
+    removePanel: (panelId) => update(removePanelFromLayout(layout, panelId)),
+    select: (panelId) => update(selectPanelInLayout(layout, panelId)),
+    movePanel: (panelId, x, y) => update(movePanelInLayout(layout, panelId, x, y)),
+    resizePanel: (panelId, w, h) => update(resizePanelInLayout(layout, panelId, w, h)),
+    setGridSize: (cols, rows) => update(setGridSizeInLayout(layout, cols, rows)),
+    setPanelScreen: (panelId, screen) => {
+      startedScreens.add(screen.id);
+      update(setPanelScreenInLayout(layout, panelId, screen));
+    },
+  };
+
+  return {
+    getSnapshot: () => layout,
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    actions,
+  };
+}
+
+function storeFor(roomId: string): RoomStore {
+  const existing = stores.get(roomId);
+  if (existing !== undefined) return existing;
+  const created = createStore(roomId);
+  stores.set(roomId, created);
+  return created;
+}
+
+/**
+ * The canvas room state, shared by the canvas and the sidebar. Layouts persist per room
+ * in localStorage, like the app's other window preferences.
+ */
+export function useCanvasRoom(roomId: string): CanvasRoomView {
+  const store = storeFor(roomId);
+  const layout = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
+  return useMemo(
+    () => ({
+      layout,
+      panels: layout.panels,
+      grid: layout.grid,
+      selectedId: layout.selectedId,
+      ...store.actions,
+    }),
+    [layout, store],
+  );
+}

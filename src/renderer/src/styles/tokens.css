@@ -1,5 +1,6 @@
 /* Ghosthands brand tokens. Source of truth: the Ghosthands brand design system (tokens.json). */
 :root, [data-theme="dark"] {
+  color-scheme: dark;
   --ground: #0f1115;
   --surface: #171a21;
   --raised: #20242d;
@@ -27,19 +28,31 @@
   --select-glow: rgba(124, 242, 196, 0.14);
   --glass: rgba(15, 17, 21, 0.86);
   --on-lantern: #0f1115;
+  --topbar-h: 56px;
+  --sidebar-w: 226px;
+  --sidebar-rail-w: 56px;
+  --timeline-h: 148px;
 }
 [data-theme="light"] {
+  color-scheme: light;
   --ground: #f6f5f1;
   --surface: #ffffff;
   --raised: #efede7;
-  --line: #dcd9d0;
+  --line: #d7d3c8;
   --ink: #15171c;
-  --muted: #5b6270;
+  --muted: #565d6b;
   --ecto: #0e7a5a;
   --on-ecto: #ffffff;
-  --live: #c62828;
+  --lantern: #8a5a00;
+  --agent-1: #0b6b4f;
+  --agent-2: #8a5a00;
+  --agent-3: #9b2f5e;
+  --agent-4: #1d5fa0;
+  --on-agent: #ffffff;
+  --live: #b3261e;
   --focus: var(--ecto);
-  --shadow-tile: 0 1px 0 #dcd9d0, 0 12px 32px rgba(21,23,28,0.10);
+  --shadow-tile: 0 1px 0 #d7d3c8, 0 12px 32px rgba(21,23,28,0.10);
+  --glow-ecto: 0 0 24px rgba(14,122,90,0.25);
   --scrim: rgba(21, 23, 28, 0.46);
   --wash: rgba(21, 23, 28, 0.04);
   --wash-2: rgba(21, 23, 28, 0.07);
@@ -48,7 +61,7 @@
   --stage-glow: rgba(14, 122, 90, 0.055);
   --select-glow: rgba(14, 122, 90, 0.14);
   --glass: rgba(255, 255, 255, 0.88);
-  --on-lantern: #0f1115;
+  --on-lantern: #ffffff;
 }
 :root {
   --space-1: 4px;
