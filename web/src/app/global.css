@@ -284,6 +284,37 @@ code, kbd, pre { font-family: var(--mono); }
   .phones > .phones__yours { border: 2px dashed var(--line); background: none; }
   .phones__yours .btn { margin-top: 18px; }
 
+  .answer { display: inline-flex; align-items: center; gap: 7px; font: 500 13px/1.4 var(--mono); color: var(--muted); white-space: nowrap; }
+  .answer::before { content: ''; flex: none; width: 10px; height: 10px; border-radius: 50%; border: 2px solid currentColor; }
+  .answer[data-answer='Yes'] { color: var(--ecto); }
+  .answer[data-answer='Yes']::before { background: currentColor; }
+  .answer[data-answer='Partial'] { color: var(--lantern); }
+  .answer[data-answer='Partial']::before { background: linear-gradient(90deg, currentColor 50%, transparent 50%); }
+  .answer[data-answer='No']::before { height: 0; border-width: 1px; border-radius: 0; }
+  .matrix { margin-block: 28px 20px; overflow-x: auto; border: 1px solid var(--line); border-radius: 14px; background: var(--ground); }
+  .matrix table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 14px; }
+  .matrix th, .matrix td { padding: 11px 14px; border-bottom: 1px solid var(--line); text-align: left; }
+  .matrix tr:last-child > * { border-bottom: 0; }
+  .matrix thead th { font-weight: 600; vertical-align: bottom; }
+  .matrix tr > :first-child { position: sticky; left: 0; min-width: 150px; max-width: 220px; background: var(--ground); font-weight: 500; }
+  .matrix tr > :nth-child(2) { background: var(--surface); }
+  .versus { display: grid; gap: 24px; }
+  .versus__pick { display: flex; flex-wrap: wrap; gap: 8px; }
+  .versus__pick button { min-height: 44px; padding: 8px 16px; border: 1px solid var(--line); border-radius: 10px; font-weight: 600; font-size: 15px; cursor: pointer; }
+  .versus__pick button[aria-pressed='true'] { border-color: var(--ecto); color: var(--ecto); }
+  .versus__table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 15px; line-height: 1.5; }
+  .versus__table th, .versus__table td { padding: 14px 20px 14px 0; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+  .versus__table th:first-child { width: 24%; }
+  .versus__table td .answer { display: flex; margin-bottom: 2px; }
+  @media (max-width: 700px) {
+    .versus__table, .versus__table tbody, .versus__table tr, .versus__table td, .versus__table tbody th { display: block; width: auto; }
+    .versus__table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    .versus__table tr { padding-block: 16px; border-bottom: 1px solid var(--line); }
+    .versus__table tbody th, .versus__table td { padding: 4px 0; border: 0; }
+    .versus__table tbody th:first-child { width: auto; font-size: 17px; }
+    .versus__table td::before { content: attr(data-tool); display: block; font-weight: 600; }
+  }
+  .site .plain { display: grid; gap: 10px; }
   .faq { margin-top: 28px; border-top: 1px solid var(--line); }
   .faq details { border-bottom: 1px solid var(--line); }
   .faq summary { padding-block: 18px; font-weight: 600; font-size: 19px; cursor: pointer; }

@@ -40,7 +40,7 @@ export function Footer() {
           <Link href="/download/">Download</Link>
           <Link href="/docs/">Docs</Link>
           <Link href="/de/docs/">Doku auf Deutsch</Link>
-          <Link href="/docs/compared-with-scrcpy/">Compared with other tools</Link>
+          <Link href="/compare/">Compared with other tools</Link>
         </nav>
         <nav aria-label="Elsewhere">
           <p className="label">Elsewhere</p>

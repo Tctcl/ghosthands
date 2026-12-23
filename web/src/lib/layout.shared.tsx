@@ -14,6 +14,7 @@ export const siteLinks: BaseLayoutProps['links'] = [
   { type: 'menu', text: 'What it does', items: useCases.map((item) => ({ text: item.nav, description: item.title, url: `/${item.slug}/` })) },
   { text: 'Devices', url: '/devices/' },
   { text: 'Status', url: '/status/' },
+  { text: 'Compare', url: '/compare/' },
   { text: 'Docs', url: '/docs/' },
   { text: 'Download', url: '/download/' },
 ];

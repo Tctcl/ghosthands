@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { AppData } from '@/components/app-data';
+import { CompareAll } from '@/components/compare';
 import { DemoVideo, WebcamVideo } from '@/components/demo-video';
 import { More } from '@/components/more';
 import { PatchDemo } from '@/components/patch-demo';
@@ -9,6 +10,7 @@ import { Placeholder, StatusChip } from '@/components/parts';
 import { Shelf } from '@/components/shelf';
 import { StatusBoard } from '@/components/status-board';
 import type { Status } from '@/data/features';
+import { readComparison } from '@/lib/compare';
 import { repoUrl, tagline } from '@/lib/shared';
 
 export const metadata: Metadata = { alternates: { canonical: '/' } };
@@ -136,6 +138,13 @@ await gh.tapElement({
         <p className="lead">Ghosthands is early. A light goes on here only after we saw the feature run on a real phone or an emulator.</p>
         <StatusBoard />
         <p><Link className="btn" href="/status/">What each one means</Link></p>
+      </section>
+
+      <section className="wrap band">
+        <h2>How it compares</h2>
+        <p className="lead">Next to scrcpy, Escrcpy, Vysor, Phone Link and others. Where they are better, it says so.</p>
+        <CompareAll {...readComparison()} />
+        <p><Link className="btn" href="/compare/">Compare one by one</Link></p>
       </section>
 
       <section className="wrap band">
