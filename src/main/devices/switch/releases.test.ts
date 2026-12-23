@@ -146,23 +146,9 @@ describe("Switch release parsing", () => {
     expect(check.updates).toEqual({ atmosphere: "available", hekate: "unknown" });
     expect(check.errors).toEqual([]);
     expect(check.warning).toBe(SWITCH_ONLINE_BAN_WARNING);
-    expect(check.patchWarning).toContain("sigpatches");
 
     const current = await checkSwitchUpdates({ fetchJson, installed: { atmosphereVersion: "1.8.0" } });
     expect(current.updates.atmosphere).toBe("current");
-    expect(current.patchWarning).toBeUndefined();
-
-    const mismatch = await checkSwitchUpdates({
-      fetchJson,
-      installed: {
-        atmosphereVersion: "1.8.0",
-        firmwareVersion: "19.0.0",
-        sigpatchAtmosphereVersion: "1.7.1",
-        sigpatchFirmwareVersion: "18.0.0",
-      },
-    });
-    expect(mismatch.patchWarning).toContain("sigpatch package targets Atmosphere 1.7.1");
-    expect(mismatch.patchWarning).toContain("sigpatch package targets firmware 18.0.0");
 
     const hbmenu = parseHbmenuRelease({
       tag_name: "v2.4.4",

@@ -165,7 +165,7 @@ export interface SwitchSetupRow {
 }
 
 export const SETUP_SWITCH_BAN_TEXT =
-  "Online play with custom firmware can get a console banned. Ghosthands has no keys and no download sources for games or sigpatches. You pick every package yourself.";
+  "Online play with custom firmware can get a console banned. Ghosthands has no keys and no download sources for games. You pick every package yourself.";
 
 const SWITCH_ROW_DEFAULTS: Readonly<Record<SwitchRowId, { title: string; detail: string; explanation: string }>> = {
   atmosphere: {

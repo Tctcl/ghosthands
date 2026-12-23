@@ -104,7 +104,6 @@ import {
   type SwitchNetworkInstallResult,
   type SwitchScreenshotResult,
   type SwitchSdInstallResult,
-  type SwitchSigpatchResult,
   type SwitchTransferResult,
   type SwitchUpdateCheck,
 } from "../shared/switch.js";
@@ -273,7 +272,6 @@ import {
   switchHbmenuFixSchema,
   switchInputActionSchema,
   switchInstallHomebrewSchema,
-  switchInstallSigpatchesSchema,
   switchListFilesSchema,
   filesListLocalSchema,
   filesListAndroidSchema,
@@ -1893,17 +1891,6 @@ ipcMain.handle(IPC.switchNetworkInstall, async (event, raw: unknown): Promise<Sw
   const parsed = switchNetworkInstallSchema.safeParse(raw);
   if (!parsed.success) return { ok: false, error: firstIssue(parsed.error) };
   return switchService.networkInstall(parsed.data.ip, parsed.data.local_paths);
-});
-
-ipcMain.handle(IPC.switchInstallSigpatches, async (event, raw: unknown): Promise<SwitchSigpatchResult> => {
-  if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
-  const parsed = switchInstallSigpatchesSchema.safeParse(raw);
-  if (!parsed.success) return { ok: false, error: firstIssue(parsed.error) };
-  return switchService.installSigpatches({
-    ...(parsed.data.ip === undefined ? {} : { host: parsed.data.ip }),
-    ...(parsed.data.local_path === undefined ? {} : { localPath: parsed.data.local_path }),
-    ...(parsed.data.url === undefined ? {} : { url: parsed.data.url }),
-  });
 });
 
 ipcMain.handle(IPC.switchHbmenuFix, async (event, raw: unknown): Promise<DoctorFixOutcome> => {

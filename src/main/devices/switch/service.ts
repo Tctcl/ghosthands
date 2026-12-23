@@ -19,9 +19,6 @@ import {
   type SwitchProject,
   type SwitchScreenshotResult,
   type SwitchSdInstallResult,
-  type SwitchSigpatchInstallInput,
-  type SwitchSigpatchMetadata,
-  type SwitchSigpatchResult,
   type SwitchTransferResult,
   type SwitchUpdateCheck,
 } from "../../../shared/switch.js";
@@ -49,7 +46,6 @@ import {
   type AssetFetcher,
   type JsonFetcher,
 } from "./releases.js";
-import { checkSigpatchTargets, planSigpatchSdFiles } from "./sigpatches.js";
 import { SysBotbaseClient, jpegSize } from "./sys-botbase.js";
 import { openNodeSocket, type SocketOpener } from "./tcp.js";
 
@@ -67,9 +63,9 @@ export interface SwitchServiceOptions {
   /** LAN address to bind the install HTTP server to. Defaults to this PC's private IPv4 address. */
   readonly lanAddress?: string;
   readonly networkInstallTimeoutMs?: number;
-  /** Installed console firmware, when known, for sigpatch target checks. */
+  /** Installed console firmware, when known. */
   readonly installedFirmwareVersion?: string;
-  /** Installed Atmosphere version, when known, for sigpatch target checks. */
+  /** Installed Atmosphere version, when known. */
   readonly installedAtmosphereVersion?: string;
   readonly sleep?: (ms: number) => Promise<void>;
 }
@@ -130,58 +126,12 @@ function relativeBaseName(path: string): string {
   return parts.at(-1) ?? "";
 }
 
-const MAX_SIGPATCH_ARCHIVE_BYTES = 128 * 1024 * 1024;
 const defaultSleep = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
-
-async function downloadUserArchive(
-  url: string,
-  fetchAsset: AssetFetcher | undefined,
-  timeoutMs = 120_000,
-): Promise<Buffer> {
-  let parsed: URL;
-  try {
-    parsed = new URL(url);
-  } catch {
-    throw new Error("That is not a valid URL. Paste the full https:// address of the sigpatch zip.");
-  }
-  if (parsed.protocol !== "https:") {
-    throw new Error("Use an https:// URL for the sigpatch zip, or pick a local zip in the SD folder.");
-  }
-  const fetchImpl = fetchAsset ?? globalThis.fetch;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    const response = await fetchImpl(url, { signal: controller.signal, redirect: "follow" });
-    if (!response.ok) {
-      throw new Error(`The download failed with status ${response.status}. Check the URL and internet connection, then try again.`);
-    }
-    const lengthHeader = response.headers.get("content-length");
-    if (lengthHeader !== null) {
-      const length = Number(lengthHeader);
-      if (Number.isFinite(length) && length > MAX_SIGPATCH_ARCHIVE_BYTES) {
-        throw new Error(`The zip is larger than ${MAX_SIGPATCH_ARCHIVE_BYTES / (1024 * 1024)} MB.`);
-      }
-    }
-    const body = Buffer.from(await response.arrayBuffer());
-    if (body.length > MAX_SIGPATCH_ARCHIVE_BYTES) {
-      throw new Error(`The zip is larger than ${MAX_SIGPATCH_ARCHIVE_BYTES / (1024 * 1024)} MB.`);
-    }
-    return body;
-  } catch (error) {
-    if (error instanceof Error && error.name === "AbortError") {
-      throw new Error("The download timed out. Check your internet connection and try again.", { cause: error });
-    }
-    throw error;
-  } finally {
-    clearTimeout(timer);
-  }
-}
 
 export class SwitchService {
   private folder: string | undefined;
   private installedAtmosphereVersion: string | undefined;
   private installedFirmwareVersion: string | undefined;
-  private installedSigpatch: SwitchSigpatchMetadata | undefined;
   private pickedInstallFiles: string[] = [];
   private readonly open: SocketOpener;
   private readonly timeoutMs: number;
@@ -309,9 +259,7 @@ export class SwitchService {
     }
     return checkSwitchUpdates({
       fetchJson: this.options.fetchJson ?? fetchGitHubJson,
-      ...(atmosphereVersion === undefined &&
-      this.installedFirmwareVersion === undefined &&
-      this.installedSigpatch === undefined
+      ...(atmosphereVersion === undefined && this.installedFirmwareVersion === undefined
         ? {}
         : {
             installed: {
@@ -319,12 +267,6 @@ export class SwitchService {
               ...(this.installedFirmwareVersion === undefined
                 ? {}
                 : { firmwareVersion: this.installedFirmwareVersion }),
-              ...(this.installedSigpatch?.atmosphereVersion === undefined
-                ? {}
-                : { sigpatchAtmosphereVersion: this.installedSigpatch.atmosphereVersion }),
-              ...(this.installedSigpatch?.firmwareVersion === undefined
-                ? {}
-                : { sigpatchFirmwareVersion: this.installedSigpatch.firmwareVersion }),
             },
           }),
       ...(this.options.now === undefined ? {} : { now: this.options.now }),
@@ -639,59 +581,6 @@ export class SwitchService {
       return { ok: false, error: switchInstallErrorMessage(error) };
     } finally {
       await server?.stop().catch(() => undefined);
-    }
-  }
-
-  async installSigpatches(input: SwitchSigpatchInstallInput): Promise<SwitchSigpatchResult> {
-    try {
-      const root = this.requireFolder();
-      if ((input.localPath === undefined) === (input.url === undefined)) {
-        throw new Error("Give either a local sigpatch zip inside the chosen folder or an https:// URL, not both.");
-      }
-      let archive: Buffer;
-      if (input.localPath !== undefined) {
-        if (!isSafeRelativePath(input.localPath)) {
-          throw new Error("Use a relative path inside the folder the user chose, with no leading slash or .. segments.");
-        }
-        const source = resolveInside(root, input.localPath);
-        assertNoSymlinkParents(root, source);
-        const stats = statSync(source);
-        if (!stats.isFile()) throw new Error(`${input.localPath} is not a file in the chosen folder.`);
-        if (stats.size > MAX_SIGPATCH_ARCHIVE_BYTES) {
-          throw new Error(`The zip is larger than ${MAX_SIGPATCH_ARCHIVE_BYTES / (1024 * 1024)} MB.`);
-        }
-        archive = readFileSync(source);
-      } else {
-        archive = await downloadUserArchive(input.url ?? "", this.options.fetchAsset);
-      }
-      const plan = planSigpatchSdFiles(archive);
-      let atmosphereVersion = this.installedAtmosphereVersion;
-      if (input.host !== undefined && input.host.trim() !== "") {
-        const capabilities = await this.probe(input.host);
-        atmosphereVersion = capabilities.probe.atmosphereVersion ?? atmosphereVersion;
-      }
-      const targetError = checkSigpatchTargets(plan.metadata, {
-        ...(atmosphereVersion === undefined ? {} : { atmosphereVersion }),
-        ...(this.installedFirmwareVersion === undefined ? {} : { firmwareVersion: this.installedFirmwareVersion }),
-      });
-      if (targetError !== undefined) throw new Error(targetError);
-      const written = writeSwitchSdFiles(root, plan.files);
-      this.installedSigpatch = plan.metadata;
-      const skippedText =
-        plan.skipped === 0 ? "" : ` ${plan.skipped} file${plan.skipped === 1 ? "" : "s"} outside atmosphere/ were skipped.`;
-      const targetText =
-        plan.metadata.atmosphereVersion === undefined
-          ? ""
-          : ` Targets Atmosphere ${plan.metadata.atmosphereVersion}${plan.metadata.firmwareVersion === undefined ? "" : ` and firmware ${plan.metadata.firmwareVersion}`}.`;
-      return {
-        ok: true,
-        files: written,
-        skipped: plan.skipped,
-        metadata: plan.metadata,
-        message: `Installed ${written.length} sigpatch file${written.length === 1 ? "" : "s"} into atmosphere/.${skippedText}${targetText}`,
-      };
-    } catch (error) {
-      return { ok: false, error: errorText(error) };
     }
   }
 

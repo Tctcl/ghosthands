@@ -16,8 +16,8 @@ export const SWITCH_PORTS = {
 } as const;
 
 /** Shown when the console's installer rejects an unsigned title. */
-export const SWITCH_SIGPATCH_REJECTED =
-  "This file needs sigpatches. Set them up yourself, then try again.";
+export const SWITCH_UNSIGNED_REJECTED =
+  "The Switch rejected this file because it is not signed for this console. Ghosthands cannot install it.";
 
 /** Awoo Installer and TinWoo listen for a URL list on this TCP port. */
 export const SWITCH_INSTALL_PORT = 2000;
@@ -164,27 +164,6 @@ export type SwitchNetworkInstallResult =
   | { readonly ok: true; readonly message: string; readonly files: number; readonly bytes: number }
   | { readonly ok: false; readonly error: string };
 
-export interface SwitchSigpatchMetadata {
-  readonly atmosphereVersion?: string;
-  readonly firmwareVersion?: string;
-}
-
-export type SwitchSigpatchResult =
-  | {
-      readonly ok: true;
-      readonly message: string;
-      readonly files: readonly string[];
-      readonly skipped: number;
-      readonly metadata: SwitchSigpatchMetadata;
-    }
-  | { readonly ok: false; readonly error: string };
-
-export interface SwitchSigpatchInstallInput {
-  readonly host?: string;
-  readonly localPath?: string;
-  readonly url?: string;
-}
-
 export type SwitchActionResult =
   | { readonly ok: true; readonly message: string }
   | { readonly ok: false; readonly error: string };
@@ -231,8 +210,6 @@ export interface SwitchUpdateCheck {
   };
   readonly errors: readonly string[];
   readonly warning: string;
-  /** Present when a newer Atmosphere or firmware needs matching sigpatches. */
-  readonly patchWarning?: string;
 }
 
 export type SwitchSdInstallResult =
@@ -258,10 +235,10 @@ export function compareSwitchVersions(left: string, right: string): number {
   return 0;
 }
 
-const SIGPATCH_REJECTION = /signature|unsigned|sigpatch|ticket|invalid nca|failed to open filesystem|title key/i;
+const UNSIGNED_REJECTION = /signature|unsigned|ticket|invalid nca|failed to open filesystem|title key/i;
 
-/** Turns a console installer rejection about signatures into the plain sigpatch message. */
+/** Turns a console installer rejection about signatures into a plain message. */
 export function switchInstallErrorMessage(error: unknown): string {
   const text = error instanceof Error ? error.message : String(error);
-  return SIGPATCH_REJECTION.test(text) ? SWITCH_SIGPATCH_REJECTED : text;
+  return UNSIGNED_REJECTION.test(text) ? SWITCH_UNSIGNED_REJECTED : text;
 }

@@ -996,34 +996,6 @@ export const switchNetworkInstallSchema = z
   })
   .strict();
 
-const httpsUrlSchema = z
-  .string()
-  .trim()
-  .min(8)
-  .max(2000)
-  .refine(
-    (value) => {
-      try {
-        return new URL(value).protocol === "https:";
-      } catch {
-        return false;
-      }
-    },
-    "an https:// URL such as https://example.com/sigpatches.zip",
-  );
-
-export const switchInstallSigpatchesSchema = z
-  .object({
-    ip: switchIpSchema.optional(),
-    local_path: switchRelativePathSchema.optional(),
-    url: httpsUrlSchema.optional(),
-  })
-  .strict()
-  .refine((value) => (value.local_path === undefined) !== (value.url === undefined), {
-    message: "give either local_path or url, not both",
-    path: ["local_path"],
-  });
-
 export const switchHbmenuFixSchema = z
   .object({
     ip: switchIpSchema.optional(),

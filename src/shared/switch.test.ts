@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   SWITCH_ONLINE_BAN_WARNING,
-  SWITCH_SIGPATCH_REJECTED,
+  SWITCH_UNSIGNED_REJECTED,
   compareSwitchVersions,
   isSafeRelativePath,
   isSafeSwitchRemotePath,
@@ -42,12 +42,14 @@ describe("Switch shared helpers", () => {
     expect(switchRelativePathSchema.safeParse("Album/2026").success).toBe(true);
   });
 
-  it("turns signature rejections into the plain sigpatch message", () => {
-    expect(switchInstallErrorMessage(new Error("Invalid NCA signature detected"))).toBe(SWITCH_SIGPATCH_REJECTED);
-    expect(switchInstallErrorMessage("unsigned content is not allowed")).toBe(SWITCH_SIGPATCH_REJECTED);
+  it("turns signature rejections into a plain message", () => {
+    expect(switchInstallErrorMessage(new Error("Invalid NCA signature detected"))).toBe(SWITCH_UNSIGNED_REJECTED);
+    expect(switchInstallErrorMessage("unsigned content is not allowed")).toBe(SWITCH_UNSIGNED_REJECTED);
     expect(switchInstallErrorMessage(new Error("Connection timed out"))).toBe("Connection timed out");
-    expect(SWITCH_SIGPATCH_REJECTED).toBe("This file needs sigpatches. Set them up yourself, then try again.");
-    expect(SWITCH_SIGPATCH_REJECTED.endsWith("!")).toBe(false);
+    expect(SWITCH_UNSIGNED_REJECTED).toBe(
+      "The Switch rejected this file because it is not signed for this console. Ghosthands cannot install it.",
+    );
+    expect(SWITCH_UNSIGNED_REJECTED.endsWith("!")).toBe(false);
   });
 
   it("compares dotted versions and keeps the online-ban warning plain", () => {

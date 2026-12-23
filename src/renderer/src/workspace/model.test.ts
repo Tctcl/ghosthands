@@ -14,7 +14,6 @@ import {
   joinRemotePath,
   parentRemotePath,
   photoFolderNames,
-  relativeInsideFolder,
   switchFacts,
   switchHasScreen,
   switchReachable,
@@ -184,15 +183,3 @@ describe("remote paths", () => {
   });
 });
 
-describe("relativeInsideFolder", () => {
-  it("returns the relative path of a picked file inside the chosen folder", () => {
-    expect(relativeInsideFolder("C:\\sd", "C:\\sd\\sigpatches\\pkg.zip")).toBe("sigpatches/pkg.zip");
-    expect(relativeInsideFolder("/home/luke/sd", "/home/luke/sd/pkg.zip")).toBe("pkg.zip");
-  });
-
-  it("returns undefined for a file outside the folder or the folder itself", () => {
-    expect(relativeInsideFolder("C:\\sd", "C:\\other\\pkg.zip")).toBeUndefined();
-    expect(relativeInsideFolder("C:\\sd", "C:\\sd")).toBeUndefined();
-    expect(relativeInsideFolder("", "C:\\sd\\pkg.zip")).toBeUndefined();
-  });
-});

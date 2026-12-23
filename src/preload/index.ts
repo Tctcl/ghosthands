@@ -130,8 +130,6 @@ import type {
   SwitchProject,
   SwitchScreenshotResult,
   SwitchSdInstallResult,
-  SwitchSigpatchInstallInput,
-  SwitchSigpatchResult,
   SwitchTransferResult,
   SwitchUpdateCheck,
 } from "../shared/switch.js";
@@ -458,12 +456,6 @@ const api: GhosthandsApi = {
       ip,
       ...(localPaths === undefined ? {} : { local_paths: [...localPaths] }),
     })) as SwitchNetworkInstallResult,
-  switchInstallSigpatches: async (input: SwitchSigpatchInstallInput) =>
-    (await ipcRenderer.invoke(IPC.switchInstallSigpatches, {
-      ...(input.host === undefined ? {} : { ip: input.host }),
-      ...(input.localPath === undefined ? {} : { local_path: input.localPath }),
-      ...(input.url === undefined ? {} : { url: input.url }),
-    })) as SwitchSigpatchResult,
   switchHbmenuFix: async (ip?: string) =>
     (await ipcRenderer.invoke(IPC.switchHbmenuFix, ip === undefined ? {} : { ip })) as DoctorFixOutcome,
   switchOpenHbmenu: async (ip: string) =>

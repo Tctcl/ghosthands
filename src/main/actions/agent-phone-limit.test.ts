@@ -51,7 +51,6 @@ const SWITCH_INPUTS: Readonly<Record<string, Record<string, unknown>>> = {
   switch_install_homebrew: { ip: "192.168.1.50", local_path: "a.nro" },
   switch_pull_album: { ip: "192.168.1.50" },
   switch_network_install: { ip: "192.168.1.50" },
-  switch_install_sigpatches: { ip: "192.168.1.50", url: "https://example.com/sigpatches.zip" },
   switch_hbmenu_fix: { ip: "192.168.1.50" },
   switch_open_hbmenu: { ip: "192.168.1.50" },
 };

@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -209,48 +209,6 @@ describe("Switch service", () => {
         open: async () => new FakeByteSocket(),
       }).chooseInstallFiles();
       expect(chosen).toMatchObject({ ok: true, files: [{ name: "game.xci" }] });
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
-  });
-
-  it("installs a user-selected sigpatch zip into atmosphere/ only after target checks", async () => {
-    const root = mkdtempSync(join(tmpdir(), "gh-switch-service-"));
-    try {
-      const archive = buildZip([
-        { name: "manifest.json", data: JSON.stringify({ atmosphere: "1.8.0", firmware: "19.0.0" }) },
-        { name: "atmosphere/exefs_patches/a.nip", data: "patch" },
-        { name: "bootloader/other.bin", data: "skip" },
-      ]);
-      writeFileSync(join(root, "patches.zip"), archive);
-      const service = new SwitchService({
-        chooseFolder: async () => ({ ok: true, path: root }),
-        installedAtmosphereVersion: "1.8.0",
-        installedFirmwareVersion: "19.0.0",
-        fetchAsset: async () =>
-          new Response(archive, { status: 200, headers: { "content-length": String(archive.length) } }),
-      });
-      await service.chooseFolder();
-      const local = await service.installSigpatches({ localPath: "patches.zip" });
-      expect(local).toMatchObject({ ok: true, files: ["atmosphere/exefs_patches/a.nip"], skipped: 2 });
-      expect(readFileSync(join(root, "atmosphere", "exefs_patches", "a.nip"), "utf8")).toBe("patch");
-      expect(existsSync(join(root, "bootloader", "other.bin"))).toBe(false);
-
-      const remote = await service.installSigpatches({ url: "https://example.com/patches.zip" });
-      expect(remote).toMatchObject({ ok: true });
-      const insecure = await service.installSigpatches({ url: "http://example.com/patches.zip" });
-      expect(insecure).toMatchObject({ ok: false, error: expect.stringContaining("https") });
-      const both = await service.installSigpatches({ localPath: "patches.zip", url: "https://example.com/p.zip" });
-      expect(both).toMatchObject({ ok: false, error: expect.stringContaining("not both") });
-
-      const wrong = new SwitchService({
-        chooseFolder: async () => ({ ok: true, path: root }),
-        installedAtmosphereVersion: "1.7.0",
-        installedFirmwareVersion: "19.0.0",
-      });
-      await wrong.chooseFolder();
-      const mismatch = await wrong.installSigpatches({ localPath: "patches.zip" });
-      expect(mismatch).toMatchObject({ ok: false, error: expect.stringContaining("targets Atmosphere 1.8.0") });
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

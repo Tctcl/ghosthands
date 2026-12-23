@@ -52,7 +52,6 @@ function setup(options: { answerClicks?: boolean } = {}) {
     pullAlbum: async () => ({ ok: true, files: 1, bytes: 1, message: "copied" }),
     chooseInstallFiles: async () => ({ ok: true, files: [] }),
     networkInstall: async () => ({ ok: true, files: 0, bytes: 0, message: "served" }),
-    installSigpatches: async () => ({ ok: true, files: [], skipped: 0, metadata: {}, message: "installed" }),
     doctorChecks: async () => [
       {
         id: "switch_sys_botbase",
@@ -153,7 +152,6 @@ describe("Switch actions and permissions", () => {
     for (const id of [
       "switch_choose_install_files",
       "switch_network_install",
-      "switch_install_sigpatches",
       "switch_hbmenu_fix",
       "doctor_fix",
     ]) {

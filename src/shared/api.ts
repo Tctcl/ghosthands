@@ -118,8 +118,6 @@ import type {
   SwitchProject,
   SwitchScreenshotResult,
   SwitchSdInstallResult,
-  SwitchSigpatchInstallInput,
-  SwitchSigpatchResult,
   SwitchTransferResult,
   SwitchUpdateCheck,
 } from "./switch.js";
@@ -587,8 +585,6 @@ export interface GhosthandsApi {
   switchChooseInstallFiles(): Promise<SwitchChooseFilesResult>;
   /** Serves the picked files over LAN HTTP and sends the URL list to Awoo/TinWoo on port 2000. */
   switchNetworkInstall(ip: string, localPaths?: readonly string[]): Promise<SwitchNetworkInstallResult>;
-  /** Installs a sigpatch zip the user selected into atmosphere/ after target checks. */
-  switchInstallSigpatches(input: SwitchSigpatchInstallInput): Promise<SwitchSigpatchResult>;
   /** Fixes hbmenu.nro and the title takeover key in the chosen SD folder. */
   switchHbmenuFix(ip?: string): Promise<DoctorFixOutcome>;
   /** Holds R and launches the last game through sys-botbase to open the homebrew menu. */
@@ -770,7 +766,6 @@ export const IPC = {
   switchPullAlbum: "switch:pull-album",
   switchChooseInstallFiles: "switch:choose-install-files",
   switchNetworkInstall: "switch:network-install",
-  switchInstallSigpatches: "switch:sigpatches",
   switchHbmenuFix: "switch:hbmenu-fix",
   switchOpenHbmenu: "switch:open-hbmenu",
   doctorList: "doctor:list",

@@ -1450,20 +1450,6 @@ class Ghosthands:
         )
         return self._parse(response, _parse_object)
 
-    def switch_install_sigpatches(
-        self,
-        *,
-        ip: str | None = None,
-        local_path: str | None = None,
-        url: str | None = None,
-    ) -> dict[str, object]:
-        response = self._request(
-            "POST",
-            "/api/v1/switch/sigpatches",
-            body=_compact({"ip": ip, "local_path": local_path, "url": url}),
-        )
-        return self._parse(response, _parse_object)
-
     def switch_hbmenu_fix(self, *, ip: str | None = None) -> dict[str, object]:
         response = self._request("POST", "/api/v1/switch/hbmenu-fix", body=_compact({"ip": ip}))
         return self._parse(response, _parse_object)

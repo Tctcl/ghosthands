@@ -42,7 +42,6 @@ import type {
   SwitchNetworkInstallResult,
   SwitchScreenshotResult,
   SwitchSdInstallResult,
-  SwitchSigpatchResult,
   SwitchTransferResult,
   SwitchUpdateCheck,
 } from "../../shared/switch.js";
@@ -726,7 +725,6 @@ async function formatResult(
       lines.push(`Installed Atmosphere: ${check.installed.atmosphereVersion ?? "not detected"}`);
       lines.push(`Atmosphere update: ${check.updates.atmosphere}`);
       lines.push(`Hekate update: ${check.updates.hekate === "unknown" ? "unknown (installed version not readable)" : check.updates.hekate}`);
-      if (check.patchWarning !== undefined) lines.push(check.patchWarning);
       for (const error of check.errors) lines.push(error);
       lines.push(check.warning);
       return text(lines.join("\n"));
@@ -765,10 +763,6 @@ async function formatResult(
     }
     case "switch_network_install": {
       const outcome = result as SwitchNetworkInstallResult;
-      return text(outcome.ok ? outcome.message : outcome.error);
-    }
-    case "switch_install_sigpatches": {
-      const outcome = result as SwitchSigpatchResult;
       return text(outcome.ok ? outcome.message : outcome.error);
     }
     case "switch_hbmenu_fix":

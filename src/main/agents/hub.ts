@@ -58,8 +58,6 @@ import type {
   SwitchProject,
   SwitchScreenshotResult,
   SwitchSdInstallResult,
-  SwitchSigpatchInstallInput,
-  SwitchSigpatchResult,
   SwitchTransferResult,
   SwitchUpdateCheck,
 } from "../../shared/switch.js";
@@ -439,7 +437,6 @@ export interface SwitchControl {
   pullAlbum(host: string, localFolder?: string): Promise<SwitchTransferResult>;
   chooseInstallFiles(): Promise<SwitchChooseFilesResult>;
   networkInstall(host: string, localPaths?: readonly string[]): Promise<SwitchNetworkInstallResult>;
-  installSigpatches(input: SwitchSigpatchInstallInput): Promise<SwitchSigpatchResult>;
   doctorChecks(host: string): Promise<readonly DoctorCheck[]>;
   doctorRunCheck(host: string, checkId: string): Promise<DoctorCheck>;
   doctorFix(host: string, fixId: string): Promise<DoctorFixOutcome>;
@@ -770,8 +767,6 @@ export function summarize(tool: string, args: Readonly<Record<string, unknown>>)
       return "chose Switch install files";
     case "switch_network_install":
       return "served Switch install files over the local network";
-    case "switch_install_sigpatches":
-      return "installed Switch sigpatches";
     case "switch_hbmenu_fix":
       return "fixed Switch homebrew menu files";
     case "switch_open_hbmenu":
@@ -2291,29 +2286,6 @@ export class AgentHub {
       { ip: host, ...(localPaths === undefined ? {} : { local_paths: localPaths }) },
       () => consoleControl.networkInstall(host, localPaths),
       { permit: false, serial: host },
-    );
-  }
-
-  async switchInstallSigpatches(
-    agent: AgentSession,
-    input: SwitchSigpatchInstallInput,
-  ): Promise<SwitchSigpatchResult> {
-    const consoleControl = this.requireSwitch();
-    const args: Record<string, unknown> = {
-      ...(input.host === undefined ? {} : { ip: input.host }),
-      ...(input.localPath === undefined ? {} : { local_path: input.localPath }),
-      ...(input.url === undefined ? {} : { url: input.url }),
-    };
-    return this.actPc(
-      agent,
-      "rescue",
-      "switch_install_sigpatches",
-      args,
-      () => consoleControl.installSigpatches(input),
-      {
-        permit: false,
-        ...(input.host === undefined ? {} : { serial: input.host }),
-      },
     );
   }
 

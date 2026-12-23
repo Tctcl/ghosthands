@@ -43,7 +43,6 @@ export {
   switchHbmenuFixSchema,
   switchInputActionSchema,
   switchInstallHomebrewSchema,
-  switchInstallSigpatchesSchema,
   switchListFilesSchema,
   switchNetworkInstallSchema,
   switchOpenHbmenuSchema,

@@ -81,7 +81,6 @@ import {
   switchHbmenuFixSchema,
   switchInputActionSchema,
   switchInstallHomebrewSchema,
-  switchInstallSigpatchesSchema,
   switchListFilesSchema,
   switchNetworkInstallSchema,
   switchOpenHbmenuSchema,
@@ -1419,18 +1418,6 @@ export const ALL_ACTIONS = [
     modes: ALL_MODES,
     needsUserClick: true,
     http: { method: "POST", path: "/api/v1/switch/network-install" },
-  }),
-  action({
-    id: "switch_install_sigpatches",
-    title: "Install Switch sigpatches",
-    description:
-      "Installs a sigpatch package the user selected from a local zip in the chosen SD folder or an https:// URL. Writes only atmosphere/ paths, checks declared Atmosphere and firmware targets, and never uses a built-in source. Needs a click from the user every time.",
-    input: switchInstallSigpatchesSchema,
-    output: "SwitchSigpatchResult",
-    permission: "rescue",
-    modes: ALL_MODES,
-    needsUserClick: true,
-    http: { method: "POST", path: "/api/v1/switch/sigpatches" },
   }),
   action({
     id: "switch_hbmenu_fix",

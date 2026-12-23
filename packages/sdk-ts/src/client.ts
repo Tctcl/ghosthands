@@ -566,10 +566,6 @@ export class Ghosthands {
     });
   }
 
-  switchInstallSigpatches(input: JsonObject): Promise<JsonObject> {
-    return this.postJson<JsonObject>("/api/v1/switch/sigpatches", input);
-  }
-
   switchHbmenuFix(ip?: string): Promise<JsonObject> {
     return this.postJson<JsonObject>("/api/v1/switch/hbmenu-fix", ip === undefined ? {} : { ip });
   }

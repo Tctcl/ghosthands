@@ -23,11 +23,10 @@ const UPDATE: SwitchUpdateCheck = {
   updates: { atmosphere: "available", hekate: "unknown" },
   errors: [],
   warning: "warning",
-  patchWarning: "Newer Atmosphere versions need matching sigpatches.",
 };
 
 describe("Switch doctor checks", () => {
-  it("reports healthy checks and the sigpatch warning for an available update", () => {
+  it("reports healthy checks and a warning for an available update", () => {
     const checks = buildSwitchDoctorChecks({
       capabilities: CAPABILITIES,
       update: UPDATE,
@@ -43,9 +42,7 @@ describe("Switch doctor checks", () => {
       ["switch_takeover_key", "ok"],
       ["switch_atmosphere_current", "warn"],
     ]);
-    expect(checks.find((check) => check.id === "switch_atmosphere_current")?.explanation).toContain(
-      "Newer Atmosphere versions need matching sigpatches.",
-    );
+    expect(checks.find((check) => check.id === "switch_atmosphere_current")?.explanation).toContain("1.8.0");
     expect(checks.find((check) => check.id === "switch_hbmenu")?.explanation).toContain("full-memory");
   });
 

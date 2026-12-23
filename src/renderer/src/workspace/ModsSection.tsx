@@ -8,7 +8,7 @@ import {
   type SwitchUpdateCheck,
 } from "../../../shared/switch.js";
 import { Icon } from "../Icons";
-import { formatBytes, relativeInsideFolder } from "./model";
+import { formatBytes } from "./model";
 
 function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -49,9 +49,6 @@ export function ModsSection({
   const [releaseError, setReleaseError] = useState<string>();
   const [busy, setBusy] = useState<string>();
   const [message, setMessage] = useState<{ readonly ok: boolean; readonly text: string }>();
-  const [sigMode, setSigMode] = useState<"file" | "url">("file");
-  const [sigPath, setSigPath] = useState("");
-  const [sigUrl, setSigUrl] = useState("");
   const [pickedFiles, setPickedFiles] = useState<readonly SwitchPickedFile[]>([]);
 
   useEffect(() => {
@@ -114,69 +111,6 @@ export function ModsSection({
     try {
       const outcome = await window.ghosthands.switchOpenHbmenu(serial);
       setMessage(outcome.ok ? { ok: true, text: outcome.message } : { ok: false, text: outcome.error });
-    } catch (cause) {
-      setMessage({ ok: false, text: errorText(cause) });
-    } finally {
-      setBusy(undefined);
-    }
-  };
-
-  const chooseSigFile = async (): Promise<void> => {
-    setMessage(undefined);
-    if (switchFolder === undefined) {
-      setMessage({ ok: false, text: "Choose the SD folder first so Ghosthands can check the zip is inside it." });
-      return;
-    }
-    try {
-      const outcome = await window.ghosthands.switchChooseInstallFiles();
-      if (!outcome.ok) {
-        if (outcome.cancelled !== true) setMessage({ ok: false, text: outcome.error });
-        return;
-      }
-      const first = outcome.files[0];
-      if (first === undefined) return;
-      const relative = relativeInsideFolder(switchFolder, first.path);
-      if (relative === undefined) {
-        setMessage({
-          ok: false,
-          text: "That file is outside the chosen SD folder. Put the sigpatch zip inside the folder you chose, or use a URL.",
-        });
-        return;
-      }
-      setSigPath(relative);
-      setMessage({ ok: true, text: `Selected ${relative} inside the chosen folder.` });
-    } catch (cause) {
-      setMessage({ ok: false, text: errorText(cause) });
-    }
-  };
-
-  const installSigpatches = async (): Promise<void> => {
-    if (switchFolder === undefined) {
-      setMessage({ ok: false, text: "Choose the SD folder first." });
-      return;
-    }
-    if (sigMode === "file" && sigPath.trim() === "") return;
-    if (sigMode === "url" && sigUrl.trim() === "") return;
-    setBusy("sigpatch");
-    setMessage(undefined);
-    try {
-      const outcome = await window.ghosthands.switchInstallSigpatches({
-        host: serial,
-        ...(sigMode === "file" ? { localPath: sigPath.trim() } : { url: sigUrl.trim() }),
-      });
-      if (outcome.ok) {
-        const meta = outcome.metadata;
-        const target =
-          meta.atmosphereVersion === undefined
-            ? ""
-            : ` Targets Atmosphere ${meta.atmosphereVersion}${meta.firmwareVersion === undefined ? "" : ` and firmware ${meta.firmwareVersion}`}.`;
-        setMessage({ ok: true, text: `${outcome.message}${target}` });
-        setSigPath("");
-        setSigUrl("");
-        onDeviceRefresh();
-      } else {
-        setMessage({ ok: false, text: outcome.error });
-      }
     } catch (cause) {
       setMessage({ ok: false, text: errorText(cause) });
     } finally {
@@ -268,7 +202,7 @@ export function ModsSection({
       </header>
 
       {switchFolder === undefined && (
-        <p className="dw-note">Choose the Switch SD card folder on this PC before installing Atmosphere, Hekate or sigpatches.</p>
+        <p className="dw-note">Choose the Switch SD card folder on this PC before installing Atmosphere or Hekate.</p>
       )}
       {message !== undefined && (
         <p className={message.ok ? "dw-success" : "dw-error"} role="status">
@@ -331,128 +265,57 @@ export function ModsSection({
       </div>
 
       <div className="dw-grid-2">
-        <section className="dw-card" aria-labelledby="dw-sigpatch-title">
-          <div>
-            <span className="dw-label">Sigpatch package</span>
-            <h2 id="dw-sigpatch-title" className="dw-card-title">
-              Choose a package you already have
+        <section className="dw-card" aria-labelledby="dw-hbmenu-title">
+          <div className="dw-card-head">
+            <h2 id="dw-hbmenu-title" className="dw-label">
+              Homebrew menu
             </h2>
+            <span className={`dw-chip ${hbmenuCheck?.status === "ok" ? "ok" : "warn"}`}>
+              {hbmenuCheck?.status === "ok" ? "hbmenu.nro found" : "hbmenu.nro missing"}
+            </span>
           </div>
-          <p className="dw-note">
-            Ghosthands checks it matches Atmosphere and firmware, and warns before updates. No built-in source, no keys,
-            no shop links.
-          </p>
-          <div className="dw-segmented" role="group" aria-label="Sigpatch package source">
-            <button type="button" aria-pressed={sigMode === "file"} onClick={() => setSigMode("file")}>
-              File in SD folder
-            </button>
-            <button type="button" aria-pressed={sigMode === "url"} onClick={() => setSigMode("url")}>
-              HTTPS URL
-            </button>
-          </div>
-          {sigMode === "file" ? (
-            <div className="dw-field-row">
-              <label className="dw-field">
-                Zip path inside the chosen SD folder
-                <input
-                  className="input"
-                  type="text"
-                  value={sigPath}
-                  placeholder="sigpatches/patch.zip"
-                  disabled={busy !== undefined}
-                  onChange={(event) => setSigPath(event.target.value)}
-                />
-              </label>
-              <button type="button" className="btn sm" disabled={busy !== undefined} onClick={() => void chooseSigFile()}>
-                Choose file
-              </button>
-            </div>
-          ) : (
-            <div className="dw-field-row">
-              <label className="dw-field">
-                HTTPS URL of the sigpatch zip
-                <input
-                  className="input"
-                  type="url"
-                  value={sigUrl}
-                  placeholder="https://example.com/sigpatches.zip"
-                  disabled={busy !== undefined}
-                  onChange={(event) => setSigUrl(event.target.value)}
-                />
-              </label>
-            </div>
-          )}
-          <div className="dw-actions">
-            <button
-              type="button"
-              className="btn sm primary"
-              disabled={
-                busy !== undefined ||
-                switchFolder === undefined ||
-                (sigMode === "file" ? sigPath.trim() === "" : sigUrl.trim() === "")
-              }
-              onClick={() => void installSigpatches()}
-            >
-              {busy === "sigpatch" ? "Installing" : "Install package"}
-            </button>
-            <span className="dw-note">{sigMode === "file" ? "Or pick a file inside the folder you chose." : "Downloads over HTTPS only."}</span>
-          </div>
-          {release?.patchWarning !== undefined && <p className="dw-note">{release.patchWarning}</p>}
+          <p className="dw-note">{hbmenuCheck?.explanation ?? "Checking homebrew menu files."}</p>
+          <button
+            type="button"
+            className="btn primary"
+            disabled={!sysBotbaseReady || busy !== undefined}
+            title={!sysBotbaseReady ? "Install sys-botbase on the Switch first." : "Hold R while launching the last game."}
+            onClick={() => void openHbmenu()}
+          >
+            <Icon name="play" size="sm" />
+            {busy === "hbmenu" ? "Opening" : "Open homebrew menu"}
+          </button>
+          <p className="dw-note">Launching uses title takeover. Close any running game first.</p>
         </section>
 
-        <div className="dw-form">
-          <section className="dw-card" aria-labelledby="dw-hbmenu-title">
-            <div className="dw-card-head">
-              <h2 id="dw-hbmenu-title" className="dw-label">
-                Homebrew menu
-              </h2>
-              <span className={`dw-chip ${hbmenuCheck?.status === "ok" ? "ok" : "warn"}`}>
-                {hbmenuCheck?.status === "ok" ? "hbmenu.nro found" : "hbmenu.nro missing"}
+        <section className="dw-card" aria-labelledby="dw-modules-title">
+          <h2 id="dw-modules-title" className="dw-label">
+            Modules
+          </h2>
+          <ul className="dw-status-list">
+            <li className="dw-status-row">
+              <span className="dw-status-name">
+                <span className={`dw-dot ${sysBotbaseReady ? "ok" : "warn"}`} aria-hidden="true" />
+                sys-botbase
               </span>
-            </div>
-            <p className="dw-note">{hbmenuCheck?.explanation ?? "Checking homebrew menu files."}</p>
-            <button
-              type="button"
-              className="btn primary"
-              disabled={!sysBotbaseReady || busy !== undefined}
-              title={!sysBotbaseReady ? "Install sys-botbase on the Switch first." : "Hold R while launching the last game."}
-              onClick={() => void openHbmenu()}
-            >
-              <Icon name="play" size="sm" />
-              {busy === "hbmenu" ? "Opening" : "Open homebrew menu"}
-            </button>
-            <p className="dw-note">Launching uses title takeover. Close any running game first.</p>
-          </section>
-
-          <section className="dw-card" aria-labelledby="dw-modules-title">
-            <h2 id="dw-modules-title" className="dw-label">
-              Modules
-            </h2>
-            <ul className="dw-status-list">
-              <li className="dw-status-row">
-                <span className="dw-status-name">
-                  <span className={`dw-dot ${sysBotbaseReady ? "ok" : "warn"}`} aria-hidden="true" />
-                  sys-botbase
-                </span>
-                <span className="dw-status-value">{capabilities?.probe.sysBotbaseVersion ?? "Missing"}</span>
-              </li>
-              <li className="dw-status-row">
-                <span className="dw-status-name">
-                  <span className={`dw-dot ${dvrModes.length > 0 ? "ok" : "warn"}`} aria-hidden="true" />
-                  SysDVR
-                </span>
-                <span className="dw-status-value">{dvrModes.length > 0 ? dvrModes.join(", ") : "Missing"}</span>
-              </li>
-              <li className="dw-status-row">
-                <span className="dw-status-name">
-                  <span className={`dw-dot ${capabilities?.probe.ftpd === true ? "ok" : "warn"}`} aria-hidden="true" />
-                  ftpd
-                </span>
-                <span className="dw-status-value">{capabilities?.probe.ftpd === true ? "Reachable" : "Missing"}</span>
-              </li>
-            </ul>
-          </section>
-        </div>
+              <span className="dw-status-value">{capabilities?.probe.sysBotbaseVersion ?? "Missing"}</span>
+            </li>
+            <li className="dw-status-row">
+              <span className="dw-status-name">
+                <span className={`dw-dot ${dvrModes.length > 0 ? "ok" : "warn"}`} aria-hidden="true" />
+                SysDVR
+              </span>
+              <span className="dw-status-value">{dvrModes.length > 0 ? dvrModes.join(", ") : "Missing"}</span>
+            </li>
+            <li className="dw-status-row">
+              <span className="dw-status-name">
+                <span className={`dw-dot ${capabilities?.probe.ftpd === true ? "ok" : "warn"}`} aria-hidden="true" />
+                ftpd
+              </span>
+              <span className="dw-status-value">{capabilities?.probe.ftpd === true ? "Reachable" : "Missing"}</span>
+            </li>
+          </ul>
+        </section>
       </div>
 
       <section className="dw-card" aria-labelledby="dw-network-title">

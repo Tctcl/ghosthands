@@ -210,30 +210,6 @@ export function parentRemotePath(path: string): string {
   return index <= 0 ? "/" : trimmed.slice(0, index);
 }
 
-function normalizedPathParts(path: string): string[] {
-  return path
-    .replaceAll("\\", "/")
-    .split("/")
-    .filter((part) => part !== "" && part !== ".");
-}
-
-/**
- * The path of a picked file relative to the chosen SD folder, or undefined when the file is
- * outside it. Windows paths are compared without case because its drives are case-insensitive.
- */
-export function relativeInsideFolder(folder: string, file: string): string | undefined {
-  const folderParts = normalizedPathParts(folder);
-  const fileParts = normalizedPathParts(file);
-  if (folderParts.length === 0 || fileParts.length <= folderParts.length) return undefined;
-  const folderDrive = /^[A-Za-z]:$/.test(folderParts[0] ?? "");
-  for (const [index, part] of folderParts.entries()) {
-    const other = fileParts[index] ?? "";
-    const same = index === 0 && folderDrive ? part.toLowerCase() === other.toLowerCase() : part === other;
-    if (!same) return undefined;
-  }
-  return fileParts.slice(folderParts.length).join("/");
-}
-
 export function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;

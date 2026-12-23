@@ -177,8 +177,6 @@ export interface SwitchUpdateCheckOptions extends ReleaseFetchOptions {
     readonly atmosphereVersion?: string;
     readonly hekateVersion?: string;
     readonly firmwareVersion?: string;
-    readonly sigpatchAtmosphereVersion?: string;
-    readonly sigpatchFirmwareVersion?: string;
   };
   readonly now?: () => Date;
 }
@@ -214,30 +212,6 @@ export async function checkSwitchUpdates(options: SwitchUpdateCheckOptions = {})
     atmosphere: updateStatus(atmosphere, installed.atmosphereVersion),
     hekate: updateStatus(hekate, installed.hekateVersion),
   };
-  const patchNotes: string[] = [];
-  if (updates.atmosphere === "available" && atmosphere !== undefined) {
-    patchNotes.push(
-      `Atmosphere ${atmosphere.version} is available. Newer Atmosphere versions need matching sigpatches. Install a sigpatch package for the new version after updating.`,
-    );
-  }
-  if (
-    installed.sigpatchAtmosphereVersion !== undefined &&
-    installed.atmosphereVersion !== undefined &&
-    compareSwitchVersions(installed.sigpatchAtmosphereVersion, installed.atmosphereVersion) !== 0
-  ) {
-    patchNotes.push(
-      `The installed sigpatch package targets Atmosphere ${installed.sigpatchAtmosphereVersion}, but the Switch has Atmosphere ${installed.atmosphereVersion}. Install matching sigpatches.`,
-    );
-  }
-  if (
-    installed.sigpatchFirmwareVersion !== undefined &&
-    installed.firmwareVersion !== undefined &&
-    compareSwitchVersions(installed.sigpatchFirmwareVersion, installed.firmwareVersion) !== 0
-  ) {
-    patchNotes.push(
-      `The installed sigpatch package targets firmware ${installed.sigpatchFirmwareVersion}, but the Switch has firmware ${installed.firmwareVersion}. Newer firmware needs matching sigpatches.`,
-    );
-  }
   return {
     checkedAt: now().toISOString(),
     ...(atmosphere === undefined ? {} : { atmosphere }),
@@ -246,7 +220,6 @@ export async function checkSwitchUpdates(options: SwitchUpdateCheckOptions = {})
     updates,
     errors,
     warning: SWITCH_ONLINE_BAN_WARNING,
-    ...(patchNotes.length === 0 ? {} : { patchWarning: patchNotes.join(" ") }),
   };
 }
 

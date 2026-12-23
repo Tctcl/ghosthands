@@ -84,7 +84,6 @@ import {
   switchHbmenuFixSchema,
   switchInputActionSchema,
   switchInstallHomebrewSchema,
-  switchInstallSigpatchesSchema,
   switchListFilesSchema,
   switchNetworkInstallSchema,
   switchOpenHbmenuSchema,
@@ -764,14 +763,6 @@ export async function executeAction(ctx: ActionContext, id: string, rawInput: un
     case "switch_network_install": {
       const data = switchNetworkInstallSchema.parse(input);
       return hub.switchNetworkInstall(agent, data.ip, data.local_paths);
-    }
-    case "switch_install_sigpatches": {
-      const data = switchInstallSigpatchesSchema.parse(input);
-      return hub.switchInstallSigpatches(agent, {
-        ...(data.ip === undefined ? {} : { host: data.ip }),
-        ...(data.local_path === undefined ? {} : { localPath: data.local_path }),
-        ...(data.url === undefined ? {} : { url: data.url }),
-      });
     }
     case "switch_hbmenu_fix": {
       const data = switchHbmenuFixSchema.parse(input);

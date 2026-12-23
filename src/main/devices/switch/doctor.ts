@@ -147,12 +147,11 @@ export function buildSwitchDoctorChecks(snapshot: SwitchDoctorSnapshot): DoctorC
     const update = snapshot.update;
     const installed = update.installed.atmosphereVersion ?? probe.atmosphereVersion;
     if (update.updates.atmosphere === "available" && update.atmosphere !== undefined) {
-      const patch = update.patchWarning === undefined ? "" : ` ${update.patchWarning}`;
       checks.push({
         id: "switch_atmosphere_current",
         title: "Atmosphere version current",
         status: "warn",
-        explanation: `Atmosphere ${update.atmosphere.version} is available${installed === undefined ? "" : `; this Switch has ${installed}`}.${patch}`,
+        explanation: `Atmosphere ${update.atmosphere.version} is available${installed === undefined ? "" : `; this Switch has ${installed}`}.`,
       });
     } else if (update.updates.atmosphere === "current") {
       checks.push({
