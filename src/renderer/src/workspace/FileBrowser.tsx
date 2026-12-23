@@ -292,6 +292,7 @@ export function FileBrowser({
     try {
       const result = await window.ghosthands.filesListAndroid(serial, path);
       if (result.ok) {
+        setDevPath(result.path);
         setDevEntries(result.entries);
         setDevError(undefined);
       } else {
@@ -395,7 +396,6 @@ export function FileBrowser({
   }, [preview, serial]);
 
   const goDevice = (path: string): void => {
-    setDevPath(path);
     setMessage(undefined);
     void loadDevice(path);
   };
