@@ -57,10 +57,10 @@ planned.
 When the first alpha is published, download the AppImage, deb or rpm from
 [GitHub Releases](https://github.com/Tctcl/ghosthands/releases):
 
-- **Debian and Ubuntu:** `sudo apt install ./Ghosthands-<version>-linux-x64.deb`
-- **Fedora:** `sudo dnf install ./Ghosthands-<version>-linux-x64.rpm`
+- **Debian and Ubuntu:** `sudo apt install ./Ghosthands-<version>-linux-amd64.deb`
+- **Fedora:** `sudo dnf install ./Ghosthands-<version>-linux-x86_64.rpm`
 - **Any distribution, AppImage:** make it executable and run it:
-  `chmod +x Ghosthands-<version>-linux-x64.AppImage && ./Ghosthands-<version>-linux-x64.AppImage`
+  `chmod +x Ghosthands-<version>-linux-x86_64.AppImage && ./Ghosthands-<version>-linux-x86_64.AppImage`
 - **Arch Linux (AUR):** the `ghosthands-bin` manifest is in `packaging/aur/` and is not published yet. After the
   1.0 release and AUR publication, install it with `yay -S ghosthands-bin` or `paru -S ghosthands-bin`. The
   package repackages the release AppImage.

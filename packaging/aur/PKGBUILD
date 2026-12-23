@@ -13,14 +13,14 @@ provides=('ghosthands')
 conflicts=('ghosthands')
 options=('!strip')
 source=('ghosthands.desktop' 'ghosthands.png')
-source_x86_64=("Ghosthands-${pkgver}-linux-x64.AppImage::https://github.com/Tctcl/ghosthands/releases/download/v${pkgver}/Ghosthands-${pkgver}-linux-x64.AppImage")
-noextract=('Ghosthands-${pkgver}-linux-x64.AppImage')
+source_x86_64=("Ghosthands-${pkgver}-linux-x86_64.AppImage::https://github.com/Tctcl/ghosthands/releases/download/v${pkgver}/Ghosthands-${pkgver}-linux-x86_64.AppImage")
+noextract=("Ghosthands-${pkgver}-linux-x86_64.AppImage")
 sha256sums=('SKIP' 'SKIP')
 sha256sums_x86_64=('SKIP')
 
 prepare() {
-  chmod +x "${srcdir}/Ghosthands-${pkgver}-linux-x64.AppImage"
-  (cd "${srcdir}" && ./Ghosthands-${pkgver}-linux-x64.AppImage --appimage-extract >/dev/null)
+  chmod +x "${srcdir}/Ghosthands-${pkgver}-linux-x86_64.AppImage"
+  (cd "${srcdir}" && ./Ghosthands-${pkgver}-linux-x86_64.AppImage --appimage-extract >/dev/null)
 }
 
 package() {

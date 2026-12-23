@@ -6,9 +6,9 @@ creates a GitHub release. The workflow builds on `windows-latest` and
 
 - Windows x64: `Ghosthands-<version>-win-x64.exe` (NSIS installer, per-user,
   directory chooser) and `Ghosthands-<version>-win-x64.zip` (portable zip).
-- Linux x64: `Ghosthands-<version>-linux-x64.AppImage`,
-  `Ghosthands-<version>-linux-x64.deb` and
-  `Ghosthands-<version>-linux-x64.rpm`.
+- Linux x64: `Ghosthands-<version>-linux-x86_64.AppImage`,
+  `Ghosthands-<version>-linux-amd64.deb` and
+  `Ghosthands-<version>-linux-x86_64.rpm`.
 - `SHA256SUMS-windows.txt` and `SHA256SUMS-linux.txt` with the checksums.
 
 Windows builds are unsigned for now. See the TODO in the release workflow:

@@ -60,10 +60,10 @@ ersten Start **Windows hat den PC geschützt** anzeigen. Klicke auf **Weitere In
 Sobald die erste Alpha veröffentlicht ist, lade die AppImage-, deb- oder rpm-Datei von den
 [GitHub Releases](https://github.com/Tctcl/ghosthands/releases) herunter:
 
-- **Debian und Ubuntu:** `sudo apt install ./Ghosthands-<version>-linux-x64.deb`
-- **Fedora:** `sudo dnf install ./Ghosthands-<version>-linux-x64.rpm`
+- **Debian und Ubuntu:** `sudo apt install ./Ghosthands-<version>-linux-amd64.deb`
+- **Fedora:** `sudo dnf install ./Ghosthands-<version>-linux-x86_64.rpm`
 - **Jede Distribution, AppImage:** ausführbar machen und starten:
-  `chmod +x Ghosthands-<version>-linux-x64.AppImage && ./Ghosthands-<version>-linux-x64.AppImage`
+  `chmod +x Ghosthands-<version>-linux-x86_64.AppImage && ./Ghosthands-<version>-linux-x86_64.AppImage`
 - **Arch Linux (AUR):** das Manifest `ghosthands-bin` liegt in `packaging/aur/` und ist noch nicht veröffentlicht.
   Nach der Veröffentlichung von 1.0 und der Aufnahme in das AUR installierst du es mit `yay -S ghosthands-bin` oder
   `paru -S ghosthands-bin`. Das Paket packt das Release-AppImage neu.
