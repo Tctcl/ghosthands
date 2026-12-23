@@ -119,6 +119,8 @@ import { spawnAcpProcess } from "./acp/process.js";
 import type { AcpStdioBridge } from "./acp/session.js";
 import { resolveAdbPath } from "./adb-path.js";
 import { bringMainWindowForward } from "./single-instance.js";
+import { resolveTrayIconPath } from "./presence/model.js";
+import { PresenceService } from "./presence/service.js";
 import { isAppPageUrl, type AppPageOptions } from "./window-guard.js";
 import { createAdbRunner, createAdbSpawner, listDevices, type AdbRunner, type AdbSpawner } from "./adb.js";
 import { loadConfig, readPathEnv } from "./config.js";
@@ -385,6 +387,7 @@ const screens = new ScreenManager(
 screens.setVideoOptions(appSettings.video);
 
 function sendCameraEvent(event: CameraEvent): void {
+  presence?.handleCameraEvent(event);
   for (const window of BrowserWindow.getAllWindows()) {
     if (!window.isDestroyed()) window.webContents.send(IPC.cameraEvent, event);
   }
@@ -487,6 +490,7 @@ function sendAudioState(): void {
     phoneMic: phoneMicService.state(),
     phoneSpeaker: phoneSpeakerService.state(),
   };
+  presence?.handleAudioState(event);
   for (const window of BrowserWindow.getAllWindows()) {
     if (!window.isDestroyed()) window.webContents.send(IPC.audioEvent, event);
   }
@@ -655,8 +659,14 @@ function guardWindowNavigation(window: BrowserWindow): void {
  */
 const windowIconFile = join(app.getAppPath(), "build", process.platform === "win32" ? "icon.ico" : "icon.png");
 const windowIcon = existsSync(windowIconFile) ? { icon: windowIconFile } : {};
+const trayIconPath = resolveTrayIconPath({
+  packaged: app.isPackaged,
+  resourcesPath: process.resourcesPath,
+  appPath: app.getAppPath(),
+});
 
 let mainWindow: BrowserWindow | undefined;
+let presence: PresenceService | undefined;
 
 function createWindow(query?: Record<string, string>): BrowserWindow {
   const window = new BrowserWindow({
@@ -679,6 +689,7 @@ function createWindow(query?: Record<string, string>): BrowserWindow {
     },
   });
   mainWindow = window;
+  presence?.refreshWindow();
 
   window.once("ready-to-show", () => window.show());
   window.on("closed", () => {
@@ -699,6 +710,7 @@ function createWindow(query?: Record<string, string>): BrowserWindow {
     return { action: "deny" };
   });
   guardWindowNavigation(window);
+  window.webContents.on("did-finish-load", () => presence?.refreshWindow());
 
   loadRenderer(window, query);
   return window;
@@ -1111,6 +1123,7 @@ void app.whenReady().then(() => {
   openTokens();
   scheduler.start();
   createWindow();
+  presence?.start(hub.state());
   updateService.start();
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) {
@@ -1120,6 +1133,7 @@ void app.whenReady().then(() => {
 });
 
 app.on("will-quit", () => {
+  presence?.dispose();
   updateService.stop();
   wifiReconnector.stop();
   scheduler.stop();
@@ -1139,12 +1153,14 @@ app.on("window-all-closed", () => {
 // ---- Agents ----
 
 function sendAgentsEvent(event: AgentsEvent): void {
+  presence?.handleAgentsEvent(event);
   for (const window of BrowserWindow.getAllWindows()) {
     if (!window.isDestroyed()) window.webContents.send(IPC.agentsEvent, event);
   }
 }
 
 function sendAcpEvent(event: AcpEvent): void {
+  presence?.handleAcpEvent(event);
   for (const window of BrowserWindow.getAllWindows()) {
     if (!window.isDestroyed()) window.webContents.send(IPC.acpEvent, event);
   }
@@ -1393,6 +1409,17 @@ hub = new AgentHub({
 
 handleTokenCreated = () => hub.notifyState();
 handleTokenRevoked = (name) => hub.revokeNamedToken(name);
+
+presence = new PresenceService({
+  trayIconPath,
+  getMainWindow: () => mainWindow,
+  setPaused: (paused) => hub.setPaused(paused),
+  createWindow: () => {
+    createWindow();
+  },
+  quit: () => app.quit(),
+  log: (line) => console.error(line),
+});
 
 function resolveStdioBridge(): AcpStdioBridge | undefined {
   const candidates = [
@@ -1897,7 +1924,10 @@ ipcMain.handle(IPC.setPaused, (event, paused: unknown) => {
 ipcMain.on(IPC.answerPermission, (event, rawId: unknown, rawAnswer: unknown) => {
   const id = promptIdSchema.safeParse(rawId);
   const answer = permissionAnswerSchema.safeParse(rawAnswer);
-  if (isTrusted(event) && id.success && answer.success) hub.answerPermission(id.data, answer.data);
+  if (isTrusted(event) && id.success && answer.success) {
+    hub.answerPermission(id.data, answer.data);
+    presence?.closeRequest(id.data);
+  }
 });
 
 ipcMain.on(IPC.answerQuestion, (event, rawId: unknown, rawReply: unknown) => {

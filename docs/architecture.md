@@ -220,6 +220,19 @@ Then the agent works on the **main screen** instead, and the UI says so.
   is `logs/actions.jsonl` in the app's data folder, and never contains typed
   text or clipboard contents, only their lengths. Presence badges show agents
   active in the last two minutes.
+- **As built (tray, title and notifications):** the tray icon uses the app's
+  brand icon (shipped in `extraResources` as `tray-icon.png`) and lists
+  connected agents, open requests, Pause all agents / Resume, Open Ghosthands
+  and Quit. Clicking it opens the window. Closing the window keeps the existing
+  behaviour: it is not close-to-tray. When a permission request opens while no
+  Ghosthands window is focused, one system notification says
+  "<agent> wants to use <device>" (at most one per request and at most one
+  every 5 s; further requests are combined as "3 requests are waiting") and
+  the taskbar button flashes until a window gets focus. Clicking the
+  notification only brings the window forward; it never allows anything. While
+  an agent uses a camera or microphone, the window title is
+  "● <agent> is using the camera — Ghosthands" (or microphone); otherwise it
+  is "Ghosthands". On Linux without a tray, the tray is skipped without error.
 
 ---
 
@@ -325,7 +338,7 @@ with the macro list.
 - electron-builder makes the installers (config in `electron-builder.yml`):
   Windows 10 and 11 (NSIS x64, per-user, directory chooser, plus a portable
   zip) and Linux x64 (AppImage, deb and rpm, category Utility). The bundled
-  scrcpy-server goes into `extraResources`. macOS is not built; it is possible
+  scrcpy-server and the tray icon go into `extraResources`. macOS is not built; it is possible
   and contributions are welcome.
 - Icons come from the brand app icon in `docs/brand/` via
   `scripts/make-icons.ts`.
