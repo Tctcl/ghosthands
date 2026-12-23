@@ -154,6 +154,20 @@ class FindElementResponse:
 
 
 @dataclass(frozen=True)
+class WaitForChangeResponse:
+    changed: bool
+    elapsed_ms: int
+    difference: float
+
+
+@dataclass(frozen=True)
+class WaitForIdleResponse:
+    idle: bool
+    elapsed_ms: int
+    difference: float
+
+
+@dataclass(frozen=True)
 class LogcatResponse:
     device: Device
     lines: list[str]

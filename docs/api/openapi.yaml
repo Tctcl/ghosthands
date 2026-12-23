@@ -246,7 +246,7 @@ paths:
     get:
       operationId: screenshot
       summary: "Take a screenshot"
-      description: "Captures the device's screen as a JPEG. Coordinates are pixels of the latest screenshot, with (0, 0) at the top left. Opens the screen in Ghosthands if it isn't open."
+      description: "Captures the device's screen as a JPEG. Coordinates are pixels of the latest screenshot, with (0, 0) at the top left. Opens the screen in Ghosthands if it isn't open. Use wait_for_change or wait_for_idle instead of taking repeated screenshots."
       tags: [view]
       parameters:
         - "$ref": "#/components/parameters/AgentHeader"
@@ -375,7 +375,7 @@ paths:
     get:
       operationId: uiTree
       summary: "Read the screen's elements"
-      description: "Lists the elements on screen with their text, id and centre point, from Android's accessibility tree. Cheaper than a screenshot and exact for tapping buttons and fields."
+      description: "Lists the elements on screen with their text, id and centre point, from Android's accessibility tree. Cheaper than a screenshot and exact for tapping buttons and fields. Use wait_for_change or wait_for_idle instead of taking repeated screenshots."
       tags: [view]
       parameters:
         - "$ref": "#/components/parameters/AgentHeader"
@@ -583,6 +583,131 @@ paths:
               schema:
                 type: object
                 description: "{ device, width, height, found, elements: FoundElement[] }"
+        '400':
+          "$ref": "#/components/responses/BadRequest"
+        '401':
+          "$ref": "#/components/responses/Unauthorized"
+        '403':
+          "$ref": "#/components/responses/Forbidden"
+        '409':
+          "$ref": "#/components/responses/Conflict"
+        '500':
+          "$ref": "#/components/responses/ServerError"
+  /api/v1/wait-for-change:
+    post:
+      operationId: waitForChange
+      summary: "Wait for the screen to change"
+      description: "Waits until the screen looks different from when the call started, up to timeout_ms (default 15000 ms). Returns changed false if time runs out. Needs only view permission. Opens the screen in Ghosthands if it isn't open."
+      tags: [view]
+      parameters:
+        - "$ref": "#/components/parameters/AgentHeader"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: object
+              properties:
+                serial:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                  pattern: "^[A-Za-z0-9._:-]+$"
+                device:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                  pattern: "^[A-Za-z0-9._:-]+$"
+                display:
+                  type: string
+                  minLength: 1
+                  maxLength: 64
+                  pattern: "^[A-Za-z0-9._:-]+$"
+                room:
+                  type: string
+                  minLength: 1
+                  maxLength: 64
+                  pattern: "^[A-Za-z0-9._:-]+$"
+                timeout_ms:
+                  default: 15000
+                  type: integer
+                  minimum: 500
+                  maximum: 50000
+              required: [timeout_ms]
+              additionalProperties: false
+      responses:
+        '200':
+          description: "{ changed: boolean, elapsed_ms: number, difference: number }"
+          content:
+            "application/json":
+              schema:
+                type: object
+                description: "{ changed: boolean, elapsed_ms: number, difference: number }"
+        '400':
+          "$ref": "#/components/responses/BadRequest"
+        '401':
+          "$ref": "#/components/responses/Unauthorized"
+        '403':
+          "$ref": "#/components/responses/Forbidden"
+        '409':
+          "$ref": "#/components/responses/Conflict"
+        '500':
+          "$ref": "#/components/responses/ServerError"
+  /api/v1/wait-for-idle:
+    post:
+      operationId: waitForIdle
+      summary: "Wait for the screen to be still"
+      description: "Waits until the screen has not changed for quiet_ms (default 800 ms), up to timeout_ms (default 15000 ms). Returns idle false if time runs out. Needs only view permission. Opens the screen in Ghosthands if it isn't open."
+      tags: [view]
+      parameters:
+        - "$ref": "#/components/parameters/AgentHeader"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: object
+              properties:
+                serial:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                  pattern: "^[A-Za-z0-9._:-]+$"
+                device:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                  pattern: "^[A-Za-z0-9._:-]+$"
+                display:
+                  type: string
+                  minLength: 1
+                  maxLength: 64
+                  pattern: "^[A-Za-z0-9._:-]+$"
+                room:
+                  type: string
+                  minLength: 1
+                  maxLength: 64
+                  pattern: "^[A-Za-z0-9._:-]+$"
+                quiet_ms:
+                  default: 800
+                  type: integer
+                  minimum: 200
+                  maximum: 5000
+                timeout_ms:
+                  default: 15000
+                  type: integer
+                  minimum: 500
+                  maximum: 50000
+              required: [quiet_ms, timeout_ms]
+              additionalProperties: false
+      responses:
+        '200':
+          description: "{ idle: boolean, elapsed_ms: number, difference: number }"
+          content:
+            "application/json":
+              schema:
+                type: object
+                description: "{ idle: boolean, elapsed_ms: number, difference: number }"
         '400':
           "$ref": "#/components/responses/BadRequest"
         '401':

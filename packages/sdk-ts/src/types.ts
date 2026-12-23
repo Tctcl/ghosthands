@@ -241,6 +241,30 @@ export interface WaitForElementRequest extends FindElementQuery {
   readonly timeout?: number;
 }
 
+export interface ScreenWaitQuery extends SerialQuery {
+  readonly display?: string;
+  readonly room?: string;
+  readonly timeout_ms?: number;
+}
+
+export interface WaitForChangeRequest extends ScreenWaitQuery {}
+
+export interface WaitForChangeResponse {
+  readonly changed: boolean;
+  readonly elapsed_ms: number;
+  readonly difference: number;
+}
+
+export interface WaitForIdleRequest extends ScreenWaitQuery {
+  readonly quiet_ms?: number;
+}
+
+export interface WaitForIdleResponse {
+  readonly idle: boolean;
+  readonly elapsed_ms: number;
+  readonly difference: number;
+}
+
 export interface InstallApkRequest extends SerialQuery {
   readonly path: string;
 }

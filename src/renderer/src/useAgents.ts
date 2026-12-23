@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import type { ActivityEntry, AgentsState, PermissionAnswer, PermissionPrompt } from "../../shared/agents.js";
 import type { Room } from "../../shared/rooms.js";
 import { MAIN_DISPLAY } from "../../shared/screen.js";
-import { captureJpeg } from "./capture";
+import { captureJpeg, captureSignature } from "./capture";
 
 const MAX_ACTIVITY = 50;
 
@@ -60,6 +60,17 @@ export function useAgents(
             (data) => window.ghosthands.sendCapture({ id: event.id, ok: true, data }),
             (error: unknown) =>
               window.ghosthands.sendCapture({
+                id: event.id,
+                ok: false,
+                error: error instanceof Error ? error.message : String(error),
+              }),
+          );
+          break;
+        case "signature":
+          captureSignature(event.serial, event.display).then(
+            (data) => window.ghosthands.sendSignature({ id: event.id, ok: true, data }),
+            (error: unknown) =>
+              window.ghosthands.sendSignature({
                 id: event.id,
                 ok: false,
                 error: error instanceof Error ? error.message : String(error),

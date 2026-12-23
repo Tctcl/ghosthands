@@ -379,6 +379,7 @@ export interface GhosthandsApi {
   setPaused(paused: boolean): Promise<void>;
   answerPermission(id: string, answer: PermissionAnswer): void;
   sendCapture(result: CaptureResult): void;
+  sendSignature(result: CaptureResult): void;
   /** Copies text (the MCP URL or token) to the PC clipboard. */
   copyText(text: string): Promise<void>;
   /** Lists the MCP clients Ghosthands knows and whether each is installed. */
@@ -616,6 +617,7 @@ export const IPC = {
   setPaused: "agents:pause",
   answerPermission: "agents:permission",
   captureResult: "agents:capture",
+  signatureResult: "agents:signature",
   copyText: "agents:copy",
   agentsEvent: "agents:event",
   acpDetect: "acp:detect",

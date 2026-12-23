@@ -316,6 +316,27 @@ export const waitForElementInputSchema = z
   .strict()
   .refine((value) => hasSelector(value), selectorRefine);
 
+export const waitForChangeInputSchema = z
+  .object({
+    serial: serialSchema.optional(),
+    device: serialSchema.optional(),
+    display: roomIdSchema.optional(),
+    room: roomIdSchema.optional(),
+    timeout_ms: z.number().int().min(500).max(50_000).default(15_000),
+  })
+  .strict();
+
+export const waitForIdleInputSchema = z
+  .object({
+    serial: serialSchema.optional(),
+    device: serialSchema.optional(),
+    display: roomIdSchema.optional(),
+    room: roomIdSchema.optional(),
+    quiet_ms: z.number().int().min(200).max(5000).default(800),
+    timeout_ms: z.number().int().min(500).max(50_000).default(15_000),
+  })
+  .strict();
+
 export const listPackagesInputSchema = z
   .object({
     serial: serialSchema.optional(),

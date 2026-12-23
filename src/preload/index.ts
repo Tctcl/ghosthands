@@ -225,6 +225,7 @@ const api: GhosthandsApi = {
   },
   answerPermission: (id, answer: PermissionAnswer) => ipcRenderer.send(IPC.answerPermission, id, answer),
   sendCapture: (result) => ipcRenderer.send(IPC.captureResult, result),
+  sendSignature: (result) => ipcRenderer.send(IPC.signatureResult, result),
   copyText: async (text) => {
     await ipcRenderer.invoke(IPC.copyText, text);
   },

@@ -33,6 +33,8 @@ from .types import (
     UiFlag,
     UiTreeElement,
     UiTreeResponse,
+    WaitForChangeResponse,
+    WaitForIdleResponse,
     Wakefulness,
 )
 
@@ -224,6 +226,12 @@ def _as_int(value: object, what: str) -> int:
     return value
 
 
+def _as_float(value: object, what: str) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise TypeError(f"{what} is not a number")
+    return float(value)
+
+
 def _as_bool(value: object, what: str) -> bool:
     if not isinstance(value, bool):
         raise TypeError(f"{what} is not a boolean")
@@ -359,6 +367,24 @@ def _parse_find_element_response(value: object) -> FindElementResponse:
         height=_as_int(data.get("height"), "height"),
         found=_as_bool(data.get("found"), "found"),
         elements=elements,
+    )
+
+
+def _parse_wait_for_change_response(value: object) -> WaitForChangeResponse:
+    data = _as_object(value)
+    return WaitForChangeResponse(
+        changed=_as_bool(data.get("changed"), "changed"),
+        elapsed_ms=_as_int(data.get("elapsed_ms"), "elapsed_ms"),
+        difference=_as_float(data.get("difference"), "difference"),
+    )
+
+
+def _parse_wait_for_idle_response(value: object) -> WaitForIdleResponse:
+    data = _as_object(value)
+    return WaitForIdleResponse(
+        idle=_as_bool(data.get("idle"), "idle"),
+        elapsed_ms=_as_int(data.get("elapsed_ms"), "elapsed_ms"),
+        difference=_as_float(data.get("difference"), "difference"),
     )
 
 
@@ -538,6 +564,52 @@ class Ghosthands:
             ),
         )
         return self._parse(response, _parse_find_element_response)
+
+    def wait_for_change(
+        self,
+        *,
+        serial: str | None = None,
+        display: str | None = None,
+        room: str | None = None,
+        timeout_ms: int = 15000,
+    ) -> WaitForChangeResponse:
+        response = self._request(
+            "POST",
+            "/api/v1/wait-for-change",
+            body=_compact(
+                {
+                    "serial": serial,
+                    "display": display,
+                    "room": room,
+                    "timeout_ms": timeout_ms,
+                }
+            ),
+        )
+        return self._parse(response, _parse_wait_for_change_response)
+
+    def wait_for_idle(
+        self,
+        *,
+        serial: str | None = None,
+        display: str | None = None,
+        room: str | None = None,
+        quiet_ms: int = 800,
+        timeout_ms: int = 15000,
+    ) -> WaitForIdleResponse:
+        response = self._request(
+            "POST",
+            "/api/v1/wait-for-idle",
+            body=_compact(
+                {
+                    "serial": serial,
+                    "display": display,
+                    "room": room,
+                    "quiet_ms": quiet_ms,
+                    "timeout_ms": timeout_ms,
+                }
+            ),
+        )
+        return self._parse(response, _parse_wait_for_idle_response)
 
     def install_apk(self, path: str, *, serial: str | None = None) -> ActionResult:
         return self._action("/api/v1/install-apk", _compact({"serial": serial, "path": path}))

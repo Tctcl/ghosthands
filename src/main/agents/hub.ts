@@ -164,6 +164,8 @@ import {
 } from "./gestures.js";
 import { connectedAgents, nextSlot, slugNickname, uniqueNickname, type AgentSession } from "./identity.js";
 import { PermissionBroker, type Answer, type Capability, type PermissionRequest } from "./permissions.js";
+import { waitForScreen } from "./screen-wait.js";
+import { SIGNATURE_LENGTH } from "../../shared/screen-signature.js";
 
 /** An error whose message is meant for the agent. */
 export class AgentError extends Error {
@@ -438,6 +440,8 @@ export function isAsleepFromPowerDump(output: string): boolean {
 
 const SETTLE_MS = 400;
 const WAIT_FOR_ELEMENT_POLL_MS = 300;
+/** Screen waits ask adb about the device this often; a closed screen is noticed at every poll. */
+const WAIT_DEVICE_CHECK_MS = 2_000;
 /** Long presses wait in slices this long so a pause or hold stops them promptly. */
 const LONG_PRESS_SLICE_MS = 100;
 
@@ -524,6 +528,10 @@ export function summarize(tool: string, args: Readonly<Record<string, unknown>>)
       return "searched for an element";
     case "wait_for_element":
       return "waited for an element";
+    case "wait_for_change":
+      return "waited for the screen to change";
+    case "wait_for_idle":
+      return "waited for the screen to be still";
     case "list_packages":
       return "listed installed apps";
     case "tap":
@@ -752,6 +760,7 @@ export class AgentHub {
   private readonly prompts = new Map<string, PendingPrompt>();
   private readonly confirmations = new Map<string, PendingConfirmation>();
   private readonly captures = new Map<string, (result: CaptureResult) => void>();
+  private readonly signatureCaptures = new Map<string, (result: CaptureResult) => void>();
   private readonly permissions: PermissionBroker;
   private readonly permissionStore: PermissionStore;
   private readonly sleep: (ms: number) => Promise<void>;
@@ -853,6 +862,12 @@ export class AgentHub {
 
   setPaused(paused: boolean): void {
     this.paused = paused;
+    if (paused) {
+      for (const [id, resolve] of Array.from(this.signatureCaptures.entries())) {
+        this.signatureCaptures.delete(id);
+        resolve({ id, ok: false, error: "The user paused all agents in Ghosthands. Wait until they resume." });
+      }
+    }
     this.pushState();
   }
 
@@ -1025,6 +1040,12 @@ export class AgentHub {
   captureResult(result: CaptureResult): void {
     const resolve = this.captures.get(result.id);
     this.captures.delete(result.id);
+    resolve?.(result);
+  }
+
+  signatureResult(result: CaptureResult): void {
+    const resolve = this.signatureCaptures.get(result.id);
+    this.signatureCaptures.delete(result.id);
     resolve?.(result);
   }
 
@@ -2930,6 +2951,96 @@ export class AgentHub {
     );
   }
 
+  /** Waits until the screen looks different from the start, or the timeout ends. */
+  async waitForChange(
+    agent: AgentSession,
+    serial: string | undefined,
+    timeoutMs: number,
+    display?: string,
+  ): Promise<{ readonly changed: boolean; readonly elapsed_ms: number; readonly difference: number }> {
+    return this.act(
+      agent,
+      serial,
+      "view",
+      "wait_for_change",
+      { timeout_ms: timeoutMs },
+      async (device, activeDisplay) => {
+        const result = await this.waitOnScreen(device, activeDisplay, {
+          kind: "change",
+          timeoutMs,
+        });
+        return { changed: result.reached, elapsed_ms: result.elapsedMs, difference: result.difference };
+      },
+      display === undefined ? undefined : { display },
+    );
+  }
+
+  /** Waits until the screen has not changed for quiet_ms, or the timeout ends. */
+  async waitForIdle(
+    agent: AgentSession,
+    serial: string | undefined,
+    quietMs: number,
+    timeoutMs: number,
+    display?: string,
+  ): Promise<{ readonly idle: boolean; readonly elapsed_ms: number; readonly difference: number }> {
+    return this.act(
+      agent,
+      serial,
+      "view",
+      "wait_for_idle",
+      { quiet_ms: quietMs, timeout_ms: timeoutMs },
+      async (device, activeDisplay) => {
+        const result = await this.waitOnScreen(device, activeDisplay, {
+          kind: "idle",
+          quietMs,
+          timeoutMs,
+        });
+        return { idle: result.reached, elapsed_ms: result.elapsedMs, difference: result.difference };
+      },
+      display === undefined ? undefined : { display },
+    );
+  }
+
+  private async waitOnScreen(
+    device: Device,
+    display: string,
+    options: {
+      readonly kind: "change" | "idle";
+      readonly timeoutMs: number;
+      readonly quietMs?: number;
+    },
+  ): Promise<{ readonly reached: boolean; readonly elapsedMs: number; readonly difference: number }> {
+    await this.ensureScreenRunning(device.serial, display);
+    let checkedAt = this.now().getTime();
+    const assertAvailable = async (): Promise<void> => {
+      if (this.paused) throw new AgentError("The user paused all agents in Ghosthands. Wait until they resume.");
+      if (!this.isRunning(device.serial, display)) {
+        await this.assertDeviceConnected(device.serial);
+        throw new AgentError("The screen is not running. Open the screen and try again.");
+      }
+      const at = this.now().getTime();
+      if (at - checkedAt < WAIT_DEVICE_CHECK_MS) return;
+      checkedAt = at;
+      await this.assertDeviceConnected(device.serial);
+    };
+    return waitForScreen({
+      ...options,
+      now: () => this.now().getTime(),
+      sleep: this.sleep,
+      readSignature: () => this.captureSignature(device.serial, display),
+      assertAvailable,
+    });
+  }
+
+  private async assertDeviceConnected(serial: string): Promise<void> {
+    const devices = await this.listDevices();
+    const device = devices.find((candidate) => candidate.serial === serial);
+    if (device === undefined) {
+      throw new AgentError(`No device ${serial}. Call list_devices to see what is connected.`);
+    }
+    if (!isReady(device)) throw new AgentError(`${displayName(device)} is ${device.state}, not ready.`);
+  }
+
   /** Cuts the current UI tree, remembers its numbered elements and returns the text for the agent. */
   private async readUiTree(
     agent: AgentSession,
@@ -4069,6 +4180,24 @@ export class AgentHub {
       throw new AgentError(`(${at.x}, ${at.y}) is outside the screen, which is ${shot.width}x${shot.height} in screenshot pixels.`);
     }
     return mapPoint(at, shot, video);
+  }
+
+  private captureSignature(serial: string, display: string): Promise<Uint8Array> {
+    const id = randomUUID();
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.signatureCaptures.delete(id);
+        reject(new AgentError("The window didn't return a screen signature in time. Is Ghosthands still open?"));
+      }, this.deps.captureTimeoutMs ?? 20_000);
+      this.signatureCaptures.set(id, (result) => {
+        clearTimeout(timer);
+        if (!result.ok) reject(new AgentError(result.error));
+        else if (result.data.length !== SIGNATURE_LENGTH) {
+          reject(new AgentError("The window returned a screen signature of the wrong size."));
+        } else resolve(result.data);
+      });
+      this.deps.send({ kind: "signature", id, serial, display });
+    });
   }
 
   private capture(serial: string, display: string, size: Size): Promise<Uint8Array> {

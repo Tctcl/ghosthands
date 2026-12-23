@@ -200,6 +200,7 @@ import {
   broadcastRequestSchema,
   cameraSettingsSchema,
   captureResultSchema,
+  signatureResultSchema,
   clientPreviewRequestSchema,
   configureClientsSchema,
   copyTextSchema,
@@ -1901,6 +1902,11 @@ ipcMain.on(IPC.answerPermission, (event, rawId: unknown, rawAnswer: unknown) => 
 ipcMain.on(IPC.captureResult, (event, raw: unknown) => {
   const result = captureResultSchema.safeParse(raw);
   if (isTrusted(event) && result.success) hub.captureResult(result.data);
+});
+
+ipcMain.on(IPC.signatureResult, (event, raw: unknown) => {
+  const result = signatureResultSchema.safeParse(raw);
+  if (isTrusted(event) && result.success) hub.signatureResult(result.data);
 });
 
 ipcMain.handle(IPC.acpDetect, (event): AcpAgentInfo[] => (isTrusted(event) ? acp.detect() : []));

@@ -29,6 +29,8 @@ from .types import (
     UiFlag,
     UiTreeElement,
     UiTreeResponse,
+    WaitForChangeResponse,
+    WaitForIdleResponse,
     Wakefulness,
 )
 
@@ -60,5 +62,7 @@ __all__ = [
     "UiFlag",
     "UiTreeElement",
     "UiTreeResponse",
+    "WaitForChangeResponse",
+    "WaitForIdleResponse",
     "Wakefulness",
 ]

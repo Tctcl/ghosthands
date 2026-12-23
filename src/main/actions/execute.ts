@@ -62,7 +62,9 @@ import {
   typeTextInputSchema,
   unlockInputSchema,
   updateMacroInputSchema,
+  waitForChangeInputSchema,
   waitForElementInputSchema,
+  waitForIdleInputSchema,
   wifiConnectInputSchema,
   wifiDeviceAddressInputSchema,
   wifiDeviceEnabledInputSchema,
@@ -237,6 +239,14 @@ export async function executeAction(ctx: ActionContext, id: string, rawInput: un
         data.timeout_ms ?? data.timeout ?? 5000,
         displayOf(data),
       );
+    }
+    case "wait_for_change": {
+      const data = waitForChangeInputSchema.parse(input);
+      return hub.waitForChange(agent, serialOf(data), data.timeout_ms, displayOf(data));
+    }
+    case "wait_for_idle": {
+      const data = waitForIdleInputSchema.parse(input);
+      return hub.waitForIdle(agent, serialOf(data), data.quiet_ms, data.timeout_ms, displayOf(data));
     }
     case "list_packages": {
       const data = listPackagesInputSchema.parse(input);

@@ -16,6 +16,7 @@ import { packageNameSchema, roomIdSchema, serialSchema } from "../shared/actions
 import { deviceOrientationSchema } from "../shared/orientation.js";
 import { pinSchema } from "../shared/device-pins.js";
 import { isSafeAndroidPath } from "../shared/files.js";
+import { SIGNATURE_LENGTH } from "../shared/screen-signature.js";
 
 export {
   broadcastInputSchema,
@@ -310,6 +311,18 @@ export const captureResultSchema = z.union([
     id: promptIdSchema,
     ok: z.literal(true),
     data: z.instanceof(Uint8Array).refine((d) => d.length > 0 && d.length <= 10 * 1024 * 1024, "bad image size"),
+  }),
+  z.object({ id: promptIdSchema, ok: z.literal(false), error: z.string().max(500) }),
+]);
+
+/** A screen signature from the window: exactly 32 x 64 grayscale bytes. */
+export const signatureResultSchema = z.union([
+  z.object({
+    id: promptIdSchema,
+    ok: z.literal(true),
+    data: z
+      .instanceof(Uint8Array)
+      .refine((d) => d.length === SIGNATURE_LENGTH, "bad signature size"),
   }),
   z.object({ id: promptIdSchema, ok: z.literal(false), error: z.string().max(500) }),
 ]);

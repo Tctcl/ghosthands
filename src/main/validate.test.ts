@@ -15,6 +15,7 @@ import {
   screenInputSchema,
   screenStartOptionsSchema,
   serialSchema,
+  signatureResultSchema,
   startVirtualDisplayRequestSchema,
   unlockRequestSchema,
   wifiDeviceAddressSchema,
@@ -58,6 +59,19 @@ describe("screen, display and PIN IPC schemas", () => {
     expect(devicePinSetRequestSchema.safeParse({ serial: "SERIAL1", pin: "1234", extra: true }).success).toBe(false);
     expect(devicePinClearRequestSchema.safeParse({ serial: "SERIAL1" }).success).toBe(true);
     expect(devicePinClearRequestSchema.safeParse({ serial: "SERIAL1", pin: "1234" }).success).toBe(false);
+  });
+});
+
+describe("signatureResultSchema", () => {
+  it("accepts only a 32 x 64 grayscale signature or a clear error", () => {
+    const id = "123e4567-e89b-12d3-a456-426614174000";
+    expect(signatureResultSchema.safeParse({ id, ok: true, data: new Uint8Array(2048) }).success).toBe(true);
+    expect(signatureResultSchema.safeParse({ id, ok: true, data: new Uint8Array(2047) }).success).toBe(false);
+    expect(signatureResultSchema.safeParse({ id, ok: true, data: new Uint8Array(2049) }).success).toBe(false);
+    expect(signatureResultSchema.safeParse({ id, ok: true, data: new Uint8Array(0) }).success).toBe(false);
+    expect(signatureResultSchema.safeParse({ id, ok: true, data: "not bytes" }).success).toBe(false);
+    expect(signatureResultSchema.safeParse({ id: "bad", ok: true, data: new Uint8Array(2048) }).success).toBe(false);
+    expect(signatureResultSchema.safeParse({ id, ok: false, error: "The screen is not showing." }).success).toBe(true);
   });
 });
 

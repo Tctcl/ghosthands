@@ -46,6 +46,8 @@ const TOOL_LABELS: Readonly<Record<string, string>> = {
   screen_state: "Read the screen state",
   find_element: "Searched the screen",
   wait_for_element: "Waited for an element",
+  wait_for_change: "Waited for the screen to change",
+  wait_for_idle: "Waited for the screen to be still",
   list_packages: "Listed installed apps",
   tap: "Tapped the screen",
   tap_element: "Tapped an element",

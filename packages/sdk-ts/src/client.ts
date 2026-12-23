@@ -64,7 +64,11 @@ import type {
   UiTreeResponse,
   UnlockRequest,
   UpdateMacroRequest,
+  WaitForChangeRequest,
+  WaitForChangeResponse,
   WaitForElementRequest,
+  WaitForIdleRequest,
+  WaitForIdleResponse,
   WifiConnectRequest,
   WifiPairRequest,
 } from "./types.js";
@@ -679,6 +683,14 @@ export class Ghosthands {
 
   waitForElement(request: WaitForElementRequest): Promise<FindElementResponse> {
     return this.postJson<FindElementResponse>("/api/v1/wait-for-element", request);
+  }
+
+  waitForChange(request: WaitForChangeRequest = {}): Promise<WaitForChangeResponse> {
+    return this.postJson<WaitForChangeResponse>("/api/v1/wait-for-change", request);
+  }
+
+  waitForIdle(request: WaitForIdleRequest = {}): Promise<WaitForIdleResponse> {
+    return this.postJson<WaitForIdleResponse>("/api/v1/wait-for-idle", request);
   }
 
   installApk(request: InstallApkRequest): Promise<ActionResult> {

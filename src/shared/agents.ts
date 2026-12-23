@@ -144,6 +144,12 @@ export type AgentsEvent =
       readonly display: string;
       readonly width: number;
       readonly height: number;
+    }
+  | {
+      readonly kind: "signature";
+      readonly id: string;
+      readonly serial: string;
+      readonly display: string;
     };
 
 export type CaptureResult =

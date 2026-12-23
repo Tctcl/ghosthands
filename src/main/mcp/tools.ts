@@ -263,6 +263,22 @@ async function formatResult(
         `Found an element on ${displayName(found.device)} (${found.size.width}x${found.size.height}):\n${foundElementsText(found.elements)}`,
       );
     }
+    case "wait_for_change": {
+      const waited = result as { readonly changed: boolean; readonly elapsed_ms: number };
+      return text(
+        waited.changed
+          ? `The screen changed after ${waited.elapsed_ms} ms.`
+          : `The screen did not change within ${waited.elapsed_ms} ms.`,
+      );
+    }
+    case "wait_for_idle": {
+      const waited = result as { readonly idle: boolean; readonly elapsed_ms: number };
+      return text(
+        waited.idle
+          ? `The screen was still after ${waited.elapsed_ms} ms.`
+          : `The screen did not become still within ${waited.elapsed_ms} ms.`,
+      );
+    }
     case "list_packages": {
       const resultData = result as { readonly packages: readonly string[] };
       return text(resultData.packages.length === 0 ? "No packages found." : resultData.packages.join("\n"));
