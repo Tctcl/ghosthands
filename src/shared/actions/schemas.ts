@@ -399,6 +399,28 @@ export const setClipboardInputSchema = z
   })
   .strict();
 
+export const notificationLimitSchema = z.union([
+  z.number().int().min(1).max(50),
+  z.string().regex(/^(?:[1-9]|[1-4][0-9]|50)$/, "a whole number from 1 to 50"),
+]);
+
+export const listNotificationsInputSchema = z
+  .object({
+    serial: serialSchema.optional(),
+    package: packageNameSchema.optional(),
+    limit: notificationLimitSchema.optional(),
+  })
+  .strict();
+
+export const waitForNotificationInputSchema = z
+  .object({
+    serial: serialSchema.optional(),
+    package: packageNameSchema.optional(),
+    contains: z.string().min(1).max(100).optional(),
+    timeout_ms: z.number().int().min(1000).max(50_000).default(30_000),
+  })
+  .strict();
+
 export const startCameraInputSchema = z
   .object({
     serial: serialSchema.optional(),

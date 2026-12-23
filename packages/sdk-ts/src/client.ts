@@ -52,6 +52,8 @@ import type {
   SetOrientationRequest,
   SetOrientationResponse,
   ListDisplaysQuery,
+  ListNotificationsQuery,
+  ListNotificationsResponse,
   StartCameraRequest,
   StartCameraResponse,
   StartScreenRequest,
@@ -71,6 +73,8 @@ import type {
   WaitForElementRequest,
   WaitForIdleRequest,
   WaitForIdleResponse,
+  WaitForNotificationRequest,
+  WaitForNotificationResponse,
   WifiConnectRequest,
   WifiPairRequest,
 } from "./types.js";
@@ -724,6 +728,18 @@ export class Ghosthands {
 
   setClipboard(request: SetClipboardRequest): Promise<ActionResult> {
     return this.postJson<ActionResult>("/api/v1/clipboard", request);
+  }
+
+  listNotifications(options: ListNotificationsQuery = {}): Promise<ListNotificationsResponse> {
+    return this.getJson<ListNotificationsResponse>("/api/v1/notifications", {
+      serial: options.serial,
+      package: options.package,
+      limit: options.limit,
+    });
+  }
+
+  waitForNotification(request: WaitForNotificationRequest = {}): Promise<WaitForNotificationResponse> {
+    return this.postJson<WaitForNotificationResponse>("/api/v1/wait-for-notification", request);
   }
 
   listMacros(): Promise<MacrosResponse> {

@@ -177,3 +177,25 @@ class LogcatResponse:
 class ClipboardResponse:
     device: Device
     text: str
+
+
+@dataclass(frozen=True)
+class PhoneNotification:
+    key: str
+    package: str
+    title: str
+    text: str
+    time: str
+    ongoing: bool
+
+
+@dataclass(frozen=True)
+class ListNotificationsResponse:
+    device: Device
+    notifications: list[PhoneNotification]
+
+
+@dataclass(frozen=True)
+class WaitForNotificationResponse:
+    found: bool
+    notification: PhoneNotification | None = None

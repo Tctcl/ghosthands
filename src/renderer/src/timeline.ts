@@ -67,6 +67,8 @@ const TOOL_LABELS: Readonly<Record<string, string>> = {
   close_room: "Closed a room",
   get_clipboard: "Read the phone clipboard",
   set_clipboard: "Changed the phone clipboard",
+  list_notifications: "Read phone notifications",
+  wait_for_notification: "Waited for a notification",
   install_apk: "Installed an app",
   clear_app_data: "Cleared app data",
   logcat: "Read the log",

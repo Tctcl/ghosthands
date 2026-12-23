@@ -10,6 +10,8 @@ export class AdbError extends Error {
 export interface RunOptions {
   /** Defaults to the runner's timeout. Pushing over Wi-Fi can need longer. */
   readonly timeoutMs?: number;
+  /** Most stdout bytes to accept before failing. Defaults to 64 MB. */
+  readonly maxBuffer?: number;
 }
 
 /** Runs adb with the given arguments and resolves with stdout. */
@@ -22,10 +24,11 @@ export function createAdbRunner(adbPath: string, defaultTimeoutMs = 10_000): Adb
   return (args, options) =>
     new Promise<Buffer>((resolve, reject) => {
       const timeout = options?.timeoutMs ?? defaultTimeoutMs;
+      const maxBuffer = options?.maxBuffer ?? 64 * 1024 * 1024;
       execFile(
         adbPath,
         [...args],
-        { encoding: "buffer", timeout, maxBuffer: 64 * 1024 * 1024, windowsHide: true },
+        { encoding: "buffer", timeout, maxBuffer, windowsHide: true },
         (error, stdout, stderr) => {
           if (error === null) {
             resolve(stdout);

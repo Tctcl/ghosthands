@@ -10,6 +10,7 @@ const capabilitySchema = z.enum([
   "mic",
   "device_audio",
   "clipboard",
+  "notifications",
 ]);
 
 const permissionSchema = z.object({

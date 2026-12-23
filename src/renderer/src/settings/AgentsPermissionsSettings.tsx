@@ -19,6 +19,7 @@ const CAPABILITY_ORDER: readonly AgentCapability[] = [
   "view",
   "control",
   "clipboard",
+  "notifications",
   "front_camera",
   "back_camera",
   "mic",
@@ -35,6 +36,8 @@ function capabilityLabel(capability: AgentCapability): string {
       return "Control";
     case "clipboard":
       return "Clipboard";
+    case "notifications":
+      return "Notifications";
     case "front_camera":
       return "Front camera";
     case "back_camera":

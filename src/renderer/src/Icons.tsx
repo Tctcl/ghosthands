@@ -15,6 +15,7 @@ export type IconName =
   | "rotate"
   | "volume"
   | "clipboard"
+  | "notifications"
   | "copy"
   | "search"
   | "keyboard"
@@ -96,6 +97,13 @@ function iconContent(name: IconName): ReactNode {
         <>
           <rect x="5" y="5" width="14" height="16" rx="2" />
           <path d="M9 5V4a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v1M9 11h6M9 15h4" />
+        </>
+      );
+    case "notifications":
+      return (
+        <>
+          <path d="M6 17h12l-1.5-2.5V10a4.5 4.5 0 0 0-9 0v4.5z" />
+          <path d="M10 20a2 2 0 0 0 4 0" />
         </>
       );
     case "copy":

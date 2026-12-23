@@ -296,6 +296,45 @@ describe("Ghosthands TypeScript SDK", () => {
     expect(JSON.parse(fake.calls[7]?.body ?? "")).toEqual({ serial: "SERIAL1", text: "new text" });
   });
 
+  it("calls notification endpoints with filters and returns parsed entries", async () => {
+    const notification = {
+      key: "0|com.example.chat|1|msg|100",
+      package: "com.example.chat",
+      title: "Login code",
+      text: "482913",
+      time: "2026-12-23T09:00:00.000Z",
+      ongoing: false,
+    };
+    const fake = recordingFetch((call) => {
+      if (call.url.includes("/notifications")) {
+        return jsonResponse({ device: DEVICE, notifications: [notification] });
+      }
+      return jsonResponse({ found: true, notification });
+    });
+    const gh = new Ghosthands({ token: "gh_test", fetch: fake.fetch });
+
+    const listed = await gh.listNotifications({ serial: "SERIAL1", package: "com.example.chat", limit: 5 });
+    const waited = await gh.waitForNotification({
+      serial: "SERIAL1",
+      package: "com.example.chat",
+      contains: "login",
+      timeout_ms: 1000,
+    });
+
+    expect(listed.notifications).toEqual([notification]);
+    expect(waited).toEqual({ found: true, notification });
+    expect(fake.calls.map((call) => `${call.method} ${call.url}`)).toEqual([
+      "GET http://127.0.0.1:47110/api/v1/notifications?serial=SERIAL1&package=com.example.chat&limit=5",
+      "POST http://127.0.0.1:47110/api/v1/wait-for-notification",
+    ]);
+    expect(JSON.parse(fake.calls[1]?.body ?? "")).toEqual({
+      serial: "SERIAL1",
+      package: "com.example.chat",
+      contains: "login",
+      timeout_ms: 1000,
+    });
+  });
+
   it("explains when the app is not running", async () => {
     const gh = new Ghosthands({ token: "gh_test", fetch: refusedFetch });
 

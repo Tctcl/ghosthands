@@ -26,6 +26,8 @@ function promptTitle(prompt: PermissionPrompt): string {
       return `${prompt.agentName} wants to listen to device audio.`;
     case "clipboard":
       return `${prompt.agentName} wants to use the device clipboard.`;
+    case "notifications":
+      return `${prompt.agentName} wants to read this device's notifications.`;
     case "rescue":
       return `${prompt.agentName} wants to use rescue tools.`;
     case "admin":

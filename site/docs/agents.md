@@ -158,4 +158,8 @@ The shared action registry in `src/shared/actions/` defines every action once (i
 
 There is no raw shell tool. `install_apk`, `clear_app_data` and `logcat` are fixed tools with validated arguments, control or view permission, and an entry in the action log. Clipboard access is limited to the phone's clipboard behind its own permission.
 
+## Notifications
+
+`list_notifications` returns the phone's current notifications newest first, with optional `package` and `limit` (1 to 50, default 20). Each entry has `key`, `package`, `title`, `text`, `time` and `ongoing`. `wait_for_notification` waits up to `timeout_ms` (1000 to 50000, default 30000) for a notification posted or updated after the call started, optionally filtered by `package` and by `contains` (matches the title or text, ignoring case); a timeout returns `found: false`. Both use `dumpsys notification --noredact`, need the separate **notifications** permission, and never write notification contents to the activity timeline or action log.
+
 Next: [Architecture](../architecture/).

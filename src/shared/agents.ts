@@ -87,7 +87,7 @@ export interface ActivityEntry {
   readonly hasPicture?: boolean;
 }
 
-/** What an agent may use on a device. Control implies view; camera, audio and clipboard are separate. */
+/** What an agent may use on a device. Control implies view; camera, audio, clipboard and notifications are separate. */
 export type AgentCapability =
   | "view"
   | "control"
@@ -96,6 +96,7 @@ export type AgentCapability =
   | "mic"
   | "device_audio"
   | "clipboard"
+  | "notifications"
   | "rescue"
   | "admin";
 

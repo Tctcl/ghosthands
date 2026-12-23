@@ -310,6 +310,36 @@ export interface ClipboardResponse {
   readonly text: string;
 }
 
+export interface PhoneNotification {
+  readonly key: string;
+  readonly package: string;
+  readonly title: string;
+  readonly text: string;
+  readonly time: string;
+  readonly ongoing: boolean;
+}
+
+export interface ListNotificationsQuery extends SerialQuery {
+  readonly package?: string;
+  readonly limit?: number;
+}
+
+export interface ListNotificationsResponse {
+  readonly device: Device;
+  readonly notifications: readonly PhoneNotification[];
+}
+
+export interface WaitForNotificationRequest extends SerialQuery {
+  readonly package?: string;
+  readonly contains?: string;
+  readonly timeout_ms?: number;
+}
+
+export interface WaitForNotificationResponse {
+  readonly found: boolean;
+  readonly notification?: PhoneNotification;
+}
+
 export interface SetClipboardRequest extends SerialQuery {
   readonly display?: string;
   readonly room?: string;

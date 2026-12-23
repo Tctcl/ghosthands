@@ -174,6 +174,13 @@ import {
 } from "./questions.js";
 import type { AskUserResult, QuestionReply } from "../../shared/questions.js";
 import type { EvidenceStore } from "./evidence.js";
+import type { PhoneNotification } from "../../shared/notifications.js";
+import {
+  PhoneNotificationError,
+  readPhoneNotificationSnapshots,
+  readPhoneNotifications,
+  waitForPhoneNotification,
+} from "./phone-notifications.js";
 
 /** An error whose message is meant for the agent. */
 export class AgentError extends Error {
@@ -475,6 +482,8 @@ function capabilityLabel(capability: Capability): string {
       return "the device audio";
     case "clipboard":
       return "the clipboard";
+    case "notifications":
+      return "the notifications";
     case "rescue":
       return "rescue tools";
     case "admin":
@@ -572,6 +581,10 @@ export function summarize(tool: string, args: Readonly<Record<string, unknown>>)
       return "read the phone's clipboard";
     case "set_clipboard":
       return "changed the phone's clipboard";
+    case "list_notifications":
+      return "read the phone's notifications";
+    case "wait_for_notification":
+      return "waited for a notification";
     case "long_press":
       return `long-pressed at ${pointText(args["x"], args["y"])}`;
     case "swipe":
@@ -3399,6 +3412,84 @@ export class AgentHub {
     );
   }
 
+  /** Reads the phone's current notifications, behind the separate notifications permission. */
+  async listNotifications(
+    agent: AgentSession,
+    serial: string | undefined,
+    options: { readonly package?: string; readonly limit?: number } = {},
+  ): Promise<{ readonly device: Device; readonly notifications: readonly PhoneNotification[] }> {
+    const limit = options.limit ?? 20;
+    if (!Number.isInteger(limit) || limit < 1 || limit > 50) {
+      throw new AgentError("limit must be a whole number from 1 to 50.");
+    }
+    return this.act(
+      agent,
+      serial,
+      "notifications",
+      "list_notifications",
+      limit === 20 ? {} : { limit },
+      async (device) => {
+        let notifications: readonly PhoneNotification[];
+        try {
+          notifications = await readPhoneNotifications(this.deps.runAdb, device.serial);
+        } catch (error) {
+          if (error instanceof PhoneNotificationError) throw new AgentError(error.message);
+          throw error;
+        }
+        const filtered =
+          options.package === undefined
+            ? notifications
+            : notifications.filter((notification) => notification.package === options.package);
+        return { device, notifications: filtered.slice(0, limit) };
+      },
+      {
+        summary: (result) =>
+          `read ${result.notifications.length} notification${result.notifications.length === 1 ? "" : "s"}`,
+      },
+    );
+  }
+
+  /** Waits for a notification posted or updated after the call started, behind the notifications permission. */
+  async waitForNotification(
+    agent: AgentSession,
+    serial: string | undefined,
+    options: { readonly package?: string; readonly contains?: string; readonly timeoutMs?: number } = {},
+  ): Promise<{ readonly found: boolean; readonly notification?: PhoneNotification }> {
+    const timeoutMs = options.timeoutMs ?? 30_000;
+    if (!Number.isInteger(timeoutMs) || timeoutMs < 1000 || timeoutMs > 50_000) {
+      throw new AgentError("timeout_ms must be a whole number from 1000 to 50000.");
+    }
+    return this.act(
+      agent,
+      serial,
+      "notifications",
+      "wait_for_notification",
+      { timeout_ms: timeoutMs },
+      async (device) => {
+        try {
+          return await waitForPhoneNotification({
+            filter: {
+              ...(options.package === undefined ? {} : { package: options.package }),
+              ...(options.contains === undefined ? {} : { contains: options.contains }),
+            },
+            timeoutMs,
+            now: () => this.now().getTime(),
+            sleep: this.sleep,
+            read: () => readPhoneNotificationSnapshots(this.deps.runAdb, device.serial),
+            assertAvailable: async () => {
+              if (this.paused) throw new AgentError("The user paused all agents in Ghosthands. Wait until they resume.");
+              await this.assertDeviceConnected(device.serial);
+            },
+          });
+        } catch (error) {
+          if (error instanceof PhoneNotificationError) throw new AgentError(error.message);
+          throw error;
+        }
+      },
+      { summary: (result) => (result.found ? "found a notification" : "waited for a notification") },
+    );
+  }
+
   /** Sets the phone's own clipboard, behind the separate clipboard permission. Never touches the PC clipboard. */
   async setClipboard(
     agent: AgentSession,
@@ -4077,7 +4168,9 @@ export class AgentHub {
             ? "control"
             : capability === "clipboard"
               ? "use the clipboard of"
-              : `use ${capabilityLabel(capability)} of`;
+              : capability === "notifications"
+                ? "read the notifications of"
+                : `use ${capabilityLabel(capability)} of`;
       throw new AgentError(`The user did not allow ${agent.nickname} to ${verb} ${displayName(device)}.`);
     }
   }

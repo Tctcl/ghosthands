@@ -21,9 +21,11 @@ from .types import (
     FindElementResponse,
     FoundElement,
     KeyName,
+    ListNotificationsResponse,
     LogcatResponse,
     Orientation,
     PackagesResponse,
+    PhoneNotification,
     Point,
     Screenshot,
     ScreenState,
@@ -35,6 +37,7 @@ from .types import (
     UiTreeResponse,
     WaitForChangeResponse,
     WaitForIdleResponse,
+    WaitForNotificationResponse,
     Wakefulness,
 )
 
@@ -407,6 +410,33 @@ def _parse_clipboard_response(value: object) -> ClipboardResponse:
     return ClipboardResponse(device=_parse_device(data.get("device")), text=_required_str(data, "text"))
 
 
+def _parse_phone_notification(value: object) -> PhoneNotification:
+    data = _as_object(value)
+    return PhoneNotification(
+        key=_required_str(data, "key"),
+        package=_required_str(data, "package"),
+        title=_required_str(data, "title"),
+        text=_required_str(data, "text"),
+        time=_required_str(data, "time"),
+        ongoing=_as_bool(data.get("ongoing"), "ongoing"),
+    )
+
+
+def _parse_list_notifications_response(value: object) -> ListNotificationsResponse:
+    data = _as_object(value)
+    notifications = [
+        _parse_phone_notification(item) for item in _as_list(data.get("notifications"), "notifications")
+    ]
+    return ListNotificationsResponse(device=_parse_device(data.get("device")), notifications=notifications)
+
+
+def _parse_wait_for_notification_response(value: object) -> WaitForNotificationResponse:
+    data = _as_object(value)
+    raw = data.get("notification")
+    notification = None if raw is None else _parse_phone_notification(raw)
+    return WaitForNotificationResponse(found=_as_bool(data.get("found"), "found"), notification=notification)
+
+
 def _compact(fields: Mapping[str, object | None]) -> dict[str, object]:
     return {key: value for key, value in fields.items() if value is not None}
 
@@ -675,6 +705,42 @@ class Ghosthands:
 
     def set_clipboard(self, text: str, *, serial: str | None = None) -> ActionResult:
         return self._action("/api/v1/clipboard", _compact({"serial": serial, "text": text}))
+
+    def list_notifications(
+        self,
+        *,
+        serial: str | None = None,
+        package: str | None = None,
+        limit: int | None = None,
+    ) -> ListNotificationsResponse:
+        response = self._request(
+            "GET",
+            "/api/v1/notifications",
+            query={"serial": serial, "package": package, "limit": limit},
+        )
+        return self._parse(response, _parse_list_notifications_response)
+
+    def wait_for_notification(
+        self,
+        *,
+        serial: str | None = None,
+        package: str | None = None,
+        contains: str | None = None,
+        timeout_ms: int | None = None,
+    ) -> WaitForNotificationResponse:
+        response = self._request(
+            "POST",
+            "/api/v1/wait-for-notification",
+            body=_compact(
+                {
+                    "serial": serial,
+                    "package": package,
+                    "contains": contains,
+                    "timeout_ms": timeout_ms,
+                }
+            ),
+        )
+        return self._parse(response, _parse_wait_for_notification_response)
 
     def long_press(
         self,

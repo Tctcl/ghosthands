@@ -273,6 +273,56 @@ class GhosthandsTestCase(unittest.TestCase):
         self.assertEqual(bodies[3], {"package": "com.example.app"})
         self.assertEqual(bodies[4], {"serial": "SERIAL1", "text": "new text"})
 
+    def test_calls_notification_endpoints(self) -> None:
+        notification = {
+            "key": "0|com.example.chat|1|msg|100",
+            "package": "com.example.chat",
+            "title": "Login code",
+            "text": "482913",
+            "time": "2026-12-23T09:00:00.000Z",
+            "ongoing": False,
+        }
+
+        def respond(request: TransportRequest) -> TransportResponse:
+            if request.url.startswith("http://127.0.0.1:47110/api/v1/notifications"):
+                return json_response({"device": DEVICE, "notifications": [notification]})
+            if request.url.endswith("/wait-for-notification"):
+                return json_response({"found": True, "notification": notification})
+            return json_response({"found": False})
+
+        fake = FakeTransport(respond)
+        client = Ghosthands(token="gh_test", transport=fake)
+
+        listed = client.list_notifications(serial="SERIAL1", package="com.example.chat", limit=5)
+        waited = client.wait_for_notification(
+            serial="SERIAL1", package="com.example.chat", contains="login", timeout_ms=1000
+        )
+
+        self.assertEqual(listed.notifications[0].title, "Login code")
+        self.assertEqual(listed.notifications[0].text, "482913")
+        self.assertTrue(waited.found)
+        self.assertIsNotNone(waited.notification)
+        self.assertEqual(waited.notification.key, "0|com.example.chat|1|msg|100")
+        self.assertEqual(
+            [(request.method, request.url) for request in fake.requests],
+            [
+                (
+                    "GET",
+                    "http://127.0.0.1:47110/api/v1/notifications?serial=SERIAL1&package=com.example.chat&limit=5",
+                ),
+                ("POST", "http://127.0.0.1:47110/api/v1/wait-for-notification"),
+            ],
+        )
+        self.assertEqual(
+            json.loads(fake.requests[1].body.decode("utf-8")),
+            {
+                "serial": "SERIAL1",
+                "package": "com.example.chat",
+                "contains": "login",
+                "timeout_ms": 1000,
+            },
+        )
+
     def test_explains_unreachable_app_and_wrong_token(self) -> None:
         def refuse(_request: TransportRequest) -> TransportResponse:
             raise ConnectionRefusedError("refused")

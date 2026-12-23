@@ -733,7 +733,7 @@ export function PrivacySettings({
           <li>Every agent, script and macro tool call, including refused and failed calls and pauses.</li>
           <li>Time, agent or script name, colour slot, device serial and name, tool, a plain-words summary and the result.</li>
           <li>Typed text is never written to the log, only its length, such as typed 12 characters.</li>
-          <li>Clipboard contents are never written to the log. The PC clipboard is never exposed to agents.</li>
+          <li>Clipboard and notification contents are never written to the log. The PC clipboard is never exposed to agents.</li>
           <li>The Activity timeline in the window shows recent entries from this run; the file on disk stays until cleared.</li>
         </ul>
       </div>

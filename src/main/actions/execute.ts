@@ -26,6 +26,7 @@ import {
   launchAppInputSchema,
   listDisplaysInputSchema,
   listPackagesInputSchema,
+  listNotificationsInputSchema,
   logcatInputSchema,
   longPressInputSchema,
   manualConnectSchema,
@@ -66,6 +67,7 @@ import {
   waitForChangeInputSchema,
   waitForElementInputSchema,
   waitForIdleInputSchema,
+  waitForNotificationInputSchema,
   wifiConnectInputSchema,
   wifiDeviceAddressInputSchema,
   wifiDeviceEnabledInputSchema,
@@ -389,6 +391,21 @@ export async function executeAction(ctx: ActionContext, id: string, rawInput: un
       const display = displayOf(data);
       const device = await hub.setClipboard(agent, serialOf(data), data.text, display);
       return deviceResult(hub, agent, device, undefined, display);
+    }
+    case "list_notifications": {
+      const data = listNotificationsInputSchema.parse(input);
+      return hub.listNotifications(agent, data.serial, {
+        ...(data.package === undefined ? {} : { package: data.package }),
+        limit: numberish(data.limit) ?? 20,
+      });
+    }
+    case "wait_for_notification": {
+      const data = waitForNotificationInputSchema.parse(input);
+      return hub.waitForNotification(agent, data.serial, {
+        ...(data.package === undefined ? {} : { package: data.package }),
+        ...(data.contains === undefined ? {} : { contains: data.contains }),
+        timeoutMs: data.timeout_ms,
+      });
     }
     case "camera_status":
       getTokenInputSchema.parse(input);
