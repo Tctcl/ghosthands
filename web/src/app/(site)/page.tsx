@@ -3,7 +3,8 @@ import Link from 'next/link';
 import { PauseDemo } from '@/components/pause-demo';
 import { Placeholder, StatusChip } from '@/components/parts';
 import { Shelf } from '@/components/shelf';
-import { features, type Status } from '@/data/features';
+import { StatusBoard } from '@/components/status-board';
+import type { Status } from '@/data/features';
 import { repoUrl, tagline } from '@/lib/shared';
 
 export const metadata: Metadata = { alternates: { canonical: '/' } };
@@ -24,8 +25,6 @@ const faq = [
 ];
 
 export default function HomePage() {
-  const count = (status: Status) => features.filter((feature) => feature.status === status).length;
-
   return (
     <div>
       <section className="hero">
@@ -107,17 +106,11 @@ await gh.tapElement({
         </div>
       </section>
 
-      <section className="wrap band truth">
-        <div>
-          <h2>What works, and what doesn&apos;t yet</h2>
-          <p className="lead">Ghosthands is early. Something counts as tested here only after it ran on the device named next to it.</p>
-          <p><Link className="btn" href="/status/">See the full list</Link></p>
-        </div>
-        <dl>
-          <div><dt>Tested</dt><dd>{count('tested')}</dd></div>
-          <div><dt>Built, not yet tested on hardware</dt><dd>{count('built')}</dd></div>
-          <div><dt>Planned</dt><dd>{count('planned')}</dd></div>
-        </dl>
+      <section className="wrap band">
+        <h2>Lit means it works</h2>
+        <p className="lead">Ghosthands is early. A light goes on here only after we saw the feature run on a real phone or an emulator.</p>
+        <StatusBoard />
+        <p><Link className="btn" href="/status/">What each one means</Link></p>
       </section>
 
       <section className="wrap band">

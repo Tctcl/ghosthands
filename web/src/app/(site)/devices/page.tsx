@@ -20,18 +20,21 @@ export default function DevicesPage() {
       <div className="wrap page">
         <section>
           <h2>Tested phones</h2>
-          <div className="table">
-            <table>
-              <thead><tr><th>Phone</th><th>Android</th><th>Connection</th><th>What worked</th></tr></thead>
-              <tbody>
-                {phones.map((phone) => (
-                  <tr key={phone.name}><td>{phone.name}</td><td>{phone.android}</td><td>{phone.connection}</td><td>{phone.worked}</td></tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <ul className="phones">
+            {phones.map((phone) => (
+              <li key={phone.name}>
+                <h3>{phone.name}</h3>
+                <p>Android {phone.android}, over {phone.connection}</p>
+                <ul>{phone.worked.map((item) => <li key={item}>{item}</li>)}</ul>
+              </li>
+            ))}
+            <li className="phones__yours">
+              <h3>Yours?</h3>
+              <p>Try it and tell us what worked and what broke.</p>
+              <a className="btn btn--primary" href={`${repoUrl}/issues/new?template=device_report.yml`}>Report your phone</a>
+            </li>
+          </ul>
           <p>Most modern Android phones should work, but only these two were checked. A phone that fails is as useful to know about as one that works.</p>
-          <p><a className="btn btn--primary" href={`${repoUrl}/issues/new?template=device_report.yml`}>Report your phone</a></p>
         </section>
         <section className="points">
           {devices.map((device) => (

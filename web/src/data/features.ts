@@ -9,44 +9,53 @@ export const statusLabel: Record<Status, string> = {
   planned: 'Planned',
 };
 
+export const areas = ['Use it', 'Agents', 'Automate it', 'Camera and sound', 'Games', 'Fix it', 'Get it'] as const;
+
 export interface Feature {
+  area: (typeof areas)[number];
+  /** Two to four words, for the board on the start page. */
+  short: string;
   name: string;
   status: Status;
   on?: string;
 }
 
+const bothPhones = 'Pixel 7 Pro, Nothing Phone (A059)';
+
 export const features: Feature[] = [
-  { name: 'Live screen, touch, scroll and typing', status: 'tested', on: 'Pixel 7 Pro, Nothing Phone (A059), Android emulator' },
-  { name: 'Clipboard between PC and phone', status: 'tested', on: 'Pixel 7 Pro, Android emulator' },
-  { name: 'Two-pane file browser with drag and drop', status: 'tested', on: 'Pixel 7 Pro, Nothing Phone (A059)' },
-  { name: 'Extra virtual screens', status: 'tested', on: 'Pixel 7 Pro, Nothing Phone (A059)' },
-  { name: 'Front and back camera live at the same time', status: 'tested', on: 'Pixel 7 Pro, Nothing Phone (A059)' },
-  { name: 'Agent connection over MCP, with a permission prompt', status: 'tested', on: 'Android emulator' },
-  { name: 'Agent cursors, presence badges, pause for all agents, action log', status: 'built' },
-  { name: 'Script API, TypeScript and Python SDKs, test runner', status: 'built' },
-  { name: 'Macros: record, edit, replay, schedule', status: 'built' },
-  { name: 'Many-phone grid, one macro on several phones, broadcast input', status: 'built' },
-  { name: 'Phone camera and microphone as a virtual camera and mic', status: 'built' },
-  { name: 'Games mode: keys, mouse and gamepad mapped to touches', status: 'built' },
-  { name: 'Rescue: Wi-Fi pairing, rehearsal on an emulator, copying files off', status: 'built' },
-  { name: 'One-click adb download on Windows', status: 'built' },
-  { name: 'Installers for Windows 10, Windows 11 and Linux (x64)', status: 'planned' },
-  { name: 'Game macros and tools for agents that play games', status: 'planned' },
-  { name: 'Camera, microphone and device audio streams for agents', status: 'planned' },
-  { name: 'OBS browser source output', status: 'planned' },
-  { name: 'Read-only mode per device', status: 'planned' },
+  { area: 'Use it', short: 'Live screen and touch', name: 'Live screen, touch, scroll and typing', status: 'tested', on: `${bothPhones}, Android emulator` },
+  { area: 'Use it', short: 'File browser', name: 'Two-pane file browser with drag and drop', status: 'tested', on: bothPhones },
+  { area: 'Use it', short: 'Extra screens', name: 'Extra virtual screens', status: 'tested', on: bothPhones },
+  { area: 'Use it', short: 'Clipboard', name: 'Clipboard between PC and phone', status: 'tested', on: 'Pixel 7 Pro, Android emulator' },
+  { area: 'Use it', short: 'Many-phone grid', name: 'Many-phone grid, with your input sent to several phones', status: 'built' },
+  { area: 'Use it', short: 'Read-only mode', name: 'Read-only mode per device', status: 'planned' },
+  { area: 'Agents', short: 'Agents ask first', name: 'Agent connection over MCP, with a permission prompt', status: 'tested', on: 'Android emulator' },
+  { area: 'Agents', short: 'Agent cursors and pause', name: 'Agent cursors, presence badges, pause for all agents, action log', status: 'built' },
+  { area: 'Agents', short: 'Live camera for agents', name: 'Camera, microphone and device audio streams for agents', status: 'planned' },
+  { area: 'Automate it', short: 'Macros', name: 'Macros: record, edit, replay, schedule, run on several phones', status: 'built' },
+  { area: 'Automate it', short: 'Script API', name: 'Script API, TypeScript and Python SDKs, test runner', status: 'built' },
+  { area: 'Camera and sound', short: 'Both cameras at once', name: 'Front and back camera live at the same time', status: 'tested', on: bothPhones },
+  { area: 'Camera and sound', short: 'Webcam and mic', name: 'Phone camera and microphone as a virtual camera and mic', status: 'built' },
+  { area: 'Camera and sound', short: 'OBS source', name: 'OBS browser source output', status: 'planned' },
+  { area: 'Games', short: 'Keys and gamepad', name: 'Games mode: keys, mouse and gamepad mapped to touches', status: 'built' },
+  { area: 'Games', short: 'Agents that play', name: 'Game macros and tools for agents that play games', status: 'planned' },
+  { area: 'Fix it', short: 'Dead-screen rescue', name: 'Rescue: Wi-Fi pairing, rehearsal on an emulator, copying files off', status: 'built' },
+  { area: 'Get it', short: 'adb download', name: 'One-click adb download on Windows', status: 'built' },
+  { area: 'Get it', short: 'Installers', name: 'Installers for Windows 10, Windows 11 and Linux (x64)', status: 'planned' },
 ];
 
 export interface Phone {
   name: string;
   android: string;
   connection: string;
-  worked: string;
+  worked: string[];
 }
 
+const worked = ['Screen and input', 'Files', 'Both cameras at once', 'Extra screen'];
+
 export const phones: Phone[] = [
-  { name: 'Pixel 7 Pro', android: '17', connection: 'USB and Wi-Fi', worked: 'Screen and input, files, both cameras at once, extra screen' },
-  { name: 'Nothing Phone (A059)', android: '16', connection: 'Wi-Fi', worked: 'Screen and input, files, both cameras at once, extra screen' },
+  { name: 'Pixel 7 Pro', android: '17', connection: 'USB and Wi-Fi', worked },
+  { name: 'Nothing Phone (A059)', android: '16', connection: 'Wi-Fi', worked },
 ];
 
 export type DeviceKind = 'phone' | 'handheld' | 'console' | 'tv' | 'headset' | 'reader';
