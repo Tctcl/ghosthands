@@ -362,7 +362,7 @@ with the macro list.
 | 4     | Macros: record, edit and replay; run_macro and save_macro for agents                    | built       |
 | 5     | Rooms (virtual displays) with main-screen fallback, auto-opening tiles                  | built, untested on real hardware |
 | 6     | Cameras, mic, device audio for agents; presence badges                                  | camera and audio mode built, untested on real hardware; Windows virtual camera built, tested with OBS on Windows 11 |
-| 7     | Installers and releases (unsigned); OBS output                                          | installers configured, first release pending; OBS planned |
+| 7     | Installers and releases (unsigned); OBS output                                          | first alpha released; OBS planned |
 | later | Script API and typed SDKs (unpublished), Use mode, Games mode                           | built; Games mode untested on real hardware |
 | later | Multi-phone grid and bulk macro runs                                                     | built, untested on real hardware |
 | later | Rescue: Wi-Fi pairing and devices, fastboot identify, emulator twin, rehearsal with speech, file rescue | built, untested on hardware |

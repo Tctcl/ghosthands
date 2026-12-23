@@ -58,7 +58,7 @@ Phone A059). See the [device support matrix](docs/device-support.md), and
 | **Built, partly tested** | Windows virtual camera (works in OBS on Windows 11; Windows 10 and other programs not tried yet) | |
 | **Built, not yet tested on hardware** | Games mode: key, mouse and gamepad mapping with profiles per app | |
 | **Built, not yet tested on hardware** | Rescue: Wi-Fi pairing and devices, fastboot identify, emulator twin, rehearsal with speech and file copy | |
-| **Planned** | First alpha: installers for Windows 10, Windows 11 and Linux (x64). Packaging and package manifests are configured; installers come with the first alpha and packages with 1.0. | |
+| **Built, partly tested** | Alpha installers: the Windows installer works on Windows 11. Windows 10 and the Linux AppImage, deb and rpm have not been tried yet. Packages for winget, Scoop and AUR come with 1.0. | |
 | **Planned** | Game macros and MCP tools for game-playing agents | |
 | **Planned** | Live camera, microphone and device audio streams for agents | |
 | **Planned** | OBS browser source output | |
@@ -66,9 +66,8 @@ Phone A059). See the [device support matrix](docs/device-support.md), and
 | **Planned** | Per-device read-only mode | |
 
 Everything under **Built, not yet tested on hardware** exists in the code but has
-not been checked on a real phone or a real desktop app yet. Packaging is
-configured for Windows 10, Windows 11 and Linux (x64); installers come with the first alpha and
-package manager packages with 1.0.
+not been checked on a real phone or a real desktop app yet. Installers for
+Windows and Linux (x64) are on GitHub Releases; package manager packages come with 1.0.
 
 ## Known issues
 
@@ -97,7 +96,7 @@ package manager packages with 1.0.
 
 ## Planned
 
-- First alpha: installers for Windows 10, Windows 11 and Linux (x64). Packaging is configured and package manifests are in the repository; installers come with the first alpha and packages with 1.0.
+- Packages for winget, Scoop and AUR with 1.0. The manifests are in the repository.
 - Live camera, microphone and device audio streams for agents.
 - Macros for game controls and MCP tools for game-playing agents.
 - OBS browser source output.
@@ -113,12 +112,9 @@ server on `localhost`. The design is in [docs/architecture.md](docs/architecture
 
 ## Install
 
-Ghosthands is Android only, free and open source. Packaging is configured for Windows 10, Windows 11 and Linux
-(x64), and the winget, Scoop and AUR manifests are in `packaging/`. Packages are not published before 1.0.
-Installers come with the first alpha. Until then, [run from source](#run-from-source).
-
-When the first alpha is published, installers will be on
-[GitHub Releases](https://github.com/Tctcl/ghosthands/releases):
+Ghosthands is Android only, free and open source. It is an alpha: things break and change
+without notice. Download it from [GitHub Releases](https://github.com/Tctcl/ghosthands/releases), or
+[run it from source](#run-from-source). Packages for winget, Scoop and AUR are not published before 1.0.
 
 - **Windows (x64):** the per-user installer (you can choose the folder) or the portable zip. The winget manifest is
   in `packaging/winget/` and the Scoop manifest is in `packaging/scoop/`; neither package is published yet. Once they
@@ -131,7 +127,10 @@ When the first alpha is published, installers will be on
 - **macOS** is not supported yet. Ghosthands is an Electron app, so a macOS build is possible, and contributions are
   welcome. There is no iOS app. iPhone is not supported.
 
-When the first alpha is published, Windows installers will not be code signed yet, so SmartScreen may say
+To be offered newer alphas in the app, choose **Preview** in Settings under Updates. 0.1.0-alpha.1 starts on Stable,
+which only looks for final releases.
+
+The Windows installers are not code signed yet, so SmartScreen may say
 **Windows protected your PC** on first run. Click **More info**, then **Run anyway**. Signing with SignPath
 Foundation is planned.
 

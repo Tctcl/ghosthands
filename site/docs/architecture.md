@@ -102,8 +102,7 @@ tools and the setup.
 
 ## Planned
 
-- First alpha: installers for Windows 10, Windows 11 and Linux (x64). Packaging and package manifests are
-  configured; installers come with the first alpha and packages with 1.0.
+- Packages for winget, Scoop and AUR with 1.0.
 - Game macros and MCP tools for game-playing agents.
 - Live camera, microphone and device audio streams for agents.
 - OBS browser source output, sending files in Use mode, and per-device read-only mode.

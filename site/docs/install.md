@@ -7,17 +7,18 @@ sidebar:
 ---
 
 Ghosthands targets the same features on Windows 10, Windows 11 and Linux (x64). Not all of them have been tested yet;
-the [docs home](../../) has the status table. Packaging is configured for all three platforms, but installers come with the first alpha and packages with 1.0. Until then, [run from source](#run-from-source).
+the [docs home](../../) has the status table.
 
-When the first alpha is published, installers will be attached to
-[GitHub Releases](https://github.com/Tctcl/ghosthands/releases).
+Ghosthands is an alpha: things break and change without notice. Download it from
+[GitHub Releases](https://github.com/Tctcl/ghosthands/releases), or [run it from source](#run-from-source). The
+Windows installer has been tried on Windows 11. Windows 10 and the Linux files have not been tried yet.
 
 macOS is not supported yet. Ghosthands is an Electron app, so a macOS build is possible, and contributions are
 welcome. There is no iOS app. iPhone is not supported.
 
 ## Windows 10 and Windows 11
 
-When the first alpha is published, download the installer (`Ghosthands-<version>-win-x64.exe`) or the portable zip
+Download the installer (`Ghosthands-<version>-win-x64.exe`) or the portable zip
 (`Ghosthands-<version>-win-x64.zip`) from [GitHub Releases](https://github.com/Tctcl/ghosthands/releases). The
 installer installs for your user only and does not ask for administrator rights. It shows the MIT licence, lets you
 choose the installation folder, and offers an optional **Add the virtual camera** checkbox,
@@ -47,13 +48,13 @@ scoop install https://raw.githubusercontent.com/Tctcl/ghosthands/main/packaging/
 
 ### SmartScreen warning
 
-The Windows installer is not code signed yet. When the first alpha is published, SmartScreen may say **Windows
+The Windows installer is not code signed yet. SmartScreen may say **Windows
 protected your PC** on first run. Click **More info**, then **Run anyway**. Signing through SignPath Foundation is
 planned.
 
 ## Linux
 
-When the first alpha is published, download the AppImage, deb or rpm from
+Download the AppImage, deb or rpm from
 [GitHub Releases](https://github.com/Tctcl/ghosthands/releases):
 
 - **Debian and Ubuntu:** `sudo apt install ./Ghosthands-<version>-linux-amd64.deb`
@@ -71,6 +72,9 @@ after a short delay on start and every 6 hours while it is open. Updates downloa
 restarts on its own. When an update is ready, an **Update ready** pill appears in the top bar, and **Restart to
 update** in Settings under Updates restarts and installs it only when you click. Settings under Updates also has
 **Check now**, automatic checks on or off, and the **Stable** or **Preview** channel (Preview includes prereleases).
+
+To be offered newer alphas, choose **Preview**. 0.1.0-alpha.1 starts on Stable, which only looks for final releases.
+
 Update events go to stderr and contain no personal data.
 
 Installed with winget, Scoop, the AUR package, deb or rpm, Ghosthands does not replace its own files. It shows that a
@@ -158,6 +162,6 @@ pnpm preview
 ```
 
 `pnpm dist:win` and `pnpm dist:linux` build the installers locally on Windows or Linux. Packaging is configured;
-installers are published with the first alpha, packages with 1.0.
+installers are on GitHub Releases, packages come with 1.0.
 
 Next: [Getting started](../getting-started/).

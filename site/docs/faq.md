@@ -53,7 +53,7 @@ get past `FLAG_SECURE`, and there is no supported setting in Ghosthands, adb or 
 
 ## Why does Windows show a SmartScreen warning?
 
-When the first alpha is published, the Windows installer will not be code signed yet. On first run, SmartScreen may
+The Windows installer is not code signed yet. On first run, SmartScreen may
 say **Windows protected your PC**. Click **More info**, then **Run anyway**. Signing through SignPath Foundation is
 planned for the open-source project. Installers stay unsigned until that is approved.
 
@@ -73,8 +73,8 @@ never bundles or installs a driver. See [Camera, mic and speaker](../camera-and-
 Ghosthands uses scrcpy's server on the phone. scrcpy is lighter and has more video options. Ghosthands adds Use
 mode, agents over MCP with permissions, cursors, pause and the action log, macros, Games mode, rooms and the
 multi-phone grid, the camera core, Rescue mode, and the script API and SDKs. Game tools for agents and live camera
-streams for agents are planned; camera and audio control tools are built, not yet tested on hardware. Installers are
-planned: packaging is configured, but installers come with the first alpha and packages with 1.0. The full
+streams for agents are planned; camera and audio control tools are built, not yet tested on hardware. Alpha
+installers are on GitHub Releases; packages come with 1.0. The full
 comparison is on [Compared with scrcpy](../compared-with-scrcpy/).
 
 ## How do I keep agents from acting unseen?
@@ -103,7 +103,7 @@ says how many exist. See [Security](../security/) for what is logged and what is
 
 There are no promised dates. Ghosthands is early and changes often. The status table on the docs home page and the
 status on the [website](https://ghosthands.top/#roadmap) list what is tested, what is built but not yet tested on
-hardware and what is planned. Packaging is configured, but installers come with the first alpha and packages with 1.0; until then you can run from source. See [Install](../install/).
+hardware and what is planned. Alpha installers are on GitHub Releases; packages come with 1.0. See [Install](../install/).
 
 ## Can I use Ghosthands with an Android emulator?
 

@@ -27,7 +27,7 @@ Alpha, nur für Android: Es geht noch etwas kaputt, und API und App ändern sich
 
 ## Dokumentation
 
-- [Installation](./docs/install/): Voraussetzungen und Start aus dem Quellcode.
+- [Installation](./docs/install/): Downloads, Voraussetzungen und Start aus dem Quellcode.
 - [Erste Schritte](./docs/getting-started/): dein erstes Smartphone auf dem Bildschirm, Schritt für Schritt.
 - [Agent verbinden](./docs/agents/): einen MCP-Client anbinden, Rechte erteilen und sehen, was er tut.
 - [Architektur](./docs/architecture/): die Teile der App und wie sie miteinander reden.
@@ -63,7 +63,7 @@ Alpha, nur für Android: Es geht noch etwas kaputt, und API und App ändern sich
 | **Built, partly tested** | Virtuelle Kamera unter Windows (funktioniert unter Windows 11 in OBS; Windows 10 und andere Programme sind noch nicht ausprobiert) | |
 | **Built, not yet tested on hardware** | Spiele-Modus: Tasten-, Maus- und Gamepad-Zuordnung mit Profilen pro App | |
 | **Built, not yet tested on hardware** | Rettung: WLAN-Kopplung und -Geräte, Fastboot-Erkennung, Emulator-Zwilling, Übung mit Sprache und Herunterkopieren von Dateien | |
-| **Planned** | Erste Alpha: Installer für Windows 10, Windows 11 und Linux (x64). Packaging und Paket-Manifeste sind konfiguriert; Installer kommen mit der ersten Alpha, Pakete mit 1.0. | |
+| **Built, partly tested** | Alpha-Installer: Der Windows-Installer funktioniert unter Windows 11. Windows 10 sowie AppImage, deb und rpm für Linux sind noch nicht ausprobiert. Pakete für winget, Scoop und AUR kommen mit 1.0. | |
 | **Planned** | Spiel-Makros und MCP-Tools für spielende Agenten | |
 | **Planned** | Live-Kamera-, Mikrofon- und Geräteaudio-Streams für Agenten | |
 | **Planned** | OBS-Browser-Quelle | |
@@ -71,8 +71,8 @@ Alpha, nur für Android: Es geht noch etwas kaputt, und API und App ändern sich
 | **Planned** | Schreibgeschützter Modus pro Gerät | |
 
 Alles unter **Built, not yet tested on hardware** ist im Code vorhanden, wurde aber noch nicht auf einem echten
-Smartphone oder mit echten Desktop-Apps geprüft. Packaging ist für Windows 10, Windows 11 und Linux (x64)
-konfiguriert; Installer kommen mit der ersten Alpha, Paketmanager-Pakete mit 1.0.
+Smartphone oder mit echten Desktop-Apps geprüft. Installer für Windows und Linux (x64) gibt es auf
+[GitHub Releases](https://github.com/Tctcl/ghosthands/releases), Paketmanager-Pakete kommen mit 1.0.
 Ghosthands ist nur für Android, kostenlos und Open Source; iPhone wird nicht unterstützt.
 
 

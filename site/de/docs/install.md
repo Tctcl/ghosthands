@@ -7,19 +7,19 @@ sidebar:
 ---
 
 Ghosthands zielt auf dieselben Funktionen unter Windows 10, Windows 11 und Linux (x64). Noch sind nicht alle
-getestet; die Statustabelle steht auf der [Dokumentations-Startseite](../../). Packaging ist für alle drei
-Plattformen konfiguriert, aber Installer kommen mit der ersten Alpha, Pakete mit 1.0. Bis dahin
-startest du Ghosthands [aus dem Quellcode](#aus-dem-quellcode-starten).
+getestet; die Statustabelle steht auf der [Dokumentations-Startseite](../../).
 
-Sobald die erste Alpha veröffentlicht ist, hängen die Installer an den
-[GitHub Releases](https://github.com/Tctcl/ghosthands/releases).
+Ghosthands ist eine Alpha: Dinge gehen kaputt und ändern sich ohne Ankündigung. Lade es von den
+[GitHub Releases](https://github.com/Tctcl/ghosthands/releases) herunter oder starte es
+[aus dem Quellcode](#aus-dem-quellcode-starten). Der Windows-Installer ist unter Windows 11 ausprobiert, Windows 10 und
+die Linux-Dateien noch nicht.
 
 macOS wird noch nicht unterstützt. Ghosthands ist eine Electron-App, deshalb ist ein macOS-Build möglich, und
 Beiträge sind willkommen. Eine iOS-App gibt es nicht. iPhone wird nicht unterstützt.
 
 ## Windows 10 und Windows 11
 
-Sobald die erste Alpha veröffentlicht ist, lade den Installer (`Ghosthands-<version>-win-x64.exe`) oder das portable
+Lade den Installer (`Ghosthands-<version>-win-x64.exe`) oder das portable
 Zip (`Ghosthands-<version>-win-x64.zip`) von den [GitHub Releases](https://github.com/Tctcl/ghosthands/releases) herunter.
 Der Installer installiert nur für deinen Benutzer und verlangt keine Administratorrechte. Er zeigt die MIT-Lizenz,
 lässt dich den Installationsordner wählen und bietet optional **Add the virtual camera** an, damit
@@ -50,13 +50,13 @@ scoop install https://raw.githubusercontent.com/Tctcl/ghosthands/main/packaging/
 
 ### SmartScreen-Warnung
 
-Der Windows-Installer ist noch nicht signiert. Sobald die erste Alpha veröffentlicht ist, kann SmartScreen beim
+Der Windows-Installer ist noch nicht signiert. SmartScreen kann beim
 ersten Start **Windows hat den PC geschützt** anzeigen. Klicke auf **Weitere Informationen** und dann auf
 **Trotzdem ausführen**. Die Signierung über die SignPath Foundation ist geplant.
 
 ## Linux
 
-Sobald die erste Alpha veröffentlicht ist, lade die AppImage-, deb- oder rpm-Datei von den
+Lade die AppImage-, deb- oder rpm-Datei von den
 [GitHub Releases](https://github.com/Tctcl/ghosthands/releases) herunter:
 
 - **Debian und Ubuntu:** `sudo apt install ./Ghosthands-<version>-linux-amd64.deb`
@@ -74,7 +74,12 @@ auf GitHub Releases: kurz nach dem Start und dann alle 6 Stunden, solange sie of
 heruntergeladen. Ghosthands startet nie von selbst neu. Ist ein Update fertig, erscheint oben in der Leiste eine
 **Update ready**-Plakette; **Restart to update** in den Einstellungen unter Updates startet neu und installiert erst,
 wenn du klickst. Unter Updates gibt es außerdem **Check now**, automatische Prüfungen ein oder aus sowie den Kanal
-**Stable** oder **Preview** (Preview enthält Vorabversionen). Update-Ereignisse gehen an stderr und enthalten keine
+**Stable** oder **Preview** (Preview enthält Vorabversionen).
+
+Damit dir neuere Alphas angeboten werden, wähle **Preview**. 0.1.0-alpha.1 startet mit Stable und sucht dort nur nach
+fertigen Versionen.
+
+Update-Ereignisse gehen an stderr und enthalten keine
 persönlichen Daten.
 
 Hast du Ghosthands mit winget, Scoop, dem AUR-Paket, deb oder rpm installiert, ersetzt es seine eigenen Dateien nicht.
@@ -166,6 +171,6 @@ pnpm preview
 ```
 
 `pnpm dist:win` und `pnpm dist:linux` bauen die Installer lokal unter Windows oder Linux. Packaging ist konfiguriert;
-Installer erscheinen mit der ersten Alpha, Pakete mit 1.0.
+Installer gibt es auf GitHub Releases, Pakete kommen mit 1.0.
 
 Weiter mit: [Erste Schritte](../getting-started/).

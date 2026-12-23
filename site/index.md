@@ -26,7 +26,7 @@ Alpha, Android only: things break, and the API and app change without notice.
 
 ## Documentation
 
-- [Install](./docs/install/): requirements and running from source.
+- [Install](./docs/install/): downloads, requirements and running from source.
 - [Getting started](./docs/getting-started/): your first phone on screen, step by step.
 - [Connect an agent](./docs/agents/): attach an MCP client, grant permissions and follow what it does.
 - [Architecture](./docs/architecture/): the parts of the app and how they talk to each other.
@@ -62,7 +62,7 @@ Alpha, Android only: things break, and the API and app change without notice.
 | **Built, partly tested** | Windows virtual camera (works in OBS on Windows 11; Windows 10 and other programs have not been tried yet) | |
 | **Built, not yet tested on hardware** | Games mode: key, mouse and gamepad mapping with profiles per app | |
 | **Built, not yet tested on hardware** | Rescue: Wi-Fi pairing and devices, fastboot identify, emulator twin, rehearsal with speech and file copy | |
-| **Planned** | First alpha: installers for Windows 10, Windows 11 and Linux (x64). Packaging and package manifests are configured; installers come with the first alpha and packages with 1.0. | |
+| **Built, partly tested** | Alpha installers: the Windows installer works on Windows 11. Windows 10 and the Linux AppImage, deb and rpm have not been tried yet. Packages for winget, Scoop and AUR come with 1.0. | |
 | **Planned** | Game macros and MCP tools for game-playing agents | |
 | **Planned** | Live camera, microphone and device audio streams for agents | |
 | **Planned** | OBS browser source output | |
@@ -70,8 +70,8 @@ Alpha, Android only: things break, and the API and app change without notice.
 | **Planned** | Per-device read-only mode | |
 
 Everything under **Built, not yet tested on hardware** exists in the code but has not been checked on a real phone or
-a real desktop app yet. Packaging is configured for Windows 10, Windows 11 and Linux (x64); installers come with the first alpha and
-package manager packages with 1.0. Ghosthands is Android only, free and open source; iPhone is
+a real desktop app yet. Installers for Windows and Linux (x64) are on
+[GitHub Releases](https://github.com/Tctcl/ghosthands/releases); package manager packages come with 1.0. Ghosthands is Android only, free and open source; iPhone is
 not supported.
 
 
