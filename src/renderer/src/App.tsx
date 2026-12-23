@@ -746,6 +746,7 @@ export function App() {
             <DeviceWorkspace
               key={route.deviceKey}
               deviceKey={route.deviceKey}
+              givenName={workspaceLook?.nickname}
               {...(isWorkspaceSection(route.section) ? { section: route.section } : {})}
               onSection={(section) => dispatchRoute({ type: "open-workspace", deviceKey: route.deviceKey, section })}
               onBack={() => dispatchRoute({ type: "back" })}

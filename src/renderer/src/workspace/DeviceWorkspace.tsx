@@ -39,11 +39,14 @@ export type { WorkspaceSection } from "./model";
 
 export function DeviceWorkspace({
   deviceKey,
+  givenName,
   section,
   onSection,
   onBack,
 }: {
   readonly deviceKey: string;
+  /** The name the user gave this device, if any. */
+  readonly givenName?: string | undefined;
   readonly section?: WorkspaceSection | undefined;
   readonly onSection?: ((section: WorkspaceSection) => void) | undefined;
   readonly onBack: () => void;
@@ -149,7 +152,9 @@ export function DeviceWorkspace({
       ? key === ""
         ? "Device"
         : key
-      : displayName(device);
+      : givenName === undefined || givenName === ""
+        ? displayName(device)
+        : givenName;
   const statusText = isSwitch
     ? !reachable
       ? "Not reachable"
