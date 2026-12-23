@@ -342,6 +342,10 @@ button,
   color: var(--on-ecto);
   border-color: var(--ecto);
   font-weight: 600;
+  border: 1px solid var(--ecto);
+  border-radius: var(--radius-sm);
+  padding: 7px 10px;
+  text-align: center;
   text-decoration: none;
   display: inline-block;
 }
@@ -349,7 +353,8 @@ button:hover,
 .button:hover {
   filter: brightness(1.05);
 }
-button.secondary {
+button.secondary,
+.button.secondary {
   background: var(--raised);
   color: var(--ink);
   border-color: var(--line);
@@ -611,6 +616,9 @@ button.secondary {
 }
 .bar-col {
   width: 40%;
+}
+th.num {
+  text-align: right;
 }
 .nowrap {
   white-space: nowrap;

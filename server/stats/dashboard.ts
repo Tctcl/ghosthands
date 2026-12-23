@@ -66,9 +66,9 @@ export function relativeAgo(deltaMs: number): string {
 
 function runStatusText(run: StoredRun, nowMs: number): string {
   const ago = relativeAgo(Math.max(0, nowMs - run.lastReceivedAt));
-  if (run.status === "open") return `Open: last heard from ${ago}`;
-  if (run.status === "ended-unclean") return `Ended without a clean quit, last heard from ${ago}`;
-  return "Ended with a clean quit";
+  if (run.status === "open") return `Open, last heard ${ago}`;
+  if (run.status === "ended-unclean") return `Stopped without closing, ${ago}`;
+  return "Closed";
 }
 
 function statusPill(run: StoredRun, nowMs: number): string {
@@ -427,7 +427,7 @@ export function renderPhonesPage(
     (a, b) => b.runs.size - a.runs.size || a.model.localeCompare(b.model) || a.android.localeCompare(b.android),
   );
   const capabilityHeaders = PHONE_CAPABILITIES.map(
-    (capability) => `<th>${escapeHtml(CAPABILITY_LABELS[capability])}</th>`,
+    (capability) => `<th class="num">${escapeHtml(CAPABILITY_LABELS[capability])}</th>`,
   ).join("");
   const tableBody = rows
     .map((row) => {
@@ -467,7 +467,7 @@ export function renderPhonesPage(
     const failureTable =
       failureRows.length === 0
         ? emptyState("No failure codes shared for this phone model.")
-        : `<div class="table-wrap"><table><thead><tr><th>Failure code</th><th>Capability</th><th>Android</th><th>Runs</th><th>Example runs</th></tr></thead><tbody>${failureRows
+        : `<div class="table-wrap"><table><thead><tr><th>Failure code</th><th>Capability</th><th>Android</th><th class="num">Runs</th><th>Example runs</th></tr></thead><tbody>${failureRows
             .map((entry) => {
               const examples = [...entry.runs]
                 .slice(0, 3)
@@ -489,7 +489,7 @@ export function renderPhonesPage(
 ${
   rows.length === 0
     ? emptyState("No phones shared yet.")
-    : `<div class="table-wrap"><table><thead><tr><th>Model</th><th>Android</th>${capabilityHeaders}<th>Runs</th></tr></thead><tbody>${tableBody}</tbody></table></div>`
+    : `<div class="table-wrap"><table><thead><tr><th>Model</th><th>Android</th>${capabilityHeaders}<th class="num">Runs</th></tr></thead><tbody>${tableBody}</tbody></table></div>`
 }
 ${basedOn(phoneRuns.length)}
 </div>
@@ -559,7 +559,7 @@ export function renderProblemsPage(store: StatsStore, nowMs: number, meta: PageM
   const failureTable =
     failureRows.length === 0
       ? emptyState("No failure codes shared yet.")
-      : `<div class="table-wrap"><table><thead><tr><th>Failure code</th><th>App version</th><th>Runs</th><th>Example runs</th></tr></thead><tbody>${failureRows
+      : `<div class="table-wrap"><table><thead><tr><th>Failure code</th><th>App version</th><th class="num">Runs</th><th>Example runs</th></tr></thead><tbody>${failureRows
           .map(
             (entry) =>
               `<tr><td class="mono">${escapeHtml(entry.code)}</td><td>${escapeHtml(entry.version)}</td><td class="num">${entry.count}</td><td>${examplesCell(
@@ -570,7 +570,7 @@ export function renderProblemsPage(store: StatsStore, nowMs: number, meta: PageM
   const crashTable =
     crashRows.length === 0
       ? emptyState("No runs with basics shared yet.")
-      : `<div class="table-wrap"><table><thead><tr><th>App version</th><th>Starts after a crash</th><th>All starts</th></tr></thead><tbody>${crashRows
+      : `<div class="table-wrap"><table><thead><tr><th>App version</th><th class="num">Starts after a crash</th><th class="num">All starts</th></tr></thead><tbody>${crashRows
           .map(
             ([version, counts]) =>
               `<tr><td>${escapeHtml(version)}</td><td class="num">${counts.crashed}</td><td class="num">${counts.runs}</td></tr>`,
@@ -790,12 +790,11 @@ export function renderRunsPage(store: StatsStore, nowMs: number, meta: PageMeta,
     .map((run) => {
       const phones = (run.state.phones ?? []).map((phone) => phone.model).join(", ");
       return `<tr>
-<td><a class="mono" href="/runs/${run.run}">${escapeHtml(run.run.slice(0, 8))}</a></td>
-<td>${statusPill(run, nowMs)}</td>
-<td>${escapeHtml(run.firstDay)}</td>
-<td>${escapeHtml(run.lastDay)}</td>
-<td>${escapeHtml(run.state.basics?.app_version ?? "—")}</td>
-<td>${escapeHtml(run.state.basics?.os ?? "—")}</td>
+<td class="nowrap"><a class="mono" href="/runs/${run.run}">${escapeHtml(run.run.slice(0, 8))}</a></td>
+<td class="nowrap">${statusPill(run, nowMs)}</td>
+<td class="nowrap">${escapeHtml(run.firstDay)}</td>
+<td class="nowrap">${escapeHtml(run.state.basics?.app_version ?? "—")}</td>
+<td class="nowrap">${escapeHtml(humanize(run.state.basics?.os ?? "—"))}</td>
 <td>${phones === "" ? "—" : escapeHtml(phones)}</td>
 <td class="num">${run.eventCount}${run.cutOff ? " (cut off)" : ""}</td>
 </tr>`;
@@ -806,7 +805,7 @@ export function renderRunsPage(store: StatsStore, nowMs: number, meta: PageMeta,
       ? emptyState("No runs yet.")
       : runs.length === 0
         ? emptyState("No runs match these filters.")
-        : `<div class="table-wrap"><table><thead><tr><th>Run</th><th>Status</th><th>Started day</th><th>Last part day</th><th>Version</th><th>OS</th><th>Phones</th><th class="num">Events</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+        : `<div class="table-wrap"><table><thead><tr><th>Run</th><th>Status</th><th>Started</th><th>Version</th><th>OS</th><th>Phones</th><th class="num">Events</th></tr></thead><tbody>${rows}</tbody></table></div>`;
   const body = `<h1>Runs</h1>
 <p class="lede">Single runs of the last 90 days, newest first.</p>
 ${form}
