@@ -11,6 +11,13 @@ sidebar:
 Yes. Ghosthands is open source under the MIT licence. There is no account and no cloud service. Everything runs on
 your PC and on the phone.
 
+## Does Ghosthands send data about me?
+
+Only if you choose to. From version 0.1.0-alpha.3 the app asks once whether you want to share everything, the basics or
+nothing about how you use it. What is on your screens, what you type and where you tap is never sent. You can change
+your choice, see what is sent and delete it under **Settings > Sharing**. The details are on the
+[privacy page](https://ghosthands.top/privacy/).
+
 ## Do I need scrcpy or adb?
 
 You do not need scrcpy. Ghosthands bundles scrcpy's device server (version 5.1) and checks it before use.

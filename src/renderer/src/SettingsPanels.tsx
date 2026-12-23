@@ -661,7 +661,7 @@ export function PrivacySettings({
   return (
     <div className="settings-section">
       <p className="body muted">
-        Everything runs on this computer. Ghosthands has no account, no telemetry and no cloud service.
+        Everything runs on this computer. Ghosthands has no account and no cloud service. It only shares how the app is used if you choose that under Sharing.
       </p>
       <div className="settings-card">
         <h3 className="label">What agents saw</h3>

@@ -14,10 +14,10 @@ import {
 import { featureSchema } from "./report.js";
 
 /**
- * Where usage reports go. Undefined until the server is online: then nothing is recorded or sent,
- * and neither setup nor settings mention sharing.
+ * Where usage reports go, for people who chose to share. Undefined turns sharing off completely:
+ * then nothing is recorded or sent, and neither setup nor settings mention it.
  */
-export const USAGE_ENDPOINT: string | undefined = undefined;
+export const USAGE_ENDPOINT: string | undefined = "https://telemetry.ghosthands.top";
 
 export type UsageCategorySwitches = Readonly<Record<UsageCategory, boolean>>;
 
