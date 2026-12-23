@@ -334,7 +334,9 @@ export const ALL_ACTIONS = [
   action({
     id: "type_text",
     title: "Type text",
-    description: "Types text into the focused field. Tap the field first. Use key with 'enter' to submit.",
+    description:
+      "Types text into the focused field. Tap the field first. Line breaks in plain ASCII text are sent as Enter keys. " +
+      "Text that isn't plain ASCII, such as emoji, uses the phone's clipboard instead. Use key with 'enter' to submit.",
     input: typeTextInputSchema,
     output: "{ device: Device, ui_tree?: string }",
     permission: "control",

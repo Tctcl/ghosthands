@@ -28,7 +28,14 @@ interface InputRecord {
   readonly input: ScreenInput;
 }
 
-function setup(options: { devices?: string; allow?: boolean; running?: (serial: string, display: string) => boolean } = {}) {
+function setup(
+  options: {
+    devices?: string;
+    allow?: boolean;
+    running?: (serial: string, display: string) => boolean;
+    onInput?: (input: ScreenInput) => void;
+  } = {},
+) {
   const events: AgentsEvent[] = [];
   const inputs: InputRecord[] = [];
   const log: string[] = [];
@@ -50,6 +57,7 @@ function setup(options: { devices?: string; allow?: boolean; running?: (serial: 
     size: (serial) => sizes[serial],
     waitRunning: async () => undefined,
     input: (serial, input, display = "main") => {
+      options.onInput?.(input);
       inputs.push({ serial, display, input });
     },
     startApp: vi.fn<(serial: string, name: string) => void>(),
@@ -149,6 +157,25 @@ describe("broadcastInputAsUser", () => {
     expect(JSON.parse(log[2] ?? "{}")).toMatchObject({ summary: "broadcast typed 7 characters" });
   });
 
+  it("types plain ASCII multi-line broadcast text with Enter keys instead of the clipboard", async () => {
+    const { hub, inputs, log } = setup();
+    await hub.broadcastInputAsUser(
+      [{ serial: "SERIAL1" }, { serial: "SERIAL2" }],
+      { kind: "text", text: "one\ntwo" },
+    );
+    expect(inputs).toEqual([
+      { serial: "SERIAL1", display: "main", input: { kind: "text", text: "one" } },
+      { serial: "SERIAL1", display: "main", input: { kind: "key", keycode: 66, ctrl: false } },
+      { serial: "SERIAL1", display: "main", input: { kind: "text", text: "two" } },
+      { serial: "SERIAL2", display: "main", input: { kind: "text", text: "one" } },
+      { serial: "SERIAL2", display: "main", input: { kind: "key", keycode: 66, ctrl: false } },
+      { serial: "SERIAL2", display: "main", input: { kind: "text", text: "two" } },
+    ]);
+    expect(log).toHaveLength(2);
+    expect(log.join("\n")).not.toContain("one\ntwo");
+    expect(JSON.parse(log[0] ?? "{}")).toMatchObject({ summary: "broadcast typed 7 characters" });
+  });
+
   it("uses each screen's own lock so two broadcasts on one screen do not interleave", async () => {
     const { hub, inputs, releaseWaits } = setup();
     const first = hub.broadcastInputAsUser([{ serial: "SERIAL1" }], {
@@ -172,6 +199,28 @@ describe("broadcastInputAsUser", () => {
     releaseWaits();
     await Promise.all([first, second]);
     expect(inputs.at(-1)?.input).toMatchObject({ kind: "touch", action: "up", x: 900, y: 1800 });
+  });
+
+  it("lifts the finger when a broadcast tap fails mid-gesture", async () => {
+    let calls = 0;
+    const { hub, inputs, releaseWaits } = setup({
+      onInput: () => {
+        calls += 1;
+        if (calls === 2) throw new Error("input failed");
+      },
+    });
+    const pending = hub.broadcastInputAsUser([{ serial: "SERIAL1" }], {
+      kind: "tap",
+      point: { x: 0.5, y: 0.25 },
+    });
+    await flush();
+    releaseWaits();
+    const outcome = await pending;
+    expect(outcome.results).toEqual([
+      { serial: "SERIAL1", display: "main", ok: false, error: "input failed" },
+    ]);
+    expect(inputs.map(({ input }) => (input.kind === "touch" ? input.action : input.kind))).toEqual(["down", "up"]);
+    expect(inputs[1]?.input).toMatchObject({ kind: "touch", action: "up", x: 500, y: 500 });
   });
 
   it("keeps going when one target's screen is not running and logs the failure", async () => {

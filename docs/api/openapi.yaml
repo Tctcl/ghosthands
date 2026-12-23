@@ -1023,7 +1023,7 @@ paths:
     post:
       operationId: typeText
       summary: "Type text"
-      description: "Types text into the focused field. Tap the field first. Use key with 'enter' to submit."
+      description: "Types text into the focused field. Tap the field first. Line breaks in plain ASCII text are sent as Enter keys. Text that isn't plain ASCII, such as emoji, uses the phone's clipboard instead. Use key with 'enter' to submit."
       tags: [control]
       parameters:
         - "$ref": "#/components/parameters/AgentHeader"

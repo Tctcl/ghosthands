@@ -83,6 +83,7 @@ import {
 import type { UnlockOutcome } from "../../shared/device-pins.js";
 import type { PinReader } from "../device-pins.js";
 import { roomEffectiveDisplay, type Room } from "../../shared/rooms.js";
+import { quoteForDeviceShell } from "../devices/android-files.js";
 import { deviceSizeFrom } from "../device-size.js";
 import {
   MACRO_KEY_CODES,
@@ -437,6 +438,8 @@ export function isAsleepFromPowerDump(output: string): boolean {
 
 const SETTLE_MS = 400;
 const WAIT_FOR_ELEMENT_POLL_MS = 300;
+/** Long presses wait in slices this long so a pause or hold stops them promptly. */
+const LONG_PRESS_SLICE_MS = 100;
 
 function elementKey(nickname: string, serial: string, display: string = MAIN_DISPLAY): string {
   return `${nickname}\u0000${serial}\u0000${display}`;
@@ -468,6 +471,15 @@ function capabilityLabel(capability: Capability): string {
 /** Plain printable ASCII (0x20-0x7E), which scrcpy text injection handles reliably. */
 function isPlainAscii(text: string): boolean {
   return /^[\x20-\x7E]*$/.test(text);
+}
+
+/**
+ * Splits text on any line break when every line is plain ASCII, so it can be typed with
+ * Enter keys between lines. Returns undefined when the text still needs the clipboard.
+ */
+function plainAsciiLines(text: string): string[] | undefined {
+  const lines = text.split(/\r\n|\r|\n/);
+  return lines.every((line) => isPlainAscii(line)) ? lines : undefined;
 }
 
 function pointText(x: unknown, y: unknown): string {
@@ -872,8 +884,12 @@ export class AgentHub {
     return this.control;
   }
 
-  /** Throws a clear held-by-user error when agents must wait to control this device. */
+  /**
+   * Throws a clear held-by-user error when agents must wait to control this device. The user
+   * session is exempt from user-only and user-input holds because the hold is for agents.
+   */
   private assertControlAvailable(agent: AgentSession, device: Device): void {
+    if (agent.id === "user") return;
     const reason = this.control.heldReason(device.serial);
     if (reason === undefined) return;
     if (reason === "user-only") {
@@ -2230,9 +2246,17 @@ export class AgentHub {
       case "tap": {
         const p = normalizedToPoint(input.point, video());
         this.cursor(user, device, display, "tap", [p], 0);
-        this.sendInput(serial, display, { kind: "touch", action: "down", ...p });
-        await this.sleep(50);
-        this.sendInput(serial, display, { kind: "touch", action: "up", ...p });
+        let downAt: Point | undefined;
+        try {
+          this.sendInput(serial, display, { kind: "touch", action: "down", ...p });
+          downAt = p;
+          await this.sleep(50);
+          this.sendInput(serial, display, { kind: "touch", action: "up", ...p });
+          downAt = undefined;
+        } catch (error) {
+          if (downAt !== undefined) this.liftTouch(serial, display, downAt);
+          throw error;
+        }
         return;
       }
       case "swipe": {
@@ -2241,16 +2265,23 @@ export class AgentHub {
         this.cursor(user, device, display, "swipe", [from, to], input.durationMs);
         const path = linePath(from, to, input.durationMs);
         let elapsed = 0;
-        for (const [i, point] of path.entries()) {
-          await this.sleep(point.at - elapsed);
-          elapsed = point.at;
-          const action = i === 0 ? "down" : i === path.length - 1 ? "up" : "move";
-          this.sendInput(serial, display, {
-            kind: "touch",
-            action,
-            x: point.x,
-            y: point.y,
-          });
+        let last: Point | undefined;
+        try {
+          for (const [i, point] of path.entries()) {
+            await this.sleep(point.at - elapsed);
+            elapsed = point.at;
+            const action = i === 0 ? "down" : i === path.length - 1 ? "up" : "move";
+            this.sendInput(serial, display, {
+              kind: "touch",
+              action,
+              x: point.x,
+              y: point.y,
+            });
+            last = action === "up" ? undefined : { x: point.x, y: point.y };
+          }
+        } catch (error) {
+          if (last !== undefined) this.liftTouch(serial, display, last);
+          throw error;
         }
         return;
       }
@@ -2267,11 +2298,7 @@ export class AgentHub {
       case "text": {
         const length = [...input.text].length;
         this.cursor(user, device, display, "text", [], 0, `typing ${length} characters`);
-        if (isPlainAscii(input.text)) {
-          this.sendInput(serial, display, { kind: "text", text: input.text });
-        } else {
-          this.pasteTextOn(serial, display, input.text);
-        }
+        this.sendTypedText(serial, display, input.text);
         return;
       }
       case "hidKey":
@@ -2534,6 +2561,9 @@ export class AgentHub {
     display: string,
     pin: string,
   ): Promise<{ readonly unlocked: boolean; readonly message: string }> {
+    // Pause stops agents, macros and scripts, not the user's own unlock button.
+    const check = agent.id === "user" ? () => undefined : () => this.assertGestureAllowed(agent, device);
+    check();
     await this.ensureScreenRunning(device.serial, display);
     this.wakeOn(device.serial, display);
     this.wakeCache.set(device.serial, { asleep: false, at: this.now().getTime() });
@@ -2543,25 +2573,14 @@ export class AgentHub {
     const from = { x: Math.round(video.width * 0.5), y: Math.round(video.height * 0.82) };
     const to = { x: Math.round(video.width * 0.5), y: Math.round(video.height * 0.2) };
     this.cursor(agent, device, display, "swipe", [from, to], 250, "swipe up");
-    const path = linePath(from, to, 250);
-    let elapsed = 0;
-    for (const [i, point] of path.entries()) {
-      await this.sleep(point.at - elapsed);
-      elapsed = point.at;
-      const action = i === 0 ? "down" : i === path.length - 1 ? "up" : "move";
-      this.sendInput(device.serial, display, {
-        kind: "touch",
-        action,
-        x: point.x,
-        y: point.y,
-        pointerId: agent.slot,
-      });
-    }
+    await this.swipeOnScreen(agent, device, display, from, to, 250, check);
     await this.sleep(300);
+    check();
     // Type the PIN through the existing UHID keyboard input path, never in a cursor label or log.
     this.cursor(agent, device, display, "text", [], 0, "typing saved PIN");
     this.sendInput(device.serial, display, { kind: "hidText", text: pin });
     await this.sleep(150);
+    check();
     this.cursor(agent, device, display, "key", [], 0, "enter");
     this.sendInput(device.serial, display, { kind: "hidKey", key: "enter" });
     await this.sleep(200);
@@ -3100,9 +3119,12 @@ export class AgentHub {
       "clear_app_data",
       { package: packageName },
       async (device) => {
-        const output = await this.deps.runAdb(["-s", device.serial, "shell", "pm", "clear", packageName], {
-          timeoutMs: 20_000,
-        });
+        const output = await this.deps.runAdb(
+          ["-s", device.serial, "shell", "pm", "clear", quoteForDeviceShell(packageName)],
+          {
+            timeoutMs: 20_000,
+          },
+        );
         const result = parsePmClearOutput(output.toString("utf8"));
         if (!result.ok) {
           throw new AgentError(
@@ -3139,9 +3161,12 @@ export class AgentHub {
         let pids: string[] | undefined;
         if (options.package !== undefined) {
           try {
-            const pidOutput = await this.deps.runAdb(["-s", device.serial, "shell", "pidof", options.package], {
-              timeoutMs: 4000,
-            });
+            const pidOutput = await this.deps.runAdb(
+              ["-s", device.serial, "shell", "pidof", quoteForDeviceShell(options.package)],
+              {
+                timeoutMs: 4000,
+              },
+            );
             pids = parsePidofOutput(pidOutput.toString("utf8"));
           } catch {
             pids = [];
@@ -3214,9 +3239,7 @@ export class AgentHub {
   private async tapPoint(agent: AgentSession, device: Device, display: string, at: Point): Promise<void> {
     const p = this.toVideo(device.serial, display, at);
     this.cursor(agent, device, display, "tap", [p], 0);
-    this.sendInput(device.serial, display, { kind: "touch", action: "down", ...p, pointerId: agent.slot });
-    await this.sleep(50);
-    this.sendInput(device.serial, display, { kind: "touch", action: "up", ...p, pointerId: agent.slot });
+    await this.tapOnScreen(agent, device, display, p);
   }
 
   async longPress(
@@ -3235,9 +3258,7 @@ export class AgentHub {
       async (device, activeDisplay) => {
         const p = this.toVideo(device.serial, activeDisplay, at);
         this.cursor(agent, device, activeDisplay, "long_press", [p], durationMs);
-        this.sendInput(device.serial, activeDisplay, { kind: "touch", action: "down", ...p, pointerId: agent.slot });
-        await this.sleep(durationMs);
-        this.sendInput(device.serial, activeDisplay, { kind: "touch", action: "up", ...p, pointerId: agent.slot });
+        await this.longPressOn(agent, device, activeDisplay, p, durationMs);
         return device;
       },
       display === undefined ? undefined : { display },
@@ -3305,19 +3326,127 @@ export class AgentHub {
     const a = this.toVideo(device.serial, display, from);
     const b = this.toVideo(device.serial, display, to);
     this.cursor(agent, device, display, "swipe", [a, b], durationMs);
-    const path = linePath(a, b, durationMs);
-    let elapsed = 0;
-    for (const [i, point] of path.entries()) {
-      await this.sleep(point.at - elapsed);
-      elapsed = point.at;
-      const action = i === 0 ? "down" : i === path.length - 1 ? "up" : "move";
-      this.sendInput(device.serial, display, {
+    await this.swipeOnScreen(agent, device, display, a, b, durationMs);
+  }
+
+  /** Throws when a running gesture should stop: pause always, user hold only for agents. */
+  private assertGestureAllowed(agent: AgentSession, device: Device): void {
+    if (this.paused) throw new AgentError("The user paused all agents in Ghosthands. Wait until they resume.");
+    this.assertControlAvailable(agent, device);
+  }
+
+  /** Best-effort finger up after a failed or interrupted gesture without hiding the original error. */
+  private liftTouch(serial: string, display: string, at: Point, pointerId?: number): void {
+    try {
+      this.sendInput(serial, display, {
         kind: "touch",
-        action,
-        x: point.x,
-        y: point.y,
-        pointerId: agent.slot,
+        action: "up",
+        x: at.x,
+        y: at.y,
+        ...(pointerId === undefined ? {} : { pointerId }),
       });
+    } catch {
+      // Keep the error that stopped the gesture.
+    }
+  }
+
+  /** Sends a straight-line swipe, checking pause and holds before every point. */
+  private async swipeOnScreen(
+    agent: AgentSession,
+    device: Device,
+    display: string,
+    from: Point,
+    to: Point,
+    durationMs: number,
+    check: () => void = () => this.assertGestureAllowed(agent, device),
+  ): Promise<void> {
+    const path = linePath(from, to, durationMs);
+    let elapsed = 0;
+    let downAt: Point | undefined;
+    try {
+      for (const [i, point] of path.entries()) {
+        await this.sleep(point.at - elapsed);
+        elapsed = point.at;
+        check();
+        const action = i === 0 ? "down" : i === path.length - 1 ? "up" : "move";
+        this.sendInput(device.serial, display, {
+          kind: "touch",
+          action,
+          x: point.x,
+          y: point.y,
+          pointerId: agent.slot,
+        });
+        downAt = action === "up" ? undefined : { x: point.x, y: point.y };
+      }
+    } catch (error) {
+      if (downAt !== undefined) this.liftTouch(device.serial, display, downAt, agent.slot);
+      throw error;
+    }
+  }
+
+  /** Sends a tap with pause and hold checks, lifting the finger if anything fails. */
+  private async tapOnScreen(
+    agent: AgentSession,
+    device: Device,
+    display: string,
+    at: Point,
+  ): Promise<void> {
+    let downAt: Point | undefined;
+    try {
+      this.assertGestureAllowed(agent, device);
+      this.sendInput(device.serial, display, { kind: "touch", action: "down", ...at, pointerId: agent.slot });
+      downAt = at;
+      await this.sleep(50);
+      this.assertGestureAllowed(agent, device);
+      this.sendInput(device.serial, display, { kind: "touch", action: "up", ...at, pointerId: agent.slot });
+      downAt = undefined;
+    } catch (error) {
+      if (downAt !== undefined) this.liftTouch(device.serial, display, downAt, agent.slot);
+      throw error;
+    }
+  }
+
+  /** Holds a press in short slices so a pause or hold stops it within about 100 ms. */
+  private async longPressOn(
+    agent: AgentSession,
+    device: Device,
+    display: string,
+    at: Point,
+    durationMs: number,
+  ): Promise<void> {
+    let downAt: Point | undefined;
+    try {
+      this.assertGestureAllowed(agent, device);
+      this.sendInput(device.serial, display, { kind: "touch", action: "down", ...at, pointerId: agent.slot });
+      downAt = at;
+      let waited = 0;
+      while (waited < durationMs) {
+        const slice = Math.min(LONG_PRESS_SLICE_MS, durationMs - waited);
+        await this.sleep(slice);
+        waited += slice;
+        this.assertGestureAllowed(agent, device);
+      }
+      this.sendInput(device.serial, display, { kind: "touch", action: "up", ...at, pointerId: agent.slot });
+      downAt = undefined;
+    } catch (error) {
+      if (downAt !== undefined) this.liftTouch(device.serial, display, downAt, agent.slot);
+      throw error;
+    }
+  }
+
+  /**
+   * Types plain ASCII text, sending line breaks as Enter keys so ordinary multi-line text
+   * never touches the clipboard. Text that is not plain ASCII is pasted through the phone's clipboard.
+   */
+  private sendTypedText(serial: string, display: string, text: string): void {
+    const lines = plainAsciiLines(text);
+    if (lines === undefined) {
+      this.pasteTextOn(serial, display, text);
+      return;
+    }
+    for (const [index, line] of lines.entries()) {
+      if (index > 0) this.sendInput(serial, display, { kind: "key", keycode: AndroidKey.enter, ctrl: false });
+      if (line !== "") this.sendInput(serial, display, { kind: "text", text: line });
     }
   }
 
@@ -3330,11 +3459,7 @@ export class AgentHub {
       { text },
       async (device, activeDisplay) => {
         this.cursor(agent, device, activeDisplay, "text", [], 0, `typing ${[...text].length} characters`);
-        if (isPlainAscii(text)) {
-          this.sendInput(device.serial, activeDisplay, { kind: "text", text });
-        } else {
-          this.pasteTextOn(device.serial, activeDisplay, text);
-        }
+        this.sendTypedText(device.serial, activeDisplay, text);
         return device;
       },
       display === undefined ? undefined : { display },
@@ -3407,7 +3532,17 @@ export class AgentHub {
       { uri },
       async (device, activeDisplay) => {
         this.cursor(agent, device, activeDisplay, "launch", [], 0, uri);
-        await this.deps.runAdb(["-s", device.serial, "shell", "am", "start", "-a", "android.intent.action.VIEW", "-d", uri]);
+        await this.deps.runAdb([
+          "-s",
+          device.serial,
+          "shell",
+          "am",
+          "start",
+          "-a",
+          "android.intent.action.VIEW",
+          "-d",
+          quoteForDeviceShell(uri),
+        ]);
         return device;
       },
       display === undefined ? undefined : { display },
@@ -3428,7 +3563,15 @@ export class AgentHub {
       { page },
       async (device, activeDisplay) => {
         this.cursor(agent, device, activeDisplay, "launch", [], 0, `settings: ${page}`);
-        await this.deps.runAdb(["-s", device.serial, "shell", "am", "start", "-a", `android.settings.${page}`]);
+        await this.deps.runAdb([
+          "-s",
+          device.serial,
+          "shell",
+          "am",
+          "start",
+          "-a",
+          quoteForDeviceShell(`android.settings.${page}`),
+        ]);
         return device;
       },
       display === undefined ? undefined : { display },
@@ -3601,36 +3744,17 @@ export class AgentHub {
       tap: async (point) => {
         const p = this.normalizedToVideo(device.serial, display, point);
         this.cursor(agent, device, display, "tap", [p], 0, macro.name);
-        this.sendInput(device.serial, display, { kind: "touch", action: "down", ...p, pointerId: agent.slot });
-        await this.sleep(50);
-        this.sendInput(device.serial, display, { kind: "touch", action: "up", ...p, pointerId: agent.slot });
+        await this.tapOnScreen(agent, device, display, p);
       },
       swipe: async (from, to, durationMs) => {
         const a = this.normalizedToVideo(device.serial, display, from);
         const b = this.normalizedToVideo(device.serial, display, to);
         this.cursor(agent, device, display, "swipe", [a, b], durationMs, macro.name);
-        const path = linePath(a, b, durationMs);
-        let elapsed = 0;
-        for (const [i, point] of path.entries()) {
-          await this.sleep(point.at - elapsed);
-          elapsed = point.at;
-          const action = i === 0 ? "down" : i === path.length - 1 ? "up" : "move";
-          this.sendInput(device.serial, display, {
-            kind: "touch",
-            action,
-            x: point.x,
-            y: point.y,
-            pointerId: agent.slot,
-          });
-        }
+        await this.swipeOnScreen(agent, device, display, a, b, durationMs);
       },
       typeText: async (text) => {
         this.cursor(agent, device, display, "text", [], 0, `${macro.name}: typing ${[...text].length} characters`);
-        if (isPlainAscii(text)) {
-          this.sendInput(device.serial, display, { kind: "text", text });
-        } else {
-          this.pasteTextOn(device.serial, display, text);
-        }
+        this.sendTypedText(device.serial, display, text);
       },
       pressKey: async (key, modifiers) => {
         this.cursor(agent, device, display, "key", [], 0, `${macro.name}: ${keyStepLabel(key, modifiers)}`);
@@ -3670,7 +3794,7 @@ export class AgentHub {
       sleep: (ms) => this.sleep(ms),
       assertRunning: () => {
         if (this.paused) throw new AgentError("The user paused all agents in Ghosthands. Wait until they resume.");
-        if (agent.id !== "user") this.assertControlAvailable(agent, device);
+        this.assertControlAvailable(agent, device);
       },
     };
     const result = await new MacroRunner(host).run(macro, params);

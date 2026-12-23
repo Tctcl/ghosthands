@@ -274,6 +274,27 @@ describe("AgentHub", () => {
     expect(inputs).toEqual([]);
   });
 
+  it("types plain ASCII multi-line text with Enter keys instead of the clipboard", async () => {
+    const { hub, agent, inputs, pasted } = setup();
+    await hub.typeText(agent, undefined, "first line\nsecond line\r\n\r\nfourth");
+    expect(pasted).toEqual([]);
+    expect(inputs).toEqual([
+      { kind: "text", text: "first line" },
+      { kind: "key", keycode: 66, ctrl: false },
+      { kind: "text", text: "second line" },
+      { kind: "key", keycode: 66, ctrl: false },
+      { kind: "key", keycode: 66, ctrl: false },
+      { kind: "text", text: "fourth" },
+    ]);
+  });
+
+  it("still pastes multi-line text that contains non-ASCII characters", async () => {
+    const { hub, agent, inputs, pasted } = setup();
+    await hub.typeText(agent, undefined, "héllo\nworld");
+    expect(pasted).toEqual([{ serial: "SERIAL1", text: "héllo\nworld" }]);
+    expect(inputs).toEqual([]);
+  });
+
   it("clears the focused field with Ctrl+A then delete", async () => {
     const { hub, agent, inputs, log } = setup();
     await hub.clearText(agent, undefined);
@@ -554,7 +575,7 @@ describe("AgentHub", () => {
       "-a",
       "android.intent.action.VIEW",
       "-d",
-      "https://example.com/path?a=1#top",
+      "'https://example.com/path?a=1#top'",
     ]);
     expect(JSON.parse(log[0] ?? "{}")).toMatchObject({
       tool: "open_uri",
@@ -563,6 +584,22 @@ describe("AgentHub", () => {
     });
     expect(events.some((e) => e.kind === "permission" && e.prompt.capability === "control")).toBe(true);
     expect(events.some((e) => e.kind === "action" && e.action.kind === "launch")).toBe(true);
+  });
+
+  it("quotes a URI so shell characters such as & stay inside the argument", async () => {
+    const { hub, agent, runAdb } = setup();
+    await hub.openUri(agent, undefined, "https://example.com/search?q=a&next=/x;reboot");
+    expect(runAdb).toHaveBeenCalledWith([
+      "-s",
+      "SERIAL1",
+      "shell",
+      "am",
+      "start",
+      "-a",
+      "android.intent.action.VIEW",
+      "-d",
+      "'https://example.com/search?q=a&next=/x;reboot'",
+    ]);
   });
 
   it("rejects an invalid URI before running adb", async () => {
@@ -575,7 +612,15 @@ describe("AgentHub", () => {
   it("opens a settings page and logs the page", async () => {
     const { hub, agent, runAdb, log } = setup();
     await hub.openSettings(agent, undefined, "WIFI_SETTINGS");
-    expect(runAdb).toHaveBeenCalledWith(["-s", "SERIAL1", "shell", "am", "start", "-a", "android.settings.WIFI_SETTINGS"]);
+    expect(runAdb).toHaveBeenCalledWith([
+      "-s",
+      "SERIAL1",
+      "shell",
+      "am",
+      "start",
+      "-a",
+      "'android.settings.WIFI_SETTINGS'",
+    ]);
     expect(JSON.parse(log[0] ?? "{}")).toMatchObject({
       tool: "open_settings",
       summary: "opened settings page WIFI_SETTINGS",
@@ -893,7 +938,7 @@ describe("QA tools through the hub", () => {
     });
     await hub.clearAppData(agent, undefined, "com.example.app");
     expect(runAdb).toHaveBeenCalledWith(
-      ["-s", "SERIAL1", "shell", "pm", "clear", "com.example.app"],
+      ["-s", "SERIAL1", "shell", "pm", "clear", "'com.example.app'"],
       { timeoutMs: 20_000 },
     );
     expect(events.some((event) => event.kind === "permission" && event.prompt.capability === "control")).toBe(true);
@@ -930,7 +975,7 @@ describe("QA tools through the hub", () => {
     );
 
     await hub.logcat(agent, undefined, { lines: 5, package: "com.example.app" });
-    expect(runAdb).toHaveBeenCalledWith(["-s", "SERIAL1", "shell", "pidof", "com.example.app"], { timeoutMs: 4000 });
+    expect(runAdb).toHaveBeenCalledWith(["-s", "SERIAL1", "shell", "pidof", "'com.example.app'"], { timeoutMs: 4000 });
     expect(runAdb).toHaveBeenCalledWith(
       ["-s", "SERIAL1", "shell", "logcat", "-d", "-t", "5", "--pid=123,456"],
       { timeoutMs: 8000 },

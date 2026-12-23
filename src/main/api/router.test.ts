@@ -403,9 +403,12 @@ describe("script API QA and clipboard endpoints", () => {
 
     const cleared = await postJson(base, "/clear-app-data", { package: "com.example.app" });
     expect(cleared.status).toBe(200);
-    expect(fixture.runAdb).toHaveBeenCalledWith(["-s", "SERIAL1", "shell", "pm", "clear", "com.example.app"], {
-      timeoutMs: 20_000,
-    });
+    expect(fixture.runAdb).toHaveBeenCalledWith(
+      ["-s", "SERIAL1", "shell", "pm", "clear", "'com.example.app'"],
+      {
+        timeoutMs: 20_000,
+      },
+    );
 
     const logs = await apiFetch(base, "/logcat?lines=2");
     expect(logs.status).toBe(200);
@@ -416,9 +419,12 @@ describe("script API QA and clipboard endpoints", () => {
 
     const filtered = await apiFetch(base, "/logcat?lines=5&tag=MyTag&package=com.example.app");
     expect(filtered.status).toBe(200);
-    expect(fixture.runAdb).toHaveBeenCalledWith(["-s", "SERIAL1", "shell", "pidof", "com.example.app"], {
-      timeoutMs: 4000,
-    });
+    expect(fixture.runAdb).toHaveBeenCalledWith(
+      ["-s", "SERIAL1", "shell", "pidof", "'com.example.app'"],
+      {
+        timeoutMs: 4000,
+      },
+    );
     expect(fixture.runAdb).toHaveBeenCalledWith(
       ["-s", "SERIAL1", "shell", "logcat", "-d", "-t", "5", "-s", "MyTag:V", "--pid=123"],
       { timeoutMs: 8000 },

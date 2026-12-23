@@ -169,6 +169,53 @@ describe("macros through the hub", () => {
     expect(events.some((event) => event.kind === "action" && event.action.agentName === "you")).toBe(true);
   });
 
+  it("lets the user's macro run through user-only and user-input holds while agents stay blocked", async () => {
+    const { hub, agent, inputs } = setup();
+    hub.saveMacro("user", "Order coffee", STEPS);
+
+    hub.noteUserInput("SERIAL1");
+    const held = await hub.runMacroAsUser("SERIAL1", "Order coffee", { size: "small" });
+    expect(held.completed).toBe(true);
+    expect(inputs.length).toBeGreaterThan(0);
+    await expect(hub.runMacro(agent, "SERIAL1", "Order coffee", { size: "small" })).rejects.toThrow(/held by user/);
+
+    inputs.length = 0;
+    hub.setControlMode("SERIAL1", "you");
+    const userOnly = await hub.runMacroAsUser("SERIAL1", "Order coffee", { size: "small" });
+    expect(userOnly.completed).toBe(true);
+    expect(inputs.length).toBeGreaterThan(0);
+    await expect(hub.runMacro(agent, "SERIAL1", "Order coffee", { size: "small" })).rejects.toThrow(
+      /user-only control mode/,
+    );
+
+    inputs.length = 0;
+    hub.setPaused(true);
+    await expect(hub.runMacroAsUser("SERIAL1", "Order coffee", { size: "small" })).rejects.toThrow(/paused/);
+    expect(inputs).toEqual([]);
+  });
+
+  it("types plain ASCII multi-line macro text with Enter keys instead of the clipboard", async () => {
+    const { hub, inputs, pasted } = setup();
+    hub.saveMacro("user", "Two lines", [{ kind: "type", text: "one\ntwo" }]);
+    const result = await hub.runMacroAsUser(undefined, "Two lines");
+    expect(result.completed).toBe(true);
+    expect(pasted).toEqual([]);
+    expect(inputs).toEqual([
+      { kind: "text", text: "one" },
+      { kind: "key", keycode: 66, ctrl: false },
+      { kind: "text", text: "two" },
+    ]);
+  });
+
+  it("pastes macro text that contains non-ASCII characters", async () => {
+    const { hub, inputs, pasted } = setup();
+    hub.saveMacro("user", "Emoji", [{ kind: "type", text: "héllo" }]);
+    const result = await hub.runMacroAsUser(undefined, "Emoji");
+    expect(result.completed).toBe(true);
+    expect(pasted).toEqual(["héllo"]);
+    expect(inputs).toEqual([]);
+  });
+
   it("stops at a failed step and logs the run as failed", async () => {
     const { hub, agent, inputs, log } = setup();
     hub.saveMacro("user", "Broken", [
