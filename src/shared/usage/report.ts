@@ -95,7 +95,6 @@ const capabilitiesSchema = z
     files: capabilityResultSchema,
     camera: capabilityResultSchema,
     "dual-camera": capabilityResultSchema,
-    "virtual-camera": capabilityResultSchema,
     "extra-screen": capabilityResultSchema,
     sound: capabilityResultSchema,
   })
@@ -151,7 +150,6 @@ export const usageFailureSchema = z
 export const usageSetupSchema = z
   .object({
     last_step: z.enum(SETUP_STEPS),
-    help_shown: z.boolean(),
     first_phone_connected: z.boolean(),
     time_taken: z.enum(SETUP_TIME_RANGES),
     adb_source: z.enum(ADB_SOURCES),

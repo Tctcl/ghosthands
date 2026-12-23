@@ -92,7 +92,6 @@ export type UsageDeleteResult = { readonly ok: true; readonly deleted: number } 
 export const usageUiEventSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("page_opened"), page: z.enum(TIMELINE_PAGES) }).strict(),
   z.object({ kind: z.literal("setup_step"), step: z.enum(SETUP_STEPS) }).strict(),
-  z.object({ kind: z.literal("setup_help") }).strict(),
   z.object({ kind: z.literal("button"), control: z.enum(TIMELINE_CONTROLS) }).strict(),
   z.object({ kind: z.literal("feature_opened"), feature: featureSchema }).strict(),
 ]);

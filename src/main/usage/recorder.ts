@@ -85,7 +85,6 @@ interface SetupState {
   readonly startedAt: number;
   finishedAt?: number;
   lastStep: SetupStep;
-  helpShown: boolean;
   firstPhoneConnected: boolean;
 }
 
@@ -114,7 +113,6 @@ function freshCapabilities(): UsagePhone["capabilities"] {
     files: { status: "not-tried" },
     camera: { status: "not-tried" },
     "dual-camera": { status: "not-tried" },
-    "virtual-camera": { status: "not-tried" },
     "extra-screen": { status: "not-tried" },
     sound: { status: "not-tried" },
   };
@@ -422,9 +420,6 @@ export class UsageRecorder {
         this.setupStep(event.step);
         this.push({ kind: "setup_step", step: event.step });
         return;
-      case "setup_help":
-        if (this.isOn("problems")) this.setupState().helpShown = true;
-        return;
       case "button": {
         const feature = FEATURE_BY_BUTTON[event.control];
         if (feature !== undefined) this.feature(feature, "opened");
@@ -531,8 +526,7 @@ export class UsageRecorder {
       this.setup = {
         startedAt: this.now(),
         lastStep: "welcome",
-        helpShown: false,
-        firstPhoneConnected: false,
+        firstPhoneConnected: [...this.phones.values()].some((phone) => phone.connected),
       };
     }
     return this.setup;
@@ -594,7 +588,6 @@ export class UsageRecorder {
         : {
             setup: {
               last_step: setup.lastStep,
-              help_shown: setup.helpShown,
               first_phone_connected: setup.firstPhoneConnected,
               time_taken: setupTimeRange((setup.finishedAt ?? now) - setup.startedAt),
               adb_source: this.options.adbSource,

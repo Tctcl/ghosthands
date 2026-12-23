@@ -24,7 +24,6 @@ function capabilities() {
     files: { status: "not-tried" as const },
     camera: { status: "failed" as const, failure: "camera-failed" as const },
     "dual-camera": { status: "not-tried" as const },
-    "virtual-camera": { status: "not-tried" as const },
     "extra-screen": { status: "not-tried" as const },
     sound: { status: "not-tried" as const },
   };
@@ -64,7 +63,6 @@ function validReport(): UsageReport {
       failures: [{ code: "camera-failed", area: "camera", count: "1" }],
       setup: {
         last_step: "media",
-        help_shown: true,
         first_phone_connected: true,
         time_taken: "1-5m",
         adb_source: "android-sdk",

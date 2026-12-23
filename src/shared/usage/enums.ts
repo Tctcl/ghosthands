@@ -98,7 +98,6 @@ export const PHONE_CAPABILITIES = [
   "files",
   "camera",
   "dual-camera",
-  "virtual-camera",
   "extra-screen",
   "sound",
 ] as const;
