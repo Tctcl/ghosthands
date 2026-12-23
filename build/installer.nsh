@@ -1,7 +1,7 @@
 ; Ghosthands NSIS customization:
 ; - per-user install without administrator rights by default;
 ; - an optional virtual camera, added for the current user only when ticked;
-; - an uninstall that offers to keep settings;
+; - an uninstall that offers to keep settings and removes downloaded installers;
 ; - a winget marker when the installer runs with /GHOSTHANDS_WINGET.
 
 !include nsDialogs.nsh
@@ -81,6 +81,10 @@
 
   ${IfNot} ${isUpdated}
     Call un.UnregisterCameraHelper
+
+    ; The installer keeps a copy of itself here, and the app downloads updates to it.
+    ; The folder is the package name plus "-updater" (updaterCacheDirName in electron-builder).
+    RMDir /r "$LOCALAPPDATA\ghosthands-updater"
 
     ${GetParameters} $R0
     ${GetOptions} $R0 "--delete-app-data" $R1
