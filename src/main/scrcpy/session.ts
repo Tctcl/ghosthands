@@ -8,6 +8,7 @@ import {
   encodeHidText,
   encodeKeyboardCreate,
   encodeKeycode,
+  encodeResetVideo,
   encodeScroll,
   encodeSetClipboard,
   encodeSetScreenPowerMode,
@@ -174,6 +175,12 @@ export class ScrcpySession {
     if (this.stopping) return;
     this.control?.write(encodeKeycode(KeyAction.down, KEYCODE_WAKEUP));
     this.control?.write(encodeKeycode(KeyAction.up, KEYCODE_WAKEUP));
+  }
+
+  /** Sends the video from the beginning again, for a window that joined late or reloaded. */
+  resendVideo(): void {
+    if (this.stopping) return;
+    this.control?.write(encodeResetVideo());
   }
 
   stop(): void {

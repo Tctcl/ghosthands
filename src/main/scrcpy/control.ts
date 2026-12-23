@@ -16,6 +16,7 @@ export const MessageType = {
   uhidInput: 13,
   uhidDestroy: 14,
   setScreenPowerMode: 10,
+  resetVideo: 17,
 } as const;
 
 export const KeyAction = { down: 0, up: 1 } as const;
@@ -27,6 +28,11 @@ export const ScreenPowerMode = { off: 0, normal: 2 } as const;
 /** Keeps the phone's own screen off or restores it, without sending a wake key. */
 export function encodeSetScreenPowerMode(mode: number): Uint8Array {
   return new Uint8Array([MessageType.setScreenPowerMode, mode]);
+}
+
+/** Makes scrcpy start the video again: a new config packet, then a key frame. The session keeps running. */
+export function encodeResetVideo(): Uint8Array {
+  return new Uint8Array([MessageType.resetVideo]);
 }
 
 /** KEYCODE_WAKEUP: turns the screen on without unlocking it. */

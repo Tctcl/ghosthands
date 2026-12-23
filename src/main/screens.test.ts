@@ -40,6 +40,7 @@ function setup() {
       startApp: vi.fn<ManagedSession["startApp"]>(),
       setClipboard: vi.fn<ManagedSession["setClipboard"]>(),
       wake: vi.fn<ManagedSession["wake"]>(),
+      resendVideo: vi.fn<() => void>(),
       size: () => ({ width: 1080, height: 2400 }),
     };
     sessions.push(session);
@@ -61,6 +62,19 @@ describe("ScreenManager reconnect watchdog", () => {
 
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it("sends the video again when a window asks for a screen that already runs", () => {
+    const { manager, sessions, statuses } = setup();
+    manager.start("SERIAL1");
+    manager.start("SERIAL1");
+    expect(sessions[0]?.resendVideo).not.toHaveBeenCalled();
+    sessions[0]?.emit({ type: "status", status: "running" });
+    manager.start("SERIAL1");
+    expect(sessions).toHaveLength(1);
+    expect(sessions[0]?.stopMock).not.toHaveBeenCalled();
+    expect(sessions[0]?.resendVideo).toHaveBeenCalledTimes(1);
+    expect(statuses()).toEqual(["running", "running"]);
   });
 
   it("reconnects after 1 s, 3 s and 10 s, and stops after the third failed try", () => {

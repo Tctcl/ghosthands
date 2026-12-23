@@ -36,6 +36,8 @@ export interface ManagedSession {
   setClipboard(text: string, paste: boolean): void;
   getClipboard?(): Promise<string>;
   wake(): void;
+  /** Sends the video from the beginning again without restarting the session. */
+  resendVideo?(): void;
   size(): Size | undefined;
 }
 
@@ -134,7 +136,14 @@ export class ScreenManager {
       const sameDisplay =
         previous?.androidDisplayId === androidDisplayId &&
         JSON.stringify(previous?.virtualDisplay) === JSON.stringify(virtualDisplay);
-      if (sameOff && sameDisplay) return;
+      if (sameOff && sameDisplay) {
+        // A window that reloaded, crashed or opened later has missed the start of the video.
+        if (this.running.has(key)) {
+          this.emitStatus(serial, display, "running");
+          this.sessions.get(key)?.resendVideo?.();
+        }
+        return;
+      }
       const old = this.sessions.get(key);
       this.sessions.delete(key);
       this.running.delete(key);
