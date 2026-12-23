@@ -16,7 +16,7 @@ export interface HelperFormat {
   readonly width: number;
   readonly height: number;
   readonly fps: number;
-  readonly pixelFormat?: "nv12" | undefined;
+  readonly pixelFormat?: "nv12" | "h264" | undefined;
 }
 
 export interface HelperControlMessage {
@@ -177,7 +177,7 @@ export class HelperClient {
     });
   }
 
-  /** Sends one raw NV12 frame as a length-prefixed binary message. */
+  /** Sends one raw NV12 or encoded H.264 picture as a length-prefixed binary message. */
   pushFrame(frame: Uint8Array | { readonly data: Uint8Array }): void {
     if (!this.started) throw new Error("Start the camera helper before sending frames.");
     const stdin = this.child.stdin;

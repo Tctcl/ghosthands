@@ -72,7 +72,7 @@ describe("driver setup guide", () => {
   it("shows the VB-Cable and helper steps on Windows", () => {
     const guide = buildDriverSetupGuide("win32", "Pixel 7 Pro");
     expect(guide.platform).toBe("windows");
-    expect(guide.steps.map((step) => step.title)).toEqual(["Install VB-Cable", "Register the camera helper"]);
+    expect(guide.steps.map((step) => step.title)).toEqual(["Install VB-Cable", "Add the virtual camera"]);
     expect(guide.steps[0]?.link?.url).toBe("https://vb-audio.com/Cable/");
     expect(guide.steps[1]?.commands?.[0]?.command).toContain('Camera (Pixel 7 Pro)');
   });

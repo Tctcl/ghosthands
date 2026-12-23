@@ -50,15 +50,11 @@ tested on hardware.
 The same features are built for Windows 10, Windows 11 and Linux (x64), but they have not been tested on real
 hardware yet. The virtual camera backend depends on the operating system:
 
-- **Windows 11 (Media Foundation):** the native helper registers a virtual camera with the built-in virtual camera API
-  (`MFCreateVirtualCamera`) and serves frames through a Media Foundation media source, so there is no third-party camera
-  driver. The helper and its COM DLL are included in the Windows packaging, and the installer is configured to register
-  them once with administrator rights. Apps seeing the camera has not been verified on hardware yet. If the helper or
-  registration is missing, the **Virtual camera** card says so.
-- **Windows 10 (DirectShow):** a DirectShow virtual camera filter (OBS-style), configured to register once with
-  administrator rights at install. Media Foundation-only apps such as the Windows Camera app will not see it. The helper
-  and its DLL are included in the Windows packaging; apps seeing the camera has not been verified on hardware yet. If the
-  helper or registration is missing, the **Virtual camera** card says so.
+- **Windows 10 and 11 (DirectShow):** Ghosthands Camera appears in the camera list of other programs, the way OBS's own
+  virtual camera does. Tick **Add the virtual camera** in the installer, or choose **Add virtual camera** in the app. It
+  needs no administrator rights. Restart programs that were already open. It works in OBS on Windows 11; Windows 10 and
+  other programs have not been tried yet. The Windows Camera app, 32-bit programs and programs running as administrator
+  do not see it.
 - **Linux (v4l2loopback and ffmpeg):** Ghosthands runs `ffmpeg` as a child process and writes to a v4l2loopback device.
   You install v4l2loopback and ffmpeg yourself. If either is missing, or no `/dev/videoN` device is labelled
   `Ghosthands`, the **Virtual camera** card says what is missing and links to this guide.
@@ -99,16 +95,13 @@ Ghosthands checks for them and shows a notice with a link to this page if they a
 
 ## The Windows camera helper
 
-The Windows virtual cameras use a native helper executable and COM DLL (`ghosthands-camera-helper.exe` and
-`ghosthands_camera_helper.dll`) that speak a small stdin/stdout protocol: JSON control lines and length-prefixed raw
-NV12 frames. The protocol is specified in `docs/camera-helper.md` in the repository. Ghosthands starts the helper with
-`--backend mf` on Windows 11 or `--backend directshow` on Windows 10. The helper writes frames into a named
-shared-memory ring that the Media Foundation media source or the DirectShow filter reads.
+The Windows virtual camera uses a native helper (`ghosthands-camera-helper.exe`) and a camera DLL
+(`ghosthands_camera_helper.dll`). The helper decodes the phone's video with the decoder built into Windows and shares the
+pictures in memory with the DLL, which runs inside the program that shows the camera. While the phone's camera is off,
+that program shows black. Windows N editions need the Media Feature Pack. The protocol is specified in
+`docs/camera-helper.md` in the repository.
 
-The Windows installer is configured to register the camera once with administrator rights. To register it by hand,
-run `ghosthands-camera-helper register` from an administrator command prompt; `unregister` removes it again. The
-helper compiles and its protocol and frame ring are unit-tested. Apps seeing the camera, the Frame Server path, the
-DirectShow path and the registration run by the installer have not been verified on hardware yet. If the helper or
+To add the camera by hand, run `ghosthands-camera-helper register`; `unregister` removes it again. If the helper or the
 registration is missing, the **Virtual camera** card says so and links to this page.
 
 If VB-Cable, v4l2loopback, ffmpeg or the PipeWire tools are missing, the mode shows a notice with a link to this

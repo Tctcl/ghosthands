@@ -1,7 +1,8 @@
 //! The stdin/stdout protocol shared with Ghosthands (docs/camera-helper.md).
 //!
 //! Control lines are one UTF-8 JSON object per line. Frames are a 4-byte
-//! big-endian length followed by that many NV12 bytes. JSON starts with `{`
+//! big-endian length followed by that many bytes: a raw NV12 picture, or one
+//! encoded H.264 picture. JSON starts with `{`
 //! (0x7b) and frame lengths are capped at 64 MiB, so the first byte of a frame
 //! is never `{`.
 
@@ -10,9 +11,26 @@ use std::io::Read;
 pub const MAX_CONTROL_LINE: usize = 64 * 1024;
 pub const MAX_FRAME_BYTES: usize = 64 * 1024 * 1024;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PixelFormat {
+    Nv12,
+    H264,
+}
+
+/// Which frame lengths are allowed right now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FrameRule {
+    /// The camera is not started, so no frame may arrive.
+    None,
+    /// Raw pictures all have the same length.
+    Exact(usize),
+    /// Encoded pictures vary in length.
+    Any,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Control {
-    Start { width: u32, height: u32, fps: u32 },
+    Start { width: u32, height: u32, fps: u32, format: PixelFormat },
     Stop,
     /// A valid control object with a type the helper does not act on.
     Ignored(String),
@@ -132,12 +150,12 @@ fn positive_u32(fields: &[(String, JsonValue)], name: &str) -> Result<u32, Strin
 }
 
 fn parse_start(fields: &[(String, JsonValue)]) -> Result<Control, String> {
-    if let Some(pixel_format) = field(fields, "pixelFormat") {
-        match pixel_format {
-            JsonValue::String(text) if text == "nv12" => {}
-            _ => return Err("The camera helper only accepts nv12 frames.".to_string()),
-        }
-    }
+    let format = match field(fields, "pixelFormat") {
+        None => PixelFormat::Nv12,
+        Some(JsonValue::String(text)) if text == "nv12" => PixelFormat::Nv12,
+        Some(JsonValue::String(text)) if text == "h264" => PixelFormat::H264,
+        Some(_) => return Err("The camera helper only accepts nv12 or h264 frames.".to_string()),
+    };
     let width = positive_u32(fields, "width")?;
     let height = positive_u32(fields, "height")?;
     let fps = positive_u32(fields, "fps")?;
@@ -145,7 +163,7 @@ fn parse_start(fields: &[(String, JsonValue)]) -> Result<Control, String> {
         return Err(format!("The frame rate {fps} is too high; use at most 240 fps."));
     }
     expected_nv12_bytes(width, height)?;
-    Ok(Control::Start { width, height, fps })
+    Ok(Control::Start { width, height, fps, format })
 }
 
 enum JsonValue {
@@ -399,7 +417,7 @@ impl<R: Read> MessageReader<R> {
     }
 
     /// Reads one control line or frame. `expected_frame_bytes` is set while a format is active.
-    pub fn read_message(&mut self, expected_frame_bytes: Option<usize>) -> Result<Option<Incoming>, String> {
+    pub fn read_message(&mut self, rule: FrameRule) -> Result<Option<Incoming>, String> {
         let mut first = match self.read_byte()? {
             Some(byte) => byte,
             None => return Ok(None),
@@ -436,12 +454,12 @@ impl<R: Read> MessageReader<R> {
         if length == 0 || length > MAX_FRAME_BYTES {
             return Err(format!("The frame length {length} is outside the allowed 1 to {MAX_FRAME_BYTES} bytes."));
         }
-        if let Some(expected) = expected_frame_bytes {
-            if length != expected {
+        match rule {
+            FrameRule::None => return Err("A frame arrived before the camera was started.".to_string()),
+            FrameRule::Exact(expected) if length != expected => {
                 return Err(format!("The frame is {length} bytes, but the active NV12 format needs {expected} bytes."));
             }
-        } else {
-            return Err("A frame arrived before the camera was started.".to_string());
+            FrameRule::Exact(_) | FrameRule::Any => {}
         }
         let mut data = vec![0u8; length];
         self.inner
@@ -462,7 +480,7 @@ mod tests {
             br#"{"type":"start","width":1280,"height":720,"fps":30,"pixelFormat":"nv12"}"#,
         )
         .unwrap();
-        assert_eq!(start, Control::Start { width: 1280, height: 720, fps: 30 });
+        assert_eq!(start, Control::Start { width: 1280, height: 720, fps: 30, format: PixelFormat::Nv12 });
         assert_eq!(parse_control_line(br#"{"type":"stop"}"#).unwrap(), Control::Stop);
         assert_eq!(
             parse_control_line(br#"{"type":"status","ok":true,"nested":{"a":[1,2]}}"#).unwrap(),
@@ -477,7 +495,7 @@ mod tests {
         assert!(parse_control_line(br#"["type"]"#).is_err());
         assert!(parse_control_line(br#""type":"start""#).is_err());
         assert!(parse_control_line(br#"{"type":"start","width":3,"height":2,"fps":30}"#).is_err());
-        assert!(parse_control_line(br#"{"type":"start","width":2,"height":2,"fps":30,"pixelFormat":"h264"}"#).is_err());
+        assert!(parse_control_line(br#"{"type":"start","width":2,"height":2,"fps":30,"pixelFormat":"h265"}"#).is_err());
         assert!(parse_control_line(br#"{"type":"start","width":2.5,"height":2,"fps":30}"#).is_err());
         assert!(parse_control_line(br#"{"type":"start","width":2,"height":2,"fps":0}"#).is_err());
         let long = format!("{{\"type\":\"{}\"}}", "a".repeat(MAX_CONTROL_LINE));
@@ -487,7 +505,7 @@ mod tests {
     #[test]
     fn parses_escaped_strings_and_numbers() {
         let control = parse_control_line(br#"{"type":"start","width":4,"height":2,"fps":15}"#).unwrap();
-        assert_eq!(control, Control::Start { width: 4, height: 2, fps: 15 });
+        assert_eq!(control, Control::Start { width: 4, height: 2, fps: 15, format: PixelFormat::Nv12 });
         let ignored = parse_control_line(br#"{"type":"\u0073tatus","note":"a\nb\"c"}"#).unwrap();
         assert_eq!(ignored, Control::Ignored("status".to_string()));
     }
@@ -520,33 +538,41 @@ mod tests {
         bytes.extend_from_slice(b"{\"type\":\"stop\"}\n");
         let mut reader = MessageReader::new(Cursor::new(bytes));
         assert_eq!(
-            reader.read_message(None).unwrap(),
-            Some(Incoming::Control(Control::Start { width: 2, height: 2, fps: 30 }))
+            reader.read_message(FrameRule::None).unwrap(),
+            Some(Incoming::Control(Control::Start { width: 2, height: 2, fps: 30, format: PixelFormat::Nv12 }))
         );
-        let expected = Some(6);
+        let expected = FrameRule::Exact(6);
         match reader.read_message(expected).unwrap() {
             Some(Incoming::Frame(data)) => assert_eq!(data, frame),
             other => panic!("expected frame, got {other:?}"),
         }
-        assert_eq!(reader.read_message(None).unwrap(), Some(Incoming::Control(Control::Stop)));
-        assert!(reader.read_message(None).unwrap().is_none());
+        assert_eq!(reader.read_message(FrameRule::None).unwrap(), Some(Incoming::Control(Control::Stop)));
+        assert!(reader.read_message(FrameRule::None).unwrap().is_none());
+    }
+
+    #[test]
+    fn accepts_encoded_frames_of_any_length() {
+        let start = parse_control_line(br#"{"type":"start","width":4,"height":2,"fps":30,"pixelFormat":"h264"}"#).unwrap();
+        assert_eq!(start, Control::Start { width: 4, height: 2, fps: 30, format: PixelFormat::H264 });
+        let mut reader = MessageReader::new(Cursor::new([0, 0, 0, 3, 1, 2, 3]));
+        assert_eq!(reader.read_message(FrameRule::Any).unwrap(), Some(Incoming::Frame(vec![1, 2, 3])));
     }
 
     #[test]
     fn rejects_bad_frame_lengths_before_allocating() {
         let mut reader = MessageReader::new(Cursor::new(vec![0, 0, 0, 0]));
-        assert!(reader.read_message(Some(6)).unwrap_err().contains("outside"));
+        assert!(reader.read_message(FrameRule::Exact(6)).unwrap_err().contains("outside"));
         let mut reader = MessageReader::new(Cursor::new(vec![0x7f, 0xff, 0xff, 0xff]));
-        assert!(reader.read_message(Some(6)).unwrap_err().contains("outside"));
+        assert!(reader.read_message(FrameRule::Exact(6)).unwrap_err().contains("outside"));
         let mut reader = MessageReader::new(Cursor::new(vec![0, 0, 0, 4, 1, 2, 3, 4]));
-        assert!(reader.read_message(Some(6)).unwrap_err().contains("needs 6"));
+        assert!(reader.read_message(FrameRule::Exact(6)).unwrap_err().contains("needs 6"));
         let mut reader = MessageReader::new(Cursor::new(vec![0, 0, 0, 4, 1, 2, 3, 4]));
-        assert!(reader.read_message(None).unwrap_err().contains("before the camera was started"));
+        assert!(reader.read_message(FrameRule::None).unwrap_err().contains("before the camera was started"));
     }
 
     #[test]
     fn rejects_a_truncated_frame() {
         let mut reader = MessageReader::new(Cursor::new(vec![0, 0, 0, 6, 1, 2, 3]));
-        assert!(reader.read_message(Some(6)).unwrap_err().contains("ended early"));
+        assert!(reader.read_message(FrameRule::Exact(6)).unwrap_err().contains("ended early"));
     }
 }

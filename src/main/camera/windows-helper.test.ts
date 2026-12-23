@@ -2,15 +2,12 @@ import { Duplex } from "node:stream";
 import { describe, expect, it, vi } from "vitest";
 import type { SpawnedProcess } from "./process.js";
 import {
-  DIRECTSHOW_FILTER_CLSID,
   HELPER_DLL,
   HELPER_EXECUTABLE,
-  MF_SOURCE_CLSID,
   WindowsHelperCameraBackend,
-  clsidForKind,
   helperDllPath,
+  registrationPointsAt,
   resolveWindowsCameraHelperPath,
-  type WindowsCameraHelperKind,
   type WindowsHelperCameraEnvironment,
 } from "./windows-helper.js";
 
@@ -71,7 +68,6 @@ function helperChild(): (text: string, child: FakeChild) => void {
 
 function env(
   options: {
-    kind?: WindowsCameraHelperKind;
     helperPath?: string | undefined;
     exists?: (path: string) => boolean;
     registered?: boolean;
@@ -79,7 +75,6 @@ function env(
   } = {},
 ): WindowsHelperCameraEnvironment {
   return {
-    kind: options.kind ?? "mf",
     helperPath: "helperPath" in options ? options.helperPath : "C:\\app\\camera-helper\\ghosthands-camera-helper.exe",
     exists: options.exists ?? (() => true),
     spawn: options.spawn ?? vi.fn<WindowsHelperCameraEnvironment["spawn"]>(() => new FakeChild()),
@@ -105,12 +100,9 @@ describe("Windows camera helper paths", () => {
     ).toBe(`C:\\repo\\ghosthands\\native\\camera-helper\\target\\release\\${HELPER_EXECUTABLE}`);
   });
 
-  it("finds the DLL next to the helper and maps backend kinds to CLSIDs", () => {
+  it("finds the DLL next to the helper", () => {
     const helper = "C:\\tools\\ghosthands-camera-helper.exe";
     expect(helperDllPath(helper)).toBe(`C:\\tools\\${HELPER_DLL}`);
-    expect(clsidForKind("mf")).toBe(MF_SOURCE_CLSID);
-    expect(clsidForKind("directshow")).toBe(DIRECTSHOW_FILTER_CLSID);
-    expect(MF_SOURCE_CLSID).not.toBe(DIRECTSHOW_FILTER_CLSID);
   });
 });
 
@@ -121,7 +113,7 @@ describe("WindowsHelperCameraBackend availability", () => {
     );
     const state = await backend.available();
     expect(state.available).toBe(false);
-    expect(state.backend).toBe("mf");
+    expect(state.backend).toBe("directshow");
     expect(state.reason).toMatch(/cargo build --release/);
     expect(state.guideUrl).toContain("camera-and-audio");
   });
@@ -134,16 +126,19 @@ describe("WindowsHelperCameraBackend availability", () => {
     expect(state.reason).toMatch(/helper DLL/);
   });
 
-  it("reports an unregistered camera for both backends", async () => {
-    const mf = await new WindowsHelperCameraBackend(env({ registered: false })).available();
-    expect(mf.available).toBe(false);
-    expect(mf.reason).toMatch(/ghosthands-camera-helper register/);
+  it("says how to add a camera that Windows does not know yet", async () => {
+    const state = await new WindowsHelperCameraBackend(env({ registered: false })).available();
+    expect(state.available).toBe(false);
+    expect(state.reason).toMatch(/Add virtual camera/);
+  });
 
-    const directshow = await new WindowsHelperCameraBackend(
-      env({ kind: "directshow", registered: false }),
-    ).available();
-    expect(directshow.available).toBe(false);
-    expect(directshow.reason).toMatch(/Windows Camera app/);
+  it("accepts only a registration of this copy of the DLL", () => {
+    const dll = "C:\\Program Files\\Ghosthands\\ghosthands_camera_helper.dll";
+    const output = (path: string) => `\r\nHKEY_CURRENT_USER\\Software\r\n    (Default)    REG_SZ    ${path}\r\n\r\n`;
+    expect(registrationPointsAt(output(dll), dll)).toBe(true);
+    expect(registrationPointsAt(output(dll.toUpperCase()), dll)).toBe(true);
+    expect(registrationPointsAt(output("D:\\old\\ghosthands_camera_helper.dll"), dll)).toBe(false);
+    expect(registrationPointsAt("", dll)).toBe(false);
   });
 
   it("reports the helper path as missing when not configured", async () => {
@@ -153,10 +148,7 @@ describe("WindowsHelperCameraBackend availability", () => {
   });
 
   it("is available when the helper, DLL and registration are present", async () => {
-    for (const kind of ["mf", "directshow"] as const) {
-      const backend = new WindowsHelperCameraBackend(env({ kind }));
-      expect(await backend.available()).toEqual({ available: true, backend: kind });
-    }
+    expect(await new WindowsHelperCameraBackend(env()).available()).toEqual({ available: true, backend: "directshow" });
   });
 });
 
@@ -173,13 +165,13 @@ describe("WindowsHelperCameraBackend start and frames", () => {
     const format = { width: 4, height: 2, fps: 30, pixelFormat: "nv12" as const };
     await backend.start(format);
     expect(calls).toEqual([
-      { command: "C:\\app\\camera-helper\\ghosthands-camera-helper.exe", args: ["--backend", "mf"] },
+      { command: "C:\\app\\camera-helper\\ghosthands-camera-helper.exe", args: ["--backend", "directshow"] },
     ]);
     expect(child?.written[0]?.toString("utf8")).toBe(
       '{"type":"start","width":4,"height":2,"fps":30,"pixelFormat":"nv12"}\n',
     );
     expect(backend.currentFormat()).toEqual(format);
-    expect(backend.kind).toBe("mf");
+    expect(backend.kind).toBe("directshow");
 
     const frame = new Uint8Array(12).fill(3);
     backend.pushFrame({ data: frame });
@@ -194,34 +186,15 @@ describe("WindowsHelperCameraBackend start and frames", () => {
     expect(() => backend.pushFrame({ data: frame })).toThrow(/Start the Windows virtual camera/);
   });
 
-  it("passes the phone's virtual camera name to the helper", async () => {
-    const calls: { command: string; args: readonly string[] }[] = [];
-    const spawn = vi.fn<WindowsHelperCameraEnvironment["spawn"]>((command, args) => {
-      calls.push({ command, args });
-      return new FakeChild(helperChild());
-    });
+  it("passes the phone's encoded video on, and nothing else once started that way", async () => {
+    let child: FakeChild | undefined;
+    const spawn = vi.fn<WindowsHelperCameraEnvironment["spawn"]>(() => (child = new FakeChild(helperChild())));
     const backend = new WindowsHelperCameraBackend(env({ spawn }));
-    await backend.start({
-      width: 4,
-      height: 2,
-      fps: 30,
-      pixelFormat: "nv12",
-      name: "Ghosthands Camera (Pixel 7 Pro)",
-    });
-    expect(calls).toEqual([
-      {
-        command: "C:\\app\\camera-helper\\ghosthands-camera-helper.exe",
-        args: ["--backend", "mf", "--name", "Ghosthands Camera (Pixel 7 Pro)"],
-      },
-    ]);
-    await backend.stop();
-  });
-
-  it("uses the directshow backend argument", async () => {
-    const spawn = vi.fn<WindowsHelperCameraEnvironment["spawn"]>(() => new FakeChild(helperChild()));
-    const backend = new WindowsHelperCameraBackend(env({ kind: "directshow", spawn }));
-    await backend.start({ width: 4, height: 2, fps: 15, pixelFormat: "nv12" });
-    expect(spawn).toHaveBeenCalledWith(expect.any(String), ["--backend", "directshow"]);
+    await backend.start({ width: 4, height: 2, fps: 30, pixelFormat: "h264" });
+    expect(child?.written[0]?.toString("utf8")).toContain('"pixelFormat":"h264"');
+    backend.pushFrame({ data: new Uint8Array([7, 8]), format: "h264" });
+    expect([...(child?.written[1] ?? [])]).toEqual([0, 0, 0, 2, 7, 8]);
+    expect(() => backend.pushFrame({ data: new Uint8Array(12) })).toThrow(/expects h264/);
     await backend.stop();
   });
 
@@ -239,10 +212,10 @@ describe("WindowsHelperCameraBackend start and frames", () => {
     expect(backend.currentFormat()).toBeUndefined();
   });
 
-  it("refuses h264 and unavailable starts without spawning", async () => {
+  it("refuses an empty size and unavailable starts without spawning", async () => {
     const spawn = vi.fn<WindowsHelperCameraEnvironment["spawn"]>(() => new FakeChild());
     const backend = new WindowsHelperCameraBackend(env({ spawn }));
-    await expect(backend.start({ width: 4, height: 2, fps: 30, pixelFormat: "h264" })).rejects.toThrow(/expects nv12/);
+    await expect(backend.start({ width: 0, height: 2, fps: 30 })).rejects.toThrow(/positive width/);
     expect(spawn).not.toHaveBeenCalled();
 
     const unavailable = new WindowsHelperCameraBackend(env({ exists: () => false, spawn }));

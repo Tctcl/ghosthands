@@ -226,7 +226,7 @@ export function CameraPanel({
         return;
       }
       await camera.refreshInfo();
-      setCameraRegisterMessage("The camera helper is registered. Other programs can now see the virtual camera.");
+      setCameraRegisterMessage("The virtual camera is added. Restart programs that are already open so they can see it.");
     } catch (cause) {
       setCameraRegisterError(cause instanceof Error ? cause.message : String(cause));
     } finally {
@@ -549,7 +549,7 @@ export function CameraPanel({
                   disabled={registeringCamera}
                   onClick={() => void registerCamera()}
                 >
-                  {registeringCamera ? "Registering camera" : "Register camera (needs admin once)"}
+                  {registeringCamera ? "Adding" : "Add virtual camera"}
                 </button>
               )}
               {cameraRegisterMessage !== undefined && <p className="hint">{cameraRegisterMessage}</p>}

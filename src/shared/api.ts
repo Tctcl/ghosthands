@@ -484,7 +484,7 @@ export interface GhosthandsApi {
   /** Starts the phone camera stream, preview and optional audio in camera mode. Only the user can call this. */
   startCamera(settings: CameraSettings): Promise<CameraActionResult>;
   stopCamera(): Promise<void>;
-  /** Registers the Windows virtual camera helper, elevating once with Windows administrator approval. */
+  /** Adds the virtual camera for the current Windows account. */
   registerCamera(): Promise<CameraActionResult>;
   /** Subscribes to camera state, status, config and video frames; returns the unsubscribe function. */
   onCameraEvent(listener: (event: CameraEvent) => void): () => void;

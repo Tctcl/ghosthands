@@ -63,11 +63,9 @@ The camera core is built, not yet tested on hardware: a live phone camera previe
 the virtual device names, sample rate, channel and buffer options, the driver checklist, the Linux virtual camera
 with v4l2loopback and ffmpeg, and audio through VB-Cable on Windows and PipeWire virtual devices on Linux. Agents and
 scripts can check camera status and start or stop the camera or audio-only mode; those tools are also built, not yet
-tested on hardware. The Windows virtual camera is built but does not work in other programs yet.
-On Windows 11 the helper uses the built-in virtual camera API (`MFCreateVirtualCamera`), with no third-party driver.
-On Windows 10 it uses a DirectShow virtual camera filter, configured to register once with admin rights at install.
-Apps that only use Media Foundation, such as the Windows Camera app, will not see it. Apps that support DirectShow,
-such as OBS and many chat apps, can. Audio uses VB-Cable on Windows and PipeWire virtual devices on Linux. Ghosthands
+tested on hardware. The Windows virtual camera works in OBS on Windows 11; Windows 10 and
+other programs have not been tried yet. It needs no administrator rights. Programs that only use Media Foundation, such
+as the Windows Camera app, do not see it. Audio uses VB-Cable on Windows and PipeWire virtual devices on Linux. Ghosthands
 never bundles or installs a driver. See [Camera, mic and speaker](../camera-and-audio/) for the guide.
 
 ## How is Ghosthands different from scrcpy?

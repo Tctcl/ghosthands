@@ -157,12 +157,12 @@ export function buildDriverSetupGuide(platform: string | undefined, deviceName: 
           link: { label: "VB-Audio VB-Cable", url: "https://vb-audio.com/Cable/" },
         },
         {
-          title: "Register the camera helper",
+          title: "Add the virtual camera",
           detail:
-            "The Windows installer registers the camera helper once with administrator rights. To register by hand or change the camera name other apps see, run this from an administrator command prompt.",
+            "Choose Add virtual camera, or tick it in the installer. It is added for your Windows account only and needs no administrator rights. Other programs list it as Ghosthands Camera. To give it another name, run this in the camera-helper folder of Ghosthands.",
           commands: [
             {
-              label: "Administrator command prompt",
+              label: "Command prompt",
               command: `ghosthands-camera-helper register --name "${cameraName}"`,
             },
           ],
@@ -237,7 +237,7 @@ export function resolveAudioSource(settings: Pick<CameraSettings, "mic" | "phone
 /** How a backend reports that it can (or cannot) be used on this computer. */
 export interface Availability {
   readonly available: boolean;
-  /** Short backend id, such as "mf", "directshow", "v4l2loopback", "vb-cable" or "pipewire". */
+  /** Short backend id, such as "directshow", "v4l2loopback", "vb-cable" or "pipewire". */
   readonly backend: string;
   readonly reason?: string;
   readonly guideUrl?: string;

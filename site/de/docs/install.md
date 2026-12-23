@@ -22,10 +22,9 @@ Beiträge sind willkommen. Eine iOS-App gibt es nicht. iPhone wird nicht unterst
 Sobald die erste Alpha veröffentlicht ist, lade den Installer (`Ghosthands-<version>-win-x64.exe`) oder das portable
 Zip (`Ghosthands-<version>-win-x64.zip`) von den [GitHub Releases](https://github.com/Tctcl/ghosthands/releases) herunter.
 Der Installer installiert nur für deinen Benutzer und verlangt keine Administratorrechte. Er zeigt die MIT-Lizenz,
-lässt dich den Installationsordner wählen und bietet optional **Register the virtual camera (needs admin once)** an.
-Dieser optionale Schritt registriert den Kamera-Helfer und fragt Windows nur dann nach Administratorrechten; Windows 10
-braucht die DirectShow-Registrierung für seine virtuelle Kamera. Du kannst das später auch über **Register camera
-(needs admin once)** unter Kamera und Audio im Reiter Setup erledigen. Auf der letzten Seite steht **Launch
+lässt dich den Installationsordner wählen und bietet optional **Add the virtual camera** an, damit
+Programme wie OBS die Kamera deines Handys zeigen können. Du kannst das später auch mit **Add virtual camera** unter
+Kamera und Audio im Reiter Setup erledigen. Auf der letzten Seite steht **Launch
 Ghosthands**. Beim Deinstallieren fragt Ghosthands, ob deine Einstellungen, Agent-Tokens, Makros und Protokolle
 behalten werden sollen. Wähle Ja zum Behalten oder Nein zum Löschen.
 
@@ -106,13 +105,11 @@ Smartphone dann neu und führe `adb kill-server` aus.
 Dieselben Funktionen sind für Windows 10, Windows 11 und Linux (x64) gebaut, aber noch nicht alle getestet. Im Modus
 Kamera und Audio ist der Kamera-Kern gebaut, aber auf echter Hardware noch ungetestet: Live-Vorschau, die virtuelle
 Linux-Kamera über v4l2loopback und ffmpeg sowie Audio über VB-Cable unter Windows und virtuelle PipeWire-Geräte unter
-Linux. Die virtuelle Kamera unter Windows ist gebaut, funktioniert aber in anderen Programmen
-noch nicht:
+Linux. Die virtuelle Kamera funktioniert unter Windows 11 in OBS; Windows 10 und andere Programme sind noch nicht
+ausprobiert:
 
-- **Windows 11:** `MFCreateVirtualCamera` (Media Foundation, kein Fremdtreiber).
-- **Windows 10:** ein DirectShow-Filter für virtuelle Kameras (im Stil von OBS), der bei der Installation einmal mit
-  Administratorrechten registriert wird. Apps, die nur Media Foundation nutzen, etwa die Windows-Kamera-App, sehen ihn
-  nicht.
+- **Windows 10 und 11:** ein DirectShow-Kamerafilter (im Stil von OBS), der ohne Administratorrechte für deinen
+  Benutzer hinzugefügt wird. Programme, die nur Media Foundation nutzen, etwa die Windows-Kamera-App, sehen ihn nicht.
 - **Linux:** v4l2loopback. Das installierst du selbst; fehlt es, zeigt die App einen Hinweis und verlinkt die Anleitung.
 
 Details stehen unter [Kamera, Mikrofon und Lautsprecher](../camera-and-audio/).

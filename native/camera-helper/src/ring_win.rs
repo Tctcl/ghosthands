@@ -1,113 +1,95 @@
-//! Windows named shared memory that carries the helper's frames to the camera COM server.
+//! Windows named shared memory that carries the phone's pictures to the camera DLL.
+//!
+//! The memory is only visible in the user's own Windows session. It always has
+//! the same size: a receiving program can keep it open while the phone's camera
+//! restarts in another format, and Windows cannot resize an open mapping.
 
 use std::ffi::c_void;
 
-use windows::core::PCWSTR;
-use windows::Win32::Foundation::{CloseHandle, GetLastError, LocalFree, HANDLE, HLOCAL, INVALID_HANDLE_VALUE};
+use windows::core::{w, PCWSTR};
+use windows::Win32::Foundation::{CloseHandle, LocalFree, HANDLE, HLOCAL, INVALID_HANDLE_VALUE};
 use windows::Win32::Security::Authorization::{
     ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
 };
 use windows::Win32::Security::{PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES};
 use windows::Win32::System::Memory::{
-    CreateFileMappingW, MapViewOfFile, OpenFileMappingW, UnmapViewOfFile, VirtualQuery, FILE_MAP_READ, FILE_MAP_WRITE,
-    MEMORY_BASIC_INFORMATION, MEMORY_MAPPED_VIEW_ADDRESS, PAGE_READWRITE,
+    CreateFileMappingW, MapViewOfFile, OpenFileMappingW, UnmapViewOfFile, FILE_MAP_READ, FILE_MAP_WRITE,
+    MEMORY_MAPPED_VIEW_ADDRESS, PAGE_READWRITE,
 };
 
-use crate::ring::{RingLayout, RingReader, RingWriter};
+use crate::ring::{read_layout, retire, RingLayout, RingReader, RingWriter, RING_HEADER_SIZE, RING_SLOT_COUNT};
 
-const RING_NAMES: [&str; 2] = ["Global\\GhosthandsCameraRingV1", "Local\\GhosthandsCameraRingV1"];
+const RING_NAME: PCWSTR = w!("Local\\GhosthandsCameraRingV2");
+/// Room for four pictures of 3840 x 2160.
+const CAPACITY: usize = RING_HEADER_SIZE + RING_SLOT_COUNT * (3840 * 2160 * 3 / 2);
+// Local System and the people signed in to this session.
+const RING_SDDL: PCWSTR = w!("D:(A;;GA;;;SY)(A;;GA;;;IU)");
 
-// Allow the helper's user, Local Service (frame server) and Local System to open the mapping.
-const RING_SDDL: &str = "D:(A;;GA;;;SY)(A;;GA;;;LS)(A;;GA;;;IU)(A;;GA;;;AU)";
-
-fn wide(text: &str) -> Vec<u16> {
-    text.encode_utf16().chain(std::iter::once(0)).collect()
-}
-
-fn win_error(context: &str) -> String {
-    let code = unsafe { GetLastError() };
-    format!("{context} (Windows error {}).", code.0)
-}
-
-fn security_attributes() -> Result<(SECURITY_ATTRIBUTES, PSECURITY_DESCRIPTOR), String> {
-    let sddl = wide(RING_SDDL);
-    let mut descriptor = PSECURITY_DESCRIPTOR::default();
-    unsafe {
-        ConvertStringSecurityDescriptorToSecurityDescriptorW(
-            PCWSTR(sddl.as_ptr()),
-            SDDL_REVISION_1,
-            &mut descriptor,
-            None,
-        )
-    }
-    .map_err(|error| format!("Could not build the camera shared memory permissions: {error}"))?;
-    let attributes = SECURITY_ATTRIBUTES {
-        nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
-        lpSecurityDescriptor: descriptor.0,
-        bInheritHandle: false.into(),
-    };
-    Ok((attributes, descriptor))
-}
-
-/// The helper's write side of the named ring. The mapping exists while this value lives.
-pub struct SharedRingWriter {
-    mapping: HANDLE,
+/// A mapped view that closes itself.
+struct Mapping {
+    handle: HANDLE,
     view: *mut u8,
-    writer: RingWriter,
-    pub name: &'static str,
 }
 
-unsafe impl Send for SharedRingWriter {}
+unsafe impl Send for Mapping {}
+unsafe impl Sync for Mapping {}
+
+impl Mapping {
+    fn view(handle: HANDLE, write: bool) -> Result<Self, String> {
+        let access = if write { FILE_MAP_WRITE } else { FILE_MAP_READ };
+        let view = unsafe { MapViewOfFile(handle, access, 0, 0, CAPACITY) };
+        if view.Value.is_null() {
+            let error = windows::core::Error::from_thread();
+            unsafe {
+                let _ = CloseHandle(handle);
+            }
+            return Err(format!("Could not open the camera's shared memory: {error}"));
+        }
+        Ok(Self { handle, view: view.Value.cast::<u8>() })
+    }
+}
+
+impl Drop for Mapping {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = UnmapViewOfFile(MEMORY_MAPPED_VIEW_ADDRESS { Value: self.view.cast::<c_void>() });
+            let _ = CloseHandle(self.handle);
+        }
+    }
+}
+
+/// The helper's write side.
+pub struct SharedRingWriter {
+    writer: RingWriter,
+    mapping: Mapping,
+}
 
 impl SharedRingWriter {
     pub fn create(layout: RingLayout) -> Result<Self, String> {
-        let size = layout.mapping_size();
-        if size > u32::MAX as usize {
-            return Err("The camera frame ring is too large for a Windows file mapping.".to_string());
+        if layout.mapping_size() > CAPACITY {
+            return Err(format!(
+                "The virtual camera supports up to 3840 x 2160, not {} x {}. Choose a smaller camera resolution.",
+                layout.width, layout.height
+            ));
         }
-        let (attributes, descriptor) = security_attributes()?;
-        let mut last_error = String::new();
-        let mut created: Option<(HANDLE, *mut u8, &'static str)> = None;
-        for name in RING_NAMES {
-            let wide_name = wide(name);
-            let mapping = unsafe {
-                CreateFileMappingW(
-                    INVALID_HANDLE_VALUE,
-                    Some(&attributes),
-                    PAGE_READWRITE,
-                    0,
-                    size as u32,
-                    PCWSTR(wide_name.as_ptr()),
-                )
-            };
-            let mapping = match mapping {
-                Ok(handle) => handle,
-                Err(_) => {
-                    last_error = win_error(&format!("Could not create the camera frame buffer {name}"));
-                    continue;
-                }
-            };
-            let view = unsafe { MapViewOfFile(mapping, FILE_MAP_WRITE, 0, 0, size) };
-            if view.Value.is_null() {
-                last_error = win_error("Could not map the camera frame buffer");
-                unsafe {
-                    let _ = CloseHandle(mapping);
-                }
-                continue;
-            }
-            created = Some((mapping, view.Value.cast::<u8>(), name));
-            break;
-        }
+        let mut descriptor = PSECURITY_DESCRIPTOR::default();
+        unsafe { ConvertStringSecurityDescriptorToSecurityDescriptorW(RING_SDDL, SDDL_REVISION_1, &mut descriptor, None) }
+            .map_err(|error| format!("Could not set the camera's memory permissions: {error}"))?;
+        let attributes = SECURITY_ATTRIBUTES {
+            nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
+            lpSecurityDescriptor: descriptor.0,
+            bInheritHandle: false.into(),
+        };
+        let handle = unsafe {
+            CreateFileMappingW(INVALID_HANDLE_VALUE, Some(&attributes), PAGE_READWRITE, 0, CAPACITY as u32, RING_NAME)
+        };
         unsafe {
             let _ = LocalFree(Some(HLOCAL(descriptor.0)));
         }
-        let (mapping, view, name) = created.ok_or(last_error)?;
-        let writer = unsafe { RingWriter::new(view, layout) };
-        Ok(Self { mapping, view, writer, name })
-    }
-
-    pub fn frame_len(&self) -> usize {
-        self.writer.layout().frame_len
+        let handle = handle.map_err(|error| format!("Could not create the camera's shared memory: {error}"))?;
+        let mapping = Mapping::view(handle, true)?;
+        let writer = unsafe { RingWriter::new(mapping.view, layout) };
+        Ok(Self { writer, mapping })
     }
 
     pub fn write_frame(&mut self, frame: &[u8]) -> Result<u64, String> {
@@ -117,88 +99,36 @@ impl SharedRingWriter {
 
 impl Drop for SharedRingWriter {
     fn drop(&mut self) {
-        unsafe {
-            let _ = UnmapViewOfFile(MEMORY_MAPPED_VIEW_ADDRESS { Value: self.view.cast::<c_void>() });
-            let _ = CloseHandle(self.mapping);
-        }
+        // Readers may keep the memory open; without a header they know the camera is off.
+        unsafe { retire(self.mapping.view) };
     }
 }
 
-/// A read side of the named ring, opened lazily by the camera COM server.
+/// The read side, used by the camera DLL.
 pub struct SharedRingReader {
-    mapping: HANDLE,
-    view: *mut u8,
-    reader: RingReader,
-    pub name: &'static str,
+    mapping: Mapping,
 }
-
-unsafe impl Send for SharedRingReader {}
-unsafe impl Sync for SharedRingReader {}
 
 impl SharedRingReader {
     pub fn open() -> Result<Self, String> {
-        let mut last_error = String::new();
-        for name in RING_NAMES {
-            let wide_name = wide(name);
-            let mapping = unsafe { OpenFileMappingW(FILE_MAP_READ.0, false, PCWSTR(wide_name.as_ptr())) };
-            let mapping = match mapping {
-                Ok(handle) => handle,
-                Err(_) => {
-                    last_error = format!("The camera frame buffer {name} is not open.");
-                    continue;
-                }
-            };
-            let view = unsafe { MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, 0) };
-            if view.Value.is_null() {
-                last_error = win_error("Could not map the camera frame buffer");
-                unsafe {
-                    let _ = CloseHandle(mapping);
-                }
-                continue;
-            }
-            let mut basic = MEMORY_BASIC_INFORMATION::default();
-            let queried = unsafe {
-                VirtualQuery(Some(view.Value), &mut basic, std::mem::size_of::<MEMORY_BASIC_INFORMATION>())
-            };
-            if queried == 0 || basic.RegionSize == 0 {
-                last_error = win_error("Could not measure the camera frame buffer");
-                unsafe {
-                    let _ = UnmapViewOfFile(view);
-                    let _ = CloseHandle(mapping);
-                }
-                continue;
-            }
-            let reader = match unsafe { RingReader::new(view.Value.cast::<u8>(), basic.RegionSize) } {
-                Ok(reader) => reader,
-                Err(error) => {
-                    last_error = error;
-                    unsafe {
-                        let _ = UnmapViewOfFile(view);
-                        let _ = CloseHandle(mapping);
-                    }
-                    continue;
-                }
-            };
-            return Ok(Self { mapping, view: view.Value.cast::<u8>(), reader, name });
+        let handle = unsafe { OpenFileMappingW(FILE_MAP_READ.0, false, RING_NAME) }
+            .map_err(|_| "The phone's camera is not running in Ghosthands.".to_string())?;
+        Ok(Self { mapping: Mapping::view(handle, false)? })
+    }
+
+    pub fn layout(&self) -> Result<RingLayout, String> {
+        unsafe { read_layout(self.mapping.view, CAPACITY) }
+    }
+
+    /// Copies the newest picture, unless it is the one already seen or the camera changed meanwhile.
+    pub fn read(&self, out: &mut Vec<u8>, seen: Option<u64>) -> Option<(RingLayout, u64)> {
+        let reader = unsafe { RingReader::new(self.mapping.view, CAPACITY) }.ok()?;
+        if seen.is_some() && reader.newest_seq() == seen {
+            return None;
         }
-        Err(last_error)
-    }
-
-    pub fn layout(&self) -> &RingLayout {
-        self.reader.layout()
-    }
-
-    pub fn read_latest(&self, out: &mut Vec<u8>) -> Option<u64> {
-        self.reader.read_latest(out)
-    }
-}
-
-impl Drop for SharedRingReader {
-    fn drop(&mut self) {
-        unsafe {
-            let _ = UnmapViewOfFile(MEMORY_MAPPED_VIEW_ADDRESS { Value: self.view.cast::<c_void>() });
-            let _ = CloseHandle(self.mapping);
-        }
+        let seq = reader.read_latest(out)?;
+        let layout = *reader.layout();
+        (self.layout().ok()? == layout).then_some((layout, seq))
     }
 }
 
@@ -207,15 +137,27 @@ mod tests {
     use super::*;
 
     #[test]
-    fn passes_a_frame_through_named_shared_memory() {
-        let layout = RingLayout::new(4, 2, 30).unwrap();
-        let mut writer = SharedRingWriter::create(layout).expect("create ring");
+    fn carries_pictures_and_survives_a_new_format() {
+        let small = RingLayout::new(4, 2, 30).unwrap();
+        let mut writer = SharedRingWriter::create(small).expect("create ring");
         let reader = SharedRingReader::open().expect("open ring");
-        assert_eq!(reader.layout(), &layout);
-        let frame = [5u8; 12];
-        assert_eq!(writer.write_frame(&frame).unwrap(), 1);
         let mut out = Vec::new();
-        assert_eq!(reader.read_latest(&mut out), Some(1));
-        assert_eq!(out, frame);
+        assert_eq!(reader.read(&mut out, None), None);
+        writer.write_frame(&[5u8; 12]).unwrap();
+        assert_eq!(reader.read(&mut out, None), Some((small, 1)));
+        assert_eq!(out, [5u8; 12]);
+        assert_eq!(reader.read(&mut out, Some(1)), None);
+
+        drop(writer);
+        assert!(reader.layout().is_err());
+        assert_eq!(reader.read(&mut out, None), None);
+
+        let large = RingLayout::new(1920, 1080, 30).unwrap();
+        let mut writer = SharedRingWriter::create(large).expect("create a larger ring while a reader is open");
+        writer.write_frame(&vec![9u8; large.frame_len]).unwrap();
+        assert_eq!(reader.read(&mut out, None), Some((large, 1)));
+        assert_eq!(out.len(), large.frame_len);
+
+        assert!(SharedRingWriter::create(RingLayout::new(4096, 4096, 30).unwrap()).is_err());
     }
 }

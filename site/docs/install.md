@@ -20,10 +20,9 @@ welcome. There is no iOS app. iPhone is not supported.
 When the first alpha is published, download the installer (`Ghosthands-<version>-win-x64.exe`) or the portable zip
 (`Ghosthands-<version>-win-x64.zip`) from [GitHub Releases](https://github.com/Tctcl/ghosthands/releases). The
 installer installs for your user only and does not ask for administrator rights. It shows the MIT licence, lets you
-choose the installation folder, and offers an optional **Register the virtual camera (needs admin once)** checkbox.
-That optional step registers the virtual camera helper and asks Windows for administrator approval only when it is
-ticked; Windows 10 needs the DirectShow registration for its virtual camera. You can also do it later from **Register
-camera (needs admin once)** in Camera and audio under Setup. The finish page has **Launch Ghosthands**. When you
+choose the installation folder, and offers an optional **Add the virtual camera** checkbox,
+so programs such as OBS can show your phone's camera. You can also do it later with **Add virtual camera** in Camera and
+audio under Setup. The finish page has **Launch Ghosthands**. When you
 uninstall Ghosthands, the uninstaller asks whether to keep your settings, agent tokens, macros and logs. Choose Yes to
 keep them or No to delete them.
 
@@ -101,11 +100,10 @@ udev rules file as `/etc/udev/rules.d/51-android.rules`. Then reconnect the phon
 The same features are built for Windows 10, Windows 11 and Linux (x64), but not all have been tested yet. In Camera
 and audio mode, the camera core is built, not yet tested on hardware: live preview, the Linux virtual camera through
 v4l2loopback and ffmpeg, and audio through VB-Cable on Windows and PipeWire virtual devices on Linux. The Windows
-virtual camera is built but does not work in other programs yet:
+virtual camera works in OBS on Windows 11; Windows 10 and other programs have not been tried yet:
 
-- **Windows 11:** `MFCreateVirtualCamera` (Media Foundation, no third-party driver).
-- **Windows 10:** a DirectShow virtual camera filter (OBS-style), registered with admin rights once at install.
-  Media Foundation-only apps such as the Windows Camera app will not see it.
+- **Windows 10 and 11:** a DirectShow camera filter (OBS-style), added for your user without administrator rights.
+  Programs that only use Media Foundation, such as the Windows Camera app, do not see it.
 - **Linux:** v4l2loopback. You install it; the app shows a notice and links the guide when it is missing.
 
 See [Camera, mic and speaker](../camera-and-audio/) for the details.

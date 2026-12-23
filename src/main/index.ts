@@ -1,6 +1,6 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { createConnection } from "node:net";
-import { homedir, release } from "node:os";
+import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, safeStorage, shell, type IpcMainEvent, type IpcMainInvokeEvent } from "electron";
 import electronUpdater from "electron-updater";
@@ -436,7 +436,6 @@ const cameraHelperPath = resolveWindowsCameraHelperPath({
 
 const cameraBackends = createCameraBackends({
   platform: process.platform,
-  osRelease: release(),
   pathEnv: readPathEnv(),
   exists: (path) => existsSync(path),
   windowsHelperPath: cameraHelperPath,

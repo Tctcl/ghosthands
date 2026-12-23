@@ -53,7 +53,7 @@ export function MediaStep() {
       await camera.refreshInfo();
       setMessage({
         ok: true,
-        text: "The camera helper is registered. Other programs can now see the virtual camera.",
+        text: "The virtual camera is added. Restart programs that are already open so they can see it.",
       });
     } catch (error) {
       setMessage({ ok: false, text: errorText(error) });

@@ -20,7 +20,6 @@ import { queryWindowsAudioSnapshot } from "../audio/setup.js";
 
 export interface CameraBackendPlatform {
   readonly platform: string;
-  readonly osRelease: string;
   readonly pathEnv: string | undefined;
   readonly exists: (path: string) => boolean;
   readonly spawn?: SpawnCommand;
@@ -37,15 +36,14 @@ export function createCameraBackends(platform: CameraBackendPlatform): {
   readonly audioSink: AudioSinkBackend;
 } {
   const spawner = platform.spawn ?? spawnCommand;
-  const cameraKind = selectCameraBackend(platform.platform, platform.osRelease);
+  const cameraKind = selectCameraBackend(platform.platform);
   let virtualCamera: VirtualCameraBackend;
   if (cameraKind === "v4l2loopback") {
     virtualCamera = new LinuxVirtualCameraBackend(
       platform.linuxCamera ?? nodeLinuxCameraEnvironment(platform.pathEnv, spawner),
     );
-  } else if (cameraKind === "mf" || cameraKind === "directshow") {
+  } else if (cameraKind === "directshow") {
     virtualCamera = new WindowsHelperCameraBackend({
-      kind: cameraKind,
       helperPath: platform.windowsHelperPath,
       exists: platform.exists,
       spawn: spawner,

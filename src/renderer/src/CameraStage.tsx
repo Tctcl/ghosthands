@@ -76,7 +76,7 @@ export function CameraStage({
         )}
       </div>
       <p className="cam-caption small muted">
-        {model === undefined ? "Pick a phone in the panel on the right." : `Device names use ${model}.`} Windows 10 uses
+        {model === undefined ? "Pick a phone in the panel on the right." : `Device names use ${model}.`} Windows uses
         DirectShow; Linux uses v4l2loopback and PipeWire.
       </p>
     </div>

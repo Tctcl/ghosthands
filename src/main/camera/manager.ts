@@ -224,13 +224,12 @@ export class CameraManager {
       const cameraState = await this.deps.virtualCamera.available();
       if (this.session !== session) return;
       if (cameraState.available) {
-        const pixelFormat = this.deps.virtualCamera.kind === "v4l2loopback" ? "h264" : "nv12";
         try {
           await this.deps.virtualCamera.start({
             width: settings.width,
             height: settings.height,
             fps: settings.fps,
-            pixelFormat,
+            pixelFormat: "h264",
             name: cameraNameFor(deviceName, this.cameraName),
           });
           this.virtualStarted = true;
@@ -266,8 +265,13 @@ export class CameraManager {
         break;
       case "frame":
         if (this.virtualStarted) {
-          const format = this.deps.virtualCamera.kind === "v4l2loopback" ? "h264" : "nv12";
-          this.deps.virtualCamera.pushFrame({ data: event.data, pts: event.pts, format });
+          try {
+            this.deps.virtualCamera.pushFrame({ data: event.data, pts: event.pts, format: "h264" });
+          } catch (error) {
+            // The preview must keep running when the virtual camera drops out.
+            this.virtualStarted = false;
+            this.deps.log?.(`Virtual camera stopped: ${error instanceof Error ? error.message : String(error)}`);
+          }
         }
         this.deps.emit({ kind: "frame", key: event.key, pts: event.pts, data: event.data });
         break;

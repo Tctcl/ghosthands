@@ -27,9 +27,7 @@ import { ReportProblemLink } from "./diagnostics/ReportProblemLink";
 import type { CameraView } from "./useCamera";
 
 const STATUS_TEXT: Readonly<Record<string, string>> = {
-  mf: "Windows 11 virtual camera through Media Foundation (MFCreateVirtualCamera).",
-  directshow:
-    "Windows 10 virtual camera through a DirectShow filter. Media Foundation-only apps such as the Windows Camera app will not see it.",
+  directshow: "Other programs can pick Ghosthands Camera. The Windows Camera app does not show it.",
   v4l2loopback: "Linux virtual camera through v4l2loopback and ffmpeg.",
   "vb-cable": "VB-Cable was found. CABLE Input is ready for Phone mic.",
   pipewire: "Linux virtual microphone through PipeWire.",

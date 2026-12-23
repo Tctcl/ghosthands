@@ -55,7 +55,7 @@ Phone A059). See the [device support matrix](docs/device-support.md), and
 | **Built, not yet tested on hardware** | One-click adb download (Windows) | |
 | **Built, not yet tested on hardware** | Camera and audio mode: live preview, audio-only mode, device names, sample rate, channel and buffer options, driver checklist, Linux virtual camera, and VB-Cable or PipeWire audio | |
 | **Built, not yet tested on hardware** | Camera and audio control for agents and scripts: status, start and stop, including audio-only mode | |
-| **Built, not yet tested on hardware** | Windows virtual camera (compiles and has unit tests; untested with real apps) | |
+| **Built, partly tested** | Windows virtual camera (works in OBS on Windows 11; Windows 10 and other programs not tried yet) | |
 | **Built, not yet tested on hardware** | Games mode: key, mouse and gamepad mapping with profiles per app | |
 | **Built, not yet tested on hardware** | Rescue: Wi-Fi pairing and devices, fastboot identify, emulator twin, rehearsal with speech and file copy | |
 | **Planned** | First alpha: installers for Windows 10, Windows 11 and Linux (x64). Packaging and package manifests are configured; installers come with the first alpha and packages with 1.0. | |
@@ -75,7 +75,7 @@ package manager packages with 1.0.
 - Windows shows a SmartScreen warning, because the installers are not signed yet.
 - Wireless debugging turns off when the phone restarts. Turn it back on and Ghosthands reconnects.
 - Apps that block screenshots, such as banking apps, show as a black screen.
-- The virtual camera on Windows has not been tried with real apps.
+- The virtual camera on Windows has been tried with OBS on Windows 11, not yet with other programs or on Windows 10.
 - Only two phones have been tested. If yours has a problem,
   [report it](https://github.com/Tctcl/ghosthands/issues/new?template=device_report.yml).
 
@@ -138,9 +138,9 @@ Foundation is planned.
 Ghosthands targets the same features on Windows 10, Windows 11 and Linux (x64), but not all of them have been
 tested yet. In Camera and audio mode, the camera core is built, not yet tested on hardware: live preview, the Linux
 virtual camera through v4l2loopback and ffmpeg, and audio through VB-Cable on Windows and PipeWire virtual devices on
-Linux. The Windows virtual camera is built (the native helper compiles and has unit tests) and is untested with real
-apps: `MFCreateVirtualCamera` on Windows 11, and a DirectShow virtual camera filter on Windows 10 (registered with
-admin rights once at install; Media Foundation-only apps such as the Windows Camera app will not see it).
+Linux. The Windows virtual camera works in OBS on Windows 11. Windows 10 and other programs have not been
+tried yet. It uses a DirectShow camera filter, needs no administrator rights, and programs that only use Media
+Foundation, such as the Windows Camera app, do not see it.
 
 ## Requirements
 

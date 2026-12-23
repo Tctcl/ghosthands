@@ -313,12 +313,10 @@ with the macro list.
   Browser Source. No driver needed.
 - **Virtual camera** for Discord, Teams, OBS and browsers, with full feature
   parity on Windows 10, Windows 11 and Linux:
-  - **Windows 11:** uses Windows 11's built-in virtual camera API (Media
-    Foundation, `MFCreateVirtualCamera`), so there is no third-party camera
-    driver.
-  - **Windows 10:** uses a DirectShow virtual camera filter (OBS-style),
-    registered with admin rights once at install. Media Foundation-only apps
-    such as the Windows Camera app will not see it.
+  - **Windows 10 and 11:** a DirectShow camera filter (OBS-style) that runs
+    inside the receiving program, added for the current Windows account without
+    administrator rights. Programs that only use Media Foundation, such as the
+    Windows Camera app, do not see it.
   - **Linux:** uses v4l2loopback. The user installs it; if it is missing, the
     app shows a notice and links the guide at
     https://tctcl.de/apps/ghosthands/docs/camera-and-audio/.
@@ -363,13 +361,13 @@ with the macro list.
 | 3     | MCP server, agent tokens, screenshot/ui_tree/input tools, agent cursors, permissions, action log | built, testing |
 | 4     | Macros: record, edit and replay; run_macro and save_macro for agents                    | built       |
 | 5     | Rooms (virtual displays) with main-screen fallback, auto-opening tiles                  | built, untested on real hardware |
-| 6     | Cameras, mic, device audio for agents; presence badges                                  | camera and audio mode built, untested on real hardware; Windows virtual camera built (compiles, unit tests), untested with real apps; agent streams planned |
+| 6     | Cameras, mic, device audio for agents; presence badges                                  | camera and audio mode built, untested on real hardware; Windows virtual camera built, tested with OBS on Windows 11 |
 | 7     | Installers and releases (unsigned); OBS output                                          | installers configured, first release pending; OBS planned |
 | later | Script API and typed SDKs (unpublished), Use mode, Games mode                           | built; Games mode untested on real hardware |
 | later | Multi-phone grid and bulk macro runs                                                     | built, untested on real hardware |
 | later | Rescue: Wi-Fi pairing and devices, fastboot identify, emulator twin, rehearsal with speech, file rescue | built, untested on hardware |
 | later | Named tokens, always-allow permissions, QA tools, agent clipboard, stdio bridge         | built, untested on hardware |
-| later | Windows virtual camera (Media Foundation on Windows 11, DirectShow on Windows 10)       | built (compiles, unit tests); untested with real apps |
+| later | Windows virtual camera (DirectShow filter on Windows 10 and 11) | built, tested with OBS on Windows 11 |
 | later | Game tools for agents                                                                    | planned       |
 | 1.1   | Bootloader and recovery wizard for Pixels                                                | planned       |
 | 2.0   | More device kinds via drivers                                                            | planned       |

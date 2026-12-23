@@ -1,5 +1,5 @@
 //! Shared-memory frame ring between the helper process and the in-process
-//! camera COM server (Media Foundation frame server or DirectShow filter).
+//! camera DLL (the DirectShow filter).
 //!
 //! Layout (little-endian, all offsets relative to the mapping base):
 //! - 0..64: header (magic, version, width, height, fps, pixel format,
@@ -89,7 +89,8 @@ unsafe fn write_u32(base: *mut u8, offset: usize, value: u32) {
 /// Writes the header and empties the slot markers. Call before publishing the mapping.
 pub unsafe fn initialize(base: *mut u8, layout: &RingLayout) {
     unsafe {
-        write_u32(base, OFF_MAGIC, RING_MAGIC);
+        // The magic goes in last, so a reader never trusts a half-written header.
+        write_u32(base, OFF_MAGIC, 0);
         write_u32(base, OFF_VERSION, RING_VERSION);
         write_u32(base, OFF_WIDTH, layout.width);
         write_u32(base, OFF_HEIGHT, layout.height);
@@ -103,7 +104,16 @@ pub unsafe fn initialize(base: *mut u8, layout: &RingLayout) {
             (*(meta as *const AtomicU64)).store(0, Ordering::Release);
             (*(meta.add(8) as *const AtomicU32)).store(0, Ordering::Release);
         }
+        write_u32(base, OFF_MAGIC, RING_MAGIC);
     }
+}
+
+/// Marks the ring as unused.
+///
+/// # Safety
+/// `base` must point to a writable mapping of at least the header size.
+pub unsafe fn retire(base: *mut u8) {
+    unsafe { write_u32(base, OFF_MAGIC, 0) };
 }
 
 /// Reads and validates the mapping header. `mapping_size` is the bytes mapped.
@@ -148,7 +158,7 @@ pub struct RingWriter {
 }
 
 // The mapping is only touched under the writer's single owner thread; the
-// filter/frame server reads concurrently through the lock-free slot markers.
+// camera DLL reads concurrently through the lock-free slot markers.
 unsafe impl Send for RingWriter {}
 
 impl RingWriter {
@@ -234,6 +244,12 @@ impl RingReader {
         *out_slot = best_slot;
         *out_marker = best_marker;
         true
+    }
+
+    /// The newest complete frame's sequence number, without copying it.
+    pub fn newest_seq(&self) -> Option<u64> {
+        let (mut slot, mut marker) = (0, 0);
+        self.newest_marker(&mut slot, &mut marker).then_some(marker / 2)
     }
 
     /// Copies the newest complete frame into `out` and returns its sequence number.

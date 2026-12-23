@@ -1,6 +1,6 @@
 ; Ghosthands NSIS customization:
 ; - per-user install without administrator rights by default;
-; - an optional virtual camera component that elevates only when ticked;
+; - an optional virtual camera, added for the current user only when ticked;
 ; - an uninstall that offers to keep settings;
 ; - a winget marker when the installer runs with /GHOSTHANDS_WINGET.
 
@@ -80,11 +80,7 @@
   Push $R1
 
   ${IfNot} ${isUpdated}
-    # Remove the registration only when it exists, so a normal uninstall does not ask for admin rights.
-    ReadRegStr $0 HKLM "Software\Classes\CLSID\{6A3E9D22-5E4B-4C7A-9A1D-2F6B7C8D9E02}" ""
-    ${If} $0 != ""
-      Call un.UnregisterCameraHelper
-    ${EndIf}
+    Call un.UnregisterCameraHelper
 
     ${GetParameters} $R0
     ${GetOptions} $R0 "--delete-app-data" $R1
@@ -114,15 +110,15 @@
     ${If} ${isUpdated}
       Abort
     ${EndIf}
-    !insertmacro MUI_HEADER_TEXT "Virtual camera" "Choose whether to register the Ghosthands virtual camera."
+    !insertmacro MUI_HEADER_TEXT "Virtual camera" "Choose whether other programs can use your phone as a camera."
     nsDialogs::Create 1018
     Pop $CameraRegisterPage
     ${If} $CameraRegisterPage == error
       Abort
     ${EndIf}
-    ${NSD_CreateLabel} 0 0 300u 32u "Optional: register the Ghosthands virtual camera so other programs can see it. Windows 10 uses a DirectShow filter; Windows 11 uses Media Foundation. Registration needs administrator rights once."
+    ${NSD_CreateLabel} 0 0 300u 32u "Optional: add Ghosthands Camera, so programs such as OBS and Discord can show your phone's camera. You can also add it later in the app."
     Pop $0
-    ${NSD_CreateCheckbox} 0 40u 300u 14u "Register the virtual camera (needs admin once)"
+    ${NSD_CreateCheckbox} 0 40u 300u 14u "Add the virtual camera"
     Pop $CameraRegisterCheckbox
     ${If} $CameraRegisterValue == "1"
       ${NSD_Check} $CameraRegisterCheckbox
@@ -135,9 +131,9 @@
   FunctionEnd
 
   Function RegisterCameraHelper
-    DetailPrint "Registering the Ghosthands virtual camera..."
+    DetailPrint "Adding the Ghosthands virtual camera..."
     ${if} ${FileExists} "$INSTDIR\resources\camera-helper\ghosthands-camera-helper.exe"
-      nsExec::ExecToLog '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "Start-Process -FilePath \"$INSTDIR\resources\camera-helper\ghosthands-camera-helper.exe\" -ArgumentList register -Verb RunAs -Wait"'
+      nsExec::ExecToLog '"$INSTDIR\resources\camera-helper\ghosthands-camera-helper.exe" register'
       Pop $0
     ${endif}
   FunctionEnd
@@ -146,7 +142,7 @@
   Function un.UnregisterCameraHelper
     DetailPrint "Removing the Ghosthands virtual camera..."
     ${if} ${FileExists} "$INSTDIR\resources\camera-helper\ghosthands-camera-helper.exe"
-      nsExec::ExecToLog '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "Start-Process -FilePath \"$INSTDIR\resources\camera-helper\ghosthands-camera-helper.exe\" -ArgumentList unregister -Verb RunAs -Wait"'
+      nsExec::ExecToLog '"$INSTDIR\resources\camera-helper\ghosthands-camera-helper.exe" unregister'
       Pop $0
     ${endif}
   FunctionEnd

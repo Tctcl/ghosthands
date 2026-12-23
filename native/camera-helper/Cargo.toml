@@ -4,7 +4,7 @@ version = "0.0.0"
 edition = "2021"
 license = "MIT"
 publish = false
-description = "Native Windows camera helper for Ghosthands (Media Foundation and DirectShow virtual cameras)."
+description = "Native Windows camera helper for Ghosthands (DirectShow virtual camera)."
 
 [lib]
 name = "ghosthands_camera_helper"

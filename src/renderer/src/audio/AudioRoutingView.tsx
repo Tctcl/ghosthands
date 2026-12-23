@@ -364,9 +364,9 @@ export function AudioRoutingView({
   const validTargets = openPort === undefined ? [] : validTargetsForPort(openPort, targets, routingState.links);
 
   const cameraInfo = camera.info;
-  const windows10 = cameraInfo?.platform === "win32" && cameraInfo.virtualCamera.backend === "directshow";
-  let windows10Card: ReactNode;
-  if (windows10) {
+  const onWindows = cameraInfo?.platform === "win32" && cameraInfo.virtualCamera.backend === "directshow";
+  let windowsCard: ReactNode;
+  if (onWindows) {
     const state = camera.state;
     let owner = "none is using it right now.";
     if (state?.running === true) {
@@ -375,13 +375,12 @@ export function AudioRoutingView({
       else if (state.cameraFacing === "back") owner = "Back camera is using it.";
       else owner = "A camera is using it.";
     }
-    windows10Card = (
-      <section className="audio-info-card" aria-label="Windows 10 virtual webcam">
+    windowsCard = (
+      <section className="audio-info-card" aria-label="Windows virtual camera">
         <h2 className="label audio-info-title">
-          <AudioIcon name="warning" size="sm" /> Windows 10
+          <AudioIcon name="warning" size="sm" /> Windows
         </h2>
-        <p className="small audio-card-strong">Windows 10 has one virtual webcam; {owner}</p>
-        <p className="small muted">Windows 11 and Linux can offer several webcams at once.</p>
+        <p className="small audio-card-strong">Windows has one virtual camera; {owner}</p>
       </section>
     );
   }
@@ -619,9 +618,9 @@ export function AudioRoutingView({
         )}
       </div>
 
-      {(windows10Card !== undefined || obsUrl !== undefined) && (
+      {(windowsCard !== undefined || obsUrl !== undefined) && (
         <div className="audio-bottom-cards">
-          {windows10Card}
+          {windowsCard}
           {obsUrl !== undefined && (
             <section className="audio-info-card" aria-label="Stream to OBS">
               <h2 className="label audio-info-title">Stream to OBS</h2>

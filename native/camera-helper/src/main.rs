@@ -1,11 +1,10 @@
 use std::io::{self, Write};
 
-use ghosthands_camera_helper::backend::{backend_label, detect_backend, ActiveCamera, BackendKind};
+use ghosthands_camera_helper::backend::ActiveCamera;
 use ghosthands_camera_helper::protocol::{
-    error_line, started_line, stopped_line, Control, Incoming, MessageReader,
+    error_line, started_line, stopped_line, Control, FrameRule, Incoming, MessageReader,
 };
 use ghosthands_camera_helper::registration;
-use ghosthands_camera_helper::ring::RingLayout;
 
 fn write_stdout(bytes: &[u8]) -> Result<(), String> {
     let mut stdout = io::stdout().lock();
@@ -15,78 +14,39 @@ fn write_stdout(bytes: &[u8]) -> Result<(), String> {
         .map_err(|error| format!("Could not write to Ghosthands: {error}"))
 }
 
-struct HelperArgs {
-    backend: Option<BackendKind>,
-    name: Option<String>,
-}
-
-fn parse_helper_args(args: &[String]) -> Result<HelperArgs, String> {
-    let mut backend: Option<BackendKind> = None;
-    let mut name: Option<String> = None;
-    let mut index = 0;
-    while index < args.len() {
-        match args[index].as_str() {
-            "--backend" => {
-                index += 1;
-                let value = args
-                    .get(index)
-                    .ok_or_else(|| "--backend needs mf or directshow.".to_string())?;
-                backend = Some(match value.as_str() {
-                    "mf" => BackendKind::Mf,
-                    "directshow" => BackendKind::DirectShow,
-                    other => {
-                        return Err(format!(
-                            "Unknown backend \"{other}\". Use --backend mf or --backend directshow."
-                        ))
-                    }
-                });
-            }
-            "--name" => {
-                index += 1;
-                let value = args
-                    .get(index)
-                    .ok_or_else(|| "--name needs a friendly name.".to_string())?;
-                if value.trim().is_empty() {
-                    return Err("--name needs a friendly name.".to_string());
-                }
-                name = Some(value.clone());
-            }
-            other => {
-                return Err(format!(
-                    "Unknown argument \"{other}\". Use --backend mf, --backend directshow, --name, register or unregister."
-                ))
-            }
-        }
-        index += 1;
+/// Accepts `--backend directshow`, the only camera kind, so the start command names it.
+fn check_helper_args(args: &[String]) -> Result<(), String> {
+    match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
+        [] | ["--backend", "directshow"] => Ok(()),
+        other => Err(format!(
+            "Unknown arguments \"{}\". Use --backend directshow, register or unregister.",
+            other.join(" ")
+        )),
     }
-    Ok(HelperArgs { backend, name })
 }
 
 fn print_usage() {
     eprintln!("ghosthands-camera-helper");
-    eprintln!("  --backend mf|directshow   speak the camera helper protocol on stdin/stdout");
-    eprintln!("  --name <friendly name>    virtual camera name other apps see (default: Ghosthands Camera)");
-    eprintln!("  register [--name <name>]  register the virtual camera DLLs (needs administrator rights)");
-    eprintln!("  unregister                remove the virtual camera registrations (needs administrator rights)");
+    eprintln!("  --backend directshow      speak the camera helper protocol on stdin/stdout");
+    eprintln!("  register [--name <name>]  add the virtual camera for your Windows account");
+    eprintln!("  unregister                remove the virtual camera");
 }
 
-fn run_protocol(kind: BackendKind, friendly_name: Option<String>) -> Result<(), String> {
-    eprintln!("camera helper using the {} backend", backend_label(kind));
+fn run_protocol() -> Result<(), String> {
     let stdin = io::stdin();
     let mut reader = MessageReader::new(stdin.lock());
     let mut active: Option<ActiveCamera> = None;
 
     loop {
-        let expected = active.as_ref().map(ActiveCamera::frame_len);
-        match reader.read_message(expected) {
+        let rule = active.as_ref().map_or(FrameRule::None, ActiveCamera::frame_rule);
+        match reader.read_message(rule) {
             Ok(None) => break,
-            Ok(Some(Incoming::Control(Control::Start { width, height, fps }))) => {
+            Ok(Some(Incoming::Control(Control::Start { width, height, fps, format }))) => {
                 if active.is_some() {
                     write_stdout(&error_line("The virtual camera is already started."))?;
                     continue;
                 }
-                let started = RingLayout::new(width, height, fps)
-                    .and_then(|layout| ActiveCamera::start(kind, layout, friendly_name.as_deref()));
+                let started = ActiveCamera::start(width, height, fps, format);
                 match started {
                     Ok(camera) => {
                         active = Some(camera);
@@ -100,8 +60,7 @@ fn run_protocol(kind: BackendKind, friendly_name: Option<String>) -> Result<(), 
                 }
             }
             Ok(Some(Incoming::Control(Control::Stop))) => {
-                if let Some(mut camera) = active.take() {
-                    camera.shutdown();
+                if active.take().is_some() {
                     eprintln!("camera helper stopped the virtual camera");
                 }
                 write_stdout(&stopped_line())?;
@@ -116,26 +75,18 @@ fn run_protocol(kind: BackendKind, friendly_name: Option<String>) -> Result<(), 
                 };
                 if let Err(message) = camera.push_frame(&frame) {
                     eprintln!("camera helper frame error: {message}");
-                    if let Some(mut stopped) = active.take() {
-                        stopped.shutdown();
-                    }
+                    active = None;
                     write_stdout(&error_line(&message))?;
                 }
             }
             Err(message) => {
                 eprintln!("camera helper protocol error: {message}");
                 let _ = write_stdout(&error_line(&message));
-                if let Some(mut camera) = active.take() {
-                    camera.shutdown();
-                }
                 return Err(message);
             }
         }
     }
 
-    if let Some(mut camera) = active.take() {
-        camera.shutdown();
-    }
     Ok(())
 }
 
@@ -177,9 +128,8 @@ fn run() -> Result<(), String> {
             Ok(())
         }
         _ => {
-            let parsed = parse_helper_args(&args)?;
-            let kind = parsed.backend.unwrap_or_else(detect_backend);
-            run_protocol(kind, parsed.name)
+            check_helper_args(&args)?;
+            run_protocol()
         }
     }
 }

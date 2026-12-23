@@ -138,8 +138,8 @@ describe("CameraManager", () => {
       serverPath: "x",
       serverVersion: "5.1",
       virtualCamera: {
-        kind: "mf",
-        available: async () => ({ available: false, backend: "mf" }),
+        kind: "directshow",
+        available: async () => ({ available: false, backend: "directshow" }),
         start: async () => undefined,
         pushFrame: () => undefined,
         stop: () => undefined,

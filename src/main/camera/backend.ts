@@ -2,14 +2,14 @@ import { CAMERA_GUIDE_URL, type Availability } from "../../shared/camera.js";
 
 export type { Availability };
 
-export type CameraBackendKind = "mf" | "directshow" | "v4l2loopback" | "unsupported";
+export type CameraBackendKind = "directshow" | "v4l2loopback" | "unsupported";
 export type AudioBackendKind = "vb-cable" | "pipewire" | "unsupported";
 
 export interface VideoFormat {
   readonly width: number;
   readonly height: number;
   readonly fps: number;
-  /** NV12 for the native Windows helper; h264 for the Linux ffmpeg v4l2loopback child. Defaults to nv12. */
+  /** The phone's encoded video (h264) or raw pictures (nv12). Defaults to nv12. */
   readonly pixelFormat?: "nv12" | "h264" | undefined;
   /** The device name other programs see, such as "Ghosthands Camera (Pixel 7 Pro)". */
   readonly name?: string | undefined;
@@ -55,20 +55,9 @@ export interface AudioSinkBackend {
   stop(): void | Promise<void>;
 }
 
-/** Windows 11 starts at build 22000. `os.release()` on Windows looks like "10.0.22631". */
-export function parseWindowsBuild(release: string): number | undefined {
-  const match = /^\s*\d+\.\d+\.(\d+)/.exec(release);
-  if (match?.[1] === undefined) return undefined;
-  const build = Number.parseInt(match[1], 10);
-  return Number.isInteger(build) && build > 0 ? build : undefined;
-}
-
-/** Picks the virtual camera implementation for the current OS and Windows build. */
-export function selectCameraBackend(platform: string, osRelease: string): CameraBackendKind {
-  if (platform === "win32") {
-    const build = parseWindowsBuild(osRelease);
-    return build !== undefined && build >= 22_000 ? "mf" : "directshow";
-  }
+/** Picks the virtual camera implementation for the current OS. Windows 10 and 11 use the same one. */
+export function selectCameraBackend(platform: string): CameraBackendKind {
+  if (platform === "win32") return "directshow";
   if (platform === "linux") return "v4l2loopback";
   return "unsupported";
 }
@@ -83,19 +72,11 @@ function unavailable(kind: string, reason: string, guideUrl = CAMERA_GUIDE_URL):
   return { available: false, backend: kind, reason, guideUrl };
 }
 
-/** Windows camera output waits for the native Media Foundation or DirectShow helper. */
+/** Stands in where no virtual camera can run, and says why. */
 export class UnavailableCameraBackend implements VirtualCameraBackend {
-  constructor(readonly kind: "mf" | "directshow" | "unsupported" = "unsupported") {}
+  constructor(readonly kind: "directshow" | "unsupported" = "unsupported") {}
 
   available(): Promise<Availability> {
-    if (this.kind === "mf") {
-      return Promise.resolve(
-        unavailable(
-          "mf",
-          "The Windows virtual camera helper is not available on this computer. Reinstall Ghosthands, or build native/camera-helper.",
-        ),
-      );
-    }
     if (this.kind === "directshow") {
       return Promise.resolve(
         unavailable(

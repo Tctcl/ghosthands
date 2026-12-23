@@ -45,7 +45,7 @@ const WINDOWS_CABLE_PLAN = buildAudioSetupPlan({
 });
 
 const CAMERA_READY: CameraModeInfo = {
-  virtualCamera: { available: true, backend: "mf" },
+  virtualCamera: { available: true, backend: "directshow" },
   virtualMic: { available: true, backend: "vb-cable" },
   platform: "win32",
 };

@@ -1,13 +1,13 @@
 //! Native Windows camera helper for Ghosthands.
 //!
 //! This crate builds both the helper executable (`ghosthands-camera-helper`)
-//! and the COM server DLL (`ghosthands_camera_helper.dll`) that provides the
-//! Media Foundation virtual camera media source (Windows 11) and the
-//! DirectShow video input filter (Windows 10).
+//! and the COM server DLL (`ghosthands_camera_helper.dll`) with the DirectShow
+//! camera filter that other programs load.
 
 pub mod backend;
+pub mod convert;
+pub mod decoder;
 pub mod dshow;
-pub mod mf;
 pub mod protocol;
 pub mod registration;
 pub mod ring;
@@ -19,18 +19,10 @@ use windows::core::{implement, BOOL, GUID, HRESULT, IUnknown, Interface, Ref, Re
 use windows::Win32::Foundation::{E_FAIL, E_POINTER, S_FALSE, S_OK};
 use windows::Win32::System::Com::{IClassFactory, IClassFactory_Impl};
 
-#[derive(Clone, Copy)]
-enum ClassKind {
-    MediaSource,
-    DirectShowFilter,
-}
-
 const CLASS_E_CLASSNOTAVAILABLE: HRESULT = HRESULT(0x8004_0111_u32 as i32);
 
 #[implement(IClassFactory)]
-struct HelperClassFactory {
-    kind: ClassKind,
-}
+struct HelperClassFactory;
 
 impl IClassFactory_Impl for HelperClassFactory_Impl {
     fn CreateInstance(
@@ -45,16 +37,8 @@ impl IClassFactory_Impl for HelperClassFactory_Impl {
         if riid.is_null() || ppvobject.is_null() {
             return Err(E_POINTER.into());
         }
-        let unknown: IUnknown = match self.kind {
-            ClassKind::MediaSource => {
-                let source = mf::create_media_source()?;
-                source.cast::<IUnknown>()?
-            }
-            ClassKind::DirectShowFilter => {
-                let filter = dshow::create_filter()?;
-                filter.cast::<IUnknown>()?
-            }
-        };
+        unsafe { *ppvobject = std::ptr::null_mut() };
+        let unknown = dshow::create_filter()?.cast::<IUnknown>()?;
         let hr = unsafe { unknown.query(riid, ppvobject) };
         if hr.is_ok() {
             Ok(())
@@ -77,18 +61,11 @@ pub unsafe extern "system" fn DllGetClassObject(
     if rclsid.is_null() || riid.is_null() || ppv.is_null() {
         return E_POINTER;
     }
-    let clsid = unsafe { *rclsid };
-    let kind = if clsid == registration::MF_SOURCE_CLSID {
-        Some(ClassKind::MediaSource)
-    } else if clsid == registration::FILTER_CLSID {
-        Some(ClassKind::DirectShowFilter)
-    } else {
-        None
-    };
-    let Some(kind) = kind else {
+    unsafe { *ppv = std::ptr::null_mut() };
+    if unsafe { *rclsid } != registration::FILTER_CLSID {
         return CLASS_E_CLASSNOTAVAILABLE;
-    };
-    let factory: IClassFactory = HelperClassFactory { kind }.into();
+    }
+    let factory: IClassFactory = HelperClassFactory.into();
     match factory.cast::<IUnknown>() {
         Ok(unknown) => unsafe { unknown.query(riid, ppv) },
         Err(error) => error.code(),
@@ -97,7 +74,7 @@ pub unsafe extern "system" fn DllGetClassObject(
 
 #[no_mangle]
 pub extern "system" fn DllCanUnloadNow() -> HRESULT {
-    // COM keeps the DLL loaded while the frame server or an app might hold objects.
+    // COM keeps the DLL loaded while an app might hold objects.
     S_FALSE
 }
 
