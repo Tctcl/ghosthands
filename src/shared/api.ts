@@ -5,6 +5,7 @@ import type {
   NamedToken,
   NamedTokenResult,
   PermissionAnswer,
+  RemoveAgentPermissionRequest,
 } from "./agents.js";
 import type {
   AcpAgentInfo,
@@ -379,6 +380,14 @@ export interface GhosthandsApi {
   /** Removes a remembered "always allow for this device" permission. */
   revokePermission(id: string): Promise<void>;
   setPaused(paused: boolean): Promise<void>;
+  /** Pauses or resumes one agent by nickname. */
+  setAgentPaused(nickname: string, paused: boolean): Promise<void>;
+  /** Limits one agent to chosen phone serials, or null for all phones. */
+  setAgentPhones(nickname: string, phones: readonly string[] | null): Promise<void>;
+  /** Removes one session, denied or always permission answer for an agent. */
+  removeAgentPermission(request: RemoveAgentPermissionRequest): Promise<void>;
+  /** Ends one agent's session and forgets its session permissions. It can connect again. */
+  disconnectAgent(nickname: string): Promise<void>;
   answerPermission(id: string, answer: PermissionAnswer): void;
   /** Answers or declines an open ask_user question. */
   answerQuestion(id: string, reply: QuestionReply): void;
@@ -625,6 +634,10 @@ export const IPC = {
   revokeNamedToken: "agents:named-token-revoke",
   revokePermission: "agents:permission-revoke",
   setPaused: "agents:pause",
+  agentPause: "agents:agent-pause",
+  agentPhones: "agents:agent-phones",
+  agentPermissionRemove: "agents:agent-permission-remove",
+  agentDisconnect: "agents:agent-disconnect",
   answerPermission: "agents:permission",
   answerQuestion: "agents:question-answer",
   captureResult: "agents:capture",

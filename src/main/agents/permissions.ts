@@ -9,6 +9,14 @@ export interface PermissionRequest {
   readonly capability: Capability;
 }
 
+/** One remembered answer for the current app run. */
+export interface SessionPermission {
+  readonly agentId: string;
+  readonly serial: string;
+  readonly capability: Capability;
+  readonly answer: Answer;
+}
+
 export type Answer = "allow" | "deny";
 
 /** "pending" means the user hasn't answered yet; the prompt stays open and a later call gets the answer. */
@@ -22,7 +30,7 @@ export type CheckResult = Answer | "pending";
  * but the prompt stays open: when the user answers later, the answer is remembered.
  */
 export class PermissionBroker {
-  private readonly answers = new Map<string, Answer>();
+  private readonly answers = new Map<string, { readonly request: PermissionRequest; readonly answer: Answer }>();
   private readonly pending = new Map<string, Promise<Answer>>();
 
   constructor(
@@ -34,19 +42,24 @@ export class PermissionBroker {
 
   async check(request: PermissionRequest): Promise<CheckResult> {
     if (this.isAllowed?.(request) === true) return "allow";
-    if (request.capability === "view" && this.answers.get(key({ ...request, capability: "control" })) === "allow") {
+    if (
+      request.capability === "view" &&
+      this.answers.get(key({ ...request, capability: "control" }))?.answer === "allow"
+    ) {
       return "allow";
     }
     const k = key(request);
     const known = this.answers.get(k);
-    if (known !== undefined) return known;
+    if (known !== undefined) return known.answer;
     let pending = this.pending.get(k);
     if (pending === undefined) {
       pending = this.ask(request)
         .catch((): Answer => "deny")
         .then((answer) => {
-          this.answers.set(k, answer);
-          this.pending.delete(k);
+          if (this.pending.get(k) === pending) {
+            this.answers.set(k, { request, answer });
+            this.pending.delete(k);
+          }
           return answer;
         });
       this.pending.set(k, pending);
@@ -54,14 +67,29 @@ export class PermissionBroker {
     return raceTimeout(pending, this.waitMs);
   }
 
-  /** Forgets everything an agent was allowed, e.g. when it is removed. */
+  /** Every remembered session answer, for the agent's details in the window. */
+  list(): SessionPermission[] {
+    return [...this.answers.values()].map((entry) => ({
+      agentId: entry.request.agentId,
+      serial: entry.request.serial,
+      capability: entry.request.capability,
+      answer: entry.answer,
+    }));
+  }
+
+  /** Forgets everything an agent was allowed, e.g. when it is removed or disconnected. */
   forgetAgent(agentId: string): void {
-    for (const k of this.answers.keys()) if (k.startsWith(`${agentId}\n`)) this.answers.delete(k);
+    for (const [k, entry] of this.answers) {
+      if (entry.request.agentId === agentId) this.answers.delete(k);
+    }
+    for (const k of this.pending.keys()) if (k.startsWith(`${agentId}\n`)) this.pending.delete(k);
   }
 
   /** Forgets one agent, device and capability answer after a persistent grant is revoked. */
   forget(request: PermissionRequest): void {
-    this.answers.delete(key(request));
+    const k = key(request);
+    this.answers.delete(k);
+    this.pending.delete(k);
   }
 }
 

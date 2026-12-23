@@ -1,5 +1,12 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron";
-import type { AgentsEvent, AgentsState, NamedToken, NamedTokenResult, PermissionAnswer } from "../shared/agents.js";
+import type {
+  AgentsEvent,
+  AgentsState,
+  NamedToken,
+  NamedTokenResult,
+  PermissionAnswer,
+  RemoveAgentPermissionRequest,
+} from "../shared/agents.js";
 import type { QuestionReply } from "../shared/questions.js";
 import type { AcpAgentInfo, AcpEvent, AcpPromptResult, AcpStartResult } from "../shared/acp.js";
 import type { ControlSetRequest, ControlState } from "../shared/control.js";
@@ -224,6 +231,18 @@ const api: GhosthandsApi = {
   },
   setPaused: async (paused) => {
     await ipcRenderer.invoke(IPC.setPaused, paused);
+  },
+  setAgentPaused: async (nickname: string, paused: boolean) => {
+    await ipcRenderer.invoke(IPC.agentPause, { nickname, paused });
+  },
+  setAgentPhones: async (nickname: string, phones: readonly string[] | null) => {
+    await ipcRenderer.invoke(IPC.agentPhones, { nickname, phones });
+  },
+  removeAgentPermission: async (request: RemoveAgentPermissionRequest) => {
+    await ipcRenderer.invoke(IPC.agentPermissionRemove, request);
+  },
+  disconnectAgent: async (nickname: string) => {
+    await ipcRenderer.invoke(IPC.agentDisconnect, { nickname });
   },
   answerPermission: (id, answer: PermissionAnswer) => ipcRenderer.send(IPC.answerPermission, id, answer),
   answerQuestion: (id, reply: QuestionReply) => ipcRenderer.send(IPC.answerQuestion, id, reply),

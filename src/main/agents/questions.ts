@@ -186,6 +186,13 @@ export class QuestionBoard {
     }
   }
 
+  /** Ends one agent's current question wait calls while keeping its open questions. */
+  pauseAgent(agentId: string, message: string): void {
+    for (const question of this.questions.values()) {
+      if (question.status === "open" && question.ownerId === agentId) this.failWaiters(question, message);
+    }
+  }
+
   private async continueQuestion(
     agent: QuestionAgent,
     questionId: string,

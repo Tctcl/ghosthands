@@ -9,6 +9,7 @@ import type {
 import { deviceColorValue } from "../../../shared/looks.js";
 import { AgentClients } from "../AgentClients";
 import { McpServerSection, capabilityWords, presenceText } from "../AgentSections";
+import { AgentControlDetails, AgentPauseButton, StoredAgentControls } from "../agentcontrols";
 import { Icon } from "../Icons";
 import { ScriptApiSettings } from "../SettingsPanels";
 import type { AgentsView } from "../useAgents";
@@ -528,6 +529,7 @@ export function AgentsPermissionsSettings({
         {namedTokens.map((token) => {
           const isBusy = busyId === token.id;
           const status = presenceText(token.name, agents.activity, now);
+          const liveAgent = connected.find((candidate) => candidate.nickname === token.name);
           return (
             <li key={token.id} className="agent-card">
               <div className="agent-card-head">
@@ -538,6 +540,7 @@ export function AgentsPermissionsSettings({
                 />
                 <span className="agent-card-name">{token.name}</span>
                 <span className="agent-tag">Outside MCP</span>
+                {liveAgent?.paused === true && <span className="chip ac-paused-chip">Paused</span>}
                 <span className="agent-card-status">{status}</span>
                 <button
                   type="button"
@@ -598,12 +601,25 @@ export function AgentsPermissionsSettings({
                   </div>
                 ) : null}
               </div>
-              <AgentPermissionsBlock
-                agentName={token.name}
-                permissions={permissions}
-                looks={looks}
-                onRevokeCapability={(agentName, capability) => void revokeCapability(agentName, capability)}
-              />
+              {liveAgent !== undefined && state !== undefined && (
+                <div className="ac-agent-card-controls">
+                  <AgentPauseButton nickname={liveAgent.nickname} paused={liveAgent.paused === true} />
+                  <AgentControlDetails
+                    state={state}
+                    nickname={liveAgent.nickname}
+                    phones={liveAgent.phones ?? null}
+                    connected
+                  />
+                </div>
+              )}
+              {liveAgent === undefined && (
+                <AgentPermissionsBlock
+                  agentName={token.name}
+                  permissions={permissions}
+                  looks={looks}
+                  onRevokeCapability={(agentName, capability) => void revokeCapability(agentName, capability)}
+                />
+              )}
             </li>
           );
         })}
@@ -618,14 +634,20 @@ export function AgentsPermissionsSettings({
               />
               <span className="agent-card-name">{agent.nickname}</span>
               <span className="agent-tag">Connected MCP</span>
+              {agent.paused === true && <span className="chip ac-paused-chip">Paused</span>}
               <span className="agent-card-status">{presenceText(agent.nickname, agents.activity, now)}</span>
             </div>
-            <AgentPermissionsBlock
-              agentName={agent.nickname}
-              permissions={permissions}
-              looks={looks}
-              onRevokeCapability={(agentName, capability) => void revokeCapability(agentName, capability)}
-            />
+            {state !== undefined && (
+              <div className="ac-agent-card-controls">
+                <AgentPauseButton nickname={agent.nickname} paused={agent.paused === true} />
+                <AgentControlDetails
+                  state={state}
+                  nickname={agent.nickname}
+                  phones={agent.phones ?? null}
+                  connected
+                />
+              </div>
+            )}
           </li>
         ))}
       </ul>
@@ -635,6 +657,8 @@ export function AgentsPermissionsSettings({
           No agents yet. Use Add outside agent to create a token for an MCP client.
         </p>
       )}
+
+      {state !== undefined && <StoredAgentControls state={state} />}
 
       <div className="settings-always-ask" role="note">
         <Icon name="shield" size="sm" />

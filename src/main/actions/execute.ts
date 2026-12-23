@@ -172,6 +172,9 @@ export async function executeAction(ctx: ActionContext, id: string, rawInput: un
   const action = actionById(id);
   if (action === undefined) throw new AgentError(`Unknown action ${id}.`);
   const input = action.input.parse(rawInput);
+  ctx.hub.assertAgentCanAct(ctx.agent);
+  const inputSerial = serialFromInput(input);
+  if (inputSerial !== undefined) ctx.hub.assertAgentPhoneAllowed(ctx.agent, inputSerial);
   if (action.needsUserClick && ctx.skipUserClick !== true) {
     await ctx.hub.requireUserClick(
       ctx.agent,
@@ -184,7 +187,7 @@ export async function executeAction(ctx: ActionContext, id: string, rawInput: un
   const { hub, agent } = ctx;
   switch (id) {
     case "list_devices":
-      return { devices: await hub.listDevices() };
+      return { devices: await hub.listDevicesForAgent(agent) };
     case "device_health": {
       const data = serialInputSchema.parse(input);
       return { devices: await hub.deviceHealth(agent, data.serial) };
@@ -208,7 +211,7 @@ export async function executeAction(ctx: ActionContext, id: string, rawInput: un
     }
     case "list_rooms":
       getTokenInputSchema.parse(input);
-      return { rooms: hub.listRooms() };
+      return { rooms: hub.listRoomsForAgent(agent) };
     case "close_room": {
       const data = closeRoomInputSchema.parse(input);
       const roomId = data.room ?? data.display;

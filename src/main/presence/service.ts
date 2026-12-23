@@ -97,7 +97,7 @@ export class PresenceService {
       });
       return;
     }
-    if (event.kind === "questionDone") this.closeRequest(event.id);
+    if (event.kind === "permissionDone" || event.kind === "questionDone") this.closeRequest(event.id);
   }
 
   handleAcpEvent(event: AcpEvent): void {

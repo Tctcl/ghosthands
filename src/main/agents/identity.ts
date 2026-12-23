@@ -15,6 +15,8 @@ export interface AgentSession {
   verified?: boolean;
   /** True when set_nickname must not rename this session. */
   nameLocked?: boolean;
+  /** True after the user disconnects this session in the window. */
+  ended?: boolean;
 }
 
 /** A new session before the hub has given it a nickname and colour, or a named token's session. */

@@ -14,6 +14,39 @@ export interface ConnectedAgent {
   readonly slot: number;
   /** True when a named token identifies this agent rather than a self-chosen nickname. */
   readonly verified?: boolean;
+  /** True when the user paused this agent in the window. */
+  readonly paused?: boolean;
+  /** Allowed phone serials when the user limited this agent; absent means all phones. */
+  readonly phones?: readonly string[];
+}
+
+/** Pause and phone controls the user set for one agent nickname. */
+export interface AgentControl {
+  readonly nickname: string;
+  readonly paused: boolean;
+  /** null means all phones; otherwise only these serials are allowed. */
+  readonly phones: readonly string[] | null;
+}
+
+export type AgentPermissionScope = "session" | "always" | "denied";
+
+/** One permission answer the user can see or remove for an agent. */
+export interface AgentPermission {
+  readonly agentName: string;
+  readonly serial: string;
+  readonly deviceName: string;
+  readonly capability: AgentCapability;
+  readonly scope: AgentPermissionScope;
+  /** Present for "always" grants. */
+  readonly id?: string;
+}
+
+export interface RemoveAgentPermissionRequest {
+  readonly agentName: string;
+  readonly serial: string;
+  readonly capability: AgentCapability;
+  readonly scope: AgentPermissionScope;
+  readonly id?: string;
 }
 
 /** A user-created named token. The secret is only sent to the app's own window. */
@@ -54,6 +87,10 @@ export interface AgentsState {
   readonly tokenStored: TokenStorage;
   readonly namedTokens: readonly NamedTokenInfo[];
   readonly permissions: readonly PersistentPermission[];
+  /** Per-agent pause and phone controls stored by nickname. */
+  readonly agentControls: readonly AgentControl[];
+  /** Session, denied and always permissions for each agent. */
+  readonly agentPermissions: readonly AgentPermission[];
   readonly rooms: readonly Room[];
   /** Open ask_user questions waiting for the user. */
   readonly questions: readonly QuestionPrompt[];
@@ -134,6 +171,7 @@ export type AgentsEvent =
   | { readonly kind: "state"; readonly state: AgentsState }
   | { readonly kind: "activity"; readonly entry: ActivityEntry }
   | { readonly kind: "permission"; readonly prompt: PermissionPrompt }
+  | { readonly kind: "permissionDone"; readonly id: string }
   | { readonly kind: "question"; readonly question: QuestionPrompt }
   | { readonly kind: "questionDone"; readonly id: string }
   | {

@@ -168,6 +168,13 @@ import { nodeLooksFile, LookStore } from "./looks/store.js";
 import { HardwareIdentityResolver } from "./looks/identity.js";
 import { registerLooksIpc } from "./looks/ipc.js";
 import { NamedTokenStore } from "./agents/named-tokens.js";
+import {
+  AgentControlStore,
+  agentNicknameRequestSchema,
+  agentPauseRequestSchema,
+  agentPhonesRequestSchema,
+  removeAgentPermissionRequestSchema,
+} from "./agents/agent-controls.js";
 import { PermissionStore } from "./agents/permission-store.js";
 import { TokenStore, type TokenCipher } from "./agents/store.js";
 import type { ClientEnv, ClientPlatform, McpConnection } from "./clients/clients.js";
@@ -1251,6 +1258,7 @@ ipcMain.handle(IPC.logsClear, (event): ActionLogClearResult => {
 const tokenFile = join(dataDir, "token");
 const namedTokenFile = join(dataDir, "named-tokens.json");
 const permissionsFile = join(dataDir, "permissions.json");
+const agentControlsFile = join(dataDir, "agent-controls.json");
 const logDir = join(dataDir, "logs");
 const actionLogFile = join(logDir, "actions.jsonl");
 
@@ -1309,6 +1317,16 @@ const permissionStore = new PermissionStore({
     writeFileSync(permissionsFile, text, { encoding: "utf8", mode: 0o600 });
   },
 });
+
+const agentControlStore = new AgentControlStore({
+  read: () => (existsSync(agentControlsFile) ? readFileSync(agentControlsFile, "utf8") : undefined),
+  write: (text) => {
+    mkdirSync(dataDir, { recursive: true });
+    writeFileSync(agentControlsFile, text, { encoding: "utf8", mode: 0o600 });
+  },
+});
+
+const agentSessionClosers = new Map<string, () => void>();
 
 const wifiStore = new WifiDeviceStore(nodeWifiDeviceFile(join(dataDir, "wifi-devices.json")));
 
@@ -1434,6 +1452,14 @@ hub = new AgentHub({
   screenshotMaxSide: SCREENSHOT_MAX_SIDE,
   macros: macroStore,
   permissionStore,
+  agentControls: agentControlStore,
+  endSession: (session) => {
+    const close = agentSessionClosers.get(session.id);
+    if (close !== undefined) {
+      agentSessionClosers.delete(session.id);
+      close();
+    }
+  },
   namedTokens: () => namedTokensStore?.metadata() ?? [],
   apkStat: (path) => {
     try {
@@ -1971,6 +1997,38 @@ ipcMain.handle(IPC.revokePermission, (event, rawId: unknown) => {
 
 ipcMain.handle(IPC.setPaused, (event, paused: unknown) => {
   if (isTrusted(event) && typeof paused === "boolean") hub.setPaused(paused);
+});
+
+ipcMain.handle(IPC.agentPause, (event, raw: unknown) => {
+  if (!isTrusted(event)) return;
+  const parsed = agentPauseRequestSchema.safeParse(raw);
+  if (parsed.success) hub.setAgentPaused(parsed.data.nickname, parsed.data.paused);
+});
+
+ipcMain.handle(IPC.agentPhones, (event, raw: unknown) => {
+  if (!isTrusted(event)) return;
+  const parsed = agentPhonesRequestSchema.safeParse(raw);
+  if (parsed.success) hub.setAgentPhones(parsed.data.nickname, parsed.data.phones);
+});
+
+ipcMain.handle(IPC.agentPermissionRemove, (event, raw: unknown) => {
+  if (!isTrusted(event)) return;
+  const parsed = removeAgentPermissionRequestSchema.safeParse(raw);
+  if (!parsed.success) return;
+  const { agentName, serial, capability, scope, id } = parsed.data;
+  hub.removeAgentPermission({
+    agentName,
+    serial,
+    capability,
+    scope,
+    ...(id === undefined ? {} : { id }),
+  });
+});
+
+ipcMain.handle(IPC.agentDisconnect, (event, raw: unknown) => {
+  if (!isTrusted(event)) return;
+  const parsed = agentNicknameRequestSchema.safeParse(raw);
+  if (parsed.success) hub.disconnectAgent(parsed.data.nickname);
 });
 
 ipcMain.on(IPC.answerPermission, (event, rawId: unknown, rawAnswer: unknown) => {
@@ -2750,10 +2808,14 @@ void app.whenReady().then(async () => {
           : { kind: "named", id: named.id, name: named.name, slot: named.slot };
       },
       buildServer: (session) => buildMcpServer(session, hub),
-      openSession: (session, clientName) => {
+      openSession: (session, clientName, close) => {
         hub.openSession(session, clientName);
+        if (close !== undefined) agentSessionClosers.set(session.id, close);
       },
-      closeSession: (session) => hub.closeSession(session),
+      closeSession: (session) => {
+        agentSessionClosers.delete(session.id);
+        hub.closeSession(session);
+      },
       log: (line) => console.error(line),
     });
     hub.setListening(true);

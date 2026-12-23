@@ -10,6 +10,7 @@ import type {
   PermissionPrompt,
   PersistentPermission,
 } from "../../shared/agents.js";
+import { ConnectedAgentControls, StoredAgentControls } from "./agentcontrols";
 
 const MASKED_TOKEN = `gh_${"•".repeat(43)}`;
 
@@ -99,17 +100,23 @@ export function ConnectedAgentsSection({
       ) : (
         <ul className="agent-list">
           {connected.map((agent, index) => (
-            <li key={`${agent.nickname}-${index}`} className="agent-row">
+            <li
+              key={`${agent.nickname}-${index}`}
+              className={`agent-row ac-agent-row${agent.paused === true ? " ac-agent-row-paused" : ""}`}
+            >
               <span className="swatch" style={{ background: `var(--agent-${agent.slot})` }} />
               <span className="agent-copy">
                 <span className="agent-name code">{agent.nickname}</span>
                 <span className="small muted">{presenceText(agent.nickname, activity, now)}</span>
               </span>
+              {agent.paused === true && <span className="chip ac-paused-chip">Paused</span>}
               {agent.verified === true && <span className="chip">verified</span>}
+              <ConnectedAgentControls state={state} agent={agent} />
             </li>
           ))}
         </ul>
       )}
+      {state !== undefined && <StoredAgentControls state={state} />}
     </section>
   );
 }

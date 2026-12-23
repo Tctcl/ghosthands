@@ -1,12 +1,14 @@
 import { randomUUID } from "node:crypto";
 import type {
   ActivityEntry,
+  AgentPermission,
   AgentsEvent,
   AgentsState,
   CaptureResult,
   NamedTokenInfo,
   NamedTokenResult,
   PermissionAnswer,
+  RemoveAgentPermissionRequest,
   TokenStorage,
 } from "../../shared/agents.js";
 import type {
@@ -153,6 +155,7 @@ import {
   type FoundElement,
 } from "../qa.js";
 import { PermissionStore } from "./permission-store.js";
+import { AgentControlStore, agentControlCandidates, agentControlTarget } from "./agent-controls.js";
 import {
   AGENT_KEYS,
   linePath,
@@ -339,6 +342,10 @@ export interface HubDeps {
   readonly macros?: MacroStore;
   /** Persistent "always allow" grants, stored in the app data folder. */
   readonly permissionStore?: PermissionStore;
+  /** Per-agent pause and phone controls kept across reconnects and restarts. */
+  readonly agentControls?: AgentControlStore;
+  /** Ends the agent's transport when the user disconnects it from the window. */
+  readonly endSession?: (session: AgentSession) => void;
   /** Named script tokens shown in the Agents card. */
   readonly namedTokens?: () => readonly NamedTokenInfo[];
   /** Checks an APK on the PC before adb installs it. */
@@ -436,6 +443,10 @@ export interface ElementSearchResult {
   readonly found: boolean;
   readonly elements: readonly FoundElement[];
 }
+
+const PAUSED_ALL_MESSAGE = "The user paused all agents in Ghosthands. Wait until they resume.";
+const PAUSED_AGENT_MESSAGE = "The user paused you in Ghosthands. Wait until they resume.";
+const SESSION_ENDED_MESSAGE = "This agent was disconnected in Ghosthands. Connect again to continue.";
 
 const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 const WAKE_CACHE_MS = 2_000;
@@ -788,6 +799,12 @@ interface PendingPrompt {
 
 interface PendingConfirmation {
   readonly resolve: (allow: boolean) => void;
+  readonly agentName: string;
+}
+
+interface PendingSignatureCapture {
+  readonly resolve: (result: CaptureResult) => void;
+  readonly agentName: string | undefined;
 }
 
 export class AgentHub {
@@ -797,10 +814,11 @@ export class AgentHub {
   private readonly prompts = new Map<string, PendingPrompt>();
   private readonly confirmations = new Map<string, PendingConfirmation>();
   private readonly captures = new Map<string, (result: CaptureResult) => void>();
-  private readonly signatureCaptures = new Map<string, (result: CaptureResult) => void>();
+  private readonly signatureCaptures = new Map<string, PendingSignatureCapture>();
   private readonly questions: QuestionBoard;
   private readonly permissions: PermissionBroker;
   private readonly permissionStore: PermissionStore;
+  private readonly agentControls: AgentControlStore;
   private readonly sleep: (ms: number) => Promise<void>;
   private readonly now: () => Date;
   private readonly control: ControlManager;
@@ -844,6 +862,12 @@ export class AgentHub {
         },
         this.now,
       );
+    this.agentControls =
+      deps.agentControls ??
+      new AgentControlStore({
+        read: () => undefined,
+        write: () => undefined,
+      });
     this.permissions = new PermissionBroker(
       (request) => {
         const session = this.findByNickname(request.agentId);
@@ -883,13 +907,47 @@ export class AgentHub {
       listening: this.listening,
       error: this.error,
       paused: this.paused,
-      connected: connectedAgents(this.sessions.values()),
+      connected: connectedAgents(this.sessions.values()).map((agent) => {
+        const control = this.agentControls.effective(agent.nickname);
+        return {
+          ...agent,
+          ...(control.paused ? { paused: true } : {}),
+          ...(control.phones === null ? {} : { phones: [...control.phones] }),
+        };
+      }),
       tokenStored: this.deps.tokenStored?.() ?? "plain",
       namedTokens: this.deps.namedTokens?.() ?? [],
       permissions: this.permissionStore.list(),
+      agentControls: this.agentControls.list(),
+      agentPermissions: this.listAgentPermissions(),
       rooms: this.listRooms(),
       questions: this.questions.list(),
     };
+  }
+
+  private listAgentPermissions(): AgentPermission[] {
+    const entries: AgentPermission[] = [];
+    for (const entry of this.permissions.list()) {
+      const deviceName = entry.serial === "pc" ? "this PC" : (this.names.get(entry.serial) ?? entry.serial);
+      entries.push({
+        agentName: entry.agentId,
+        serial: entry.serial,
+        deviceName,
+        capability: entry.capability,
+        scope: entry.answer === "deny" ? "denied" : "session",
+      });
+    }
+    for (const grant of this.permissionStore.list()) {
+      entries.push({
+        agentName: grant.agentName,
+        serial: grant.serial,
+        deviceName: grant.deviceName,
+        capability: grant.capability,
+        scope: "always",
+        id: grant.id,
+      });
+    }
+    return entries;
   }
 
   /** Pushes a fresh state event after named tokens or permissions change. */
@@ -906,9 +964,9 @@ export class AgentHub {
   setPaused(paused: boolean): void {
     this.paused = paused;
     if (paused) {
-      for (const [id, resolve] of Array.from(this.signatureCaptures.entries())) {
+      for (const [id, entry] of Array.from(this.signatureCaptures.entries())) {
         this.signatureCaptures.delete(id);
-        resolve({ id, ok: false, error: "The user paused all agents in Ghosthands. Wait until they resume." });
+        entry.resolve({ id, ok: false, error: PAUSED_ALL_MESSAGE });
       }
     }
     if (paused) this.questions.pauseWaiting();
@@ -917,6 +975,139 @@ export class AgentHub {
 
   isPaused(): boolean {
     return this.paused;
+  }
+
+  /** True while the global pause or this agent's own pause is on. The global pause wins. */
+  private pauseMessage(agent: AgentSession): string | undefined {
+    if (this.paused) return PAUSED_ALL_MESSAGE;
+    if (agent.id === "user") return undefined;
+    if (this.agentControls.isPaused(agent.nickname)) return PAUSED_AGENT_MESSAGE;
+    return undefined;
+  }
+
+  private assertNotPaused(agent: AgentSession): void {
+    if (agent.ended === true) throw new AgentError(SESSION_ENDED_MESSAGE);
+    const message = this.pauseMessage(agent);
+    if (message !== undefined) throw new AgentError(message);
+  }
+
+  /** Used by the shared action executor so every paused agent call fails before routing. */
+  assertAgentCanAct(agent: AgentSession): void {
+    this.assertNotPaused(agent);
+  }
+
+  private phoneAllowed(agent: AgentSession, serial: string): boolean {
+    if (agent.id === "user") return true;
+    return this.agentControls.allowsPhone(agent.nickname, serial);
+  }
+
+  /** Throws a clear error before any permission prompt when the phone is not chosen for this agent. */
+  assertAgentPhoneAllowed(agent: AgentSession, serial: string): void {
+    if (serial === "pc" || this.phoneAllowed(agent, serial)) return;
+    const name = this.names.get(serial);
+    const target = name === undefined ? serial : `${name} (${serial})`;
+    throw new AgentError(
+      `The user limited ${agent.nickname} to chosen phones, so it can't use ${target}. Ask the user to allow it in Ghosthands.`,
+    );
+  }
+
+  private controlTarget(nickname: string): string {
+    const named = new Set((this.deps.namedTokens?.() ?? []).map((token) => token.name));
+    const stored = this.agentControls.list();
+    if (named.has(nickname) || stored.some((control) => control.nickname === nickname)) return nickname;
+    const known = new Set<string>();
+    for (const session of this.sessions.values()) known.add(session.nickname);
+    for (const control of stored) known.add(control.nickname);
+    for (const candidate of agentControlCandidates(nickname)) {
+      if (candidate !== nickname && known.has(candidate)) return candidate;
+    }
+    return agentControlCandidates(nickname)[0] ?? agentControlTarget(nickname, known);
+  }
+
+  /** Pauses or resumes one agent, stopping its running waits and question waits right away. */
+  setAgentPaused(nickname: string, paused: boolean): void {
+    const target = this.controlTarget(nickname);
+    this.agentControls.setPaused(target, paused);
+    if (paused) {
+      for (const session of this.sessions.values()) {
+        if (session.id !== "user" && this.agentControls.isPaused(session.nickname)) this.cancelAgentWaits(session);
+      }
+    }
+    this.pushState();
+  }
+
+  /** Limits one agent to chosen phones, or null for all phones. */
+  setAgentPhones(nickname: string, phones: readonly string[] | null): void {
+    const target = this.controlTarget(nickname);
+    this.agentControls.setPhones(target, phones);
+    this.pushState();
+  }
+
+  /** Removes one session, denied or always permission answer so the next call asks again. */
+  removeAgentPermission(request: RemoveAgentPermissionRequest): boolean {
+    if (request.scope === "always") {
+      if (request.id !== undefined) return this.revokePermission(request.id);
+      const grant = this.permissionStore
+        .list()
+        .find(
+          (entry) =>
+            entry.agentName === request.agentName &&
+            entry.serial === request.serial &&
+            entry.capability === request.capability,
+        );
+      return grant === undefined ? false : this.revokePermission(grant.id);
+    }
+    this.permissions.forget({ agentId: request.agentName, serial: request.serial, capability: request.capability });
+    this.pushState();
+    return true;
+  }
+
+  private cancelAgentWaits(agent: AgentSession): void {
+    const message = this.paused ? PAUSED_ALL_MESSAGE : PAUSED_AGENT_MESSAGE;
+    for (const [id, entry] of Array.from(this.signatureCaptures.entries())) {
+      if (entry.agentName !== agent.nickname) continue;
+      this.signatureCaptures.delete(id);
+      entry.resolve({ id, ok: false, error: message });
+    }
+    this.questions.pauseAgent(agent.id, message);
+  }
+
+  /** Ends the agent's sessions, open requests and questions, and forgets its session permissions. */
+  disconnectAgent(nickname: string): void {
+    const targets = [...this.sessions.values()].filter((session) => session.nickname === nickname);
+    for (const session of targets) {
+      this.sessions.delete(session.id);
+      session.ended = true;
+      for (const [id, entry] of Array.from(this.prompts.entries())) {
+        if (entry.request.agentId !== nickname) continue;
+        this.prompts.delete(id);
+        entry.resolve("deny");
+        this.deps.send({ kind: "permissionDone", id });
+      }
+      for (const [id, entry] of Array.from(this.confirmations.entries())) {
+        if (entry.agentName !== nickname) continue;
+        this.confirmations.delete(id);
+        entry.resolve(false);
+      }
+      this.questions.removeAgent(session.id);
+      this.permissions.forgetAgent(session.nickname);
+      for (const [id, entry] of Array.from(this.signatureCaptures.entries())) {
+        if (entry.agentName !== nickname) continue;
+        this.signatureCaptures.delete(id);
+        entry.resolve({ id, ok: false, error: SESSION_ENDED_MESSAGE });
+      }
+      for (const key of Array.from(this.uiElements.keys())) {
+        if (key.startsWith(`${session.nickname}\u0000`)) this.uiElements.delete(key);
+      }
+      this.deps.endSession?.(session);
+    }
+    this.permissions.forgetAgent(nickname);
+    this.pushState();
+  }
+
+  /** True while the session is still registered in the hub. */
+  hasSession(id: string): boolean {
+    return this.sessions.has(id);
   }
 
   /** Changes who may control a device and returns the new state. */
@@ -988,6 +1179,9 @@ export class AgentHub {
     if (current.nameLocked === true) {
       throw new AgentError("This token's name is set in the Ghosthands Agents card, so it can't be changed. Create another named token to use a different name.");
     }
+    if (this.agentControls.hasLimits(current.nickname)) {
+      throw new AgentError("The user limited this agent in Ghosthands, so its name can't be changed. Ask the user to remove the limit first.");
+    }
     const others = [...this.sessions.values()].filter((s) => s.id !== current.id);
     const next = uniqueNickname(
       slugNickname(nickname),
@@ -1045,6 +1239,12 @@ export class AgentHub {
         entry.deviceName,
         entry.request.capability,
       );
+      // The persistent grant replaces the session answer, so the window shows one "always" row.
+      this.permissions.forget({
+        agentId: entry.request.agentId,
+        serial: entry.request.serial,
+        capability: entry.request.capability,
+      });
       this.pushState();
       entry.resolve("allow");
       return;
@@ -1062,9 +1262,10 @@ export class AgentHub {
    * "pending" and keeps the question open; the agent continues with the same question_id.
    */
   async askUser(agent: AgentSession, request: AskQuestionRequest): Promise<AskUserResult> {
-    if (this.paused) throw new AgentError("The user paused all agents in Ghosthands. Wait until they resume.");
+    this.assertNotPaused(agent);
     let deviceName: string | undefined;
     if (request.serial !== undefined) {
+      this.assertAgentPhoneAllowed(agent, request.serial);
       if (!this.names.has(request.serial)) {
         try {
           await this.listDevices();
@@ -1133,9 +1334,9 @@ export class AgentHub {
   }
 
   signatureResult(result: CaptureResult): void {
-    const resolve = this.signatureCaptures.get(result.id);
+    const entry = this.signatureCaptures.get(result.id);
     this.signatureCaptures.delete(result.id);
-    resolve?.(result);
+    entry?.resolve(result);
   }
 
   /**
@@ -1143,8 +1344,8 @@ export class AgentHub {
    * start the phone camera or microphone without the user's answer for that device.
    */
   async requireCameraAccess(agent: AgentSession, serial: string | undefined, capability: Capability): Promise<Device> {
-    if (this.paused) throw new AgentError("The user paused all agents in Ghosthands. Wait until they resume.");
-    const device = await this.resolveDevice(serial);
+    this.assertNotPaused(agent);
+    const device = await this.resolveDevice(serial, agent);
     const answer = await this.permissions.check({ agentId: agent.nickname, serial: device.serial, capability });
     if (answer === "pending") {
       throw new AgentError("The user hasn't answered the permission prompt in Ghosthands yet. Wait a moment, then try again.");
@@ -1177,18 +1378,19 @@ export class AgentHub {
     serial: string | undefined,
     options: CameraStartOptions = {},
   ): Promise<{ readonly device: Device; readonly state: CameraModeState }> {
+    this.assertNotPaused(agent);
+    if (serial !== undefined) this.assertAgentPhoneAllowed(agent, serial);
     const camera = this.deps.camera;
     if (camera === undefined) {
       throw new AgentError("Camera mode isn't available in this Ghosthands build.");
     }
-    if (this.paused) throw new AgentError("The user paused all agents in Ghosthands. Wait until they resume.");
     const audioOnly = options.audioOnly === true;
     const audioSource = options.audioSource ?? (audioOnly ? "mic" : "none");
     if (audioOnly && audioSource === "none") {
       throw new AgentError("An audio-only session needs audio_source mic or output.");
     }
     const facing = options.camera ?? "back";
-    const device = await this.resolveDevice(serial);
+    const device = await this.resolveDevice(serial, agent);
     const settings: CameraSettings = {
       serial: device.serial,
       audioOnly,
@@ -1212,7 +1414,7 @@ export class AgentHub {
       } else if (audioSource === "output") {
         await this.requireCameraAccess(agent, device.serial, "device_audio");
       }
-      if (this.paused) throw new AgentError("The user paused all agents in Ghosthands. Wait until they resume.");
+      this.assertNotPaused(agent);
       await camera.start(settings, agent.nickname);
       ok = true;
       return { device, state: camera.state() };
@@ -1232,14 +1434,15 @@ export class AgentHub {
     agent: AgentSession,
     serial: string | undefined,
   ): Promise<{ readonly stopped: boolean; readonly state: CameraModeState }> {
+    this.assertNotPaused(agent);
+    if (serial !== undefined) this.assertAgentPhoneAllowed(agent, serial);
     const camera = this.deps.camera;
     if (camera === undefined) {
       throw new AgentError("Camera mode isn't available in this Ghosthands build.");
     }
-    if (this.paused) throw new AgentError("The user paused all agents in Ghosthands. Wait until they resume.");
     const state = camera.state();
     if (!state.running) return { stopped: false, state };
-    const device = await this.resolveDevice(serial ?? state.serial);
+    const device = await this.resolveDevice(serial ?? state.serial, agent);
     if (state.serial !== undefined && device.serial !== state.serial) {
       throw new AgentError(`Camera mode is running on ${state.serial}, not ${device.serial}. Pass that serial to stop it.`);
     }
@@ -1254,7 +1457,7 @@ export class AgentHub {
             ? "front_camera"
             : "back_camera";
       await this.requireCameraAccess(agent, device.serial, capability);
-      if (this.paused) throw new AgentError("The user paused all agents in Ghosthands. Wait until they resume.");
+      this.assertNotPaused(agent);
       camera.stop();
       ok = true;
       return { stopped: true, state: camera.state() };
@@ -1328,6 +1531,8 @@ export class AgentHub {
     readonly phoneMic: PhoneMicState;
   }> {
     const audio = this.requirePhoneAudio();
+    this.assertNotPaused(agent);
+    if (serial !== undefined) this.assertAgentPhoneAllowed(agent, serial);
     const state = audio.state().phoneMic;
     if (!state.running) return { stopped: false, phoneMic: state };
     const target = serial ?? state.serial;
@@ -1360,6 +1565,8 @@ export class AgentHub {
     readonly phoneSpeaker: PhoneSpeakerState;
   }> {
     const audio = this.requirePhoneAudio();
+    this.assertNotPaused(agent);
+    if (serial !== undefined) this.assertAgentPhoneAllowed(agent, serial);
     const state = audio.state().phoneSpeaker;
     if (!state.running) return { stopped: false, phoneSpeaker: state };
     const target = serial ?? state.serial;
@@ -1383,7 +1590,7 @@ export class AgentHub {
     capability: Capability,
     serial?: string,
   ): Promise<void> {
-    if (this.paused) throw new AgentError("The user paused all agents in Ghosthands. Wait until they resume.");
+    this.assertNotPaused(agent);
     const promptSerial = serial ?? "pc";
     const deviceName =
       serial === undefined ? "this PC" : (this.names.get(serial) ?? serial);
@@ -1398,6 +1605,7 @@ export class AgentHub {
           clearTimeout(timer);
           resolve(allow ? "allow" : "deny");
         },
+        agentName: agent.nickname,
       });
       this.deps.send({
         kind: "permission",
@@ -1454,12 +1662,14 @@ export class AgentHub {
     work: () => Promise<T>,
     options: { readonly permit?: boolean; readonly serial?: string; readonly ok?: (result: T) => boolean } = {},
   ): Promise<T> {
-    if (this.paused) throw new AgentError("The user paused all agents in Ghosthands. Wait until they resume.");
+    this.assertNotPaused(agent);
+    if (options.serial !== undefined) this.assertAgentPhoneAllowed(agent, options.serial);
     const device = this.pcDevice(options.serial);
     let ok = false;
     try {
       if (options.permit !== false) await this.permit(agent, device, capability, tool);
-      if (this.paused) throw new AgentError("The user paused all agents in Ghosthands. Wait until they resume.");
+      this.assertNotPaused(agent);
+      if (options.serial !== undefined) this.assertAgentPhoneAllowed(agent, options.serial);
       const result = await work();
       ok = options.ok === undefined ? true : options.ok(result);
       return result;
@@ -1594,7 +1804,7 @@ export class AgentHub {
     targets: readonly BroadcastTarget[],
     input: BroadcastInput,
   ): Promise<BroadcastOutcome> {
-    if (this.paused) throw new AgentError("The user paused all agents in Ghosthands. Wait until they resume.");
+    this.assertNotPaused(agent);
     const summary = broadcastSummary(input);
     const results = await Promise.all(
       targets.map(async (target) => {
@@ -1603,12 +1813,12 @@ export class AgentHub {
         let ok = false;
         let error: string | undefined;
         try {
-          device = await this.resolveDevice(target.serial);
+          device = await this.resolveDevice(target.serial, agent);
           this.assertControlAvailable(agent, device);
           await this.permit(agent, device, "control", "broadcast_input");
           this.assertControlAvailable(agent, device);
           await this.lockFor(target.serial, display).run(async () => {
-            if (this.paused) throw new AgentError("The user paused all agents in Ghosthands. Wait until they resume.");
+            this.assertNotPaused(agent);
             await this.applyBroadcastInput(target.serial, display, input, agent, device);
           });
           ok = true;
@@ -2069,14 +2279,17 @@ export class AgentHub {
 
   // ---- Device doctor ----
 
-  private async resolveDoctorTarget(target: DoctorTarget): Promise<DoctorTarget> {
+  private async resolveDoctorTarget(target: DoctorTarget, agent?: AgentSession): Promise<DoctorTarget> {
     if (target.kind === "switch") {
       if (target.id.trim() === "") throw new AgentError("Pass the Switch IP address as ip.");
       return target;
     }
-    const devices = await this.listDevices();
+    if (target.id !== "" && agent !== undefined) this.assertAgentPhoneAllowed(agent, target.id);
+    const theDevices = await this.listDevices();
+    const devices =
+      agent === undefined ? theDevices : theDevices.filter((item) => this.phoneAllowed(agent, item.serial));
     if (target.id !== "") {
-      const device = devices.find((item) => item.serial === target.id);
+      const device = theDevices.find((item) => item.serial === target.id);
       if (device === undefined) {
         throw new AgentError(`No device ${target.id}. Call list_devices to see what is connected.`);
       }
@@ -2102,7 +2315,7 @@ export class AgentHub {
     agent: AgentSession,
     target: DoctorTarget,
   ): Promise<{ readonly checks: readonly DoctorCheck[] }> {
-    const resolved = await this.resolveDoctorTarget(target);
+    const resolved = await this.resolveDoctorTarget(target, agent);
     const args =
       resolved.kind === "switch" ? { kind: resolved.kind, ip: resolved.id } : { kind: resolved.kind, serial: resolved.id };
     return this.actPc(
@@ -2126,7 +2339,7 @@ export class AgentHub {
     target: DoctorTarget,
     checkId: string,
   ): Promise<{ readonly check: DoctorCheck }> {
-    const resolved = await this.resolveDoctorTarget(target);
+    const resolved = await this.resolveDoctorTarget(target, agent);
     const args =
       resolved.kind === "switch"
         ? { kind: resolved.kind, ip: resolved.id, check_id: checkId }
@@ -2152,7 +2365,7 @@ export class AgentHub {
     target: DoctorTarget,
     fixId: string,
   ): Promise<DoctorFixOutcome> {
-    const resolved = await this.resolveDoctorTarget(target);
+    const resolved = await this.resolveDoctorTarget(target, agent);
     const args =
       resolved.kind === "switch"
         ? { kind: resolved.kind, ip: resolved.id, fix_id: fixId }
@@ -2247,6 +2460,14 @@ export class AgentHub {
     return devices;
   }
 
+  /** Lists devices for one agent, hiding phones the user did not choose for it. */
+  async listDevicesForAgent(agent: AgentSession): Promise<Device[]> {
+    this.assertNotPaused(agent);
+    const devices = await this.listDevices();
+    if (agent.id === "user") return devices;
+    return devices.filter((device) => this.phoneAllowed(agent, device.serial));
+  }
+
   // ---- Health and connection checks ----
 
   /** Records the last error seen for a device, shown in the health view and diagnostics. */
@@ -2268,9 +2489,11 @@ export class AgentHub {
 
   /** Health for an agent or script: ready devices need view permission and the read is logged. */
   async deviceHealth(agent: AgentSession, serial?: string): Promise<DeviceHealth[]> {
-    if (this.paused) throw new AgentError("The user paused all agents in Ghosthands. Wait until they resume.");
+    this.assertNotPaused(agent);
+    if (serial !== undefined) this.assertAgentPhoneAllowed(agent, serial);
     const devices = await this.listDevices();
-    const targets = serial === undefined ? devices : devices.filter((device) => device.serial === serial);
+    const visible = agent.id === "user" ? devices : devices.filter((device) => this.phoneAllowed(agent, device.serial));
+    const targets = serial === undefined ? visible : devices.filter((device) => device.serial === serial);
     if (serial !== undefined && targets.length === 0) {
       throw new AgentError(`No device ${serial}. Call list_devices to see what is connected.`);
     }
@@ -2278,11 +2501,14 @@ export class AgentHub {
   }
 
   private async healthForAgent(agent: AgentSession, device: Device): Promise<DeviceHealth> {
+    this.assertNotPaused(agent);
+    this.assertAgentPhoneAllowed(agent, device.serial);
     if (!isReady(device)) return this.health.check(device);
     let ok = false;
     try {
       await this.permit(agent, device, "view", "health");
-      if (this.paused) throw new AgentError("The user paused all agents in Ghosthands. Wait until they resume.");
+      this.assertNotPaused(agent);
+      this.assertAgentPhoneAllowed(agent, device.serial);
       const result = await this.health.check(device);
       ok = true;
       return result;
@@ -2602,8 +2828,8 @@ export class AgentHub {
 
   /** Opens the screen if needed, wakes, swipes up, types the saved PIN, presses Enter and checks the lock screen. */
   async unlock(agent: AgentSession, serial?: string): Promise<UnlockOutcome> {
-    if (this.paused) throw new AgentError("The user paused all agents in Ghosthands. Wait until they resume.");
-    const resolved = await this.resolveDevice(serial);
+    this.assertNotPaused(agent);
+    const resolved = await this.resolveDevice(serial, agent);
     const pin = this.deps.pins?.get(resolved.serial);
     if (pin === undefined) {
       throw new AgentError(`No saved PIN for ${displayName(resolved)}. Ask the user to save one in Ghosthands settings.`);
@@ -2723,6 +2949,12 @@ export class AgentHub {
     return [...this.rooms.values()];
   }
 
+  /** Lists open rooms for one agent, hiding rooms on phones it may not use. */
+  listRoomsForAgent(agent: AgentSession): readonly Room[] {
+    this.assertNotPaused(agent);
+    return [...this.rooms.values()].filter((room) => this.phoneAllowed(agent, room.serial));
+  }
+
   /** Opens a room: a scrcpy virtual display with an app launched into it, or the main-screen fallback. */
   async openRoom(
     agent: AgentSession,
@@ -2733,8 +2965,8 @@ export class AgentHub {
     if (!PACKAGE_NAME.test(app)) {
       throw new AgentError("That is not an app package name. Use a name such as com.android.chrome.");
     }
-    if (this.paused) throw new AgentError("The user paused all agents in Ghosthands. Wait until they resume.");
-    const device = await this.resolveDevice(serial);
+    this.assertNotPaused(agent);
+    const device = await this.resolveDevice(serial, agent);
     const id = this.nextRoomId();
     const width = options.width ?? DEFAULT_ROOM_WIDTH;
     const height = options.height ?? DEFAULT_ROOM_HEIGHT;
@@ -2745,7 +2977,8 @@ export class AgentHub {
     let displayForLog = id;
     try {
       await this.permit(agent, device, "control", "open_room");
-      if (this.paused) throw new AgentError("The user paused all agents in Ghosthands. Wait until they resume.");
+      this.assertNotPaused(agent);
+      this.assertAgentPhoneAllowed(agent, device.serial);
       const sdk = await this.readSdkInt(device.serial);
       if (sdk !== undefined && sdk < MIN_VIRTUAL_DISPLAY_API) {
         const message = `Virtual displays need Android 10 or later. This device reported Android API ${sdk}, so ${app} opened on the main screen instead.`;
@@ -2811,11 +3044,12 @@ export class AgentHub {
 
   /** Closes a room as an agent: control permission and the action log apply. */
   async closeRoom(agent: AgentSession, roomId: string): Promise<Room> {
-    if (this.paused) throw new AgentError("The user paused all agents in Ghosthands. Wait until they resume.");
+    this.assertNotPaused(agent);
     const room = this.rooms.get(roomId);
     if (room === undefined) {
       throw new AgentError(`No room ${roomId}. Call list_rooms to see the open rooms.`);
     }
+    this.assertAgentPhoneAllowed(agent, room.serial);
     const devices = await this.listDevices();
     const device = devices.find((d) => d.serial === room.serial) ?? { serial: room.serial, state: "offline" };
     let ok = false;
@@ -3024,7 +3258,7 @@ export class AgentHub {
       async (device, activeDisplay) => {
         let elapsed = 0;
         for (;;) {
-          if (this.paused) throw new AgentError("The user paused all agents in Ghosthands. Wait until they resume.");
+          this.assertNotPaused(agent);
           const snapshot = await this.readUiSnapshot(agent, device, activeDisplay);
           const elements = findElementsInNodes(snapshot.nodes, selector, snapshot.deviceSize, snapshot.size);
           if (elements.length > 0) {
@@ -3057,7 +3291,7 @@ export class AgentHub {
       "wait_for_change",
       { timeout_ms: timeoutMs },
       async (device, activeDisplay) => {
-        const result = await this.waitOnScreen(device, activeDisplay, {
+        const result = await this.waitOnScreen(agent, device, activeDisplay, {
           kind: "change",
           timeoutMs,
         });
@@ -3082,7 +3316,7 @@ export class AgentHub {
       "wait_for_idle",
       { quiet_ms: quietMs, timeout_ms: timeoutMs },
       async (device, activeDisplay) => {
-        const result = await this.waitOnScreen(device, activeDisplay, {
+        const result = await this.waitOnScreen(agent, device, activeDisplay, {
           kind: "idle",
           quietMs,
           timeoutMs,
@@ -3094,6 +3328,7 @@ export class AgentHub {
   }
 
   private async waitOnScreen(
+    agent: AgentSession,
     device: Device,
     display: string,
     options: {
@@ -3105,7 +3340,8 @@ export class AgentHub {
     await this.ensureScreenRunning(device.serial, display);
     let checkedAt = this.now().getTime();
     const assertAvailable = async (): Promise<void> => {
-      if (this.paused) throw new AgentError("The user paused all agents in Ghosthands. Wait until they resume.");
+      this.assertNotPaused(agent);
+      this.assertAgentPhoneAllowed(agent, device.serial);
       if (!this.isRunning(device.serial, display)) {
         await this.assertDeviceConnected(device.serial);
         throw new AgentError("The screen is not running. Open the screen and try again.");
@@ -3119,7 +3355,7 @@ export class AgentHub {
       ...options,
       now: () => this.now().getTime(),
       sleep: this.sleep,
-      readSignature: () => this.captureSignature(device.serial, display),
+      readSignature: () => this.captureSignature(device.serial, display, agent.nickname),
       assertAvailable,
     });
   }
@@ -3477,7 +3713,8 @@ export class AgentHub {
             sleep: this.sleep,
             read: () => readPhoneNotificationSnapshots(this.deps.runAdb, device.serial),
             assertAvailable: async () => {
-              if (this.paused) throw new AgentError("The user paused all agents in Ghosthands. Wait until they resume.");
+              this.assertNotPaused(agent);
+              this.assertAgentPhoneAllowed(agent, device.serial);
               await this.assertDeviceConnected(device.serial);
             },
           });
@@ -3612,7 +3849,8 @@ export class AgentHub {
 
   /** Throws when a running gesture should stop: pause always, user hold only for agents. */
   private assertGestureAllowed(agent: AgentSession, device: Device): void {
-    if (this.paused) throw new AgentError("The user paused all agents in Ghosthands. Wait until they resume.");
+    this.assertNotPaused(agent);
+    this.assertAgentPhoneAllowed(agent, device.serial);
     this.assertControlAvailable(agent, device);
   }
 
@@ -4074,7 +4312,8 @@ export class AgentHub {
       },
       sleep: (ms) => this.sleep(ms),
       assertRunning: () => {
-        if (this.paused) throw new AgentError("The user paused all agents in Ghosthands. Wait until they resume.");
+        this.assertNotPaused(agent);
+        this.assertAgentPhoneAllowed(agent, device.serial);
         this.assertControlAvailable(agent, device);
       },
     };
@@ -4124,8 +4363,8 @@ export class AgentHub {
       readonly picture?: (result: T) => Uint8Array | undefined;
     },
   ): Promise<T> {
-    if (this.paused) throw new AgentError("The user paused all agents in Ghosthands. Wait until they resume.");
-    const device = await this.resolveDevice(serial);
+    this.assertNotPaused(agent);
+    const device = await this.resolveDevice(serial, agent);
     const display = this.resolveDisplay(device.serial, options?.display);
     if (capability === "control") this.assertControlAvailable(agent, device);
     let ok = false;
@@ -4133,7 +4372,8 @@ export class AgentHub {
     let picture: Uint8Array | undefined;
     try {
       if (options?.permission !== false) await this.permit(agent, device, capability, tool);
-      if (this.paused) throw new AgentError("The user paused all agents in Ghosthands. Wait until they resume.");
+      this.assertNotPaused(agent);
+      this.assertAgentPhoneAllowed(agent, device.serial);
       if (capability === "control") this.assertControlAvailable(agent, device);
       const serialized = capability === "control" || capability === "clipboard";
       const result = serialized
@@ -4237,9 +4477,11 @@ export class AgentHub {
     else this.deps.screens.pasteText(serial, text, display);
   }
 
-  private async resolveDevice(serial: string | undefined): Promise<Device> {
+  private async resolveDevice(serial: string | undefined, agent?: AgentSession): Promise<Device> {
     const devices = await this.listDevices();
-    const ready = devices.filter(isReady);
+    if (serial !== undefined && agent !== undefined) this.assertAgentPhoneAllowed(agent, serial);
+    const visible = agent === undefined ? devices : devices.filter((device) => this.phoneAllowed(agent, device.serial));
+    const ready = visible.filter(isReady);
     if (serial !== undefined) {
       const device = devices.find((d) => d.serial === serial);
       if (device === undefined) throw new AgentError(`No device ${serial}. Call list_devices to see what is connected.`);
@@ -4360,19 +4602,22 @@ export class AgentHub {
     return mapPoint(at, shot, video);
   }
 
-  private captureSignature(serial: string, display: string): Promise<Uint8Array> {
+  private captureSignature(serial: string, display: string, agentName?: string): Promise<Uint8Array> {
     const id = randomUUID();
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.signatureCaptures.delete(id);
         reject(new AgentError("The window didn't return a screen signature in time. Is Ghosthands still open?"));
       }, this.deps.captureTimeoutMs ?? 20_000);
-      this.signatureCaptures.set(id, (result) => {
-        clearTimeout(timer);
-        if (!result.ok) reject(new AgentError(result.error));
-        else if (result.data.length !== SIGNATURE_LENGTH) {
-          reject(new AgentError("The window returned a screen signature of the wrong size."));
-        } else resolve(result.data);
+      this.signatureCaptures.set(id, {
+        resolve: (result) => {
+          clearTimeout(timer);
+          if (!result.ok) reject(new AgentError(result.error));
+          else if (result.data.length !== SIGNATURE_LENGTH) {
+            reject(new AgentError("The window returned a screen signature of the wrong size."));
+          } else resolve(result.data);
+        },
+        agentName,
       });
       this.deps.send({ kind: "signature", id, serial, display });
     });

@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { AgentCapability, PersistentPermission } from "../../shared/agents.js";
 
-const capabilitySchema = z.enum([
+export const capabilitySchema = z.enum([
   "view",
   "control",
   "front_camera",

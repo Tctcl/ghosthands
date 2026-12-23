@@ -14,8 +14,8 @@ export interface McpHttpOptions {
   readonly hub?: AgentHub;
   /** Resolves a bearer token: false when unknown, true for the shared token, or a named identity. */
   readonly checkToken: (token: string) => boolean | TokenIdentity | undefined;
-  /** Registers a session after its initialize request named the client. */
-  readonly openSession: (session: AgentSession, clientName: string | undefined) => void;
+  /** Registers a session after its initialize request named the client; close ends it from the window. */
+  readonly openSession: (session: AgentSession, clientName: string | undefined, close?: () => void) => void;
   readonly closeSession: (session: AgentSession) => void;
   readonly buildServer: (session: AgentSession) => McpServer;
   readonly log?: (line: string) => void;
@@ -299,7 +299,7 @@ export function startMcpHttp(options: McpHttpOptions): Promise<Server> {
         await transport.handleRequest(req, res, body);
         if (transport.sessionId !== undefined && !created.closed) {
           created.opened = true;
-          options.openSession(session, mcp.server.getClientVersion()?.name);
+          options.openSession(session, mcp.server.getClientVersion()?.name, () => cleanup(created));
         }
       } finally {
         releaseReservation();

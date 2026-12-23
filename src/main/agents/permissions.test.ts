@@ -55,6 +55,24 @@ describe("PermissionBroker", () => {
     expect(ask).toHaveBeenCalledTimes(2);
   });
 
+  it("lists remembered answers and forgets a pending answer before it settles", async () => {
+    let resolve: (answer: Answer) => void = () => undefined;
+    const ask = vi.fn<(r: PermissionRequest) => Promise<Answer>>();
+    ask.mockImplementationOnce(() => new Promise((done) => (resolve = done)));
+    ask.mockResolvedValue("allow");
+    const broker = new PermissionBroker(ask);
+    const pending = broker.check(view);
+    broker.forgetAgent("a1");
+    resolve("allow");
+    expect(await pending).toBe("allow");
+    expect(broker.list()).toEqual([]);
+    await expect(broker.check(view)).resolves.toBe("allow");
+    expect(ask).toHaveBeenCalledTimes(2);
+    expect(broker.list()).toEqual([
+      { agentId: "a1", serial: "S", capability: "view", answer: "allow" },
+    ]);
+  });
+
   it("asks separately for the camera and microphone", async () => {
     const ask = vi.fn<(r: PermissionRequest) => Promise<Answer>>(async () => "allow");
     const broker = new PermissionBroker(ask);

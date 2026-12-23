@@ -1,0 +1,188 @@
+.ac-controls {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.ac-agent-card-controls {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+  margin-top: var(--space-2);
+}
+
+.ac-pause.active {
+  border-color: var(--lantern);
+  color: var(--lantern);
+}
+
+.ac-inline-error {
+  color: var(--live);
+}
+
+.ac-details {
+  width: 100%;
+}
+
+.ac-summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 18px;
+  list-style-position: inside;
+}
+
+.ac-details-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin-top: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+
+.ac-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.ac-choice-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.ac-choice {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: 13px;
+  line-height: 18px;
+  min-width: 0;
+}
+
+.ac-choice input {
+  accent-color: var(--ecto);
+}
+
+.ac-phone-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding-left: var(--space-3);
+}
+
+.ac-permission-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ac-permission-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-1) 0;
+  border-top: 1px solid var(--line-soft);
+}
+
+.ac-permission-row:first-child {
+  border-top: 0;
+}
+
+.ac-permission-copy {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.ac-scope {
+  padding: 1px var(--space-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  line-height: 14px;
+}
+
+.ac-scope-denied {
+  color: var(--live);
+  border-color: var(--live);
+}
+
+.ac-stored {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+
+.ac-stored-row {
+  flex-wrap: wrap;
+  align-items: flex-start;
+  padding: var(--space-2) 0;
+  border-top: 1px solid var(--line-soft);
+}
+
+.ac-stored-copy {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  flex: 1;
+  min-width: 0;
+}
+
+.ac-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.chip.ac-paused-chip {
+  border-color: var(--lantern);
+  color: var(--lantern);
+}
+
+.ac-stored-row > .ac-details {
+  flex-basis: 100%;
+}
+
+.ac-agent-row {
+  flex-wrap: wrap;
+  align-items: flex-start;
+}
+
+.ac-agent-row .ac-controls {
+  align-items: flex-start;
+  flex: 1 1 100%;
+}
+
+.ac-agent-row-paused {
+  border-left: 2px solid var(--lantern);
+  padding-left: var(--space-2);
+}
+
+.agent-cursor-paused .agent-label {
+  outline: 2px solid var(--live);
+  outline-offset: 1px;
+}
+
+.agent-cursor-paused .agent-mark {
+  opacity: 0.75;
+}

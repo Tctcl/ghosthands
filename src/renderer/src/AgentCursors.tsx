@@ -1,6 +1,7 @@
 import { useEffect, useState, type RefObject } from "react";
 import type { AgentAction } from "../../shared/agents.js";
 import { MAIN_DISPLAY } from "../../shared/screen.js";
+import "./agentcontrols/agentcontrols.css";
 
 interface CursorState {
   readonly agentName: string;
@@ -66,7 +67,27 @@ export function AgentCursors({
   canvasRef: RefObject<HTMLCanvasElement | null>;
 }) {
   const [cursors, setCursors] = useState<ReadonlyMap<string, CursorState>>(new Map());
+  const [pausedAgents, setPausedAgents] = useState<ReadonlySet<string>>(new Set());
   const [box, setBox] = useState<Box>();
+
+  useEffect(() => {
+    let active = true;
+    const update = (connected: readonly { readonly nickname: string; readonly paused?: boolean }[]): void => {
+      if (!active) return;
+      setPausedAgents(new Set(connected.filter((agent) => agent.paused === true).map((agent) => agent.nickname)));
+    };
+    void window.ghosthands.agentsState().then(
+      (state) => update(state.connected),
+      () => undefined,
+    );
+    const unsubscribe = window.ghosthands.onAgentsEvent((event) => {
+      if (event.kind === "state") update(event.state.connected);
+    });
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, []);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -136,13 +157,26 @@ export function AgentCursors({
     <>
       {[...cursors.values()].map((cursor) => (
         // A new key per action restarts the move from the swipe start.
-        <Cursor key={`${cursor.agentName}-${cursor.seq}`} cursor={cursor} place={place} />
+        <Cursor
+          key={`${cursor.agentName}-${cursor.seq}`}
+          cursor={cursor}
+          place={place}
+          paused={pausedAgents.has(cursor.agentName)}
+        />
       ))}
     </>
   );
 }
 
-function Cursor({ cursor, place }: { cursor: CursorState; place: (x: number, y: number) => { left: number; top: number } }) {
+function Cursor({
+  cursor,
+  place,
+  paused,
+}: {
+  cursor: CursorState;
+  place: (x: number, y: number) => { left: number; top: number };
+  paused: boolean;
+}) {
   const motion = !reducedMotion();
   const end = place(cursor.x, cursor.y);
   const start = cursor.from === undefined ? end : place(cursor.from.x, cursor.from.y);
@@ -167,7 +201,7 @@ function Cursor({ cursor, place }: { cursor: CursorState; place: (x: number, y: 
       )}
       <div
         key={`cursor-${cursor.seq}`}
-        className="agent-cursor"
+        className={`agent-cursor${paused ? " agent-cursor-paused" : ""}`}
         style={{
           left: (motion ? at : end).left,
           top: (motion ? at : end).top,
@@ -177,6 +211,7 @@ function Cursor({ cursor, place }: { cursor: CursorState; place: (x: number, y: 
         <Mark slot={cursor.slot} />
         <span className="label agent-label" style={{ background: `var(--agent-${cursor.slot})` }}>
           {cursor.agentName}
+          {paused ? " · paused" : ""}
           {cursor.label === undefined ? "" : ` · ${cursor.label}`}
         </span>
       </div>

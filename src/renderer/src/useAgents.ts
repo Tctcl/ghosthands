@@ -49,6 +49,9 @@ export function useAgents(
           // The phone's screen opens once the agent is allowed to use it, not when it asks.
           setPrompts((list) => [...list, event.prompt]);
           break;
+        case "permissionDone":
+          setPrompts((list) => list.filter((prompt) => prompt.id !== event.id));
+          break;
         case "openScreen":
           openScreen(event.serial, event.display, event.room);
           break;

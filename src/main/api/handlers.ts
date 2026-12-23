@@ -280,7 +280,7 @@ export function apiErrorResponse(error: unknown): ApiResponse {
     return jsonResponse(error.status, { error: error.message }, error.headers);
   }
   if (error instanceof AgentError) {
-    if (/paused all agents|hasn't answered the permission prompt|did not allow|held by user|needs_user|needs a click/i.test(error.message)) {
+    if (/paused (?:all agents|you)|limited .* to chosen phones|disconnected in Ghosthands|hasn't answered the permission prompt|did not allow|held by user|needs_user|needs a click/i.test(error.message)) {
       return jsonResponse(409, { error: error.message });
     }
     return jsonResponse(500, { error: error.message });

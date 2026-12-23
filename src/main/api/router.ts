@@ -87,13 +87,13 @@ export function createScriptApi(options: ScriptApiOptions): ScriptApi {
     if (identity?.kind === "named") {
       const key = `named:${identity.id}`;
       const existing = sessions.get(key);
-      if (existing !== undefined) return existing;
+      if (existing !== undefined && options.hub.hasSession(existing.id)) return existing;
       const session = options.hub.openSession(createSession(key, identity), identity.name);
       sessions.set(key, session);
       return session;
     }
     const existing = sessions.get(caller);
-    if (existing !== undefined) return existing;
+    if (existing !== undefined && options.hub.hasSession(existing.id)) return existing;
     const session = options.hub.openSession(createSession(`script:${caller}`), caller);
     sessions.set(caller, session);
     return session;
