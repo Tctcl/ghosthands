@@ -4,6 +4,7 @@ dist
 *.tsbuildinfo
 .env*
 coverage
+stats-data
 resources/scrcpy-server
 resources/phone-audio.dex
 resources/dual-camera.dex
