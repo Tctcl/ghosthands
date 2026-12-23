@@ -389,6 +389,7 @@ export function TopBar({
           type="button"
           className="btn primary connect-btn"
           title="Connect a phone (Ctrl+Alt+N)"
+          data-usage="connect-open"
           onClick={onOpenConnect}
         >
           <Icon name="plug" size="sm" />
@@ -400,6 +401,7 @@ export function TopBar({
           className="icon-btn outline theme-btn"
           aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
           title={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
+          data-usage="theme"
           onClick={onToggleTheme}
         >
           <Icon name={theme === "dark" ? "sun" : "moon"} />

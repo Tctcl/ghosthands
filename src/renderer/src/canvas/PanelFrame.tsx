@@ -299,6 +299,7 @@ export function PanelFrame({
                   type="button"
                   className="panel-ctl"
                   aria-label="Show screen"
+                  data-usage={screen.kind === "display" || screen.kind === "virtual" ? "screen-stop" : "screen-start"}
                   aria-pressed={screen.kind === "display" || screen.kind === "virtual"}
                   title="Screen"
                   onClick={(event) => {

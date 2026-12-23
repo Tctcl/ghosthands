@@ -1,0 +1,143 @@
+/*
+ * Usage sharing: the setup step and the Sharing settings page. Colours, sizes and radii come from
+ * styles/tokens.css only. Focus rings are 2px solid `focus`. Nothing here uses the hidden attribute
+ * to hide an element, because a class that sets display would win over it: conditional rendering is used instead.
+ */
+
+.usage-step {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.usage-step-lead,
+.usage-step-never {
+  margin: 0;
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.usage-step-never {
+  color: var(--muted);
+}
+
+.usage-levels {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
+/* Same size and style for all three. None is preselected, so none is highlighted. */
+.usage-level {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+  width: 100%;
+  min-height: 96px;
+  padding: var(--space-3);
+  text-align: left;
+  white-space: normal;
+}
+
+.usage-level-label {
+  font-weight: 600;
+}
+
+.usage-level-sub {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 400;
+}
+
+.usage-groups-toggle {
+  align-self: flex-start;
+}
+
+.usage-groups {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding-left: var(--space-4);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.usage-section {
+  gap: var(--space-4);
+}
+
+.usage-levels-segmented {
+  flex-wrap: wrap;
+}
+
+.usage-group-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.usage-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.usage-preview {
+  max-height: 240px;
+  margin: 0;
+  padding: var(--space-3);
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 18px;
+  white-space: pre;
+}
+
+.usage-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--raised);
+}
+
+.usage-confirm p {
+  margin: 0;
+}
+
+.usage-closing {
+  margin: 0;
+}
+
+.usage-step button:focus-visible,
+.usage-section button:focus-visible,
+.usage-section input:focus-visible,
+.usage-preview:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+@media (max-width: 640px) {
+  .usage-levels {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .usage-level {
+    transition: none;
+  }
+}

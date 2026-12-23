@@ -10,7 +10,9 @@ import {
   PrivacySettings,
   ShortcutsSettings,
 } from "../SettingsPanels";
-import { SETTINGS_PAGES, settingsPageLabel, type SettingsPageId } from "../settingsPages";
+import { settingsPageLabel, settingsPagesFor, type SettingsPageId } from "../settingsPages";
+import { useUsage } from "../usage/useUsage";
+import { SharingSettings } from "../usage/SharingPage";
 import { UpdatesSection } from "../updates/UpdatesSection";
 import type { AgentsView } from "../useAgents";
 import { AgentsPermissionsSettings } from "./AgentsPermissionsSettings";
@@ -25,6 +27,7 @@ const SECTION_INTRO: Readonly<Record<SettingsPageId, string>> = {
   agents: "Control what each agent can see and do. Risky actions always ask.",
   shortcuts: "Keys that work anywhere in Ghosthands.",
   updates: "Ghosthands checks GitHub Releases, downloads updates in the background and restarts only when you click.",
+  sharing: "What Ghosthands sends its maker about how the app is used. Nothing is sent unless you choose it.",
   about: "Version, licences and links.",
 };
 
@@ -56,15 +59,20 @@ export function SettingsPage({
   adbError,
   onShowSetup,
 }: SettingsPageProps) {
+  const sharing = useUsage();
+  const pages = settingsPagesFor({ sharing: sharing.state?.available === true });
+  // A page that is not listed in this build (Sharing while it is unavailable) shows General.
+  const current: SettingsPageId = pages.some((page) => page.id === section) ? section : "general";
+
   const onNavKeyDown = (event: KeyboardEvent<HTMLElement>, index: number): void => {
     let next = index;
-    if (event.key === "ArrowDown" || event.key === "ArrowRight") next = (index + 1) % SETTINGS_PAGES.length;
+    if (event.key === "ArrowDown" || event.key === "ArrowRight") next = (index + 1) % pages.length;
     else if (event.key === "ArrowUp" || event.key === "ArrowLeft") {
-      next = (index - 1 + SETTINGS_PAGES.length) % SETTINGS_PAGES.length;
+      next = (index - 1 + pages.length) % pages.length;
     } else if (event.key === "Home") next = 0;
-    else if (event.key === "End") next = SETTINGS_PAGES.length - 1;
+    else if (event.key === "End") next = pages.length - 1;
     else return;
-    const target = SETTINGS_PAGES[next];
+    const target = pages[next];
     if (target === undefined) return;
     event.preventDefault();
     onSection(target.id);
@@ -78,15 +86,15 @@ export function SettingsPage({
           <h2>Settings</h2>
         </div>
         <div role="tablist" aria-orientation="vertical" aria-label="Settings sections">
-          {SETTINGS_PAGES.map((entry, index) => (
+          {pages.map((entry, index) => (
             <button
               key={entry.id}
               id={`settings-tab-${entry.id}`}
               type="button"
               role="tab"
-              aria-selected={entry.id === section}
+              aria-selected={entry.id === current}
               aria-controls={`settings-page-${entry.id}`}
-              tabIndex={entry.id === section ? 0 : -1}
+              tabIndex={entry.id === current ? 0 : -1}
               onClick={() => onSection(entry.id)}
               onKeyDown={(event) => onNavKeyDown(event, index)}
             >
@@ -98,21 +106,21 @@ export function SettingsPage({
         <p className="settings-nav-foot small muted">Changes save as you go.</p>
       </nav>
       <section
-        id={`settings-page-${section}`}
+        id={`settings-page-${current}`}
         className="settings-page"
         role="tabpanel"
-        aria-labelledby={`settings-tab-${section}`}
+        aria-labelledby={`settings-tab-${current}`}
         tabIndex={-1}
       >
         <header className="settings-page-head">
           <div>
             <h1 id="settings-page-title" className="heading">
-              {settingsPageLabel(section)}
+              {settingsPageLabel(current)}
             </h1>
-            <p className="body muted">{SECTION_INTRO[section]}</p>
+            <p className="body muted">{SECTION_INTRO[current]}</p>
           </div>
         </header>
-        {section === "general" && (
+        {current === "general" && (
           <>
             <GeneralSettings
               layout={layout}
@@ -122,12 +130,13 @@ export function SettingsPage({
             <PrivacySettings appSettings={appSettings} onSaveSettings={onSaveSettings} />
           </>
         )}
-        {section === "devices" && <DevicesSettings looks={looks} now={now} adbError={adbError} />}
-        {section === "av" && <AudioVideoSettings appSettings={appSettings} onSaveSettings={onSaveSettings} />}
-        {section === "agents" && <AgentsPermissionsSettings agents={agents} now={now} looks={looks} />}
-        {section === "shortcuts" && <ShortcutsSettings />}
-        {section === "updates" && <UpdatesSection />}
-        {section === "about" && <AboutSettings />}
+        {current === "devices" && <DevicesSettings looks={looks} now={now} adbError={adbError} />}
+        {current === "av" && <AudioVideoSettings appSettings={appSettings} onSaveSettings={onSaveSettings} />}
+        {current === "agents" && <AgentsPermissionsSettings agents={agents} now={now} looks={looks} />}
+        {current === "shortcuts" && <ShortcutsSettings />}
+        {current === "updates" && <UpdatesSection />}
+        {current === "sharing" && <SharingSettings usage={sharing} />}
+        {current === "about" && <AboutSettings />}
       </section>
     </div>
   );

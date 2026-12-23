@@ -7,6 +7,8 @@ import {
 } from "./setupSteps";
 
 export interface SetupFlowState {
+  /** The steps this run shows, in order. Built from setupFlowSteps(). */
+  readonly steps: readonly SetupFlowStepId[];
   readonly index: number;
   readonly completed: readonly SetupFlowStepId[];
   readonly skipped: readonly SetupFlowStepId[];
@@ -19,12 +21,13 @@ export type SetupFlowAction =
   | { readonly type: "skip" }
   | { readonly type: "goTo"; readonly index: number };
 
-const LAST_INDEX = SETUP_FLOW_STEPS.length - 1;
-
-function uniqueSteps(steps: readonly SetupFlowStepId[]): SetupFlowStepId[] {
+function uniqueSteps(
+  steps: readonly SetupFlowStepId[],
+  completedSteps: readonly SetupFlowStepId[],
+): SetupFlowStepId[] {
   const out: SetupFlowStepId[] = [];
-  for (const step of steps) {
-    if (SETUP_FLOW_STEPS.includes(step) && !out.includes(step)) out.push(step);
+  for (const step of completedSteps) {
+    if (steps.includes(step) && !out.includes(step)) out.push(step);
   }
   return out;
 }
@@ -32,20 +35,22 @@ function uniqueSteps(steps: readonly SetupFlowStepId[]): SetupFlowStepId[] {
 export function createSetupFlowState(
   initialStep?: SetupFlowStepId,
   completedSteps: readonly SetupFlowStepId[] = [],
+  steps: readonly SetupFlowStepId[] = SETUP_FLOW_STEPS,
 ): SetupFlowState {
-  // A saved step this build does not show resumes at the next one it does.
+  // A saved step this run does not show resumes at the next one it does.
   const from = initialStep === undefined ? 0 : ALL_SETUP_FLOW_STEPS.indexOf(initialStep);
-  const index = Math.max(0, SETUP_FLOW_STEPS.findIndex((step) => ALL_SETUP_FLOW_STEPS.indexOf(step) >= from));
+  const index = Math.max(0, steps.findIndex((step) => ALL_SETUP_FLOW_STEPS.indexOf(step) >= from));
   return {
+    steps,
     index,
-    completed: uniqueSteps(completedSteps),
+    completed: uniqueSteps(steps, completedSteps),
     skipped: [],
     done: false,
   };
 }
 
 export function currentSetupStep(state: SetupFlowState): SetupFlowStepId {
-  return SETUP_FLOW_STEPS[state.index] ?? "welcome";
+  return state.steps[state.index] ?? "welcome";
 }
 
 export function setupStepIsDone(state: SetupFlowState, step: SetupFlowStepId): boolean {
@@ -61,7 +66,7 @@ export function canGoBack(state: SetupFlowState): boolean {
 }
 
 export function isLastSetupStep(state: SetupFlowState): boolean {
-  return state.index >= LAST_INDEX;
+  return state.index >= state.steps.length - 1;
 }
 
 function markStep(
@@ -77,7 +82,7 @@ export function setupFlowReducer(state: SetupFlowState, action: SetupFlowAction)
     case "next": {
       const step = currentSetupStep(state);
       const completed = markStep(state.completed, step);
-      if (state.index >= LAST_INDEX) return { ...state, completed, done: true };
+      if (isLastSetupStep(state)) return { ...state, completed, done: true };
       return { ...state, index: state.index + 1, completed, done: false };
     }
     case "back": {
@@ -88,18 +93,18 @@ export function setupFlowReducer(state: SetupFlowState, action: SetupFlowAction)
       const step = currentSetupStep(state);
       if (!setupStepIsOptional(step)) return state;
       const skipped = markStep(state.skipped, step);
-      if (state.index >= LAST_INDEX) return { ...state, skipped, done: true };
+      if (isLastSetupStep(state)) return { ...state, skipped, done: true };
       return { ...state, index: state.index + 1, skipped, done: false };
     }
     case "goTo": {
       if (!Number.isInteger(action.index)) return state;
-      const index = Math.min(Math.max(action.index, 0), LAST_INDEX);
+      const index = Math.min(Math.max(action.index, 0), state.steps.length - 1);
       return { ...state, index, done: false };
     }
   }
 }
 
-/** Maps a legacy saved setup step id to the six-step flow, for the current App shell. */
+/** Maps a legacy saved setup step id to the setup flow, for the current App shell. */
 export function legacySetupStepId(value: string): SetupFlowStepId | undefined {
   switch (value) {
     case "welcome":

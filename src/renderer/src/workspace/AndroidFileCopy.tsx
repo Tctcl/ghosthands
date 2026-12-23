@@ -198,6 +198,7 @@ export function AndroidFileCopy({
                     ? "Select at least one folder."
                     : undefined
               }
+              data-usage="file-copy"
               onClick={() => void copy()}
             >
               {pulling ? "Copying" : actionLabel}

@@ -11,6 +11,7 @@ import { AdbStep } from "./AdbStep";
 import { AgentsStep } from "./AgentsStep";
 import { MediaStep } from "./MediaStep";
 import { PhoneStep } from "./PhoneStep";
+import { SharingStep } from "./SharingStep";
 import {
   canGoBack,
   createSetupFlowState,
@@ -24,11 +25,13 @@ import {
 import type { DetectedAgent } from "./setupDetection";
 import {
   SETUP_FLOW_STEP_INFO,
-  SETUP_FLOW_STEPS,
+  setupFlowSteps,
   type SetupFlowStepId,
 } from "./setupSteps";
 import { SwitchStep } from "./SwitchStep";
 import { WelcomeStep } from "./WelcomeStep";
+import { recordUsage, useUsage, type UsageController } from "../usage/useUsage";
+import { usageSetupStepEvent } from "../usage/usageEvents";
 
 const FOCUSABLE =
   'button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), summary, [tabindex]:not([tabindex="-1"])';
@@ -44,31 +47,51 @@ export interface SetupFlowProps {
   readonly onFinish?: (choice: SetupChoice) => void;
 }
 
+interface SetupFlowBodyProps extends SetupFlowProps {
+  readonly steps: readonly SetupFlowStepId[];
+  readonly usage: UsageController;
+}
+
 function initialState(init: {
   readonly initialStep: SetupStepId | undefined;
   readonly completedSteps: readonly SetupStepId[] | undefined;
+  readonly steps: readonly SetupFlowStepId[];
 }): SetupFlowState {
   const initial =
     init.initialStep === undefined ? undefined : legacySetupStepId(init.initialStep);
   const completed = (init.completedSteps ?? [])
     .map((step) => legacySetupStepId(step))
     .filter((step): step is SetupFlowStepId => step !== undefined);
-  return createSetupFlowState(initial, completed);
+  return createSetupFlowState(initial, completed, init.steps);
 }
 
 /**
- * First-launch setup, one step per entry in SETUP_FLOW_STEPS.
+ * First-launch setup, one step per entry in the steps for this build (see setupFlowSteps).
  * Progress is reported through onDone; the legacy props keep the current App trigger working.
+ * Waits for the sharing read, so the step list never changes while the flow is on screen.
  */
-export function SetupFlow({
+export function SetupFlow(props: SetupFlowProps) {
+  const usage = useUsage();
+  if (usage.state === undefined) return null;
+  const steps = setupFlowSteps({ sharing: usage.state.available });
+  return <SetupFlowBody {...props} steps={steps} usage={usage} />;
+}
+
+function SetupFlowBody({
   onDone,
   detectedAgents,
   initialStep,
   completedSteps,
   onSkip,
   onFinish,
-}: SetupFlowProps) {
-  const [state, dispatch] = useReducer(setupFlowReducer, { initialStep, completedSteps }, initialState);
+  steps,
+  usage,
+}: SetupFlowBodyProps) {
+  const [state, dispatch] = useReducer(
+    setupFlowReducer,
+    { initialStep, completedSteps, steps },
+    initialState,
+  );
   const shellRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -77,9 +100,15 @@ export function SetupFlow({
 
   const step = currentSetupStep(state);
   const info = SETUP_FLOW_STEP_INFO[step];
-  const total = SETUP_FLOW_STEPS.length;
+  const total = steps.length;
+
+  useEffect(() => {
+    const event = usageSetupStepEvent(step);
+    if (event !== undefined) recordUsage({ kind: "setup_step", step: event });
+  }, [step]);
 
   const complete = (skipped: boolean): void => {
+    recordUsage({ kind: "setup_step", step: skipped ? "skipped" : "done" });
     if (skipped) onSkip?.();
     else onFinish?.("use");
     onDone?.();
@@ -157,7 +186,7 @@ export function SetupFlow({
         <aside className="setup-sidebar" aria-label="Setup steps">
           <span className="label setup-sidebar-label">Setup</span>
           <ol className="setup-step-list">
-            {SETUP_FLOW_STEPS.map((id, index) => {
+            {steps.map((id, index) => {
               const current = index === state.index;
               const done = setupStepIsDone(state, id);
               const itemInfo = SETUP_FLOW_STEP_INFO[id];
@@ -197,6 +226,7 @@ export function SetupFlow({
               </header>
 
               {step === "welcome" && <WelcomeStep onConnect={goNext} />}
+              {step === "sharing" && <SharingStep usage={usage} onChosen={goNext} />}
               {step === "adb" && <AdbStep />}
               {step === "phone" && <PhoneStep />}
               {step === "switch" && <SwitchStep />}
@@ -224,9 +254,11 @@ export function SetupFlow({
               </button>
             ) : null}
             <span className="setup-spacer" />
-            <button type="button" className="btn primary" onClick={goNext}>
-              Continue
-            </button>
+            {step !== "sharing" && (
+              <button type="button" className="btn primary" onClick={goNext}>
+                Continue
+              </button>
+            )}
           </footer>
         </div>
       </div>

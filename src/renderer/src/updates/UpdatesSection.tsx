@@ -134,12 +134,13 @@ export function UpdatesSection() {
                 type="button"
                 className="btn sm"
                 disabled={busy || state.phase === "ready"}
+                data-usage="update-check"
                 onClick={() => void checkNow()}
               >
                 {state.phase === "checking" ? "Checking" : "Check now"}
               </button>
               {canRestartUpdate(state) && (
-                <button type="button" className="btn sm primary" onClick={() => void restart()}>
+                <button type="button" className="btn sm primary" data-usage="update-restart" onClick={() => void restart()}>
                   Restart to update
                 </button>
               )}

@@ -329,6 +329,7 @@ export function AskAgentPanel({ onClose }: { onClose: () => void }) {
                   type="button"
                   className={`btn sm${paused ? " active" : ""}`}
                   aria-pressed={paused}
+                  data-usage={paused ? "resume-all" : "pause-all"}
                   title="Pause all agents (Ctrl+Alt+P)"
                   onClick={() => void togglePause()}
                 >

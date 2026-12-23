@@ -38,6 +38,7 @@ import { MainArea } from "./MainArea";
 import { SetupFlow, type SetupFlowProps } from "./onboarding/SetupFlow";
 import { useOnboarding } from "./onboarding/useOnboarding";
 import { PermissionDialog } from "./PermissionDialog";
+import { useUsageEvents } from "./usage/useUsageEvents";
 import { QuestionDock } from "./questions/QuestionDock";
 import { useQuestions } from "./questions/useQuestions";
 import { Sidebar, deviceScreens, type DeviceScreenOption } from "./Sidebar";
@@ -154,6 +155,7 @@ export function App() {
   const startDualCamera = dualCamera.start;
   const [layout, setLayout] = useState<LayoutState>(initialLayout);
   const [route, dispatchRoute] = useReducer(routeReducer, INITIAL_VIEW);
+  useUsageEvents(route);
   const [roomName, setRoomName] = useState("Studio");
   const { progress, update: updateOnboarding } = useOnboarding();
   const [connectOpen, setConnectOpen] = useState(false);

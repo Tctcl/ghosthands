@@ -547,6 +547,7 @@ export function CameraPanel({
                   type="button"
                   className="btn sm"
                   disabled={registeringCamera}
+                  data-usage="virtual-camera-add"
                   onClick={() => void registerCamera()}
                 >
                   {registeringCamera ? "Adding" : "Add virtual camera"}
@@ -587,11 +588,11 @@ export function CameraPanel({
 
         <div className="panel-foot camera-foot">
           {running ? (
-            <button type="button" className="btn primary block" disabled={busy} onClick={() => void stop()}>
+            <button type="button" className="btn primary block" disabled={busy} onClick={() => void stop()} data-usage={liveAudioOnly ? "sound-stop" : "camera-stop"}>
               {liveAudioOnly ? "Stop audio" : "Stop camera"}
             </button>
           ) : (
-            <button type="submit" className="btn primary block" disabled={busy || activeSerial === undefined}>
+            <button type="submit" className="btn primary block" disabled={busy || activeSerial === undefined} data-usage={audioOnly ? "sound-start" : "camera-start"}>
               {audioOnly ? "Start audio only" : "Start camera"}
             </button>
           )}

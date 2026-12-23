@@ -1,14 +1,30 @@
 import { SWITCH_ENABLED } from "../../../shared/features.js";
 
-/** Every setup step, in order. The switch step only shows when Switch support is on (see SETUP_FLOW_STEPS). */
-export const ALL_SETUP_FLOW_STEPS = ["welcome", "adb", "phone", "switch", "media", "agents"] as const;
+/**
+ * Every setup step, in order. The switch step only shows when Switch support is on, and the sharing step
+ * only when usage sharing is available on this build (see setupFlowSteps).
+ */
+export const ALL_SETUP_FLOW_STEPS = ["welcome", "sharing", "adb", "phone", "switch", "media", "agents"] as const;
 
 export type SetupFlowStepId = (typeof ALL_SETUP_FLOW_STEPS)[number];
 
-/** The steps shown in this build. Switch is gated out until its release. Audio and video and Agents are optional. */
-export const SETUP_FLOW_STEPS: readonly SetupFlowStepId[] = ALL_SETUP_FLOW_STEPS.filter(
-  (step) => SWITCH_ENABLED || step !== "switch",
-);
+export interface SetupFlowOptions {
+  /** True when the sharing server is online (usageState().available). */
+  readonly sharing: boolean;
+}
+
+/**
+ * The steps shown for these options. Switch is gated out until its release, and sharing is gated out
+ * while no server is set up. Audio and video, Agents and sharing are optional.
+ */
+export function setupFlowSteps(options: SetupFlowOptions): readonly SetupFlowStepId[] {
+  return ALL_SETUP_FLOW_STEPS.filter(
+    (step) => (step !== "switch" || SWITCH_ENABLED) && (step !== "sharing" || options.sharing),
+  );
+}
+
+/** The steps shown in this build without sharing. */
+export const SETUP_FLOW_STEPS: readonly SetupFlowStepId[] = setupFlowSteps({ sharing: false });
 
 export interface SetupFlowStepInfo {
   readonly id: SetupFlowStepId;
@@ -25,6 +41,13 @@ export const SETUP_FLOW_STEP_INFO: Readonly<Record<SetupFlowStepId, SetupFlowSte
     title: "Welcome",
     subtitle: "First run setup takes about two minutes.",
     optional: false,
+  },
+  sharing: {
+    id: "sharing",
+    label: "Sharing",
+    title: "Help improve Ghosthands",
+    subtitle: "Optional. Choose what Ghosthands sends its maker about how the app is used.",
+    optional: true,
   },
   adb: {
     id: "adb",

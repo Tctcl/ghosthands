@@ -512,6 +512,7 @@ export function Canvas({ roomId, agents, looks, dualCamera, onOpenAudio, onOpenW
           type="button"
           className="canvas-grid-chip"
           aria-haspopup="dialog"
+          data-usage="grid-open"
           aria-expanded={gridOpen}
           onClick={() => setGridOpen((open) => !open)}
         >

@@ -49,6 +49,7 @@ export function DiagnosticsHost({ showStartupNotice }: { readonly showStartupNot
               <button
                 type="button"
                 className="btn xs primary"
+                data-usage="report-problem"
                 onClick={() => {
                   const text = notice;
                   setNotice(undefined);
