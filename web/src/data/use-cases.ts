@@ -102,7 +102,7 @@ export const useCases: UseCase[] = [
     slug: 'camera',
     nav: 'Phone as webcam',
     title: 'Your phone has better cameras than your webcam.',
-    lead: 'Use the front or back camera of your phone as a webcam on your PC.',
+    lead: 'Use the front or back camera of your Android phone as a webcam on your PC. Free, open source and without a watermark.',
     status: 'tested',
     statusNote: 'Tested in OBS on Windows 11 with a Pixel 7 Pro and a Nothing Phone (A059), one camera at a time. Windows 10 and other programs, such as Discord, Teams and browsers, haven\'t been tried yet.',
     shot: 'Phone on a stand, both camera pictures live on the PC',

@@ -4,6 +4,7 @@ import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import type { ReactNode } from 'react';
 import { getMDXComponents } from '@/components/mdx';
+import { docTitles } from '@/data/seo';
 import { baseOptions } from '@/lib/layout.shared';
 import { repoUrl } from '@/lib/shared';
 import { docs, docsDe } from '@/lib/source';
@@ -48,11 +49,11 @@ export function docsMetadata(language: Language, slug: string[] | undefined): Me
   if (!page) notFound();
   const path = slug?.length ? `${slug.join('/')}/` : '';
   return {
-    title: page.data.title === 'Ghosthands' ? (language === 'en' ? 'Docs' : 'Doku') : page.data.title,
+    title: docTitles[language][slug?.join('/') ?? ''] ?? page.data.title,
     description: page.data.description ?? null,
     alternates: {
       canonical: language === 'en' ? `/docs/${path}` : `/de/docs/${path}`,
-      languages: { en: `/docs/${path}`, de: `/de/docs/${path}` },
+      languages: { en: `/docs/${path}`, de: `/de/docs/${path}`, 'x-default': `/docs/${path}` },
     },
   };
 }

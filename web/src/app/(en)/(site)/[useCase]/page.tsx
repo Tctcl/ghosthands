@@ -4,6 +4,7 @@ import { notFound } from 'next/navigation';
 import { DemoVideo, WebcamVideo } from '@/components/demo-video';
 import { Placeholder, StatusChip } from '@/components/parts';
 import { PatchDemo } from '@/components/patch-demo';
+import { pageTitles } from '@/data/seo';
 import { useCases } from '@/data/use-cases';
 
 type Props = { params: Promise<{ useCase: string }> };
@@ -23,7 +24,7 @@ async function find(params: Props['params']) {
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const item = await find(params);
-  return { title: item.nav, description: item.lead, alternates: { canonical: `/${item.slug}/` } };
+  return { title: pageTitles[item.slug] ?? item.nav, description: item.lead, alternates: { canonical: `/${item.slug}/` } };
 }
 
 export default async function UseCasePage({ params }: Props) {

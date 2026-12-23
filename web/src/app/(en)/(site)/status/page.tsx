@@ -3,7 +3,7 @@ import { StatusList } from '@/components/status-list';
 import { repoUrl } from '@/lib/shared';
 
 export const metadata: Metadata = {
-  title: 'Status',
+  title: 'What works: tested features and phones',
   description: 'What works in Ghosthands today and on which phone, what is built but not yet tested on hardware, and what is planned.',
   alternates: { canonical: '/status/' },
 };

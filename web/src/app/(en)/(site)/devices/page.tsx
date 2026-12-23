@@ -4,7 +4,7 @@ import { devices, phones } from '@/data/features';
 import { repoUrl } from '@/lib/shared';
 
 export const metadata: Metadata = {
-  title: 'Devices',
+  title: 'Supported phones and devices',
   description: 'Which devices Ghosthands works with today, which phones were tested, and what comes later.',
   alternates: { canonical: '/devices/' },
 };

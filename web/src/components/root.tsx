@@ -2,8 +2,9 @@ import type { Metadata, Viewport } from 'next';
 import localFont from 'next/font/local';
 import type { ReactNode } from 'react';
 import { Provider } from '@/components/provider';
-import { siteUrl, summary, tagline } from '@/lib/shared';
-import './global.css';
+import { siteUrl, summary } from '@/lib/shared';
+import { homeTitle } from '@/data/seo';
+import '@/app/global.css';
 
 const display = localFont({ src: '../fonts/bricolage-grotesque-latin-wght-normal.woff2', variable: '--font-bricolage', weight: '200 800' });
 const sans = localFont({ src: '../fonts/geist-latin-wght-normal.woff2', variable: '--font-geist', weight: '100 900' });
@@ -11,7 +12,7 @@ const mono = localFont({ src: '../fonts/geist-mono-latin-wght-normal.woff2', var
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),
-  title: { default: `Ghosthands: ${tagline.toLowerCase().replace('.', '')}`, template: '%s | Ghosthands' },
+  title: { default: homeTitle, template: '%s | Ghosthands' },
   description: summary,
   icons: { icon: '/ghosthands-app-icon.svg' },
   openGraph: { type: 'website', siteName: 'Ghosthands', images: '/og.png' },
@@ -25,9 +26,10 @@ export const viewport: Viewport = {
   ],
 };
 
-export default function Layout({ children }: { children: ReactNode }) {
+/** The outer page. Each language has its own root layout, so <html lang> is right for search engines and screen readers. */
+export function Root({ language, children }: { language: 'en' | 'de'; children: ReactNode }) {
   return (
-    <html lang="en" className={`${display.variable} ${sans.variable} ${mono.variable}`} suppressHydrationWarning>
+    <html lang={language} className={`${display.variable} ${sans.variable} ${mono.variable}`} suppressHydrationWarning>
       <body>
         <Provider>{children}</Provider>
       </body>

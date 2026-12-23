@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { AppData } from '@/components/app-data';
 import { DemoVideo, WebcamVideo } from '@/components/demo-video';
 import { More } from '@/components/more';
 import { PatchDemo } from '@/components/patch-demo';
@@ -30,6 +31,7 @@ const faq = [
 export default function HomePage() {
   return (
     <div>
+      <AppData />
       <section className="hero">
         <div className="wrap hero__text">
           <h1>{tagline}</h1>

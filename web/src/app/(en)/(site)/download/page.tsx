@@ -1,10 +1,11 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { AppData } from '@/components/app-data';
 import { checksums, linuxFiles, releasePage, version, windowsFiles } from '@/data/release';
 import { repoUrl } from '@/lib/shared';
 
 export const metadata: Metadata = {
-  title: 'Download',
+  title: 'Download for Windows and Linux',
   description: 'Download the Ghosthands alpha for Windows and Linux from GitHub, or run it from source.',
   alternates: { canonical: '/download/' },
 };
@@ -17,6 +18,7 @@ const systems = [
 export default function DownloadPage() {
   return (
     <div className="wrap page">
+      <AppData />
       <header className="page__head">
         <h1>Try the alpha</h1>
         <p className="lead">Version {version} is out for Windows and Linux. It works with Android phones, and things will break.</p>
