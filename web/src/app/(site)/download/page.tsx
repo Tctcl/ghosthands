@@ -10,7 +10,7 @@ export const metadata: Metadata = {
 };
 
 const systems = [
-  { id: 'windows', name: 'Windows 10 and 11 (x64)', files: windowsFiles, checksum: checksums.windows, tested: 'The installer works on Windows 11. Windows 10 hasn\'t been tried yet.', later: 'winget install --id Tctcl.Ghosthands -e' },
+  { id: 'windows', name: 'Windows 10 and 11 (x64)', files: windowsFiles, checksum: checksums.windows, tested: 'The first alpha\'s installer works on Windows 11. Windows 10 hasn\'t been tried yet.', later: 'winget install --id Tctcl.Ghosthands -e' },
   { id: 'linux', name: 'Linux (x64)', files: linuxFiles, checksum: checksums.linux, tested: 'Built, but nobody has tried these files yet.', later: 'yay -S ghosthands-bin' },
 ];
 
@@ -47,7 +47,7 @@ export default function DownloadPage() {
             <li>It is early and changes without notice. <Link href="/status/">See what is tested</Link>.</li>
             <li>Windows will show a SmartScreen warning, because the installer isn&apos;t signed yet. Only continue if the file came from this page or from GitHub.</li>
             <li>What is in this version: <a href={releasePage}>release notes on GitHub</a>.</li>
-            <li>To get newer alphas in the app, choose Preview in Settings under Updates.</li>
+            <li>Already on 0.1.0-alpha.1? To be offered newer alphas, choose Preview in Settings under Updates.</li>
             <li>Something broke? <a href={`${repoUrl}/issues`}>Report it on GitHub</a>.</li>
             <li>There is no macOS build.</li>
           </ul>
