@@ -1,7 +1,7 @@
 import { useEffect, useState, type DragEvent, type KeyboardEvent, type MouseEvent } from "react";
 import type { DeviceFileEntry, FilePreviewResult, LocalFileEntry } from "../../../shared/files.js";
 import { ANDROID_ROOT, deviceParent, fileTypeLabel } from "../../../shared/files.js";
-import { nextSelection } from "./fileSelection";
+import { nextSelection, nextSort, sortEntries, type FileSort, type SortKey } from "./fileSelection";
 import { formatBytes } from "./model";
 
 const DRAG_TYPE = "application/x-ghosthands-file";
@@ -85,8 +85,10 @@ function FilePane({
 }) {
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [anchor, setAnchor] = useState<string>();
+  const [sort, setSort] = useState<FileSort>({ key: "name", dir: "asc" });
 
-  const order = entries?.map((entry) => entry.path) ?? [];
+  const sorted = entries === undefined ? undefined : sortEntries(entries, sort);
+  const order = sorted?.map((entry) => entry.path) ?? [];
 
   const reportPreview = (paths: ReadonlySet<string>): void => {
     if (paths.size !== 1) {
@@ -160,6 +162,20 @@ function FilePane({
 
   const showUp = parentPath !== undefined && parentPath !== path;
 
+  const columnHeader = (key: SortKey, label: string) => (
+    <button
+      type="button"
+      className={sort.key === key ? "fb-col is-active" : "fb-col"}
+      aria-pressed={sort.key === key}
+      onClick={() => setSort((current) => nextSort(current, key))}
+    >
+      {label}
+      <span className="fb-sort" aria-hidden="true">
+        {sort.key === key ? (sort.dir === "asc" ? "▲" : "▼") : ""}
+      </span>
+    </button>
+  );
+
   return (
     <section
       className={isDropTarget ? "fb-pane is-drop" : "fb-pane"}
@@ -177,6 +193,13 @@ function FilePane({
           {loading ? "Reading" : "Refresh"}
         </button>
       </header>
+      {placeholder === undefined && error === undefined && (
+        <div className="fb-cols">
+          {columnHeader("name", "Name")}
+          {columnHeader("type", "Type")}
+          {columnHeader("size", "Size")}
+        </div>
+      )}
       <div className="fb-list" role="list">
         {placeholder !== undefined ? (
           <p className="dw-note">{placeholder}</p>
@@ -192,7 +215,7 @@ function FilePane({
               </button>
             )}
             {entries !== undefined && entries.length === 0 && !showUp && <p className="dw-note">This folder is empty.</p>}
-            {entries?.map((entry) => (
+            {sorted?.map((entry) => (
               <button
                 key={entry.path}
                 type="button"
@@ -493,6 +516,7 @@ export function FileBrowser({
         </p>
       )}
 
+      <div className={preview !== undefined ? "fb-body is-previewing" : "fb-body"}>
       <div className="fb-panes">
         <FilePane
           side="device"
@@ -550,6 +574,7 @@ export function FileBrowser({
           </div>
         </section>
       )}
+      </div>
 
       {busy && (
         <p className="dw-note fb-message" role="status">
