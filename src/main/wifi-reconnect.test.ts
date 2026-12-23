@@ -109,6 +109,8 @@ describe("WifiReconnector", () => {
     const connected: string[] = [];
     const runAdb = vi.fn<AdbRunner>(async (args) => {
       if (args[0] === "devices") return Buffer.from(deviceTable(present ? ["192.168.1.20:5555"] : []));
+      if (args[0] === "-s") return Buffer.from("R5CT1234ABCD\n");
+      if (args[0] === "mdns") return Buffer.from("List of discovered mdns services\n");
       connects.push(args[1] ?? "");
       if (connectOk) {
         present = true;
@@ -165,6 +167,118 @@ describe("WifiReconnector", () => {
     reconnector.retryNow("192.168.1.20:5555");
     await vi.advanceTimersByTimeAsync(0);
     expect(connects).toBe(2);
+    reconnector.stop();
+  });
+
+  it("looks a remembered phone up by serial when its connect port changes", async () => {
+    vi.useFakeTimers();
+    const store = new WifiDeviceStore(memoryFile());
+    store.remember("192.168.1.20:37055");
+    store.setSerial("192.168.1.20:37055", "R5CT1234ABCD");
+    const connected: string[] = [];
+    const calls: string[][] = [];
+    const runAdb = vi.fn<AdbRunner>(async (args) => {
+      calls.push([...args]);
+      if (args[0] === "devices") return Buffer.from(deviceTable([]));
+      if (args[0] === "mdns") {
+        return Buffer.from(
+          [
+            "List of discovered mdns services",
+            "adb-R5CT1234ABCD-AbCdEf\t_adb-tls-connect._tcp\t192.168.1.24:41023",
+          ].join("\n"),
+        );
+      }
+      if (args[0] === "connect" && args[1] === "192.168.1.24:41023") {
+        return Buffer.from("connected to 192.168.1.24:41023\n");
+      }
+      return Buffer.from("failed to connect to '192.168.1.20:37055': Connection refused\n");
+    });
+    const reconnector = new WifiReconnector({
+      runAdb,
+      store,
+      now: () => new Date("2026-12-21T12:00:05.000Z"),
+      onConnected: (address) => connected.push(address),
+    });
+    reconnector.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(calls).toEqual([
+      ["devices", "-l"],
+      ["connect", "192.168.1.20:37055"],
+      ["mdns", "services"],
+      ["connect", "192.168.1.24:41023"],
+    ]);
+    expect(connected).toEqual(["192.168.1.24:41023"]);
+    expect(store.find("192.168.1.20:37055")).toBeUndefined();
+    expect(store.find("192.168.1.24:41023")).toMatchObject({
+      serial: "R5CT1234ABCD",
+      enabled: true,
+      lastConnectedAt: "2026-12-21T12:00:05.000Z",
+    });
+    expect(store.find("192.168.1.24:41023")?.lastError).toBeUndefined();
+    reconnector.stop();
+  });
+
+  it("learns the serial of a ready phone and folds a stale duplicate record into it", async () => {
+    vi.useFakeTimers();
+    const store = new WifiDeviceStore(memoryFile());
+    store.remember("192.168.1.20:5555");
+    store.setSerial("192.168.1.20:5555", "R5CT1234ABCD");
+    store.remember("192.168.1.24:37055");
+    const runAdb = vi.fn<AdbRunner>(async (args) => {
+      if (args[0] === "devices") return Buffer.from(deviceTable(["192.168.1.24:37055"]));
+      if (args[0] === "-s") return Buffer.from("R5CT1234ABCD\n");
+      return Buffer.from("");
+    });
+    const reconnector = new WifiReconnector({
+      runAdb,
+      store,
+      now: () => new Date("2026-12-21T12:00:05.000Z"),
+    });
+    reconnector.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(store.list()).toHaveLength(1);
+    expect(store.list()[0]).toMatchObject({
+      address: "192.168.1.24:37055",
+      serial: "R5CT1234ABCD",
+      enabled: true,
+    });
+    expect(runAdb).toHaveBeenCalledWith(["-s", "192.168.1.24:37055", "shell", "getprop", "ro.serialno"], {
+      timeoutMs: 8000,
+    });
+    reconnector.stop();
+  });
+
+  it("leaves a phone alone that adb already reaches through its network name", async () => {
+    vi.useFakeTimers();
+    const store = new WifiDeviceStore(memoryFile());
+    store.remember("192.168.1.20:37055");
+    store.setSerial("192.168.1.20:37055", "R5CT1234ABCD");
+    const runAdb = vi.fn<AdbRunner>(async (args) =>
+      Buffer.from(args[0] === "devices" ? deviceTable(["adb-R5CT1234ABCD-AbCdEf._adb-tls-connect._tcp"]) : ""),
+    );
+    const reconnector = new WifiReconnector({ runAdb, store });
+    reconnector.start();
+    await vi.advanceTimersByTimeAsync(WIFI_CHECK_INTERVAL_MS + 1);
+    expect(runAdb.mock.calls.every(([args]) => args[0] === "devices")).toBe(true);
+    reconnector.stop();
+  });
+
+  it("asks for the serial again when the phone did not answer the first time", async () => {
+    vi.useFakeTimers();
+    const store = new WifiDeviceStore(memoryFile());
+    store.remember("192.168.1.20:5555");
+    let asked = 0;
+    const runAdb = vi.fn<AdbRunner>(async (args) => {
+      if (args[0] === "devices") return Buffer.from(deviceTable(["192.168.1.20:5555"]));
+      asked += 1;
+      if (asked === 1) throw new Error("timed out");
+      return Buffer.from("R5CT1234ABCD\n");
+    });
+    const reconnector = new WifiReconnector({ runAdb, store });
+    await reconnector.checkNow();
+    expect(store.find("192.168.1.20:5555")?.serial).toBeUndefined();
+    await reconnector.checkNow();
+    expect(store.find("192.168.1.20:5555")?.serial).toBe("R5CT1234ABCD");
     reconnector.stop();
   });
 

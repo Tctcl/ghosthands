@@ -92,6 +92,7 @@ describe("diagnoseConnection", () => {
     expect(diagnostics[0]).toMatchObject({ id: "wifi_dropped", serial: "192.168.1.20:5555" });
     expect(diagnostics[0]?.detail).toContain("Connection refused");
     expect(diagnostics[0]?.steps.join(" ")).toContain("same Wi-Fi network");
+    expect(diagnostics[0]?.steps.join(" ")).toContain("when the phone restarts");
   });
 
   it("does not report a remembered Wi-Fi device that is ready", () => {

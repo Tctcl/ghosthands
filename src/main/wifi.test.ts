@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { AdbRunner } from "./adb.js";
-import { pairAndConnect, parseConnectOutput, parsePairOutput } from "./wifi.js";
+import { pairAndConnect, parseConnectOutput, parseDeviceSerial, parsePairOutput } from "./wifi.js";
 
 describe("parsePairOutput", () => {
   it("reads a successful pairing line with the address and guid", () => {
@@ -36,6 +36,21 @@ describe("parseConnectOutput", () => {
   it("reports failed connection text even though adb exits with code 0", () => {
     expect(parseConnectOutput("failed to connect to '192.168.1.20:5555': Connection refused").ok).toBe(false);
     expect(parseConnectOutput("unable to connect to 192.168.1.20:5555: No route to host").ok).toBe(false);
+  });
+});
+
+describe("parseDeviceSerial", () => {
+  it("reads the first line of getprop ro.serialno and trims it", () => {
+    expect(parseDeviceSerial("R5CT1234ABCD\r\n")).toBe("R5CT1234ABCD");
+    expect(parseDeviceSerial("  R5CT1234ABCD  \n")).toBe("R5CT1234ABCD");
+  });
+
+  it("rejects empty, multi-word and odd output", () => {
+    expect(parseDeviceSerial("")).toBeUndefined();
+    expect(parseDeviceSerial("\n")).toBeUndefined();
+    expect(parseDeviceSerial("error: device offline\n")).toBeUndefined();
+    expect(parseDeviceSerial("two words\n")).toBeUndefined();
+    expect(parseDeviceSerial(`${"X".repeat(65)}\n`)).toBeUndefined();
   });
 });
 

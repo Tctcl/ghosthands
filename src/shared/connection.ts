@@ -146,8 +146,9 @@ export function diagnoseConnection(input: ConnectionCheckInput): ConnectionDiagn
       detail,
       steps: [
         "Keep the phone on the same Wi-Fi network as this PC, and keep Wireless debugging on.",
-        "Open Settings, Developer options, Wireless debugging to check the phone's IP address and connect port. The port changes when Wireless debugging is turned off and on.",
-        "Ghosthands retries enabled Wi-Fi devices on its own. Turn the device off and on under Remembered Wi-Fi devices to retry now, or pair it again in Rescue mode if its address changed.",
+        "Wireless debugging turns off when the phone restarts. Turn it back on in Settings, Developer options, Wireless debugging, and Ghosthands reconnects by itself.",
+        "The connect port changes when Wireless debugging is turned off and on. Ghosthands looks the phone up on the network by its serial, so you don't need to enter the new port.",
+        "Turn Reconnect off and on under Remembered Wi-Fi devices to retry now, or pair the phone again if it still doesn't connect.",
       ],
     });
   }

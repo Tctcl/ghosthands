@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import type { WifiDevice } from "../shared/wifi.js";
-import { isWifiAddress } from "../shared/wifi.js";
+import { isDeviceSerial, isWifiAddress } from "../shared/wifi.js";
 
 /** Where remembered Wi-Fi devices are kept. Tests pass an in-memory file. */
 export interface WifiDeviceFile {
@@ -24,6 +24,8 @@ function parseRecord(value: unknown): WifiDevice | undefined {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined;
   const address = "address" in value ? value.address : undefined;
   if (typeof address !== "string" || !isWifiAddress(address)) return undefined;
+  const serial = "serial" in value ? value.serial : undefined;
+  if (serial !== undefined && (typeof serial !== "string" || !isDeviceSerial(serial))) return undefined;
   const enabled = "enabled" in value ? value.enabled : true;
   if (typeof enabled !== "boolean") return undefined;
   const lastConnectedAt = "lastConnectedAt" in value ? value.lastConnectedAt : undefined;
@@ -32,6 +34,7 @@ function parseRecord(value: unknown): WifiDevice | undefined {
   if (lastError !== undefined && typeof lastError !== "string") return undefined;
   return {
     address,
+    ...(serial === undefined ? {} : { serial }),
     enabled,
     ...(lastConnectedAt === undefined ? {} : { lastConnectedAt }),
     ...(lastError === undefined ? {} : { lastError }),
@@ -67,7 +70,7 @@ export function serializeWifiDevices(devices: readonly WifiDevice[]): string {
 
 /**
  * Remembers paired Wi-Fi devices (`ip:port`) across restarts, with one toggle
- * per device for automatic reconnection.
+ * per device for automatic reconnection and the phone's serial when known.
  */
 export class WifiDeviceStore {
   private devices: WifiDevice[];
@@ -88,11 +91,13 @@ export class WifiDeviceStore {
     return found === undefined ? undefined : { ...found };
   }
 
-  /** Stores a paired device and turns automatic reconnection on for it. */
+  /** Stores a paired device and turns automatic reconnection on for it, keeping its serial when known. */
   remember(address: string): WifiDevice {
     if (!isWifiAddress(address)) throw new Error(`Not a Wi-Fi device address: ${address}`);
+    const existing = this.devices.find((device) => device.address === address);
     const record: WifiDevice = {
       address,
+      ...(existing?.serial === undefined ? {} : { serial: existing.serial }),
       enabled: true,
       lastConnectedAt: this.now().toISOString(),
     };
@@ -101,6 +106,48 @@ export class WifiDeviceStore {
     else this.devices = this.devices.map((device, i) => (i === index ? record : device));
     this.save();
     return { ...record };
+  }
+
+  /** Stores the phone's hardware serial so it can be found again when its connect port changes. */
+  setSerial(address: string, serial: string): WifiDevice | undefined {
+    if (!isDeviceSerial(serial)) return undefined;
+    const index = this.devices.findIndex((device) => device.address === address);
+    if (index === -1) return undefined;
+    const existing = this.devices[index];
+    if (existing === undefined) return undefined;
+    if (existing.serial === serial) return { ...existing };
+    const updated: WifiDevice = { ...existing, serial };
+    this.devices = this.devices.map((device, i) => (i === index ? updated : device));
+    this.save();
+    return { ...updated };
+  }
+
+  /**
+   * Moves a remembered device to a new address after the phone's connect port
+   * changed. When the new address is already remembered, this record is folded
+   * into that one (filling in its serial when missing) and removed.
+   */
+  relocate(address: string, nextAddress: string): WifiDevice | undefined {
+    if (!isWifiAddress(nextAddress)) throw new Error(`Not a Wi-Fi device address: ${nextAddress}`);
+    const existing = this.devices.find((device) => device.address === address);
+    if (existing === undefined) return undefined;
+    if (address === nextAddress) return { ...existing };
+    const target = this.devices.find((device) => device.address === nextAddress);
+    if (target !== undefined) {
+      const merged: WifiDevice = {
+        ...target,
+        ...(target.serial !== undefined || existing.serial === undefined ? {} : { serial: existing.serial }),
+      };
+      this.devices = this.devices
+        .filter((device) => device.address !== address)
+        .map((device) => (device.address === nextAddress ? merged : device));
+      this.save();
+      return { ...merged };
+    }
+    const moved: WifiDevice = { ...existing, address: nextAddress };
+    this.devices = this.devices.map((device) => (device.address === address ? moved : device));
+    this.save();
+    return { ...moved };
   }
 
   setEnabled(address: string, enabled: boolean): WifiDevice | undefined {
@@ -128,6 +175,7 @@ export class WifiDeviceStore {
     const nextError = patch.lastError === undefined ? existing.lastError : (patch.lastError ?? undefined);
     const updated: WifiDevice = {
       address: existing.address,
+      ...(existing.serial === undefined ? {} : { serial: existing.serial }),
       enabled: existing.enabled,
       ...(lastConnectedAt === undefined ? {} : { lastConnectedAt }),
       ...(nextError === undefined ? {} : { lastError: nextError }),

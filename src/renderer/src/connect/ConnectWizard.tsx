@@ -19,7 +19,7 @@ import {
   type UsbDetectResult,
 } from "../../../shared/connect.js";
 import { connectionKind, displayName, isReady, type Device } from "../../../shared/devices.js";
-import type { WifiDevice } from "../../../shared/wifi.js";
+import { findWifiServiceForSerial, type WifiDevice } from "../../../shared/wifi.js";
 import { generateQrCredentials } from "./credentials.js";
 import { encodeQr, qrSvgPath } from "./qr.js";
 
@@ -86,6 +86,8 @@ export function ConnectWizard({
   const [switchStatus, setSwitchStatus] = useState<{ readonly ok: boolean; readonly text: string }>();
   const [wifiDevices, setWifiDevices] = useState<readonly WifiDevice[]>([]);
   const [wifiError, setWifiError] = useState<string>();
+  const [foundBusy, setFoundBusy] = useState<string>();
+  const [foundStatus, setFoundStatus] = useState<{ readonly ok: boolean; readonly text: string }>();
 
   const [manualAddress, setManualAddress] = useState("");
   const [manualBusy, setManualBusy] = useState(false);
@@ -452,6 +454,26 @@ export function ConnectWizard({
       setWifiDevices(await window.ghosthands.forgetWifiDevice(address));
     } catch (error) {
       setWifiError(errorText(error));
+    }
+  };
+
+  const connectFound = async (address: string): Promise<void> => {
+    setFoundBusy(address);
+    setFoundStatus(undefined);
+    try {
+      const outcome = await window.ghosthands.connectManual({ address });
+      appendRaw(outcome.raw);
+      if (outcome.ok) {
+        setFoundStatus({ ok: true, text: outcome.message ?? `Connected to ${address}.` });
+        void refreshDevices();
+        void refreshWifiDevices();
+      } else {
+        setFoundStatus({ ok: false, text: outcome.error ?? `Could not connect to ${address}.` });
+      }
+    } catch (error) {
+      setFoundStatus({ ok: false, text: errorText(error) });
+    } finally {
+      setFoundBusy(undefined);
     }
   };
 
@@ -852,29 +874,56 @@ export function ConnectWizard({
                     <p className="small muted">No remembered Wi-Fi devices yet. Paired phones appear here and reconnect on their own.</p>
                   ) : (
                     <ul className="connect-wifi-list">
-                      {wifiDevices.map((wifi) => (
-                        <li key={wifi.address} className="connect-wifi-row">
-                          <label className="small connect-wifi-toggle">
-                            <input
-                              type="checkbox"
-                              checked={wifi.enabled}
-                              onChange={(event) => void toggleWifi(wifi.address, event.target.checked)}
-                            />
-                            Reconnect
-                          </label>
-                          <span className="code">{wifi.address}</span>
-                          <button
-                            type="button"
-                            className="link-button danger"
-                            onClick={() => void forgetWifi(wifi.address)}
-                            aria-label={`Forget ${wifi.address}`}
-                          >
-                            Forget
-                          </button>
-                        </li>
-                      ))}
+                      {wifiDevices.map((wifi) => {
+                        const seen =
+                          wifi.serial === undefined ? undefined : findWifiServiceForSerial(mdnsServices, wifi.serial);
+                        const elsewhere = seen !== undefined && seen.address !== wifi.address ? seen.address : undefined;
+                        return (
+                          <li key={wifi.address} className="connect-wifi-row">
+                            <label className="small connect-wifi-toggle">
+                              <input
+                                type="checkbox"
+                                checked={wifi.enabled}
+                                onChange={(event) => void toggleWifi(wifi.address, event.target.checked)}
+                              />
+                              Reconnect
+                            </label>
+                            <span className="code">{wifi.address}</span>
+                            {elsewhere !== undefined && (
+                              <span className="small muted connect-wifi-found">
+                                Found at <span className="code">{elsewhere}</span>{" "}
+                                <button
+                                  type="button"
+                                  className="link-button"
+                                  disabled={foundBusy === elsewhere}
+                                  onClick={() => void connectFound(elsewhere)}
+                                >
+                                  {foundBusy === elsewhere ? "Connecting" : "Connect"}
+                                </button>
+                              </span>
+                            )}
+                            <button
+                              type="button"
+                              className="link-button danger"
+                              onClick={() => void forgetWifi(wifi.address)}
+                              aria-label={`Forget ${wifi.address}`}
+                            >
+                              Forget
+                            </button>
+                          </li>
+                        );
+                      })}
                     </ul>
                   )}
+                  {foundStatus !== undefined && (
+                    <p className={foundStatus.ok ? "small connect-success" : "small error-text"} role="status">
+                      {foundStatus.text}
+                    </p>
+                  )}
+                  <p className="small muted">
+                    Wireless debugging turns off when the phone restarts. Turn it back on and Ghosthands reconnects by
+                    itself, with no new address to type.
+                  </p>
                 </div>
 
                 <details className="connect-advanced">

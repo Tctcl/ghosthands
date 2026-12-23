@@ -1,4 +1,5 @@
 import type { RescueActionResult, WifiPairInput } from "../shared/rescue.js";
+import { isDeviceSerial } from "../shared/wifi.js";
 import type { AdbRunner } from "./adb.js";
 
 export interface PairOutcome {
@@ -16,6 +17,12 @@ export function parsePairOutput(output: string): PairOutcome {
   }
   if (text === "") return { ok: false, message: "adb pair returned no output." };
   return { ok: false, message: text };
+}
+
+/** Parses `adb shell getprop ro.serialno` into the phone's hardware serial, or undefined. */
+export function parseDeviceSerial(output: string): string | undefined {
+  const line = output.split(/\r?\n/, 1)[0]?.trim() ?? "";
+  return isDeviceSerial(line) ? line : undefined;
 }
 
 /** Parse `adb connect host:port`. adb exits 0 even when the connection fails, so read the text. */

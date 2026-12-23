@@ -1,6 +1,8 @@
 import { isReady } from "../shared/devices.js";
+import { findWifiServiceForSerial, isMdnsNameForSerial, type WifiDevice } from "../shared/wifi.js";
 import { listDevices, type AdbRunner } from "./adb.js";
-import { parseConnectOutput } from "./wifi.js";
+import { listMdnsServices } from "./connect/mdns.js";
+import { parseConnectOutput, parseDeviceSerial } from "./wifi.js";
 import type { WifiDeviceStore } from "./wifi-store.js";
 
 /** Delays after failed `adb connect` attempts, the last one repeating. */
@@ -23,9 +25,17 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+interface ConnectAttempt {
+  readonly ok: boolean;
+  readonly address: string;
+  readonly message: string;
+}
+
 /**
  * Reconnects remembered Wi-Fi devices with `adb connect` on start and after drops.
- * Each enabled device backs off on its own; a ready device is left alone.
+ * When a device's saved address stops working but its hardware serial is known,
+ * it looks the phone up in `adb mdns services` and moves the record to the new
+ * address. Each enabled device backs off on its own; a ready device is left alone.
  */
 export class WifiReconnector {
   private readonly now: () => Date;
@@ -37,6 +47,7 @@ export class WifiReconnector {
   private pending = false;
   private readonly attempts = new Map<string, number>();
   private readonly nextAttemptAt = new Map<string, number>();
+  private readonly serialAttempted = new Set<string>();
 
   constructor(private readonly options: WifiReconnectorOptions) {
     this.now = options.now ?? (() => new Date());
@@ -61,6 +72,7 @@ export class WifiReconnector {
   retryNow(address: string): void {
     this.attempts.delete(address);
     this.nextAttemptAt.delete(address);
+    this.serialAttempted.delete(address);
     if (!this.running) return;
     if (this.busy) this.pending = true;
     else this.arm(0);
@@ -70,6 +82,7 @@ export class WifiReconnector {
   cancel(address: string): void {
     this.attempts.delete(address);
     this.nextAttemptAt.delete(address);
+    this.serialAttempted.delete(address);
   }
 
   /** Runs one check immediately. Tests call this without timers; the app uses start(). */
@@ -103,9 +116,14 @@ export class WifiReconnector {
         const ready = new Set(devices.filter(isReady).map((device) => device.serial));
         for (const record of enabled) {
           const address = record.address;
-          if (ready.has(address)) {
+          const serial = record.serial;
+          // Connecting by address as well would list the same phone twice.
+          const readyByName =
+            serial !== undefined && [...ready].some((name) => isMdnsNameForSerial(name, serial));
+          if (ready.has(address) || readyByName) {
             this.attempts.delete(address);
             this.nextAttemptAt.delete(address);
+            if (record.serial === undefined) await this.learnSerial(record);
             if (record.lastError !== undefined) {
               this.options.store.setStatus(address, {
                 lastConnectedAt: this.now().toISOString(),
@@ -117,16 +135,23 @@ export class WifiReconnector {
             continue;
           }
           if (!this.isDue(address)) continue;
-          const outcome = await this.connect(address);
+          const outcome = await this.connect(record);
           if (outcome.ok) {
             this.attempts.delete(address);
             this.nextAttemptAt.delete(address);
-            this.options.store.setStatus(address, {
+            this.attempts.delete(outcome.address);
+            this.nextAttemptAt.delete(outcome.address);
+            let connectedAddress = outcome.address;
+            if (connectedAddress !== address) {
+              this.options.store.relocate(address, connectedAddress);
+              this.options.log?.(`Wi-Fi device ${address} is now at ${connectedAddress}.`);
+            }
+            this.options.store.setStatus(connectedAddress, {
               lastConnectedAt: this.now().toISOString(),
               lastError: null,
             });
-            this.options.onConnected?.(address);
-            this.options.log?.(`Connected to Wi-Fi device ${address}.`);
+            this.options.onConnected?.(connectedAddress);
+            this.options.log?.(`Connected to Wi-Fi device ${connectedAddress}.`);
           } else {
             this.noteFailure(address, outcome.message);
           }
@@ -160,13 +185,67 @@ export class WifiReconnector {
     this.options.log?.(`Could not connect to Wi-Fi device ${address}: ${message} Retrying in ${delay} ms.`);
   }
 
-  private async connect(address: string): Promise<{ readonly ok: boolean; readonly message: string }> {
+  /** Tries the saved address first, then once more at the phone's current mDNS address. */
+  private async connect(record: WifiDevice): Promise<ConnectAttempt> {
+    const direct = await this.tryConnect(record.address);
+    if (direct.ok) return { ok: true, address: record.address, message: direct.message };
+    if (record.serial !== undefined) {
+      const found = await this.findCurrentAddress(record.serial);
+      if (found !== undefined && found !== record.address) {
+        const retry = await this.tryConnect(found);
+        if (retry.ok) return { ok: true, address: found, message: retry.message };
+      }
+    }
+    return { ok: false, address: record.address, message: direct.message };
+  }
+
+  private async tryConnect(address: string): Promise<{ readonly ok: boolean; readonly message: string }> {
     try {
       const output = await this.options.runAdb(["connect", address], { timeoutMs: 20_000 });
       const parsed = parseConnectOutput(output.toString("utf8"));
       return { ok: parsed.ok, message: parsed.message };
     } catch (error) {
       return { ok: false, message: errorMessage(error) };
+    }
+  }
+
+  private async findCurrentAddress(serial: string): Promise<string | undefined> {
+    const result = await listMdnsServices(this.options.runAdb);
+    if (!result.ok) return undefined;
+    return findWifiServiceForSerial(result.services, serial)?.address;
+  }
+
+  /**
+   * Asks a connected phone for its hardware serial so later reconnects survive a
+   * changed port. Also folds a stale duplicate record for the same phone into
+   * the record at the live address.
+   */
+  private async learnSerial(record: WifiDevice): Promise<void> {
+    const address = record.address;
+    if (this.serialAttempted.has(address)) return;
+    this.serialAttempted.add(address);
+    let output: string;
+    try {
+      output = (
+        await this.options.runAdb(["-s", address, "shell", "getprop", "ro.serialno"], { timeoutMs: 8000 })
+      ).toString("utf8");
+    } catch {
+      // The phone may be busy; ask again at the next check.
+      this.serialAttempted.delete(address);
+      return;
+    }
+    const serial = parseDeviceSerial(output);
+    if (serial === undefined) return;
+    this.options.store.setSerial(address, serial);
+    const duplicate = this.options.store
+      .list()
+      .find((device) => device.address !== address && device.serial === serial);
+    if (duplicate !== undefined) {
+      this.options.store.relocate(duplicate.address, address);
+      this.attempts.delete(duplicate.address);
+      this.nextAttemptAt.delete(duplicate.address);
+      this.serialAttempted.delete(duplicate.address);
+      this.options.log?.(`Wi-Fi device ${duplicate.address} is now at ${address}.`);
     }
   }
 
