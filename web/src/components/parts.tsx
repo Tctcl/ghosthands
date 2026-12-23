@@ -50,7 +50,7 @@ export function Footer() {
           <a href={imprintUrl}>Impressum</a>
         </nav>
       </div>
-      <p className="wrap fine">© 2026 Luke Hohlin (tctcl). A <a href="https://tctcl.dev">Tctcl Labs</a> release.</p>
+      <p className="wrap fine">© 2026 Luke Hohlin (<a href="https://tctcl.de/">tctcl</a>). A <a href="https://tctcl.dev/">Tctcl Labs</a> release.</p>
     </footer>
   );
 }
