@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { ActivityEntry } from "../../shared/agents.js";
 import type { DeviceLook } from "../../shared/looks.js";
 import { defaultDeviceLook, deviceColorValue } from "../../shared/looks.js";
+import { EvidenceViewer } from "./evidence/EvidenceViewer";
 import { Icon } from "./Icons";
 import { lookIcon } from "./lookUtils";
 import {
@@ -36,8 +37,28 @@ export function ActivityTimeline({
   readonly lookFor?: ((serial: string, deviceName: string) => DeviceLook) | undefined;
 }) {
   const [filter, setFilter] = useState<TimelineFilter>("all");
+  const [viewerEntry, setViewerEntry] = useState<ActivityEntry>();
+  const [clearing, setClearing] = useState(false);
+  const [clearStatus, setClearStatus] = useState<string>();
   const rows = filterTimeline(activity, filter);
   const latest = activity[0];
+  const hasPictures = activity.some((entry) => entry.hasPicture === true);
+
+  const clearPictures = (): void => {
+    if (clearing) return;
+    setClearing(true);
+    setClearStatus(undefined);
+    void window.ghosthands.clearEvidencePictures().then(
+      () => {
+        setClearing(false);
+        setClearStatus("Pictures cleared.");
+      },
+      () => {
+        setClearing(false);
+        setClearStatus("Could not clear the pictures.");
+      },
+    );
+  };
 
   const deviceLook = (entry: ActivityEntry): DeviceLook =>
     lookFor?.(entry.serial, entry.deviceName) ?? defaultDeviceLook(entry.serial, entry.deviceName, "android");
@@ -85,6 +106,19 @@ export function ActivityTimeline({
             ))}
           </div>
         )}
+
+        <span className="tl-head-actions">
+          {clearStatus !== undefined && (
+            <span className="small muted tl-clear-status" role="status">
+              {clearStatus}
+            </span>
+          )}
+          {hasPictures && (
+            <button type="button" className="btn xs tl-clear" disabled={clearing} onClick={clearPictures}>
+              {clearing ? "Clearing" : "Clear pictures"}
+            </button>
+          )}
+        </span>
       </div>
 
       {!collapsed && (
@@ -110,9 +144,20 @@ export function ActivityTimeline({
                     {timelineActorLabel(entry)}
                   </span>
                   <span className="tl-action">
-                    {readableAction(entry)}
-                    {entry.display !== undefined && entry.display !== "main" && entry.display !== "switch-screen" && (
-                      <span className="tl-display"> · {entry.display}</span>
+                    <span className="tl-action-text">
+                      {readableAction(entry)}
+                      {entry.display !== undefined && entry.display !== "main" && entry.display !== "switch-screen" && (
+                        <span className="tl-display"> · {entry.display}</span>
+                      )}
+                    </span>
+                    {entry.hasPicture === true && entry.id !== undefined && (
+                      <button
+                        type="button"
+                        className="btn xs tl-evidence-btn"
+                        onClick={() => setViewerEntry(entry)}
+                      >
+                        Show what it saw
+                      </button>
                     )}
                   </span>
                   <span className="tl-device">
@@ -127,6 +172,14 @@ export function ActivityTimeline({
             })
           )}
         </div>
+      )}
+      {viewerEntry !== undefined && (
+        <EvidenceViewer
+          entry={viewerEntry}
+          activity={activity}
+          onNavigate={setViewerEntry}
+          onClose={() => setViewerEntry(undefined)}
+        />
       )}
     </footer>
   );

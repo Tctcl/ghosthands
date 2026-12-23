@@ -174,6 +174,13 @@ import type { ClientEnv, ClientPlatform, McpConnection } from "./clients/clients
 import { actionLogInfo, clearActionLog } from "./action-log.js";
 import { DEFAULT_APP_SETTINGS, appSettingsSchema, type AppSettings } from "../shared/settings.js";
 import {
+  EVIDENCE_NOT_KEPT_MESSAGE,
+  evidenceIdSchema,
+  type EvidencePictureResult,
+  type EvidenceSaveResult,
+} from "../shared/evidence.js";
+import { EvidenceStore } from "./agents/evidence.js";
+import {
   configureClients,
   detectClients,
   nodeConfigureFs,
@@ -303,6 +310,7 @@ const pinCipher: SecretCipher = {
 const devicePinStore = new DevicePinStore(nodePinFile(join(dataDir, "device-pins.json")), pinCipher);
 const looksStore = new LookStore(nodeLooksFile(join(dataDir, "device-looks.json")));
 let appSettings: AppSettings = settingsStore.get();
+const evidenceStore = new EvidenceStore({ keep: appSettings.evidence.keep });
 const speechDetection = detectSpeech({
   platform: process.platform,
   pathEnv: readPathEnv(),
@@ -1142,6 +1150,7 @@ app.on("will-quit", () => {
   phoneMicService.stopAll();
   phoneSpeakerService.stopAll();
   screens.stopAll();
+  evidenceStore.clear();
 });
 
 app.on("window-all-closed", () => {
@@ -1174,12 +1183,54 @@ ipcMain.handle(IPC.settingsSet, (event, raw: unknown): SettingsUpdateResult => {
   if (!parsed.success) return { ok: false, error: firstIssue(parsed.error) };
   try {
     appSettings = settingsStore.set(parsed.data);
+    evidenceStore.setKeep(appSettings.evidence.keep);
     screens.setVideoOptions(appSettings.video);
     camera.setDeviceNames(appSettings.audio.cameraName, appSettings.audio.micName);
     return { ok: true, settings: appSettings };
   } catch (error) {
     return { ok: false, error: `Could not save settings: ${errorText(error)}` };
   }
+});
+
+ipcMain.handle(IPC.evidencePicture, (event, raw: unknown): EvidencePictureResult => {
+  if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
+  const parsed = evidenceIdSchema.safeParse(raw);
+  if (!parsed.success) return { ok: false, error: "Not allowed." };
+  const picture = evidenceStore.get(parsed.data);
+  if (picture === undefined) return { ok: false, error: EVIDENCE_NOT_KEPT_MESSAGE };
+  return { ok: true, jpeg: picture.jpeg };
+});
+
+ipcMain.handle(IPC.evidenceSave, async (event, raw: unknown): Promise<EvidenceSaveResult> => {
+  if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
+  const parsed = evidenceIdSchema.safeParse(raw);
+  if (!parsed.success) return { ok: false, error: "Not allowed." };
+  const picture = evidenceStore.get(parsed.data);
+  if (picture === undefined) return { ok: false, error: EVIDENCE_NOT_KEPT_MESSAGE };
+  const safeAgent = picture.agentName.replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^-+|-+$/g, "") || "agent";
+  const stamp = picture.time.replace(/[:.]/g, "-").replace(/[^A-Za-z0-9_-]+/g, "");
+  const options = {
+    title: "Save the picture",
+    defaultPath: `ghosthands-${safeAgent}-${stamp}.jpg`,
+    filters: [{ name: "JPEG image", extensions: ["jpg", "jpeg"] }],
+  };
+  const parent = BrowserWindow.getFocusedWindow();
+  try {
+    const picked = parent === null ? await dialog.showSaveDialog(options) : await dialog.showSaveDialog(parent, options);
+    const path = picked.filePath;
+    if (picked.canceled || path === undefined || path === "") {
+      return { ok: false, error: "No file was chosen.", cancelled: true };
+    }
+    writeFileSync(path, picture.jpeg);
+    return { ok: true, path };
+  } catch (error) {
+    return { ok: false, error: `Could not save the picture: ${errorText(error)}` };
+  }
+});
+
+ipcMain.handle(IPC.evidenceClear, (event): void => {
+  if (!isTrusted(event)) return;
+  evidenceStore.clear();
 });
 
 ipcMain.handle(IPC.logsInfo, (event): ActionLogInfo | undefined => {
@@ -1405,6 +1456,7 @@ hub = new AgentHub({
   admin: adminControl,
   control,
   pins: devicePinStore,
+  evidence: evidenceStore,
 });
 
 handleTokenCreated = () => hub.notifyState();

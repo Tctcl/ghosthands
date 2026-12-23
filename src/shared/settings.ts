@@ -52,9 +52,15 @@ export interface AudioDefaults {
   readonly micName: string;
 }
 
+export interface EvidenceDefaults {
+  /** Keep the pictures agents and scripts saw in memory for this run. */
+  readonly keep: boolean;
+}
+
 export interface AppSettings {
   readonly video: VideoDefaults;
   readonly audio: AudioDefaults;
+  readonly evidence: EvidenceDefaults;
 }
 
 export const DEFAULT_APP_SETTINGS: AppSettings = {
@@ -70,6 +76,9 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
     bufferMs: DEFAULT_AUDIO_BUFFER_MS,
     cameraName: DEFAULT_CAMERA_BASE_NAME,
     micName: DEFAULT_MIC_BASE_NAME,
+  },
+  evidence: {
+    keep: true,
   },
 };
 
@@ -112,6 +121,7 @@ export const appSettingsSchema: z.ZodType<AppSettings> = z
         micName: deviceBaseNameSchema,
       })
       .strict(),
+    evidence: z.object({ keep: z.boolean() }).strict(),
   })
   .strict();
 
@@ -123,8 +133,10 @@ export function parseStoredAppSettings(raw: unknown): AppSettings {
   const record = raw as Record<string, unknown>;
   const videoRaw = record["video"];
   const audioRaw = record["audio"];
+  const evidenceRaw = record["evidence"];
   const video = typeof videoRaw === "object" && videoRaw !== null && !Array.isArray(videoRaw) ? videoRaw as Record<string, unknown> : {};
   const audio = typeof audioRaw === "object" && audioRaw !== null && !Array.isArray(audioRaw) ? audioRaw as Record<string, unknown> : {};
+  const evidence = typeof evidenceRaw === "object" && evidenceRaw !== null && !Array.isArray(evidenceRaw) ? evidenceRaw as Record<string, unknown> : {};
 
   const maxSize = typeof video["maxSize"] === "number" && Number.isInteger(video["maxSize"]) && video["maxSize"] >= 0 && video["maxSize"] <= 7680
     ? video["maxSize"]
@@ -147,6 +159,7 @@ export function parseStoredAppSettings(raw: unknown): AppSettings {
   const micName = typeof audio["micName"] === "string" && deviceBaseNameSchema.safeParse(audio["micName"]).success
     ? audio["micName"].trim()
     : DEFAULT_APP_SETTINGS.audio.micName;
+  const keep = typeof evidence["keep"] === "boolean" ? evidence["keep"] : DEFAULT_APP_SETTINGS.evidence.keep;
 
   return {
     video: { maxSize, maxFps, bitRate, codec: "h264" },
@@ -157,6 +170,7 @@ export function parseStoredAppSettings(raw: unknown): AppSettings {
       cameraName,
       micName,
     },
+    evidence: { keep },
   };
 }
 

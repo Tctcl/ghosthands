@@ -566,12 +566,28 @@ export function ScriptApiSettings({ port }: { port: number | undefined }) {
   );
 }
 
-export function PrivacySettings() {
+export function PrivacySettings({
+  appSettings,
+  onSaveSettings,
+}: {
+  appSettings: AppSettings;
+  onSaveSettings: (settings: AppSettings) => Promise<SettingsUpdateResult>;
+}) {
   const [info, setInfo] = useState<ActionLogInfo>();
   const [error, setError] = useState<string>();
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<string>();
+  const [savingKeep, setSavingKeep] = useState(false);
+  const [keepError, setKeepError] = useState<string>();
+
+  const setKeep = async (keep: boolean): Promise<void> => {
+    setSavingKeep(true);
+    setKeepError(undefined);
+    const result = await onSaveSettings({ ...appSettings, evidence: { ...appSettings.evidence, keep } });
+    setSavingKeep(false);
+    if (!result.ok) setKeepError(result.error);
+  };
 
   const loadInfo = async (): Promise<void> => {
     try {
@@ -632,6 +648,31 @@ export function PrivacySettings() {
       <p className="body muted">
         Everything runs on this computer. Ghosthands has no account, no telemetry and no cloud service.
       </p>
+      <div className="settings-card">
+        <h3 className="label">What agents saw</h3>
+        <label className="switch-row">
+          <span className="switch-copy">
+            <span className="switch-title">Keep what agents saw</span>
+            <span className="switch-sub">
+              Keep the exact pictures agents and scripts saw in memory for this run, never on disk. The newest 60
+              pictures, at most 40 MB, stay until Ghosthands quits. Turning this off clears them now.
+            </span>
+          </span>
+          <input
+            className="switch-input"
+            type="checkbox"
+            checked={appSettings.evidence.keep}
+            disabled={savingKeep}
+            onChange={(event) => void setKeep(event.target.checked)}
+          />
+          <span className="switch" />
+        </label>
+        {keepError !== undefined && (
+          <p className="small error-text" role="alert">
+            {keepError}
+          </p>
+        )}
+      </div>
       <div className="settings-card">
         <h3 className="label">Action log location</h3>
         {error !== undefined && (

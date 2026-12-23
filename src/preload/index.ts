@@ -75,6 +75,7 @@ import type {
 import type { BroadcastInput, BroadcastOutcome, BroadcastTarget, ScreenEvent, ScreenQuality } from "../shared/screen.js";
 import type { WifiDevice } from "../shared/wifi.js";
 import type { AppSettings } from "../shared/settings.js";
+import type { EvidencePictureResult, EvidenceSaveResult } from "../shared/evidence.js";
 import type { LooksResult } from "../shared/looks.js";
 import type { OnboardingProgress } from "../shared/onboarding.js";
 import type { UpdateActionResult, UpdateSettings, UpdateState } from "../shared/updates.js";
@@ -240,6 +241,13 @@ const api: GhosthandsApi = {
 
   settingsGet: async () => (await ipcRenderer.invoke(IPC.settingsGet)) as AppSettings,
   settingsSet: async (settings) => (await ipcRenderer.invoke(IPC.settingsSet, settings)) as SettingsUpdateResult,
+  evidencePicture: async (id: string) =>
+    (await ipcRenderer.invoke(IPC.evidencePicture, id)) as EvidencePictureResult,
+  saveEvidencePicture: async (id: string) =>
+    (await ipcRenderer.invoke(IPC.evidenceSave, id)) as EvidenceSaveResult,
+  clearEvidencePictures: async () => {
+    await ipcRenderer.invoke(IPC.evidenceClear);
+  },
   looks: {
     list: async () => (await ipcRenderer.invoke(IPC.looksList)) as LooksResult,
     set: async (look) => (await ipcRenderer.invoke(IPC.looksSet, look)) as LooksResult,

@@ -17,7 +17,28 @@ describe("app settings", () => {
         cameraName: "Ghosthands Camera",
         micName: "Ghosthands Microphone",
       },
+      evidence: { keep: true },
     });
+  });
+
+  it("keeps pictures on by default and reads the setting tolerantly", () => {
+    expect(DEFAULT_APP_SETTINGS.evidence.keep).toBe(true);
+    expect(
+      appSettingsSchema.safeParse({
+        ...DEFAULT_APP_SETTINGS,
+        evidence: { keep: "yes" },
+      }).success,
+    ).toBe(false);
+    expect(parseStoredAppSettings({
+      ...DEFAULT_APP_SETTINGS,
+      evidence: { keep: false },
+    }).evidence.keep).toBe(false);
+    const old = parseStoredAppSettings({
+      video: DEFAULT_APP_SETTINGS.video,
+      audio: DEFAULT_APP_SETTINGS.audio,
+    });
+    expect(old.evidence.keep).toBe(true);
+    expect(parseStoredAppSettings({ evidence: { keep: "no" } }).evidence.keep).toBe(true);
   });
 
   it("validates names and audio choices", () => {

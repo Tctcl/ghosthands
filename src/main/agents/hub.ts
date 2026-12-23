@@ -173,6 +173,7 @@ import {
   type QuestionAgent,
 } from "./questions.js";
 import type { AskUserResult, QuestionReply } from "../../shared/questions.js";
+import type { EvidenceStore } from "./evidence.js";
 
 /** An error whose message is meant for the agent. */
 export class AgentError extends Error {
@@ -353,6 +354,8 @@ export interface HubDeps {
   readonly userClickWaitMs?: number;
   /** Saved lock screen PINs, read only by the main-process unlock flow. */
   readonly pins?: PinReader | undefined;
+  /** In-memory screenshots for the timeline viewer, when the setting is on. */
+  readonly evidence?: EvidenceStore | undefined;
 }
 
 /** Token and permission administration behind the admin actions. */
@@ -2875,7 +2878,10 @@ export class AgentHub {
             : undefined;
         return { device, jpeg: result, size, ...(warning === undefined ? {} : { warning }) };
       },
-      display === undefined ? undefined : { display },
+      {
+        ...(display === undefined ? {} : { display }),
+        picture: (result) => result.jpeg,
+      },
     );
   }
 
@@ -4023,6 +4029,8 @@ export class AgentHub {
       readonly wake?: boolean;
       /** Overrides summarize when the plain summary depends on the result. */
       readonly summary?: (result: T) => string;
+      /** The JPEG to keep for the viewer, when the call returns one. */
+      readonly picture?: (result: T) => Uint8Array | undefined;
     },
   ): Promise<T> {
     if (this.paused) throw new AgentError("The user paused all agents in Ghosthands. Wait until they resume.");
@@ -4031,6 +4039,7 @@ export class AgentHub {
     if (capability === "control") this.assertControlAvailable(agent, device);
     let ok = false;
     let summary = summarize(tool, args);
+    let picture: Uint8Array | undefined;
     try {
       if (options?.permission !== false) await this.permit(agent, device, capability, tool);
       if (this.paused) throw new AgentError("The user paused all agents in Ghosthands. Wait until they resume.");
@@ -4044,9 +4053,10 @@ export class AgentHub {
         : await work(device, display);
       ok = options?.ok === undefined ? true : options.ok(result);
       if (options?.summary !== undefined) summary = options.summary(result);
+      if (ok && options?.picture !== undefined) picture = options.picture(result);
       return result;
     } finally {
-      this.record(agent, device, tool, summary, ok, display);
+      this.record(agent, device, tool, summary, ok, display, picture);
     }
   }
 
@@ -4320,10 +4330,13 @@ export class AgentHub {
     summary: string,
     ok: boolean,
     display: string = MAIN_DISPLAY,
+    picture?: Uint8Array,
   ): void {
     const actor =
       agent.id === "user" ? "you" : agent.id.startsWith("script:") || agent.id.startsWith("named:") ? "script" : "agent";
-    const entry: ActivityEntry = {
+    const id = randomUUID();
+    const base: ActivityEntry = {
+      id,
       time: this.now().toISOString(),
       agentName: agent.nickname,
       slot: agent.slot,
@@ -4336,6 +4349,8 @@ export class AgentHub {
       summary,
       ok,
     };
+    const kept = picture !== undefined && this.deps.evidence?.keep(base, picture) === true;
+    const entry: ActivityEntry = kept ? { ...base, hasPicture: true } : base;
     this.deps.send({ kind: "activity", entry });
     this.deps.appendLog(JSON.stringify(entry));
   }

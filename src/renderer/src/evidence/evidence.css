@@ -1,0 +1,122 @@
+/* Picture viewer and timeline buttons. Colours, spacing and radii come from tokens.css. */
+
+.tl-head-actions {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex: none;
+}
+.tl-filters + .tl-head-actions {
+  margin-left: 0;
+}
+.tl-clear-status {
+  white-space: nowrap;
+}
+.tl-action {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  overflow: visible;
+  white-space: normal;
+}
+.tl-action-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tl-evidence-btn {
+  flex: none;
+  height: 22px;
+  padding: 0 6px;
+  font-size: 10px;
+}
+
+.evidence-backdrop {
+  z-index: 250;
+}
+.evidence-viewer {
+  width: min(760px, calc(100vw - 2 * var(--space-8)));
+  max-height: calc(100vh - 2 * var(--space-8));
+  gap: var(--space-2);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-pop), var(--shadow-tile);
+  color: var(--ink);
+}
+.evidence-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+.evidence-title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.evidence-title {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.evidence-swatch {
+  display: inline-block;
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+.evidence-meta {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+.evidence-stage {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 160px;
+  max-height: min(56vh, 560px);
+  padding: var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--ground);
+  overflow: hidden;
+}
+.evidence-image {
+  display: block;
+  max-width: 100%;
+  max-height: min(54vh, 540px);
+  width: auto;
+  height: auto;
+  border-radius: var(--radius-sm);
+  object-fit: contain;
+}
+.evidence-missing {
+  margin: 0;
+  text-align: center;
+}
+.evidence-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+.evidence-nav,
+.evidence-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.evidence-count {
+  white-space: nowrap;
+}

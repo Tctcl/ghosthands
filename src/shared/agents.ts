@@ -62,6 +62,8 @@ export interface AgentsState {
 export type ActivityActor = "you" | "agent" | "script";
 
 export interface ActivityEntry {
+  /** Unique id of the activity entry, used to link a kept screenshot picture. */
+  readonly id?: string;
   readonly time: string;
   /** The agent's nickname. "you" for the user's own actions. */
   readonly agentName: string;
@@ -81,6 +83,8 @@ export interface ActivityEntry {
   readonly held?: boolean;
   /** True when the global pause blocked this step. */
   readonly paused?: boolean;
+  /** True when the exact JPEG from this screenshot is kept in memory for the viewer. */
+  readonly hasPicture?: boolean;
 }
 
 /** What an agent may use on a device. Control implies view; camera, audio and clipboard are separate. */

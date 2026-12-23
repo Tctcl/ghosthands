@@ -119,7 +119,7 @@ export function SettingsPage({
               onLayoutAction={onLayoutAction}
               onShowSetup={onShowSetup}
             />
-            <PrivacySettings />
+            <PrivacySettings appSettings={appSettings} onSaveSettings={onSaveSettings} />
           </>
         )}
         {section === "devices" && <DevicesSettings looks={looks} now={now} adbError={adbError} />}

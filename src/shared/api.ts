@@ -92,6 +92,7 @@ import type { DeviceOrientation } from "./orientation.js";
 import type { DeviceLook, LooksResult } from "./looks.js";
 import type { WifiDevice } from "./wifi.js";
 import type { AppSettings } from "./settings.js";
+import type { EvidencePictureResult, EvidenceSaveResult } from "./evidence.js";
 import type { OnboardingProgress } from "./onboarding.js";
 import type { UpdateActionResult, UpdateSettings, UpdateState } from "./updates.js";
 import type {
@@ -399,6 +400,12 @@ export interface GhosthandsApi {
   settingsGet(): Promise<AppSettings>;
   /** Validates and saves video and audio defaults. */
   settingsSet(settings: AppSettings): Promise<SettingsUpdateResult>;
+  /** One kept screenshot picture by its activity entry id, or that it is no longer kept. */
+  evidencePicture(id: string): Promise<EvidencePictureResult>;
+  /** Saves one kept screenshot picture to a file the user chooses in the system dialog. */
+  saveEvidencePicture(id: string): Promise<EvidenceSaveResult>;
+  /** Drops every kept screenshot picture from memory. */
+  clearEvidencePictures(): Promise<void>;
   /** Remembered device looks by hardware id, mapped to connection serials. */
   looks: {
     list(): Promise<LooksResult>;
@@ -637,6 +644,9 @@ export const IPC = {
   clientsPreview: "clients:preview",
   settingsGet: "settings:get",
   settingsSet: "settings:set",
+  evidencePicture: "evidence:picture",
+  evidenceSave: "evidence:save",
+  evidenceClear: "evidence:clear",
   looksList: "looks:list",
   looksSet: "looks:set",
   looksForget: "looks:forget",
