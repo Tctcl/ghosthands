@@ -588,8 +588,16 @@ function loadRenderer(window: BrowserWindow, query?: Record<string, string>): vo
   }
 }
 
+/**
+ * The brand icon for windows when the app runs from the repo, where the program itself is Electron
+ * and shows its logo. Installed builds carry the icon in the program and do not ship build/.
+ */
+const windowIconFile = join(app.getAppPath(), "build", process.platform === "win32" ? "icon.ico" : "icon.png");
+const windowIcon = existsSync(windowIconFile) ? { icon: windowIconFile } : {};
+
 function createWindow(query?: Record<string, string>): BrowserWindow {
   const window = new BrowserWindow({
+    ...windowIcon,
     width: 1280,
     height: 800,
     minWidth: 900,
@@ -668,6 +676,7 @@ function createPopoutWindow(serial: string, display: string): BrowserWindow {
   const height = Math.max(220, landscape ? Math.round(720 / aspect) : 800);
   const width = Math.max(220, landscape ? 720 : Math.round(800 * aspect));
   const window = new BrowserWindow({
+    ...windowIcon,
     width,
     height,
     minWidth: 220,
