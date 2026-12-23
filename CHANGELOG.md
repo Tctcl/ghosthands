@@ -6,7 +6,7 @@
 ### Features
 
 * add a tray icon and notifications for waiting requests ([bc86685](https://github.com/Tctcl/ghosthands/commit/bc86685c57cc2d4a024730742818f955b750c233))
-* add Switch support, phone audio, virtual displays, device doctor ([2645a78](https://github.com/Tctcl/ghosthands/commit/2645a78b048f000cf37e567cd93ce06ac0b30cc7))
+* add phone audio, virtual displays, device doctor ([2645a78](https://github.com/Tctcl/ghosthands/commit/2645a78b048f000cf37e567cd93ce06ac0b30cc7))
 * agents over MCP with permissions, cursors and a shared token ([6af24c4](https://github.com/Tctcl/ghosthands/commit/6af24c4fd86505b075b27de1df31525c449bcb6b))
 * **agents:** control each agent on its own ([4126495](https://github.com/Tctcl/ghosthands/commit/4126495594123318fb8ac4ff40b720a58d811afc))
 * **agents:** let agents ask the user a question ([a1f468c](https://github.com/Tctcl/ghosthands/commit/a1f468ca0b20abc926d27ef9966bc50ca73a6cf4))
@@ -25,7 +25,6 @@
 * honest status labels, macro scheduling, fleet health, audio-only mode ([941287f](https://github.com/Tctcl/ghosthands/commit/941287fda7d2197f1444bb492b7b022c27467f9f))
 * live screens with input and clipboard ([e49ced5](https://github.com/Tctcl/ghosthands/commit/e49ced5ca6eaf136dfa844246c6cfea66e55b331))
 * macros, SDKs, and installers for Windows and Linux ([db4e217](https://github.com/Tctcl/ghosthands/commit/db4e2179733c48252d90b7c14fd25259f72bfc9d))
-* make 1.0 Android only, with Switch behind a flag ([c8f6c4e](https://github.com/Tctcl/ghosthands/commit/c8f6c4e94d0e80a2037828935efa44c6452548bf))
 * rebuild the UI as a panel canvas with in-app agents ([58c5a51](https://github.com/Tctcl/ghosthands/commit/58c5a512cabcaa81c54bd702f8d268d02b669563))
 * screen state, self-healing sessions and easier agent tools ([4771036](https://github.com/Tctcl/ghosthands/commit/47710362a905f28f80f50adf0c376b0e5c1da627))
 * script API, modes with Use mode, and one-click adb download ([7f98fca](https://github.com/Tctcl/ghosthands/commit/7f98fca9d16e6032000fed23cf22a7a926c99a74))
