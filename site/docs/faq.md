@@ -86,6 +86,21 @@ time an agent looks at or controls a device, Ghosthands asks you. Ctrl+Alt+P or 
 once. Every call is written to the action log, typed text is never logged, and agents get no shell tool and no PC
 clipboard access. See [Security](../security/) for the details.
 
+## How do I report a problem?
+
+Open **Settings**, **About** and click **Report a problem**, or press **Ctrl+K** and choose **Report a problem**. You
+can also use **Report a problem** on a crash notice, an error fallback or the **Report** link beside a failed screen
+or camera error. Describe what happened, then review the exact report text below it. It contains the app version, OS,
+install type, app language, adb version, uptime, connected phones (model, Android version, connection and state),
+running features and recent errors. Tick or untick **Include the app log** to include the last 200 redacted app log
+lines (at most 60 KB). The report has no names, serial numbers or addresses and is redacted before it is shown.
+
+Nothing is sent by itself. **Open on GitHub** copies the full report to your clipboard and opens the prefilled bug form
+in your browser; paste the copied report into the **Logs** field. GitHub issues are public. **Save as file** saves the
+report locally, and **Copy** copies it. The app log is local at `logs/app.log` in the app data folder; **Open log
+folder** is in **Settings**, **General**. Native crash dumps stay on your PC and are never attached; the report only
+says how many exist. See [Security](../security/) for what is logged and what is never logged.
+
 ## When will the planned features be ready?
 
 There are no promised dates. Ghosthands is early and changes often. The status table on the docs home page and the

@@ -23,6 +23,7 @@ import {
   type CameraStreamStatus,
 } from "../../shared/camera.js";
 import { displayName, isReady, type Device } from "../../shared/devices.js";
+import { ReportProblemLink } from "./diagnostics/ReportProblemLink";
 import type { CameraView } from "./useCamera";
 
 const STATUS_TEXT: Readonly<Record<string, string>> = {
@@ -453,7 +454,12 @@ export function CameraPage({
             Other programs see {cameraName} for the camera and {micName} for the microphone.
           </p>
 
-          {error !== undefined && <p className="error-text small">{error}</p>}
+          {error !== undefined && (
+            <p className="error-text small">
+              {error}
+              <ReportProblemLink what="The camera failed." />
+            </p>
+          )}
 
           <div className="camera-actions">
             {running ? (

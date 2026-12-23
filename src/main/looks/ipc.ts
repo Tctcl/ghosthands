@@ -2,6 +2,7 @@ import { ipcMain, type IpcMainEvent, type IpcMainInvokeEvent } from "electron";
 import { z } from "zod";
 import { IPC } from "../../shared/api.js";
 import { isReady, type Device } from "../../shared/devices.js";
+import { logError } from "../diagnostics/app-log.js";
 import {
   deviceLookSchema,
   hardwareIdSchema,
@@ -60,7 +61,7 @@ export function registerLooksIpc(options: LooksIpcOptions): void {
     } catch (error) {
       resolver.pruneAndroid([]);
       connectedSerials = new Set();
-      console.error("Could not list devices for looks:", error);
+      logError("adb", "Could not list devices for looks:", error);
       return;
     }
     resolver.pruneAndroid(devices.map((device) => device.serial));

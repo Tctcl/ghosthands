@@ -108,10 +108,44 @@ die Länge, nicht den Text. Was in einer Benachrichtigung oder Datei steht, land
 Benachrichtigungen gelesen wurden oder wie die Datei heißt und wohin sie kopiert wurde.
 
 Die Liste **Activity** im Fenster zeigt die letzten Einträge des laufenden Starts. Die Datei auf der Festplatte
-bleibt, bis du sie entfernst. Einen Button **Clear log** gibt es in der App noch nicht. Zum Leeren schließt du
-Ghosthands und löschst `logs/actions.jsonl` oder den ganzen Ordner `logs`. Ghosthands legt Ordner und Datei beim
-nächsten protokollierten Aufruf neu an. Die Datei während der laufenden App zu löschen ist nicht empfehlenswert;
-schließ die App vorher.
+bleibt, bis du sie entfernst. Unter **Settings**, **General**, **Action log location** gibt es **Clear log**; der
+Button löscht die Datei, sodass frühere Einträge nicht wiederhergestellt werden können. Ghosthands legt Ordner und
+Datei beim nächsten protokollierten Aufruf neu an. Die Datei während der laufenden App zu löschen ist nicht
+empfehlenswert; schließ die App vorher.
+
+## Protokolle und Berichte
+
+Ghosthands führt außerdem ein App-Protokoll unter `logs/app.log` im Datenordner der App, neben `logs/actions.jsonl`.
+Es protokolliert App-Start, adb- und Geräteänderungen, Meilensteine von Bildschirm-, Kamera- und Audiositzungen, den
+MCP-Server, Update-Prüfungen, Fehler und sauberes Beenden. Die neuesten Einträge bleiben erhalten, die Datei
+rotiert bei 1 MB und behält zwei ältere Dateien, und jede Zeile wird vor dem Schreiben unkenntlich gemacht: Bearer- und
+App-Tokens, PINs, Smartphone-Seriennummern, IP- und MAC-Adressen, E-Mail-Adressen, Benutzername und Home-Ordner des
+PCs, der Hostname des PCs und URL-Query-Zeichenketten werden ersetzt. Schlägt ein adb-Befehl fehl, steht nur der Befehl
+im Protokoll, nicht der übergebene Text oder Dateiname.
+
+Das App-Protokoll enthält nie getippten Text, Zwischenablage-, Benachrichtigungs- oder Dateiinhalte, Fragen und
+Antworten, Agenten-Prompts oder Bildschirminhalte. Es bleibt auf diesem PC, und weder Agenten noch Skripte können es
+lesen: Es gibt kein MCP-Tool, keine Route der Script-API und keine Aktion für das Protokoll oder einen Bericht.
+Unter **Settings**, **General** gibt es **Open log folder**.
+
+Um ein Problem zu melden, öffne **Settings**, **About** (oder drück **Strg+K** und wähle **Report a problem**, oder
+nutz den Button an einem Absturz-Hinweis oder einer Fehlermeldung). **What happened?** ist dein eigener Text. Der
+Bericht darunter listet App-Version, Betriebssystem, Installationsart, App-Sprache, adb-Version, Laufzeit, verbundene
+Smartphones mit Modell, Android-Version, Verbindung und Zustand, laufende Funktionen, letzte Fehler, die letzten 200
+Protokollzeilen (höchstens 60 KB oder keine, wenn du **Include the app log** abwählst), ob die letzte Sitzung
+unerwartet endete, und wie viele native Crash-Dumps es gibt. Crash-Dump-Dateien können Speicherinhalte enthalten und
+werden nie eingefügt; nur ihre Anzahl erscheint.
+
+Der Bericht wird noch einmal unkenntlich gemacht und enthält keine Namen, Seriennummern oder Adressen. GitHub-Issues
+sind öffentlich. Nichts wird automatisch hochgeladen: **Copy** und **Save as file** lassen ihn lokal, und
+**Open on GitHub** kopiert den vollständigen Bericht in deine Zwischenablage und öffnet das vorausgefüllte Bug-Formular
+im Browser. Füg den kopierten Bericht in das Feld **Logs** ein. Nur der Browser verbindet sich mit GitHub, und erst
+wenn du klickst.
+
+Ghosthands hält während des Betriebs eine Absturzmarkierung und entfernt sie bei sauberem Beenden, auch beim
+Herunterfahren oder Abmelden unter Windows. Ist sie beim nächsten Start noch da, zeigt das Fenster einen leisen
+Hinweis, dass Ghosthands beim letzten Mal unerwartet geschlossen wurde, mit **Report a problem** und **Dismiss**.
+Native Crash-Dumps bleiben auf diesem PC und werden nie hochgeladen.
 
 ## Der globale Pause-Kurzbefehl
 

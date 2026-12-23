@@ -85,6 +85,16 @@ import type { AppSettings } from "../shared/settings.js";
 import type { EvidencePictureResult, EvidenceSaveResult } from "../shared/evidence.js";
 import type { LooksResult } from "../shared/looks.js";
 import type { OnboardingProgress } from "../shared/onboarding.js";
+import type {
+  DiagnosticsEvent,
+  DiagnosticsStartup,
+  OpenLogFolderResult,
+  ProblemReportCopyResult,
+  ProblemReportOpenResult,
+  ProblemReportRequest,
+  ProblemReportResult,
+  ProblemReportSaveResult,
+} from "../shared/diagnostics.js";
 import type { UpdateActionResult, UpdateSettings, UpdateState } from "../shared/updates.js";
 import type {
   ConnectActionOutcome,
@@ -274,6 +284,24 @@ const api: GhosthandsApi = {
   },
   logsInfo: async () => (await ipcRenderer.invoke(IPC.logsInfo)) as ActionLogInfo | undefined,
   clearActionLog: async () => (await ipcRenderer.invoke(IPC.logsClear)) as ActionLogClearResult,
+  reportRendererError: (report) => {
+    try {
+      ipcRenderer.send(IPC.rendererError, report);
+    } catch {
+      // A window that is closing can fail to send; the app log keeps running.
+    }
+  },
+  diagnosticsStartup: async () => (await ipcRenderer.invoke(IPC.diagnosticsStartup)) as DiagnosticsStartup,
+  onDiagnosticsEvent: (listener) => subscribe<DiagnosticsEvent>(IPC.diagnosticsEvent, listener),
+  buildProblemReport: async (request: ProblemReportRequest) =>
+    (await ipcRenderer.invoke(IPC.problemReportBuild, request)) as ProblemReportResult,
+  openProblemOnGitHub: async (request: ProblemReportRequest) =>
+    (await ipcRenderer.invoke(IPC.problemReportOpen, request)) as ProblemReportOpenResult,
+  saveProblemReport: async (request: ProblemReportRequest) =>
+    (await ipcRenderer.invoke(IPC.problemReportSave, request)) as ProblemReportSaveResult,
+  copyProblemReport: async (request: ProblemReportRequest) =>
+    (await ipcRenderer.invoke(IPC.problemReportCopy, request)) as ProblemReportCopyResult,
+  openLogFolder: async () => (await ipcRenderer.invoke(IPC.openLogFolder)) as OpenLogFolderResult,
 
   listMacros: async () => (await ipcRenderer.invoke(IPC.macrosList)) as Macro[],
   createMacro: async (input) => (await ipcRenderer.invoke(IPC.macrosCreate, input)) as MacroResult,

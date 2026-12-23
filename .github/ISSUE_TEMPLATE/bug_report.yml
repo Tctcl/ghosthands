@@ -19,7 +19,7 @@ body:
     id: logs
     attributes:
       label: Logs
-      description: Output of `adb devices -l` and any error the app showed. Remove anything private.
+      description: "Paste the report from Ghosthands: Settings > About > Report a problem > Open on GitHub copies it to your clipboard. Remove anything private."
       render: text
   - type: input
     id: version

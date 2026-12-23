@@ -21,6 +21,7 @@ import {
 import type { AppSettings } from "../../shared/settings.js";
 import { displayName, isReady, type Device } from "../../shared/devices.js";
 import { backendDetail, DriverChecklist } from "./CameraPage";
+import { ReportProblemLink } from "./diagnostics/ReportProblemLink";
 import { currentCameraPrefs } from "./cameraPrefs";
 import type { CameraView } from "./useCamera";
 import { formatBitrate } from "./useScreenStats";
@@ -552,7 +553,12 @@ export function CameraPanel({
                 </button>
               )}
               {cameraRegisterMessage !== undefined && <p className="hint">{cameraRegisterMessage}</p>}
-              {cameraRegisterError !== undefined && <p className="error-text small">{cameraRegisterError}</p>}
+              {cameraRegisterError !== undefined && (
+                <p className="error-text small">
+                  {cameraRegisterError}
+                  <ReportProblemLink what="The virtual camera could not be set up." />
+                </p>
+              )}
               {info !== undefined && (info.virtualCamera.available !== true || info.virtualMic.available !== true) && (
                 <a className="doc-link small" href={info.virtualCamera.guideUrl ?? CAMERA_GUIDE_URL} target="_blank" rel="noreferrer">
                   Camera and audio setup guide
@@ -572,7 +578,12 @@ export function CameraPanel({
           </div>
         )}
 
-        {error !== undefined && <p className="error-text small">{error}</p>}
+        {error !== undefined && (
+          <p className="error-text small">
+            {error}
+            <ReportProblemLink what="The camera failed." />
+          </p>
+        )}
 
         <div className="panel-foot camera-foot">
           {running ? (

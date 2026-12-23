@@ -16,6 +16,7 @@ import {
   type ScreenInput,
 } from "../../shared/screen.js";
 import { AgentCursors } from "./AgentCursors";
+import { ReportProblemLink } from "./diagnostics/ReportProblemLink";
 import { forget, markDrawn } from "./capture";
 import { GameOverlay, type ScreenGameProps } from "./GameOverlay";
 import { screenLifecycle } from "./screenLifecycle";
@@ -453,6 +454,7 @@ function LiveScreen({
                   <button type="button" className="button" onClick={onRetry}>
                     Try again
                   </button>
+                  <ReportProblemLink what="The screen failed." />
                 </>
               ) : status.state === "stopped" ? (
                 <p className="body muted">The screen stopped.</p>

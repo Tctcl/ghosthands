@@ -140,6 +140,16 @@ import { pairWithQr } from "./connect/pair-qr.js";
 import { connectManual as connectWifiManual, switchWiredToWifi } from "./connect/switch-wifi.js";
 import { detectUsbDevices } from "./connect/usb.js";
 import { AgentHub, type AdminControl, type PhoneAudioControl } from "./agents/hub.js";
+import { logAdaptive, logError, logInfo } from "./diagnostics/app-log.js";
+import {
+  attachWindowDiagnostics,
+  initializeEarlyDiagnostics,
+  noteDevices,
+  registerDiagnostics,
+  traceCameraEvent,
+  traceDualCameraEvent,
+  traceScreenEvent,
+} from "./diagnostics/main.js";
 import { UnavailableAudioBackend, type AudioSinkBackend } from "./camera/backend.js";
 import { createCameraBackends } from "./camera/factory.js";
 import { spawnCommand } from "./camera/process.js";
@@ -299,6 +309,7 @@ if (!hasSingleInstanceLock) {
 if (hasSingleInstanceLock) {
 const config = loadConfig();
 const dataDir = app.getPath("userData");
+initializeEarlyDiagnostics(dataDir);
 const settingsStore = new SettingsStore(nodeSettingsFile(join(dataDir, "settings.json")));
 const pinCipher: SecretCipher = {
   encrypt: (text) => {
@@ -335,7 +346,7 @@ let directSpawnAdb = createAdbSpawner(adbPath);
 const runAdb: AdbRunner = (args, options) => directRunAdb(args, options);
 const identityResolver = new HardwareIdentityResolver({
   runAdb,
-  log: (line) => console.error(line),
+  log: (line) => logAdaptive("adb", line),
 });
 const spawnAdb: AdbSpawner = (args) => directSpawnAdb(args);
 const clientPlatform: ClientPlatform =
@@ -366,6 +377,7 @@ const control = new ControlManager(sendControlState);
 
 /** Screen errors feed the health view's last error, then go on to the window. */
 function handleScreenEvent(event: ScreenEvent): void {
+  traceScreenEvent(event);
   if (event.kind === "status") {
     if (event.status === "error") {
       hub.noteDeviceError(event.serial, event.message ?? "The screen stopped.");
@@ -388,20 +400,21 @@ const screens = new ScreenManager(
     connect: (port) => createConnection({ host: "127.0.0.1", port }),
     serverPath,
     serverVersion: scrcpyServer.version,
-    log: (line) => console.error(line),
+    log: (line) => logAdaptive("screen", line),
     forwards,
   },
   {
     emit: handleScreenEvent,
     // Only reached after the user pressed copy or cut in a screen: clipboard autosync is off.
     onDeviceClipboard: (_serial, text) => {
-      clipboard.writeText(text).catch((error: unknown) => console.error("Could not write the PC clipboard:", error));
+      clipboard.writeText(text).catch((error: unknown) => logError("window", "Could not write the PC clipboard:", error));
     },
   },
 );
 screens.setVideoOptions(appSettings.video);
 
 function sendCameraEvent(event: CameraEvent): void {
+  traceCameraEvent(event);
   presence?.handleCameraEvent(event);
   for (const window of BrowserWindow.getAllWindows()) {
     if (!window.isDestroyed()) window.webContents.send(IPC.cameraEvent, event);
@@ -409,6 +422,7 @@ function sendCameraEvent(event: CameraEvent): void {
 }
 
 function sendDualCameraEvent(event: DualCameraEvent): void {
+  traceDualCameraEvent(event);
   for (const window of BrowserWindow.getAllWindows()) {
     if (!window.isDestroyed()) window.webContents.send(IPC.dualCameraEvent, event);
   }
@@ -438,7 +452,7 @@ const camera = new CameraManager({
   audioSink: cameraBackends.audioSink,
   emit: sendCameraEvent,
   forwards,
-  log: (line) => console.error(line),
+  log: (line) => logAdaptive("camera", line),
   platform: process.platform,
   cameraBaseName: appSettings.audio.cameraName,
   micBaseName: appSettings.audio.micName,
@@ -455,7 +469,7 @@ const dualCamera = new DualCameraManager({
   exists: (path) => existsSync(path),
   emit: sendDualCameraEvent,
   forwards,
-  log: (line) => console.error(line),
+  log: (line) => logAdaptive("camera", line),
 });
 
 const windowsAudioHelperPath = resolveWindowsAudioHelperPath({
@@ -486,7 +500,7 @@ function createPhoneMicBackend(): AudioSinkBackend {
       helperPath: windowsAudioHelperPath,
       exists: (path) => existsSync(path),
       spawn: spawnCommand,
-      log: (line) => console.error(line),
+      log: (line) => logAdaptive("audio", line),
     });
   }
   if (process.platform === "linux") {
@@ -494,7 +508,7 @@ function createPhoneMicBackend(): AudioSinkBackend {
       pathEnv: readPathEnv(),
       exists: (path) => existsSync(path),
       spawn: spawnCommand,
-      log: (line) => console.error(line),
+      log: (line) => logAdaptive("audio", line),
     });
   }
   return new UnavailableAudioBackend("unsupported");
@@ -524,13 +538,13 @@ const phoneMicService = new PhoneMicService({
         serverVersion: scrcpyServer.version,
         options,
         forwards,
-        log: (line) => console.error(line),
+        log: (line) => logAdaptive("audio", line),
       },
       onEvent,
     ),
   sinkName:
     process.platform === "win32" ? "CABLE Input" : process.platform === "linux" ? "Ghosthands phone mic" : "unsupported",
-  log: (line) => console.error(line),
+  log: (line) => logAdaptive("audio", line),
   onState: () => sendAudioState(),
 });
 
@@ -546,9 +560,9 @@ const phoneSpeakerService = new PhoneSpeakerService({
     pathEnv: readPathEnv(),
     exists: (path) => existsSync(path),
     windowsHelperPath: windowsAudioHelperPath,
-    log: (line) => console.error(line),
+    log: (line) => logAdaptive("audio", line),
   }),
-  log: (line) => console.error(line),
+  log: (line) => logAdaptive("audio", line),
   onState: () => sendAudioState(),
 });
 
@@ -559,9 +573,27 @@ const phoneAudioControl: PhoneAudioControl = {
     phoneMic: phoneMicService.state(),
     phoneSpeaker: phoneSpeakerService.state(),
   }),
-  startPhoneMic: (serial, startedBy) => phoneMicService.start(serial, startedBy),
+  startPhoneMic: async (serial, startedBy) => {
+    try {
+      const state = await phoneMicService.start(serial, startedBy);
+      logInfo("audio", "Phone mic started.");
+      return state;
+    } catch (error) {
+      logError("audio", `Phone mic failed: ${error instanceof Error ? error.message : String(error)}`);
+      throw error;
+    }
+  },
   stopPhoneMic: () => phoneMicService.stop(),
-  startPhoneSpeaker: (serial, startedBy) => phoneSpeakerService.start(serial, startedBy),
+  startPhoneSpeaker: async (serial, startedBy) => {
+    try {
+      const state = await phoneSpeakerService.start(serial, startedBy);
+      logInfo("audio", "Phone speaker started.");
+      return state;
+    } catch (error) {
+      logError("audio", `Phone speaker failed: ${error instanceof Error ? error.message : String(error)}`);
+      throw error;
+    }
+  },
   stopPhoneSpeaker: () => phoneSpeakerService.stop(),
 };
 
@@ -617,7 +649,7 @@ const updateService = new UpdateService({
   },
   fetchVersions: fetchGitHubReleaseVersions,
   sendState: sendUpdateState,
-  log: (line) => console.error(line),
+  log: (line) => logAdaptive("updates", line),
 });
 
 const rendererIndexPath = join(import.meta.dirname, "../renderer/index.html");
@@ -710,6 +742,7 @@ function createWindow(query?: Record<string, string>): BrowserWindow {
   window.on("closed", () => {
     if (mainWindow === window) mainWindow = undefined;
   });
+  attachWindowDiagnostics(window);
   window.on("enter-full-screen", () => {
     if (!window.isDestroyed()) window.webContents.send(IPC.stageFullscreenChanged, true);
   });
@@ -798,6 +831,7 @@ function createPopoutWindow(serial: string, display: string): BrowserWindow {
   });
   window.setAspectRatio(aspect);
   popoutWindows.set(key, { window, serial, display });
+  attachWindowDiagnostics(window);
   window.once("ready-to-show", () => window.show());
   window.webContents.setWindowOpenHandler(({ url }) => {
     if (url.startsWith("https://")) {
@@ -819,7 +853,9 @@ function createPopoutWindow(serial: string, display: string): BrowserWindow {
 ipcMain.handle(IPC.listDevices, async (event): Promise<DeviceListResult> => {
   if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
   try {
-    return { ok: true, devices: await listDevices(runAdb) };
+    const devices = await listDevices(runAdb);
+    noteDevices(devices);
+    return { ok: true, devices };
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : String(error) };
   }
@@ -840,7 +876,7 @@ ipcMain.handle(IPC.onboardingSet, (event, raw: unknown): OnboardingProgress => {
   try {
     return settingsStore.setOnboarding(parsed.data);
   } catch (error) {
-    console.error("Could not save onboarding progress:", error);
+    logError("settings", "Could not save onboarding progress:", error);
     return settingsStore.onboarding();
   }
 });
@@ -908,6 +944,7 @@ ipcMain.handle(IPC.startScreen, (event, rawSerial: unknown, rawDisplay: unknown,
   const options = screenStartOptionsSchema.safeParse(rawOptions ?? {});
   if (!isTrusted(event) || !serial.success || !display.success || !options.success) return;
   if (!existsSync(serverPath)) {
+    logError("screen", "The screen could not start: scrcpy-server is missing.");
     sendToWindows({
       serial: serial.data,
       display: display.data ?? "main",
@@ -943,6 +980,7 @@ ipcMain.handle(IPC.screenStartVirtual, async (event, raw: unknown): Promise<Star
   const parsed = startVirtualDisplayRequestSchema.safeParse(raw);
   if (!parsed.success) return { ok: false, error: firstIssue(parsed.error) };
   if (!existsSync(serverPath)) {
+    logError("screen", "The virtual display could not start: scrcpy-server is missing.");
     return { ok: false, error: "scrcpy-server is missing. Run pnpm fetch:scrcpy, then try again." };
   }
   try {
@@ -1023,7 +1061,7 @@ ipcMain.on(IPC.screenInput, (event, rawSerial: unknown, rawInput: unknown, rawDi
     clipboard
       .readText()
       .then((text) => screens.paste(serial.data, text, display.data))
-      .catch((error: unknown) => console.error("Could not read the PC clipboard:", error));
+      .catch((error: unknown) => logError("window", "Could not read the PC clipboard:", error));
     return;
   }
   screens.input(serial.data, input.data, display.data);
@@ -1049,7 +1087,7 @@ ipcMain.handle(IPC.healthCheck, async (event, raw: unknown): Promise<DeviceHealt
   try {
     return await hub.healthForUser(parsed.data.serial);
   } catch (error) {
-    console.error("Could not check device health:", error);
+    logError("adb", "Could not check device health:", error);
     return [];
   }
 });
@@ -1134,7 +1172,7 @@ ipcMain.on(IPC.gamesInput, (event, rawSerial: unknown, rawTouches: unknown) => {
 });
 
 void app.whenReady().then(() => {
-  void forwards.cleanup(runAdb).catch((error: unknown) => console.error("Could not clean up adb forwards:", error));
+  void forwards.cleanup(runAdb).catch((error: unknown) => logError("adb", "Could not clean up adb forwards:", error));
   openTokens();
   scheduler.start();
   createWindow();
@@ -1364,7 +1402,7 @@ const rescueService = new RescueService({
     setEnabled: (address, enabled) => setWifiEnabledForAction(address, enabled),
     forget: (address) => forgetWifiForAction(address),
   },
-  log: (line) => console.error(line),
+  log: (line) => logAdaptive("rescue", line),
 });
 
 const adminControl: AdminControl = {
@@ -1430,7 +1468,7 @@ async function pickSwitchInstallFiles(): Promise<SwitchChooseFilesResult> {
 const switchService = new SwitchService({
   chooseFolder: pickSwitchFolder,
   chooseFiles: pickSwitchInstallFiles,
-  log: (line) => console.error(line),
+  log: (line) => logAdaptive("switch", line),
 });
 
 const filesService = new FilesService({ runAdb, chooseFolder: pickRescueFolder });
@@ -1446,7 +1484,7 @@ hub = new AgentHub({
       mkdirSync(logDir, { recursive: true });
       appendFileSync(actionLogFile, `${line}\n`, "utf8");
     } catch (error) {
-      console.error("Could not write the action log:", error);
+      logError("agents", "Could not write the action log:", error);
     }
   },
   screenshotMaxSide: SCREENSHOT_MAX_SIDE,
@@ -1497,7 +1535,7 @@ presence = new PresenceService({
     createWindow();
   },
   quit: () => app.quit(),
-  log: (line) => console.error(line),
+  log: (line) => logAdaptive("window", line),
 });
 
 function resolveStdioBridge(): AcpStdioBridge | undefined {
@@ -1548,7 +1586,7 @@ const wifiReconnector = new WifiReconnector({
   store: wifiStore,
   onError: (address, message) => hub.noteDeviceError(address, message),
   onConnected: (address) => hub.clearDeviceError(address),
-  log: (line) => console.error(line),
+  log: (line) => logAdaptive("wifi", line),
 });
 
 handleWifiConnected = (serial) => {
@@ -1585,7 +1623,7 @@ function rememberWifiDevice(address: string): void {
     hub.clearDeviceError(address);
     wifiReconnector.retryNow(address);
   } catch (error) {
-    console.error("Could not remember the Wi-Fi device:", error);
+    logError("wifi", "Could not remember the Wi-Fi device:", error);
   }
 }
 
@@ -1700,7 +1738,7 @@ ipcMain.handle(IPC.switchProbe, async (event, raw: unknown): Promise<SwitchCapab
   try {
     return await switchService.probe(parsed.data.ip);
   } catch (error) {
-    console.error("Could not probe the Switch:", error);
+    logError("switch", "Could not probe the Switch:", error);
     return emptySwitchCapabilities();
   }
 });
@@ -1939,7 +1977,7 @@ const scheduler = new MacroScheduler({
   store: scheduleStore,
   isPaused: () => hub.isPaused(),
   now: () => new Date(),
-  log: (line) => console.error(`[scheduler] ${line}`),
+  log: (line) => logAdaptive("macros", line),
   run: async (schedule) => {
     const outcome = await hub.runMacroManyAsUser(
       schedule.serials.map((serial) => ({ serial })),
@@ -2165,7 +2203,7 @@ ipcMain.handle(IPC.macrosList, (event): Macro[] => {
   try {
     return hub.listMacros();
   } catch (error) {
-    console.error("Could not list macros:", error);
+    logError("macros", "Could not list macros:", error);
     return [];
   }
 });
@@ -2314,7 +2352,7 @@ ipcMain.handle(IPC.schedulesList, (event): Schedule[] => {
   try {
     return scheduleStore.list();
   } catch (error) {
-    console.error("Could not list schedules:", error);
+    logError("macros", "Could not list schedules:", error);
     return [];
   }
 });
@@ -2421,6 +2459,7 @@ ipcMain.handle(IPC.cameraStart, async (event, rawSettings: unknown) => {
     await camera.start(settings.data);
     return { ok: true };
   } catch (error) {
+    logError("camera", "Camera failed to start:", error);
     return { ok: false, error: errorText(error) };
   }
 });
@@ -2442,6 +2481,7 @@ ipcMain.handle(IPC.dualCameraStart, async (event, rawSerial: unknown): Promise<C
     await dualCamera.start(serial.data.serial);
     return { ok: true };
   } catch (error) {
+    logError("camera", "Dual camera failed to start:", error);
     return { ok: false, error: errorText(error) };
   }
 });
@@ -2531,7 +2571,7 @@ ipcMain.handle(IPC.phoneMicStart, async (event, rawSerial: unknown): Promise<Pho
   const parsed = serialSchema.safeParse(rawSerial);
   if (!parsed.success) return { ok: false, error: firstIssue(parsed.error) };
   try {
-    return { ok: true, phoneMic: await phoneMicService.start(parsed.data) };
+    return { ok: true, phoneMic: await phoneAudioControl.startPhoneMic(parsed.data) };
   } catch (error) {
     return { ok: false, error: errorText(error) };
   }
@@ -2551,7 +2591,7 @@ ipcMain.handle(IPC.phoneSpeakerStart, async (event, rawSerial: unknown): Promise
   const parsed = serialSchema.safeParse(rawSerial);
   if (!parsed.success) return { ok: false, error: firstIssue(parsed.error) };
   try {
-    return { ok: true, phoneSpeaker: await phoneSpeakerService.start(parsed.data) };
+    return { ok: true, phoneSpeaker: await phoneAudioControl.startPhoneSpeaker(parsed.data) };
   } catch (error) {
     return { ok: false, error: errorText(error) };
   }
@@ -2585,7 +2625,7 @@ ipcMain.handle(IPC.updatesCheck, async (event, raw: unknown): Promise<UpdateStat
   try {
     return await updateService.checkNow();
   } catch (error) {
-    console.error("[updates] check failed:", error instanceof Error ? error.name : "unknown error");
+    logError("updates", "Update check failed:", error instanceof Error ? error.message : "unknown error");
     return updateService.snapshot();
   }
 });
@@ -2604,7 +2644,7 @@ ipcMain.handle(IPC.gamesProfiles, (event): GameProfile[] => {
   try {
     return gameStore.list();
   } catch (error) {
-    console.error("Could not list game profiles:", error);
+    logError("games", "Could not list game profiles:", error);
     return [];
   }
 });
@@ -2793,6 +2833,27 @@ ipcMain.handle(IPC.rescueSpeak, async (event, raw: unknown): Promise<RescueActio
   return rescueService.speak(parsed.data.text);
 });
 
+registerDiagnostics({
+  dataDir,
+  isTrusted,
+  getAdbPath: () => adbPath,
+  adbSource: () => {
+    if (config.adbPath !== undefined) return "ADB_PATH";
+    if (adbPath === "adb") return "PATH";
+    return adbPath.includes(dataDir) ? "downloaded platform-tools" : "Android SDK";
+  },
+  runAdb,
+  getHub: () => hub,
+  getScreens: () => screens,
+  getCamera: () => camera,
+  getDualCamera: () => dualCamera,
+  getPhoneMic: () => phoneMicService,
+  getPhoneSpeaker: () => phoneSpeakerService,
+  pauseAllAgents: () => {
+    hub.setPaused(true);
+  },
+});
+
 void app.whenReady().then(async () => {
   globalShortcut.register(PAUSE_SHORTCUT, () => hub.setPaused(!hub.isPaused()));
   openTokens();
@@ -2817,11 +2878,13 @@ void app.whenReady().then(async () => {
         agentSessionClosers.delete(session.id);
         hub.closeSession(session);
       },
-      log: (line) => console.error(line),
+      log: (line) => logAdaptive("mcp", line),
     });
+    logInfo("mcp", `MCP server listening on 127.0.0.1:${config.mcpPort}.`);
     hub.setListening(true);
   } catch (error) {
     const reason = (error as { code?: string }).code === "EADDRINUSE" ? `port ${config.mcpPort} is in use` : String(error);
+    logError("mcp", `The MCP server could not start: ${reason}.`);
     hub.setListening(false, `The MCP server couldn't start: ${reason}. Set GHOSTHANDS_MCP_PORT to another port.`);
   }
 });

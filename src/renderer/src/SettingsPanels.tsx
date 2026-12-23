@@ -29,6 +29,7 @@ import {
   SharedTokenSection,
 } from "./AgentSections";
 import { FIRST_RUN_TEXT } from "./disclosure";
+import { openProblemReport } from "./diagnostics/report";
 import { Icon } from "./Icons";
 import type { LayoutAction, LayoutState } from "./layout";
 import type { AgentsView } from "./useAgents";
@@ -580,6 +581,20 @@ export function PrivacySettings({
   const [status, setStatus] = useState<string>();
   const [savingKeep, setSavingKeep] = useState(false);
   const [keepError, setKeepError] = useState<string>();
+  const [logFolderError, setLogFolderError] = useState<string>();
+  const [logFolderOpened, setLogFolderOpened] = useState(false);
+
+  const openLogFolder = async (): Promise<void> => {
+    setLogFolderError(undefined);
+    setLogFolderOpened(false);
+    try {
+      const result = await window.ghosthands.openLogFolder();
+      if (result.ok) setLogFolderOpened(true);
+      else setLogFolderError(result.error);
+    } catch (cause) {
+      setLogFolderError(cause instanceof Error ? cause.message : String(cause));
+    }
+  };
 
   const setKeep = async (keep: boolean): Promise<void> => {
     setSavingKeep(true);
@@ -741,9 +756,25 @@ export function PrivacySettings({
       <div className="settings-card">
         <h3 className="label">Data and privacy</h3>
         <p className="small muted">
-          {FIRST_RUN_TEXT} Ghosthands keeps settings, tokens, remembered Wi-Fi devices and the action log in its app data
-          folder. Nothing leaves this computer.
+          {FIRST_RUN_TEXT} Ghosthands keeps settings, tokens, remembered Wi-Fi devices, the action log and the app log in
+          its app data folder. Nothing leaves this computer. The app log is in <code className="code">logs/app.log</code>{" "}
+          and is redacted before each line is written.
         </p>
+        <div className="settings-inline-actions">
+          <button type="button" className="btn xs" onClick={() => void openLogFolder()}>
+            Open log folder
+          </button>
+        </div>
+        {logFolderOpened && (
+          <p className="small muted" role="status">
+            Opened the log folder.
+          </p>
+        )}
+        {logFolderError !== undefined && (
+          <p className="small error-text" role="alert">
+            {logFolderError}
+          </p>
+        )}
       </div>
     </div>
   );
@@ -761,6 +792,9 @@ export function AboutSettings() {
           under the SIL Open Font License. scrcpy-server is Apache-2.0. See NOTICE for details.
         </p>
         <div className="settings-links">
+          <button type="button" className="btn sm primary" onClick={() => openProblemReport()}>
+            Report a problem
+          </button>
           <a className="btn sm" href={DOCS_URL} target="_blank" rel="noreferrer">
             Docs <Icon name="external" size="xs" />
           </a>

@@ -97,6 +97,17 @@ import type { EvidencePictureResult, EvidenceSaveResult } from "./evidence.js";
 import type { OnboardingProgress } from "./onboarding.js";
 import type { UpdateActionResult, UpdateSettings, UpdateState } from "./updates.js";
 import type {
+  DiagnosticsEvent,
+  DiagnosticsStartup,
+  OpenLogFolderResult,
+  ProblemReportCopyResult,
+  ProblemReportOpenResult,
+  ProblemReportRequest,
+  ProblemReportResult,
+  ProblemReportSaveResult,
+  RendererErrorReport,
+} from "./diagnostics.js";
+import type {
   SwitchActionResult,
   SwitchCapabilities,
   SwitchChooseFilesResult,
@@ -426,6 +437,23 @@ export interface GhosthandsApi {
   /** Deletes the action log file. */
   clearActionLog(): Promise<ActionLogClearResult>;
 
+  /** Reports one renderer error for the app log. Main validates, size-limits and rate-limits it. */
+  reportRendererError(report: RendererErrorReport): void;
+  /** Reads whether the last session ended unexpectedly and whether to show the crash notice. */
+  diagnosticsStartup(): Promise<DiagnosticsStartup>;
+  /** Subscribes to main-process diagnostic notices; returns the unsubscribe function. */
+  onDiagnosticsEvent(listener: (event: DiagnosticsEvent) => void): () => void;
+  /** Builds the exact redacted problem report text in main. */
+  buildProblemReport(request: ProblemReportRequest): Promise<ProblemReportResult>;
+  /** Copies the full report to the clipboard and opens the prefilled GitHub bug form. */
+  openProblemOnGitHub(request: ProblemReportRequest): Promise<ProblemReportOpenResult>;
+  /** Saves the report text to a file chosen in the native save dialog. */
+  saveProblemReport(request: ProblemReportRequest): Promise<ProblemReportSaveResult>;
+  /** Copies the report text to the clipboard. */
+  copyProblemReport(request: ProblemReportRequest): Promise<ProblemReportCopyResult>;
+  /** Opens the app's log folder in the system file manager. */
+  openLogFolder(): Promise<OpenLogFolderResult>;
+
   listMacros(): Promise<Macro[]>;
   createMacro(input: CreateMacroInput): Promise<MacroResult>;
   updateMacro(input: UpdateMacroInput): Promise<MacroResult>;
@@ -665,6 +693,14 @@ export const IPC = {
   looksForget: "looks:forget",
   logsInfo: "logs:info",
   logsClear: "logs:clear",
+  rendererError: "diagnostics:renderer-error",
+  diagnosticsStartup: "diagnostics:startup",
+  diagnosticsEvent: "diagnostics:event",
+  problemReportBuild: "diagnostics:report-build",
+  problemReportOpen: "diagnostics:report-open",
+  problemReportSave: "diagnostics:report-save",
+  problemReportCopy: "diagnostics:report-copy",
+  openLogFolder: "diagnostics:open-log-folder",
   macrosList: "macros:list",
   macrosCreate: "macros:create",
   macrosUpdate: "macros:update",

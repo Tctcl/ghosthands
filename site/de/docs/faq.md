@@ -94,6 +94,23 @@ Button **Pause** stoppt alle Agenten auf einmal. Jeder Aufruf landet im Aktionsp
 protokolliert, und Agenten bekommen kein Shell-Tool und keinen Zugriff auf die PC-Zwischenablage. Details stehen
 unter [Sicherheit](../security/).
 
+## Wie melde ich ein Problem?
+
+Öffne **Settings**, **About** und klick auf **Report a problem**, oder drück **Strg+K** und wähle **Report a
+problem**. Du kannst auch **Report a problem** an einem Absturz-Hinweis, einer Fehleranzeige oder den Link **Report**
+neben einem Bildschirm- oder Kamera-Fehler nutzen. Beschreib, was passiert ist, und prüf den genauen Berichtstext
+darunter. Er enthält App-Version, Betriebssystem, Installationsart, App-Sprache, adb-Version, Laufzeit, verbundene
+Smartphones (Modell, Android-Version, Verbindung und Zustand), laufende Funktionen und letzte Fehler. **Include the app
+log** schaltet die letzten 200 unkenntlich gemachten Protokollzeilen (höchstens 60 KB) ein oder aus. Der Bericht
+enthält keine Namen, Seriennummern oder Adressen und wird vor der Anzeige noch einmal unkenntlich gemacht.
+
+Nichts wird von selbst gesendet. **Open on GitHub** kopiert den vollständigen Bericht in deine Zwischenablage und
+öffnet das vorausgefüllte Bug-Formular im Browser; füg den kopierten Bericht in das Feld **Logs** ein. GitHub-Issues
+sind öffentlich. **Save as file** speichert den Bericht lokal, **Copy** kopiert ihn. Das App-Protokoll liegt lokal
+unter `logs/app.log` im Datenordner der App; **Open log folder** steht unter **Settings**, **General**. Native
+Crash-Dumps bleiben auf deinem PC und werden nie angehängt; der Bericht nennt nur ihre Anzahl. Was protokolliert wird
+und was nie, steht unter [Sicherheit](../security/).
+
 ## Wann sind die geplanten Funktionen fertig?
 
 Es gibt keine zugesagten Termine. Ghosthands ist früh dran und ändert sich oft. Die Statustabelle auf der

@@ -101,9 +101,38 @@ not the text. The log never holds what a notification or a file says: only how m
 file's name and where it was copied.
 
 The **Activity** list in the window shows recent entries from the current run. The file on disk stays until you
-remove it. There is no **Clear log** button in the app yet. To clear the log, close Ghosthands and delete
-`logs/actions.jsonl`, or the whole `logs` folder. Ghosthands creates the folder and file again on the next logged
-action. Deleting the file while the app runs is not recommended; close it first.
+remove it. In **Settings**, **General**, **Action log location** has **Clear log**, which deletes the file so earlier
+entries cannot be recovered. Ghosthands creates the folder and file again on the next logged action. Deleting the file
+while the app runs is not recommended; close it first.
+
+## Logs and reports
+
+Ghosthands also keeps an app log at `logs/app.log` in its app data folder, next to `logs/actions.jsonl`. It records app
+startup, adb and device changes, screen, camera and audio session milestones, the MCP server, update checks, errors
+and a clean quit. The newest entries are kept, the file rotates at 1 MB keeping two older files, and every line is
+redacted before it is written: bearer and app tokens, PINs, phone serials, IP and MAC addresses, e-mail addresses,
+the PC user name and home folder, the PC host name and URL query strings are replaced. A failed adb command is logged
+without what it was given, such as text or file names.
+
+The app log never includes typed text, clipboard, notification or file content, questions and answers, agent prompts or
+screen content. It stays on this PC and no agent or script can read it: there is no MCP tool, script API route or action
+for the log or a report. **Settings**, **General** has **Open log folder**.
+
+To report a problem, open **Settings**, **About** (or press **Ctrl+K** and choose **Report a problem**, or use the
+button on a crash notice or error message). **What happened?** is your own text. The report below it lists the app
+version, OS, install type, app language, adb version, uptime, connected phones as model, Android version, connection
+and state, running features, recent errors, the last 200 log lines (at most 60 KB, or none if you untick **Include the
+app log**), whether the last session ended unexpectedly, and how many native crash dumps exist. Crash dump files can
+contain memory and are never included; only their count appears.
+
+The report is redacted again and contains no names, serial numbers or addresses. GitHub issues are public. Nothing is
+uploaded automatically: **Copy** and **Save as file** keep it local, and **Open on GitHub** copies the full report to
+your clipboard and opens the prefilled bug form in your browser. Paste the copied report into the **Logs** field. Only
+the browser connects to GitHub, and only after you click.
+
+Ghosthands keeps a crash marker while it runs and removes it on a clean quit, including Windows shutdown or log-off.
+If it is still there at the next start, the window shows a quiet notice that Ghosthands closed unexpectedly last time,
+with **Report a problem** and **Dismiss**. Native crash dumps are kept on this PC and never uploaded.
 
 ## The global pause shortcut
 

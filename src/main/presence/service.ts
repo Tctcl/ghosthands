@@ -12,6 +12,7 @@ import type { AgentsEvent, AgentsState } from "../../shared/agents.js";
 import type { AudioStateEvent } from "../../shared/audio.js";
 import type { CameraEvent } from "../../shared/camera.js";
 import { bringMainWindowForward } from "../single-instance.js";
+import { logError } from "../diagnostics/app-log.js";
 import { PresenceController, type PresenceEffect } from "./controller.js";
 import type { OpenRequest, TrayActionId, TrayMenuItem, TrayPresentation } from "./model.js";
 import type { NotificationMessage } from "./notifications.js";
@@ -63,7 +64,7 @@ export class PresenceService {
 
   constructor(private readonly options: PresenceServiceOptions) {
     this.now = options.now ?? Date.now;
-    this.log = options.log ?? ((line) => console.error(line));
+    this.log = options.log ?? ((line) => logError("window", line));
   }
 
   start(initial: AgentsState): void {

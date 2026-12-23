@@ -20,6 +20,8 @@ import { ActivityTimeline } from "./ActivityTimeline";
 import { buildCommandCatalog, type CommandQuickInput } from "./command/catalog";
 import { CommandBar } from "./command/CommandBar";
 import { ConnectWizard } from "./connect/ConnectWizard";
+import { ErrorBoundary } from "./diagnostics/ErrorBoundary";
+import { openProblemReport } from "./diagnostics/report";
 import { captureScreenshot } from "./capture";
 import { connectionLabel } from "./DeviceRow";
 import { Icon } from "./Icons";
@@ -658,19 +660,22 @@ export function App() {
         onOpenMacros: openMacros,
         onOpenSetup: openSetupAgain,
         onOpenConnect: openConnect,
+        onOpenReport: () => openProblemReport(),
       })
     : [];
 
   return (
     <>
       {showingSetup && (
-        <SetupWithAgents
-          initialStep={progress === undefined ? "welcome" : firstIncompleteSetupStep(progress)}
-          completedSteps={progress?.setupSteps ?? []}
-          onStepComplete={completeSetupStep}
-          onSkip={skipSetup}
-          onFinish={finishSetup}
-        />
+        <ErrorBoundary scope="page" label="setup">
+          <SetupWithAgents
+            initialStep={progress === undefined ? "welcome" : firstIncompleteSetupStep(progress)}
+            completedSteps={progress?.setupSteps ?? []}
+            onStepComplete={completeSetupStep}
+            onSkip={skipSetup}
+            onFinish={finishSetup}
+          />
+        </ErrorBoundary>
       )}
       <div
         className="shell"
@@ -678,113 +683,133 @@ export function App() {
         data-view={route.kind}
         data-fullscreen={fullscreen ? "true" : "false"}
       >
-      <TopBar
-        view={route}
-        workspaceLabel={workspaceLook?.nickname}
-        workspaceIcon={workspaceLook === undefined ? "phone" : lookIcon(workspaceLook.icon)}
-        roomName={roomName}
-        rooms={ROOMS}
-        onRoomChange={setRoomName}
-        onBack={() => dispatchRoute({ type: "back" })}
-        onOpenCommandBar={() => setCommandOpen(true)}
-        onOpenAudio={() => openAudio("all")}
-        onOpenConnect={openConnect}
-        onTogglePause={togglePause}
-        paused={paused}
-        requestCount={agents.prompts.length + acp.permissions.length + questions.questions.length}
-        onOpenRequests={openAgents}
-        controlMode={controlMode}
-        controlDisabled={controlSerial === undefined}
-        onControlModeChange={(next) => {
-          if (controlSerial !== undefined) control.setMode(controlSerial, next);
-        }}
-        theme={layout.theme}
-        onToggleTheme={() => onLayoutAction({ type: "set-theme", theme: layout.theme === "dark" ? "light" : "dark" })}
-      />
+      <ErrorBoundary scope="panel" label="top bar">
+        <TopBar
+          view={route}
+          workspaceLabel={workspaceLook?.nickname}
+          workspaceIcon={workspaceLook === undefined ? "phone" : lookIcon(workspaceLook.icon)}
+          roomName={roomName}
+          rooms={ROOMS}
+          onRoomChange={setRoomName}
+          onBack={() => dispatchRoute({ type: "back" })}
+          onOpenCommandBar={() => setCommandOpen(true)}
+          onOpenAudio={() => openAudio("all")}
+          onOpenConnect={openConnect}
+          onTogglePause={togglePause}
+          paused={paused}
+          requestCount={agents.prompts.length + acp.permissions.length + questions.questions.length}
+          onOpenRequests={openAgents}
+          controlMode={controlMode}
+          controlDisabled={controlSerial === undefined}
+          onControlModeChange={(next) => {
+            if (controlSerial !== undefined) control.setMode(controlSerial, next);
+          }}
+          theme={layout.theme}
+          onToggleTheme={() => onLayoutAction({ type: "set-theme", theme: layout.theme === "dark" ? "light" : "dark" })}
+        />
+      </ErrorBoundary>
 
-      <Sidebar
-        result={result}
-        devices={visibleDevices}
-        looks={looks}
-        rooms={agents.rooms}
-        isScreenOpen={isScreenOpen}
-        selectedSerial={controlSerial}
-        onOpenWorkspace={openDeviceWorkspace}
-        onOpenScreen={openDeviceScreen}
-        onOpenMacros={openMacros}
-        onOpenAgents={openAgents}
-        onOpenConnect={openConnect}
-        onOpenDevicesSettings={() => openSettings("devices")}
-      />
+      <ErrorBoundary scope="panel" label="sidebar">
+        <Sidebar
+          result={result}
+          devices={visibleDevices}
+          looks={looks}
+          rooms={agents.rooms}
+          isScreenOpen={isScreenOpen}
+          selectedSerial={controlSerial}
+          onOpenWorkspace={openDeviceWorkspace}
+          onOpenScreen={openDeviceScreen}
+          onOpenMacros={openMacros}
+          onOpenAgents={openAgents}
+          onOpenConnect={openConnect}
+          onOpenDevicesSettings={() => openSettings("devices")}
+        />
+      </ErrorBoundary>
 
       <main className="shell-main">
         {/* Kept mounted and hidden on other pages so screen sessions stay alive. */}
-        <MainArea
-          roomId={roomName}
-          agents={agents}
-          looks={looks}
-          dualCamera={dualCamera}
-          hidden={canvasHost.hidden}
-          inert={canvasHost.inert}
-          active={canvasHost.active}
-          onOpenAudio={(deviceKey) => openAudio(deviceKey ?? "all")}
-          onOpenWorkspace={(deviceKey) => openDeviceWorkspace(deviceKey)}
-        />
-        {route.kind === "workspace" && (
-          <DeviceWorkspace
-            key={route.deviceKey}
-            deviceKey={route.deviceKey}
-            {...(isWorkspaceSection(route.section) ? { section: route.section } : {})}
-            onSection={(section) => dispatchRoute({ type: "open-workspace", deviceKey: route.deviceKey, section })}
-            onBack={() => dispatchRoute({ type: "back" })}
+        <ErrorBoundary scope="panel" label="canvas">
+          <MainArea
+            roomId={roomName}
+            agents={agents}
+            looks={looks}
+            dualCamera={dualCamera}
+            hidden={canvasHost.hidden}
+            inert={canvasHost.inert}
+            active={canvasHost.active}
+            onOpenAudio={(deviceKey) => openAudio(deviceKey ?? "all")}
+            onOpenWorkspace={(deviceKey) => openDeviceWorkspace(deviceKey)}
           />
+        </ErrorBoundary>
+        {route.kind === "workspace" && (
+          <ErrorBoundary scope="page" label="device workspace">
+            <DeviceWorkspace
+              key={route.deviceKey}
+              deviceKey={route.deviceKey}
+              {...(isWorkspaceSection(route.section) ? { section: route.section } : {})}
+              onSection={(section) => dispatchRoute({ type: "open-workspace", deviceKey: route.deviceKey, section })}
+              onBack={() => dispatchRoute({ type: "back" })}
+            />
+          </ErrorBoundary>
         )}
         {route.kind === "audio" && (
-          <AudioRoutingView
-            {...(route.filter === "all" ? {} : { filterDeviceKey: route.filter })}
-            onBack={() => dispatchRoute({ type: "back" })}
-          />
+          <ErrorBoundary scope="page" label="audio routing">
+            <AudioRoutingView
+              {...(route.filter === "all" ? {} : { filterDeviceKey: route.filter })}
+              onBack={() => dispatchRoute({ type: "back" })}
+            />
+          </ErrorBoundary>
         )}
-        {route.kind === "macros" && <MacrosAgentsView onBack={() => dispatchRoute({ type: "back" })} />}
+        {route.kind === "macros" && (
+          <ErrorBoundary scope="page" label="macros">
+            <MacrosAgentsView onBack={() => dispatchRoute({ type: "back" })} />
+          </ErrorBoundary>
+        )}
         {route.kind === "settings" && (
-          <SettingsPage
-            section={toSettingsPage(route.section)}
-            onSection={openSettings}
-            agents={agents}
-            looks={deviceLooks}
-            now={now}
-            layout={layout}
-            onLayoutAction={onLayoutAction}
-            appSettings={appSettings}
-            onSaveSettings={saveAppSettings}
-            adbError={result?.ok === false ? result.error : undefined}
-            onShowSetup={openSetupAgain}
-          />
+          <ErrorBoundary scope="page" label="settings">
+            <SettingsPage
+              section={toSettingsPage(route.section)}
+              onSection={openSettings}
+              agents={agents}
+              looks={deviceLooks}
+              now={now}
+              layout={layout}
+              onLayoutAction={onLayoutAction}
+              appSettings={appSettings}
+              onSaveSettings={saveAppSettings}
+              adbError={result?.ok === false ? result.error : undefined}
+              onShowSetup={openSetupAgain}
+            />
+          </ErrorBoundary>
         )}
       </main>
 
       {route.kind === "canvas" && (
-        <ActivityTimeline
-          activity={timelineEntries}
-          collapsed={layout.timelineCollapsed}
-          onToggleCollapse={() => onLayoutAction({ type: "toggle-timeline" })}
-          lookFor={(serial, fallbackName) => {
-            const device = devices.find((item) => item.serial === serial);
-            return device === undefined
-              ? defaultDeviceLook(serial, fallbackName, "android")
-              : resolveDeviceLook(device, looks);
-          }}
-        />
+        <ErrorBoundary scope="panel" label="activity">
+          <ActivityTimeline
+            activity={timelineEntries}
+            collapsed={layout.timelineCollapsed}
+            onToggleCollapse={() => onLayoutAction({ type: "toggle-timeline" })}
+            lookFor={(serial, fallbackName) => {
+              const device = devices.find((item) => item.serial === serial);
+              return device === undefined
+                ? defaultDeviceLook(serial, fallbackName, "android")
+                : resolveDeviceLook(device, looks);
+            }}
+          />
+        </ErrorBoundary>
       )}
 
       {commandOpen && (
-        <CommandBar
-          open={commandOpen}
-          onClose={() => setCommandOpen(false)}
-          items={commandItems}
-          contextLabel={deviceLabel}
-          askAgent={<AskAgentPanel onClose={() => setCommandOpen(false)} />}
-        />
+        <ErrorBoundary scope="panel" label="command bar">
+          <CommandBar
+            open={commandOpen}
+            onClose={() => setCommandOpen(false)}
+            items={commandItems}
+            contextLabel={deviceLabel}
+            askAgent={<AskAgentPanel onClose={() => setCommandOpen(false)} />}
+          />
+        </ErrorBoundary>
       )}
 
       {acp.permissions.length > 0 && (
@@ -800,13 +825,15 @@ export function App() {
       )}
 
       {connectOpen && (
-        <ConnectWizard
-          onClose={() => setConnectOpen(false)}
-          onOpenAdbSettings={() => {
-            setConnectOpen(false);
-            dispatchRoute({ type: "open-settings", section: "devices" });
-          }}
-        />
+        <ErrorBoundary scope="panel" label="connect">
+          <ConnectWizard
+            onClose={() => setConnectOpen(false)}
+            onOpenAdbSettings={() => {
+              setConnectOpen(false);
+              dispatchRoute({ type: "open-settings", section: "devices" });
+            }}
+          />
+        </ErrorBoundary>
       )}
 
       {route.kind === "canvas" && fullscreen && (
@@ -817,7 +844,9 @@ export function App() {
       )}
       </div>
 
-      <QuestionDock questions={questions.questions} onAnswer={questions.answer} />
+      <ErrorBoundary scope="panel" label="agent questions">
+        <QuestionDock questions={questions.questions} onAnswer={questions.answer} />
+      </ErrorBoundary>
     </>
   );
 }

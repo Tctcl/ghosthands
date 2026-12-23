@@ -10,6 +10,9 @@ import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import { loadLayout, storedTheme } from "./layout";
 import { PopoutStage } from "./PopoutStage";
+import { DiagnosticsHost } from "./diagnostics/DiagnosticsHost";
+import { ErrorBoundary } from "./diagnostics/ErrorBoundary";
+import { installGlobalErrorHandlers } from "./diagnostics/report";
 
 const params = new URLSearchParams(window.location.search);
 const popoutSerial = params.get("popout") === "1" ? params.get("serial") : null;
@@ -29,12 +32,17 @@ const root = document.getElementById("root");
 if (root === null) {
   throw new Error("Missing #root element");
 }
+installGlobalErrorHandlers();
+const popout = popoutSerial !== null && popoutSerial !== "";
 createRoot(root).render(
   <StrictMode>
-    {popoutSerial !== null && popoutSerial !== "" ? (
-      <PopoutStage serial={popoutSerial} display={popoutDisplay} />
-    ) : (
-      <App />
-    )}
+    <ErrorBoundary scope="app">
+      {popoutSerial !== null && popoutSerial !== "" ? (
+        <PopoutStage serial={popoutSerial} display={popoutDisplay} />
+      ) : (
+        <App />
+      )}
+    </ErrorBoundary>
+    <DiagnosticsHost showStartupNotice={!popout} />
   </StrictMode>,
 );

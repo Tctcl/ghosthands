@@ -73,6 +73,12 @@ export function readAndroidSdkConfig(): AndroidSdkConfig {
   return parseAndroidSdkConfig(process.env);
 }
 
+/** APPIMAGE is set by the AppImage runtime to the .AppImage file's full path. */
+export function readAppImageEnv(): string | undefined {
+  const value = process.env["APPIMAGE"];
+  return value === undefined || value.trim() === "" ? undefined : value.trim();
+}
+
 /** PATH from the running process, for finding optional tools such as ffmpeg or pw-cat. */
 export function readPathEnv(): string | undefined {
   const value = process.env["PATH"];

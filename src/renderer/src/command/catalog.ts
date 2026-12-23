@@ -71,6 +71,7 @@ export interface CommandCatalogInput {
   readonly onOpenMacros: () => void;
   readonly onOpenSetup: () => void;
   readonly onOpenConnect: () => void;
+  readonly onOpenReport?: (() => void) | undefined;
 }
 
 function registryKeywords(registryActionId: string): string[] {
@@ -191,6 +192,20 @@ export function buildCommandCatalog(input: CommandCatalogInput): CommandItem[] {
       hint: "Open setup",
       run: input.onOpenSetup,
     },
+    ...(input.onOpenReport === undefined
+      ? []
+      : [
+          {
+            id: "action:report",
+            group: "action" as const,
+            title: "Report a problem",
+            subtitle: "Make a redacted report to open on GitHub or save",
+            icon: "shield" as const,
+            keywords: ["report", "problem", "bug", "issue", "log", "feedback"],
+            hint: "Open report",
+            run: input.onOpenReport,
+          },
+        ]),
   );
 
   return items;
