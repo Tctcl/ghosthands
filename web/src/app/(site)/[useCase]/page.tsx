@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { CameraDemo } from '@/components/camera-demo';
+import { DemoVideo } from '@/components/demo-video';
 import { Placeholder, StatusChip } from '@/components/parts';
 import { PatchDemo } from '@/components/patch-demo';
 import { useCases } from '@/data/use-cases';
@@ -39,7 +40,8 @@ export default async function UseCasePage({ params }: Props) {
       <p className="notice"><StatusChip status={item.status} /> {item.statusNote}</p>
       {item.demo === 'camera' && <CameraDemo />}
       {item.demo === 'sound' && <PatchDemo />}
-      {!item.demo && <Placeholder shot={item.shot} />}
+      {item.video && <DemoVideo name={item.video} label={item.shot} />}
+      {!item.demo && !item.video && <Placeholder shot={item.shot} />}
 
       <section className="points">
         {item.points.map((point) => (

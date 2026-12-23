@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { CameraDemo } from '@/components/camera-demo';
+import { DemoVideo } from '@/components/demo-video';
 import { More } from '@/components/more';
 import { PatchDemo } from '@/components/patch-demo';
 import { PauseDemo } from '@/components/pause-demo';
@@ -13,7 +14,7 @@ import { repoUrl, tagline } from '@/lib/shared';
 export const metadata: Metadata = { alternates: { canonical: '/' } };
 
 const jobs = [
-  { href: '/use/', title: 'Use it', status: 'tested', text: 'The live screen in a window, under your mouse and keyboard. Files, extra screens and both cameras next to it.', shot: 'Typing a message on the phone with a PC keyboard' },
+  { href: '/use/', title: 'Use it', status: 'tested', text: 'The live screen in a window, under your mouse and keyboard. Files, extra screens and both cameras next to it.', shot: 'Typing a new contact on the live phone screen, then dragging a picture from the PC onto the phone' },
   { href: '/automate/', title: 'Automate it', status: 'built', text: 'Record a chore once and replay it. Call it from a script, or run it every morning.', shot: 'A recorded macro replaying step by step' },
   { href: '/rescue/', title: 'Fix it', status: 'built', text: 'Get files off a phone with a dead screen. Guided setup and recovery for more devices is the plan.', shot: 'Files arriving from a phone with a broken screen' },
 ] satisfies { href: string; title: string; status: Status; text: string; shot: string }[];
@@ -92,7 +93,7 @@ await gh.tapElement({
               <p className="lead">{job.text}</p>
               <StatusChip status={job.status} />
             </div>
-            <Placeholder shot={job.shot} />
+            {job.href === '/use/' ? <DemoVideo name="use" label={job.shot} /> : <Placeholder shot={job.shot} />}
           </article>
         ))}
       </section>

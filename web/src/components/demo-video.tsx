@@ -1,0 +1,39 @@
+'use client';
+import { useEffect, useRef, useState } from 'react';
+
+/** A silent, looping recording from ../ghosthands-marketing/media. Plays only while visible, never with reduced motion. */
+export function DemoVideo({ name, label }: { name: string; label: string }) {
+  const video = useRef<HTMLVideoElement>(null);
+  const stopped = useRef(false);
+  const [playing, setPlaying] = useState(false);
+
+  useEffect(() => {
+    const element = video.current;
+    if (!element) return;
+    stopped.current = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry?.isIntersecting && !stopped.current) element.play().catch(() => {});
+      else element.pause();
+    }, { threshold: 0.35 });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+
+  const toggle = () => {
+    const element = video.current;
+    if (!element) return;
+    stopped.current = !element.paused;
+    if (element.paused) element.play().catch(() => {});
+    else element.pause();
+  };
+
+  return (
+    <figure className="demo">
+      <div className="demo__frame">
+        <video ref={video} src={`/media/${name}.mp4`} poster={`/media/${name}.jpg`} width={1920} height={1080} muted loop playsInline preload="none" aria-label={label} onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} />
+        <button type="button" onClick={toggle}>{playing ? 'Pause' : 'Play'}</button>
+      </div>
+      <figcaption className="fine">Real recording of the app. The phone is an Android emulator.</figcaption>
+    </figure>
+  );
+}

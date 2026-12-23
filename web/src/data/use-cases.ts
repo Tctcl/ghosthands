@@ -9,6 +9,8 @@ export interface UseCase {
   statusNote: string;
   shot: string;
   demo?: 'camera' | 'sound';
+  /** Name of a finished recording in public/media. Replaces the placeholder. */
+  video?: string;
   points: { title: string; text: string }[];
   steps: string[];
   limits: string[];
@@ -23,7 +25,8 @@ export const useCases: UseCase[] = [
     lead: 'Open the live screen in a window. Click to touch, type with your real keyboard and drag files across.',
     status: 'tested',
     statusNote: 'Screen, input, files and extra screens are tested on a Pixel 7 Pro and a Nothing Phone (A059). The clipboard is tested on the Pixel.',
-    shot: 'Main window with one phone: clicking, typing a message, then dragging a file across',
+    shot: 'Typing a new contact on the live phone screen, then dragging a picture from the PC onto the phone',
+    video: 'use',
     points: [
       { title: 'Type for real', text: 'Enter, Backspace, arrows and shortcuts go to the phone. Paste from your PC with Ctrl+V.' },
       { title: 'Move files', text: 'Phone on one side, PC on the other. Drag files either way.' },
