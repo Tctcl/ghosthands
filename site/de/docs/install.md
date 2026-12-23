@@ -76,8 +76,8 @@ heruntergeladen. Ghosthands startet nie von selbst neu. Ist ein Update fertig, e
 wenn du klickst. Unter Updates gibt es außerdem **Check now**, automatische Prüfungen ein oder aus sowie den Kanal
 **Stable** oder **Preview** (Preview enthält Vorabversionen).
 
-Damit dir neuere Alphas angeboten werden, wähle **Preview**. 0.1.0-alpha.1 startet mit Stable und sucht dort nur nach
-fertigen Versionen.
+Bis Version 1.0 gibt es nur Alphas und Betas, deshalb nutzen neue Installationen **Preview**. Falls du noch
+0.1.0-alpha.1 hast, wähle **Preview** selbst: Die Version startet mit Stable und bekommt keine neueren Alphas angeboten.
 
 Update-Ereignisse gehen an stderr und enthalten keine
 persönlichen Daten.

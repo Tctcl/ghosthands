@@ -20,10 +20,18 @@ export const DEFAULT_UPDATE_SETTINGS: UpdateSettings = {
   channel: "stable",
 };
 
+const FIRST_STABLE_VERSION = "1.0.0";
+
+/** Before 1.0 there are only prereleases, so the stable channel has nothing to offer. */
+export function isStableChannelAvailable(currentVersion: string): boolean {
+  return compareVersions(currentVersion, FIRST_STABLE_VERSION) !== -1;
+}
+
 /** Prerelease versions start on the preview channel. On stable they would never be offered the next prerelease. */
 export function defaultUpdateSettings(currentVersion: string): UpdateSettings {
-  const prerelease = parseVersion(currentVersion)?.prerelease ?? [];
-  return { ...DEFAULT_UPDATE_SETTINGS, channel: prerelease.length > 0 ? "preview" : "stable" };
+  const prerelease = (parseVersion(currentVersion)?.prerelease ?? []).length > 0;
+  const preview = prerelease || !isStableChannelAvailable(currentVersion);
+  return { ...DEFAULT_UPDATE_SETTINGS, channel: preview ? "preview" : "stable" };
 }
 
 /** How often the main process checks for updates while Ghosthands is open. */

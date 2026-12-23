@@ -1,6 +1,7 @@
 import { useState } from "react";
 import {
   DEFAULT_UPDATE_SETTINGS,
+  isStableChannelAvailable,
   canRestartUpdate,
   isCheckingOrDownloading,
   type PackageManagerId,
@@ -49,6 +50,7 @@ export function UpdatesSection() {
   const [actionError, setActionError] = useState<string>();
 
   const settings: UpdateSettings = state?.settings ?? DEFAULT_UPDATE_SETTINGS;
+  const stableAvailable = state !== undefined && isStableChannelAvailable(state.currentVersion);
   const busy = state !== undefined && isCheckingOrDownloading(state);
 
   const save = async (next: UpdateSettings): Promise<void> => {
@@ -175,7 +177,7 @@ export function UpdatesSection() {
           <button
             type="button"
             aria-pressed={settings.channel === "stable"}
-            disabled={saving}
+            disabled={saving || !stableAvailable}
             onClick={() => setChannel("stable")}
           >
             Stable
@@ -190,8 +192,9 @@ export function UpdatesSection() {
           </button>
         </div>
         <p className="small muted">
-          Stable gets final releases. Preview also gets prerelease versions. A channel change takes effect on the next
-          check.
+          {stableAvailable
+            ? "Stable gets final releases. Preview also gets prerelease versions. A channel change takes effect on the next check."
+            : "Preview gets every alpha and beta. Stable opens with version 1.0."}
         </p>
       </div>
 

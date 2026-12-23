@@ -1,6 +1,11 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
-import { defaultUpdateSettings, updateSettingsSchema, type UpdateSettings } from "../../shared/updates.js";
+import {
+  defaultUpdateSettings,
+  isStableChannelAvailable,
+  updateSettingsSchema,
+  type UpdateSettings,
+} from "../../shared/updates.js";
 
 export interface UpdateSettingsFile {
   readonly read: () => string | undefined;
@@ -24,7 +29,9 @@ export class UpdateSettingsStore implements UpdateSettingsStorage {
       const text = this.file.read();
       if (text === undefined) return defaultUpdateSettings(this.currentVersion);
       const parsed = updateSettingsSchema.safeParse(JSON.parse(text) as unknown);
-      return parsed.success ? parsed.data : defaultUpdateSettings(this.currentVersion);
+      if (!parsed.success) return defaultUpdateSettings(this.currentVersion);
+      // 0.1.0-alpha.1 saved "stable" along with any other change, although no stable version exists yet.
+      return isStableChannelAvailable(this.currentVersion) ? parsed.data : { ...parsed.data, channel: "preview" };
     } catch {
       return defaultUpdateSettings(this.currentVersion);
     }

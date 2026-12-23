@@ -90,7 +90,7 @@ Windows and Linux (x64) are on GitHub Releases; package manager packages come wi
 - **Mode switch.** Pick Agents, Grid, Use, Camera and audio or Games from the top bar. The window remembers the last mode.
 - **Games mode.** Map keys, mouse and a gamepad to touches on the phone screen with per-app profiles. Built, not yet tested on hardware.
 - **Rooms and the many-phone grid.** Open a virtual display for an agent with main-screen fallback, see open screens in Grid view, run one macro on several selected screens at once, and turn on broadcast input to send your taps, keys and text to every selected screen. Built, not yet tested on hardware.
-- **Camera and audio mode.** Preview the phone's camera or use audio-only mode, with device names in the virtual camera and microphone names, sample rate, channel and buffer options, and a driver checklist for the current platform. The camera core includes the Linux virtual camera (v4l2loopback with ffmpeg) and VB-Cable or PipeWire audio. Built, not yet tested on hardware. The Windows virtual camera is built (it compiles and has unit tests) and untested with real apps.
+- **Camera and audio mode.** Preview the phone's camera or use audio-only mode, with device names in the virtual camera and microphone names, sample rate, channel and buffer options, and a driver checklist for the current platform. The camera core includes the Linux virtual camera (v4l2loopback with ffmpeg) and VB-Cable or PipeWire audio. Built, not yet tested on hardware. The Windows virtual camera works in OBS on Windows 11.
 - **Camera control for agents and scripts.** Agents and scripts can check camera status, start a camera or audio-only session and stop it. Each capability asks for permission first and shows a live badge naming the caller. Built, not yet tested on hardware.
 - **Rescue and Wi-Fi.** Pair and connect over Wi-Fi, identify a phone in fastboot, rehearse the dead-screen route on an emulator twin with speech, and copy files off the phone. Named tokens, always-allow permissions, QA tools and the stdio bridge are built, not yet tested on hardware.
 
@@ -127,8 +127,8 @@ without notice. Download it from [GitHub Releases](https://github.com/Tctcl/ghos
 - **macOS** is not supported yet. Ghosthands is an Electron app, so a macOS build is possible, and contributions are
   welcome. There is no iOS app. iPhone is not supported.
 
-To be offered newer alphas in the app, choose **Preview** in Settings under Updates. 0.1.0-alpha.1 starts on Stable,
-which only looks for final releases.
+Ghosthands checks for new versions by itself. Only 0.1.0-alpha.1 does not find newer alphas until you choose
+**Preview** in Settings under Updates.
 
 The Windows installers are not code signed yet, so SmartScreen may say
 **Windows protected your PC** on first run. Click **More info**, then **Run anyway**. Signing with SignPath

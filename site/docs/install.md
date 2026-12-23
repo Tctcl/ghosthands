@@ -73,7 +73,8 @@ restarts on its own. When an update is ready, an **Update ready** pill appears i
 update** in Settings under Updates restarts and installs it only when you click. Settings under Updates also has
 **Check now**, automatic checks on or off, and the **Stable** or **Preview** channel (Preview includes prereleases).
 
-To be offered newer alphas, choose **Preview**. 0.1.0-alpha.1 starts on Stable, which only looks for final releases.
+Until version 1.0 there are only alphas and betas, so new installations use **Preview**. If you still have
+0.1.0-alpha.1, choose **Preview** yourself: it starts on Stable and is not offered newer alphas.
 
 Update events go to stderr and contain no personal data.
 
