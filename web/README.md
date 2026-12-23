@@ -1,0 +1,36 @@
+# Ghosthands website
+
+The site for ghosthands.top: the start page, one page per use, devices, status, download and the docs in English and
+German. Built with [Fumadocs](https://fumadocs.dev) on Next.js and exported as plain files, so it needs no server.
+
+It replaces the hand-written page in `website/`, which stays until the new site is deployed.
+
+## Commands
+
+Run these in `web/`. It has its own lockfile and is not part of the app's workspace.
+
+```sh
+pnpm install
+pnpm dev           # local preview with reload
+pnpm build         # static site in out/
+pnpm check:links   # after a build: fails on broken internal links
+pnpm types:check
+pnpm lint
+```
+
+## Where things are
+
+- `../site/docs` and `../site/de/docs`: the docs. Edit them there. tctcl.dev builds from the same files.
+  `scripts/sync-docs.mjs` copies them into `content/` (not in git) before every build.
+- `src/data/features.ts`: every claim with its status, the tested phones and the devices on the shelf. A feature is
+  `tested` only after it ran on the device named next to it. Keep it in step with the status table in `../README.md`
+  and with `../docs/device-support.md`.
+- `src/data/use-cases.ts`: the text of the use pages.
+- `src/components/shelf.tsx`: the shelf. A device lights up when `works` is true.
+- `src/components/parts.tsx`: `Placeholder` marks where a real recording goes. Don't fill it with mockups.
+- `src/app/global.css`: brand tokens, copied from `../src/renderer/src/styles/tokens.css`, and the layout.
+
+## Deploy
+
+Coolify still serves `website/`. To switch: base directory `/web`, build command `pnpm build`, publish directory
+`out`. The build reads `../site`, so the whole repository has to be checked out.
