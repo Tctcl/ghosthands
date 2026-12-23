@@ -1,3 +1,4 @@
+export const imprintUrl = 'https://tctcl.dev/de/impressum/';
 export const siteUrl = 'https://ghosthands.top';
 export const repoUrl = 'https://github.com/Tctcl/ghosthands';
 export const tagline = 'Hands for every device.';

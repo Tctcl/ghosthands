@@ -97,8 +97,8 @@ export const useCases: UseCase[] = [
     nav: 'Phone as webcam',
     title: 'Your phone has better cameras than your webcam.',
     lead: 'Watch the front and back camera live at once, and hand either one to Discord, Teams, OBS or a browser as a normal webcam.',
-    status: 'built',
-    statusNote: 'Both cameras live at once in Ghosthands is tested on a Pixel 7 Pro and a Nothing Phone (A059). The virtual camera is built, but no other program has been confirmed to see it yet.',
+    status: 'tested',
+    statusNote: 'Both cameras at once and the virtual camera work on a Pixel 7 Pro and a Nothing Phone (A059).',
     shot: 'Phone on a stand, its picture live in a video call',
     demo: 'camera',
     points: [

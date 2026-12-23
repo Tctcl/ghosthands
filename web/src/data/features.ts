@@ -41,7 +41,7 @@ export const features: Feature[] = [
   { area: 'Automate it', short: 'Macros', name: 'Macros: record, edit, replay, schedule, run on several phones', status: 'built' },
   { area: 'Automate it', short: 'Script API', name: 'Script API, TypeScript and Python SDKs, test runner', status: 'built' },
   { area: 'Camera and sound', short: 'Both cameras at once', name: 'Front and back camera live at the same time', status: 'tested', on: bothPhones },
-  { area: 'Camera and sound', short: 'Virtual camera', name: 'Phone camera as a virtual camera in other programs', status: 'built' },
+  { area: 'Camera and sound', short: 'Virtual camera', name: 'Phone camera as a virtual camera in other programs', status: 'tested', on: bothPhones },
   { area: 'Camera and sound', short: 'Virtual mic', name: 'Phone microphone as a microphone on the PC', status: 'built' },
   { area: 'Camera and sound', short: 'Phone as speaker', name: 'PC sound on the phone, or on a headset paired with it', status: 'built' },
   { area: 'Camera and sound', short: 'Audio patch panel', name: 'Patch panel that links phone and PC sound, with levels and mute', status: 'built' },
@@ -61,7 +61,7 @@ export interface Phone {
   worked: string[];
 }
 
-const worked = ['Screen and input', 'Files', 'Both cameras at once', 'Extra screen'];
+const worked = ['Screen and input', 'Files', 'Both cameras at once', 'Virtual camera', 'Extra screen'];
 
 export const phones: Phone[] = [
   { name: 'Pixel 7 Pro', android: '17', connection: 'USB and Wi-Fi', worked },

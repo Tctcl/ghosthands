@@ -218,6 +218,10 @@ code, kbd, pre { font-family: var(--mono); }
   .more dt { font-weight: 600; }
   .more dd { margin-top: 2px; color: var(--muted); font-size: 16px; line-height: 1.5; }
 
+  .prose-page section { max-width: 68ch; }
+  .prose-page section p, .prose-page section ul { margin-top: 14px; }
+  .prose-page section ul { display: grid; gap: 8px; padding-left: 22px; list-style: disc; }
+
   /* Pause demo */
   .pause { margin-top: 40px; }
   .pause__stage { display: flex; justify-content: center; gap: clamp(14px, 5vw, 72px); padding: 36px 16px 48px; border: 1px solid var(--line); border-radius: 16px 16px 0 0; background: var(--ground); overflow: hidden; }

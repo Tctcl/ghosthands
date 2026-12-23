@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { statusLabel, type Status } from '@/data/features';
 import { useCases } from '@/data/use-cases';
-import { repoUrl } from '@/lib/shared';
+import { imprintUrl, repoUrl } from '@/lib/shared';
 import { Hand } from './hand';
 
 export function StatusChip({ status }: { status: Status }) {
@@ -46,11 +46,11 @@ export function Footer() {
           <p className="label">Elsewhere</p>
           <a href={repoUrl}>GitHub</a>
           <a href="https://ko-fi.com/tctcl">Support on Ko-fi</a>
-          <a href="https://tctcl.de/de/impressum/">Impressum</a>
-          <a href="https://tctcl.de/de/datenschutz/">Datenschutz</a>
+          <Link href="/privacy/">Privacy</Link>
+          <a href={imprintUrl}>Impressum</a>
         </nav>
       </div>
-      <p className="wrap fine">© 2026 Luke Hohlin (tctcl)</p>
+      <p className="wrap fine">© 2026 Luke Hohlin (tctcl). A <a href="https://tctcl.dev">Tctcl Labs</a> release.</p>
     </footer>
   );
 }

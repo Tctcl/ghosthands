@@ -101,7 +101,7 @@ await gh.tapElement({
         <h2>Your phone is a webcam, too</h2>
         <p className="lead">Front and back camera live at the same time. Hand either one to Discord, Teams, OBS or your browser.</p>
         <CameraDemo />
-        <p className="row"><StatusChip status="tested" /> Both cameras at once <StatusChip status="built" /> Webcam for other programs <Link href="/camera/">Phone as webcam</Link></p>
+        <p className="row"><StatusChip status="tested" /> <Link href="/camera/">Phone as webcam</Link></p>
       </section>
 
       <section className="wrap band band--tight">
