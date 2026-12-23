@@ -10,7 +10,7 @@ export const metadata: Metadata = {
 };
 
 const systems = [
-  { id: 'windows', name: 'Windows 10 and 11 (x64)', files: windowsFiles, checksum: checksums.windows, tested: 'The first alpha\'s installer works on Windows 11. Windows 10 hasn\'t been tried yet.', later: 'winget install --id Tctcl.Ghosthands -e' },
+  { id: 'windows', name: 'Windows 10 and 11 (x64)', files: windowsFiles, checksum: checksums.windows, tested: 'The installer works on Windows 11. Windows 10 hasn\'t been tried yet.', later: 'winget install --id Tctcl.Ghosthands -e' },
   { id: 'linux', name: 'Linux (x64)', files: linuxFiles, checksum: checksums.linux, tested: 'Built, but nobody has tried these files yet.', later: 'yay -S ghosthands-bin' },
 ];
 
