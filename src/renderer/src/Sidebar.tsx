@@ -17,7 +17,7 @@ export interface DeviceScreenOption {
   readonly serial: string;
   readonly display: string;
   readonly label: string;
-  readonly kind: "main" | "virtual" | "new-virtual" | "camera-front" | "camera-back" | "switch";
+  readonly kind: "main" | "virtual" | "new-virtual" | "camera-front" | "camera-back" | "dual-camera" | "switch";
   readonly icon: IconName;
   readonly room?: Room;
 }
@@ -53,6 +53,7 @@ export function deviceScreens(device: Device, rooms: readonly Room[]): DeviceScr
     { id: `${serial}:new-virtual`, serial, display: "", label: "New virtual screen", kind: "new-virtual", icon: "layers" },
     { id: `${serial}:front-camera`, serial, display: "front-camera", label: "Front camera", kind: "camera-front", icon: "camera" },
     { id: `${serial}:back-camera`, serial, display: "back-camera", label: "Back camera", kind: "camera-back", icon: "camera" },
+    { id: `${serial}:dual-camera`, serial, display: "dual-camera", label: "Both cameras", kind: "dual-camera", icon: "camera" },
   );
   return screens;
 }

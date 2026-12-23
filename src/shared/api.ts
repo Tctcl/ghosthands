@@ -31,6 +31,7 @@ import type {
   CameraModeState,
   CameraSettings,
 } from "./camera.js";
+import type { DualCameraEvent } from "./dual-camera.js";
 import type { Device, DoctorCheck, DoctorFixOutcome, DoctorTarget } from "./devices.js";
 import type { PhysicalDisplay } from "./displays.js";
 import type { ScreenInfo } from "./screen.js";
@@ -439,6 +440,11 @@ export interface GhosthandsApi {
   registerCamera(): Promise<CameraActionResult>;
   /** Subscribes to camera state, status, config and video frames; returns the unsubscribe function. */
   onCameraEvent(listener: (event: CameraEvent) => void): () => void;
+  /** Starts and stops front and back camera previews at the same time. */
+  dualCameraStart(serial: string): Promise<CameraActionResult>;
+  dualCameraStop(): Promise<void>;
+  /** Subscribes to the separate front and back video streams. */
+  onDualCameraEvent(listener: (event: DualCameraEvent) => void): () => void;
 
   /** Reports audio endpoints, VB-Cable or PipeWire tools, defaults and what Ghosthands would add. Changes nothing. */
   audioSetupPlan(): Promise<AudioSetupPlan>;
@@ -650,6 +656,9 @@ export const IPC = {
   cameraStop: "camera:stop",
   cameraRegister: "camera:register",
   cameraEvent: "camera:event",
+  dualCameraStart: "camera:dual-start",
+  dualCameraStop: "camera:dual-stop",
+  dualCameraEvent: "camera:dual-event",
   audioSetupPlan: "audio:setup-plan",
   audioStatus: "audio:status",
   audioRoute: "audio:route",

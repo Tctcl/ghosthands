@@ -12,6 +12,8 @@ extraResources:
     to: scrcpy-server
   - from: resources/phone-audio.dex
     to: phone-audio.dex
+  - from: resources/dual-camera.dex
+    to: dual-camera.dex
 publish:
   provider: github
   owner: Tctcl

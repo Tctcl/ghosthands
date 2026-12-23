@@ -24,6 +24,12 @@ const envSchema = z.object({
   ),
 });
 
+const androidSdkEnvSchema = envSchema.pick({
+  ANDROID_HOME: true,
+  ANDROID_SDK_ROOT: true,
+  LOCALAPPDATA: true,
+});
+
 export interface Config {
   /** adb set explicitly by the user; when undefined, Ghosthands looks for one (see adb-path.ts). */
   readonly adbPath: string | undefined;
@@ -37,6 +43,34 @@ export interface Config {
   readonly rendererDevUrl: string | undefined;
   /** Port of the MCP server on 127.0.0.1 (GHOSTHANDS_MCP_PORT, default 47110). */
   readonly mcpPort: number;
+}
+
+export interface AndroidSdkConfig {
+  readonly sdkRoots: readonly string[];
+  readonly localAppData: string | undefined;
+}
+
+export function parseAndroidSdkConfig(
+  env: Readonly<Record<string, string | undefined>>,
+): AndroidSdkConfig {
+  const result = androidSdkEnvSchema.safeParse({
+    ANDROID_HOME: env["ANDROID_HOME"],
+    ANDROID_SDK_ROOT: env["ANDROID_SDK_ROOT"],
+    LOCALAPPDATA: env["LOCALAPPDATA"],
+  });
+  if (!result.success) {
+    throw new Error(`Invalid Android SDK configuration: ${result.error.issues.map((issue) => issue.message).join("; ")}`);
+  }
+  const data = result.data;
+  return {
+    sdkRoots: [data.ANDROID_HOME, data.ANDROID_SDK_ROOT].filter((root): root is string => root !== undefined),
+    localAppData: data.LOCALAPPDATA,
+  };
+}
+
+/** Android SDK environment read by build tools. Keep process.env access here. */
+export function readAndroidSdkConfig(): AndroidSdkConfig {
+  return parseAndroidSdkConfig(process.env);
 }
 
 /** PATH from the running process, for finding optional tools such as ffmpeg or pw-cat. */

@@ -47,6 +47,7 @@ import type { DeviceOrientation } from "../shared/orientation.js";
 import type { DeviceHealth } from "../shared/health.js";
 import type { WifiDevice } from "../shared/wifi.js";
 import type { CameraActionResult, CameraEvent, CameraModeInfo, CameraModeState } from "../shared/camera.js";
+import type { DualCameraEvent } from "../shared/dual-camera.js";
 import { updateSettingsSchema, type UpdateActionResult, type UpdateState } from "../shared/updates.js";
 import {
   gamePackageSchema,
@@ -141,6 +142,7 @@ import { spawnCommand } from "./camera/process.js";
 import { resolveWindowsCameraHelperPath } from "./camera/windows-helper.js";
 import { registerWindowsCameraHelper } from "./camera/register.js";
 import { CameraManager } from "./camera/manager.js";
+import { DualCameraManager } from "./camera/dual-manager.js";
 import {
   cableInputEndpointId,
   detectAudioSetup,
@@ -260,6 +262,7 @@ import {
   doctorListInputSchema,
   doctorCheckInputSchema,
   doctorFixInputSchema,
+  dualCameraStartSchema,
 } from "./validate.js";
 
 /** Longest side of screenshots agents get, in pixels. */
@@ -376,6 +379,12 @@ function sendCameraEvent(event: CameraEvent): void {
   }
 }
 
+function sendDualCameraEvent(event: DualCameraEvent): void {
+  for (const window of BrowserWindow.getAllWindows()) {
+    if (!window.isDestroyed()) window.webContents.send(IPC.dualCameraEvent, event);
+  }
+}
+
 const cameraHelperPath = resolveWindowsCameraHelperPath({
   packaged: app.isPackaged,
   resourcesPath: process.resourcesPath,
@@ -404,6 +413,20 @@ const camera = new CameraManager({
   platform: process.platform,
   cameraBaseName: appSettings.audio.cameraName,
   micBaseName: appSettings.audio.micName,
+});
+
+const dualCameraDexPath = app.isPackaged
+  ? join(process.resourcesPath, "dual-camera.dex")
+  : join(app.getAppPath(), "resources", "dual-camera.dex");
+const dualCamera = new DualCameraManager({
+  runAdb,
+  spawnAdb,
+  connect: (port) => createConnection({ host: "127.0.0.1", port }),
+  dexPath: dualCameraDexPath,
+  exists: (path) => existsSync(path),
+  emit: sendDualCameraEvent,
+  forwards,
+  log: (line) => console.error(line),
 });
 
 const windowsAudioHelperPath = resolveWindowsAudioHelperPath({
@@ -1050,6 +1073,7 @@ app.on("will-quit", () => {
   wifiReconnector.stop();
   scheduler.stop();
   camera.stopAll();
+  dualCamera.stopAll();
   phoneMicService.stopAll();
   phoneSpeakerService.stopAll();
   screens.stopAll();
@@ -2184,6 +2208,9 @@ ipcMain.handle(IPC.cameraStart, async (event, rawSettings: unknown) => {
   if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
   const settings = cameraSettingsSchema.safeParse(rawSettings);
   if (!settings.success) return { ok: false, error: firstIssue(settings.error) };
+  if (dualCamera.isRunningOn(settings.data.serial)) {
+    return { ok: false, error: "Stop both camera previews before starting one camera." };
+  }
   if (!existsSync(serverPath)) {
     return { ok: false, error: "scrcpy-server is missing. Run pnpm fetch:scrcpy, then try again." };
   }
@@ -2200,6 +2227,25 @@ ipcMain.handle(IPC.cameraStop, (event) => {
 });
 
 const noInputSchema = z.undefined();
+
+ipcMain.handle(IPC.dualCameraStart, async (event, rawSerial: unknown): Promise<CameraActionResult> => {
+  if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
+  const serial = dualCameraStartSchema.safeParse({ serial: rawSerial });
+  if (!serial.success) return { ok: false, error: "That device serial is not valid." };
+  if (camera.state().running && camera.state().serial === serial.data.serial) {
+    return { ok: false, error: "Stop the current camera preview before opening both cameras." };
+  }
+  try {
+    await dualCamera.start(serial.data.serial);
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, error: errorText(error) };
+  }
+});
+
+ipcMain.handle(IPC.dualCameraStop, (event, raw: unknown) => {
+  if (isTrusted(event) && noInputSchema.safeParse(raw).success) dualCamera.stop();
+});
 
 ipcMain.handle(IPC.cameraRegister, async (event, raw: unknown): Promise<CameraActionResult> => {
   if (!isTrusted(event) || !noInputSchema.safeParse(raw).success) return { ok: false, error: "Not allowed." };

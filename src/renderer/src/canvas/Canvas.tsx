@@ -15,6 +15,7 @@ import { Icon } from "../Icons";
 import { PermissionDialog } from "../PermissionDialog";
 import type { AgentsView } from "../useAgents";
 import { useCamera } from "../useCamera";
+import type { DualCameraView } from "../useDualCamera";
 import { useControl } from "../useControl";
 import { useDevices } from "../useDevices";
 import { GridIcon, MonitorIcon } from "./CanvasIcons";
@@ -34,6 +35,7 @@ import {
   cameraScreenRef,
   displayForScreenRef,
   displayScreenRef,
+  isDualCameraScreenRef,
 } from "./screens";
 import { agentPointKey, useAgentPoints } from "./useAgentPoints";
 import { useAudioRouting } from "./useAudioRouting";
@@ -48,6 +50,7 @@ export interface CanvasProps {
   readonly agents: AgentsView;
   /** Remembered looks keyed by device serial. */
   readonly looks: Readonly<Record<string, DeviceLook>>;
+  readonly dualCamera: DualCameraView;
   readonly onOpenAudio: (deviceKey?: string) => void;
   readonly onOpenWorkspace: (deviceKey: string) => void;
 }
@@ -104,11 +107,13 @@ function isTypingTarget(target: EventTarget | null): boolean {
 }
 
 /** The main canvas for one room: a grid of live panels, drag to move, resize, select and zoom out. */
-export function Canvas({ roomId, agents, looks, onOpenAudio, onOpenWorkspace }: CanvasProps) {
+export function Canvas({ roomId, agents, looks, dualCamera, onOpenAudio, onOpenWorkspace }: CanvasProps) {
   const room = useCanvasRoom(roomId);
   const result = useDevices();
   const devices = result?.ok === true ? result.devices : NO_DEVICES;
   const camera = useCamera();
+  const startDualCameraAction = dualCamera.start;
+  const stopDualCameraAction = dualCamera.stop;
   const control = useControl();
   const audio = useAudioRouting();
   const agentPoints = useAgentPoints();
@@ -306,6 +311,15 @@ export function Canvas({ roomId, agents, looks, onOpenAudio, onOpenWorkspace }: 
   const stopCamera = useCallback(() => {
     void cameraRef.current.stop().catch(() => undefined);
   }, []);
+  const startDualCamera = useCallback(
+    (serial: string) => {
+      void startDualCameraAction(serial);
+    },
+    [startDualCameraAction],
+  );
+  const stopDualCamera = useCallback(() => {
+    void stopDualCameraAction().catch(() => undefined);
+  }, [stopDualCameraAction]);
   const unlock = useCallback((serial: string) => {
     void window.ghosthands.unlockDevice(serial).catch(() => undefined);
   }, []);
@@ -327,12 +341,18 @@ export function Canvas({ roomId, agents, looks, onOpenAudio, onOpenWorkspace }: 
       }
       const facing: CameraFacing = target === "front" ? "front" : "back";
       const kind = target === "front" ? "front-cam" : "back-cam";
+      if (isDualCameraScreenRef(panel.screen)) {
+        const otherDualPanel = layout.panels.some(
+          (item) => item.id !== panelId && item.screen.deviceKey === deviceKey && isDualCameraScreenRef(item.screen),
+        );
+        if (!otherDualPanel) stopDualCamera();
+      }
       if (panel.screen.kind !== kind) {
         roomRef.current.setPanelScreen(panelId, cameraScreenRef(deviceKey, facing, name));
       }
       startCamera(deviceKey, facing);
     },
-    [startCamera, stopCamera],
+    [startCamera, stopCamera, stopDualCamera],
   );
 
   const onUserInput = useCallback((serial: string) => {
@@ -343,6 +363,12 @@ export function Canvas({ roomId, agents, looks, onOpenAudio, onOpenWorkspace }: 
     const panel = layoutRef.current.panels.find((item) => item.id === panelId);
     if (panel === undefined) return;
     const display = displayForScreenRef(panel.screen);
+    if (isDualCameraScreenRef(panel.screen)) {
+      const anotherDualPanel = layoutRef.current.panels.some(
+        (item) => item.id !== panelId && item.screen.deviceKey === panel.screen.deviceKey && isDualCameraScreenRef(item.screen),
+      );
+      if (!anotherDualPanel) stopDualCamera();
+    }
     const open = agents.rooms.find(
       (item) => item.serial === panel.screen.deviceKey && item.display === display && !item.fallback,
     );
@@ -439,6 +465,7 @@ export function Canvas({ roomId, agents, looks, onOpenAudio, onOpenWorkspace }: 
               onClose={() => closePanel(panel.id)}
               doctorWarnings={warnings}
               camera={camera}
+              dualCamera={dualCamera}
               audio={audio}
               control={control}
               inlinePrompts={pendingByPanel.get(panel.id) ?? []}
@@ -452,6 +479,8 @@ export function Canvas({ roomId, agents, looks, onOpenAudio, onOpenWorkspace }: 
               onSwitchSource={switchSource}
               onStartCamera={startCamera}
               onStopCamera={stopCamera}
+              onStartDualCamera={startDualCamera}
+              onStopDualCamera={stopDualCamera}
               onUnlock={pins.serials.includes(screen.deviceKey) ? unlock : undefined}
               onOpenAudio={(deviceKey) => onOpenAudio(deviceKey)}
               onOpenWorkspace={onOpenWorkspace}

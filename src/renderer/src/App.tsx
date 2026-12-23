@@ -43,6 +43,7 @@ import { useAgents } from "./useAgents";
 import { useControl } from "./useControl";
 import { useMacros } from "./useMacros";
 import { useDevices } from "./useDevices";
+import { useDualCamera } from "./useDualCamera";
 import { AgentPermissionPrompt } from "./agentchat/AgentPermissionPrompt";
 import { AskAgentPanel } from "./agentchat/AskAgentPanel";
 import { useAcpPermissions } from "./agentchat/useAcpPermissions";
@@ -52,6 +53,7 @@ import {
   cameraScreenRef,
   displayForScreenRef,
   displayScreenRef,
+  dualCameraScreenRef,
   switchScreenRef,
   type ScreenRef,
 } from "./canvas/screens";
@@ -111,6 +113,8 @@ function screenRefFor(option: DeviceScreenOption, name: string): ScreenRef | und
       return cameraScreenRef(option.serial, "front", name);
     case "camera-back":
       return cameraScreenRef(option.serial, "back", name);
+    case "dual-camera":
+      return undefined;
     case "switch":
       return switchScreenRef(option.serial, name);
     case "new-virtual":
@@ -142,6 +146,8 @@ function SetupWithAgents(props: Omit<SetupFlowProps, "detectedAgents">) {
 export function App() {
   const result = useDevices();
   const devices = result?.ok === true ? result.devices : NO_DEVICES;
+  const dualCamera = useDualCamera();
+  const startDualCamera = dualCamera.start;
   const [layout, setLayout] = useState<LayoutState>(initialLayout);
   const [route, dispatchRoute] = useReducer(routeReducer, INITIAL_VIEW);
   const [roomName, setRoomName] = useState("Studio");
@@ -194,7 +200,15 @@ export function App() {
   const openDeviceScreen = useCallback(async (option: DeviceScreenOption): Promise<string | undefined> => {
     dispatchRoute({ type: "open-canvas" });
     const device = devicesRef.current.find((item) => item.serial === option.serial);
-    const ref = screenRefFor(option, device === undefined ? option.serial : displayName(device));
+    const name = device === undefined ? option.serial : displayName(device);
+    const ref = screenRefFor(option, name);
+    if (option.kind === "dual-camera") {
+      for (const facing of ["front", "back"] as const) {
+        const dualRef = dualCameraScreenRef(option.serial, facing, name);
+        if (!roomRef.current.panels.some((panel) => panel.screen.id === dualRef.id)) roomRef.current.addPanel(dualRef);
+      }
+      return startDualCamera(option.serial);
+    }
     if (ref !== undefined) roomRef.current.addPanel(ref);
     try {
       if (option.kind === "new-virtual") {
@@ -207,7 +221,7 @@ export function App() {
     } catch (error) {
       return errorText(error);
     }
-  }, []);
+  }, [startDualCamera]);
   const closeScreen = useCallback((serial: string, display: string) => {
     const panel = panelFor(serial, display);
     if (panel !== undefined) roomRef.current.removePanel(panel.id);
@@ -459,6 +473,11 @@ export function App() {
     }
   }, []);
   const isScreenOpen = (option: DeviceScreenOption): boolean => {
+    if (option.kind === "dual-camera") {
+      const front = dualCameraScreenRef(option.serial, "front", "");
+      const back = dualCameraScreenRef(option.serial, "back", "");
+      return room.panels.some((panel) => panel.screen.id === front.id) && room.panels.some((panel) => panel.screen.id === back.id);
+    }
     const id = screenRefFor(option, "")?.id;
     return id !== undefined && room.panels.some((panel) => panel.screen.id === id);
   };
@@ -700,6 +719,7 @@ export function App() {
             roomId={roomName}
             agents={agents}
             looks={looks}
+            dualCamera={dualCamera}
             onOpenAudio={(deviceKey) => openAudio(deviceKey ?? "all")}
             onOpenWorkspace={(deviceKey) => openDeviceWorkspace(deviceKey)}
           />

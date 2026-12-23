@@ -302,6 +302,8 @@ export const cameraSettingsSchema: z.ZodType<CameraSettings> = z
   })
   .strict();
 
+export const dualCameraStartSchema = z.object({ serial: serialSchema }).strict();
+
 /** A screenshot from the window: JPEG bytes, at most 10 MB. */
 export const captureResultSchema = z.union([
   z.object({

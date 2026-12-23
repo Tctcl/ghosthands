@@ -68,6 +68,8 @@ export function preferredPanelSize(screen: ScreenRef): { readonly w: number; rea
       return { w: 2, h: 1 };
     case "front-cam":
     case "back-cam":
+    case "dual-front-cam":
+    case "dual-back-cam":
       return { w: 1, h: 2 };
     case "switch":
       return { w: 2, h: 2 };

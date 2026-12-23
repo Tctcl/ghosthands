@@ -1,5 +1,24 @@
 import { describe, expect, it } from "vitest";
-import { parseConfig } from "./config.js";
+import { parseAndroidSdkConfig, parseConfig } from "./config.js";
+
+describe("parseAndroidSdkConfig", () => {
+  it("reads configured SDK roots and local app data", () => {
+    expect(
+      parseAndroidSdkConfig({
+        ANDROID_HOME: " /opt/android ",
+        ANDROID_SDK_ROOT: "/opt/sdk",
+        LOCALAPPDATA: "C:\\Users\\me\\AppData\\Local",
+      }),
+    ).toEqual({
+      sdkRoots: ["/opt/android", "/opt/sdk"],
+      localAppData: "C:\\Users\\me\\AppData\\Local",
+    });
+  });
+
+  it("returns empty settings for an empty environment", () => {
+    expect(parseAndroidSdkConfig({})).toEqual({ sdkRoots: [], localAppData: undefined });
+  });
+});
 
 describe("parseConfig", () => {
   it("has nothing set for an empty environment", () => {

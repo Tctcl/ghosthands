@@ -45,6 +45,7 @@ import type {
   CameraModeInfo,
   CameraModeState,
 } from "../shared/camera.js";
+import type { DualCameraEvent } from "../shared/dual-camera.js";
 import type {
   GameForegroundResult,
   GameProfile,
@@ -271,6 +272,11 @@ const api: GhosthandsApi = {
   },
   registerCamera: async () => (await ipcRenderer.invoke(IPC.cameraRegister)) as CameraActionResult,
   onCameraEvent: (listener) => subscribe<CameraEvent>(IPC.cameraEvent, listener),
+  dualCameraStart: async (serial) => (await ipcRenderer.invoke(IPC.dualCameraStart, serial)) as CameraActionResult,
+  dualCameraStop: async () => {
+    await ipcRenderer.invoke(IPC.dualCameraStop);
+  },
+  onDualCameraEvent: (listener) => subscribe<DualCameraEvent>(IPC.dualCameraEvent, listener),
 
   audioSetupPlan: async () => (await ipcRenderer.invoke(IPC.audioSetupPlan)) as AudioSetupPlan,
   audioStatus: async (serial?: string) =>

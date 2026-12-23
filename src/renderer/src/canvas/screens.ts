@@ -5,7 +5,14 @@ import { MAIN_DISPLAY, formatScreenId, parseScreenId, type ScreenInfo } from "..
 import { isValidIpv4 } from "../../../shared/switch.js";
 
 /** The kind of source one canvas panel shows. */
-export type ScreenRefKind = "display" | "virtual" | "front-cam" | "back-cam" | "switch";
+export type ScreenRefKind =
+  | "display"
+  | "virtual"
+  | "front-cam"
+  | "back-cam"
+  | "dual-front-cam"
+  | "dual-back-cam"
+  | "switch";
 
 /** One screen the canvas can show as a panel. */
 export interface ScreenRef {
@@ -76,6 +83,20 @@ export function cameraScreenRef(serial: string, facing: CameraFacing, deviceName
   };
 }
 
+export function dualCameraScreenRef(serial: string, facing: CameraFacing, deviceName: string): ScreenRef {
+  return {
+    id: `${serial}#dual-cam-${facing}`,
+    deviceKey: serial,
+    kind: facing === "front" ? "dual-front-cam" : "dual-back-cam",
+    title: facing === "front" ? "Front camera" : "Back camera",
+    subtitle: deviceName,
+  };
+}
+
+export function isDualCameraScreenRef(screen: ScreenRef): boolean {
+  return screen.kind === "dual-front-cam" || screen.kind === "dual-back-cam";
+}
+
 export function switchScreenRef(ip: string, name?: string): ScreenRef {
   const title = name === undefined || name.trim() === "" ? "Nintendo Switch" : name.trim();
   return {
@@ -95,8 +116,8 @@ export function displayForScreenRef(screen: ScreenRef): string | undefined {
 }
 
 export function facingForScreenRef(screen: ScreenRef): CameraFacing | undefined {
-  if (screen.kind === "front-cam") return "front";
-  if (screen.kind === "back-cam") return "back";
+  if (screen.kind === "front-cam" || screen.kind === "dual-front-cam") return "front";
+  if (screen.kind === "back-cam" || screen.kind === "dual-back-cam") return "back";
   return undefined;
 }
 

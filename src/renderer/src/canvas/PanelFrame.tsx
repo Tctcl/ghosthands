@@ -18,8 +18,10 @@ import { DeviceIconGlyph } from "../settings/DeviceIcon";
 import { startedScreens } from "./started";
 import { ScreenView } from "../ScreenView";
 import type { CameraView } from "../useCamera";
+import type { DualCameraView } from "../useDualCamera";
 import type { ControlView } from "../useControl";
 import { CanvasCameraView } from "./CameraView";
+import { DualCanvasCameraView } from "./DualCameraView";
 import { SpeakerIcon, WarningIcon, DisplayIcon } from "./CanvasIcons";
 import { InlinePermissionPrompt } from "./InlinePrompt";
 import type { CanvasPanel, ResizeEdge } from "./layout";
@@ -27,6 +29,7 @@ import { CanvasNavBar } from "./NavBar";
 import {
   displayForScreenRef,
   facingForScreenRef,
+  isDualCameraScreenRef,
   isMainScreenRef,
 } from "./screens";
 import { SwitchView } from "./SwitchView";
@@ -65,6 +68,7 @@ export function PanelFrame({
   onClose,
   doctorWarnings,
   camera,
+  dualCamera,
   audio,
   control,
   inlinePrompts,
@@ -75,6 +79,8 @@ export function PanelFrame({
   onSwitchSource,
   onStartCamera,
   onStopCamera,
+  onStartDualCamera,
+  onStopDualCamera,
   onUnlock,
   onOpenAudio,
   onOpenWorkspace,
@@ -90,6 +96,7 @@ export function PanelFrame({
   readonly onClose: () => void;
   readonly doctorWarnings: number;
   readonly camera: CameraView;
+  readonly dualCamera: DualCameraView;
   readonly audio: AudioRoutingState;
   readonly control: ControlView;
   readonly inlinePrompts: readonly PanelPrompt[];
@@ -100,6 +107,8 @@ export function PanelFrame({
   readonly onSwitchSource: (panelId: string, target: PanelSourceTarget) => void;
   readonly onStartCamera: (serial: string, facing: CameraFacing) => void;
   readonly onStopCamera: () => void;
+  readonly onStartDualCamera: (serial: string) => void;
+  readonly onStopDualCamera: () => void;
   /** Unlock the phone with its saved PIN; shown only when one is saved. */
   readonly onUnlock: ((serial: string) => void) | undefined;
   readonly onOpenAudio: (deviceKey: string) => void;
@@ -157,9 +166,10 @@ export function PanelFrame({
   const cameraState = camera.state;
   const cameraOnDevice =
     cameraState?.running === true && cameraState.serial === deviceKey && cameraState.audioOnly !== true;
+  const dualCameraOnDevice = dualCamera.state.serial === deviceKey && dualCamera.state.status === "running";
   const webcamActive =
     cameraOnDevice && facing !== undefined && cameraState?.cameraFacing === facing;
-  const canShare = facing !== undefined && camera.info?.virtualCamera.available === true;
+  const canShare = facing !== undefined && !isDualCameraScreenRef(screen) && camera.info?.virtualCamera.available === true;
   const sharedWebcam = cameraOnDevice && camera.info?.virtualCamera.available === true;
 
   const audioState = panelAudioState(audio, cameraState, deviceKey);
@@ -270,7 +280,7 @@ export function PanelFrame({
 
         <div className="panel-head-right">
           <div className="panel-active-icons" aria-hidden="true">
-            {cameraOnDevice && (
+            {(cameraOnDevice || dualCameraOnDevice) && (
               <span className="panel-active-icon live" title="Camera live">
                 <Icon name="camera" size="xs" />
               </span>
@@ -502,6 +512,15 @@ export function PanelFrame({
           </div>
         ) : isSwitch ? (
           <SwitchView ip={deviceKey} name={screen.title} />
+        ) : facing !== undefined && isDualCameraScreenRef(screen) ? (
+          <DualCanvasCameraView
+            serial={deviceKey}
+            facing={facing}
+            camera={dualCamera}
+            deviceName={deviceName}
+            onStart={onStartDualCamera}
+            onStop={onStopDualCamera}
+          />
         ) : facing !== undefined ? (
           <CanvasCameraView
             serial={deviceKey}
