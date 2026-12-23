@@ -1,8 +1,8 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
 
-/** A silent, looping recording from ../ghosthands-marketing/media. Plays only while visible, never with reduced motion. */
-export function DemoVideo({ name, label }: { name: string; label: string }) {
+/** A silent, looping clip from ../ghosthands-marketing/media. Plays only while visible, never with reduced motion. */
+export function DemoVideo({ name, label, caption = 'Real recording of the app. The phone is an Android emulator.' }: { name: string; label: string; caption?: string }) {
   const video = useRef<HTMLVideoElement>(null);
   const stopped = useRef(false);
   const [playing, setPlaying] = useState(false);
@@ -33,7 +33,7 @@ export function DemoVideo({ name, label }: { name: string; label: string }) {
         <video ref={video} src={`/media/${name}.mp4`} poster={`/media/${name}.jpg`} width={1920} height={1080} muted loop playsInline preload="none" aria-label={label} onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} />
         <button type="button" onClick={toggle}>{playing ? 'Pause' : 'Play'}</button>
       </div>
-      <figcaption className="fine">Real recording of the app. The phone is an Android emulator.</figcaption>
+      <figcaption className="fine">{caption}</figcaption>
     </figure>
   );
 }

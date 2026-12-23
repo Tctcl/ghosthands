@@ -202,13 +202,9 @@ code, kbd, pre { font-family: var(--mono); }
   .patch__say .fine { font-weight: 400; }
 
   /* Cameras */
-  .cam { display: grid; grid-template-columns: 1fr 1fr 1.35fr; gap: 20px; margin-top: 36px; align-items: center; }
+  .cam { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; max-width: 760px; margin-top: 36px; align-items: center; }
   .page > .cam, .page > .patch { margin-top: 0; }
   .cam .placeholder { aspect-ratio: 3 / 4; border-color: var(--ecto); }
-  .cam__list { padding: clamp(18px, 3vw, 32px); border-radius: 16px; background: var(--surface); border: 1px solid var(--line); }
-  .cam__list ul { margin-block: 10px 16px; display: grid; gap: 4px; }
-  .cam__list li { padding: 12px 14px; border-radius: 9px; color: var(--muted); }
-  .cam__list li[data-on='true'] { background: var(--ecto); color: var(--on-ecto); font-weight: 600; }
 
   /* More features */
   .more { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 40px clamp(28px, 4vw, 64px); margin-top: 40px; }
@@ -338,8 +334,7 @@ code, kbd, pre { font-family: var(--mono); }
     .foot__grid > div { grid-column: 1 / -1; }
   }
   @media (max-width: 599px) {
-    .cam { grid-template-columns: 1fr 1fr; gap: 12px; }
-    .cam__list { grid-column: 1 / -1; }
+    .cam { gap: 12px; }
     .cam .placeholder { padding: 12px; }
     .patch__col button { padding: 6px 10px; }
     .patch__col strong { font-size: 15px; }

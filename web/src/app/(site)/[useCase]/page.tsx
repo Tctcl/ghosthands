@@ -65,6 +65,15 @@ export default async function UseCasePage({ params }: Props) {
 
       {item.demo && <Placeholder shot={item.shot} />}
 
+      {item.demo === 'camera' && (
+        <section>
+          <h2>Next: your phone as a webcam</h2>
+          <p className="lead">One phone camera in your call, your stream or your browser. This doesn&apos;t work yet.</p>
+          <p className="row"><StatusChip status="planned" /></p>
+          <DemoVideo name="webcam" label="Drawn animation: the ghost on camera while a voice chat turns into a streaming studio, a meeting and a browser call" caption="Animation of a planned feature, not a recording of the app." />
+        </section>
+      )}
+
       <p className="row">
         {item.docs.map((doc) => <Link className="btn" key={doc.href} href={doc.href}>Docs: {doc.label}</Link>)}
         {next && <Link href={`/${next.slug}/`}>Next: {next.nav}</Link>}
