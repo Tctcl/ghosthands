@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
-import { DEFAULT_UPDATE_SETTINGS, updateSettingsSchema, type UpdateSettings } from "../../shared/updates.js";
+import { defaultUpdateSettings, updateSettingsSchema, type UpdateSettings } from "../../shared/updates.js";
 
 export interface UpdateSettingsFile {
   readonly read: () => string | undefined;
@@ -14,16 +14,19 @@ export interface UpdateSettingsStorage {
 
 /** Saves the two update preferences in the app data folder. Invalid files fall back to defaults. */
 export class UpdateSettingsStore implements UpdateSettingsStorage {
-  constructor(private readonly file: UpdateSettingsFile) {}
+  constructor(
+    private readonly file: UpdateSettingsFile,
+    private readonly currentVersion: string,
+  ) {}
 
   load(): UpdateSettings {
     try {
       const text = this.file.read();
-      if (text === undefined) return { ...DEFAULT_UPDATE_SETTINGS };
+      if (text === undefined) return defaultUpdateSettings(this.currentVersion);
       const parsed = updateSettingsSchema.safeParse(JSON.parse(text) as unknown);
-      return parsed.success ? parsed.data : { ...DEFAULT_UPDATE_SETTINGS };
+      return parsed.success ? parsed.data : defaultUpdateSettings(this.currentVersion);
     } catch {
-      return { ...DEFAULT_UPDATE_SETTINGS };
+      return defaultUpdateSettings(this.currentVersion);
     }
   }
 

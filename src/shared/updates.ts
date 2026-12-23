@@ -20,6 +20,12 @@ export const DEFAULT_UPDATE_SETTINGS: UpdateSettings = {
   channel: "stable",
 };
 
+/** Prerelease versions start on the preview channel. On stable they would never be offered the next prerelease. */
+export function defaultUpdateSettings(currentVersion: string): UpdateSettings {
+  const prerelease = parseVersion(currentVersion)?.prerelease ?? [];
+  return { ...DEFAULT_UPDATE_SETTINGS, channel: prerelease.length > 0 ? "preview" : "stable" };
+}
+
 /** How often the main process checks for updates while Ghosthands is open. */
 export const UPDATE_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
 /** Wait after launch before the first background check. */

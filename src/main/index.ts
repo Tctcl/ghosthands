@@ -605,7 +605,7 @@ function sendUpdateState(state: UpdateState): void {
 const updateService = new UpdateService({
   currentVersion: app.getVersion(),
   packaged: app.isPackaged,
-  settingsStore: new UpdateSettingsStore(nodeUpdateSettingsFile(join(dataDir, "update-settings.json"))),
+  settingsStore: new UpdateSettingsStore(nodeUpdateSettingsFile(join(dataDir, "update-settings.json")), app.getVersion()),
   detectManaged: () =>
     detectPackageManager({
       platform: process.platform,
