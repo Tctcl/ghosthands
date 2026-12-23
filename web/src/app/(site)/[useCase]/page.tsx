@@ -1,8 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { CameraDemo } from '@/components/camera-demo';
-import { DemoVideo } from '@/components/demo-video';
+import { DemoVideo, WebcamVideo } from '@/components/demo-video';
 import { Placeholder, StatusChip } from '@/components/parts';
 import { PatchDemo } from '@/components/patch-demo';
 import { useCases } from '@/data/use-cases';
@@ -38,7 +37,7 @@ export default async function UseCasePage({ params }: Props) {
         <p className="lead">{item.lead}</p>
       </header>
       <p className="notice"><StatusChip status={item.status} /> {item.statusNote}</p>
-      {item.demo === 'camera' && <CameraDemo />}
+      {item.demo === 'camera' && <WebcamVideo />}
       {item.demo === 'sound' && <PatchDemo />}
       {item.video && <DemoVideo name={item.video} label={item.shot} />}
       {!item.demo && !item.video && <Placeholder shot={item.shot} />}
@@ -63,16 +62,7 @@ export default async function UseCasePage({ params }: Props) {
         </section>
       </div>
 
-      {item.demo && <Placeholder shot={item.shot} />}
-
-      {item.demo === 'camera' && (
-        <section>
-          <h2>Next: your phone as a webcam</h2>
-          <p className="lead">One phone camera in your call, your stream or your browser. This doesn&apos;t work yet.</p>
-          <p className="row"><StatusChip status="planned" /></p>
-          <DemoVideo name="webcam" label="Drawn animation: the ghost on camera while a voice chat turns into a streaming studio, a meeting and a browser call" caption="Animation of a planned feature, not a recording of the app." />
-        </section>
-      )}
+      {item.demo === 'sound' && <Placeholder shot={item.shot} />}
 
       <p className="row">
         {item.docs.map((doc) => <Link className="btn" key={doc.href} href={doc.href}>Docs: {doc.label}</Link>)}

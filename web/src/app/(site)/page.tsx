@@ -1,7 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { CameraDemo } from '@/components/camera-demo';
-import { DemoVideo } from '@/components/demo-video';
+import { DemoVideo, WebcamVideo } from '@/components/demo-video';
 import { More } from '@/components/more';
 import { PatchDemo } from '@/components/patch-demo';
 import { PauseDemo } from '@/components/pause-demo';
@@ -99,10 +98,10 @@ await gh.tapElement({
       </section>
 
       <section className="wrap band">
-        <h2>Both cameras, live at once</h2>
-        <p className="lead">See the front and back camera of your phone side by side on your PC.</p>
-        <CameraDemo />
-        <p className="row"><StatusChip status="tested" /> <Link href="/camera/">More about the cameras</Link></p>
+        <h2>Your phone is a webcam, too</h2>
+        <p className="lead">Front camera, back camera or the phone&apos;s screen, as the camera in your call, your stream or your browser. We&apos;re building this now.</p>
+        <p className="row"><StatusChip status="planned" /> <Link href="/camera/">What works today</Link></p>
+        <WebcamVideo />
       </section>
 
       <section className="wrap band band--tight">
