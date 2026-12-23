@@ -2,6 +2,7 @@ import { AgentError, type AgentHub } from "../agents/hub.js";
 import type { AgentSession } from "../agents/identity.js";
 import type { ElementSelector } from "../qa.js";
 import {
+  askUserInputSchema,
   booleanish,
   broadcastRequestSchema,
   clearAppDataInputSchema,
@@ -247,6 +248,18 @@ export async function executeAction(ctx: ActionContext, id: string, rawInput: un
     case "wait_for_idle": {
       const data = waitForIdleInputSchema.parse(input);
       return hub.waitForIdle(agent, serialOf(data), data.quiet_ms, data.timeout_ms, displayOf(data));
+    }
+    case "ask_user": {
+      const data = askUserInputSchema.parse(input);
+      return hub.askUser(agent, {
+        ...(data.question === undefined ? {} : { question: data.question }),
+        ...(data.choices === undefined ? {} : { choices: data.choices }),
+        ...(data.allow_text === undefined ? {} : { allowText: data.allow_text }),
+        ...(data.secret === undefined ? {} : { secret: data.secret }),
+        ...(data.serial === undefined ? {} : { serial: data.serial }),
+        timeoutMs: data.timeout_s * 1000,
+        ...(data.question_id === undefined ? {} : { questionId: data.question_id }),
+      });
     }
     case "list_packages": {
       const data = listPackagesInputSchema.parse(input);

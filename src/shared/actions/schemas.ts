@@ -337,6 +337,22 @@ export const waitForIdleInputSchema = z
   })
   .strict();
 
+export const askUserInputSchema = z
+  .object({
+    question: z.string().min(1).max(500).optional(),
+    choices: z.array(z.string().min(1).max(60)).min(2).max(6).optional(),
+    allow_text: z.boolean().optional(),
+    secret: z.boolean().optional(),
+    serial: serialSchema.optional(),
+    timeout_s: z.number().int().min(5).max(50).default(50),
+    question_id: z.string().min(1).max(100).optional(),
+  })
+  .strict()
+  .refine((value) => value.question !== undefined || value.question_id !== undefined, {
+    message: "give a question of 1 to 500 characters, or a question_id from an earlier ask_user call",
+    path: ["question"],
+  });
+
 export const listPackagesInputSchema = z
   .object({
     serial: serialSchema.optional(),

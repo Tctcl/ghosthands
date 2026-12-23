@@ -34,6 +34,7 @@ import type {
 import type { DualCameraEvent } from "./dual-camera.js";
 import type { Device, DoctorCheck, DoctorFixOutcome, DoctorTarget } from "./devices.js";
 import type { PhysicalDisplay } from "./displays.js";
+import type { QuestionReply } from "./questions.js";
 import type { ScreenInfo } from "./screen.js";
 import type { ConnectActionOutcome, ConnectAdbInfo, ManualConnectInput, MdnsServicesResult, QrPairInput, QrPairResult, UsbDetectResult } from "./connect.js";
 import type { ControlSetRequest, ControlState } from "./control.js";
@@ -378,6 +379,8 @@ export interface GhosthandsApi {
   revokePermission(id: string): Promise<void>;
   setPaused(paused: boolean): Promise<void>;
   answerPermission(id: string, answer: PermissionAnswer): void;
+  /** Answers or declines an open ask_user question. */
+  answerQuestion(id: string, reply: QuestionReply): void;
   sendCapture(result: CaptureResult): void;
   sendSignature(result: CaptureResult): void;
   /** Copies text (the MCP URL or token) to the PC clipboard. */
@@ -616,6 +619,7 @@ export const IPC = {
   revokePermission: "agents:permission-revoke",
   setPaused: "agents:pause",
   answerPermission: "agents:permission",
+  answerQuestion: "agents:question-answer",
   captureResult: "agents:capture",
   signatureResult: "agents:signature",
   copyText: "agents:copy",

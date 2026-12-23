@@ -36,6 +36,8 @@ import { MainArea } from "./MainArea";
 import { SetupFlow, type SetupFlowProps } from "./onboarding/SetupFlow";
 import { useOnboarding } from "./onboarding/useOnboarding";
 import { PermissionDialog } from "./PermissionDialog";
+import { QuestionDock } from "./questions/QuestionDock";
+import { useQuestions } from "./questions/useQuestions";
 import { Sidebar, deviceScreens, type DeviceScreenOption } from "./Sidebar";
 import { mergeTimeline, userActivityEntry } from "./timeline";
 import { TopBar } from "./TopBar";
@@ -232,6 +234,7 @@ export function App() {
   }, []);
 
   const agents = useAgents(openScreen, closeScreen, selectForAgent);
+  const questions = useQuestions();
   const control = useControl();
   const macros = useMacros();
   const paused = agents.state?.paused === true;
@@ -688,7 +691,7 @@ export function App() {
         onOpenConnect={openConnect}
         onTogglePause={togglePause}
         paused={paused}
-        requestCount={agents.prompts.length + acp.permissions.length}
+        requestCount={agents.prompts.length + acp.permissions.length + questions.questions.length}
         onOpenRequests={openAgents}
         controlMode={controlMode}
         controlDisabled={controlSerial === undefined}
@@ -813,6 +816,8 @@ export function App() {
         </button>
       )}
       </div>
+
+      <QuestionDock questions={questions.questions} onAnswer={questions.answer} />
     </>
   );
 }

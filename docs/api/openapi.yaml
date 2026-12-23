@@ -718,6 +718,71 @@ paths:
           "$ref": "#/components/responses/Conflict"
         '500':
           "$ref": "#/components/responses/ServerError"
+  /api/v1/ask-user:
+    post:
+      operationId: askUser
+      summary: "Ask the user"
+      description: "Asks the user a question in the Ghosthands window and waits up to timeout_s seconds (5 to 50, default 50) for the answer. Use for a login code, a captcha only a person may solve, a choice, or asking the user to check something. Returns pending with a question_id on timeout; call again with that question_id to keep waiting. Set secret true for answers only you should see. Needs only view permission."
+      tags: [view]
+      parameters:
+        - "$ref": "#/components/parameters/AgentHeader"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: object
+              properties:
+                question:
+                  type: string
+                  minLength: 1
+                  maxLength: 500
+                choices:
+                  minItems: 2
+                  maxItems: 6
+                  type: array
+                  items:
+                    type: string
+                    minLength: 1
+                    maxLength: 60
+                allow_text:
+                  type: boolean
+                secret:
+                  type: boolean
+                serial:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                  pattern: "^[A-Za-z0-9._:-]+$"
+                timeout_s:
+                  default: 50
+                  type: integer
+                  minimum: 5
+                  maximum: 50
+                question_id:
+                  type: string
+                  minLength: 1
+                  maxLength: 100
+              required: [timeout_s]
+              additionalProperties: false
+      responses:
+        '200':
+          description: "{ status: 'answered' | 'declined' | 'pending', answer?: string, choice_index?: number, question_id: string }"
+          content:
+            "application/json":
+              schema:
+                type: object
+                description: "{ status: 'answered' | 'declined' | 'pending', answer?: string, choice_index?: number, question_id: string }"
+        '400':
+          "$ref": "#/components/responses/BadRequest"
+        '401':
+          "$ref": "#/components/responses/Unauthorized"
+        '403':
+          "$ref": "#/components/responses/Forbidden"
+        '409':
+          "$ref": "#/components/responses/Conflict"
+        '500':
+          "$ref": "#/components/responses/ServerError"
   /api/v1/packages:
     get:
       operationId: listPackages

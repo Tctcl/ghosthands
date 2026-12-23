@@ -1,6 +1,7 @@
 import type { z } from "zod";
 import { SWITCH_ENABLED } from "../features.js";
 import {
+  askUserInputSchema,
   clearAppDataInputSchema,
   clearTextInputSchema,
   closeRoomInputSchema,
@@ -288,6 +289,20 @@ export const ALL_ACTIONS = [
     needsUserClick: false,
     http: { method: "POST", path: "/api/v1/wait-for-idle" },
     readOnly: true,
+  }),
+  action({
+    id: "ask_user",
+    title: "Ask the user",
+    description:
+      "Asks the user a question in the Ghosthands window and waits up to timeout_s seconds (5 to 50, default 50) for the answer. " +
+      "Use for a login code, a captcha only a person may solve, a choice, or asking the user to check something. " +
+      "Returns pending with a question_id on timeout; call again with that question_id to keep waiting. Set secret true for answers only you should see. Needs only view permission.",
+    input: askUserInputSchema,
+    output: "{ status: 'answered' | 'declined' | 'pending', answer?: string, choice_index?: number, question_id: string }",
+    permission: "view",
+    modes: ALL_MODES,
+    needsUserClick: false,
+    http: { method: "POST", path: "/api/v1/ask-user" },
   }),
   action({
     id: "list_packages",

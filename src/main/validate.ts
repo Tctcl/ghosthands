@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { CameraSettings, CameraSource } from "../shared/camera.js";
 import type { PermissionAnswer } from "../shared/agents.js";
+import type { QuestionReply } from "../shared/questions.js";
 import {
   macroIdSchema,
   macroKeyModifiersSchema,
@@ -113,6 +114,11 @@ export const namedTokenIdSchema = z.string().uuid();
 export const permissionAnswerSchema: z.ZodType<PermissionAnswer | boolean> = z.union([
   z.boolean(),
   z.enum(["allow", "deny", "always"]),
+]);
+export const questionReplySchema: z.ZodType<QuestionReply> = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("decline") }).strict(),
+  z.object({ kind: z.literal("choice"), index: z.number().int().min(0).max(5) }).strict(),
+  z.object({ kind: z.literal("text"), text: z.string().min(1).max(10_000) }).strict(),
 ]);
 export const clientIdSchema = z.enum(CLIENT_IDS);
 export const configureClientsSchema = z.array(clientIdSchema).max(CLIENT_IDS.length);

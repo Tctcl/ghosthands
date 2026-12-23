@@ -1,6 +1,8 @@
 import { GhosthandsError } from "./errors.js";
 import type {
   ActionResult,
+  AskUserRequest,
+  AskUserResponse,
   BroadcastInputRequest,
   BroadcastOutcome,
   CameraStatusResponse,
@@ -691,6 +693,10 @@ export class Ghosthands {
 
   waitForIdle(request: WaitForIdleRequest = {}): Promise<WaitForIdleResponse> {
     return this.postJson<WaitForIdleResponse>("/api/v1/wait-for-idle", request);
+  }
+
+  askUser(request: AskUserRequest): Promise<AskUserResponse> {
+    return this.postJson<AskUserResponse>("/api/v1/ask-user", request);
   }
 
   installApk(request: InstallApkRequest): Promise<ActionResult> {

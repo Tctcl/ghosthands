@@ -1,0 +1,97 @@
+/* Agent ask_user cards: fixed in a window corner, visible on every page. Tokens only. */
+
+.questions-dock {
+  position: fixed;
+  top: calc(var(--topbar-h) + var(--space-4));
+  right: var(--space-4);
+  z-index: 220;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  width: min(420px, calc(100vw - var(--space-8)));
+  max-height: calc(100vh - var(--topbar-h) - var(--space-8));
+  overflow-y: auto;
+}
+
+.question-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: var(--space-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--shadow-pop);
+  font-family: var(--font-sans);
+}
+
+.question-card * {
+  box-sizing: border-box;
+}
+
+.question-card :focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.question-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.question-device {
+  margin-left: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.question-text {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.question-warning {
+  margin: 0;
+  padding-left: var(--space-2);
+  border-left: 2px solid var(--lantern);
+  color: var(--ink);
+}
+
+.question-choices {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.question-choices .btn {
+  justify-content: flex-start;
+  height: auto;
+  min-height: 34px;
+  padding: var(--space-2) var(--space-3);
+  white-space: normal;
+  text-align: left;
+}
+
+.question-form {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.question-form .input {
+  flex: 1;
+  min-width: 0;
+}
+
+.question-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}

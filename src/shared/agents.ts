@@ -1,5 +1,6 @@
 import type { ControlState } from "./control.js";
 import type { Point } from "./geometry.js";
+import type { QuestionPrompt } from "./questions.js";
 import type { Room } from "./rooms.js";
 import type { ScreenInfo } from "./screen.js";
 
@@ -54,6 +55,8 @@ export interface AgentsState {
   readonly namedTokens: readonly NamedTokenInfo[];
   readonly permissions: readonly PersistentPermission[];
   readonly rooms: readonly Room[];
+  /** Open ask_user questions waiting for the user. */
+  readonly questions: readonly QuestionPrompt[];
 }
 
 export type ActivityActor = "you" | "agent" | "script";
@@ -126,6 +129,8 @@ export type AgentsEvent =
   | { readonly kind: "state"; readonly state: AgentsState }
   | { readonly kind: "activity"; readonly entry: ActivityEntry }
   | { readonly kind: "permission"; readonly prompt: PermissionPrompt }
+  | { readonly kind: "question"; readonly question: QuestionPrompt }
+  | { readonly kind: "questionDone"; readonly id: string }
   | {
       readonly kind: "openScreen";
       readonly serial: string;

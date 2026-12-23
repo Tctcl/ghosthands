@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron";
 import type { AgentsEvent, AgentsState, NamedToken, NamedTokenResult, PermissionAnswer } from "../shared/agents.js";
+import type { QuestionReply } from "../shared/questions.js";
 import type { AcpAgentInfo, AcpEvent, AcpPromptResult, AcpStartResult } from "../shared/acp.js";
 import type { ControlSetRequest, ControlState } from "../shared/control.js";
 import {
@@ -224,6 +225,7 @@ const api: GhosthandsApi = {
     await ipcRenderer.invoke(IPC.setPaused, paused);
   },
   answerPermission: (id, answer: PermissionAnswer) => ipcRenderer.send(IPC.answerPermission, id, answer),
+  answerQuestion: (id, reply: QuestionReply) => ipcRenderer.send(IPC.answerQuestion, id, reply),
   sendCapture: (result) => ipcRenderer.send(IPC.captureResult, result),
   sendSignature: (result) => ipcRenderer.send(IPC.signatureResult, result),
   copyText: async (text) => {

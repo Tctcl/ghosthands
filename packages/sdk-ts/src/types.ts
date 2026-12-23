@@ -265,6 +265,25 @@ export interface WaitForIdleResponse {
   readonly difference: number;
 }
 
+export interface AskUserRequest {
+  readonly question?: string;
+  readonly choices?: readonly string[];
+  readonly allow_text?: boolean;
+  readonly secret?: boolean;
+  readonly serial?: string;
+  readonly timeout_s?: number;
+  readonly question_id?: string;
+}
+
+export type AskUserStatus = "answered" | "declined" | "pending";
+
+export interface AskUserResponse {
+  readonly status: AskUserStatus;
+  readonly answer?: string;
+  readonly choice_index?: number;
+  readonly question_id: string;
+}
+
 export interface InstallApkRequest extends SerialQuery {
   readonly path: string;
 }

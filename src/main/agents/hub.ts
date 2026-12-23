@@ -166,6 +166,13 @@ import { connectedAgents, nextSlot, slugNickname, uniqueNickname, type AgentSess
 import { PermissionBroker, type Answer, type Capability, type PermissionRequest } from "./permissions.js";
 import { waitForScreen } from "./screen-wait.js";
 import { SIGNATURE_LENGTH } from "../../shared/screen-signature.js";
+import {
+  QuestionBoard,
+  QuestionError,
+  type AskQuestionRequest,
+  type QuestionAgent,
+} from "./questions.js";
+import type { AskUserResult, QuestionReply } from "../../shared/questions.js";
 
 /** An error whose message is meant for the agent. */
 export class AgentError extends Error {
@@ -515,6 +522,18 @@ function broadcastSummary(input: BroadcastInput): string {
   }
 }
 
+/** Plain-words summary for an ask_user result. Secret answers are never recorded. */
+function askUserSummary(result: AskUserResult, secret: boolean): string {
+  switch (result.status) {
+    case "pending":
+      return "waiting for an answer";
+    case "declined":
+      return "declined";
+    case "answered":
+      return secret ? "answered (hidden)" : "answered";
+  }
+}
+
 /** Plain-words summary of a tool call for the activity list and log. Typed text is never included. */
 export function summarize(tool: string, args: Readonly<Record<string, unknown>>): string {
   switch (tool) {
@@ -532,6 +551,8 @@ export function summarize(tool: string, args: Readonly<Record<string, unknown>>)
       return "waited for the screen to change";
     case "wait_for_idle":
       return "waited for the screen to be still";
+    case "ask_user":
+      return "asked the user a question";
     case "list_packages":
       return "listed installed apps";
     case "tap":
@@ -761,6 +782,7 @@ export class AgentHub {
   private readonly confirmations = new Map<string, PendingConfirmation>();
   private readonly captures = new Map<string, (result: CaptureResult) => void>();
   private readonly signatureCaptures = new Map<string, (result: CaptureResult) => void>();
+  private readonly questions: QuestionBoard;
   private readonly permissions: PermissionBroker;
   private readonly permissionStore: PermissionStore;
   private readonly sleep: (ms: number) => Promise<void>;
@@ -831,6 +853,10 @@ export class AgentHub {
       undefined,
       (request) => this.permissionStore.allows(request.agentId, request.serial, request.capability),
     );
+    this.questions = new QuestionBoard({
+      show: (question) => this.deps.send({ kind: "question", question }),
+      hide: (id) => this.deps.send({ kind: "questionDone", id }),
+    });
   }
 
   // ---- State shown in the window ----
@@ -846,6 +872,7 @@ export class AgentHub {
       namedTokens: this.deps.namedTokens?.() ?? [],
       permissions: this.permissionStore.list(),
       rooms: this.listRooms(),
+      questions: this.questions.list(),
     };
   }
 
@@ -868,6 +895,7 @@ export class AgentHub {
         resolve({ id, ok: false, error: "The user paused all agents in Ghosthands. Wait until they resume." });
       }
     }
+    if (paused) this.questions.pauseWaiting();
     this.pushState();
   }
 
@@ -969,6 +997,7 @@ export class AgentHub {
     if (current === undefined) return;
     this.sessions.delete(session.id);
     this.permissions.forgetAgent(current.nickname);
+    this.questions.removeAgent(current.id);
     for (const key of Array.from(this.uiElements.keys())) {
       if (key.startsWith(`${current.nickname}\u0000`)) this.uiElements.delete(key);
     }
@@ -1007,6 +1036,49 @@ export class AgentHub {
     entry.resolve(decision === "allow" ? "allow" : "deny");
   }
 
+  /** Applies the user's answer or decline to an open ask_user question. */
+  answerQuestion(id: string, reply: QuestionReply): boolean {
+    return this.questions.answer(id, reply);
+  }
+
+  /**
+   * Asks the user a question and waits up to timeoutMs for the answer. A timeout returns
+   * "pending" and keeps the question open; the agent continues with the same question_id.
+   */
+  async askUser(agent: AgentSession, request: AskQuestionRequest): Promise<AskUserResult> {
+    if (this.paused) throw new AgentError("The user paused all agents in Ghosthands. Wait until they resume.");
+    let deviceName: string | undefined;
+    if (request.serial !== undefined) {
+      if (!this.names.has(request.serial)) {
+        try {
+          await this.listDevices();
+        } catch {
+          // The question still works; the serial stands in for a device name adb could not read.
+        }
+      }
+      deviceName = this.names.get(request.serial) ?? request.serial;
+    }
+    const device = this.pcDevice(request.serial);
+    const questionAgent: QuestionAgent = {
+      id: agent.id,
+      nickname: agent.nickname,
+      slot: agent.slot,
+      ...(agent.verified === true ? { verified: true } : {}),
+    };
+    try {
+      const outcome = await this.questions.ask(questionAgent, {
+        ...request,
+        ...(deviceName === undefined ? {} : { deviceName }),
+      });
+      this.record(agent, device, "ask_user", askUserSummary(outcome.result, outcome.secret), true);
+      return outcome.result;
+    } catch (error) {
+      this.record(agent, device, "ask_user", "asked the user a question", false);
+      if (error instanceof QuestionError) throw new AgentError(error.message);
+      throw error;
+    }
+  }
+
   /** Removes a persistent "always allow" grant. The next call asks again. */
   revokePermission(id: string): boolean {
     const grant = this.permissionStore.revoke(id);
@@ -1027,6 +1099,7 @@ export class AgentHub {
     for (const session of currentSessions) {
       if (session.verified === true && session.nickname === normalized) {
         this.sessions.delete(session.id);
+        this.questions.removeAgent(session.id);
       }
     }
     this.permissions.forgetAgent(normalized);

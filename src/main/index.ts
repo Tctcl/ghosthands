@@ -217,6 +217,7 @@ import {
   popoutAlwaysOnTopSchema,
   popoutStageSchema,
   promptIdSchema,
+  questionReplySchema,
   pullFolderSchema,
   rescueSerialSchema,
   roomIdSchema,
@@ -1897,6 +1898,12 @@ ipcMain.on(IPC.answerPermission, (event, rawId: unknown, rawAnswer: unknown) => 
   const id = promptIdSchema.safeParse(rawId);
   const answer = permissionAnswerSchema.safeParse(rawAnswer);
   if (isTrusted(event) && id.success && answer.success) hub.answerPermission(id.data, answer.data);
+});
+
+ipcMain.on(IPC.answerQuestion, (event, rawId: unknown, rawReply: unknown) => {
+  const id = promptIdSchema.safeParse(rawId);
+  const reply = questionReplySchema.safeParse(rawReply);
+  if (isTrusted(event) && id.success && reply.success) hub.answerQuestion(id.data, reply.data);
 });
 
 ipcMain.on(IPC.captureResult, (event, raw: unknown) => {

@@ -611,6 +611,34 @@ class Ghosthands:
         )
         return self._parse(response, _parse_wait_for_idle_response)
 
+    def ask_user(
+        self,
+        *,
+        question: str | None = None,
+        choices: list[str] | None = None,
+        allow_text: bool | None = None,
+        secret: bool | None = None,
+        serial: str | None = None,
+        timeout_s: int | None = None,
+        question_id: str | None = None,
+    ) -> dict[str, object]:
+        response = self._request(
+            "POST",
+            "/api/v1/ask-user",
+            body=_compact(
+                {
+                    "question": question,
+                    "choices": choices,
+                    "allow_text": allow_text,
+                    "secret": secret,
+                    "serial": serial,
+                    "timeout_s": timeout_s,
+                    "question_id": question_id,
+                }
+            ),
+        )
+        return self._parse(response, _parse_object)
+
     def install_apk(self, path: str, *, serial: str | None = None) -> ActionResult:
         return self._action("/api/v1/install-apk", _compact({"serial": serial, "path": path}))
 
