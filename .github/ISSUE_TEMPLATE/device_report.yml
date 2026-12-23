@@ -1,0 +1,81 @@
+name: Device report
+description: Tell us a phone works (or what broke on it) so we can add it to the support matrix.
+labels: [device-report]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Ghosthands has only been tested on two phones so far. Reports like yours build the
+        [device support matrix](https://github.com/Tctcl/ghosthands/blob/main/docs/device-support.md).
+        Tick only what you actually tried.
+  - type: input
+    id: phone
+    attributes:
+      label: Phone model
+      description: As the maker calls it, e.g. "Pixel 7 Pro" or "Samsung Galaxy S24".
+    validations:
+      required: true
+  - type: input
+    id: android
+    attributes:
+      label: Android version
+      description: e.g. "14", or a maker's skin like "One UI 6 (Android 14)".
+    validations:
+      required: true
+  - type: dropdown
+    id: connection
+    attributes:
+      label: Connection
+      options:
+        - USB
+        - Wi-Fi
+        - Both
+    validations:
+      required: true
+  - type: dropdown
+    id: result
+    attributes:
+      label: Overall result
+      options:
+        - Works well
+        - Works with issues
+        - Does not work
+    validations:
+      required: true
+  - type: checkboxes
+    id: worked
+    attributes:
+      label: What you tried, and it worked
+      description: Leave a box unticked if you did not test it or it did not work.
+      options:
+        - label: Live screen (see the phone)
+        - label: Touch, swipe and scroll
+        - label: Typing and clipboard
+        - label: File browser (copy files to and from the phone)
+        - label: Camera preview
+        - label: Both cameras at once
+        - label: Extra (virtual) screen
+        - label: Unlock with a saved PIN
+        - label: Rotating the phone
+        - label: An AI agent over MCP
+  - type: textarea
+    id: broken
+    attributes:
+      label: Anything broken or rough
+      description: What did not work, what you expected, and what happened instead. Remove anything private.
+  - type: input
+    id: version
+    attributes:
+      label: Ghosthands version or commit
+    validations:
+      required: true
+  - type: dropdown
+    id: pc
+    attributes:
+      label: Your PC
+      options:
+        - Windows 11
+        - Windows 10
+        - Linux
+    validations:
+      required: true

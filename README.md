@@ -34,6 +34,11 @@ Support Ghosthands: [ko-fi.com/tctcl](https://ko-fi.com/tctcl)
 
 ## Status
 
+Ghosthands has been tested on two phones so far (a Pixel 7 Pro and a Nothing
+Phone A059). See the [device support matrix](docs/device-support.md), and
+[report your phone](https://github.com/Tctcl/ghosthands/issues/new?template=device_report.yml)
+— working or not — so we can grow it.
+
 | Status | Features | Device and date |
 | ------ | -------- | --------------- |
 | **Tested** | Live screen, touch, scroll, typing and clipboard | Pixel 7 Pro and Android emulator, 2026-12-21 |
