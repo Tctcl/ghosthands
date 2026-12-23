@@ -4,7 +4,8 @@ This server receives the usage reports that Ghosthands users choose to share, ke
 limited time, and shows them on a password-protected dashboard. It also publishes rounded totals
 for the project website.
 
-The app side is not part of this folder. Nothing here is deployed yet. The reports are described in
+The app side is not part of this folder. The app sends nothing until a release sets the server
+address in it. The reports are described in
 `src/shared/usage/`, which both the app and this server use.
 
 ## What is stored
@@ -87,8 +88,7 @@ deleted when it stops:
 node server/stats/demo.ts
 ```
 
-With Docker, from the repository root. The image was not built in this change, so check it with
-`docker build` before use:
+With Docker, from the repository root:
 
 ```sh
 docker build -f server/stats/Dockerfile -t ghosthands-stats .
