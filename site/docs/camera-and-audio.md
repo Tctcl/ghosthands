@@ -7,9 +7,9 @@ sidebar:
 ---
 
 :::caution
-Status: **Built, not yet tested on hardware.** The camera core and both virtual camera backends are built. The Windows
-virtual camera helper compiles and has unit tests, but no real Windows 11 or Windows 10 app has been confirmed to see
-the camera yet. The camera and audio paths have not been tested on real hardware. If the helper, DLL or registration
+Status: **Built, not yet tested on hardware.** The camera core and both virtual camera backends are built. Front and
+back camera live at the same time are tested on a Pixel 7 Pro and a Nothing Phone (A059). The Windows virtual camera
+does not work yet: other programs cannot use the phone as a webcam. Sound has not been tested on real hardware. If the helper, DLL or registration
 is missing, the **Virtual camera** card says so and links to this page.
 :::
 

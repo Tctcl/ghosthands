@@ -32,5 +32,5 @@ pnpm lint
 
 ## Deploy
 
-Coolify still serves `website/`. To switch: base directory `/web`, build command `pnpm build`, publish directory
-`out`. The build reads `../site`, so the whole repository has to be checked out.
+Coolify builds `web/Dockerfile` from the repository root (base directory `/`, Dockerfile `/web/Dockerfile`), because
+the build also reads `../site`. nginx serves the result. A failed build leaves the running site as it is.

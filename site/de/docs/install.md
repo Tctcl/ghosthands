@@ -106,8 +106,8 @@ Smartphone dann neu und führe `adb kill-server` aus.
 Dieselben Funktionen sind für Windows 10, Windows 11 und Linux (x64) gebaut, aber noch nicht alle getestet. Im Modus
 Kamera und Audio ist der Kamera-Kern gebaut, aber auf echter Hardware noch ungetestet: Live-Vorschau, die virtuelle
 Linux-Kamera über v4l2loopback und ffmpeg sowie Audio über VB-Cable unter Windows und virtuelle PipeWire-Geräte unter
-Linux. Die virtuelle Kamera unter Windows ist gebaut (sie kompiliert und hat Unit-Tests) und mit echten Apps
-ungetestet:
+Linux. Die virtuelle Kamera unter Windows ist gebaut, funktioniert aber in anderen Programmen
+noch nicht:
 
 - **Windows 11:** `MFCreateVirtualCamera` (Media Foundation, kein Fremdtreiber).
 - **Windows 10:** ein DirectShow-Filter für virtuelle Kameras (im Stil von OBS), der bei der Installation einmal mit

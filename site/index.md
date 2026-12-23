@@ -59,7 +59,7 @@ Alpha, Android only: things break, and the API and app change without notice.
 | **Built, not yet tested on hardware** | One-click adb download (Windows) | |
 | **Built, not yet tested on hardware** | Camera and audio mode: live preview, audio-only mode, device names, sample rate, channel and buffer options, driver checklist, Linux virtual camera, and VB-Cable or PipeWire audio | |
 | **Built, not yet tested on hardware** | Camera and audio control for agents and scripts: status, start and stop, including audio-only mode | |
-| **Built, not yet tested on hardware** | Windows virtual camera (compiles and has unit tests; untested with real apps) | |
+| **Built, not yet tested on hardware** | Windows virtual camera (does not work in other programs yet) | |
 | **Built, not yet tested on hardware** | Games mode: key, mouse and gamepad mapping with profiles per app | |
 | **Built, not yet tested on hardware** | Rescue: Wi-Fi pairing and devices, fastboot identify, emulator twin, rehearsal with speech and file copy | |
 | **Planned** | First alpha: installers for Windows 10, Windows 11 and Linux (x64). Packaging and package manifests are configured; installers come with the first alpha and packages with 1.0. | |

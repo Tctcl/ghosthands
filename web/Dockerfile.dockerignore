@@ -1,0 +1,8 @@
+*
+!site
+!web
+web/node_modules
+web/.next
+web/out
+web/content
+site/node_modules

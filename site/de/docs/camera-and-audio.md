@@ -8,9 +8,9 @@ sidebar:
 
 :::caution
 Status: **Built, not yet tested on hardware.** Der Kamera-Kern und beide Backends der virtuellen Kamera sind gebaut.
-Der Windows-Kamera-Helfer kompiliert und ist durch Unit-Tests abgedeckt, aber noch keine echte Windows-11- oder
-Windows-10-App wurde darauf geprüft, ob sie die Kamera sieht. Die Kamera- und Audio-Pfade wurden noch nicht auf
-echter Hardware getestet. Fehlt der Helfer, die DLL oder die Registrierung, nennt die Karte **Virtuelle Kamera** dies
+Front- und Rückkamera gleichzeitig live sind auf einem Pixel 7 Pro und einem Nothing Phone (A059) getestet. Die
+virtuelle Kamera unter Windows funktioniert noch nicht: Andere Programme können das Smartphone nicht als Webcam
+nutzen. Ton wurde noch nicht auf echter Hardware getestet. Fehlt der Helfer, die DLL oder die Registrierung, nennt die Karte **Virtuelle Kamera** dies
 und verlinkt diese Seite.
 :::
 
