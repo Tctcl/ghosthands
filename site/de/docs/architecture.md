@@ -90,8 +90,7 @@ die Einrichtung stehen unter [Agent verbinden](../agents/).
 - Modi: Agents, Grid, Use, Camera and audio und Games sind gebaut. Spiele-Modus, Räume und das Multi-Phone-Raster
   sowie der Kamera-Kern (Live-Vorschau, Audio-only-Modus, Gerätenamen, Optionen für Abtastrate, Kanäle und Puffer,
   die Treiber-Checkliste, virtuelle Linux-Kamera, VB-Cable-/PipeWire-Audio) sind gebaut, aber auf echter Hardware noch
-  ungetestet. Die virtuelle Kamera unter Windows ist gebaut, funktioniert aber in anderen Programmen
-  noch nicht.
+  ungetestet. Die virtuelle Kamera funktioniert unter Windows 11 in OBS; Windows 10 und andere Programme sind noch nicht ausprobiert.
 - Raster-Ansicht: Makro-Läufe auf mehreren Geräten und Broadcast-Eingabe, die deine Taps, Tasten und deinen Text an
   jeden ausgewählten Bildschirm schickt, jeweils über eigene Sperre, eigenen Cursor und eigene Aktionsprotokoll-Zeile.
   Das Raster zeigt außerdem Zustandswarnungen pro Gerät bei niedrigem Akku oder hoher Temperatur.

@@ -85,7 +85,7 @@ tools and the setup.
 - Modes: Agents, Grid, Use, Camera and audio, and Games are built. Games mode, rooms and the multi-phone grid, and
   the camera core (live preview, audio-only mode, device names, sample rate, channel and buffer options, the driver
   checklist, Linux virtual camera, VB-Cable/PipeWire audio) are built, not yet tested on hardware. The Windows
-  virtual camera is built but does not work in other programs yet.
+  virtual camera works in OBS on Windows 11; Windows 10 and other programs have not been tried yet.
 - Grid view: bulk macro runs and broadcast input that sends your taps, keys and text to every selected screen, each
   through its own lock, cursor and action log line. The Grid also shows per-device health warnings for low battery
   or high temperature.
