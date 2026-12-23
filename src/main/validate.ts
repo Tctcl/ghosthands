@@ -335,3 +335,11 @@ export const filesPullAndroidSchema = z
 export const filesPushAndroidSchema = z
   .object({ serial: serialSchema, local_path: localBrowsePathSchema, remote_dir: androidBrowsePathSchema })
   .strict();
+
+/** Reads a preview of one file on this PC. */
+export const filesPreviewLocalSchema = z.object({ path: localBrowsePathSchema }).strict();
+
+/** Reads a preview of one file on the phone. */
+export const filesPreviewAndroidSchema = z
+  .object({ serial: serialSchema, path: androidBrowsePathSchema })
+  .strict();

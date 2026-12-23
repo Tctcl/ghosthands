@@ -111,7 +111,7 @@ import type { DoctorCheck, DoctorFixOutcome, DoctorTarget } from "../shared/devi
 import { displayName } from "../shared/devices.js";
 import { SwitchService } from "./devices/switch/service.js";
 import { FilesService } from "./files/service.js";
-import type { DeviceFileListResult, FileTransferResult, LocalListResult } from "../shared/files.js";
+import type { DeviceFileListResult, FilePreviewResult, FileTransferResult, LocalListResult } from "../shared/files.js";
 import { detectAcpAgents, nodeAcpDetectRuntime } from "./acp/detect.js";
 import { AcpManager } from "./acp/host.js";
 import { spawnAcpProcess } from "./acp/process.js";
@@ -247,6 +247,8 @@ import {
   filesListAndroidSchema,
   filesPullAndroidSchema,
   filesPushAndroidSchema,
+  filesPreviewLocalSchema,
+  filesPreviewAndroidSchema,
   switchNetworkInstallSchema,
   switchOpenHbmenuSchema,
   switchProbeSchema,
@@ -1601,6 +1603,20 @@ ipcMain.handle(IPC.filesPushAndroid, async (event, raw: unknown): Promise<FileTr
   const parsed = filesPushAndroidSchema.safeParse(raw);
   if (!parsed.success) return { ok: false, error: firstIssue(parsed.error) };
   return filesService.pushAndroid(parsed.data.serial, parsed.data.local_path, parsed.data.remote_dir);
+});
+
+ipcMain.handle(IPC.filesPreviewLocal, (event, raw: unknown): FilePreviewResult => {
+  if (!isTrusted(event)) return { kind: "error", error: "Not allowed." };
+  const parsed = filesPreviewLocalSchema.safeParse(raw);
+  if (!parsed.success) return { kind: "error", error: firstIssue(parsed.error) };
+  return filesService.readLocalPreview(parsed.data.path);
+});
+
+ipcMain.handle(IPC.filesPreviewAndroid, async (event, raw: unknown): Promise<FilePreviewResult> => {
+  if (!isTrusted(event)) return { kind: "error", error: "Not allowed." };
+  const parsed = filesPreviewAndroidSchema.safeParse(raw);
+  if (!parsed.success) return { kind: "error", error: firstIssue(parsed.error) };
+  return filesService.readAndroidPreview(parsed.data.serial, parsed.data.path);
 });
 
 ipcMain.handle(IPC.switchCopyTo, async (event, raw: unknown): Promise<SwitchTransferResult> => {

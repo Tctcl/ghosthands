@@ -98,7 +98,7 @@ import type {
   SpeechInfo,
   WifiPairInput,
 } from "../shared/rescue.js";
-import type { DeviceFileListResult, FileTransferResult, LocalListResult } from "../shared/files.js";
+import type { DeviceFileListResult, FilePreviewResult, FileTransferResult, LocalListResult } from "../shared/files.js";
 import type {
   SwitchActionResult,
   SwitchCapabilities,
@@ -352,6 +352,10 @@ const api: GhosthandsApi = {
       local_path: localPath,
       remote_dir: remoteDir,
     })) as FileTransferResult,
+  filesPreviewLocal: async (path: string) =>
+    (await ipcRenderer.invoke(IPC.filesPreviewLocal, { path })) as FilePreviewResult,
+  filesPreviewAndroid: async (serial: string, path: string) =>
+    (await ipcRenderer.invoke(IPC.filesPreviewAndroid, { serial, path })) as FilePreviewResult,
   switchCopyFromSwitch: async (ip: string, remotePath: string, localPath: string) =>
     (await ipcRenderer.invoke(IPC.switchCopyFrom, {
       ip,

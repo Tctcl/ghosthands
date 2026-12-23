@@ -22,6 +22,15 @@ export type FileTransferResult =
   | { readonly ok: true; readonly message: string }
   | { readonly ok: false; readonly error: string };
 
+/** A quick look at one file: an image thumbnail or the start of a text file. */
+export type FilePreview =
+  | { readonly kind: "none" }
+  | { readonly kind: "image"; readonly dataUrl: string }
+  | { readonly kind: "text"; readonly text: string; readonly truncated: boolean }
+  | { readonly kind: "too-big" };
+
+export type FilePreviewResult = FilePreview | { readonly kind: "error"; readonly error: string };
+
 /** The root of the Android files pane. The browser never goes above it. */
 export const ANDROID_ROOT = "/sdcard";
 
@@ -41,6 +50,63 @@ export function isSafeAndroidPath(value: string): boolean {
 export function fileBaseName(path: string): string {
   const parts = path.replaceAll("\\", "/").split("/").filter((part) => part !== "");
   return parts.at(-1) ?? "";
+}
+
+/** The lower-case extension of a file name, without the dot, or undefined when it has none. */
+export function fileExtension(name: string): string | undefined {
+  const base = fileBaseName(name);
+  const dot = base.lastIndexOf(".");
+  if (dot <= 0) return undefined;
+  return base.slice(dot + 1).toLowerCase();
+}
+
+/** The type shown in the browser's Type column: "Folder", the uppercased extension, or "File". */
+export function fileTypeLabel(entry: { readonly kind: "file" | "directory"; readonly name: string }): string {
+  if (entry.kind === "directory") return "Folder";
+  const ext = fileExtension(entry.name);
+  return ext === undefined ? "File" : ext.toUpperCase();
+}
+
+const IMAGE_EXTENSIONS: ReadonlySet<string> = new Set([
+  "png", "jpg", "jpeg", "gif", "webp", "bmp", "ico", "avif",
+]);
+
+const TEXT_EXTENSIONS: ReadonlySet<string> = new Set([
+  "txt", "md", "markdown", "json", "jsonc", "js", "mjs", "cjs", "ts", "tsx", "jsx", "css", "scss",
+  "html", "htm", "xml", "svg", "yml", "yaml", "csv", "tsv", "log", "ini", "toml", "sh", "bash", "zsh",
+  "py", "rb", "go", "rs", "java", "kt", "c", "h", "cc", "cpp", "hpp", "gradle", "properties", "cfg",
+  "conf", "env", "gitignore", "sql",
+]);
+
+export type PreviewFileKind = "image" | "text" | "other";
+
+/** Which kind of preview a file name supports, by extension. */
+export function previewFileKind(name: string): PreviewFileKind {
+  const ext = fileExtension(name);
+  if (ext === undefined) return "other";
+  if (IMAGE_EXTENSIONS.has(ext)) return "image";
+  if (TEXT_EXTENSIONS.has(ext)) return "text";
+  return "other";
+}
+
+/** The MIME type for an image data URL, by extension; falls back to JPEG. */
+export function imageMimeType(name: string): string {
+  switch (fileExtension(name)) {
+    case "png":
+      return "image/png";
+    case "gif":
+      return "image/gif";
+    case "webp":
+      return "image/webp";
+    case "bmp":
+      return "image/bmp";
+    case "ico":
+      return "image/x-icon";
+    case "avif":
+      return "image/avif";
+    default:
+      return "image/jpeg";
+  }
 }
 
 /** The parent of an absolute POSIX device path, never above `root`. */

@@ -41,6 +41,21 @@ export async function pullAndroidPath(
   await run(["-s", serial, "pull", remotePath, localDir], { timeoutMs: 10 * 60_000 });
 }
 
+/** Reads the first `bytes` of a phone file, for a text preview. */
+export async function readAndroidHead(
+  run: AdbRunner,
+  serial: string,
+  path: string,
+  bytes: number,
+): Promise<Buffer> {
+  return run(["-s", serial, "exec-out", "head", "-c", String(bytes), path], { timeoutMs: 15_000 });
+}
+
+/** Reads a whole phone file, for an image preview. Only called for image files, which stay small. */
+export async function readAndroidFile(run: AdbRunner, serial: string, path: string): Promise<Buffer> {
+  return run(["-s", serial, "exec-out", "cat", path], { timeoutMs: 60_000 });
+}
+
 /** Copies a file or folder from this PC onto the phone under /sdcard. */
 export async function pushAndroidPath(
   run: AdbRunner,

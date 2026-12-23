@@ -77,7 +77,7 @@ import type {
   SpeechInfo,
   WifiPairInput,
 } from "./rescue.js";
-import type { DeviceFileListResult, FileTransferResult, LocalListResult } from "./files.js";
+import type { DeviceFileListResult, FilePreviewResult, FileTransferResult, LocalListResult } from "./files.js";
 import type {
   BroadcastInput,
   BroadcastOutcome,
@@ -556,6 +556,10 @@ export interface GhosthandsApi {
   filesPullAndroid(serial: string, remotePath: string, localDir: string): Promise<FileTransferResult>;
   /** Copies a file or folder from the chosen PC folder onto the phone under /sdcard. */
   filesPushAndroid(serial: string, localPath: string, remoteDir: string): Promise<FileTransferResult>;
+  /** Reads an image thumbnail or the first lines of a text file on this PC, for the preview panel. */
+  filesPreviewLocal(path: string): Promise<FilePreviewResult>;
+  /** Reads an image thumbnail or the first lines of a text file on the phone, for the preview panel. */
+  filesPreviewAndroid(serial: string, path: string): Promise<FilePreviewResult>;
 }
 
 export const IPC = {
@@ -703,4 +707,6 @@ export const IPC = {
   filesListAndroid: "files:list-android",
   filesPullAndroid: "files:pull-android",
   filesPushAndroid: "files:push-android",
+  filesPreviewLocal: "files:preview-local",
+  filesPreviewAndroid: "files:preview-android",
 } as const;

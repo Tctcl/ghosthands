@@ -1,6 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
 import type { AdbRunner } from "../adb.js";
-import { listAndroidDir, parseAndroidListing, pullAndroidPath, pushAndroidPath } from "./android-files.js";
+import {
+  listAndroidDir,
+  parseAndroidListing,
+  pullAndroidPath,
+  pushAndroidPath,
+  readAndroidFile,
+  readAndroidHead,
+} from "./android-files.js";
 
 describe("parseAndroidListing", () => {
   it("reads directories (trailing slash) and files, sorted dirs first", () => {
@@ -34,5 +41,16 @@ describe("android adb calls", () => {
     expect(run).toHaveBeenCalledWith(["-s", "SER1", "pull", "/sdcard/DCIM", "C:/dest"], { timeoutMs: 600_000 });
     await pushAndroidPath(run, "SER1", "C:/dest/a.txt", "/sdcard/Docs");
     expect(run).toHaveBeenCalledWith(["-s", "SER1", "push", "C:/dest/a.txt", "/sdcard/Docs"], { timeoutMs: 600_000 });
+  });
+
+  it("reads a file head and whole file through exec-out", async () => {
+    const run = vi.fn<AdbRunner>().mockResolvedValue(Buffer.from("hi"));
+    await readAndroidHead(run, "SER1", "/sdcard/a.txt", 8192);
+    expect(run).toHaveBeenCalledWith(
+      ["-s", "SER1", "exec-out", "head", "-c", "8192", "/sdcard/a.txt"],
+      { timeoutMs: 15_000 },
+    );
+    await readAndroidFile(run, "SER1", "/sdcard/a.png");
+    expect(run).toHaveBeenCalledWith(["-s", "SER1", "exec-out", "cat", "/sdcard/a.png"], { timeoutMs: 60_000 });
   });
 });
