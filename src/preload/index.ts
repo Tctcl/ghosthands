@@ -95,6 +95,12 @@ import type {
   ProblemReportResult,
   ProblemReportSaveResult,
 } from "../shared/diagnostics.js";
+import type {
+  UsageDeleteResult,
+  UsageSettings,
+  UsageSharingState,
+  UsageUiEvent,
+} from "../shared/usage/index.js";
 import type { UpdateActionResult, UpdateSettings, UpdateState } from "../shared/updates.js";
 import type {
   ConnectActionOutcome,
@@ -348,6 +354,13 @@ const api: GhosthandsApi = {
   stopPhoneSpeaker: async () =>
     (await ipcRenderer.invoke(IPC.phoneSpeakerStop)) as PhoneSpeakerActionResult,
   onAudioState: (listener) => subscribe<AudioStateEvent>(IPC.audioEvent, listener),
+
+  usageState: async () => (await ipcRenderer.invoke(IPC.usageState)) as UsageSharingState,
+  setUsageSettings: async (settings: UsageSettings) =>
+    (await ipcRenderer.invoke(IPC.usageSettings, settings)) as UsageSharingState,
+  usagePreview: async () => (await ipcRenderer.invoke(IPC.usagePreview)) as string,
+  deleteSharedUsage: async () => (await ipcRenderer.invoke(IPC.usageDelete)) as UsageDeleteResult,
+  recordUsage: (event: UsageUiEvent) => ipcRenderer.send(IPC.usageEvent, event),
 
   updateState: async () => (await ipcRenderer.invoke(IPC.updatesState)) as UpdateState,
   updateSettings: async (settings: UpdateSettings) =>

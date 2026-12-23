@@ -5,6 +5,7 @@ export default defineConfig({
     globals: false,
     include: [
       "src/**/*.test.ts",
+      "server/**/*.test.ts",
       "packages/sdk-ts/src/**/*.test.ts",
       "packages/mcp-bridge/src/**/*.test.ts",
     ],

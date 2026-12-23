@@ -95,6 +95,12 @@ import type { WifiDevice } from "./wifi.js";
 import type { AppSettings } from "./settings.js";
 import type { EvidencePictureResult, EvidenceSaveResult } from "./evidence.js";
 import type { OnboardingProgress } from "./onboarding.js";
+import type {
+  UsageDeleteResult,
+  UsageSettings,
+  UsageSharingState,
+  UsageUiEvent,
+} from "./usage/index.js";
 import type { UpdateActionResult, UpdateSettings, UpdateState } from "./updates.js";
 import type {
   DiagnosticsEvent,
@@ -511,6 +517,15 @@ export interface GhosthandsApi {
   /** Subscribes to Phone mic and Phone speaker state changes; returns the unsubscribe function. */
   onAudioState(listener: (event: AudioStateEvent) => void): () => void;
 
+  /** What the user shares, when, and how many runs can still be deleted. */
+  usageState(): Promise<UsageSharingState>;
+  setUsageSettings(settings: UsageSettings): Promise<UsageSharingState>;
+  /** The exact report that would be sent now, as readable JSON. */
+  usagePreview(): Promise<string>;
+  /** Deletes every run this PC shared from the server. */
+  deleteSharedUsage(): Promise<UsageDeleteResult>;
+  /** Tells the main process about a page or button. It keeps only what the user chose to share. */
+  recordUsage(event: UsageUiEvent): void;
   /** Current update state, settings and progress. */
   updateState(): Promise<UpdateState>;
   /** Saves automatic checks and the update channel. */
@@ -729,6 +744,11 @@ export const IPC = {
   phoneMicStop: "audio:phone-mic-stop",
   phoneSpeakerStart: "audio:phone-speaker-start",
   phoneSpeakerStop: "audio:phone-speaker-stop",
+  usageState: "usage:state",
+  usageSettings: "usage:settings",
+  usagePreview: "usage:preview",
+  usageDelete: "usage:delete",
+  usageEvent: "usage:event",
   updatesState: "updates:state",
   updatesSettings: "updates:settings",
   updatesCheck: "updates:check",
