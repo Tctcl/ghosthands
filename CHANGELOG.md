@@ -1,0 +1,64 @@
+# Changelog
+
+## 0.1.0-alpha.1 (2026-12-23)
+
+
+### Features
+
+* add a tray icon and notifications for waiting requests ([bc86685](https://github.com/Tctcl/ghosthands/commit/bc86685c57cc2d4a024730742818f955b750c233))
+* add Switch support, phone audio, virtual displays, device doctor ([2645a78](https://github.com/Tctcl/ghosthands/commit/2645a78b048f000cf37e567cd93ce06ac0b30cc7))
+* agents over MCP with permissions, cursors and a shared token ([6af24c4](https://github.com/Tctcl/ghosthands/commit/6af24c4fd86505b075b27de1df31525c449bcb6b))
+* **agents:** control each agent on its own ([4126495](https://github.com/Tctcl/ghosthands/commit/4126495594123318fb8ac4ff40b720a58d811afc))
+* **agents:** let agents ask the user a question ([a1f468c](https://github.com/Tctcl/ghosthands/commit/a1f468ca0b20abc926d27ef9966bc50ca73a6cf4))
+* **agents:** let agents list, read and copy phone files ([bb6322e](https://github.com/Tctcl/ghosthands/commit/bb6322e3a9019c920f959f1adc8a37cc61147963))
+* **agents:** let agents read and wait for phone notifications ([8eb0405](https://github.com/Tctcl/ghosthands/commit/8eb0405d81a1aa4682d44b974bf3ea5156ea162c))
+* **agents:** wait for the screen to change or settle ([a776d4a](https://github.com/Tctcl/ghosthands/commit/a776d4ad3ccbda22ab86d2551efcc9c8184107a2))
+* **app:** keep an app log, handle crashes and report problems ([33378a3](https://github.com/Tctcl/ghosthands/commit/33378a3260f2798d75da443845e837073b551425))
+* **canvas:** stream both phone cameras at once ([e378214](https://github.com/Tctcl/ghosthands/commit/e378214199c7ca02094de90a0604d5a18507ce87))
+* **canvas:** wake before virtual screens, unlock button on phone panels ([d75473d](https://github.com/Tctcl/ghosthands/commit/d75473d4cd5a7da32d7d2fca36439bf1301e1805))
+* dead-screen rescue, Windows camera helper, and agent power tools ([d8607da](https://github.com/Tctcl/ghosthands/commit/d8607da75382d389d5f12ac497584f4768f2f44e))
+* **files:** full-height file browser, home by default, .. rows ([d47268b](https://github.com/Tctcl/ghosthands/commit/d47268b1af06175cad2114c338359852bf4d0343))
+* **files:** select rows to copy, file-type column, image and text preview ([c2e5d12](https://github.com/Tctcl/ghosthands/commit/c2e5d1245cf540f79d37fdcd6271bbe36bce21ff))
+* **files:** sortable column headers and a side-by-side preview layout ([4ff43f0](https://github.com/Tctcl/ghosthands/commit/4ff43f0557633b35f6c7cedf22b5c56490acc0fb))
+* **files:** two-pane file browser for Android phones ([fbe7283](https://github.com/Tctcl/ghosthands/commit/fbe7283c53ca4b686d02fe1aac8a2a3dc1857096))
+* games mode, rooms, many-phone grid, and camera core ([e70df32](https://github.com/Tctcl/ghosthands/commit/e70df328d6e705892291da40647a19b0e93152ce))
+* honest status labels, macro scheduling, fleet health, audio-only mode ([941287f](https://github.com/Tctcl/ghosthands/commit/941287fda7d2197f1444bb492b7b022c27467f9f))
+* live screens with input and clipboard ([e49ced5](https://github.com/Tctcl/ghosthands/commit/e49ced5ca6eaf136dfa844246c6cfea66e55b331))
+* macros, SDKs, and installers for Windows and Linux ([db4e217](https://github.com/Tctcl/ghosthands/commit/db4e2179733c48252d90b7c14fd25259f72bfc9d))
+* make 1.0 Android only, with Switch behind a flag ([c8f6c4e](https://github.com/Tctcl/ghosthands/commit/c8f6c4e94d0e80a2037828935efa44c6452548bf))
+* rebuild the UI as a panel canvas with in-app agents ([58c5a51](https://github.com/Tctcl/ghosthands/commit/58c5a512cabcaa81c54bd702f8d268d02b669563))
+* screen state, self-healing sessions and easier agent tools ([4771036](https://github.com/Tctcl/ghosthands/commit/47710362a905f28f80f50adf0c376b0e5c1da627))
+* script API, modes with Use mode, and one-click adb download ([7f98fca](https://github.com/Tctcl/ghosthands/commit/7f98fca9d16e6032000fed23cf22a7a926c99a74))
+* setup guide, redesigned settings, pop-out stage, and auto-updates ([158e19d](https://github.com/Tctcl/ghosthands/commit/158e19d60b6fe047bc0adc773eaa8ec05f029194))
+* show what an agent saw in the activity timeline ([4264312](https://github.com/Tctcl/ghosthands/commit/4264312a02310d69c60057a752b01be0cf023098))
+* **ui:** device pop-out rail, working rotation, unclipped menus ([fa83615](https://github.com/Tctcl/ghosthands/commit/fa83615ef8326efbf601acd0dd9cccc5660b6179))
+* unified shell, shared action registry, Connect and Rescue wizards ([03ff8dd](https://github.com/Tctcl/ghosthands/commit/03ff8dd9b248b35e13f980a6524038e4c485d8b4))
+* **web:** new website with docs in English and German ([126edd4](https://github.com/Tctcl/ghosthands/commit/126edd4facece2dda120523e6f4bb8eff40824c4))
+* **web:** show the phone as a webcam on the start page ([73fa10c](https://github.com/Tctcl/ghosthands/commit/73fa10c00509fd916a0a8f64f9e34c75a09a60d6))
+* **website:** marketing page for ghosthands.top ([568b4f7](https://github.com/Tctcl/ghosthands/commit/568b4f7711e09420e9fe35feed16c3cff3772530))
+* **wifi:** find remembered phones again when their address changes ([7db5294](https://github.com/Tctcl/ghosthands/commit/7db52942d0cbef9d038adc32b8e4079f64958d81))
+
+
+### Bug Fixes
+
+* **adb:** build SDK paths with the target platform separators ([52db51f](https://github.com/Tctcl/ghosthands/commit/52db51ffb5b35c3a846228ca4390ae4c27df1bd9))
+* **agents:** don't open a phone before the user allows it ([20211f2](https://github.com/Tctcl/ghosthands/commit/20211f235ea0e84dc88737ab6b915fdd003a22c5))
+* **agents:** stop running gestures on pause, let the user run macros ([56bb078](https://github.com/Tctcl/ghosthands/commit/56bb0782f91f72af85575150b52cb0e7b2d27e3b))
+* **app:** show the ghost icon when running from the repo ([8340cea](https://github.com/Tctcl/ghosthands/commit/8340ceafaac112bb3e700bfd6a436d0d0397c8a4))
+* **camera:** make the Windows virtual camera work in other programs ([c5335df](https://github.com/Tctcl/ghosthands/commit/c5335df64f2d50a89b8aa54727516aa0907c80b7))
+* **canvas:** keep screens running on other pages, honest permission choices ([ac0936c](https://github.com/Tctcl/ghosthands/commit/ac0936c38053d72f4b7829c85714133587077a91))
+* **canvas:** resize from any edge, run macros from the command bar ([cf84715](https://github.com/Tctcl/ghosthands/commit/cf84715f81119c824a6c27f7c5e52af6b6b5ddf7))
+* **files:** line up columns, show phone sizes, quote phone paths ([3741ac9](https://github.com/Tctcl/ghosthands/commit/3741ac9b29c16af76c46f3ac1fd674ec00df8d6f))
+* **files:** update the device pane path only when the listing loads ([e92a4e3](https://github.com/Tctcl/ghosthands/commit/e92a4e3f8e8b3bae1a4de3c25b6ba747052ad68a))
+* **installer:** compile install-only code out of the uninstaller ([3ed9bf4](https://github.com/Tctcl/ghosthands/commit/3ed9bf49129b0ce7def991b4bcb449617a159ca8))
+* **main:** load electron-updater through its default export ([1f60f76](https://github.com/Tctcl/ghosthands/commit/1f60f76a485cb6ccf750a3b492ab60b53a637efa))
+* **main:** run one copy, stay on the app page, expire agent sessions ([3ded74f](https://github.com/Tctcl/ghosthands/commit/3ded74fc25f841e1a4788f92ea1c63accd27c9b8))
+* **screens:** bring the picture back after a window reload ([a06cbe4](https://github.com/Tctcl/ghosthands/commit/a06cbe4b26a09e6d0ab1e81156674279574bd7e2))
+* **site:** quote frontmatter descriptions that contain colons ([d304a73](https://github.com/Tctcl/ghosthands/commit/d304a73d6edeb7dfbf74c503ecc89efba42745cf))
+* **ui:** show the given device name on the device page and in files ([3f27521](https://github.com/Tctcl/ghosthands/commit/3f27521c47938ae1cf39006bdea551da92452421))
+* **website:** link Impressum and Datenschutz on tctcl.de ([a4e8a08](https://github.com/Tctcl/ghosthands/commit/a4e8a084cef0cece73632f6cce62674095cadb87))
+
+
+### Continuous Integration
+
+* release alphas from release-please ([d6dc9b8](https://github.com/Tctcl/ghosthands/commit/d6dc9b82d8e688c237e24449321dd692863cc994))
