@@ -153,6 +153,7 @@ import {
   type ElementSelector,
   type FoundElement,
 } from "../qa.js";
+import type { UsageHubEvent } from "../usage/hub-event.js";
 import { PermissionStore } from "./permission-store.js";
 import { AgentControlStore, agentControlCandidates, agentControlTarget } from "./agent-controls.js";
 import {
@@ -383,6 +384,8 @@ export interface HubDeps {
   readonly downloadsDir?: string | undefined;
   /** How often a running file copy checks that the phone is still connected. */
   readonly phoneFilePollMs?: number | undefined;
+  /** Usage sharing: an action finished, a permission was answered, pause changed, or an agent connected. */
+  readonly usage?: ((event: UsageHubEvent) => void) | undefined;
 }
 
 /** Token and permission administration behind the admin actions. */
@@ -998,6 +1001,7 @@ export class AgentHub {
   }
 
   setPaused(paused: boolean): void {
+    this.deps.usage?.({ kind: "pause", paused });
     this.paused = paused;
     if (paused) {
       for (const [id, entry] of Array.from(this.signatureCaptures.entries())) {
@@ -1135,6 +1139,7 @@ export class AgentHub {
       for (const [id, entry] of Array.from(this.prompts.entries())) {
         if (entry.request.agentId !== nickname) continue;
         this.prompts.delete(id);
+        this.deps.usage?.({ kind: "permission", answer: "unanswered", capability: entry.request.capability });
         entry.resolve("deny");
         this.deps.send({ kind: "permissionDone", id });
       }
@@ -1209,6 +1214,7 @@ export class AgentHub {
   /** Registers a new MCP session under its default nickname and colour slot. */
   openSession(session: AgentSession, clientName?: string): AgentSession {
     if (this.sessions.has(session.id)) return session;
+    this.deps.usage?.({ kind: "agent-connected", clientName });
     const others = [...this.sessions.values()];
     if (session.verified === true && session.nameLocked === true) {
       session.nickname = slugNickname(session.nickname);
@@ -1290,6 +1296,11 @@ export class AgentHub {
     if (entry === undefined) return;
     const decision: PermissionAnswer =
       typeof answer === "boolean" ? (answer ? "allow" : "deny") : answer;
+    this.deps.usage?.({
+      kind: "permission",
+      answer: decision === "deny" ? "denied" : "allowed",
+      capability: entry.request.capability,
+    });
     if (decision === "always") {
       this.permissionStore.grant(
         entry.request.agentId,
@@ -4821,6 +4832,7 @@ export class AgentHub {
   ): void {
     const actor =
       agent.id === "user" ? "you" : agent.id.startsWith("script:") || agent.id.startsWith("named:") ? "script" : "agent";
+    this.deps.usage?.({ kind: "action", actor, tool, ok });
     const id = randomUUID();
     const base: ActivityEntry = {
       id,

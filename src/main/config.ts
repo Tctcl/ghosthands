@@ -109,6 +109,24 @@ export function parseConfig(env: Readonly<Record<string, string | undefined>>): 
   };
 }
 
+/**
+ * A local usage server for development: only http://127.0.0.1:<port> or http://localhost:<port>,
+ * and never in a packaged app.
+ */
+export function parseUsageEndpointOverride(value: string | undefined, packaged: boolean): string | undefined {
+  if (packaged || value === undefined) return undefined;
+  const trimmed = value.trim();
+  const match = /^http:\/\/(127\.0\.0\.1|localhost):(\d{1,5})$/.exec(trimmed);
+  if (match === null) return undefined;
+  const port = Number(match[2]);
+  return port >= 1 && port <= 65535 ? trimmed : undefined;
+}
+
+/** GHOSTHANDS_USAGE_ENDPOINT, accepted under the rules of parseUsageEndpointOverride. */
+export function readUsageEndpointOverride(packaged: boolean): string | undefined {
+  return parseUsageEndpointOverride(process.env["GHOSTHANDS_USAGE_ENDPOINT"], packaged);
+}
+
 /** Reads the app configuration from the environment. The only place config is loaded. */
 export function loadConfig(): Config {
   return parseConfig(process.env);

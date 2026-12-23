@@ -8,7 +8,6 @@ import {
   CAPABILITY_STATUSES,
   CONNECTION_TYPES,
   COUNT_RANGES,
-  CRASH_PLACES,
   FAILURE_AREAS,
   FAILURE_CODES,
   FEATURES,
@@ -22,7 +21,6 @@ import {
   RUN_LENGTH_RANGES,
   SETUP_STEPS,
   SETUP_TIME_RANGES,
-  SMOOTHNESS_RANGES,
   TIME_SINCE_INSTALL_RANGES,
   TIMELINE_CONTROLS,
   TIMELINE_PAGES,
@@ -157,15 +155,14 @@ export const usageSetupSchema = z
     first_phone_connected: z.boolean(),
     time_taken: z.enum(SETUP_TIME_RANGES),
     adb_source: z.enum(ADB_SOURCES),
-    last_update_result: z.enum(UPDATE_RESULTS),
   })
   .strict();
 
 export const usageProblemsSchema = z
   .object({
     failures: z.array(usageFailureSchema).max(100),
-    crash_place: z.enum(CRASH_PLACES).optional(),
     setup: usageSetupSchema.optional(),
+    update_result: z.enum(UPDATE_RESULTS).optional(),
   })
   .strict();
 
@@ -192,7 +189,6 @@ export const usageFeaturesSchema = z
   .object({
     items: z.array(usageFeatureResultSchema).max(FEATURES.length),
     time_to_first_picture: z.enum(FIRST_PICTURE_RANGES).optional(),
-    smoothness: z.enum(SMOOTHNESS_RANGES).optional(),
     reconnects: z.enum(RECONNECT_RANGES).optional(),
     totals: usageFeatureTotalsSchema,
   })

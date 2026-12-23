@@ -62,20 +62,18 @@ function validReport(): UsageReport {
     ],
     problems: {
       failures: [{ code: "camera-failed", area: "camera", count: "1" }],
-      crash_place: "screen",
       setup: {
         last_step: "media",
         help_shown: true,
         first_phone_connected: true,
         time_taken: "1-5m",
         adb_source: "android-sdk",
-        last_update_result: "up-to-date",
       },
+      update_result: "up-to-date",
     },
     features: {
       items: [{ feature: "camera", opened: true, worked: false, failed: true }],
       time_to_first_picture: "5-15s",
-      smoothness: "30-59fps",
       reconnects: "0",
       totals: { screen_minutes: 12, people_taps: 4, agent_taps: 9, macros_run: 1, files_copied: 0 },
     },

@@ -382,10 +382,9 @@ async function describePhones(runAdb: AdbRunner): Promise<ReportPhone[]> {
   );
 }
 
-async function gatherProblemData(diagnostics: DiagnosticsDeps): Promise<ProblemReportData> {
-  const now = new Date();
-  const adbVersion = await ensureAdbVersion(diagnostics.runAdb);
-  const installType = detectInstallType({
+/** How this copy of the app was installed, as the problem report and usage sharing name it. */
+export function currentInstallType(): string {
+  return detectInstallType({
     packaged: app.isPackaged,
     platform: process.platform,
     execPath: process.execPath,
@@ -400,6 +399,17 @@ async function gatherProblemData(diagnostics: DiagnosticsDeps): Promise<ProblemR
       }
     },
   });
+}
+
+/** Whether the previous run ended without a clean quit. Set at start. */
+export function previousSessionCrashed(): boolean {
+  return crashedLastTime;
+}
+
+async function gatherProblemData(diagnostics: DiagnosticsDeps): Promise<ProblemReportData> {
+  const now = new Date();
+  const adbVersion = await ensureAdbVersion(diagnostics.runAdb);
+  const installType = currentInstallType();
   let nativeCrashDumps = 0;
   try {
     const crashDumpsDir = app.getPath("crashDumps");

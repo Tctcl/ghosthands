@@ -1,6 +1,15 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { createConnection } from "node:net";
-import { homedir } from "node:os";
+import { randomBytes } from "node:crypto";
+import { homedir, release } from "node:os";
+import { nodeJsonFile } from "./usage/json-file.js";
+import { nodeUsageFetch } from "./usage/sender.js";
+import { USAGE_TICK_MS, UsageService } from "./usage/service.js";
+import { registerUsageIpc } from "./usage/ipc.js";
+import { currentInstallType, previousSessionCrashed } from "./diagnostics/main.js";
+import { installTypeFrom, languageOf, osFamily } from "./usage/mapping.js";
+import type { UsageEnvironment } from "./usage/recorder.js";
+import { USAGE_ENDPOINT } from "../shared/usage/index.js";
 import { basename, join } from "node:path";
 import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, safeStorage, shell, type IpcMainEvent, type IpcMainInvokeEvent } from "electron";
 import electronUpdater from "electron-updater";
@@ -122,7 +131,7 @@ import { resolveTrayIconPath } from "./presence/model.js";
 import { PresenceService } from "./presence/service.js";
 import { isAppPageUrl, type AppPageOptions } from "./window-guard.js";
 import { createAdbRunner, createAdbSpawner, listDevices, type AdbRunner, type AdbSpawner } from "./adb.js";
-import { loadConfig, readPathEnv } from "./config.js";
+import { loadConfig, readPathEnv, readUsageEndpointOverride } from "./config.js";
 import { ControlManager } from "./control.js";
 import {
   buildEmulatorInfo,
@@ -139,7 +148,7 @@ import { pairWithQr } from "./connect/pair-qr.js";
 import { connectManual as connectWifiManual, switchWiredToWifi } from "./connect/switch-wifi.js";
 import { detectUsbDevices } from "./connect/usb.js";
 import { AgentHub, type AdminControl, type PhoneAudioControl } from "./agents/hub.js";
-import { logAdaptive, logError, logInfo } from "./diagnostics/app-log.js";
+import { logAdaptive, logError, logInfo, logWarn } from "./diagnostics/app-log.js";
 import {
   attachWindowDiagnostics,
   initializeEarlyDiagnostics,
@@ -342,6 +351,51 @@ let directRunAdb = createAdbRunner(adbPath);
 let directSpawnAdb = createAdbSpawner(adbPath);
 /** Delegates pick up a downloaded adb after it is installed, without a restart. */
 const runAdb: AdbRunner = (args, options) => directRunAdb(args, options);
+
+/** Which adb the app found, in the words the report uses. */
+function adbSourceLabel(): string {
+  if (config.adbPath !== undefined) return "ADB_PATH";
+  if (adbPath === "adb") return "PATH";
+  return adbPath.includes(dataDir) ? "downloaded platform-tools" : "Android SDK";
+}
+
+function usageEnvironment(): UsageEnvironment {
+  return {
+    appVersion: app.getVersion(),
+    os: osFamily(process.platform, release()),
+    language: languageOf(app.getLocale()),
+    installType: installTypeFrom(currentInstallType()),
+  };
+}
+
+/** Set when an installer waits for the app to close, so quitting must not wait for the network. */
+let restartingToUpdate = false;
+
+/** Usage sharing. Nothing is recorded or sent unless the endpoint is set and the user chose to share. */
+const usage = new UsageService({
+  endpoint: readUsageEndpointOverride(app.isPackaged) ?? USAGE_ENDPOINT,
+  files: {
+    settings: nodeJsonFile(join(dataDir, "usage-settings.json")),
+    runCodes: nodeJsonFile(join(dataDir, "usage-runs.json")),
+    pending: nodeJsonFile(join(dataDir, "usage-pending.json")),
+    dates: nodeJsonFile(join(dataDir, "usage-dates.json")),
+  },
+  fetch: nodeUsageFetch,
+  now: () => Date.now(),
+  randomRun: () => randomBytes(16).toString("hex"),
+  appStartedAt: Date.now(),
+  environment: usageEnvironment,
+  adbSourceLabel,
+  androidVersion: async (serial) => {
+    const output = await runAdb(["-s", serial, "shell", "getprop", "ro.build.version.release"], { timeoutMs: 2500 });
+    const version = output.toString("utf8").trim();
+    return version === "" ? undefined : version;
+  },
+  crashedLastTime: previousSessionCrashed(),
+  sleep: (ms) => new Promise<void>((resolve) => setTimeout(resolve, ms)),
+  log: (message) => logWarn("diagnostics", message),
+});
+registerUsageIpc({ ipcMain, isTrusted, service: usage });
 const identityResolver = new HardwareIdentityResolver({
   runAdb,
   log: (line) => logAdaptive("adb", line),
@@ -376,6 +430,7 @@ const control = new ControlManager(sendControlState);
 /** Screen errors feed the health view's last error, then go on to the window. */
 function handleScreenEvent(event: ScreenEvent): void {
   traceScreenEvent(event);
+  usage.traceScreenEvent(event);
   if (event.kind === "status") {
     if (event.status === "error") {
       hub.noteDeviceError(event.serial, event.message ?? "The screen stopped.");
@@ -413,6 +468,7 @@ screens.setVideoOptions(appSettings.video);
 
 function sendCameraEvent(event: CameraEvent): void {
   traceCameraEvent(event);
+  usage.traceCameraEvent(event);
   presence?.handleCameraEvent(event);
   for (const window of BrowserWindow.getAllWindows()) {
     if (!window.isDestroyed()) window.webContents.send(IPC.cameraEvent, event);
@@ -421,6 +477,7 @@ function sendCameraEvent(event: CameraEvent): void {
 
 function sendDualCameraEvent(event: DualCameraEvent): void {
   traceDualCameraEvent(event);
+  usage.traceDualCameraEvent(event);
   for (const window of BrowserWindow.getAllWindows()) {
     if (!window.isDestroyed()) window.webContents.send(IPC.dualCameraEvent, event);
   }
@@ -574,9 +631,11 @@ const phoneAudioControl: PhoneAudioControl = {
     try {
       const state = await phoneMicService.start(serial, startedBy);
       logInfo("audio", "Phone mic started.");
+      usage.sound("phone-mic", serial);
       return state;
     } catch (error) {
       logError("audio", `Phone mic failed: ${error instanceof Error ? error.message : String(error)}`);
+      usage.sound("phone-mic", serial, errorText(error));
       throw error;
     }
   },
@@ -585,9 +644,11 @@ const phoneAudioControl: PhoneAudioControl = {
     try {
       const state = await phoneSpeakerService.start(serial, startedBy);
       logInfo("audio", "Phone speaker started.");
+      usage.sound("phone-speaker", serial);
       return state;
     } catch (error) {
       logError("audio", `Phone speaker failed: ${error instanceof Error ? error.message : String(error)}`);
+      usage.sound("phone-speaker", serial, errorText(error));
       throw error;
     }
   },
@@ -641,6 +702,7 @@ const updateService = new UpdateService({
       }
     },
     quitAndInstall: () => {
+      restartingToUpdate = true;
       autoUpdater.quitAndInstall();
     },
   },
@@ -852,6 +914,7 @@ ipcMain.handle(IPC.listDevices, async (event): Promise<DeviceListResult> => {
   try {
     const devices = await listDevices(runAdb);
     noteDevices(devices);
+    usage.noteDevices(devices);
     return { ok: true, devices };
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : String(error) };
@@ -1053,6 +1116,7 @@ ipcMain.on(IPC.screenInput, (event, rawSerial: unknown, rawInput: unknown, rawDi
   const display = optionalRoom(rawDisplay);
   if (!isTrusted(event) || !serial.success || !input.success || !display.success) return;
   hub.noteUserInput(serial.data);
+  if (input.data.kind === "touch" && input.data.action === "down") usage.peopleTap();
   if (input.data.kind === "clipboard" && input.data.action === "paste") {
     // The PC clipboard is read here, in main, and only for the user's own paste.
     clipboard
@@ -1471,6 +1535,7 @@ const switchService = new SwitchService({
 const filesService = new FilesService({ runAdb, chooseFolder: pickRescueFolder });
 
 hub = new AgentHub({
+  usage: (event) => usage.hubEvent(event),
   screens,
   runAdb,
   port: config.mcpPort,
@@ -1820,14 +1885,18 @@ ipcMain.handle(IPC.filesPullAndroid, async (event, raw: unknown): Promise<FileTr
   if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
   const parsed = filesPullAndroidSchema.safeParse(raw);
   if (!parsed.success) return { ok: false, error: firstIssue(parsed.error) };
-  return filesService.pullAndroid(parsed.data.serial, parsed.data.remote_path, parsed.data.local_dir);
+  const result = await filesService.pullAndroid(parsed.data.serial, parsed.data.remote_path, parsed.data.local_dir);
+  usage.filesCopied(result.ok, parsed.data.serial);
+  return result;
 });
 
 ipcMain.handle(IPC.filesPushAndroid, async (event, raw: unknown): Promise<FileTransferResult> => {
   if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
   const parsed = filesPushAndroidSchema.safeParse(raw);
   if (!parsed.success) return { ok: false, error: firstIssue(parsed.error) };
-  return filesService.pushAndroid(parsed.data.serial, parsed.data.local_path, parsed.data.remote_dir);
+  const result = await filesService.pushAndroid(parsed.data.serial, parsed.data.local_path, parsed.data.remote_dir);
+  usage.filesCopied(result.ok, parsed.data.serial);
+  return result;
 });
 
 ipcMain.handle(IPC.filesPreviewLocal, (event, raw: unknown): FilePreviewResult => {
@@ -2244,8 +2313,10 @@ ipcMain.handle(IPC.macrosRun, async (event, rawSerial: unknown, rawId: unknown, 
   if (!parsed.success) return { ok: false, error: firstIssue(parsed.error) };
   try {
     const result = await hub.runMacroAsUser(parsed.data.serial, parsed.data.id, {}, parsed.data.display);
+    usage.macroRun(true);
     return { ok: true, result };
   } catch (error) {
+    usage.macroRun(false);
     return { ok: false, error: errorText(error) };
   }
 });
@@ -2609,8 +2680,11 @@ ipcMain.handle(IPC.updatesSettings, (event, raw: unknown): UpdateState => {
 ipcMain.handle(IPC.updatesCheck, async (event, raw: unknown): Promise<UpdateState> => {
   if (!isTrusted(event) || !noInputSchema.safeParse(raw).success) return updateService.snapshot();
   try {
-    return await updateService.checkNow();
+    const state = await updateService.checkNow();
+    usage.updateResult(state.phase === "error" ? "failed" : state.phase === "up-to-date" ? "up-to-date" : "unknown");
+    return state;
   } catch (error) {
+    usage.updateResult("failed");
     logError("updates", "Update check failed:", error instanceof Error ? error.message : "unknown error");
     return updateService.snapshot();
   }
@@ -2823,11 +2897,7 @@ registerDiagnostics({
   dataDir,
   isTrusted,
   getAdbPath: () => adbPath,
-  adbSource: () => {
-    if (config.adbPath !== undefined) return "ADB_PATH";
-    if (adbPath === "adb") return "PATH";
-    return adbPath.includes(dataDir) ? "downloaded platform-tools" : "Android SDK";
-  },
+  adbSource: adbSourceLabel,
   runAdb,
   getHub: () => hub,
   getScreens: () => screens,
@@ -2840,7 +2910,21 @@ registerDiagnostics({
   },
 });
 
+// Usage sharing: start, send every minute as the setting says, and send the last part on a clean quit.
+let usageQuitDone = false;
+app.on("will-quit", (event) => {
+  if (usageQuitDone || !usage.hasLastReport) return;
+  event.preventDefault();
+  void usage.quit(!restartingToUpdate).finally(() => {
+    usageQuitDone = true;
+    app.quit();
+  });
+});
 void app.whenReady().then(async () => {
+  void usage.start();
+  setInterval(() => {
+    void usage.tick();
+  }, USAGE_TICK_MS);
   globalShortcut.register(PAUSE_SHORTCUT, () => hub.setPaused(!hub.isPaused()));
   openTokens();
   wifiReconnector.start();

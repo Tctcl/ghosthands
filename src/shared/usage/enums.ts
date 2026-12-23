@@ -89,7 +89,6 @@ export const RUN_LENGTH_RANGES = ["lt-1m", "1-5m", "5-15m", "15-60m", "1-4h", "g
 export const PHONES_AT_ONCE_RANGES = ["0", "1", "2-3", "4-9", "10-plus"] as const;
 export const SETUP_TIME_RANGES = ["lt-1m", "1-5m", "5-15m", "gt-15m"] as const;
 export const FIRST_PICTURE_RANGES = ["lt-5s", "5-15s", "15-60s", "1-5m", "gt-5m"] as const;
-export const SMOOTHNESS_RANGES = ["lt-10fps", "10-19fps", "20-29fps", "30-59fps", "60-plus"] as const;
 export const RECONNECT_RANGES = ["0", "1-2", "3-5", "6-plus"] as const;
 export const COUNT_RANGES = ["0", "1-5", "6-20", "21-100", "gt-100"] as const;
 export const NONZERO_COUNT_RANGES = ["1", "2-5", "6-20", "21-100", "gt-100"] as const;
@@ -127,7 +126,6 @@ export const FAILURE_CODES = [
 ] as const;
 
 export const FAILURE_AREAS = ["connect", "screen", "files", "camera", "audio", "agents", "macros", "rescue", "update", "other"] as const;
-export const CRASH_PLACES = ["startup", "main-window", "connect", "screen", "files", "camera", "audio", "agents", "macros", "rescue", "update", "other"] as const;
 export const SETUP_STEPS = [
   "welcome",
   "adb",
