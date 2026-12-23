@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.0-alpha.2](https://github.com/Tctcl/ghosthands/compare/v0.1.0-alpha.1...v0.1.0-alpha.2) (2026-12-23)
+
+
+### Bug Fixes
+
+* **updates:** offer newer alphas to people on an alpha ([cd5ce55](https://github.com/Tctcl/ghosthands/commit/cd5ce554cba7eb181bcbbcb4c941efe87ff9f4a2))
+
 ## 0.1.0-alpha.1 (2026-12-23)
 
 
