@@ -8,7 +8,7 @@ export interface UseCase {
   status: Status;
   statusNote: string;
   shot: string;
-  shotRatio?: 'wide' | 'tall';
+  demo?: 'camera' | 'sound';
   points: { title: string; text: string }[];
   steps: string[];
   limits: string[];
@@ -65,6 +65,10 @@ export const useCases: UseCase[] = [
       { title: 'It asks first', text: 'The first time an agent wants a device, you allow it or you don\'t.' },
       { title: 'You come first', text: 'When you touch the device, your input wins and the agent waits.' },
       { title: 'One shortcut stops all', text: 'Ctrl+Alt+P pauses every agent on every device.' },
+      { title: 'It asks when it\'s stuck', text: 'A card pops up for a login code, a choice or a password. Secret answers go only to that agent and are never logged.' },
+      { title: 'See what it saw', text: 'Open the screenshot behind each step. They stay in memory and agents can\'t read them back.' },
+      { title: 'Inside the app', text: 'Run OpenCode, Claude Code, Gemini or Codex right next to the phone.' },
+      { title: 'A room of its own', text: 'Give an agent an extra screen on the phone, so your main screen stays yours.' },
     ],
     steps: ['Open Agents and press Configure agents.', 'Pick your client. Ghosthands adds itself and backs up the old file.', 'Ask the agent for something and answer the prompt.'],
     limits: ['Agents can make mistakes. Don\'t leave one alone with accounts or payments.', 'What an agent sees goes to the model you connected. Ghosthands itself has no cloud service.'],
@@ -90,20 +94,44 @@ export const useCases: UseCase[] = [
   },
   {
     slug: 'camera',
-    nav: 'Camera and mic',
-    title: 'The phone in your drawer is a good camera.',
-    lead: 'Use a phone as the camera and microphone for calls and recordings on your PC.',
+    nav: 'Phone as webcam',
+    title: 'Your phone has better cameras than your webcam.',
+    lead: 'Watch the front and back camera live at once, and hand either one to Discord, Teams, OBS or a browser as a normal webcam.',
     status: 'built',
-    statusNote: 'Watching both cameras live in Ghosthands is tested on two phones. The virtual camera and mic for other apps are built and not yet confirmed with real apps.',
+    statusNote: 'Both cameras live at once in Ghosthands is tested on a Pixel 7 Pro and a Nothing Phone (A059). The virtual camera is built, but no other program has been confirmed to see it yet.',
     shot: 'Phone on a stand, its picture live in a video call',
+    demo: 'camera',
     points: [
-      { title: 'Both cameras at once', text: 'Front and back, live side by side.' },
-      { title: 'A camera for other apps', text: 'Made to show up in Discord, Teams, OBS and browsers under the phone\'s name.' },
-      { title: 'Sound only', text: 'Use just the microphone and leave the camera off.' },
-      { title: 'Always marked', text: 'A live badge shows while a camera or microphone is on.' },
+      { title: 'Two cameras at once', text: 'Front and back run side by side, on phones that allow it. Your face and your desk in one go.' },
+      { title: 'A webcam with a name', text: 'Other programs list it under the phone it comes from, such as Ghosthands Camera (Pixel 7 Pro).' },
+      { title: 'Pick the picture', text: 'Choose the camera, the resolution and the frame rate.' },
+      { title: 'Always marked', text: 'A live badge shows while a camera is on, and says who started it.' },
+      { title: 'Agents and scripts too', text: 'They can start and stop a camera, after you allow that camera.' },
+      { title: 'Next to the screen', text: 'Put a camera panel beside the phone\'s screen on the canvas.' },
     ],
     steps: ['Pick a phone, a camera and a resolution.', 'Follow the driver checklist for your system.', 'Choose the Ghosthands camera in your call.'],
-    limits: ['The virtual mic needs VB-Cable on Windows or PipeWire on Linux. You install those yourself.', 'The virtual camera on Linux needs v4l2loopback.'],
+    limits: ['On Windows 10, programs that only use Media Foundation, such as the Windows Camera app, won\'t see it.', 'Linux needs v4l2loopback and ffmpeg. You install those yourself.'],
+    docs: [{ label: 'Camera, mic and speaker', href: '/docs/camera-and-audio/' }],
+  },
+  {
+    slug: 'sound',
+    nav: 'Route the sound',
+    title: 'Plug any sound into anything.',
+    lead: 'A patch panel for your phone and your PC. Use the phone as a microphone, play PC sound through it, or borrow the headset it\'s paired with.',
+    status: 'built',
+    statusNote: 'Sound routing is built and not yet tested on hardware.',
+    shot: 'Linking the phone mic to a virtual mic, then talking in a call',
+    demo: 'sound',
+    points: [
+      { title: 'Phone as microphone', text: 'Calls and recorders on your PC pick it like any other mic.' },
+      { title: 'Phone as speaker', text: 'Send one app to the phone, or copy everything your PC plays.' },
+      { title: 'Borrow a headset', text: 'A Bluetooth headset paired with the phone shows up as its own mic and output.' },
+      { title: 'See it, mute it', text: 'Every link has a level meter and a mute button.' },
+      { title: 'Hear the phone on the PC', text: 'Play the phone\'s apps and media on your computer.' },
+      { title: 'Your defaults stay put', text: 'Ghosthands never changes the default sound device of your PC.' },
+    ],
+    steps: ['Open the audio page and pick a port on the phone.', 'Choose where it goes on the PC.', 'Select the virtual mic or speaker in your program.'],
+    limits: ['One microphone and one speaker link run at a time.', 'Needs VB-Cable on Windows or PipeWire on Linux. Ghosthands doesn\'t install drivers.', 'Sound over Wi-Fi arrives a little late. There is no measured number yet.'],
     docs: [{ label: 'Camera, mic and speaker', href: '/docs/camera-and-audio/' }],
   },
   {

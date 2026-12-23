@@ -1,7 +1,9 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
+import { CameraDemo } from '@/components/camera-demo';
 import { Placeholder, StatusChip } from '@/components/parts';
+import { PatchDemo } from '@/components/patch-demo';
 import { useCases } from '@/data/use-cases';
 
 type Props = { params: Promise<{ useCase: string }> };
@@ -35,7 +37,9 @@ export default async function UseCasePage({ params }: Props) {
         <p className="lead">{item.lead}</p>
       </header>
       <p className="notice"><StatusChip status={item.status} /> {item.statusNote}</p>
-      <Placeholder shot={item.shot} />
+      {item.demo === 'camera' && <CameraDemo />}
+      {item.demo === 'sound' && <PatchDemo />}
+      {!item.demo && <Placeholder shot={item.shot} />}
 
       <section className="points">
         {item.points.map((point) => (
@@ -56,6 +60,8 @@ export default async function UseCasePage({ params }: Props) {
           <ul className="limits">{item.limits.map((limit) => <li key={limit}>{limit}</li>)}</ul>
         </section>
       </div>
+
+      {item.demo && <Placeholder shot={item.shot} />}
 
       <p className="row">
         {item.docs.map((doc) => <Link className="btn" key={doc.href} href={doc.href}>Docs: {doc.label}</Link>)}

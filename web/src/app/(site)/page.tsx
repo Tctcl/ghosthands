@@ -1,5 +1,8 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { CameraDemo } from '@/components/camera-demo';
+import { More } from '@/components/more';
+import { PatchDemo } from '@/components/patch-demo';
 import { PauseDemo } from '@/components/pause-demo';
 import { Placeholder, StatusChip } from '@/components/parts';
 import { Shelf } from '@/components/shelf';
@@ -94,6 +97,20 @@ await gh.tapElement({
         ))}
       </section>
 
+      <section className="wrap band">
+        <h2>Your phone is a webcam, too</h2>
+        <p className="lead">Front and back camera live at the same time. Hand either one to Discord, Teams, OBS or your browser.</p>
+        <CameraDemo />
+        <p className="row"><StatusChip status="tested" /> Both cameras at once <StatusChip status="built" /> Webcam for other programs <Link href="/camera/">Phone as webcam</Link></p>
+      </section>
+
+      <section className="wrap band band--tight">
+        <h2>And a mic, and a speaker</h2>
+        <p className="lead">Plug sound from one side into the other. Try it: pick a port on the phone, then a place on your PC.</p>
+        <PatchDemo />
+        <p className="row"><StatusChip status="built" /> <Link href="/sound/">How sound routing works</Link></p>
+      </section>
+
       <section className="band band--raised">
         <div className="wrap">
           <h2>Nothing acts on your device unseen</h2>
@@ -107,6 +124,12 @@ await gh.tapElement({
       </section>
 
       <section className="wrap band">
+        <h2>There&apos;s more in the box</h2>
+        <p className="lead">All of this is built. Most of it still needs its test on real hardware.</p>
+        <More />
+      </section>
+
+      <section className="wrap band band--tight">
         <h2>Lit means it works</h2>
         <p className="lead">Ghosthands is early. A light goes on here only after we saw the feature run on a real phone or an emulator.</p>
         <StatusBoard />
