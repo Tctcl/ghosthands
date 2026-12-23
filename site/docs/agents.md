@@ -88,7 +88,7 @@ Set `GHOSTHANDS_MCP_URL` when Ghosthands uses another port.
 - **Permissions.** Granting happens per agent and per device, for **view** (screenshot, screen_state, ui_tree, find_element,
   wait_for_element, list_packages and logcat), **control** (input, launching apps, install_apk and clear_app_data) and a
   separate **clipboard** permission for reading and setting the phone's clipboard. A separate **files** permission covers
-  reading and copying files on the phone. Camera tools ask separately for
+  reading and copying files on the phone, and **notifications** covers reading its notifications. Camera tools ask separately for
   front camera, back camera, microphone or device audio permission. Control includes view. The first time
   an agent uses one, the app asks you. **Allow** lasts until the app quits; **Always allow for this device** is remembered
   across restarts and appears in the Agents card under **Saved permissions**, where you can revoke it. You can use this to
@@ -97,9 +97,10 @@ Set `GHOSTHANDS_MCP_URL` when Ghosthands uses another port.
 - **Cursors and badges.** While an agent works, its cursor draws on the device tile in its colour: a ripple for a tap,
   a trail for a swipe. Presence badges on the tile show which agents were active in the last two minutes.
 - **Control modes.** Each device has a control mode: **Shared** (the default, where you and permitted agents can act), **You** (user only: agents are refused with `held by user` until you release it) and **Agent** (agents may act). When you tap, type, swipe or paste on a device, agents on that device wait for two seconds after your last input; reads such as screenshots and `ui_tree` continue. A refused call says `held by user` and asks the agent to try again. You can change the mode from the window or the `control:set` IPC message; `control:state` returns `{ serial, mode, holding }`.
-- **Actions that need your click.** Pairing a new phone over Wi-Fi, copying files to a PC folder, rebooting out of fastboot and token or permission changes always need a click from you every time. Agents and scripts see these actions in MCP, the script API and the SDKs, but a call returns `needs_user` and opens a prompt in Ghosthands. These actions never get **Always allow**.
+- **Actions that need your click.** Pairing a new phone over Wi-Fi, copying a whole phone folder to the PC, rebooting out of fastboot and token or permission changes always need a click from you every time. Agents and scripts see these actions in MCP, the script API and the SDKs, but a call returns `needs_user` and opens a prompt in Ghosthands. These actions never get **Always allow**.
 - **Pause.** Press **Ctrl+Alt+P** or the Pause button to pause every agent at once, including remembered permissions.
-  Calls wait until you resume.
+  Calls are refused until you resume. Under **Settings**, **Agents and permissions** you can also pause one agent, limit
+  it to chosen phones or disconnect it. See [Security](../security/).
 - **Action log.** Every action is written to `logs/actions.jsonl` in Ghosthands' app data folder, with the agent,
   device, time, tool and arguments. Typed text is never logged, only its length; clipboard changes log only that the
   clipboard changed, never its content.

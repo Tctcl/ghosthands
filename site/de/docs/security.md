@@ -69,6 +69,10 @@ Rechte werden pro Agent, pro Gerät und pro Fähigkeit erteilt. Die Fähigkeiten
   `install_apk`, `clear_app_data` und `run_macro`. Control schließt view ein.
 - **clipboard** umfasst `get_clipboard` und `set_clipboard` nur auf dem Smartphone. Die PC-Zwischenablage wird nie
   gelesen oder geändert.
+- **notifications** umfasst `list_notifications` und `wait_for_notification`. Ein Agent damit kann jede
+  Benachrichtigung auf dem Smartphone lesen, auch Nachrichten und Anmeldecodes.
+- **files** umfasst `list_files`, `read_file`, `copy_file_to_pc` und `copy_file_to_phone`, nur im gemeinsamen Speicher
+  des Smartphones (`/sdcard`). Auf dem PC erreichen diese Tools nur den Ordner `Ghosthands` in deinem Download-Ordner.
 - Kamera, Mikrofon und Geräteaudio haben eigene Fähigkeiten.
 
 Skripte werden unter ihrem Aufrufernamen genauso geprüft. Ein Makro, das ein Agent oder Skript startet, braucht die
@@ -100,7 +104,8 @@ URI oder den Makronamen.
 
 Getippter Text landet nie im Aktionsprotokoll, nur seine Länge. Ein `type_text`-Eintrag lautet etwa
 `typed 12 characters`. Makro-Parameter, die über `type_text` laufen, folgen derselben Regel: Das Protokoll bekommt
-die Länge, nicht den Text.
+die Länge, nicht den Text. Was in einer Benachrichtigung oder Datei steht, landet nie im Protokoll: nur wie viele
+Benachrichtigungen gelesen wurden oder wie die Datei heißt und wohin sie kopiert wurde.
 
 Die Liste **Activity** im Fenster zeigt die letzten Einträge des laufenden Starts. Die Datei auf der Festplatte
 bleibt, bis du sie entfernst. Einen Button **Clear log** gibt es in der App noch nicht. Zum Leeren schließt du
@@ -120,11 +125,25 @@ und der Agent erfährt, dass du alle Agenten pausiert hast und warten soll. Ein 
 Schrittgrenze an. Drück den Kurzbefehl oder den Button erneut, um fortzusetzen. Ein Moduswechsel pausiert keinen
 Agenten, stoppt kein Makro und erteilt kein Recht.
 
+## Einzelne Agenten steuern
+
+Unter **Settings**, **Agents and permissions** hat jeder verbundene Agent eigene Regler:
+
+- **Pause** stoppt nur diesen Agenten. Laufendes Warten und Dateikopien enden sofort.
+- **Phones** beschränkt ihn auf Smartphones deiner Wahl. Andere sieht er nicht, und Aufrufe dafür werden abgelehnt.
+- **Permissions** zeigt, was du erlaubt oder abgelehnt hast. Nach **Remove** fragt Ghosthands wieder.
+- **Disconnect** beendet die Sitzung und vergisst, was du bis zum Beenden erlaubt hast. Der Agent kann sich mit
+  demselben Token neu verbinden.
+
+Pausen und Smartphone-Grenzen merkt sich Ghosthands unter dem Namen des Agenten, auch nach neuem Verbinden und
+Neustarts. Agenten und Skripte können sie weder lesen noch ändern. Mit dem gemeinsamen Token wählt ein Agent seinen
+Namen selbst. Gib ihm ein benanntes Token, wenn eine Grenze sicher gelten soll.
+
 ## Warum es kein Shell-Tool gibt
 
-Agenten und Skripte bekommen eine feste Liste von Tools. Es gibt kein Roh-Shell-Tool, kein `adb shell`-Tool und keinen
-Dateizugriff. Clipboard-Tools berühren nur die Zwischenablage des Smartphones und stehen hinter einer eigenen
-Berechtigung.
+Agenten und Skripte bekommen eine feste Liste von Tools. Es gibt kein Roh-Shell-Tool, und kein `adb shell`-Tool.
+Zwischenablage und Dateien haben je eine eigene Berechtigung, und die Datei-Tools können nichts löschen, verschieben
+oder umbenennen.
 
 Ein Shell-Tool würde einem Agenten alles erlauben, was adb kann: Dateien lesen, Apps installieren, Systemeinstellungen
 ändern oder Prozesse auf dem Smartphone starten. Das meiste davon ließe sich nicht als Cursor zeichnen, passte

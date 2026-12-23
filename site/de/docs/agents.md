@@ -92,7 +92,8 @@ Setze `GHOSTHANDS_MCP_URL`, wenn Ghosthands einen anderen Port nutzt.
   Aktivitätsliste und am Cursor des Agenten und gibt jedem Agenten eine Farbe.
 - **Rechte.** Erteilt wird pro Agent und pro Gerät, für **view** (screenshot, screen_state, ui_tree, find_element,
   wait_for_element, list_packages und logcat), **control** (Eingaben, Apps starten, install_apk und clear_app_data) und
-  eine eigene **clipboard**-Berechtigung für Lesen und Setzen der Zwischenablage des Smartphones. Kamera-Tools fragen
+  eine eigene **clipboard**-Berechtigung für Lesen und Setzen der Zwischenablage des Smartphones. **files** gilt
+  für Dateien und **notifications** für Benachrichtigungen des Smartphones. Kamera-Tools fragen
   getrennt nach vorderer Kamera, hinterer Kamera, Mikrofon oder Geräteaudio. Control schließt
   view ein. Beim ersten Mal fragt dich die App. **Allow** gilt, bis die App beendet wird; **Always allow for this
   device** wird über Neustarts hinweg gespeichert und steht in der Agents-Karte unter **Saved permissions**, wo du es
@@ -103,9 +104,11 @@ Setze `GHOSTHANDS_MCP_URL`, wenn Ghosthands einen anderen Port nutzt.
   Ring für einen Tap, eine Spur für einen Wisch. Präsenz-Badges auf der Kachel zeigen, welche Agenten in den letzten
   zwei Minuten aktiv waren.
 - **Steuerungsmodi.** Jedes Gerät hat einen Steuerungsmodus: **Shared** (Standard, du und berechtigte Agenten dürfen handeln), **You** (nur du: Agenten werden mit `held by user` abgelehnt, bis du freigibst) und **Agent** (Agenten dürfen handeln). Wenn du auf einem Gerät tippst, schreibst, wischst oder einfügst, warten Agenten auf diesem Gerät zwei Sekunden nach deiner letzten Eingabe; Lesen wie Screenshots und `ui_tree` läuft weiter. Ein abgelehnter Aufruf meldet `held by user` und bittet den Agenten, es erneut zu versuchen. Den Modus änderst du im Fenster oder per IPC `control:set`; `control:state` liefert `{ serial, mode, holding }`.
-- **Aktionen, die deinen Klick brauchen.** Ein neues Smartphone per WLAN koppeln, Dateien in einen PC-Ordner kopieren, aus Fastboot neu starten sowie Tokens oder Rechte ändern brauchen jedes Mal einen Klick von dir. Agenten und Skripte sehen diese Aktionen in MCP, Script-API und SDKs, aber ein Aufruf liefert `needs_user` und öffnet eine Abfrage in Ghosthands. Für diese Aktionen gibt es nie **Always allow**.
+- **Aktionen, die deinen Klick brauchen.** Ein neues Smartphone per WLAN koppeln, einen ganzen Smartphone-Ordner auf den PC kopieren, aus Fastboot neu starten sowie Tokens oder Rechte ändern brauchen jedes Mal einen Klick von dir. Agenten und Skripte sehen diese Aktionen in MCP, Script-API und SDKs, aber ein Aufruf liefert `needs_user` und öffnet eine Abfrage in Ghosthands. Für diese Aktionen gibt es nie **Always allow**.
 - **Pause.** Drück **Strg+Alt+P** oder den Pause-Button, um alle Agenten auf einmal zu pausieren, auch gespeicherte
-  Rechte. Aufrufe warten, bis du fortsetzt.
+  Rechte. Aufrufe werden abgelehnt, bis du fortsetzt. Unter **Settings**, **Agents and permissions** kannst du auch
+  einen einzelnen Agenten pausieren, auf bestimmte Smartphones beschränken oder trennen. Siehe
+  [Sicherheit](../security/).
 - **Aktionsprotokoll.** Jede Aktion landet in `logs/actions.jsonl` im Datenordner von Ghosthands, mit Agent, Gerät,
   Zeit, Tool und Argumenten. Getippter Text wird nie protokolliert, nur seine Länge; Änderungen an der
   Zwischenablage protokollieren nur die Änderung, nie den Inhalt.
@@ -165,5 +168,20 @@ Die gemeinsame Aktions-Registry in `src/shared/actions/` definiert jede Aktion e
 `tap`, `tap_element`, `swipe`, `scroll`, `type_text`, `key` und `launch_app` akzeptieren ein optionales `then_ui_tree: true`: Sie warten 400 ms und hängen dann eine frische `ui_tree`-Liste an das Ergebnis an.
 
 Es gibt kein Roh-Shell-Tool. `install_apk`, `clear_app_data` und `logcat` sind feste Tools mit geprüften Argumenten, control- oder view-Berechtigung und einem Eintrag im Aktionsprotokoll. Der Zugriff auf die Zwischenablage beschränkt sich auf die des Smartphones und hat eine eigene Berechtigung.
+
+## Benachrichtigungen
+
+`list_notifications` liefert die aktuellen Benachrichtigungen, die neuesten zuerst, optional nach `package` gefiltert und mit `limit` (1 bis 50, Standard 20). `wait_for_notification` wartet bis zu `timeout_ms` (1000 bis 50000, Standard 30000) auf eine neue oder geänderte Benachrichtigung, optional gefiltert nach `package` und `contains`. Läuft die Zeit ab, kommt `found: false`. Beide brauchen die eigene **notifications**-Berechtigung, und der Inhalt landet nie im Protokoll.
+
+## Dateien auf dem Smartphone
+
+Mit der eigenen **files**-Berechtigung arbeiten Agenten mit Dateien unter `/sdcard`:
+
+- `list_files` listet bis zu 500 Einträge eines Ordners.
+- `read_file` liefert Text bis 200 KB oder ein Bild bis 4 MB.
+- `copy_file_to_pc` kopiert eine Datei bis 2 GB in den Ordner `Ghosthands` in deinem Download-Ordner und ersetzt dort nie eine Datei.
+- `copy_file_to_phone` kopiert eine Datei aus diesem Ordner oder einen Text auf das Smartphone. Eine vorhandene Datei wird nur mit `overwrite: true` ersetzt.
+
+Die Tools können nichts löschen, verschieben oder umbenennen. Eine gestoppte Kopie lässt nichts zurück, und eine Datei, die ersetzt wird, bleibt erhalten, bis die neue vollständig ist.
 
 Weiter mit: [Architektur](../architecture/).

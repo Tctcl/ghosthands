@@ -48,6 +48,7 @@ Alpha, Android only: things break, and the API and app change without notice.
 | Status | Features | Device and date |
 | ------ | -------- | --------------- |
 | **Tested** | Live screen, touch, scroll, typing and clipboard | Pixel 7 Pro and Android emulator, 2026-12-21 |
+| **Tested** | Agents: reading and waiting for notifications, reading and copying files, pausing one agent, limiting it to chosen phones and disconnecting it | Pixel 7 Pro, 2026-12-23 |
 | **Tested** | MCP agent connection, permission prompt and pending flow | Android emulator, 2026-12-21 |
 | **Built, not yet tested on hardware** | Use mode: one large screen and the Back, Home and Recents buttons | |
 | **Built, not yet tested on hardware** | Agents: screenshots, UI tree, input tools, QA tools, install and clear, logcat, phone clipboard behind its own permission, named tokens, always-allow permissions, cursors, presence badges, pause, action log and stdio bridge | |

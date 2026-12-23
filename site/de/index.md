@@ -49,6 +49,7 @@ Alpha, nur für Android: Es geht noch etwas kaputt, und API und App ändern sich
 | Status | Funktionen | Gerät und Datum |
 | ------ | ---------- | --------------- |
 | **Tested** | Live-Bildschirm, Tippen, Scrollen, Tastatureingabe und Zwischenablage | Pixel 7 Pro und Android-Emulator, 2026-12-21 |
+| **Tested** | Agenten: Benachrichtigungen lesen und abwarten, Dateien lesen und kopieren, einen Agenten pausieren, auf bestimmte Smartphones beschränken und trennen | Pixel 7 Pro, 2026-12-23 |
 | **Tested** | MCP-Agentenverbindung, Rechte-Abfrage und Pending-Ablauf | Android-Emulator, 2026-12-21 |
 | **Built, not yet tested on hardware** | Nutzungsmodus: ein großer Bildschirm und die Buttons Back, Home und Recents | |
 | **Built, not yet tested on hardware** | Agenten: Screenshots, UI-Baum, Eingabe-Tools, QA-Tools, Installieren und Leeren, logcat, Smartphone-Zwischenablage hinter eigener Berechtigung, benannte Tokens, dauerhafte Freigaben, Cursor, Präsenz-Badges, Pause, Aktionsprotokoll und Stdio-Bridge | |

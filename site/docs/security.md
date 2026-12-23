@@ -64,6 +64,10 @@ Permissions are granted per agent, per device and per capability. The capabiliti
   `clear_app_data` and `run_macro`. Control includes view.
 - **clipboard** covers `get_clipboard` and `set_clipboard` on the phone only. The PC clipboard is never read or
   changed.
+- **notifications** covers `list_notifications` and `wait_for_notification`. An agent with it can read every
+  notification on the phone, including messages and login codes.
+- **files** covers `list_files`, `read_file`, `copy_file_to_pc` and `copy_file_to_phone`, only in the phone's shared
+  storage (`/sdcard`). On the PC, these tools only reach the `Ghosthands` folder in your Downloads folder.
 - Camera, microphone and device audio have their own capabilities.
 
 Scripts get the same checks under their caller name. A macro run by an agent or script needs the runner's control
@@ -93,7 +97,8 @@ such as tap coordinates, a key name, a package name, a URI or the macro name.
 
 Typed text is never written to the action log, only its length. A `type_text` entry says something like
 `typed 12 characters`. Macro parameters that go through `type_text` follow the same rule: the log gets the length,
-not the text.
+not the text. The log never holds what a notification or a file says: only how many notifications were read, or the
+file's name and where it was copied.
 
 The **Activity** list in the window shows recent entries from the current run. The file on disk stays until you
 remove it. There is no **Clear log** button in the app yet. To clear the log, close Ghosthands and delete
@@ -110,10 +115,23 @@ While paused, agents and scripts cannot start an action. A call made during a pa
 that you paused all agents and to wait until you resume. A running macro stops at the next step boundary. Press the
 shortcut again or the button to resume. Changing modes does not pause an agent, stop a macro or grant a permission.
 
+## Controls for one agent
+
+Under **Settings**, **Agents and permissions**, each connected agent has its own controls:
+
+- **Pause** stops only that agent. Its running waits and file copies end at once.
+- **Phones** limits it to the phones you choose. Other phones are hidden from it, and calls to them are refused.
+- **Permissions** lists what you allowed or denied, and **Remove** makes Ghosthands ask again.
+- **Disconnect** ends its session and forgets what you allowed until you quit. It can connect again with the same token.
+
+Pauses and phone limits are remembered by the agent's name, across reconnects and restarts. Agents and scripts can't
+read or change them. An agent on the shared token picks its own name, so give an agent a named token if a limit must
+hold.
+
 ## Why there is no shell tool
 
-Agents and scripts get a fixed list of tools. There is no raw shell tool, no `adb shell` tool and no file access.
-Clipboard tools touch only the phone's clipboard behind a separate permission.
+Agents and scripts get a fixed list of tools. There is no raw shell tool, and no `adb shell` tool.
+Clipboard and file tools each have their own permission, and file tools can't delete, move or rename anything.
 
 A shell tool would let an agent run anything adb can run: read files, install apps, change system settings or
 start processes on the phone. Most of that could not be drawn as a cursor, would not fit one permission prompt and

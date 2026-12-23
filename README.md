@@ -43,6 +43,7 @@ Phone A059). See the [device support matrix](docs/device-support.md), and
 | **Tested** | Live screen, touch, scroll, typing and clipboard | Pixel 7 Pro and Android emulator, 2026-12-21 |
 | **Tested** | Agents: screenshots, waiting for the screen to change or settle, asking the user, and showing what an agent saw | Pixel 7 Pro, 2026-12-23 |
 | **Tested** | Remembered Wi-Fi phones: found again by serial, listed once | Nothing Phone A059, 2026-12-23 |
+| **Tested** | Agents: reading and waiting for notifications, reading and copying files, pausing one agent, limiting it to chosen phones and disconnecting it | Pixel 7 Pro, 2026-12-23 |
 | **Tested** | MCP agent connection, permission prompt and pending flow | Android emulator, 2026-12-21 |
 | **Built, not yet tested on hardware** | Use mode: one large screen and the Back, Home and Recents buttons | |
 | **Built, not yet tested on hardware** | Agents: screenshots, UI tree, input tools, QA tools, install and clear, logcat, phone clipboard behind its own permission, named tokens, always-allow permissions, cursors, presence badges, pause, action log and stdio bridge | |
