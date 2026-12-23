@@ -4061,6 +4061,8 @@ export class AgentHub {
   }
 
   private async permit(agent: AgentSession, device: Device, capability: Capability, tool: string): Promise<void> {
+    // The user never needs their own permission, for example when the window runs the device doctor.
+    if (agent.id === "user") return;
     const answer = await this.permissions.check({ agentId: agent.nickname, serial: device.serial, capability });
     if (answer === "pending") {
       throw new AgentError(

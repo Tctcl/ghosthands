@@ -218,6 +218,13 @@ describe("smart waits through the hub", () => {
     expect(fixture.deviceChecks()).toBeLessThanOrEqual(7);
   });
 
+  it("never asks the user for permission to use their own phone", async () => {
+    const fixture = setup();
+    const user = { id: "user", nickname: "you", slot: 1 };
+    await fixture.hub.waitForChange(user, undefined, 500);
+    expect(fixture.events.some((event) => event.kind === "permission")).toBe(false);
+  });
+
   it("rejects a screen signature of the wrong size", async () => {
     const fixture = setup({
       signature: () => new Uint8Array(10),

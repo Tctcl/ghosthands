@@ -46,8 +46,8 @@ export function useAgents(
           setActivity((list) => [event.entry, ...list].slice(0, MAX_ACTIVITY));
           break;
         case "permission":
+          // The phone's screen opens once the agent is allowed to use it, not when it asks.
           setPrompts((list) => [...list, event.prompt]);
-          if (event.prompt.serial !== "pc") openScreen(event.prompt.serial, MAIN_DISPLAY);
           break;
         case "openScreen":
           openScreen(event.serial, event.display, event.room);

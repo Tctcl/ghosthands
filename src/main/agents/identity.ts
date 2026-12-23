@@ -31,6 +31,9 @@ export function createSession(id: string, identity?: TokenIdentity): AgentSessio
   return { id, nickname: "agent", slot: 1 };
 }
 
+/** The user's own actions are listed under this name, so no agent or script may take it. */
+const USER_NICKNAME = "you";
+
 /** Lowercase [a-z0-9-], at most 32 characters, with "agent" as the fallback. */
 export function slugNickname(raw: string | undefined): string {
   const cleaned = (raw ?? "")
@@ -38,7 +41,7 @@ export function slugNickname(raw: string | undefined): string {
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "");
   const shortened = cleaned.slice(0, 32).replace(/-+$/g, "");
-  return shortened === "" ? "agent" : shortened;
+  return shortened === "" || shortened === USER_NICKNAME ? "agent" : shortened;
 }
 
 /** Adds -2, -3, ... when another live session already has the nickname. */

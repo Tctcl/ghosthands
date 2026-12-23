@@ -14,6 +14,12 @@ describe("slugNickname", () => {
     expect(slugNickname("")).toBe("agent");
     expect(slugNickname("!!!")).toBe("agent");
   });
+
+  it("never lets an agent take the user's name", () => {
+    expect(slugNickname("you")).toBe("agent");
+    expect(slugNickname(" YOU! ")).toBe("agent");
+    expect(slugNickname("youtube")).toBe("youtube");
+  });
 });
 
 describe("uniqueNickname", () => {
