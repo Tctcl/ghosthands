@@ -3143,6 +3143,12 @@ kbd {
   }
 }
 
+/* The canvas and shell stay mounted while another page shows; their display rules must not undo hidden. */
+.shell[hidden],
+.main-area[hidden] {
+  display: none;
+}
+
 /* ---- New canvas shell (design frames 01-25) ---- */
 .shell {
   grid-template-columns: var(--sidebar-rail-w) minmax(0, 1fr);

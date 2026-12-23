@@ -18,6 +18,7 @@ import {
 import { AgentCursors } from "./AgentCursors";
 import { forget, markDrawn } from "./capture";
 import { GameOverlay, type ScreenGameProps } from "./GameOverlay";
+import { screenLifecycle } from "./screenLifecycle";
 
 export type ScreenStatus =
   | { readonly state: "starting" }
@@ -118,7 +119,11 @@ export function ScreenView({
       serial={serial}
       display={display}
       name={name}
-      onRetry={() => setAttempt((n) => n + 1)}
+      onRetry={() => {
+        // Remounting alone would keep a session that still runs, and it would send no new video config.
+        void window.ghosthands.stopScreen(serial, display);
+        setAttempt((n) => n + 1);
+      }}
       uhidKeyboard={uhidKeyboard}
       rotated={rotated}
       keepSessionOnUnmount={keepSessionOnUnmount}
@@ -197,6 +202,7 @@ function LiveScreen({
   }, [status, onStatus]);
 
   useEffect(() => {
+    screenLifecycle.acquire(serial, display);
     let decoder: VideoDecoder | undefined;
     let waitingForKey = true;
 
@@ -248,7 +254,11 @@ function LiveScreen({
     return () => {
       unsubscribe();
       forget(serial, canvasAtMount, display);
-      if (!keepSessionOnUnmount) void window.ghosthands.stopScreen(serial, display);
+      if (!keepSessionOnUnmount) {
+        screenLifecycle.release(serial, display, (stopSerial, stopDisplay) => {
+          void window.ghosthands.stopScreen(stopSerial, stopDisplay);
+        });
+      }
       if (decoder !== undefined && decoder.state !== "closed") decoder.close();
     };
   }, [serial, display, keepSessionOnUnmount]);

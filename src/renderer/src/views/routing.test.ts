@@ -4,6 +4,7 @@ import {
   DEFAULT_SETTINGS_SECTION,
   DEFAULT_WORKSPACE_SECTION,
   INITIAL_VIEW,
+  canvasHostState,
   routeReducer,
   settingsSectionLabel,
   workspaceSectionLabel,
@@ -68,6 +69,34 @@ describe("view routing reducer", () => {
     expect(routeReducer(INITIAL_VIEW, { type: "open-canvas" })).toEqual({ kind: "canvas" });
     for (const view of views) {
       expect(routeReducer(view, { type: "back" })).toEqual({ kind: "canvas" });
+    }
+  });
+
+  it("keeps the user on their page when an agent opens a screen", () => {
+    const views: AppView[] = [
+      { kind: "canvas" },
+      { kind: "workspace", deviceKey: "SERIAL1", section: "overview" },
+      { kind: "audio", filter: "all" },
+      { kind: "macros" },
+      { kind: "settings", section: "devices" },
+      { kind: "setup" },
+    ];
+    for (const view of views) {
+      expect(routeReducer(view, { type: "open-canvas", fromAgent: true })).toEqual(view);
+    }
+  });
+
+  it("keeps the canvas mounted hidden and inert on other pages", () => {
+    expect(canvasHostState({ kind: "canvas" })).toEqual({ active: true, hidden: false, inert: false });
+    const otherViews: AppView[] = [
+      { kind: "workspace", deviceKey: "SERIAL1", section: "overview" },
+      { kind: "audio", filter: "all" },
+      { kind: "macros" },
+      { kind: "settings", section: "devices" },
+      { kind: "setup" },
+    ];
+    for (const view of otherViews) {
+      expect(canvasHostState(view)).toEqual({ active: false, hidden: true, inert: true });
     }
   });
 

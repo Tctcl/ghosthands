@@ -331,6 +331,7 @@ function PlayLayer({
     let stopped = false;
     let frame = 0;
     setLocked(document.pointerLockElement === phone);
+    const hidden = (): boolean => phone.closest("[hidden], [inert]") !== null;
 
     const markActive = (id: string, active: boolean): void => {
       const had = activeSet.has(id);
@@ -426,7 +427,7 @@ function PlayLayer({
     };
 
     const onMouseMove = (event: MouseEvent): void => {
-      if (document.pointerLockElement !== phone || lookControl === undefined) return;
+      if (hidden() || document.pointerLockElement !== phone || lookControl === undefined) return;
       const item = held.get(lookControl.id);
       const size = videoSize();
       if (item === undefined || !item.touchActive || size === undefined) return;
@@ -445,7 +446,7 @@ function PlayLayer({
     };
 
     const onKeyDown = (event: KeyboardEvent): void => {
-      if (isTypingTarget(event.target)) return;
+      if (hidden() || isTypingTarget(event.target)) return;
       if (event.code === "Escape") {
         if (document.pointerLockElement === phone) {
           event.preventDefault();
@@ -473,6 +474,7 @@ function PlayLayer({
     };
 
     const onKeyUp = (event: KeyboardEvent): void => {
+      if (hidden()) return;
       if (boundKeys.has(event.code)) {
         if (!isTypingTarget(event.target)) event.preventDefault();
         keys.delete(event.code);
@@ -486,6 +488,14 @@ function PlayLayer({
 
     const tick = (now: number): void => {
       if (stopped) return;
+      if (hidden()) {
+        if (keys.size > 0 || held.size > 0) {
+          keys.clear();
+          releaseAll();
+        }
+        frame = requestAnimationFrame(tick);
+        return;
+      }
       const gamepad = readGamepad();
       const size = videoSize();
 

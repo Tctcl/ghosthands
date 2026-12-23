@@ -30,7 +30,7 @@ export type AppView =
 export const INITIAL_VIEW: AppView = { kind: "canvas" };
 
 export type RouteAction =
-  | { readonly type: "open-canvas" }
+  | { readonly type: "open-canvas"; readonly fromAgent?: boolean }
   | { readonly type: "open-workspace"; readonly deviceKey: string; readonly section?: string | undefined }
   | { readonly type: "open-audio"; readonly filter?: string | undefined }
   | { readonly type: "open-macros" }
@@ -43,10 +43,23 @@ function sectionOrDefault(value: string | undefined, fallback: string): string {
   return trimmed === "" ? fallback : trimmed;
 }
 
+export interface CanvasHostState {
+  readonly active: boolean;
+  readonly hidden: boolean;
+  readonly inert: boolean;
+}
+
+/** The canvas stays mounted off-screen on other pages so its screens keep running. */
+export function canvasHostState(view: AppView): CanvasHostState {
+  const active = view.kind === "canvas";
+  return { active, hidden: !active, inert: !active };
+}
+
 /** Pure view switch for the shell. Sub-pages always have a breadcrumb back to the canvas. */
-export function routeReducer(_view: AppView, action: RouteAction): AppView {
+export function routeReducer(view: AppView, action: RouteAction): AppView {
   switch (action.type) {
     case "open-canvas":
+      return action.fromAgent === true ? view : { kind: "canvas" };
     case "back":
       return { kind: "canvas" };
     case "open-workspace":

@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import type { PermissionAnswer, PermissionPrompt } from "../../shared/agents.js";
+import { permissionChoices } from "./permissionChoices";
 
 /** Asks the user before an agent sees or controls a device. Deny has focus, so Enter never grants by accident. */
 export function PermissionDialog({
@@ -50,20 +51,20 @@ export function PermissionDialog({
         </h2>
         <p className="body">{body}</p>
         {prompt.needsUserClick !== true && (
-          <p className="small muted">Always allow remembers this for this device until you revoke it in the Agents card.</p>
+          <p className="small muted">Always allow remembers this on this phone until you revoke it in the Agents card.</p>
         )}
         <div className="dialog-actions">
-          <button type="button" className="button" onClick={() => onAnswer("deny")} autoFocus>
-            Deny
-          </button>
-          <button type="button" className="button primary" onClick={() => onAnswer("allow")}>
-            Allow once
-          </button>
-          {prompt.needsUserClick !== true && (
-            <button type="button" className="button" onClick={() => onAnswer("always")}>
-              Always allow for this device
+          {permissionChoices(prompt).map((choice) => (
+            <button
+              key={choice.answer}
+              type="button"
+              className={choice.primary ? "button primary" : "button"}
+              autoFocus={choice.answer === "deny"}
+              onClick={() => onAnswer(choice.answer)}
+            >
+              {choice.label}
             </button>
-          )}
+          ))}
         </div>
       </div>
     </div>

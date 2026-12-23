@@ -64,7 +64,7 @@ import { useDeviceLooks } from "./settings/useDeviceLooks";
 import { SETTINGS_PAGES, type SettingsPageId } from "./settingsPages";
 import { DeviceWorkspace } from "./workspace/DeviceWorkspace";
 import { isWorkspaceSection } from "./workspace/model";
-import { INITIAL_VIEW, routeReducer } from "./views/routing";
+import { INITIAL_VIEW, canvasHostState, routeReducer } from "./views/routing";
 
 /** The current time, refreshed every 15 seconds, for presence badges. */
 function useNow(): number {
@@ -188,12 +188,12 @@ export function App() {
       (panel) => panel.screen.deviceKey === serial && displayForScreenRef(panel.screen) === display,
     );
 
-  // An agent with permission needs a screen: put it on the canvas, where the user can see it.
+  // An agent with permission needs a screen: put it on the canvas without moving the user off their page.
   const openScreen = useCallback((serial: string, display: string = MAIN_DISPLAY) => {
     const device = devicesRef.current.find((item) => item.serial === serial);
     const name = device === undefined ? serial : displayName(device);
     roomRef.current.addPanel(displayScreenRef(serial, display, name));
-    dispatchRoute({ type: "open-canvas" });
+    dispatchRoute({ type: "open-canvas", fromAgent: true });
   }, []);
   // Opens what the sidebar or command bar asked for. The main process puts a new virtual screen on
   // the canvas itself, through openScreen, once it exists.
@@ -553,18 +553,8 @@ export function App() {
     togglePause,
   ]);
 
-  if (route.kind === "setup") {
-    return (
-      <SetupWithAgents
-        initialStep={progress === undefined ? "welcome" : firstIncompleteSetupStep(progress)}
-        completedSteps={progress?.setupSteps ?? []}
-        onStepComplete={completeSetupStep}
-        onSkip={skipSetup}
-        onFinish={finishSetup}
-      />
-    );
-  }
-
+  const showingSetup = route.kind === "setup";
+  const canvasHost = canvasHostState(route);
   const workspaceDevice = route.kind === "workspace" ? devices.find((device) => device.serial === route.deviceKey) : undefined;
   const workspaceLook = route.kind === "workspace"
     ? workspaceDevice === undefined
@@ -669,11 +659,22 @@ export function App() {
     : [];
 
   return (
-    <div
-      className="shell"
-      data-view={route.kind}
-      data-fullscreen={fullscreen ? "true" : "false"}
-    >
+    <>
+      {showingSetup && (
+        <SetupWithAgents
+          initialStep={progress === undefined ? "welcome" : firstIncompleteSetupStep(progress)}
+          completedSteps={progress?.setupSteps ?? []}
+          onStepComplete={completeSetupStep}
+          onSkip={skipSetup}
+          onFinish={finishSetup}
+        />
+      )}
+      <div
+        className="shell"
+        hidden={showingSetup}
+        data-view={route.kind}
+        data-fullscreen={fullscreen ? "true" : "false"}
+      >
       <TopBar
         view={route}
         workspaceLabel={workspaceLook?.nickname}
@@ -714,16 +715,18 @@ export function App() {
       />
 
       <main className="shell-main">
-        {route.kind === "canvas" && (
-          <MainArea
-            roomId={roomName}
-            agents={agents}
-            looks={looks}
-            dualCamera={dualCamera}
-            onOpenAudio={(deviceKey) => openAudio(deviceKey ?? "all")}
-            onOpenWorkspace={(deviceKey) => openDeviceWorkspace(deviceKey)}
-          />
-        )}
+        {/* Kept mounted and hidden on other pages so screen sessions stay alive. */}
+        <MainArea
+          roomId={roomName}
+          agents={agents}
+          looks={looks}
+          dualCamera={dualCamera}
+          hidden={canvasHost.hidden}
+          inert={canvasHost.inert}
+          active={canvasHost.active}
+          onOpenAudio={(deviceKey) => openAudio(deviceKey ?? "all")}
+          onOpenWorkspace={(deviceKey) => openDeviceWorkspace(deviceKey)}
+        />
         {route.kind === "workspace" && (
           <DeviceWorkspace
             key={route.deviceKey}
@@ -809,6 +812,7 @@ export function App() {
           Exit fullscreen
         </button>
       )}
-    </div>
+      </div>
+    </>
   );
 }

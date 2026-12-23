@@ -53,6 +53,8 @@ export interface CanvasProps {
   readonly dualCamera: DualCameraView;
   readonly onOpenAudio: (deviceKey?: string) => void;
   readonly onOpenWorkspace: (deviceKey: string) => void;
+  /** False while the canvas is hidden behind another page; keyboard shortcuts must not run. */
+  readonly active?: boolean;
 }
 
 interface DragState {
@@ -107,7 +109,7 @@ function isTypingTarget(target: EventTarget | null): boolean {
 }
 
 /** The main canvas for one room: a grid of live panels, drag to move, resize, select and zoom out. */
-export function Canvas({ roomId, agents, looks, dualCamera, onOpenAudio, onOpenWorkspace }: CanvasProps) {
+export function Canvas({ roomId, agents, looks, dualCamera, onOpenAudio, onOpenWorkspace, active = true }: CanvasProps) {
   const room = useCanvasRoom(roomId);
   const result = useDevices();
   const devices = result?.ok === true ? result.devices : NO_DEVICES;
@@ -167,7 +169,7 @@ export function Canvas({ roomId, agents, looks, dualCamera, onOpenAudio, onOpenW
 
   // Close the grid popover on an outside click or Escape.
   useEffect(() => {
-    if (!gridOpen) return;
+    if (!gridOpen || !active) return;
     const onPointerDown = (event: PointerEvent): void => {
       const target = event.target;
       if (!(target instanceof Node)) return;
@@ -184,10 +186,11 @@ export function Canvas({ roomId, agents, looks, dualCamera, onOpenAudio, onOpenW
       document.removeEventListener("pointerdown", onPointerDown);
       document.removeEventListener("keydown", onKeyDown);
     };
-  }, [gridOpen]);
+  }, [gridOpen, active]);
 
   // Arrow keys move the selection between panels unless focus is in a field or the phone.
   useEffect(() => {
+    if (!active) return;
     const onKeyDown = (event: KeyboardEvent): void => {
       if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
       if (dragRef.current !== undefined) return;
@@ -202,7 +205,7 @@ export function Canvas({ roomId, agents, looks, dualCamera, onOpenAudio, onOpenW
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
+  }, [active]);
 
   const beginDrag = useCallback(
     (kind: "move" | "resize", panelId: string, event: ReactPointerEvent<HTMLElement>, edge?: ResizeEdge) => {
@@ -242,7 +245,7 @@ export function Canvas({ roomId, agents, looks, dualCamera, onOpenAudio, onOpenW
   const draggingActive = dragPreview !== undefined;
 
   useEffect(() => {
-    if (!draggingActive) return;
+    if (!draggingActive || !active) return;
     const onPointerMove = (event: PointerEvent): void => {
       const drag = dragRef.current;
       if (drag === undefined || event.pointerId !== drag.pointerId) return;
@@ -295,7 +298,7 @@ export function Canvas({ roomId, agents, looks, dualCamera, onOpenAudio, onOpenW
       window.removeEventListener("pointerup", finish);
       window.removeEventListener("pointercancel", finish);
     };
-  }, [draggingActive]);
+  }, [draggingActive, active]);
 
   const startCamera = useCallback((serial: string, facing: CameraFacing) => {
     const current = cameraRef.current;
@@ -578,7 +581,7 @@ export function Canvas({ roomId, agents, looks, dualCamera, onOpenAudio, onOpenW
         )}
       </div>
 
-      {fallbackPrompt !== undefined && (
+      {active && fallbackPrompt !== undefined && (
         <PermissionDialog
           prompt={fallbackPrompt}
           onAnswer={(answer) => agents.answer(fallbackPrompt.id, answer)}

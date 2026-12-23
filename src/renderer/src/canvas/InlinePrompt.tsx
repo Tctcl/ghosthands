@@ -1,9 +1,11 @@
-import { useId, useLayoutEffect, useState, type RefObject } from "react";
+import { useId, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import type { PermissionAnswer, PermissionPrompt } from "../../../shared/agents.js";
+import { permissionChoices } from "../permissionChoices";
 import type { AgentPoint } from "./useAgentPoints";
 
-const PROMPT_ESTIMATE_WIDTH = 252;
-const PROMPT_ESTIMATE_HEIGHT = 104;
+const PROMPT_MAX_WIDTH = 236;
+const PROMPT_ESTIMATE_HEIGHT = 156;
+const PROMPT_MARGIN = 8;
 
 function promptTitle(prompt: PermissionPrompt): string {
   if (prompt.needsUserClick === true) {
@@ -46,6 +48,7 @@ export function InlinePermissionPrompt({
   readonly onAnswer: (id: string, answer: PermissionAnswer) => void;
 }) {
   const titleId = useId();
+  const promptRef = useRef<HTMLDivElement>(null);
   const [position, setPosition] = useState<{ readonly left: number; readonly top: number }>();
 
   useLayoutEffect(() => {
@@ -53,6 +56,9 @@ export function InlinePermissionPrompt({
     if (body === null) return;
     const measure = (): void => {
       const bodyRect = body.getBoundingClientRect();
+      const promptRect = promptRef.current;
+      const width = promptRect === null ? PROMPT_MAX_WIDTH : promptRect.offsetWidth;
+      const height = promptRect === null ? PROMPT_ESTIMATE_HEIGHT : promptRect.offsetHeight;
       const canvas = body.querySelector<HTMLCanvasElement>("canvas.display");
       let left: number;
       let top: number;
@@ -60,17 +66,17 @@ export function InlinePermissionPrompt({
         const rect = canvas.getBoundingClientRect();
         const x = rect.left - bodyRect.left + (point.x / canvas.width) * rect.width;
         const y = rect.top - bodyRect.top + (point.y / canvas.height) * rect.height;
-        left = x - PROMPT_ESTIMATE_WIDTH + 14;
-        top = y - PROMPT_ESTIMATE_HEIGHT - 10;
+        left = x - width + 14;
+        top = y - height - 10;
       } else {
-        left = bodyRect.width / 2 - PROMPT_ESTIMATE_WIDTH / 2;
-        top = bodyRect.height / 2 - PROMPT_ESTIMATE_HEIGHT / 2;
+        left = bodyRect.width / 2 - width / 2;
+        top = bodyRect.height / 2 - height / 2;
       }
-      const maxLeft = Math.max(8, bodyRect.width - PROMPT_ESTIMATE_WIDTH - 8);
-      const maxTop = Math.max(8, bodyRect.height - PROMPT_ESTIMATE_HEIGHT - 8);
+      const maxLeft = Math.max(PROMPT_MARGIN, bodyRect.width - width - PROMPT_MARGIN);
+      const maxTop = Math.max(PROMPT_MARGIN, bodyRect.height - height - PROMPT_MARGIN);
       setPosition({
-        left: Math.min(maxLeft, Math.max(8, left)),
-        top: Math.min(maxTop, Math.max(8, top + stackIndex * 22)),
+        left: Math.min(maxLeft, Math.max(PROMPT_MARGIN, left)),
+        top: Math.min(maxTop, Math.max(PROMPT_MARGIN, top + stackIndex * 22)),
       });
     };
     measure();
@@ -87,6 +93,7 @@ export function InlinePermissionPrompt({
 
   return (
     <div
+      ref={promptRef}
       className="inline-prompt"
       role="alertdialog"
       aria-labelledby={titleId}
@@ -103,12 +110,16 @@ export function InlinePermissionPrompt({
         {promptTitle(prompt)}
       </p>
       <div className="inline-prompt-actions">
-        <button type="button" className="btn xs primary" onClick={() => onAnswer(prompt.id, "allow")}>
-          Allow once
-        </button>
-        <button type="button" className="btn xs" onClick={() => onAnswer(prompt.id, "deny")}>
-          Deny
-        </button>
+        {permissionChoices(prompt).map((choice) => (
+          <button
+            key={choice.answer}
+            type="button"
+            className={choice.primary ? "btn xs primary" : "btn xs"}
+            onClick={() => onAnswer(prompt.id, choice.answer)}
+          >
+            {choice.label}
+          </button>
+        ))}
       </div>
     </div>
   );
