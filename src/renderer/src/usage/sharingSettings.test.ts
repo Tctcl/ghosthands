@@ -95,8 +95,8 @@ describe("shared runs text", () => {
   });
 
   it("says when the last send happened, or that nothing was sent", () => {
-    expect(lastSentText(undefined)).toBe("Nothing has been sent yet.");
-    expect(lastSentText("not a date")).toBe("Nothing has been sent yet.");
+    expect(lastSentText(undefined)).toBe("Nothing sent since Ghosthands opened.");
+    expect(lastSentText("not a date")).toBe("Nothing sent since Ghosthands opened.");
     expect(lastSentText("2026-12-20T10:00:00.000Z", "en-US")).toMatch(/^Last sent .+\.$/);
   });
 });

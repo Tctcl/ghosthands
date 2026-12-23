@@ -38,6 +38,7 @@ import { MainArea } from "./MainArea";
 import { SetupFlow, type SetupFlowProps } from "./onboarding/SetupFlow";
 import { useOnboarding } from "./onboarding/useOnboarding";
 import { PermissionDialog } from "./PermissionDialog";
+import { SharingDialog } from "./usage/SharingDialog";
 import { useUsageEvents } from "./usage/useUsageEvents";
 import { QuestionDock } from "./questions/QuestionDock";
 import { useQuestions } from "./questions/useQuestions";
@@ -826,6 +827,8 @@ export function App() {
       {route.kind !== "canvas" && pendingPrompt !== undefined && (
         <PermissionDialog prompt={pendingPrompt} onAnswer={(answer) => agents.answer(pendingPrompt.id, answer)} />
       )}
+
+      {progress !== undefined && <SharingDialog setupDone={progress.setupCompleted || progress.setupDismissed} />}
 
       {connectOpen && (
         <ErrorBoundary scope="panel" label="connect">

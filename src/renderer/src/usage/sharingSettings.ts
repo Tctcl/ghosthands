@@ -84,9 +84,9 @@ export function deleteWarning(runs: number): string {
 
 /** Plain words for the last send. Invalid or missing times read as nothing sent. */
 export function lastSentText(iso: string | undefined, locale?: string): string {
-  if (iso === undefined) return "Nothing has been sent yet.";
+  if (iso === undefined) return "Nothing sent since Ghosthands opened.";
   const time = new Date(iso);
-  if (Number.isNaN(time.getTime())) return "Nothing has been sent yet.";
+  if (Number.isNaN(time.getTime())) return "Nothing sent since Ghosthands opened.";
   const when = time.toLocaleString(locale, { dateStyle: "medium", timeStyle: "short" });
   return `Last sent ${when}.`;
 }
