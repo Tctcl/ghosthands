@@ -216,6 +216,9 @@ code, kbd, pre { font-family: var(--mono); }
   .prose-page section p, .prose-page section ul { margin-top: 14px; }
   .prose-page section ul { display: grid; gap: 8px; padding-left: 22px; list-style: disc; }
 
+  /* Jumps stop below the fixed top bar. */
+  .card[id] { scroll-margin-top: 84px; }
+
   /* Recordings */
   .demo { width: 100%; }
   .row + .demo { margin-top: 24px; }

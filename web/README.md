@@ -26,6 +26,7 @@ pnpm lint
   `tested` only after it ran on the device named next to it. Keep it in step with the status table in `../README.md`
   and with `../docs/device-support.md`.
 - `src/data/use-cases.ts`: the text of the use pages.
+- `src/data/release.ts`: the version and files on the download page. Change it after a new release is on GitHub.
 - `src/components/shelf.tsx`: the shelf. A device lights up when `works` is true.
 - `src/components/parts.tsx`: `Placeholder` marks where a real recording goes. Don't fill it with mockups.
 - `src/app/global.css`: brand tokens, copied from `../src/renderer/src/styles/tokens.css`, and the layout.

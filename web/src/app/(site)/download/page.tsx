@@ -1,9 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { checksums, linuxFiles, releasePage, version, windowsFiles } from '@/data/release';
 import { repoUrl } from '@/lib/shared';
-
-// The list, not /releases/latest: that address fails while there are only pre-releases.
-const releasesUrl = `${repoUrl}/releases`;
 
 export const metadata: Metadata = {
   title: 'Download',
@@ -12,8 +10,8 @@ export const metadata: Metadata = {
 };
 
 const systems = [
-  { name: 'Windows 10 and 11 (x64)', files: 'Installer or portable zip', tested: 'The installer works on Windows 11. Windows 10 hasn\'t been tried yet.', later: 'winget install --id Tctcl.Ghosthands -e' },
-  { name: 'Linux (x64)', files: 'AppImage, deb or rpm', tested: 'Built, but nobody has tried these files yet.', later: 'yay -S ghosthands-bin' },
+  { id: 'windows', name: 'Windows 10 and 11 (x64)', files: windowsFiles, checksum: checksums.windows, tested: 'The installer works on Windows 11. Windows 10 hasn\'t been tried yet.', later: 'winget install --id Tctcl.Ghosthands -e' },
+  { id: 'linux', name: 'Linux (x64)', files: linuxFiles, checksum: checksums.linux, tested: 'Built, but nobody has tried these files yet.', later: 'yay -S ghosthands-bin' },
 ];
 
 export default function DownloadPage() {
@@ -21,18 +19,22 @@ export default function DownloadPage() {
     <div className="wrap page">
       <header className="page__head">
         <h1>Try the alpha</h1>
-        <p className="lead">The first version is out for Windows and Linux. It works with Android phones, and things will break.</p>
+        <p className="lead">Version {version} is out for Windows and Linux. It works with Android phones, and things will break.</p>
         <p className="actions">
-          <a className="btn btn--primary" href={releasesUrl}>Download from GitHub</a>
-          <Link className="btn" href="/docs/install/">Run it from source</Link>
+          <a className="btn btn--primary" href={windowsFiles[0]?.href}>Download for Windows</a>
+          <a className="btn" href="#linux">Download for Linux</a>
+          <Link className="btn" href="/docs/install/">Install guide</Link>
         </p>
       </header>
       <div className="split">
         {systems.map((system) => (
-          <section className="card" key={system.name}>
+          <section className="card" key={system.name} id={system.id}>
             <h2>{system.name}</h2>
-            <p>{system.files}</p>
             <p>{system.tested}</p>
+            <p className="row">
+              {system.files.map((item) => <a className="btn" key={item.href} href={item.href}>{item.label} ({item.size})</a>)}
+            </p>
+            <p className="fine"><a href={system.checksum}>SHA-256 checksums</a></p>
             <p className="fine">Comes with 1.0, doesn&apos;t work yet:</p>
             <pre><code>{system.later}</code></pre>
           </section>
@@ -43,7 +45,8 @@ export default function DownloadPage() {
           <h2>Before you try the alpha</h2>
           <ul className="limits">
             <li>It is early and changes without notice. <Link href="/status/">See what is tested</Link>.</li>
-            <li>Windows will show a SmartScreen warning, because the installer isn&apos;t signed yet. Only continue if the file came from the GitHub releases page.</li>
+            <li>Windows will show a SmartScreen warning, because the installer isn&apos;t signed yet. Only continue if the file came from this page or from GitHub.</li>
+            <li>What is in this version: <a href={releasePage}>release notes on GitHub</a>.</li>
             <li>To get newer alphas in the app, choose Preview in Settings under Updates.</li>
             <li>Something broke? <a href={`${repoUrl}/issues`}>Report it on GitHub</a>.</li>
             <li>There is no macOS build.</li>
