@@ -6,9 +6,12 @@
 
 !include nsDialogs.nsh
 
-Var CameraRegisterCheckbox
-Var CameraRegisterPage
-Var CameraRegisterValue
+; The uninstaller compiles in its own pass, and unused functions or variables fail that build.
+!ifndef BUILD_UNINSTALLER
+  Var CameraRegisterCheckbox
+  Var CameraRegisterPage
+  Var CameraRegisterValue
+!endif
 
 !macro RemoveGhosthandsAppData
   RMDir /r "$APPDATA\${APP_FILENAME}"
@@ -103,6 +106,7 @@ Var CameraRegisterValue
 
 ; Function bodies live here so MUI macros are defined before NSIS expands them.
 !macro customHeader
+  !ifndef BUILD_UNINSTALLER
   Function CameraRegisterPageShow
     ${If} ${Silent}
       Abort
@@ -138,6 +142,7 @@ Var CameraRegisterValue
     ${endif}
   FunctionEnd
 
+  !else
   Function un.UnregisterCameraHelper
     DetailPrint "Removing the Ghosthands virtual camera..."
     ${if} ${FileExists} "$INSTDIR\resources\camera-helper\ghosthands-camera-helper.exe"
@@ -145,4 +150,5 @@ Var CameraRegisterValue
       Pop $0
     ${endif}
   FunctionEnd
+  !endif
 !macroend
