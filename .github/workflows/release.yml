@@ -28,53 +28,25 @@ jobs:
     needs: release-please
     if: needs.release-please.outputs.release_created == 'true'
     permissions:
+      contents: read
+    uses: ./.github/workflows/installers.yml
+    with:
+      ref: ${{ needs.release-please.outputs.tag_name }}
+
+  upload:
+    needs: [release-please, build]
+    runs-on: ubuntu-latest
+    permissions:
       contents: write
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: windows-latest
-            command: pnpm dist:win
-            checksums: SHA256SUMS-windows.txt
-          - os: ubuntu-latest
-            command: pnpm dist:linux
-            checksums: SHA256SUMS-linux.txt
-    runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v5
         with:
-          ref: ${{ needs.release-please.outputs.tag_name }}
-      - uses: pnpm/action-setup@v4 # version comes from "packageManager" in package.json
-      - uses: actions/setup-node@v5
-        with:
-          node-version-file: .node-version
-          cache: pnpm
-      - name: Install rpm tools
-        if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y rpm libarchive-tools
-      - name: Install Rust
-        if: runner.os == 'Windows'
-        uses: dtolnay/rust-toolchain@stable
-      - name: Build the Windows camera helper
-        if: runner.os == 'Windows'
-        run: cargo build --release --manifest-path native/camera-helper/Cargo.toml
-      - run: pnpm install --frozen-lockfile
-      # TODO: Sign the Windows installer and executable with SignPath Foundation once approved
-      # (QUESTIONS.md #2). Until then Windows builds are unsigned and SmartScreen warns.
-      - run: ${{ matrix.command }}
-      - name: Write checksums
-        shell: bash
-        run: |
-          cd dist
-          shopt -s nullglob
-          files=(*.exe *.zip *.AppImage *.deb *.rpm)
-          sha256sum "${files[@]}" > "../${{ matrix.checksums }}"
+          pattern: installers-*
+          path: release
+          merge-multiple: true
       - name: Upload to the release
-        shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
           TAG: ${{ needs.release-please.outputs.tag_name }}
-        run: |
-          shopt -s nullglob
-          artifacts=(dist/*.exe dist/*.zip dist/*.AppImage dist/*.deb dist/*.rpm dist/latest*.yml dist/*.blockmap)
-          gh release upload "$TAG" "${artifacts[@]}" "${{ matrix.checksums }}" --clobber
+        run: gh release upload "$TAG" release/* --clobber

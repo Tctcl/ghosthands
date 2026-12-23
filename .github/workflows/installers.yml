@@ -1,0 +1,72 @@
+name: installers
+
+# Builds the Windows and Linux installers. The release workflow calls this, and it can be run by
+# hand to test the same build without releasing anything.
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: Tag or commit to build
+        required: true
+        type: string
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            command: pnpm dist:win
+            name: windows
+          - os: ubuntu-latest
+            command: pnpm dist:linux
+            name: linux
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+      - uses: pnpm/action-setup@v4 # version comes from "packageManager" in package.json
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - uses: actions/setup-java@v5 # builds the helpers that run on the phone
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Install rpm tools
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y rpm libarchive-tools
+      - name: Install Rust
+        if: runner.os == 'Windows'
+        uses: dtolnay/rust-toolchain@stable
+      - name: Build the Windows camera helper
+        if: runner.os == 'Windows'
+        run: cargo build --release --manifest-path native/camera-helper/Cargo.toml
+      - run: pnpm install --frozen-lockfile
+      # TODO: Sign the Windows installer and executable with SignPath Foundation once approved
+      # (QUESTIONS.md #2). Until then Windows builds are unsigned and SmartScreen warns.
+      - run: ${{ matrix.command }}
+      - name: Collect installers and write checksums
+        shell: bash
+        run: |
+          mkdir -p release
+          shopt -s nullglob
+          installers=(dist/*.exe dist/*.zip dist/*.AppImage dist/*.deb dist/*.rpm)
+          [ "${#installers[@]}" -gt 0 ] || { echo "No installers were built."; exit 1; }
+          cp "${installers[@]}" dist/latest*.yml dist/*.blockmap release/
+          cd release
+          sha256sum "${installers[@]#dist/}" > "SHA256SUMS-${{ matrix.name }}.txt"
+          ls -l
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installers-${{ matrix.name }}
+          path: release/
+          if-no-files-found: error
+          retention-days: 7
