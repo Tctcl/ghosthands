@@ -225,12 +225,13 @@ describe("displays and virtual displays through the hub", () => {
     expect(events.some((event) => event.kind === "activity" && event.entry.actor === "you")).toBe(true);
   });
 
-  it("wakes a sleeping phone first, unless the screen should stay off", async () => {
+  it("wakes a sleeping phone through adb first, unless the screen should stay off", async () => {
     const asleep = setup({ power: ASLEEP });
+    const wokeUp = () => asleep.runAdb.mock.calls.some((call) => call[0].join(" ").includes("keyevent 224"));
     await asleep.hub.startVirtualDisplayAsUser("SERIAL1", { keepScreenOff: true });
-    expect(asleep.wakes).toHaveLength(0);
+    expect(wokeUp()).toBe(false);
     await asleep.hub.startVirtualDisplayAsUser("SERIAL1");
-    expect(asleep.wakes).toHaveLength(1);
+    expect(wokeUp()).toBe(true);
   });
 });
 

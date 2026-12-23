@@ -2385,6 +2385,9 @@ export class AgentHub {
         `Virtual displays need Android 10 or later. ${displayName(device)} reported Android API ${sdk}.`,
       );
     }
+    // Creating a virtual display hangs while the phone dozes on some phones (seen on Nothing OS),
+    // so wake it first. A fresh display has no session yet, so this goes through adb, not a session.
+    if (options.keepScreenOff !== true) await this.wakeDeviceViaAdb(device.serial);
     const id = this.nextVirtualDisplayId();
     const width = options.width ?? DEFAULT_ROOM_WIDTH;
     const height = options.height ?? DEFAULT_ROOM_HEIGHT;
@@ -2402,7 +2405,6 @@ export class AgentHub {
     };
     try {
       await this.lockFor(device.serial, id).run(async () => {
-        this.deps.send({ kind: "openScreen", serial: device.serial, display: id, screen });
         this.deps.screens.start?.(device.serial, id, {
           ...(options.app === undefined ? {} : { app: options.app }),
           virtualDisplay: { width, height, dpi },
@@ -2410,14 +2412,14 @@ export class AgentHub {
         });
         await this.waitRunningOn(device.serial, this.deps.screenStartTimeoutMs ?? 45_000, id);
       });
-    } catch (error) {
+    } catch {
       this.deps.screens.stop?.(device.serial, id);
-      this.deps.send({ kind: "closeScreen", serial: device.serial, display: id });
-      const reason = error instanceof Error ? error.message : String(error);
       throw new AgentError(
-        `Could not start a virtual display on ${displayName(device)}: ${reason}. Check that the device supports virtual displays and try again.`,
+        `Could not start a virtual display on ${displayName(device)}. Its software may not let apps create extra screens; some phones block this even when others allow it.`,
       );
     }
+    // The display is streaming, so show its panel now. A phone that cannot make one never leaves a dead panel behind.
+    this.deps.send({ kind: "openScreen", serial: device.serial, display: id, screen });
     this.virtualDisplays.set(id, screen);
     return screen;
   }
@@ -2452,8 +2454,6 @@ export class AgentHub {
     let ok = false;
     let summary = "Could not start a virtual display";
     try {
-      // A sleeping phone draws nothing on a virtual display, so its video would never start.
-      if (options.keepScreenOff !== true) await this.wakeIfAsleep(device.serial);
       const screen = await this.openVirtualDisplay(device, options);
       ok = true;
       summary = `started virtual display ${screen.display}`;
@@ -3901,6 +3901,19 @@ export class AgentHub {
     if (video === undefined) throw new AgentError("The screen isn't running. Try again.");
     if (opened) await this.wakeIfAsleep(serial, display);
     return shotSize(video, this.deps.screenshotMaxSide);
+  }
+
+  /** Wakes the phone's screen through adb when it is asleep, without needing an open session. */
+  private async wakeDeviceViaAdb(serial: string): Promise<void> {
+    try {
+      const output = await this.deps.runAdb(["-s", serial, "shell", "dumpsys", "power"]);
+      if (!isAsleepFromPowerDump(output.toString("utf8"))) return;
+      await this.deps.runAdb(["-s", serial, "shell", "input", "keyevent", "224"]);
+      this.wakeCache.set(serial, { asleep: false, at: this.now().getTime() });
+      await this.sleep(400);
+    } catch {
+      // If waking fails, starting the display still goes ahead and may work anyway.
+    }
   }
 
   /** Wakes a sleeping device before an agent acts on it; skips the check for a moment after the last one. */

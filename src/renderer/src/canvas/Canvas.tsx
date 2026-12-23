@@ -39,6 +39,7 @@ import { agentPointKey, useAgentPoints } from "./useAgentPoints";
 import { useAudioRouting } from "./useAudioRouting";
 import { useCanvasRoom } from "./useCanvasRoom";
 import { doctorTargetKey, useDoctorWarnings } from "./useDoctorWarnings";
+import { useDevicePins } from "../workspace/useDevicePins";
 import type { DeviceLook } from "../../../shared/looks.js";
 import "../styles/canvas.css";
 
@@ -111,6 +112,7 @@ export function Canvas({ roomId, agents, looks, onOpenAudio, onOpenWorkspace }: 
   const control = useControl();
   const audio = useAudioRouting();
   const agentPoints = useAgentPoints();
+  const pins = useDevicePins();
 
   const gridRef = useRef<HTMLDivElement>(null);
   const layoutRef = useRef(room.layout);
@@ -304,6 +306,9 @@ export function Canvas({ roomId, agents, looks, onOpenAudio, onOpenWorkspace }: 
   const stopCamera = useCallback(() => {
     void cameraRef.current.stop().catch(() => undefined);
   }, []);
+  const unlock = useCallback((serial: string) => {
+    void window.ghosthands.unlockDevice(serial).catch(() => undefined);
+  }, []);
 
   const switchSource = useCallback(
     (panelId: string, target: PanelSourceTarget) => {
@@ -447,6 +452,7 @@ export function Canvas({ roomId, agents, looks, onOpenAudio, onOpenWorkspace }: 
               onSwitchSource={switchSource}
               onStartCamera={startCamera}
               onStopCamera={stopCamera}
+              onUnlock={pins.serials.includes(screen.deviceKey) ? unlock : undefined}
               onOpenAudio={(deviceKey) => onOpenAudio(deviceKey)}
               onOpenWorkspace={onOpenWorkspace}
               onUserInput={onUserInput}

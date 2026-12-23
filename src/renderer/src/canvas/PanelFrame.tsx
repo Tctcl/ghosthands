@@ -75,6 +75,7 @@ export function PanelFrame({
   onSwitchSource,
   onStartCamera,
   onStopCamera,
+  onUnlock,
   onOpenAudio,
   onOpenWorkspace,
   onUserInput,
@@ -99,6 +100,8 @@ export function PanelFrame({
   readonly onSwitchSource: (panelId: string, target: PanelSourceTarget) => void;
   readonly onStartCamera: (serial: string, facing: CameraFacing) => void;
   readonly onStopCamera: () => void;
+  /** Unlock the phone with its saved PIN; shown only when one is saved. */
+  readonly onUnlock: ((serial: string) => void) | undefined;
   readonly onOpenAudio: (deviceKey: string) => void;
   readonly onOpenWorkspace: (deviceKey: string) => void;
   readonly onUserInput: (serial: string) => void;
@@ -369,6 +372,20 @@ export function PanelFrame({
               </div>
             )}
 
+            {mainScreen && onUnlock !== undefined && (
+              <button
+                type="button"
+                className="panel-ctl"
+                aria-label="Unlock with saved PIN"
+                title="Unlock with saved PIN"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onUnlock(deviceKey);
+                }}
+              >
+                <Icon name="key" size="sm" />
+              </button>
+            )}
             <PanelAudioButton
               deviceKey={isSwitch ? switchDeviceKey(deviceKey) : deviceKey}
               deviceName={deviceName}
