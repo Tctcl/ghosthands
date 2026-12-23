@@ -2,18 +2,33 @@ import type { AdbRunner } from "../adb.js";
 import { deviceJoin, type DeviceFileEntry } from "../../shared/files.js";
 
 /**
- * Parses `ls -1Ap` output into file entries. Directories come back with a trailing slash,
- * which `-p` adds; `-A` includes dotfiles but not `.` or `..`.
+ * Quotes one argument for the phone's shell. adb joins shell and exec-out arguments with spaces and
+ * the phone parses the result, so an unquoted path breaks on spaces and can run other commands.
+ */
+export function quoteForDeviceShell(value: string): string {
+  return `'${value.replaceAll("'", String.raw`'\''`)}'`;
+}
+
+/** Mode, links, owner, group, size, date, time, then the name, which may contain spaces. */
+const LISTING_LINE = /^([-dlbcps])\S*\s+\d+\s+\S+\s+\S+\s+(\d+)\s+\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}\s(.+)$/;
+
+/**
+ * Parses `ls -lAp` output into file entries. Directories come back with a trailing slash, which
+ * `-p` adds; `-A` includes dotfiles but not `.` or `..`.
  */
 export function parseAndroidListing(output: string, parent: string): DeviceFileEntry[] {
   const entries: DeviceFileEntry[] = [];
-  for (const raw of output.split(/\r?\n/)) {
-    const line = raw.trimEnd();
-    if (line === "") continue;
-    const isDir = line.endsWith("/");
-    const name = isDir ? line.slice(0, -1) : line;
+  for (const line of output.split(/\r?\n/)) {
+    const match = LISTING_LINE.exec(line);
+    if (match === null) continue;
+    const [, type, size, shown = ""] = match;
+    const isDir = type === "d";
+    const target = type === "l" ? shown.indexOf(" -> ") : -1;
+    const name = isDir ? shown.replace(/\/$/, "") : target === -1 ? shown : shown.slice(0, target);
     if (name === "" || name === "." || name === ".." || name.includes("/")) continue;
-    entries.push({ name, path: deviceJoin(parent, name), kind: isDir ? "directory" : "file" });
+    const path = deviceJoin(parent, name);
+    if (isDir) entries.push({ name, path, kind: "directory" });
+    else entries.push({ name, path, kind: "file", ...(type === "-" ? { size: Number(size) } : {}) });
   }
   return entries.toSorted((a, b) => {
     if (a.kind !== b.kind) return a.kind === "directory" ? -1 : 1;
@@ -27,7 +42,9 @@ export async function listAndroidDir(
   serial: string,
   path: string,
 ): Promise<readonly DeviceFileEntry[]> {
-  const output = await run(["-s", serial, "shell", "ls", "-1Ap", path], { timeoutMs: 15_000 });
+  // The trailing slash lists the folder itself when the path is a symlink, as /sdcard is.
+  const folder = quoteForDeviceShell(`${path}/`);
+  const output = await run(["-s", serial, "shell", "ls", "-lAp", folder], { timeoutMs: 15_000 });
   return parseAndroidListing(output.toString("utf8"), path);
 }
 
@@ -48,12 +65,12 @@ export async function readAndroidHead(
   path: string,
   bytes: number,
 ): Promise<Buffer> {
-  return run(["-s", serial, "exec-out", "head", "-c", String(bytes), path], { timeoutMs: 15_000 });
+  return run(["-s", serial, "exec-out", "head", "-c", String(bytes), quoteForDeviceShell(path)], { timeoutMs: 15_000 });
 }
 
 /** Reads a whole phone file, for an image preview. Only called for image files, which stay small. */
 export async function readAndroidFile(run: AdbRunner, serial: string, path: string): Promise<Buffer> {
-  return run(["-s", serial, "exec-out", "cat", path], { timeoutMs: 60_000 });
+  return run(["-s", serial, "exec-out", "cat", quoteForDeviceShell(path)], { timeoutMs: 60_000 });
 }
 
 /** Copies a file or folder from this PC onto the phone under /sdcard. */

@@ -1266,20 +1266,28 @@
 }
 .fb-list {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
-  padding: var(--space-2);
   display: flex;
   flex-direction: column;
-  gap: 2px;
+}
+.fb-list > * {
+  flex: none;
+}
+.fb-list > p {
+  margin: 0;
+  padding: var(--space-3);
+}
+/* The header scrolls with the rows and shares their grid, so the columns always line up. */
+.fb-row,
+.fb-cols {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 72px 84px;
+  padding: 0 var(--space-3);
+  border: 0;
+  border-bottom: 1px solid var(--line-soft);
 }
 .fb-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 64px 76px;
-  align-items: center;
-  gap: var(--space-2);
-  padding: 4px 8px;
-  border: 0;
-  border-radius: var(--radius-sm);
   background: transparent;
   color: inherit;
   font: inherit;
@@ -1288,21 +1296,34 @@
   cursor: grab;
 }
 .fb-cols {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 64px 76px;
-  align-items: center;
-  gap: var(--space-2);
-  flex: none;
-  padding: 2px 8px;
-  border-bottom: 1px solid var(--line-soft);
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--surface);
+}
+.fb-row > span,
+.fb-col {
+  padding: 4px 8px;
+  line-height: 20px;
+}
+.fb-row > span:first-child,
+.fb-col:first-child {
+  padding-left: 0;
+}
+.fb-row > span:last-child,
+.fb-col:last-child {
+  padding-right: 0;
+}
+.fb-row > span + span,
+.fb-col + .fb-col {
+  border-left: 1px solid var(--line-soft);
 }
 .fb-col {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   gap: 4px;
   border: 0;
   background: transparent;
-  padding: 2px 0;
   font-size: 11px;
   letter-spacing: 0.02em;
   color: var(--muted);

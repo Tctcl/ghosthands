@@ -5,33 +5,50 @@ import {
   parseAndroidListing,
   pullAndroidPath,
   pushAndroidPath,
+  quoteForDeviceShell,
   readAndroidFile,
   readAndroidHead,
 } from "./android-files.js";
 
 describe("parseAndroidListing", () => {
-  it("reads directories (trailing slash) and files, sorted dirs first", () => {
-    const output = "DCIM/\nAndroid/\nreadme.txt\nphoto.jpg\n";
-    const entries = parseAndroidListing(output, "/sdcard");
-    expect(entries).toEqual([
+  it("reads folders and files with sizes and spaces in names, sorted dirs first", () => {
+    const output = [
+      "total 79",
+      "drwxrws---  6 u0_a238  media_rw  3452 2026-10-27 09:35 DCIM/",
+      "drwxrws--x  5 media_rw media_rw  3452 2024-12-31 10:53 Android/",
+      "-rw-rw----  1 u0_a238  media_rw    12 2026-10-27 09:35 read me.txt",
+      "-rw-rw----  1 u0_a238  media_rw 53248 2026-10-27 09:35 photo.jpg",
+      "",
+    ].join("\n");
+    expect(parseAndroidListing(output, "/sdcard")).toEqual([
       { name: "Android", path: "/sdcard/Android", kind: "directory" },
       { name: "DCIM", path: "/sdcard/DCIM", kind: "directory" },
-      { name: "photo.jpg", path: "/sdcard/photo.jpg", kind: "file" },
-      { name: "readme.txt", path: "/sdcard/readme.txt", kind: "file" },
+      { name: "photo.jpg", path: "/sdcard/photo.jpg", kind: "file", size: 53248 },
+      { name: "read me.txt", path: "/sdcard/read me.txt", kind: "file", size: 12 },
     ]);
   });
 
-  it("skips blank lines and dot entries", () => {
-    const entries = parseAndroidListing("./\n../\n\nnotes.md\n", "/sdcard/Docs");
-    expect(entries).toEqual([{ name: "notes.md", path: "/sdcard/Docs/notes.md", kind: "file" }]);
+  it("skips the total and blank lines, and drops a symlink's target", () => {
+    const output = "total 0\n\nlrwxrwxrwx 1 root root 21 2026-10-27 09:35 notes.md -> /sdcard/a.md\n";
+    expect(parseAndroidListing(output, "/sdcard/Docs")).toEqual([
+      { name: "notes.md", path: "/sdcard/Docs/notes.md", kind: "file" },
+    ]);
+  });
+});
+
+describe("quoteForDeviceShell", () => {
+  it("keeps spaces, quotes and shell characters inside one argument", () => {
+    expect(quoteForDeviceShell("/sdcard/My Files")).toBe("'/sdcard/My Files'");
+    expect(quoteForDeviceShell("/sdcard/a; $(reboot)")).toBe("'/sdcard/a; $(reboot)'");
+    expect(quoteForDeviceShell("/sdcard/it's")).toBe(String.raw`'/sdcard/it'\''s'`);
   });
 });
 
 describe("android adb calls", () => {
-  it("lists with ls -1Ap on the device", async () => {
-    const run = vi.fn<AdbRunner>().mockResolvedValue(Buffer.from("DCIM/\n"));
-    const entries = await listAndroidDir(run, "SER1", "/sdcard");
-    expect(run).toHaveBeenCalledWith(["-s", "SER1", "shell", "ls", "-1Ap", "/sdcard"], { timeoutMs: 15_000 });
+  it("lists with ls -lAp and a quoted path", async () => {
+    const run = vi.fn<AdbRunner>().mockResolvedValue(Buffer.from("drwxrws--- 6 u0_a238 media_rw 3452 2026-10-27 09:35 DCIM/\n"));
+    const entries = await listAndroidDir(run, "SER1", "/sdcard/My Files");
+    expect(run).toHaveBeenCalledWith(["-s", "SER1", "shell", "ls", "-lAp", "'/sdcard/My Files/'"], { timeoutMs: 15_000 });
     expect(entries[0]?.name).toBe("DCIM");
   });
 
@@ -47,10 +64,10 @@ describe("android adb calls", () => {
     const run = vi.fn<AdbRunner>().mockResolvedValue(Buffer.from("hi"));
     await readAndroidHead(run, "SER1", "/sdcard/a.txt", 8192);
     expect(run).toHaveBeenCalledWith(
-      ["-s", "SER1", "exec-out", "head", "-c", "8192", "/sdcard/a.txt"],
+      ["-s", "SER1", "exec-out", "head", "-c", "8192", "'/sdcard/a.txt'"],
       { timeoutMs: 15_000 },
     );
     await readAndroidFile(run, "SER1", "/sdcard/a.png");
-    expect(run).toHaveBeenCalledWith(["-s", "SER1", "exec-out", "cat", "/sdcard/a.png"], { timeoutMs: 60_000 });
+    expect(run).toHaveBeenCalledWith(["-s", "SER1", "exec-out", "cat", "'/sdcard/a.png'"], { timeoutMs: 60_000 });
   });
 });

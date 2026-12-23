@@ -8,7 +8,7 @@ const DRAG_TYPE = "application/x-ghosthands-file";
 
 type Side = "device" | "local";
 
-/** A file or folder in either pane. Device entries have no size. */
+/** A file or folder in either pane. Folders have no size. */
 interface Entry {
   readonly name: string;
   readonly path: string;
@@ -193,13 +193,6 @@ function FilePane({
           {loading ? "Reading" : "Refresh"}
         </button>
       </header>
-      {placeholder === undefined && error === undefined && (
-        <div className="fb-cols">
-          {columnHeader("name", "Name")}
-          {columnHeader("type", "Type")}
-          {columnHeader("size", "Size")}
-        </div>
-      )}
       <div className="fb-list" role="list">
         {placeholder !== undefined ? (
           <p className="dw-note">{placeholder}</p>
@@ -209,6 +202,11 @@ function FilePane({
           </p>
         ) : (
           <>
+            <div className="fb-cols">
+              {columnHeader("name", "Name")}
+              {columnHeader("type", "Type")}
+              {columnHeader("size", "Size")}
+            </div>
             {showUp && parentPath !== undefined && (
               <button type="button" className="fb-row fb-up" onClick={() => navigate(parentPath)}>
                 <span className="fb-name fb-dir">..</span>
@@ -281,7 +279,7 @@ function PreviewBody({ result, name }: { readonly result: FilePreviewResult | un
  * The Files browser for a phone: the device under /sdcard on the left, this PC on the right, starting
  * at your home folder. Select rows (Ctrl or Shift for more than one, Ctrl+A for all) and copy them
  * with the button, or drag them onto the other pane. Select a single image or text file to preview
- * it below. Ghosthands never deletes anything on the phone.
+ * it beside them. Ghosthands never deletes anything on the phone.
  */
 export function FileBrowser({
   serial,
@@ -517,63 +515,63 @@ export function FileBrowser({
       )}
 
       <div className={preview !== undefined ? "fb-body is-previewing" : "fb-body"}>
-      <div className="fb-panes">
-        <FilePane
-          side="device"
-          title={name}
-          path={devPath}
-          entries={devEntries}
-          error={devError}
-          loading={devLoading}
-          parentPath={devPath === ANDROID_ROOT ? undefined : deviceParent(devPath)}
-          placeholder={reachable ? undefined : "Connect the phone and allow USB debugging to browse its files."}
-          isDropTarget={dropSide === "device"}
-          sendLabel="Copy to PC"
-          sendDisabled={busy || localPath === undefined}
-          onNavigate={goDevice}
-          onRefresh={() => goDevice(devPath)}
-          onSend={copyToPc}
-          onPreview={onPreview("device")}
-          onDragOver={allowDrop("device")}
-          onDragLeave={() => setDropSide(undefined)}
-          onDrop={onDrop("device")}
-        />
+        <div className="fb-panes">
+          <FilePane
+            side="device"
+            title={name}
+            path={devPath}
+            entries={devEntries}
+            error={devError}
+            loading={devLoading}
+            parentPath={devPath === ANDROID_ROOT ? undefined : deviceParent(devPath)}
+            placeholder={reachable ? undefined : "Connect the phone and allow USB debugging to browse its files."}
+            isDropTarget={dropSide === "device"}
+            sendLabel="Copy to PC"
+            sendDisabled={busy || localPath === undefined}
+            onNavigate={goDevice}
+            onRefresh={() => goDevice(devPath)}
+            onSend={copyToPc}
+            onPreview={onPreview("device")}
+            onDragOver={allowDrop("device")}
+            onDragLeave={() => setDropSide(undefined)}
+            onDrop={onDrop("device")}
+          />
 
-        <FilePane
-          side="local"
-          title="This PC"
-          path={localPath}
-          entries={localEntries}
-          error={localError}
-          loading={localLoading}
-          parentPath={localParent}
-          placeholder={undefined}
-          isDropTarget={dropSide === "local"}
-          sendLabel="Copy to phone"
-          sendDisabled={busy || !reachable}
-          onNavigate={goLocal}
-          onRefresh={() => localPath !== undefined && goLocal(localPath)}
-          onSend={copyToDevice}
-          onPreview={onPreview("local")}
-          onDragOver={allowDrop("local")}
-          onDragLeave={() => setDropSide(undefined)}
-          onDrop={onDrop("local")}
-        />
-      </div>
+          <FilePane
+            side="local"
+            title="This PC"
+            path={localPath}
+            entries={localEntries}
+            error={localError}
+            loading={localLoading}
+            parentPath={localParent}
+            placeholder={undefined}
+            isDropTarget={dropSide === "local"}
+            sendLabel="Copy to phone"
+            sendDisabled={busy || !reachable}
+            onNavigate={goLocal}
+            onRefresh={() => localPath !== undefined && goLocal(localPath)}
+            onSend={copyToDevice}
+            onPreview={onPreview("local")}
+            onDragOver={allowDrop("local")}
+            onDragLeave={() => setDropSide(undefined)}
+            onDrop={onDrop("local")}
+          />
+        </div>
 
-      {preview !== undefined && (
-        <section className="fb-preview" aria-label={`Preview of ${preview.entry.name}`}>
-          <header className="fb-preview-head">
-            <span className="fb-preview-name">{preview.entry.name}</span>
-            <button type="button" className="btn xs" onClick={() => onPreview(preview.side)(undefined)}>
-              Close
-            </button>
-          </header>
-          <div className="fb-preview-body">
-            <PreviewBody result={previewResult} name={preview.entry.name} />
-          </div>
-        </section>
-      )}
+        {preview !== undefined && (
+          <section className="fb-preview" aria-label={`Preview of ${preview.entry.name}`}>
+            <header className="fb-preview-head">
+              <span className="fb-preview-name">{preview.entry.name}</span>
+              <button type="button" className="btn xs" onClick={() => onPreview(preview.side)(undefined)}>
+                Close
+              </button>
+            </header>
+            <div className="fb-preview-body">
+              <PreviewBody result={previewResult} name={preview.entry.name} />
+            </div>
+          </section>
+        )}
       </div>
 
       {busy && (
