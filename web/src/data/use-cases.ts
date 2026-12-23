@@ -61,7 +61,7 @@ export const useCases: UseCase[] = [
     title: 'Let an agent use it. Watch every touch.',
     lead: 'Connect Claude Code, Codex, OpenCode, Cursor or another MCP client. Each agent gets its own cursor, and you decide what it may do.',
     status: 'built',
-    statusNote: 'The connection and the permission prompt are tested on the Android emulator. Cursors, pause and the action log are built and not yet tested on hardware.',
+    statusNote: 'Questions, notifications, files and controls for each agent are tested on a Pixel 7 Pro, the permission prompt on the Android emulator. Cursors, badges and pausing all agents at once are built and not yet tested on hardware.',
     shot: 'Two agent cursors on one phone, a permission prompt, then pause',
     points: [
       { title: 'One cursor each', text: 'Every agent has a colour and a name, drawn where it touches.' },
@@ -69,6 +69,9 @@ export const useCases: UseCase[] = [
       { title: 'You come first', text: 'When you touch the device, your input wins and the agent waits.' },
       { title: 'One shortcut stops all', text: 'Ctrl+Alt+P pauses every agent on every device.' },
       { title: 'It asks when it\'s stuck', text: 'A card pops up for a login code, a choice or a password. Secret answers go only to that agent and are never logged.' },
+      { title: 'Rules for each agent', text: 'Pause one, limit it to certain phones, take back a permission or disconnect it. The others carry on.' },
+      { title: 'It can wait for a message', text: 'Agents can read notifications, or wait for one to arrive. That needs its own permission.' },
+      { title: 'It can fetch files', text: 'Agents can copy files between the phone and one Ghosthands folder in your Downloads. Ghosthands gives them no other folder on your PC.' },
       { title: 'See what it saw', text: 'Open the screenshot behind each step. They stay in memory and agents can\'t read them back.' },
       { title: 'Inside the app', text: 'Run OpenCode, Claude Code, Gemini or Codex right next to the phone.' },
       { title: 'A room of its own', text: 'Give an agent an extra screen on the phone, so your main screen stays yours.' },
