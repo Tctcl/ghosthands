@@ -58,7 +58,9 @@ export const features: Feature[] = [
   { area: 'Fix it', short: 'Dead-screen rescue', name: 'Rescue: Wi-Fi pairing, rehearsal on an emulator, copying files off', status: 'built' },
   { area: 'Fix it', short: 'Device doctor', name: 'Device doctor: finds connection and setup problems and offers fixes', status: 'built' },
   { area: 'Get it', short: 'adb download', name: 'One-click adb download on Windows', status: 'built' },
-  { area: 'Get it', short: 'Installers', name: 'Installers for Windows 10, Windows 11 and Linux (x64)', status: 'planned' },
+  { area: 'Get it', short: 'Windows installer', name: 'Windows installer', status: 'tested', on: 'Windows 11' },
+  { area: 'Get it', short: 'Linux packages', name: 'AppImage, deb and rpm for Linux (x64)', status: 'built' },
+  { area: 'Get it', short: 'Package managers', name: 'winget, Scoop and AUR', status: 'planned' },
 ];
 
 export interface Phone {

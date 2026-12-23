@@ -39,7 +39,7 @@ export default function HomePage() {
               PC: yourself, with a script, or with an AI agent you can watch.
             </p>
             <p className="actions">
-              <Link className="btn btn--primary" href="/download/">Alpha: not out yet</Link>
+              <Link className="btn btn--primary" href="/download/">Download the alpha</Link>
               <a className="btn" href={repoUrl}>View on GitHub</a>
             </p>
           </div>

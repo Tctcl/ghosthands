@@ -34,6 +34,7 @@ export default function PrivacyPage() {
         <ul>
           <li>It asks GitHub whether there is a new version. You can turn that off in the settings.</li>
           <li>It downloads adb from Google if you click the button for it.</li>
+          <li>If you report a problem, it shows you the text first and then opens it as a draft on GitHub. You decide whether to post it.</li>
           <li>If you connect an AI agent, what the agent sees of your phone goes to the company behind that agent. You choose the agent and what it may do.</li>
         </ul>
       </section>
@@ -57,7 +58,7 @@ export default function PrivacyPage() {
         </p>
         <p>
           <strong>Die App</strong> läuft auf deinem Computer, ohne Konto, und schickt uns keine Nutzungsdaten. Sie fragt bei
-          GitHub nach neuen Versionen (abschaltbar) und lädt adb von Google, wenn du das anklickst. Verbindest du einen
+          GitHub nach neuen Versionen (abschaltbar) und lädt adb von Google, wenn du das anklickst. Meldest du ein Problem, siehst du den Text zuerst und entscheidest selbst, ob du ihn auf GitHub veröffentlichst. Verbindest du einen
           KI-Agenten, geht das, was er von deinem Handy sieht, an dessen Anbieter.
         </p>
         <p>

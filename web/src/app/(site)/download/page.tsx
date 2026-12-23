@@ -2,25 +2,28 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { repoUrl } from '@/lib/shared';
 
+// The list, not /releases/latest: that address fails while there are only pre-releases.
+const releasesUrl = `${repoUrl}/releases`;
+
 export const metadata: Metadata = {
   title: 'Download',
-  description: 'The Ghosthands alpha for Windows and Linux is not out yet. Run it from source, or follow the repository for the first release.',
+  description: 'Download the Ghosthands alpha for Windows and Linux from GitHub, or run it from source.',
   alternates: { canonical: '/download/' },
 };
 
 const systems = [
-  { name: 'Windows 10 and 11', files: 'Installer or portable zip', later: ['winget install --id Tctcl.Ghosthands -e'] },
-  { name: 'Linux (x64)', files: 'AppImage, deb or rpm', later: ['yay -S ghosthands-bin'] },
+  { name: 'Windows 10 and 11 (x64)', files: 'Installer or portable zip', tested: 'The installer works on Windows 11. Windows 10 hasn\'t been tried yet.', later: 'winget install --id Tctcl.Ghosthands -e' },
+  { name: 'Linux (x64)', files: 'AppImage, deb or rpm', tested: 'Built, but nobody has tried these files yet.', later: 'yay -S ghosthands-bin' },
 ];
 
 export default function DownloadPage() {
   return (
     <div className="wrap page">
       <header className="page__head">
-        <h1>The alpha isn&apos;t out yet</h1>
-        <p className="lead">There is nothing to download today. When the first release is ready, it will be here and on GitHub.</p>
+        <h1>Try the alpha</h1>
+        <p className="lead">The first version is out for Windows and Linux. It works with Android phones, and things will break.</p>
         <p className="actions">
-          <a className="btn btn--primary" href={repoUrl}>Follow it on GitHub</a>
+          <a className="btn btn--primary" href={releasesUrl}>Download from GitHub</a>
           <Link className="btn" href="/docs/install/">Run it from source</Link>
         </p>
       </header>
@@ -29,9 +32,9 @@ export default function DownloadPage() {
           <section className="card" key={system.name}>
             <h2>{system.name}</h2>
             <p>{system.files}</p>
-            <button type="button" className="btn" disabled>Not available yet</button>
-            <p className="fine">Planned command, doesn&apos;t work yet:</p>
-            {system.later.map((command) => <pre key={command}><code>{command}</code></pre>)}
+            <p>{system.tested}</p>
+            <p className="fine">Comes with 1.0, doesn&apos;t work yet:</p>
+            <pre><code>{system.later}</code></pre>
           </section>
         ))}
       </div>
@@ -41,6 +44,8 @@ export default function DownloadPage() {
           <ul className="limits">
             <li>It is early and changes without notice. <Link href="/status/">See what is tested</Link>.</li>
             <li>Windows will show a SmartScreen warning, because the installer isn&apos;t signed yet. Only continue if the file came from the GitHub releases page.</li>
+            <li>To get newer alphas in the app, choose Preview in Settings under Updates.</li>
+            <li>Something broke? <a href={`${repoUrl}/issues`}>Report it on GitHub</a>.</li>
             <li>There is no macOS build.</li>
           </ul>
         </div>
