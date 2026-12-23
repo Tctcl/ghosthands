@@ -19,17 +19,34 @@ export interface McpHttpOptions {
   readonly closeSession: (session: AgentSession) => void;
   readonly buildServer: (session: AgentSession) => McpServer;
   readonly log?: (line: string) => void;
+  /** Time source for idle session expiry. Defaults to Date.now. */
+  readonly now?: () => number;
+  /** Schedules a timer and returns a cancel function. Defaults to setTimeout. */
+  readonly timer?: (callback: () => void, ms: number) => () => void;
 }
 
 interface SessionEntry {
   readonly transport: StreamableHTTPServerTransport;
   readonly mcp: McpServer;
   readonly session: AgentSession;
+  readonly identity: TokenIdentity;
   opened: boolean;
   closed: boolean;
+  inFlight: number;
+  lastActivity: number;
+  cancelIdleTimer: (() => void) | undefined;
 }
 
 const MAX_BODY_BYTES = 1024 * 1024;
+/** Long enough for a quiet afternoon; a connected client's open stream never counts as idle. */
+const SESSION_IDLE_MS = 2 * 60 * 60 * 1000;
+const MAX_OPEN_SESSIONS = 64;
+
+function defaultTimer(callback: () => void, ms: number): () => void {
+  const handle = setTimeout(callback, ms);
+  handle.unref?.();
+  return () => clearTimeout(handle);
+}
 
 function reply(res: ServerResponse, status: number, message: string): void {
   res.writeHead(status, { "content-type": "application/json" });
@@ -71,6 +88,14 @@ function identityFrom(check: boolean | TokenIdentity | undefined): TokenIdentity
   return check;
 }
 
+function sameIdentity(a: TokenIdentity, b: TokenIdentity): boolean {
+  if (a.kind === "shared" && b.kind === "shared") return true;
+  if (a.kind === "named" && b.kind === "named") {
+    return a.id === b.id && a.name === b.name && a.slot === b.slot;
+  }
+  return false;
+}
+
 /**
  * The MCP endpoint at http://127.0.0.1:<port>/mcp. Stateful Streamable HTTP:
  * each initialize creates a session (one agent), and POST, GET and DELETE carry its
@@ -78,14 +103,25 @@ function identityFrom(check: boolean | TokenIdentity | undefined): TokenIdentity
  */
 export function startMcpHttp(options: McpHttpOptions): Promise<Server> {
   const sessions = new Map<string, SessionEntry>();
+  const now = options.now ?? Date.now;
+  const scheduleTimer = options.timer ?? defaultTimer;
+  let pendingInitializations = 0;
   const api =
     options.hub === undefined
       ? undefined
       : createScriptApi({ hub: options.hub, ...(options.log === undefined ? {} : { log: options.log }) });
 
+  const clearIdleTimer = (entry: SessionEntry): void => {
+    if (entry.cancelIdleTimer !== undefined) {
+      entry.cancelIdleTimer();
+      entry.cancelIdleTimer = undefined;
+    }
+  };
+
   const cleanup = (entry: SessionEntry): void => {
     if (entry.closed) return;
     entry.closed = true;
+    clearIdleTimer(entry);
     const sessionId = entry.transport.sessionId;
     if (sessionId !== undefined && sessions.get(sessionId) === entry) sessions.delete(sessionId);
     if (entry.opened) options.closeSession(entry.session);
@@ -93,6 +129,55 @@ export function startMcpHttp(options: McpHttpOptions): Promise<Server> {
       options.log?.(`[mcp] ${error instanceof Error ? error.message : String(error)}`);
     });
   };
+
+  function onIdleTimer(entry: SessionEntry): void {
+    entry.cancelIdleTimer = undefined;
+    if (entry.closed || entry.inFlight > 0) return;
+    const remaining = SESSION_IDLE_MS - (now() - entry.lastActivity);
+    if (remaining > 0) {
+      entry.cancelIdleTimer = scheduleTimer(() => onIdleTimer(entry), remaining);
+      return;
+    }
+    cleanup(entry);
+  }
+
+  function armIdleTimer(entry: SessionEntry): void {
+    if (entry.closed || entry.inFlight > 0 || entry.cancelIdleTimer !== undefined) return;
+    const delay = Math.max(0, SESSION_IDLE_MS - (now() - entry.lastActivity));
+    entry.cancelIdleTimer = scheduleTimer(() => onIdleTimer(entry), delay);
+  }
+
+  function beginRequest(entry: SessionEntry): void {
+    entry.inFlight += 1;
+    entry.lastActivity = now();
+    clearIdleTimer(entry);
+  }
+
+  function endRequest(entry: SessionEntry): void {
+    entry.inFlight = Math.max(0, entry.inFlight - 1);
+    entry.lastActivity = now();
+    if (entry.closed || entry.inFlight > 0) return;
+    const sessionId = entry.transport.sessionId;
+    if (sessionId === undefined || sessions.get(sessionId) !== entry) return;
+    armIdleTimer(entry);
+  }
+
+  function findSession(sessionId: string, identity: TokenIdentity): SessionEntry | undefined {
+    const entry = sessions.get(sessionId);
+    if (entry === undefined || entry.closed || !sameIdentity(entry.identity, identity)) return undefined;
+    return entry;
+  }
+
+  function evictLongestIdle(): boolean {
+    let oldest: SessionEntry | undefined;
+    for (const entry of sessions.values()) {
+      if (entry.closed || entry.inFlight > 0) continue;
+      if (oldest === undefined || entry.lastActivity < oldest.lastActivity) oldest = entry;
+    }
+    if (oldest === undefined) return false;
+    cleanup(oldest);
+    return true;
+  }
 
   const server = createServer((req, res) => {
     void handle(req, res).catch((error: unknown) => {
@@ -140,45 +225,85 @@ export function startMcpHttp(options: McpHttpOptions): Promise<Server> {
 
     const sessionId = header(req, "mcp-session-id");
     if (method === "POST") {
-      const body = await readBody(req).catch((error: unknown) => {
-        throw new Error(error instanceof Error ? error.message : String(error));
-      });
       if (sessionId !== undefined) {
-        const entry = sessions.get(sessionId);
+        const entry = findSession(sessionId, identity);
         if (entry === undefined) {
           reply(res, 404, "Session not found. Reconnect to start a new session.");
           return;
         }
-        await entry.transport.handleRequest(req, res, body);
+        beginRequest(entry);
+        try {
+          const body = await readBody(req).catch((error: unknown) => {
+            throw new Error(error instanceof Error ? error.message : String(error));
+          });
+          await entry.transport.handleRequest(req, res, body);
+        } finally {
+          endRequest(entry);
+        }
         return;
       }
+      const body = await readBody(req).catch((error: unknown) => {
+        throw new Error(error instanceof Error ? error.message : String(error));
+      });
       if (!isInitializeRequest(body)) {
         reply(res, 400, "Send initialize first, then include the Mcp-Session-Id header.");
         return;
       }
-      const session = createSession(randomUUID(), identity);
-      const mcp = options.buildServer(session);
-      let entry: SessionEntry | undefined;
-      const transport = new StreamableHTTPServerTransport({
-        sessionIdGenerator: () => randomUUID(),
-        enableJsonResponse: true,
-        onsessioninitialized: (id) => {
-          if (entry !== undefined) sessions.set(id, entry);
-        },
-        onsessionclosed: (id) => {
-          const current = sessions.get(id);
-          if (current !== undefined) cleanup(current);
-        },
-      });
-      entry = { transport, mcp, session, opened: false, closed: false };
-      const current = entry;
-      transport.onclose = () => cleanup(current);
-      transport.onerror = (error) => options.log?.(`[mcp] ${error.message}`);
-      await mcp.connect(transport);
-      await transport.handleRequest(req, res, body);
-      if (transport.sessionId !== undefined && !current.closed) {
-        current.opened = true;
-        options.openSession(session, mcp.server.getClientVersion()?.name);
+      while (sessions.size + pendingInitializations >= MAX_OPEN_SESSIONS) {
+        if (!evictLongestIdle()) {
+          reply(res, 503, "Too many open sessions. Try again when another agent disconnects.");
+          return;
+        }
+      }
+      pendingInitializations += 1;
+      let reservationReleased = false;
+      const releaseReservation = (): void => {
+        if (reservationReleased) return;
+        reservationReleased = true;
+        pendingInitializations -= 1;
+      };
+      let current: SessionEntry | undefined;
+      try {
+        const session = createSession(randomUUID(), identity);
+        const mcp = options.buildServer(session);
+        let entry: SessionEntry | undefined;
+        const transport = new StreamableHTTPServerTransport({
+          sessionIdGenerator: () => randomUUID(),
+          enableJsonResponse: true,
+          onsessioninitialized: (id) => {
+            releaseReservation();
+            if (entry !== undefined) sessions.set(id, entry);
+          },
+          onsessionclosed: (id) => {
+            const existing = sessions.get(id);
+            if (existing !== undefined) cleanup(existing);
+          },
+        });
+        entry = {
+          transport,
+          mcp,
+          session,
+          identity,
+          opened: false,
+          closed: false,
+          inFlight: 0,
+          lastActivity: now(),
+          cancelIdleTimer: undefined,
+        };
+        const created = entry;
+        current = created;
+        transport.onclose = () => cleanup(created);
+        transport.onerror = (error) => options.log?.(`[mcp] ${error.message}`);
+        beginRequest(created);
+        await mcp.connect(transport);
+        await transport.handleRequest(req, res, body);
+        if (transport.sessionId !== undefined && !created.closed) {
+          created.opened = true;
+          options.openSession(session, mcp.server.getClientVersion()?.name);
+        }
+      } finally {
+        releaseReservation();
+        if (current !== undefined) endRequest(current);
       }
       return;
     }
@@ -187,11 +312,14 @@ export function startMcpHttp(options: McpHttpOptions): Promise<Server> {
       reply(res, 400, "Mcp-Session-Id header is required.");
       return;
     }
-    const entry = sessions.get(sessionId);
+    const entry = findSession(sessionId, identity);
     if (entry === undefined) {
       reply(res, 404, "Session not found. Reconnect to start a new session.");
       return;
     }
+    // A GET is the client's long-lived event stream: the session is in use until that connection closes.
+    beginRequest(entry);
+    res.once("close", () => endRequest(entry));
     await entry.transport.handleRequest(req, res);
   }
 

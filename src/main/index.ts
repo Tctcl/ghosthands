@@ -118,6 +118,8 @@ import { AcpManager } from "./acp/host.js";
 import { spawnAcpProcess } from "./acp/process.js";
 import type { AcpStdioBridge } from "./acp/session.js";
 import { resolveAdbPath } from "./adb-path.js";
+import { bringMainWindowForward } from "./single-instance.js";
+import { isAppPageUrl, type AppPageOptions } from "./window-guard.js";
 import { createAdbRunner, createAdbSpawner, listDevices, type AdbRunner, type AdbSpawner } from "./adb.js";
 import { loadConfig, readPathEnv } from "./config.js";
 import { ControlManager } from "./control.js";
@@ -270,6 +272,13 @@ const SCREENSHOT_MAX_SIDE = 1280;
 /** Pauses and resumes every agent, from anywhere. */
 const PAUSE_SHORTCUT = "CommandOrControl+Alt+P";
 
+const hasSingleInstanceLock = app.requestSingleInstanceLock();
+if (!hasSingleInstanceLock) {
+  app.quit();
+}
+
+// Only the first instance opens stores, writes files or starts windows.
+if (hasSingleInstanceLock) {
 const config = loadConfig();
 const dataDir = app.getPath("userData");
 const settingsStore = new SettingsStore(nodeSettingsFile(join(dataDir, "settings.json")));
@@ -590,9 +599,26 @@ const updateService = new UpdateService({
   log: (line) => console.error(line),
 });
 
-/** Only our own windows' top frames may talk to the hub. */
+const rendererIndexPath = join(import.meta.dirname, "../renderer/index.html");
+const appPageOptions: AppPageOptions = {
+  isPackaged: app.isPackaged,
+  rendererDevUrl: config.rendererDevUrl,
+  rendererIndexPath,
+};
+
+/** Only our app's own page is allowed to load in a window or talk to the hub. */
+function isAppPage(rawUrl: string): boolean {
+  return isAppPageUrl(rawUrl, appPageOptions);
+}
+
+/** Only our own windows' top frames showing the app's page may talk to the hub. */
 function isTrusted(event: IpcMainEvent | IpcMainInvokeEvent): boolean {
-  return BrowserWindow.fromWebContents(event.sender) !== null && event.senderFrame === event.sender.mainFrame;
+  if (BrowserWindow.fromWebContents(event.sender) === null) return false;
+  return (
+    event.senderFrame !== null &&
+    event.senderFrame === event.sender.mainFrame &&
+    isAppPage(event.senderFrame.url)
+  );
 }
 
 registerLooksIpc({ store: looksStore, resolver: identityResolver, runAdb, isTrusted });
@@ -605,10 +631,20 @@ function loadRenderer(window: BrowserWindow, query?: Record<string, string>): vo
     }
     void window.loadURL(url.toString());
   } else if (query === undefined) {
-    void window.loadFile(join(import.meta.dirname, "../renderer/index.html"));
+    void window.loadFile(rendererIndexPath);
   } else {
-    void window.loadFile(join(import.meta.dirname, "../renderer/index.html"), { query });
+    void window.loadFile(rendererIndexPath, { query });
   }
+}
+
+/** Keeps every window on the app's own page; links still open in the user's browser. */
+function guardWindowNavigation(window: BrowserWindow): void {
+  window.webContents.on("will-navigate", (event) => {
+    if (!isAppPage(event.url)) event.preventDefault();
+  });
+  window.webContents.on("will-redirect", (event) => {
+    if (!isAppPage(event.url)) event.preventDefault();
+  });
 }
 
 /**
@@ -617,6 +653,8 @@ function loadRenderer(window: BrowserWindow, query?: Record<string, string>): vo
  */
 const windowIconFile = join(app.getAppPath(), "build", process.platform === "win32" ? "icon.ico" : "icon.png");
 const windowIcon = existsSync(windowIconFile) ? { icon: windowIconFile } : {};
+
+let mainWindow: BrowserWindow | undefined;
 
 function createWindow(query?: Record<string, string>): BrowserWindow {
   const window = new BrowserWindow({
@@ -638,8 +676,12 @@ function createWindow(query?: Record<string, string>): BrowserWindow {
       backgroundThrottling: false,
     },
   });
+  mainWindow = window;
 
   window.once("ready-to-show", () => window.show());
+  window.on("closed", () => {
+    if (mainWindow === window) mainWindow = undefined;
+  });
   window.on("enter-full-screen", () => {
     if (!window.isDestroyed()) window.webContents.send(IPC.stageFullscreenChanged, true);
   });
@@ -654,10 +696,16 @@ function createWindow(query?: Record<string, string>): BrowserWindow {
     }
     return { action: "deny" };
   });
+  guardWindowNavigation(window);
 
   loadRenderer(window, query);
   return window;
 }
+
+app.on("second-instance", () => {
+  if (bringMainWindowForward(mainWindow)) return;
+  if (app.isReady()) createWindow();
+});
 
 interface PopoutEntry {
   readonly window: BrowserWindow;
@@ -728,6 +776,7 @@ function createPopoutWindow(serial: string, display: string): BrowserWindow {
     }
     return { action: "deny" };
   });
+  guardWindowNavigation(window);
   window.on("closed", () => {
     const current = popoutWindows.get(key);
     if (current?.window === window) popoutWindows.delete(key);
@@ -2624,3 +2673,4 @@ app.on("will-quit", () => {
   rescueService.stop();
   acp.stopAll();
 });
+}
