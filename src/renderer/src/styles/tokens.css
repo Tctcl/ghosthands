@@ -29,8 +29,7 @@
   --glass: rgba(15, 17, 21, 0.86);
   --on-lantern: #0f1115;
   --topbar-h: 56px;
-  --sidebar-w: 226px;
-  --sidebar-rail-w: 56px;
+  --sidebar-rail-w: 72px;
   --timeline-h: 148px;
 }
 [data-theme="light"] {

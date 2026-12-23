@@ -4,7 +4,6 @@ import {
   LAYOUT_STORAGE_KEY,
   layoutReducer,
   loadLayout,
-  panelsVisible,
   parseLayout,
   saveLayout,
   storedTheme,
@@ -25,27 +24,19 @@ function fakeStorage(initial: Record<string, string> = {}): ModeStorage & { read
 describe("layout reducer", () => {
   it("starts with panels open, timeline expanded, dark theme and rotation off", () => {
     expect(DEFAULT_LAYOUT).toEqual({
-      sidebarCollapsed: false,
       panelHidden: false,
       timelineCollapsed: false,
       rotated: false,
       theme: "dark",
       motion: "system",
     });
-    expect(panelsVisible(DEFAULT_LAYOUT)).toEqual({ sidebar: true, panel: true });
   });
 
-  it("collapses the sidebar, hides the mode panel and collapses the timeline", () => {
-    let state = layoutReducer(DEFAULT_LAYOUT, { type: "toggle-sidebar" });
-    expect(state.sidebarCollapsed).toBe(true);
-    expect(panelsVisible(state).sidebar).toBe(false);
-    state = layoutReducer(state, { type: "toggle-sidebar" });
-    expect(state.sidebarCollapsed).toBe(false);
-
-    state = layoutReducer(state, { type: "toggle-panel" });
-    expect(panelsVisible(state).panel).toBe(false);
+  it("hides the mode panel and collapses the timeline", () => {
+    let state = layoutReducer(DEFAULT_LAYOUT, { type: "toggle-panel" });
+    expect(state.panelHidden).toBe(true);
     state = layoutReducer(state, { type: "set-panel", hidden: false });
-    expect(panelsVisible(state).panel).toBe(true);
+    expect(state.panelHidden).toBe(false);
 
     state = layoutReducer(state, { type: "toggle-timeline" });
     expect(state.timelineCollapsed).toBe(true);
@@ -68,7 +59,7 @@ describe("layout reducer", () => {
 describe("layout storage", () => {
   it("persists and reloads the layout", () => {
     const storage = fakeStorage();
-    const state = { ...DEFAULT_LAYOUT, sidebarCollapsed: true, panelHidden: true, timelineCollapsed: true, theme: "light" as const };
+    const state = { ...DEFAULT_LAYOUT, panelHidden: true, timelineCollapsed: true, theme: "light" as const };
     saveLayout(storage, state);
     expect(loadLayout(storage)).toEqual(state);
     expect(JSON.parse(storage.values[LAYOUT_STORAGE_KEY] ?? "{}")).toEqual(state);
@@ -78,10 +69,7 @@ describe("layout storage", () => {
     expect(parseLayout(null)).toEqual(DEFAULT_LAYOUT);
     expect(parseLayout("nope")).toEqual(DEFAULT_LAYOUT);
     expect(parseLayout("[]")).toEqual(DEFAULT_LAYOUT);
-    expect(parseLayout('{"sidebarCollapsed":true,"theme":"neon","motion":"fast"}')).toEqual({
-      ...DEFAULT_LAYOUT,
-      sidebarCollapsed: true,
-    });
+    expect(parseLayout('{"sidebarCollapsed":true,"theme":"neon","motion":"fast"}')).toEqual(DEFAULT_LAYOUT);
     expect(parseLayout('{"panelHidden":"yes","timelineCollapsed":true}')).toEqual({
       ...DEFAULT_LAYOUT,
       timelineCollapsed: true,

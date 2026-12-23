@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { AndroidKey } from "../../../shared/screen.js";
+import { AndroidKey, MAIN_DISPLAY } from "../../../shared/screen.js";
+import { useFloating } from "../floating";
 import { Icon } from "../Icons";
 import { OrientationMenu } from "../OrientationMenu";
 import { useOrientation } from "../useOrientation";
@@ -23,6 +24,8 @@ export function CanvasNavBar({
   const orientation = useOrientation(serial);
   const [volumeOpen, setVolumeOpen] = useState(false);
   const volumeRef = useRef<HTMLDivElement>(null);
+  const volumeMenuRef = useRef<HTMLDivElement>(null);
+  useFloating(volumeOpen, volumeRef, volumeMenuRef, "top");
 
   useEffect(() => {
     if (!volumeOpen) return;
@@ -64,13 +67,15 @@ export function CanvasNavBar({
       <button type="button" className="canvas-nav-btn" title="Power" aria-label="Power" onClick={() => press(KEY_POWER)}>
         <Icon name="wake" size="sm" />
       </button>
-      <OrientationMenu
-        orientation={orientation.orientation}
-        pending={orientation.pending}
-        label="Rotate phone"
-        compact
-        onSelect={(next) => void orientation.setOrientation(next)}
-      />
+      {display === MAIN_DISPLAY && (
+        <OrientationMenu
+          orientation={orientation.orientation}
+          pending={orientation.pending}
+          label="Rotate phone"
+          compact
+          onSelect={(next) => void orientation.setOrientation(next)}
+        />
+      )}
       <div className="canvas-volume-wrap" ref={volumeRef}>
         <button
           type="button"
@@ -84,7 +89,7 @@ export function CanvasNavBar({
           <SpeakerIcon size={15} />
         </button>
         {volumeOpen && (
-          <div className="canvas-volume-menu" role="menu" aria-label="Volume">
+          <div ref={volumeMenuRef} popover="manual" className="canvas-volume-menu" role="menu" aria-label="Volume">
             <button type="button" role="menuitem" onClick={() => volume(KEY_VOLUME_UP)}>
               Volume up
             </button>

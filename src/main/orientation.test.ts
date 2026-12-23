@@ -6,27 +6,24 @@ import { AgentHub, type ScreenControl } from "./agents/hub.js";
 import { createSession } from "./agents/identity.js";
 import { OrientationManager, buildOrientationCommands } from "./orientation.js";
 
+const shell = (...args: string[]) => ["-s", "SERIAL1", "shell", ...args];
+
 describe("buildOrientationCommands", () => {
-  it("builds adb argument arrays for Auto and the four fixed orientations", () => {
-    expect(buildOrientationCommands("SERIAL1", "auto")).toEqual([
-      ["-s", "SERIAL1", "shell", "settings", "put", "system", "accelerometer_rotation", "1"],
-    ]);
-    expect(buildOrientationCommands("192.168.1.5:5555", "portrait")).toEqual([
-      ["-s", "192.168.1.5:5555", "shell", "settings", "put", "system", "accelerometer_rotation", "0"],
-      ["-s", "192.168.1.5:5555", "shell", "settings", "put", "system", "user_rotation", "0"],
-    ]);
-    expect(buildOrientationCommands("SERIAL1", "landscape")).toEqual([
-      ["-s", "SERIAL1", "shell", "settings", "put", "system", "accelerometer_rotation", "0"],
-      ["-s", "SERIAL1", "shell", "settings", "put", "system", "user_rotation", "1"],
-    ]);
-    expect(buildOrientationCommands("SERIAL1", "portrait_reverse")).toEqual([
-      ["-s", "SERIAL1", "shell", "settings", "put", "system", "accelerometer_rotation", "0"],
-      ["-s", "SERIAL1", "shell", "settings", "put", "system", "user_rotation", "2"],
-    ]);
-    expect(buildOrientationCommands("SERIAL1", "landscape_reverse")).toEqual([
-      ["-s", "SERIAL1", "shell", "settings", "put", "system", "accelerometer_rotation", "0"],
-      ["-s", "SERIAL1", "shell", "settings", "put", "system", "user_rotation", "3"],
-    ]);
+  it("unlocks rotation for Auto and locks it for a fixed orientation", () => {
+    expect(buildOrientationCommands("SERIAL1", "auto")).toEqual({
+      settings: [shell("settings", "put", "system", "accelerometer_rotation", "1")],
+      ignoreAppRequests: shell("cmd", "window", "set-ignore-orientation-request", "reset"),
+    });
+    expect(buildOrientationCommands("SERIAL1", "landscape")).toEqual({
+      settings: [
+        shell("settings", "put", "system", "accelerometer_rotation", "0"),
+        shell("settings", "put", "system", "user_rotation", "1"),
+      ],
+      ignoreAppRequests: shell("cmd", "window", "set-ignore-orientation-request", "true"),
+    });
+    expect(buildOrientationCommands("SERIAL1", "portrait").ignoreAppRequests.at(-1)).toBe("reset");
+    expect(buildOrientationCommands("SERIAL1", "portrait_reverse").settings[1]?.at(-1)).toBe("2");
+    expect(buildOrientationCommands("SERIAL1", "landscape_reverse").settings[1]?.at(-1)).toBe("3");
   });
 
   it("rejects a bad serial before running anything", () => {
@@ -36,36 +33,27 @@ describe("buildOrientationCommands", () => {
 });
 
 describe("OrientationManager", () => {
-  it("tracks the last applied orientation per device, defaulting to auto", async () => {
-    const calls: string[][] = [];
-    const runAdb = vi.fn<AdbRunner>(async (args) => {
-      calls.push([...args]);
-      return Buffer.from("");
-    });
+  it("reads the orientation from the phone", async () => {
+    const runAdb = vi.fn<AdbRunner>();
     const manager = new OrientationManager(runAdb);
-    expect(manager.state("SERIAL1")).toBe("auto");
-
-    await manager.set("SERIAL1", "landscape");
-    expect(manager.state("SERIAL1")).toBe("landscape");
-    expect(calls).toEqual(buildOrientationCommands("SERIAL1", "landscape"));
-
-    await manager.set("SERIAL1", "auto");
-    expect(manager.state("SERIAL1")).toBe("auto");
-    expect(calls).toHaveLength(3);
-    expect(calls[2]).toEqual(["-s", "SERIAL1", "shell", "settings", "put", "system", "accelerometer_rotation", "1"]);
+    runAdb.mockResolvedValueOnce(Buffer.from("0\r\n3\r\n"));
+    expect(await manager.read("SERIAL1")).toBe("landscape_reverse");
+    runAdb.mockResolvedValueOnce(Buffer.from("1\n1\n"));
+    expect(await manager.read("SERIAL1")).toBe("auto");
+    runAdb.mockResolvedValueOnce(Buffer.from("null\nnull\n"));
+    expect(await manager.read("SERIAL1")).toBe("auto");
   });
 
-  it("keeps the previous state when adb fails", async () => {
-    let call = 0;
-    const runAdb = vi.fn<AdbRunner>(async () => {
-      call += 1;
-      if (call >= 3) throw new Error("adb failed");
+  it("still rotates when the phone lacks the ignore command, and fails when a setting fails", async () => {
+    const runAdb = vi.fn<AdbRunner>(async (args) => {
+      if (args.includes("cmd")) throw new Error("Unknown command");
       return Buffer.from("");
     });
     const manager = new OrientationManager(runAdb);
-    await manager.set("SERIAL1", "portrait");
-    await expect(manager.set("SERIAL1", "landscape")).rejects.toThrow("adb failed");
-    expect(manager.state("SERIAL1")).toBe("portrait");
+    expect(await manager.set("SERIAL1", "landscape")).toBe("landscape");
+    expect(runAdb).toHaveBeenCalledTimes(3);
+    runAdb.mockRejectedValueOnce(new Error("adb failed"));
+    await expect(manager.set("SERIAL1", "portrait")).rejects.toThrow("adb failed");
   });
 });
 
@@ -109,7 +97,6 @@ describe("AgentHub orientation action", () => {
     const { hub, agent, runAdb, logs } = setupHub();
     const result = await hub.setOrientation(agent, "SERIAL1", "landscape");
     expect(result.orientation).toBe("landscape");
-    expect(hub.orientationFor("SERIAL1")).toBe("landscape");
     expect(runAdb.mock.calls.map((call) => call[0])).toContainEqual([
       "-s",
       "SERIAL1",
@@ -124,8 +111,8 @@ describe("AgentHub orientation action", () => {
   });
 
   it("refuses when the user denies control permission", async () => {
-    const { hub, agent } = setupHub("deny");
+    const { hub, agent, runAdb } = setupHub("deny");
     await expect(hub.setOrientation(agent, "SERIAL1", "portrait")).rejects.toThrow(/did not allow/);
-    expect(hub.orientationFor("SERIAL1")).toBe("auto");
+    expect(runAdb.mock.calls.some((call) => call[0].includes("settings"))).toBe(false);
   });
 });

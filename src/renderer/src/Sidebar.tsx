@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { DeviceListResult } from "../../shared/api.js";
 import type { Device } from "../../shared/devices.js";
 import { displayName, isReady } from "../../shared/devices.js";
@@ -7,6 +7,7 @@ import { deviceColorValue } from "../../shared/looks.js";
 import type { Room } from "../../shared/rooms.js";
 import { MAIN_DISPLAY } from "../../shared/screen.js";
 import { connectionLabel } from "./DeviceRow";
+import { useFloating } from "./floating";
 import { Icon, type IconName } from "./Icons";
 import { resolveDeviceLook } from "./lookUtils";
 import { DeviceIconGlyph } from "./settings/DeviceIcon";
@@ -16,7 +17,7 @@ export interface DeviceScreenOption {
   readonly serial: string;
   readonly display: string;
   readonly label: string;
-  readonly kind: "main" | "virtual" | "camera-front" | "camera-back" | "switch";
+  readonly kind: "main" | "virtual" | "new-virtual" | "camera-front" | "camera-back" | "switch";
   readonly icon: IconName;
   readonly room?: Room;
 }
@@ -25,328 +26,266 @@ function looksLikeSwitch(device: Device): boolean {
   return /switch/i.test(device.model ?? "") || /switch/i.test(device.serial);
 }
 
-/** The screens a device can add to the canvas: main, virtual displays, cameras or the Switch screen. */
+/** The screens a device can put on the canvas: main, virtual screens, cameras or the Switch screen. */
 export function deviceScreens(device: Device, rooms: readonly Room[]): DeviceScreenOption[] {
+  const { serial } = device;
   if (looksLikeSwitch(device)) {
     return [
-      {
-        id: `${device.serial}:switch`,
-        serial: device.serial,
-        display: MAIN_DISPLAY,
-        label: "Switch screen",
-        kind: "switch",
-        icon: "gamepad",
-      },
+      { id: `${serial}:switch`, serial, display: MAIN_DISPLAY, label: "Switch screen", kind: "switch", icon: "gamepad" },
     ];
   }
   const screens: DeviceScreenOption[] = [
-    {
-      id: `${device.serial}:main`,
-      serial: device.serial,
-      display: MAIN_DISPLAY,
-      label: "Main screen",
-      kind: "main",
-      icon: "phone",
-    },
+    { id: `${serial}:main`, serial, display: MAIN_DISPLAY, label: "Main screen", kind: "main", icon: "phone" },
   ];
   for (const room of rooms) {
-    if (room.serial !== device.serial) continue;
-    const display = room.fallback ? MAIN_DISPLAY : room.display;
+    if (room.serial !== serial || room.fallback) continue;
     screens.push({
-      id: `${device.serial}:${room.id}`,
-      serial: device.serial,
-      display,
-      label: room.fallback ? "Virtual display (main screen)" : "Virtual display",
+      id: `${serial}:${room.id}`,
+      serial,
+      display: room.display,
+      label: "Virtual screen",
       kind: "virtual",
       icon: "layers",
-      ...(room.fallback ? {} : { room }),
+      room,
     });
   }
   screens.push(
-    {
-      id: `${device.serial}:front-camera`,
-      serial: device.serial,
-      display: "front-camera",
-      label: "Front camera",
-      kind: "camera-front",
-      icon: "camera",
-    },
-    {
-      id: `${device.serial}:back-camera`,
-      serial: device.serial,
-      display: "back-camera",
-      label: "Back camera",
-      kind: "camera-back",
-      icon: "camera",
-    },
+    { id: `${serial}:new-virtual`, serial, display: "", label: "New virtual screen", kind: "new-virtual", icon: "layers" },
+    { id: `${serial}:front-camera`, serial, display: "front-camera", label: "Front camera", kind: "camera-front", icon: "camera" },
+    { id: `${serial}:back-camera`, serial, display: "back-camera", label: "Back camera", kind: "camera-back", icon: "camera" },
   );
   return screens;
 }
 
-/** The collapsible left sidebar: devices with their screens, and the Macros and agents section. */
+/** What pops out when a device is clicked: its screens, one click each, then its pages. */
+function DeviceFlyout({
+  device,
+  name,
+  rooms,
+  isOpen,
+  onOpenScreen,
+  onOpenWorkspace,
+  onClose,
+}: {
+  readonly device: Device;
+  readonly name: string;
+  readonly rooms: readonly Room[];
+  readonly isOpen: (screen: DeviceScreenOption) => boolean;
+  readonly onOpenScreen: (screen: DeviceScreenOption) => Promise<string | undefined>;
+  readonly onOpenWorkspace: (section?: string) => void;
+  readonly onClose: () => void;
+}) {
+  const [busyId, setBusyId] = useState<string>();
+  const [error, setError] = useState<string>();
+  const ready = isReady(device);
+
+  const open = async (screen: DeviceScreenOption): Promise<void> => {
+    setBusyId(screen.id);
+    setError(undefined);
+    const problem = await onOpenScreen(screen);
+    setBusyId(undefined);
+    if (problem === undefined) onClose();
+    else setError(problem);
+  };
+  const page = (section?: string) => (): void => {
+    onOpenWorkspace(section);
+    onClose();
+  };
+
+  return (
+    <>
+      <div className="flyout-head">
+        <span className="flyout-name">{name}</span>
+        <span className="flyout-sub">{connectionLabel(device)}</span>
+      </div>
+      {ready ? (
+        deviceScreens(device, rooms).map((screen) => (
+          <button
+            key={screen.id}
+            type="button"
+            className="flyout-item"
+            disabled={busyId !== undefined}
+            onClick={() => void open(screen)}
+          >
+            <Icon name={screen.icon} size="sm" />
+            <span className="flyout-label">{screen.label}</span>
+            {busyId === screen.id ? (
+              <span className="flyout-tag">Starting</span>
+            ) : (
+              isOpen(screen) && <span className="flyout-tag is-open">Open</span>
+            )}
+          </button>
+        ))
+      ) : (
+        <p className="flyout-note">
+          {device.state === "unauthorized"
+            ? "Unlock the phone and accept the USB debugging prompt."
+            : "This device is not ready. Reconnect it, or open its page for help."}
+        </p>
+      )}
+      {error !== undefined && (
+        <p className="flyout-note is-error" role="alert">
+          {error}
+        </p>
+      )}
+      <div className="menu-sep" role="separator" />
+      {ready && (
+        <button type="button" className="flyout-item" onClick={page("files")}>
+          <Icon name="copy" size="sm" />
+          <span className="flyout-label">Files</span>
+        </button>
+      )}
+      <button type="button" className="flyout-item" onClick={page()}>
+        <Icon name="sliders" size="sm" />
+        <span className="flyout-label">Device page</span>
+      </button>
+    </>
+  );
+}
+
+/** The left rail: click a device and its screens pop out next to it. Macros and agents sit below. */
 export function Sidebar({
   result,
   devices,
   looks,
-  lookFor,
   rooms,
-  openScreens,
+  isScreenOpen,
   selectedSerial,
-  collapsed,
   onOpenWorkspace,
-  onAddPanel,
+  onOpenScreen,
   onOpenMacros,
   onOpenAgents,
-  onToggleCollapse,
   onOpenConnect,
   onOpenDevicesSettings,
 }: {
   readonly result: DeviceListResult | undefined;
   readonly devices: readonly Device[];
   readonly looks?: Readonly<Record<string, DeviceLook>> | undefined;
-  readonly lookFor?: ((device: Device) => DeviceLook | undefined) | undefined;
   readonly rooms: readonly Room[];
-  readonly openScreens: readonly { readonly serial: string; readonly display: string }[];
+  readonly isScreenOpen: (screen: DeviceScreenOption) => boolean;
   readonly selectedSerial?: string | undefined;
-  readonly collapsed: boolean;
-  readonly onOpenWorkspace: (serial: string) => void;
-  readonly onAddPanel: (screen: DeviceScreenOption) => void;
+  readonly onOpenWorkspace: (serial: string, section?: string) => void;
+  /** Puts a screen on the canvas. Resolves to an error message when it could not start. */
+  readonly onOpenScreen: (screen: DeviceScreenOption) => Promise<string | undefined>;
   readonly onOpenMacros: () => void;
   readonly onOpenAgents: () => void;
-  readonly onToggleCollapse: () => void;
   readonly onOpenConnect: () => void;
   readonly onOpenDevicesSettings: () => void;
 }) {
-  const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
+  const [openSerial, setOpenSerial] = useState<string>();
+  const railRef = useRef<HTMLElement>(null);
+  const anchorRef = useRef<HTMLButtonElement>(null);
+  const flyoutRef = useRef<HTMLDivElement>(null);
+  const openDevice = devices.find((device) => device.serial === openSerial);
+  const isOpen = openDevice !== undefined;
+  useFloating(openDevice?.serial ?? false, anchorRef, flyoutRef, "right");
 
-  const lookOf = (device: Device): DeviceLook =>
-    lookFor?.(device) ?? resolveDeviceLook(device, looks);
+  useEffect(() => {
+    if (!isOpen) return;
+    flyoutRef.current?.querySelector("button")?.focus();
+    const onPointerDown = (event: PointerEvent): void => {
+      if (event.target instanceof Node && railRef.current?.contains(event.target) !== true) setOpenSerial(undefined);
+    };
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key !== "Escape") return;
+      setOpenSerial(undefined);
+      anchorRef.current?.focus();
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [isOpen, openSerial]);
 
-  const toggleDevice = (serial: string): void => {
-    setExpanded((current) => {
-      const next = new Set(current);
-      if (next.has(serial)) next.delete(serial);
-      else next.add(serial);
-      return next;
-    });
+  const nameOf = (device: Device): string => {
+    const look = resolveDeviceLook(device, looks);
+    return look.nickname === "" ? displayName(device) : look.nickname;
   };
 
-  const isOpen = (serial: string, display: string): boolean =>
-    openScreens.some((screen) => screen.serial === serial && screen.display === display);
-
-  if (collapsed) {
-    return (
-      <aside className="shell-sidebar" aria-label="Devices">
-        <div className="side-rail">
-          <button
-            type="button"
-            className="icon-btn outline rail-collapse"
-            aria-label="Expand sidebar"
-            aria-expanded="false"
-            title="Expand sidebar (Ctrl+B)"
-            onClick={onToggleCollapse}
-          >
-            <Icon name="collapse" className="flip" />
-          </button>
-          <div className="rail-devices" role="group" aria-label="Devices">
-            {devices.length === 0 && (
+  return (
+    <aside className="shell-sidebar" aria-label="Devices" ref={railRef}>
+      <div className="side-rail">
+        <div className="rail-devices" role="group" aria-label="Devices">
+          {devices.map((device) => {
+            const look = resolveDeviceLook(device, looks);
+            const name = nameOf(device);
+            const ready = isReady(device);
+            const expanded = device.serial === openSerial;
+            return (
               <button
+                key={device.serial}
+                ref={expanded ? anchorRef : undefined}
                 type="button"
-                className="rail-link"
-                aria-label="Connect a device"
-                title="Connect a device"
-                onClick={onOpenConnect}
+                className={device.serial === selectedSerial ? "rail-btn is-current" : "rail-btn"}
+                aria-haspopup="dialog"
+                aria-expanded={expanded}
+                aria-label={`${name}, ${connectionLabel(device)}${ready ? ", ready" : ""}`}
+                title={`${name} · ${connectionLabel(device)}`}
+                onClick={() => setOpenSerial(expanded ? undefined : device.serial)}
               >
+                <span className="rail-icon-wrap" style={{ color: deviceColorValue(look.color) }}>
+                  <DeviceIconGlyph icon={look.icon} />
+                  <span className={ready ? "rail-state" : "rail-state warn"} />
+                </span>
+                <span className="rail-label">{name}</span>
+              </button>
+            );
+          })}
+          {result?.ok === false ? (
+            <button type="button" className="rail-btn" title="adb isn't working. Open its settings." onClick={onOpenDevicesSettings}>
+              <span className="rail-icon-wrap">
+                <Icon name="info" />
+              </span>
+              <span className="rail-label">Fix adb</span>
+            </button>
+          ) : (
+            devices.length === 0 && (
+              <button type="button" className="rail-btn" title="Connect a device" onClick={onOpenConnect}>
                 <span className="rail-icon-wrap">
-                  <Icon name="plug" size="sm" />
+                  <Icon name="plug" />
                 </span>
                 <span className="rail-label">Connect</span>
               </button>
-            )}
-            {devices.map((device) => {
-              const look = lookOf(device);
-              const ready = isReady(device);
-              const name = look.nickname === "" ? displayName(device) : look.nickname;
-              return (
-                <button
-                  key={device.serial}
-                  type="button"
-                  className="rail-btn"
-                  aria-pressed={device.serial === selectedSerial}
-                  aria-label={`${name}, ${connectionLabel(device)}${ready ? ", ready" : ""}`}
-                  title={`${name} · ${connectionLabel(device)}`}
-                  onClick={() => onOpenWorkspace(device.serial)}
-                >
-                  <span className="rail-icon-wrap" style={{ color: deviceColorValue(look.color) }}>
-                    <DeviceIconGlyph icon={look.icon} size="sm" />
-                    <span className={`rail-state ${ready ? "" : "warn"}`} />
-                  </span>
-                  <span className="rail-label">{name}</span>
-                </button>
-              );
-            })}
-          </div>
-          <div className="rail-divider" role="separator" aria-label="Macros and agents" />
-
-          <div className="rail-devices" role="group" aria-label="Macros and agents">
-            <button
-              type="button"
-              className="rail-link"
-              aria-label="Macros"
-              title="Macros"
-              onClick={onOpenMacros}
-            >
-              <span className="rail-icon-wrap rail-macros">
-                <Icon name="play" size="sm" />
-              </span>
-              <span className="rail-label">Macros</span>
-            </button>
-            <button
-              type="button"
-              className="rail-link"
-              aria-label="Agents"
-              title="Agents"
-              onClick={onOpenAgents}
-            >
-              <span className="rail-icon-wrap rail-agents-icon">
-                <Icon name="terminal" size="sm" />
-              </span>
-              <span className="rail-label">Agents</span>
-            </button>
-          </div>
+            )
+          )}
         </div>
-      </aside>
-    );
-  }
-
-  return (
-    <aside className="shell-sidebar" aria-label="Devices and workspace">
-      <div className="side-panel">
-        <div className="side-head">
-          <div className="side-head-title">
-            <span className="label">Devices</span>
-            <span className="count">{devices.length}</span>
-          </div>
-          <button
-            type="button"
-            className="icon-btn sm"
-            aria-label="Collapse sidebar"
-            aria-expanded="true"
-            title="Collapse sidebar (Ctrl+B)"
-            onClick={onToggleCollapse}
-          >
-            <Icon name="collapse" />
+        <div className="rail-devices rail-end" role="group" aria-label="Macros and agents">
+          <button type="button" className="rail-btn" title="Macros" onClick={onOpenMacros}>
+            <span className="rail-icon-wrap rail-macros">
+              <Icon name="play" />
+            </span>
+            <span className="rail-label">Macros</span>
           </button>
-        </div>
-
-        {result?.ok === false ? (
-          <div className="side-adb-note">
-            <p className="small">adb isn't working.</p>
-            <button type="button" className="btn sm" onClick={onOpenDevicesSettings}>
-              Fix adb in settings
-            </button>
-          </div>
-        ) : devices.length === 0 ? (
-          <div className="side-empty">
-            <p className="small muted">No devices yet. Plug in a phone with USB debugging on.</p>
-            <button type="button" className="btn sm primary" onClick={onOpenConnect}>
-              <Icon name="plug" size="sm" />
-              Connect
-            </button>
-          </div>
-        ) : (
-          <div className="side-devices" role="group" aria-label="Devices">
-            {devices.map((device) => {
-              const look = lookOf(device);
-              const ready = isReady(device);
-              const name = look.nickname === "" ? displayName(device) : look.nickname;
-              const screens = deviceScreens(device, rooms);
-              const isExpanded = expanded.has(device.serial);
-              return (
-                <div key={device.serial} className="side-device">
-                  <div className={device.serial === selectedSerial ? "side-device-row selected" : "side-device-row"}>
-                    <button
-                      type="button"
-                      className="side-device-open"
-                      aria-current={device.serial === selectedSerial ? "true" : undefined}
-                      title={`${name} · ${connectionLabel(device)}`}
-                      onClick={() => onOpenWorkspace(device.serial)}
-                    >
-                      <span className="side-device-icon" style={{ color: deviceColorValue(look.color), borderColor: deviceColorValue(look.color) }}>
-                        <DeviceIconGlyph icon={look.icon} size="sm" />
-                      </span>
-                      <span className="side-device-copy">
-                        <span className="side-device-name">{name}</span>
-                        <span className="side-device-sub">{connectionLabel(device)}</span>
-                      </span>
-                      <span className={`dot ${ready ? "ecto" : "warn"}`} aria-hidden="true" />
-                    </button>
-                    <button
-                      type="button"
-                      className="icon-btn sm side-expand"
-                      aria-expanded={isExpanded}
-                      aria-label={isExpanded ? `Hide screens of ${name}` : `Show screens of ${name}`}
-                      title={isExpanded ? "Hide screens" : "Show screens"}
-                      onClick={() => toggleDevice(device.serial)}
-                    >
-                      <Icon name="chevron" size="xs" className={isExpanded ? "flip" : undefined} />
-                    </button>
-                  </div>
-                  {isExpanded && (
-                    <ul className="side-screens" aria-label={`Screens of ${name}`}>
-                      {screens.map((screen) => (
-                        <li key={screen.id} className="side-screen-row">
-                          <span className="side-screen-copy">
-                            <Icon name={screen.icon} size="xs" />
-                            <span className="side-screen-label">{screen.label}</span>
-                            {isOpen(screen.serial, screen.display) && (
-                              <span className="side-screen-open" title="Shown on the canvas">
-                                Open
-                              </span>
-                            )}
-                          </span>
-                          <button
-                            type="button"
-                            className="side-add-panel"
-                            title={`Add ${screen.label} of ${name} as a panel`}
-                            onClick={() => onAddPanel(screen)}
-                          >
-                            Add panel
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        )}
-
-        <div className="side-section">
-          <div className="section-label">
-            <span>Macros and agents</span>
-          </div>
-          <button type="button" className="side-link" onClick={onOpenMacros}>
-            <span className="side-link-icon">
-              <Icon name="play" size="sm" />
+          <button type="button" className="rail-btn" title="Agents" onClick={onOpenAgents}>
+            <span className="rail-icon-wrap rail-agents-icon">
+              <Icon name="terminal" />
             </span>
-            <span className="side-link-copy">
-              <span className="side-link-title">Macros</span>
-              <span className="side-link-sub">Recorded steps</span>
-            </span>
-          </button>
-          <button type="button" className="side-link" onClick={onOpenAgents}>
-            <span className="side-link-icon">
-              <Icon name="terminal" size="sm" />
-            </span>
-            <span className="side-link-copy">
-              <span className="side-link-title">Agents</span>
-              <span className="side-link-sub">Permissions and tokens</span>
-            </span>
+            <span className="rail-label">Agents</span>
           </button>
         </div>
       </div>
+      {openDevice !== undefined && (
+        <div
+          key={openDevice.serial}
+          ref={flyoutRef}
+          popover="manual"
+          className="menu device-flyout"
+          role="dialog"
+          aria-label={`Screens and pages of ${nameOf(openDevice)}`}
+        >
+          <DeviceFlyout
+            device={openDevice}
+            name={nameOf(openDevice)}
+            rooms={rooms}
+            isOpen={isScreenOpen}
+            onOpenScreen={onOpenScreen}
+            onOpenWorkspace={(section) => onOpenWorkspace(openDevice.serial, section)}
+            onClose={() => setOpenSerial(undefined)}
+          />
+        </div>
+      )}
     </aside>
   );
 }

@@ -406,7 +406,7 @@ export function Canvas({ roomId, agents, looks, onOpenAudio, onOpenWorkspace }: 
                 <MonitorIcon size={22} />
               </span>
               <h2 className="canvas-empty-title">No panels yet</h2>
-              <p className="small muted">Pick a screen in the sidebar, or drag one onto the grid.</p>
+              <p className="small muted">Click a device on the left and pick a screen.</p>
             </div>
           </>
         )}

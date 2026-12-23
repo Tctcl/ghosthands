@@ -50,16 +50,26 @@ export function userRotationFor(orientation: DeviceOrientation): 0 | 1 | 2 | 3 |
 export type SettingsCommand = readonly string[];
 
 /**
- * Android `settings` shell arguments for an orientation. Auto turns rotation lock off;
- * the fixed orientations turn rotation lock on and set the four-way user_rotation value.
+ * The phone shell commands for an orientation. Auto turns rotation lock off; the others turn it on
+ * and set the rotation. Home screens and some apps ask to stay upright, so any turned orientation
+ * also tells the phone's main display to ignore those requests. Android 11 and older lack that
+ * command, so callers treat it as optional.
  */
-export function orientationSettingsCommands(orientation: DeviceOrientation): readonly SettingsCommand[] {
+export function orientationSettingsCommands(orientation: DeviceOrientation): {
+  readonly settings: readonly SettingsCommand[];
+  readonly ignoreAppRequests: SettingsCommand;
+} {
   const rotation = userRotationFor(orientation);
-  if (rotation === undefined) {
-    return [["settings", "put", "system", "accelerometer_rotation", "1"]];
-  }
-  return [
-    ["settings", "put", "system", "accelerometer_rotation", "0"],
-    ["settings", "put", "system", "user_rotation", String(rotation)],
-  ];
+  const lock = ["settings", "put", "system", "accelerometer_rotation", rotation === undefined ? "1" : "0"];
+  return {
+    settings: rotation === undefined ? [lock] : [lock, ["settings", "put", "system", "user_rotation", String(rotation)]],
+    ignoreAppRequests: ["cmd", "window", "set-ignore-orientation-request", rotation === undefined || rotation === 0 ? "reset" : "true"],
+  };
+}
+
+/** Reads accelerometer_rotation and user_rotation, one per line, back into an orientation. */
+export function parseOrientationSettings(output: string): DeviceOrientation {
+  const [sensors, rotation] = output.trim().split(/\r?\n/).map((line) => line.trim());
+  if (sensors !== "0") return "auto";
+  return DEVICE_ORIENTATIONS.find((orientation) => String(userRotationFor(orientation)) === rotation) ?? "auto";
 }

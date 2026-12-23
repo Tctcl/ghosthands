@@ -140,6 +140,7 @@
   gap: var(--space-2);
   flex: 1 1 auto;
   min-width: 0;
+  overflow: hidden;
   height: 28px;
   cursor: grab;
   touch-action: none;
@@ -437,10 +438,6 @@
 /* ---- Anchored popovers ---- */
 
 .panel-popover {
-  position: absolute;
-  top: calc(100% + 10px);
-  right: 0;
-  z-index: 60;
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -451,18 +448,6 @@
   background: var(--surface);
   box-shadow: var(--shadow-pop);
   color: var(--ink);
-}
-.panel-popover::before {
-  content: "";
-  position: absolute;
-  top: -6px;
-  right: 13px;
-  width: 10px;
-  height: 10px;
-  border-left: 1px solid var(--line);
-  border-top: 1px solid var(--line);
-  background: var(--surface);
-  transform: rotate(45deg);
 }
 .panel-share-popover {
   min-width: 248px;
@@ -796,20 +781,11 @@ button.pop-row:hover {
 .canvas-nav .orientation-btn > span {
   display: none;
 }
-.canvas-nav .orientation-menu {
-  top: auto;
-  bottom: calc(100% + 8px);
-  z-index: 80;
-}
 .canvas-volume-wrap {
   position: relative;
   display: inline-flex;
 }
 .canvas-volume-menu {
-  position: absolute;
-  right: 0;
-  bottom: calc(100% + 8px);
-  z-index: 80;
   display: flex;
   flex-direction: column;
   min-width: 132px;

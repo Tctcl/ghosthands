@@ -402,9 +402,9 @@ never pauses, stops or grants anything. The full UI model lives in
 - **Top bar (56 px).** Wordmark; visible mode tabs; Modes control; device
   picker; per-device control switch (You only, Shared, Agents); request chip;
   global Pause; Connect; settings menu.
-- **Left sidebar (226 px, collapses to 56 px).** Devices with battery,
-  temperature, connection type and a live performance line (fps, bitrate,
-  latency where known), plus open rooms and live stats for the selected phone.
+- **Left rail (72 px).** One button per device, then Macros and Agents.
+  Clicking a device pops out its screens (main, virtual, cameras), each one
+  click from the canvas, and links to its files and device page.
 - **Centre stage.** Main screen, agent grid, camera preview, Rescue slot or
   Many phones grid. The header names the mode and device and holds Take over,
   pause state, fit to window, fullscreen, pop-out window, rotate and panel
@@ -466,7 +466,6 @@ Devices and adb includes the platform-tools setup. About lists the shortcuts:
 | Ctrl+Alt+P | Pause or resume agents, macros, scripts. |
 | Ctrl+Alt+T | Take over the selected device, or release it. |
 | Ctrl+1 to Ctrl+6 | Switch mode in tab order. |
-| Ctrl+B | Collapse or expand the sidebar. |
 | Ctrl+, | Open settings. |
 | Ctrl+Alt+N | Open Connect. |
 | Esc | Close a menu or dialog; otherwise goes to the phone. |

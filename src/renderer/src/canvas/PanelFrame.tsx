@@ -12,6 +12,7 @@ import { MAIN_DISPLAY } from "../../../shared/screen.js";
 import { deviceColorValue, type DeviceLook } from "../../../shared/looks.js";
 import { PanelAudioButton } from "../audio/PanelAudioButton";
 import { switchDeviceKey } from "../audio/routing";
+import { useFloating } from "../floating";
 import { Icon } from "../Icons";
 import { DeviceIconGlyph } from "../settings/DeviceIcon";
 import { startedScreens } from "./started";
@@ -123,6 +124,10 @@ export function PanelFrame({
   const settingsWrapRef = useRef<HTMLDivElement>(null);
   const shareWrapRef = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
+  const settingsMenuRef = useRef<HTMLDivElement>(null);
+  const shareMenuRef = useRef<HTMLDivElement>(null);
+  useFloating(settingsOpen, settingsWrapRef, settingsMenuRef, "bottom");
+  useFloating(shareOpen, shareWrapRef, shareMenuRef, "bottom");
 
   // A panel counts as small by its rendered size, so the selected tag stays on roomy panels
   // even when they fill a single grid cell of a small grid.
@@ -343,7 +348,7 @@ export function PanelFrame({
                   <Icon name="external" size="sm" />
                 </button>
                 {shareOpen && (
-                  <div className="panel-popover panel-share-popover" role="menu" aria-label="Share">
+                  <div ref={shareMenuRef} popover="manual" className="panel-popover panel-share-popover" role="menu" aria-label="Share">
                     <span className="popover-heading">Share</span>
                     <button
                       type="button"
@@ -387,7 +392,7 @@ export function PanelFrame({
                 <Icon name="sliders" size="sm" />
               </button>
               {settingsOpen && (
-                <div className="panel-popover panel-settings-popover" role="dialog" aria-label="Panel settings">
+                <div ref={settingsMenuRef} popover="manual" className="panel-popover panel-settings-popover" role="dialog" aria-label="Panel settings">
                   <button
                     type="button"
                     className="pop-row"

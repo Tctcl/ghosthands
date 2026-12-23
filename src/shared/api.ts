@@ -340,7 +340,7 @@ export interface GhosthandsApi {
   /** Subscribes to the window's fullscreen state; returns the unsubscribe function. */
   onStageFullscreenChanged(listener: (fullscreen: boolean) => void): () => void;
 
-  /** Reads the last orientation chosen for a device, defaulting to auto. */
+  /** Reads the orientation a device is set to. */
   orientationState(serial: string): Promise<DeviceOrientation>;
   /** Sends Android's rotation settings to the device through adb. */
   setOrientation(request: SetOrientationRequest): Promise<OrientationResult>;

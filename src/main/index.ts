@@ -996,7 +996,7 @@ ipcMain.handle(IPC.stageFullscreen, (event, raw: unknown) => {
   if (window !== null) window.setFullScreen(parsed.data);
 });
 
-ipcMain.handle(IPC.orientationState, (event, rawSerial: unknown): DeviceOrientation => {
+ipcMain.handle(IPC.orientationState, async (event, rawSerial: unknown): Promise<DeviceOrientation> => {
   if (!isTrusted(event)) return "auto";
   const serial = serialSchema.safeParse(rawSerial);
   if (!serial.success) return "auto";

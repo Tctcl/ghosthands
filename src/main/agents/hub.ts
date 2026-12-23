@@ -1423,9 +1423,9 @@ export class AgentHub {
     );
   }
 
-  /** The last orientation Ghosthands applied to a device, for the window's rotate control. */
-  orientationFor(serial: string): DeviceOrientation {
-    return this.orientations.state(serial);
+  /** The orientation a device is set to, for the window's rotate control. */
+  orientationFor(serial: string): Promise<DeviceOrientation> {
+    return this.orientations.read(serial);
   }
 
   async setOrientation(
@@ -2452,6 +2452,8 @@ export class AgentHub {
     let ok = false;
     let summary = "Could not start a virtual display";
     try {
+      // A sleeping phone draws nothing on a virtual display, so its video would never start.
+      if (options.keepScreenOff !== true) await this.wakeIfAsleep(device.serial);
       const screen = await this.openVirtualDisplay(device, options);
       ok = true;
       summary = `started virtual display ${screen.display}`;

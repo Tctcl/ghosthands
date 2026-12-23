@@ -6,6 +6,7 @@ import {
   orientationLabel,
   type DeviceOrientation,
 } from "../../shared/orientation.js";
+import { useFloating } from "./floating";
 import { Icon } from "./Icons";
 
 /**
@@ -32,6 +33,7 @@ export function OrientationMenu({
   const button = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   const menuId = useId();
+  useFloating(open, button, menu, "top");
   const current = orientationLabel(orientation);
 
   useEffect(() => {
@@ -62,7 +64,7 @@ export function OrientationMenu({
   const choose = (next: DeviceOrientation): void => {
     setOpen(false);
     button.current?.focus();
-    if (next !== orientation) onSelect(next);
+    onSelect(next);
   };
 
   const onMenuKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
@@ -137,6 +139,7 @@ export function OrientationMenu({
       {open && (
         <div
           ref={menu}
+          popover="manual"
           id={menuId}
           className="menu orientation-menu"
           role="menu"
@@ -147,7 +150,7 @@ export function OrientationMenu({
           <div className="menu-sep" role="separator" />
           <span className="orientation-group-label">Reverse</span>
           {REVERSE_ORIENTATIONS.map(item)}
-          <p className="menu-hint">Changes the phone's rotation with adb. Auto follows its sensors.</p>
+          <p className="menu-hint">Auto follows the phone's sensors. The lock screen always stays upright.</p>
         </div>
       )}
     </div>

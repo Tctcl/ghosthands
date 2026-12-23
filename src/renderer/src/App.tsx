@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import type { ActivityEntry } from "../../shared/agents.js";
 import type { SettingsUpdateResult } from "../../shared/api.js";
+import { DEFAULT_CAMERA_SETTINGS } from "../../shared/camera.js";
 import { DEFAULT_APP_SETTINGS, type AppSettings } from "../../shared/settings.js";
 import type { Device } from "../../shared/devices.js";
 import { displayName, isReady } from "../../shared/devices.js";
@@ -47,7 +48,13 @@ import { AskAgentPanel } from "./agentchat/AskAgentPanel";
 import { useAcpPermissions } from "./agentchat/useAcpPermissions";
 import { useDetectedAgents } from "./agentchat/useDetectedAgents";
 import { AudioRoutingView } from "./audio/AudioRoutingView";
-import { cameraScreenRef, displayForScreenRef, displayScreenRef, switchScreenRef } from "./canvas/screens";
+import {
+  cameraScreenRef,
+  displayForScreenRef,
+  displayScreenRef,
+  switchScreenRef,
+  type ScreenRef,
+} from "./canvas/screens";
 import { useCanvasRoom } from "./canvas/useCanvasRoom";
 import { MacrosAgentsView } from "./macros/MacrosAgentsView";
 import { SettingsPage } from "./settings/SettingsPage";
@@ -92,6 +99,36 @@ function errorText(error: unknown): string {
 
 const NO_DEVICES: readonly Device[] = [];
 const ROOMS = ["Studio"] as const;
+
+/** The canvas screen behind one entry in a device's menu. A new virtual screen has none yet. */
+function screenRefFor(option: DeviceScreenOption, name: string): ScreenRef | undefined {
+  switch (option.kind) {
+    case "main":
+      return displayScreenRef(option.serial, MAIN_DISPLAY, name);
+    case "virtual":
+      return displayScreenRef(option.serial, option.display, name, "virtual display");
+    case "camera-front":
+      return cameraScreenRef(option.serial, "front", name);
+    case "camera-back":
+      return cameraScreenRef(option.serial, "back", name);
+    case "switch":
+      return switchScreenRef(option.serial, name);
+    case "new-virtual":
+      return undefined;
+  }
+}
+
+/** Starts a camera the user picked, unless it is already live. Returns what went wrong, if anything. */
+async function startCamera(serial: string, facing: "front" | "back"): Promise<string | undefined> {
+  const state = await window.ghosthands.cameraState();
+  if (state.running && state.serial === serial && state.cameraFacing === facing && state.audioOnly !== true) return undefined;
+  const result = await window.ghosthands.startCamera({
+    ...DEFAULT_CAMERA_SETTINGS,
+    serial,
+    camera: { kind: "facing", facing },
+  });
+  return result.ok ? undefined : result.error;
+}
 
 function toSettingsPage(section: string): SettingsPageId {
   return SETTINGS_PAGES.find((page) => page.id === section)?.id ?? "general";
@@ -152,23 +189,24 @@ export function App() {
     roomRef.current.addPanel(displayScreenRef(serial, display, name));
     dispatchRoute({ type: "open-canvas" });
   }, []);
-  // Adds the panel the sidebar or command bar asked for, keeping camera and Switch screens
-  // distinct from the device's display (so "Front camera" opens the camera, not the screen).
-  const addDeviceScreen = useCallback((option: DeviceScreenOption) => {
-    const device = devicesRef.current.find((item) => item.serial === option.serial);
-    const name = device === undefined ? option.serial : displayName(device);
-    const ref =
-      option.kind === "camera-front"
-        ? cameraScreenRef(option.serial, "front", name)
-        : option.kind === "camera-back"
-          ? cameraScreenRef(option.serial, "back", name)
-          : option.kind === "switch"
-            ? switchScreenRef(option.serial, name)
-            : option.kind === "virtual"
-              ? displayScreenRef(option.serial, option.display, name, "virtual display")
-              : displayScreenRef(option.serial, MAIN_DISPLAY, name);
-    roomRef.current.addPanel(ref);
+  // Opens what the sidebar or command bar asked for. The main process puts a new virtual screen on
+  // the canvas itself, through openScreen, once it exists.
+  const openDeviceScreen = useCallback(async (option: DeviceScreenOption): Promise<string | undefined> => {
     dispatchRoute({ type: "open-canvas" });
+    const device = devicesRef.current.find((item) => item.serial === option.serial);
+    const ref = screenRefFor(option, device === undefined ? option.serial : displayName(device));
+    if (ref !== undefined) roomRef.current.addPanel(ref);
+    try {
+      if (option.kind === "new-virtual") {
+        const started = await window.ghosthands.startVirtualDisplay({ serial: option.serial });
+        return started.ok ? undefined : started.error;
+      }
+      if (option.kind === "camera-front") return await startCamera(option.serial, "front");
+      if (option.kind === "camera-back") return await startCamera(option.serial, "back");
+      return undefined;
+    } catch (error) {
+      return errorText(error);
+    }
   }, []);
   const closeScreen = useCallback((serial: string, display: string) => {
     const panel = panelFor(serial, display);
@@ -420,10 +458,10 @@ export function App() {
       return { ok: false, error: errorText(cause) };
     }
   }, []);
-  const openPanels = room.panels.flatMap((panel) => {
-    const display = displayForScreenRef(panel.screen);
-    return display === undefined ? [] : [{ serial: panel.screen.deviceKey, display }];
-  });
+  const isScreenOpen = (option: DeviceScreenOption): boolean => {
+    const id = screenRefFor(option, "")?.id;
+    return id !== undefined && room.panels.some((panel) => panel.screen.id === id);
+  };
 
   const togglePause = useCallback(() => {
     void window.ghosthands.setPaused(!paused);
@@ -477,11 +515,6 @@ export function App() {
         dispatchRoute({ type: "open-settings", section: "general" });
         return;
       }
-      if (ctrl && event.code === "KeyB") {
-        event.preventDefault();
-        onLayoutAction({ type: "toggle-sidebar" });
-        return;
-      }
       if (event.key === "Escape" && route.kind === "canvas" && !connectOpen && !commandOpen) {
         const phone = document.querySelector<HTMLElement>(".phone");
         if (phone !== null && phone.contains(document.activeElement)) phone.blur();
@@ -497,7 +530,6 @@ export function App() {
     connectOpen,
     commandOpen,
     fullscreen,
-    onLayoutAction,
     toggleFullscreen,
     togglePause,
   ]);
@@ -589,7 +621,7 @@ export function App() {
             icon: screen.icon,
             keywords: [look.nickname, device.serial, ...(screen.room === undefined ? [] : [screen.room.app])],
             onAdd: () => {
-              addDeviceScreen(screen);
+              void openDeviceScreen(screen);
             },
           }));
         }),
@@ -620,7 +652,6 @@ export function App() {
   return (
     <div
       className="shell"
-      data-sidebar={layout.sidebarCollapsed ? "collapsed" : "expanded"}
       data-view={route.kind}
       data-fullscreen={fullscreen ? "true" : "false"}
     >
@@ -653,14 +684,12 @@ export function App() {
         devices={visibleDevices}
         looks={looks}
         rooms={agents.rooms}
-        openScreens={openPanels}
+        isScreenOpen={isScreenOpen}
         selectedSerial={controlSerial}
-        collapsed={layout.sidebarCollapsed}
-        onOpenWorkspace={(serial) => openDeviceWorkspace(serial)}
-        onAddPanel={addDeviceScreen}
+        onOpenWorkspace={openDeviceWorkspace}
+        onOpenScreen={openDeviceScreen}
         onOpenMacros={openMacros}
         onOpenAgents={openAgents}
-        onToggleCollapse={() => onLayoutAction({ type: "toggle-sidebar" })}
         onOpenConnect={openConnect}
         onOpenDevicesSettings={() => openSettings("devices")}
       />

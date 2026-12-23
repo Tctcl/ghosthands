@@ -4,7 +4,6 @@ export type Theme = "dark" | "light";
 export type MotionPreference = "system" | "reduced";
 
 export interface LayoutState {
-  readonly sidebarCollapsed: boolean;
   readonly panelHidden: boolean;
   readonly timelineCollapsed: boolean;
   readonly rotated: boolean;
@@ -15,7 +14,6 @@ export interface LayoutState {
 export const LAYOUT_STORAGE_KEY = "ghosthands.layout";
 
 export const DEFAULT_LAYOUT: LayoutState = {
-  sidebarCollapsed: false,
   panelHidden: false,
   timelineCollapsed: false,
   rotated: false,
@@ -24,8 +22,6 @@ export const DEFAULT_LAYOUT: LayoutState = {
 };
 
 export type LayoutAction =
-  | { readonly type: "toggle-sidebar" }
-  | { readonly type: "set-sidebar"; readonly collapsed: boolean }
   | { readonly type: "toggle-panel" }
   | { readonly type: "set-panel"; readonly hidden: boolean }
   | { readonly type: "toggle-timeline" }
@@ -37,10 +33,6 @@ export type LayoutAction =
 
 export function layoutReducer(state: LayoutState, action: LayoutAction): LayoutState {
   switch (action.type) {
-    case "toggle-sidebar":
-      return { ...state, sidebarCollapsed: !state.sidebarCollapsed };
-    case "set-sidebar":
-      return { ...state, sidebarCollapsed: action.collapsed };
     case "toggle-panel":
       return { ...state, panelHidden: !state.panelHidden };
     case "set-panel":
@@ -75,7 +67,6 @@ export function parseLayout(raw: string | null | undefined): LayoutState {
   }
   if (!isRecord(value)) return DEFAULT_LAYOUT;
   return {
-    sidebarCollapsed: typeof value["sidebarCollapsed"] === "boolean" ? value["sidebarCollapsed"] : DEFAULT_LAYOUT.sidebarCollapsed,
     panelHidden: typeof value["panelHidden"] === "boolean" ? value["panelHidden"] : DEFAULT_LAYOUT.panelHidden,
     timelineCollapsed:
       typeof value["timelineCollapsed"] === "boolean" ? value["timelineCollapsed"] : DEFAULT_LAYOUT.timelineCollapsed,
@@ -116,9 +107,4 @@ export function saveLayout(storage: ModeStorage, state: LayoutState): void {
   } catch {
     // Storage can be unavailable; the layout still works for this window.
   }
-}
-
-/** What the stage toolbar shows for the current panel and sidebar state. */
-export function panelsVisible(state: LayoutState): { readonly sidebar: boolean; readonly panel: boolean } {
-  return { sidebar: !state.sidebarCollapsed, panel: !state.panelHidden };
 }

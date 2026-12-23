@@ -1,7 +1,7 @@
 import {
-  DEFAULT_DEVICE_ORIENTATION,
   deviceOrientationSchema,
   orientationSettingsCommands,
+  parseOrientationSettings,
   type DeviceOrientation,
 } from "../shared/orientation.js";
 import { serialSchema } from "../shared/actions/schemas.js";
@@ -11,35 +11,36 @@ import type { AdbRunner } from "./adb.js";
 export function buildOrientationCommands(
   serial: string,
   orientation: DeviceOrientation,
-): readonly (readonly string[])[] {
-  const validSerial = serialSchema.parse(serial);
-  const validOrientation = deviceOrientationSchema.parse(orientation);
-  return orientationSettingsCommands(validOrientation).map((args) => [
-    "-s",
-    validSerial,
-    "shell",
-    ...args,
-  ]);
+): { readonly settings: readonly (readonly string[])[]; readonly ignoreAppRequests: readonly string[] } {
+  const prefix = ["-s", serialSchema.parse(serial), "shell"];
+  const commands = orientationSettingsCommands(deviceOrientationSchema.parse(orientation));
+  return {
+    settings: commands.settings.map((args) => [...prefix, ...args]),
+    ignoreAppRequests: [...prefix, ...commands.ignoreAppRequests],
+  };
 }
 
-/** Tracks the last successfully applied orientation per device and sends it through adb. */
+/** Reads and changes device orientation through adb. The phone holds the state, not the app. */
 export class OrientationManager {
-  private readonly bySerial = new Map<string, DeviceOrientation>();
-
   constructor(private readonly runAdb: AdbRunner) {}
 
-  /** The last orientation applied to this device, or auto when unknown. */
-  state(serial: string): DeviceOrientation {
-    return this.bySerial.get(serial) ?? DEFAULT_DEVICE_ORIENTATION;
+  /** The orientation the phone is set to right now. */
+  async read(serial: string): Promise<DeviceOrientation> {
+    const output = await this.runAdb(
+      ["-s", serialSchema.parse(serial), "shell", "settings get system accelerometer_rotation; settings get system user_rotation"],
+      { timeoutMs: 4000 },
+    );
+    return parseOrientationSettings(output.toString("utf8"));
   }
 
-  /** Applies the orientation with adb. The stored state only changes after every command succeeds. */
   async set(serial: string, orientation: DeviceOrientation): Promise<DeviceOrientation> {
     const commands = buildOrientationCommands(serial, orientation);
-    for (const args of commands) {
-      await this.runAdb(args, { timeoutMs: 4000 });
+    for (const args of commands.settings) await this.runAdb(args, { timeoutMs: 4000 });
+    try {
+      await this.runAdb(commands.ignoreAppRequests, { timeoutMs: 4000 });
+    } catch {
+      // Older Android versions lack this command; apps that allow rotation still turn.
     }
-    this.bySerial.set(serial, orientation);
     return orientation;
   }
 }

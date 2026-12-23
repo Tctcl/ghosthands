@@ -224,6 +224,14 @@ describe("displays and virtual displays through the hub", () => {
     expect(events.some((event) => event.kind === "permission")).toBe(false);
     expect(events.some((event) => event.kind === "activity" && event.entry.actor === "you")).toBe(true);
   });
+
+  it("wakes a sleeping phone first, unless the screen should stay off", async () => {
+    const asleep = setup({ power: ASLEEP });
+    await asleep.hub.startVirtualDisplayAsUser("SERIAL1", { keepScreenOff: true });
+    expect(asleep.wakes).toHaveLength(0);
+    await asleep.hub.startVirtualDisplayAsUser("SERIAL1");
+    expect(asleep.wakes).toHaveLength(1);
+  });
 });
 
 describe("connect without waking", () => {
