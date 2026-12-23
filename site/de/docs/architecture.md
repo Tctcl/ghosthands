@@ -109,8 +109,8 @@ die Einrichtung stehen unter [Agent verbinden](../agents/).
 
 ## Geplant
 
-- Erste Veröffentlichung: Installer für Windows 10, Windows 11 und Linux (x64). Packaging und Paket-Manifeste sind
-  konfiguriert; bis zur ersten Veröffentlichung gibt es keine Installer und keine Pakete.
+- Erste Alpha: Installer für Windows 10, Windows 11 und Linux (x64). Packaging und Paket-Manifeste sind
+  konfiguriert; Installer kommen mit der ersten Alpha, Pakete mit 1.0.
 - Spiel-Makros und MCP-Tools für spielende Agenten.
 - Live-Kamera-, Mikrofon- und Geräte-Audio-Streams für Agenten.
 - OBS-Browser-Quelle, Dateien im Nutzungsmodus senden und ein schreibgeschützter Modus pro Gerät.

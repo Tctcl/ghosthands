@@ -21,7 +21,7 @@ MCP are one part of it. The rule behind all of it: nothing acts on your phone un
 For the overview and screenshots, see the [Ghosthands website](https://ghosthands.top).
 
 :::caution
-Early: the API and app change without notice.
+Alpha, Android only: things break, and the API and app change without notice.
 :::
 
 ## Documentation
@@ -61,7 +61,7 @@ Early: the API and app change without notice.
 | **Built, not yet tested on hardware** | Windows virtual camera (compiles and has unit tests; untested with real apps) | |
 | **Built, not yet tested on hardware** | Games mode: key, mouse and gamepad mapping with profiles per app | |
 | **Built, not yet tested on hardware** | Rescue: Wi-Fi pairing and devices, fastboot identify, emulator twin, rehearsal with speech and file copy | |
-| **Planned** | First release: installers for Windows 10, Windows 11 and Linux (x64). Packaging and package manifests are configured; no installers or packages are published until the first release. | |
+| **Planned** | First alpha: installers for Windows 10, Windows 11 and Linux (x64). Packaging and package manifests are configured; installers come with the first alpha and packages with 1.0. | |
 | **Planned** | Game macros and MCP tools for game-playing agents | |
 | **Planned** | Live camera, microphone and device audio streams for agents | |
 | **Planned** | OBS browser source output | |
@@ -69,8 +69,8 @@ Early: the API and app change without notice.
 | **Planned** | Per-device read-only mode | |
 
 Everything under **Built, not yet tested on hardware** exists in the code but has not been checked on a real phone or
-a real desktop app yet. Packaging is configured for Windows 10, Windows 11 and Linux (x64); no installers or package
-manager packages are published until the first release. Ghosthands is Android only, free and open source; iPhone is
+a real desktop app yet. Packaging is configured for Windows 10, Windows 11 and Linux (x64); installers come with the first alpha and
+package manager packages with 1.0. Ghosthands is Android only, free and open source; iPhone is
 not supported.
 
 

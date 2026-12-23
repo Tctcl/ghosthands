@@ -8,10 +8,10 @@ sidebar:
 
 Ghosthands zielt auf dieselben Funktionen unter Windows 10, Windows 11 und Linux (x64). Noch sind nicht alle
 getestet; die Statustabelle steht auf der [Dokumentations-Startseite](../../). Packaging ist für alle drei
-Plattformen konfiguriert, aber bis zur ersten Veröffentlichung gibt es keine Installer und keine Pakete. Bis dahin
+Plattformen konfiguriert, aber Installer kommen mit der ersten Alpha, Pakete mit 1.0. Bis dahin
 startest du Ghosthands [aus dem Quellcode](#aus-dem-quellcode-starten).
 
-Sobald die erste Version veröffentlicht ist, hängen die Installer an den
+Sobald die erste Alpha veröffentlicht ist, hängen die Installer an den
 [GitHub Releases](https://github.com/Tctcl/ghosthands/releases).
 
 macOS wird noch nicht unterstützt. Ghosthands ist eine Electron-App, deshalb ist ein macOS-Build möglich, und
@@ -19,7 +19,7 @@ Beiträge sind willkommen. Eine iOS-App gibt es nicht. iPhone wird nicht unterst
 
 ## Windows 10 und Windows 11
 
-Sobald die erste Version veröffentlicht ist, lade den Installer (`Ghosthands-<version>-win-x64.exe`) oder das portable
+Sobald die erste Alpha veröffentlicht ist, lade den Installer (`Ghosthands-<version>-win-x64.exe`) oder das portable
 Zip (`Ghosthands-<version>-win-x64.zip`) von den [GitHub Releases](https://github.com/Tctcl/ghosthands/releases) herunter.
 Der Installer installiert nur für deinen Benutzer und verlangt keine Administratorrechte. Er zeigt die MIT-Lizenz,
 lässt dich den Installationsordner wählen und bietet optional **Register the virtual camera (needs admin once)** an.
@@ -31,7 +31,7 @@ behalten werden sollen. Wähle Ja zum Behalten oder Nein zum Löschen.
 
 ### winget
 
-Das winget-Manifest liegt in `packaging/winget/`. Es wird erst zur ersten Veröffentlichung veröffentlicht, deshalb
+Das winget-Manifest liegt in `packaging/winget/`. Es wird erst mit 1.0 veröffentlicht, deshalb
 funktioniert der Befehl unten noch nicht.
 
 ```sh
@@ -42,7 +42,7 @@ winget install --id Tctcl.Ghosthands -e
 
 Das Scoop-Manifest liegt in
 [`packaging/scoop/ghosthands.json`](https://github.com/Tctcl/ghosthands/blob/main/packaging/scoop/ghosthands.json).
-Es wird erst zur ersten Veröffentlichung veröffentlicht. Danach installierst du es aus einem Scoop-Bucket, wenn einer
+Es wird erst mit 1.0 veröffentlicht. Danach installierst du es aus einem Scoop-Bucket, wenn einer
 es führt, oder direkt über die Manifest-URL:
 
 ```sh
@@ -51,13 +51,13 @@ scoop install https://raw.githubusercontent.com/Tctcl/ghosthands/main/packaging/
 
 ### SmartScreen-Warnung
 
-Der Windows-Installer ist noch nicht signiert. Sobald die erste Version veröffentlicht ist, kann SmartScreen beim
+Der Windows-Installer ist noch nicht signiert. Sobald die erste Alpha veröffentlicht ist, kann SmartScreen beim
 ersten Start **Windows hat den PC geschützt** anzeigen. Klicke auf **Weitere Informationen** und dann auf
 **Trotzdem ausführen**. Die Signierung über die SignPath Foundation ist geplant.
 
 ## Linux
 
-Sobald die erste Version veröffentlicht ist, lade die AppImage-, deb- oder rpm-Datei von den
+Sobald die erste Alpha veröffentlicht ist, lade die AppImage-, deb- oder rpm-Datei von den
 [GitHub Releases](https://github.com/Tctcl/ghosthands/releases) herunter:
 
 - **Debian und Ubuntu:** `sudo apt install ./Ghosthands-<version>-linux-x64.deb`
@@ -65,7 +65,7 @@ Sobald die erste Version veröffentlicht ist, lade die AppImage-, deb- oder rpm-
 - **Jede Distribution, AppImage:** ausführbar machen und starten:
   `chmod +x Ghosthands-<version>-linux-x64.AppImage && ./Ghosthands-<version>-linux-x64.AppImage`
 - **Arch Linux (AUR):** das Manifest `ghosthands-bin` liegt in `packaging/aur/` und ist noch nicht veröffentlicht.
-  Nach der ersten Veröffentlichung und der Aufnahme in das AUR installierst du es mit `yay -S ghosthands-bin` oder
+  Nach der Veröffentlichung von 1.0 und der Aufnahme in das AUR installierst du es mit `yay -S ghosthands-bin` oder
   `paru -S ghosthands-bin`. Das Paket packt das Release-AppImage neu.
 
 ## Aktualisieren
@@ -169,6 +169,6 @@ pnpm preview
 ```
 
 `pnpm dist:win` und `pnpm dist:linux` bauen die Installer lokal unter Windows oder Linux. Packaging ist konfiguriert;
-keiner dieser Installer und keines dieser Pakete wird bis zur ersten Veröffentlichung veröffentlicht.
+Installer erscheinen mit der ersten Alpha, Pakete mit 1.0.
 
 Weiter mit: [Erste Schritte](../getting-started/).

@@ -60,7 +60,7 @@ jobs:
           shopt -s nullglob
           installers=(dist/*.exe dist/*.zip dist/*.AppImage dist/*.deb dist/*.rpm)
           [ "${#installers[@]}" -gt 0 ] || { echo "No installers were built."; exit 1; }
-          cp "${installers[@]}" dist/latest*.yml dist/*.blockmap release/
+          cp "${installers[@]}" dist/{latest,alpha,beta}*.yml dist/*.blockmap release/
           cd release
           sha256sum "${installers[@]#dist/}" > "SHA256SUMS-${{ matrix.name }}.txt"
           ls -l

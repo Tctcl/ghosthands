@@ -7,10 +7,9 @@ sidebar:
 ---
 
 Ghosthands targets the same features on Windows 10, Windows 11 and Linux (x64). Not all of them have been tested yet;
-the [docs home](../../) has the status table. Packaging is configured for all three platforms, but no installers or
-packages are published until the first release. Until then, [run from source](#run-from-source).
+the [docs home](../../) has the status table. Packaging is configured for all three platforms, but installers come with the first alpha and packages with 1.0. Until then, [run from source](#run-from-source).
 
-When the first release is published, installers will be attached to
+When the first alpha is published, installers will be attached to
 [GitHub Releases](https://github.com/Tctcl/ghosthands/releases).
 
 macOS is not supported yet. Ghosthands is an Electron app, so a macOS build is possible, and contributions are
@@ -18,7 +17,7 @@ welcome. There is no iOS app. iPhone is not supported.
 
 ## Windows 10 and Windows 11
 
-When the first release is published, download the installer (`Ghosthands-<version>-win-x64.exe`) or the portable zip
+When the first alpha is published, download the installer (`Ghosthands-<version>-win-x64.exe`) or the portable zip
 (`Ghosthands-<version>-win-x64.zip`) from [GitHub Releases](https://github.com/Tctcl/ghosthands/releases). The
 installer installs for your user only and does not ask for administrator rights. It shows the MIT licence, lets you
 choose the installation folder, and offers an optional **Register the virtual camera (needs admin once)** checkbox.
@@ -30,7 +29,7 @@ keep them or No to delete them.
 
 ### winget
 
-The winget manifest is in `packaging/winget/`. It is not published until the first release, so the command below does
+The winget manifest is in `packaging/winget/`. It is not published before 1.0, so the command below does
 not work yet.
 
 ```sh
@@ -40,7 +39,7 @@ winget install --id Tctcl.Ghosthands -e
 ### Scoop
 
 The Scoop manifest is in [`packaging/scoop/ghosthands.json`](https://github.com/Tctcl/ghosthands/blob/main/packaging/scoop/ghosthands.json).
-It is not published until the first release. After that, install it from a Scoop bucket when one carries it, or
+It is not published before 1.0. After that, install it from a Scoop bucket when one carries it, or
 straight from the manifest URL:
 
 ```sh
@@ -49,13 +48,13 @@ scoop install https://raw.githubusercontent.com/Tctcl/ghosthands/main/packaging/
 
 ### SmartScreen warning
 
-The Windows installer is not code signed yet. When the first release is published, SmartScreen may say **Windows
+The Windows installer is not code signed yet. When the first alpha is published, SmartScreen may say **Windows
 protected your PC** on first run. Click **More info**, then **Run anyway**. Signing through SignPath Foundation is
 planned.
 
 ## Linux
 
-When the first release is published, download the AppImage, deb or rpm from
+When the first alpha is published, download the AppImage, deb or rpm from
 [GitHub Releases](https://github.com/Tctcl/ghosthands/releases):
 
 - **Debian and Ubuntu:** `sudo apt install ./Ghosthands-<version>-linux-x64.deb`
@@ -63,7 +62,7 @@ When the first release is published, download the AppImage, deb or rpm from
 - **Any distribution, AppImage:** make it executable and run it:
   `chmod +x Ghosthands-<version>-linux-x64.AppImage && ./Ghosthands-<version>-linux-x64.AppImage`
 - **Arch Linux (AUR):** the `ghosthands-bin` manifest is in `packaging/aur/` and is not published yet. After the
-  first release and AUR publication, install it with `yay -S ghosthands-bin` or `paru -S ghosthands-bin`. The
+  1.0 release and AUR publication, install it with `yay -S ghosthands-bin` or `paru -S ghosthands-bin`. The
   package repackages the release AppImage.
 
 ## Updating
@@ -161,6 +160,6 @@ pnpm preview
 ```
 
 `pnpm dist:win` and `pnpm dist:linux` build the installers locally on Windows or Linux. Packaging is configured;
-none of these installers or packages are published until the first release.
+installers are published with the first alpha, packages with 1.0.
 
 Next: [Getting started](../getting-started/).

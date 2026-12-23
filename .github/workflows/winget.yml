@@ -14,6 +14,8 @@ permissions:
 
 jobs:
   publish:
+    # Alpha and beta builds stay on GitHub Releases; winget gets stable versions only.
+    if: github.event_name == 'workflow_dispatch' || !github.event.release.prerelease
     runs-on: ubuntu-latest
     steps:
       - name: Publish to winget

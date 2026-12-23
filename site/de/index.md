@@ -22,7 +22,7 @@ unsichtbar.
 Die Übersicht und Screenshots findest du auf der [Ghosthands-Website](https://ghosthands.top).
 
 :::caution
-Frühe Phase: API und App ändern sich ohne Vorankündigung.
+Alpha, nur für Android: Es geht noch etwas kaputt, und API und App ändern sich ohne Vorankündigung.
 :::
 
 ## Dokumentation
@@ -62,7 +62,7 @@ Frühe Phase: API und App ändern sich ohne Vorankündigung.
 | **Built, not yet tested on hardware** | Virtuelle Kamera unter Windows (kompiliert und hat Unit-Tests; mit echten Apps ungetestet) | |
 | **Built, not yet tested on hardware** | Spiele-Modus: Tasten-, Maus- und Gamepad-Zuordnung mit Profilen pro App | |
 | **Built, not yet tested on hardware** | Rettung: WLAN-Kopplung und -Geräte, Fastboot-Erkennung, Emulator-Zwilling, Übung mit Sprache und Herunterkopieren von Dateien | |
-| **Planned** | Erste Veröffentlichung: Installer für Windows 10, Windows 11 und Linux (x64). Packaging und Paket-Manifeste sind konfiguriert; bis zur ersten Veröffentlichung gibt es keine Installer und keine Pakete. | |
+| **Planned** | Erste Alpha: Installer für Windows 10, Windows 11 und Linux (x64). Packaging und Paket-Manifeste sind konfiguriert; Installer kommen mit der ersten Alpha, Pakete mit 1.0. | |
 | **Planned** | Spiel-Makros und MCP-Tools für spielende Agenten | |
 | **Planned** | Live-Kamera-, Mikrofon- und Geräteaudio-Streams für Agenten | |
 | **Planned** | OBS-Browser-Quelle | |
@@ -71,7 +71,7 @@ Frühe Phase: API und App ändern sich ohne Vorankündigung.
 
 Alles unter **Built, not yet tested on hardware** ist im Code vorhanden, wurde aber noch nicht auf einem echten
 Smartphone oder mit echten Desktop-Apps geprüft. Packaging ist für Windows 10, Windows 11 und Linux (x64)
-konfiguriert; bis zur ersten Veröffentlichung werden keine Installer und keine Paketmanager-Pakete veröffentlicht.
+konfiguriert; Installer kommen mit der ersten Alpha, Paketmanager-Pakete mit 1.0.
 Ghosthands ist nur für Android, kostenlos und Open Source; iPhone wird nicht unterstützt.
 
 
