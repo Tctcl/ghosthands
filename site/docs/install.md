@@ -101,7 +101,7 @@ udev rules file as `/etc/udev/rules.d/51-android.rules`. Then reconnect the phon
 The same features are built for Windows 10, Windows 11 and Linux (x64), but not all have been tested yet. In Camera
 and audio mode, the camera core is built, not yet tested on hardware: live preview, the Linux virtual camera through
 v4l2loopback and ffmpeg, and audio through VB-Cable on Windows and PipeWire virtual devices on Linux. The Windows
-virtual camera is built (compiles, unit tests) and untested with real apps:
+virtual camera is built but does not work in other programs yet:
 
 - **Windows 11:** `MFCreateVirtualCamera` (Media Foundation, no third-party driver).
 - **Windows 10:** a DirectShow virtual camera filter (OBS-style), registered with admin rights once at install.

@@ -69,7 +69,7 @@ Audio-only-Modus, Gerätenamen in den Namen der virtuellen Geräte, Optionen fü
 Treiber-Checkliste, die virtuelle Linux-Kamera mit v4l2loopback und ffmpeg sowie Audio über VB-Cable unter Windows und
 virtuelle PipeWire-Geräte unter Linux. Agenten und Skripte können den Kamerastatus abfragen und die Kamera oder den
 Audio-only-Modus starten oder stoppen; diese Tools sind ebenfalls gebaut, aber auf Hardware noch ungetestet. Die
-virtuelle Kamera unter Windows ist gebaut (sie kompiliert und hat Unit-Tests) und mit echten Apps ungetestet. Unter
+virtuelle Kamera unter Windows ist gebaut, funktioniert aber in anderen Programmen noch nicht. Unter
 Windows 11 nutzt der Helfer die eingebaute API für virtuelle Kameras (`MFCreateVirtualCamera`), ohne Fremdtreiber.
 Unter Windows 10 nutzt er einen DirectShow-Filter für virtuelle Kameras, der laut Konfiguration bei der Installation
 einmal mit Admin-Rechten registriert wird. Apps, die nur Media Foundation nutzen, wie die Windows-Kamera-App, sehen
