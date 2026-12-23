@@ -11,7 +11,7 @@ export interface LocalFileEntry {
 }
 
 export type LocalListResult =
-  | { readonly ok: true; readonly root: string; readonly path: string; readonly entries: readonly LocalFileEntry[] }
+  | { readonly ok: true; readonly path: string; readonly entries: readonly LocalFileEntry[] }
   | { readonly ok: false; readonly error: string };
 
 export type DeviceFileListResult =

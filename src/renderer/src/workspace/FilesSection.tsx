@@ -19,20 +19,17 @@ export function FilesSection({
   readonly switchFolder: string | undefined;
   readonly onSwitchFolderChosen: (path: string) => void;
 }) {
-  return (
-    <div className="dw-page">
-      <header className="dw-page-head">
-        <div className="dw-page-copy">
-          <h1 className="dw-page-title">Files</h1>
-          <p className="dw-page-sub">
-            {isSwitch
-              ? `Browse the SD card on ${name} over FTP. Copies stay inside the PC folder you pick.`
-              : `The phone under /sdcard on the left, a folder you pick on this PC on the right. Drag between them to copy; Ghosthands never deletes anything on the phone.`}
-          </p>
-        </div>
-      </header>
-
-      {isSwitch ? (
+  if (isSwitch) {
+    return (
+      <div className="dw-page">
+        <header className="dw-page-head">
+          <div className="dw-page-copy">
+            <h1 className="dw-page-title">Files</h1>
+            <p className="dw-page-sub">
+              Browse the SD card on {name} over FTP. Copies stay inside the PC folder you pick.
+            </p>
+          </div>
+        </header>
         <section className="dw-card" aria-label="Switch files over FTP">
           {capabilities?.probe.ftpd !== true && (
             <p className="dw-note">
@@ -41,9 +38,20 @@ export function FilesSection({
           )}
           <SwitchFileBrowser ip={serial} folder={switchFolder} onFolderChosen={onSwitchFolderChosen} />
         </section>
-      ) : (
-        <FileBrowser serial={serial} name={name} reachable={reachable} />
-      )}
+      </div>
+    );
+  }
+
+  return (
+    <div className="fb-page">
+      <header className="fb-page-head">
+        <h1 className="fb-page-title">Files</h1>
+        <p className="fb-page-sub">
+          {name} under /sdcard on the left, this PC on the right. Drag between them to copy. Nothing on the phone is
+          deleted.
+        </p>
+      </header>
+      <FileBrowser serial={serial} name={name} reachable={reachable} />
     </div>
   );
 }

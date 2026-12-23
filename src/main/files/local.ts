@@ -1,29 +1,25 @@
 import { readdirSync, statSync } from "node:fs";
-import { isAbsolute, relative, resolve } from "node:path";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 import type { LocalFileEntry } from "../../shared/files.js";
 
-/**
- * Resolves `target` to an absolute path that is `root` or inside it. Anything that would
- * escape the folder the user chose throws, so the renderer can never browse elsewhere.
- */
-export function resolveWithinRoot(root: string, target: string): string {
-  const base = resolve(root);
-  const full = isAbsolute(target) ? resolve(target) : resolve(base, target);
-  const rel = relative(base, full);
-  if (rel === "") return base;
-  if (rel === ".." || rel.startsWith(`..`) || isAbsolute(rel)) {
-    throw new Error("That folder is outside the folder you chose.");
-  }
-  return full;
+/** The parent folder of an absolute path. At a drive or filesystem root it returns itself. */
+export function localParent(dir: string): string {
+  const base = resolve(dir);
+  return dirname(base);
 }
 
-/** Lists one folder inside the chosen root: directories first, then files, each sorted by name. */
-export function listLocalDir(root: string, target: string): readonly LocalFileEntry[] {
-  const dir = resolveWithinRoot(root, target);
-  const dirents = readdirSync(dir, { withFileTypes: true });
+/**
+ * Lists one folder on this PC: directories first, then files, each sorted by name. The path must be
+ * absolute. This is the user driving a file manager on their own machine, so navigation is not
+ * confined to one folder; it is reachable only from the app window, never from an agent.
+ */
+export function listLocalDir(dir: string): readonly LocalFileEntry[] {
+  if (!isAbsolute(dir)) throw new Error("Use an absolute folder path.");
+  const base = resolve(dir);
+  const dirents = readdirSync(base, { withFileTypes: true });
   const entries: LocalFileEntry[] = [];
   for (const dirent of dirents) {
-    const path = resolve(dir, dirent.name);
+    const path = join(base, dirent.name);
     if (dirent.isDirectory()) {
       entries.push({ name: dirent.name, path, kind: "directory" });
     } else if (dirent.isFile()) {

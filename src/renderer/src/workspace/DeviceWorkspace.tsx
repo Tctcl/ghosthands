@@ -206,7 +206,7 @@ export function DeviceWorkspace({
         <p className="dw-side-note">One device at a time. Changes stay on this device.</p>
       </nav>
 
-      <div className="dw-main">
+      <div className={activeSection === "files" && !isSwitch ? "dw-main dw-main-fill" : "dw-main"}>
         {probeError !== undefined && activeSection !== undefined && (
           <p className="dw-error dw-main-error" role="alert">
             {probeError}

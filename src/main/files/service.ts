@@ -1,5 +1,6 @@
-import { statSync } from "node:fs";
-import { basename } from "node:path";
+import { existsSync, statSync } from "node:fs";
+import { homedir } from "node:os";
+import { basename, isAbsolute, resolve } from "node:path";
 import type { AdbRunner } from "../adb.js";
 import { listAndroidDir, pullAndroidPath, pushAndroidPath } from "../devices/android-files.js";
 import type { ChooseFolderResult } from "../../shared/rescue.js";
@@ -9,7 +10,7 @@ import {
   type FileTransferResult,
   type LocalListResult,
 } from "../../shared/files.js";
-import { listLocalDir, resolveWithinRoot } from "./local.js";
+import { listLocalDir } from "./local.js";
 
 export interface FilesServiceOptions {
   readonly runAdb: AdbRunner;
@@ -26,34 +27,35 @@ function assertAndroidPath(path: string): void {
   }
 }
 
+function assertLocalDir(path: string): string {
+  if (!isAbsolute(path)) throw new Error("Use an absolute folder path.");
+  const resolved = resolve(path);
+  if (!existsSync(resolved) || !statSync(resolved).isDirectory()) {
+    throw new Error("That folder does not exist on this PC.");
+  }
+  return resolved;
+}
+
 /**
- * Backs the two-pane file browser. One PC folder, chosen by the user, is the root the right
- * pane stays inside. The left pane lists the phone under /sdcard, and transfers go through adb
- * pull and push. Nothing on the phone is ever deleted.
+ * Backs the two-pane file browser. The left pane lists the phone under /sdcard and the right pane
+ * lists a folder on this PC, starting at the user's home folder. Transfers go through adb pull and
+ * push. These calls are reachable only from the app window, never from an agent, and nothing on the
+ * phone is ever deleted.
  */
 export class FilesService {
-  private root: string | undefined;
-
   constructor(private readonly options: FilesServiceOptions) {}
 
-  rootPath(): string | undefined {
-    return this.root;
-  }
-
+  /** Opens the system folder picker, for a "browse to a folder" shortcut. */
   async chooseRoot(): Promise<ChooseFolderResult> {
-    const picked = await this.options.chooseFolder();
-    if (picked.ok) this.root = picked.path;
-    return picked;
+    return this.options.chooseFolder();
   }
 
   listLocal(path?: string): LocalListResult {
-    const root = this.root;
-    if (root === undefined) return { ok: false, error: "Choose a folder on this PC first." };
     try {
-      const target = path === undefined || path === "" ? root : path;
-      const entries = listLocalDir(root, target);
-      const resolved = resolveWithinRoot(root, target);
-      return { ok: true, root, path: resolved, entries };
+      const dir = path === undefined || path === "" ? homedir() : path;
+      if (!isAbsolute(dir)) throw new Error("Use an absolute folder path.");
+      const entries = listLocalDir(dir);
+      return { ok: true, path: resolve(dir), entries };
     } catch (error) {
       return { ok: false, error: errorText(error) };
     }
@@ -69,14 +71,11 @@ export class FilesService {
     }
   }
 
-  /** Copies a phone path into a folder inside the chosen PC root. */
+  /** Copies a phone path into a folder on this PC. */
   async pullAndroid(serial: string, remotePath: string, localDir: string): Promise<FileTransferResult> {
-    const root = this.root;
-    if (root === undefined) return { ok: false, error: "Choose a folder on this PC first." };
     try {
       assertAndroidPath(remotePath);
-      const dest = resolveWithinRoot(root, localDir);
-      if (!statSync(dest).isDirectory()) throw new Error("The destination on this PC is not a folder.");
+      const dest = assertLocalDir(localDir);
       await pullAndroidPath(this.options.runAdb, serial, remotePath, dest);
       return { ok: true, message: `Copied ${basename(remotePath)} to ${dest}.` };
     } catch (error) {
@@ -84,14 +83,13 @@ export class FilesService {
     }
   }
 
-  /** Copies a file or folder inside the chosen PC root onto the phone. */
+  /** Copies a file or folder on this PC onto the phone. */
   async pushAndroid(serial: string, localPath: string, remoteDir: string): Promise<FileTransferResult> {
-    const root = this.root;
-    if (root === undefined) return { ok: false, error: "Choose a folder on this PC first." };
     try {
       assertAndroidPath(remoteDir);
-      const source = resolveWithinRoot(root, localPath);
-      statSync(source);
+      if (!isAbsolute(localPath)) throw new Error("Use an absolute path.");
+      const source = resolve(localPath);
+      if (!existsSync(source)) throw new Error("That file is no longer on this PC.");
       await pushAndroidPath(this.options.runAdb, serial, source, remoteDir);
       return { ok: true, message: `Copied ${basename(source)} to ${remoteDir} on the phone.` };
     } catch (error) {
