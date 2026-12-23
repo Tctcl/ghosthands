@@ -99,10 +99,6 @@ export function UpdatesSection() {
 
   return (
     <div className="settings-section updates-section">
-      <p className="body muted">
-        Ghosthands checks GitHub Releases, downloads updates in the background and restarts only when you click.
-      </p>
-
       <div className="settings-card">
         <div className="settings-card-head">
           <h3 className="label">Updates</h3>
