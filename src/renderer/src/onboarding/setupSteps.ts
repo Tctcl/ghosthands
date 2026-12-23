@@ -1,7 +1,14 @@
-/** Steps of the first-run setup flow, in order. Audio and video and Agents are optional. */
-export const SETUP_FLOW_STEPS = ["welcome", "adb", "phone", "switch", "media", "agents"] as const;
+import { SWITCH_ENABLED } from "../../../shared/features.js";
 
-export type SetupFlowStepId = (typeof SETUP_FLOW_STEPS)[number];
+/** Every setup step, in order. The switch step only shows when Switch support is on (see SETUP_FLOW_STEPS). */
+export const ALL_SETUP_FLOW_STEPS = ["welcome", "adb", "phone", "switch", "media", "agents"] as const;
+
+export type SetupFlowStepId = (typeof ALL_SETUP_FLOW_STEPS)[number];
+
+/** The steps shown in this build. Switch is gated out until its release. Audio and video and Agents are optional. */
+export const SETUP_FLOW_STEPS: readonly SetupFlowStepId[] = ALL_SETUP_FLOW_STEPS.filter(
+  (step) => SWITCH_ENABLED || step !== "switch",
+);
 
 export interface SetupFlowStepInfo {
   readonly id: SetupFlowStepId;
@@ -44,7 +51,7 @@ export const SETUP_FLOW_STEP_INFO: Readonly<Record<SetupFlowStepId, SetupFlowSte
     id: "media",
     label: "Audio and video",
     title: "Audio and video",
-    subtitle: "Optional. Add virtual devices so other apps can use your phone and Switch.",
+    subtitle: "Optional. Add virtual devices so other apps can use your phone.",
     optional: true,
   },
   agents: {
@@ -61,5 +68,5 @@ export function setupFlowStepInfo(step: SetupFlowStepId): SetupFlowStepInfo {
 }
 
 export function isSetupFlowStepId(value: string): value is SetupFlowStepId {
-  return SETUP_FLOW_STEPS.some((step) => step === value);
+  return ALL_SETUP_FLOW_STEPS.some((step) => step === value);
 }

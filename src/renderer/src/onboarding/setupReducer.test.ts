@@ -9,6 +9,7 @@ import {
   setupStepIsDone,
   setupStepIsOptional,
 } from "./setupReducer";
+import { SWITCH_ENABLED } from "../../../shared/features.js";
 import { SETUP_FLOW_STEPS } from "./setupSteps";
 
 describe("setup flow reducer", () => {
@@ -65,7 +66,7 @@ describe("setup flow reducer", () => {
     let state = createSetupFlowState("media");
     expect(setupStepIsOptional("media")).toBe(true);
     state = setupFlowReducer(state, { type: "skip" });
-    expect(state.index).toBe(5);
+    expect(state.index).toBe(SETUP_FLOW_STEPS.length - 1);
     expect(currentSetupStep(state)).toBe("agents");
     expect(setupStepIsDone(state, "media")).toBe(true);
     expect(state.skipped).toEqual(["media"]);
@@ -80,9 +81,13 @@ describe("setup flow reducer", () => {
     const state = createSetupFlowState("phone", ["welcome", "welcome", "adb"]);
     expect(state.index).toBe(2);
     expect(state.completed).toEqual(["welcome", "adb"]);
-    expect(setupFlowReducer(state, { type: "goTo", index: 99 }).index).toBe(5);
+    expect(setupFlowReducer(state, { type: "goTo", index: 99 }).index).toBe(SETUP_FLOW_STEPS.length - 1);
     expect(setupFlowReducer(state, { type: "goTo", index: -5 }).index).toBe(0);
     expect(setupFlowReducer(state, { type: "goTo", index: 2.5 }).index).toBe(2);
+  });
+
+  it("resumes after a saved step that this build does not show", () => {
+    expect(currentSetupStep(createSetupFlowState("switch"))).toBe(SWITCH_ENABLED ? "switch" : "media");
   });
 
   it("maps legacy saved step ids onto the new steps", () => {

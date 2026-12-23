@@ -48,7 +48,7 @@ import type {
 } from "../../shared/switch.js";
 import type { DoctorCheck, DoctorFixOutcome } from "../../shared/devices.js";
 import { orientationLabel, type DeviceOrientation } from "../../shared/orientation.js";
-import { executeAction } from "../actions/execute.js";
+import { assertDeviceKindOffered, executeAction } from "../actions/execute.js";
 import type { AgentHub } from "../agents/hub.js";
 import type { AgentSession } from "../agents/identity.js";
 import {
@@ -775,6 +775,7 @@ export function buildMcpServer(agent: AgentSession, hub: AgentHub): McpServer {
       (args: unknown) =>
         run(async () => {
           const input = inputRecord(args);
+          assertDeviceKindOffered(args);
           const result = await executeAction({ hub, agent }, action.id, args);
           return formatResult(action.id, result, input, agent, hub);
         }),

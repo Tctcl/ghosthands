@@ -6,6 +6,7 @@ import type { DeviceLook } from "../../shared/looks.js";
 import { deviceColorValue } from "../../shared/looks.js";
 import type { Room } from "../../shared/rooms.js";
 import { MAIN_DISPLAY } from "../../shared/screen.js";
+import { SWITCH_ENABLED } from "../../shared/features.js";
 import { connectionLabel } from "./DeviceRow";
 import { useFloating } from "./floating";
 import { Icon, type IconName } from "./Icons";
@@ -29,7 +30,7 @@ function looksLikeSwitch(device: Device): boolean {
 /** The screens a device can put on the canvas: main, virtual screens, cameras or the Switch screen. */
 export function deviceScreens(device: Device, rooms: readonly Room[]): DeviceScreenOption[] {
   const { serial } = device;
-  if (looksLikeSwitch(device)) {
+  if (SWITCH_ENABLED && looksLikeSwitch(device)) {
     return [
       { id: `${serial}:switch`, serial, display: MAIN_DISPLAY, label: "Switch screen", kind: "switch", icon: "gamepad" },
     ];

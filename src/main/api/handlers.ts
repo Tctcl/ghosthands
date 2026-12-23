@@ -6,7 +6,7 @@ import type { Macro } from "../../shared/macros.js";
 import type { UiTreeElement } from "../agents/hub.js";
 import { AgentError, type AgentHub } from "../agents/hub.js";
 import { slugNickname, type AgentSession } from "../agents/identity.js";
-import { executeAction } from "../actions/execute.js";
+import { assertDeviceKindOffered, executeAction } from "../actions/execute.js";
 
 /** Request header that names the script acting as an agent. */
 export const CALLER_HEADER = "x-ghosthands-agent";
@@ -262,6 +262,7 @@ function routeFor(action: RegisteredAction): RouteDefinition {
       const agent = deps.agentFor(request.caller);
       const rawInput = action.http.method === "GET" ? queryRecord(request.query) : (request.body ?? {});
       const input = parse(action.input, rawInput, action.http.method === "GET" ? "query" : "body");
+      assertDeviceKindOffered(input);
       const result = await executeAction({ hub: deps.hub, agent }, action.id, input);
       return formatResponse(action.id, result);
     },

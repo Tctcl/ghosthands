@@ -1,4 +1,5 @@
 import type { z } from "zod";
+import { SWITCH_ENABLED } from "../features.js";
 import {
   clearAppDataInputSchema,
   clearTextInputSchema,
@@ -121,7 +122,8 @@ function action<S extends z.ZodType>(definition: ActionDefinition<S>): ActionDef
   return definition;
 }
 
-export const ACTIONS = [
+/** Every action in the code, including those of devices this build does not offer yet. */
+export const ALL_ACTIONS = [
   action({
     id: "list_devices",
     title: "List devices",
@@ -1332,7 +1334,9 @@ export const ACTIONS = [
     id: "doctor_list",
     title: "Run the device doctor",
     description:
-      "Lists plain-language checks for an Android phone or a Switch: USB debugging, stay awake, animation scales, adb over Wi-Fi, or sys-botbase, SysDVR, ftpd, hbmenu, takeover key and Atmosphere version. Never changes a device.",
+      SWITCH_ENABLED
+        ? "Lists plain-language checks for an Android phone or a Switch: USB debugging, stay awake, animation scales, adb over Wi-Fi, or sys-botbase, SysDVR, ftpd, hbmenu, takeover key and Atmosphere version. Never changes a device."
+        : "Lists plain-language checks for an Android phone: USB debugging, stay awake, animation scales and adb over Wi-Fi. Never changes a device.",
     input: doctorListInputSchema,
     output: "{ checks: DoctorCheck[] }",
     permission: "view",
@@ -1367,10 +1371,15 @@ export const ACTIONS = [
   }),
 ] as const;
 
-export type RegisteredAction = (typeof ACTIONS)[number];
+export type RegisteredAction = (typeof ALL_ACTIONS)[number];
+
+/** The actions this build offers to agents, scripts and the API docs. Switch actions wait for their release. */
+export const ACTIONS: readonly RegisteredAction[] = ALL_ACTIONS.filter(
+  (definition) => SWITCH_ENABLED || !definition.id.startsWith("switch_"),
+);
 
 export const ACTION_BY_ID: Readonly<Record<string, RegisteredAction>> = Object.fromEntries(
-  ACTIONS.map((definition) => [definition.id, definition]),
+  ALL_ACTIONS.map((definition) => [definition.id, definition]),
 );
 
 export const ACTION_IDS: readonly string[] = ACTIONS.map((definition) => definition.id);

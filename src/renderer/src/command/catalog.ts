@@ -175,7 +175,7 @@ export function buildCommandCatalog(input: CommandCatalogInput): CommandItem[] {
       id: "action:connect",
       group: "action",
       title: "Connect a device",
-      subtitle: "Wired or Wi-Fi phone, or a Switch",
+      subtitle: "Wired or Wi-Fi phone",
       icon: "plug",
       keywords: ["connect", "wireless", "wifi", "usb", "pair"],
       hint: "Open Connect",

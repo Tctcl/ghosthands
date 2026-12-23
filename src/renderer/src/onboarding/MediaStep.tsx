@@ -93,7 +93,7 @@ export function MediaStep() {
     {
       id: "speaker",
       title: "Virtual speaker",
-      sub: "Let PC apps play audio into a phone or Switch.",
+      sub: "Let PC apps play audio into a phone.",
       detail: "Create a virtual speaker when you need one.",
       icon: <Icon name="volume" size="sm" />,
       tone: "speaker",

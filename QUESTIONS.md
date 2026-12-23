@@ -227,21 +227,27 @@ for now.
 - **Tagline:** both, by place. Headline "Your phone, on your PC." on the
   website and README; "Use, automate and play your Android phone from your
   PC." as the descriptive line and on the docs card.
-- **Roadmap 1.1: bootloader and recovery wizard for Pixels.** State check;
-  unlock with a typed confirmation and a full-wipe warning; factory images
-  after showing Google's terms; Magisk from official releases; restore stock;
-  re-root after OTA. Repair through `adb sideload` of a signed OTA on locked
-  phones keeping data, and factory flash without wipe on unlocked phones.
-  Agents read state only. Every flash, unlock or wipe needs a user click
-  every time, never always-allow.
-- **Roadmap 2.0: more device kinds via drivers.** Each driver gives a video
+- **Release scope (decided 2026-12-23): 1.0 is Android only; after it, devices
+  ship one per minor release, each its own launch.** Switch is first (1.1),
+  then the other device kinds below as later minors. There is no monolithic 2.0.
+  The Switch code already in the tree stays — it is gated off by the
+  `SWITCH_ENABLED` flag in `src/shared/features.ts` and turned on for its
+  release after testing on real hardware.
+- **Devices after 1.0 (one per minor, each a launch):** Nintendo Switch on
+  Atmosphere first (sys-botbase, SysDVR, automatic install and update of
+  Atmosphere and Hekate from official releases; never sigpatches, key handling
+  or game installers), then more device kinds via drivers — each gives a video
   source and an input sink, with an optional UI tree: adb devices (TV, Quest,
   retro handhelds), PCs via a small device agent, PlayStation via chiaki-ng
-  (separate process, AGPL), Xbox via Greenlight, Nintendo Switch on Atmosphere
-  (sys-botbase, SysDVR, automatic install and update of Atmosphere and Hekate
-  from official releases; never sigpatches, key handling or game installers),
-  3DS, Vita, and HDMI capture plus an RP2040 HID kit. Online-play automation
-  carries a ban warning.
+  (separate process, AGPL), Xbox via Greenlight, 3DS, Vita, and HDMI capture
+  plus an RP2040 HID kit. Online-play automation carries a ban warning.
+- **Android feature release (a later 1.x): bootloader and recovery wizard for
+  Pixels.** State check; unlock with a typed confirmation and a full-wipe
+  warning; factory images after showing Google's terms; Magisk from official
+  releases; restore stock; re-root after OTA. Repair through `adb sideload` of a
+  signed OTA on locked phones keeping data, and factory flash without wipe on
+  unlocked phones. Agents read state only. Every flash, unlock or wipe needs a
+  user click every time, never always-allow.
 - **Post-1.0 rescue extras:** Pico HID playback and microphone speech-to-text
   feedback.
 - **Ghosthands for Android:** an on-device app using an accessibility

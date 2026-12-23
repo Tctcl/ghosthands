@@ -90,6 +90,7 @@ import {
   doctorFixInputSchema,
 } from "../../shared/actions/schemas.js";
 import { actionById } from "../../shared/actions/registry.js";
+import { SWITCH_ENABLED } from "../../shared/features.js";
 import type { Device } from "../../shared/devices.js";
 import type { SwitchInputAction } from "../../shared/switch.js";
 
@@ -149,6 +150,12 @@ async function deviceResult(
   if (settle !== true) return { device };
   const tree = await hub.settleUiTree(agent, device, display);
   return { device, ui_tree: tree };
+}
+
+/** Refuses a device kind this build does not offer yet, for calls from agents and scripts. */
+export function assertDeviceKindOffered(input: unknown, switchEnabled: boolean = SWITCH_ENABLED): void {
+  if (switchEnabled || typeof input !== "object" || input === null || !("kind" in input)) return;
+  if (input.kind === "switch") throw new AgentError("This version of Ghosthands works with Android devices only.");
 }
 
 /**

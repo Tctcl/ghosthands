@@ -1,4 +1,5 @@
 import {
+  ALL_SETUP_FLOW_STEPS,
   SETUP_FLOW_STEPS,
   SETUP_FLOW_STEP_INFO,
   isSetupFlowStepId,
@@ -32,7 +33,9 @@ export function createSetupFlowState(
   initialStep?: SetupFlowStepId,
   completedSteps: readonly SetupFlowStepId[] = [],
 ): SetupFlowState {
-  const index = initialStep === undefined ? 0 : Math.max(0, SETUP_FLOW_STEPS.indexOf(initialStep));
+  // A saved step this build does not show resumes at the next one it does.
+  const from = initialStep === undefined ? 0 : ALL_SETUP_FLOW_STEPS.indexOf(initialStep);
+  const index = Math.max(0, SETUP_FLOW_STEPS.findIndex((step) => ALL_SETUP_FLOW_STEPS.indexOf(step) >= from));
   return {
     index,
     completed: uniqueSteps(completedSteps),
@@ -68,7 +71,7 @@ function markStep(
   return steps.includes(step) ? steps : [...steps, step];
 }
 
-/** Pure navigation reducer for the six-step setup flow. */
+/** Pure navigation reducer for the setup flow. */
 export function setupFlowReducer(state: SetupFlowState, action: SetupFlowAction): SetupFlowState {
   switch (action.type) {
     case "next": {

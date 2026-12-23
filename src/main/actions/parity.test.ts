@@ -4,7 +4,9 @@ import { readFileSync } from "node:fs";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ACTIONS, UI_ACTION_IDS, camelCaseActionId } from "../../shared/actions/registry.js";
+import { assertDeviceKindOffered } from "./execute.js";
+import { SWITCH_ENABLED } from "../../shared/features.js";
+import { ACTIONS, ALL_ACTIONS, UI_ACTION_IDS, camelCaseActionId } from "../../shared/actions/registry.js";
 import { renderOpenApi } from "../../shared/actions/openapi.js";
 import type { AdbRunner } from "../adb.js";
 import { AgentHub, type ScreenControl } from "../agents/hub.js";
@@ -88,6 +90,18 @@ describe("shared action registry parity", () => {
     await client.close();
   });
 
+  it("offers no Switch action while Switch support is off", () => {
+    const offered = ACTIONS.filter((action) => action.id.startsWith("switch_"));
+    expect(offered.length > 0).toBe(SWITCH_ENABLED);
+    expect(ALL_ACTIONS.some((action) => action.id === "switch_probe")).toBe(true);
+  });
+
+  it("refuses a Switch as a doctor target while Switch support is off", () => {
+    expect(() => assertDeviceKindOffered({ kind: "switch", ip: "192.168.1.50" }, false)).toThrow(/Android devices only/);
+    expect(() => assertDeviceKindOffered({ kind: "switch", ip: "192.168.1.50" }, true)).not.toThrow();
+    expect(() => assertDeviceKindOffered({ kind: "android" }, false)).not.toThrow();
+  });
+
   it("keeps docs/api/openapi.yaml exactly in sync with the registry", () => {
     const onDisk = readFileSync(new URL("../../../docs/api/openapi.yaml", import.meta.url), "utf8");
     expect(onDisk).toBe(renderOpenApi());
@@ -98,14 +112,14 @@ describe("shared action registry parity", () => {
     const tsMethods = [...tsClient.matchAll(/^  (?:async )?(?!constructor\b)(?!private\b)([a-zA-Z][A-Za-z0-9_]*)\(/gm)].map(
       (match) => match[1],
     );
-    expect(tsMethods.toSorted()).toEqual(ACTIONS.map((action) => camelCaseActionId(action.id)).toSorted());
+    expect(tsMethods.toSorted()).toEqual(ALL_ACTIONS.map((action) => camelCaseActionId(action.id)).toSorted());
 
     const pyClient = readFileSync(new URL("../../../packages/sdk-python/src/ghosthands/client.py", import.meta.url), "utf8");
     const pyClass = pyClient.slice(pyClient.indexOf("class Ghosthands:"));
     const pyMethods = [...pyClass.matchAll(/^    def ([a-zA-Z][A-Za-z0-9_]*)\(/gm)]
       .map((match) => match[1])
       .filter((name) => name !== undefined && !name.startsWith("_"));
-    expect(pyMethods.toSorted()).toEqual(ACTIONS.map((action) => action.id).toSorted());
+    expect(pyMethods.toSorted()).toEqual(ALL_ACTIONS.map((action) => action.id).toSorted());
   });
 
   it("declares the required fields on every action", () => {

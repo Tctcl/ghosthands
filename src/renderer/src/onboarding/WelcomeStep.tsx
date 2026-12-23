@@ -4,7 +4,7 @@ import { MonitorIcon } from "./SetupIcons";
 export function WelcomeStep({ onConnect }: { readonly onConnect: () => void }) {
   return (
     <div className="setup-welcome">
-      <h2 className="setup-welcome-title">One canvas for your phones and Switch.</h2>
+      <h2 className="setup-welcome-title">One canvas for all your phones.</h2>
       <p className="setup-welcome-body">
         See every screen, send taps and keys, and let agents help only where you can watch.
       </p>

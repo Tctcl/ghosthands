@@ -57,7 +57,7 @@ function initialState(init: {
 }
 
 /**
- * First-launch setup in six steps: Welcome, ADB, Phone, Switch, Audio and video, Agents.
+ * First-launch setup, one step per entry in SETUP_FLOW_STEPS.
  * Progress is reported through onDone; the legacy props keep the current App trigger working.
  */
 export function SetupFlow({
