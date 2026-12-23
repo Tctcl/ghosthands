@@ -9,8 +9,8 @@ sidebar:
 :::caution
 Status: **Built, not yet tested on hardware.** Der Kamera-Kern und beide Backends der virtuellen Kamera sind gebaut.
 Front- und Rückkamera gleichzeitig live sind auf einem Pixel 7 Pro und einem Nothing Phone (A059) getestet. Die
-virtuelle Kamera unter Windows funktioniert noch nicht: Andere Programme können das Smartphone nicht als Webcam
-nutzen. Ton wurde noch nicht auf echter Hardware getestet. Fehlt der Helfer, die DLL oder die Registrierung, nennt die Karte **Virtuelle Kamera** dies
+virtuelle Kamera unter Windows funktioniert in OBS unter Windows 11, mit einer Smartphone-Kamera auf einmal. Andere
+Programme und Windows 10 wurden noch nicht ausprobiert. Ton wurde noch nicht auf echter Hardware getestet. Fehlt der Helfer, die DLL oder die Registrierung, nennt die Karte **Virtuelle Kamera** dies
 und verlinkt diese Seite.
 :::
 

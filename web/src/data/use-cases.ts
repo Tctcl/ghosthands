@@ -102,9 +102,9 @@ export const useCases: UseCase[] = [
     slug: 'camera',
     nav: 'Phone as webcam',
     title: 'Your phone has better cameras than your webcam.',
-    lead: 'Use the front camera, the back camera or the phone\'s screen as the camera in Discord, OBS or your browser.',
-    status: 'planned',
-    statusNote: 'Other programs can\'t use the phone as a camera yet. Watching both cameras live in Ghosthands works today. The camera controls below are built and not yet tested on hardware.',
+    lead: 'Use the front or back camera of your phone as a webcam on your PC.',
+    status: 'tested',
+    statusNote: 'Tested in OBS on Windows 11 with a Pixel 7 Pro and a Nothing Phone (A059), one camera at a time. Windows 10 and other programs, such as Discord, Teams and browsers, haven\'t been tried yet.',
     shot: 'Phone on a stand, both camera pictures live on the PC',
     demo: 'camera',
     points: [
@@ -114,8 +114,8 @@ export const useCases: UseCase[] = [
       { title: 'Agents and scripts too', text: 'They can start and stop a camera, after you allow that camera.' },
       { title: 'Next to the screen', text: 'Put a camera panel beside the phone\'s screen on the canvas.' },
     ],
-    steps: ['Pick a phone in the Camera and audio mode.', 'Choose front, back or both.', 'Start the camera and watch it live.'],
-    limits: ['You can\'t use your phone as a webcam in Discord, OBS or other programs yet. That is planned.', 'Not every phone can run both cameras at once.'],
+    steps: ['Pick a phone in the Camera and audio mode.', 'Choose the front or back camera and start it.', 'Pick Ghosthands Camera as the video source in OBS.'],
+    limits: ['Other programs get one camera at a time. Several at once, and the phone\'s screen as a camera, are planned.', 'Not every phone can run both cameras at once.'],
     docs: [{ label: 'Camera, mic and speaker', href: '/docs/camera-and-audio/' }],
   },
   {

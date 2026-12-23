@@ -99,8 +99,8 @@ await gh.tapElement({
 
       <section className="wrap band">
         <h2>Your phone is a webcam, too</h2>
-        <p className="lead">Front camera, back camera or the phone&apos;s screen, as the camera in your call, your stream or your browser. We&apos;re building this now.</p>
-        <p className="row"><StatusChip status="planned" /> <Link href="/camera/">What works today</Link></p>
+        <p className="lead">Pick the front or back camera and it shows up in OBS on Windows 11. Other programs haven&apos;t been tried yet, and the phone&apos;s screen as a camera is planned.</p>
+        <p className="row"><StatusChip status="tested" /> <Link href="/camera/">What works today</Link></p>
         <WebcamVideo />
       </section>
 

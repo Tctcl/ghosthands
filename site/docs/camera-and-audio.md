@@ -9,7 +9,7 @@ sidebar:
 :::caution
 Status: **Built, not yet tested on hardware.** The camera core and both virtual camera backends are built. Front and
 back camera live at the same time are tested on a Pixel 7 Pro and a Nothing Phone (A059). The Windows virtual camera
-does not work yet: other programs cannot use the phone as a webcam. Sound has not been tested on real hardware. If the helper, DLL or registration
+works in OBS on Windows 11, with one phone camera at a time. Other programs and Windows 10 have not been tried. Sound has not been tested on real hardware. If the helper, DLL or registration
 is missing, the **Virtual camera** card says so and links to this page.
 :::
 

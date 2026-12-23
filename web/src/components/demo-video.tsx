@@ -1,9 +1,9 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
 
-/** The ghost on camera. A drawing, because the feature isn't there yet. */
+/** The ghost on camera. A drawing, not a recording: only OBS has been tried so far. */
 export function WebcamVideo() {
-  return <DemoVideo name="webcam" label="Drawn animation: the ghost on camera while a voice chat turns into a streaming studio, a meeting and a browser call" caption="Animation of a planned feature, not a recording of the app." />;
+  return <DemoVideo name="webcam" label="Drawn animation: the ghost on camera while a voice chat turns into a streaming studio, a meeting and a browser call" caption="Animation, not a recording. Tested so far: OBS on Windows 11." />;
 }
 
 /** A silent, looping clip from ../ghosthands-marketing/media. Plays only while visible, never with reduced motion. */
