@@ -137,7 +137,7 @@ await gh.tapElement({
         <h2>Lit means it works</h2>
         <p className="lead">Ghosthands is early. A light goes on here only after we saw the feature run on a real phone or an emulator.</p>
         <StatusBoard />
-        <p><Link className="btn" href="/status/">What each one means</Link></p>
+        <p className="actions"><Link className="btn" href="/status/">What each one means</Link><Link className="btn" href="/testers/">Become a tester</Link></p>
       </section>
 
       <section className="wrap band">

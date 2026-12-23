@@ -2,7 +2,6 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { AppData } from '@/components/app-data';
 import { checksums, linuxFiles, releasePage, version, windowsFiles } from '@/data/release';
-import { repoUrl } from '@/lib/shared';
 
 export const metadata: Metadata = {
   title: 'Download for Windows and Linux',
@@ -50,7 +49,7 @@ export default function DownloadPage() {
             <li>Windows will show a SmartScreen warning, because the installer isn&apos;t signed yet. Only continue if the file came from this page or from GitHub.</li>
             <li>What is in this version: <a href={releasePage}>release notes on GitHub</a>.</li>
             <li>Already on 0.1.0-alpha.1? To be offered newer alphas, choose Preview in Settings under Updates.</li>
-            <li>Something broke? <a href={`${repoUrl}/issues`}>Report it on GitHub</a>.</li>
+            <li>Tried it? <Link href="/testers/">Tell us how it went</Link>, also when it simply worked.</li>
             <li>There is no macOS build.</li>
           </ul>
         </div>

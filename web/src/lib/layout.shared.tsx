@@ -16,5 +16,6 @@ export const siteLinks: BaseLayoutProps['links'] = [
   { text: 'Status', url: '/status/' },
   { text: 'Compare', url: '/compare/' },
   { text: 'Docs', url: '/docs/' },
+  { text: 'Become a tester', url: '/testers/' },
   { text: 'Download', url: '/download/' },
 ];

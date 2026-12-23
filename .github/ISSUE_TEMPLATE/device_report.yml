@@ -58,6 +58,10 @@ body:
         - label: Unlock with a saved PIN
         - label: Rotating the phone
         - label: An AI agent over MCP
+        - label: Phone as a webcam in another program (say which one below)
+        - label: Phone as a microphone
+        - label: PC sound on the phone
+        - label: Game controls
   - type: textarea
     id: broken
     attributes:

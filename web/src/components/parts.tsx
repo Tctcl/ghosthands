@@ -38,6 +38,7 @@ export function Footer() {
           <Link href="/devices/">Devices</Link>
           <Link href="/status/">Status</Link>
           <Link href="/download/">Download</Link>
+          <Link href="/testers/">Become a tester</Link>
           <Link href="/docs/">Docs</Link>
           <Link href="/de/docs/">Doku auf Deutsch</Link>
           <Link href="/compare/">Compared with other tools</Link>

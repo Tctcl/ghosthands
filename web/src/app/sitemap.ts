@@ -6,7 +6,7 @@ import { docs, docsDe } from '@/lib/source';
 export const dynamic = 'force-static';
 
 export default function sitemap(): MetadataRoute.Sitemap {
-  const pages = ['/', '/devices/', '/status/', '/compare/', '/download/', '/privacy/', ...useCases.map((item) => `/${item.slug}/`)];
+  const pages = ['/', '/devices/', '/status/', '/compare/', '/testers/', '/download/', '/privacy/', ...useCases.map((item) => `/${item.slug}/`)];
   const docPages = [...docs.getPages(), ...docsDe.getPages()].map((page) => `${page.url.replace(/\/$/, '')}/`);
   return [...pages, ...docPages].map((path) => ({ url: `${siteUrl}${path}` }));
 }

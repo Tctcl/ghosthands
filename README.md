@@ -7,8 +7,16 @@
 
 <h1 align="center">Ghosthands</h1>
 
-<p align="center"><strong>Your phone, on your PC.</strong></p>
-<p align="center">Use, automate and play your Android phone from your PC.</p>
+<p align="center"><strong>Your Android phone, on your PC.</strong></p>
+<p align="center">Use it with mouse and keyboard, take its camera into OBS, or let an AI agent work on it while you watch.</p>
+
+<p align="center">
+  <a href="https://ghosthands.top/download/">Download</a> ·
+  <a href="https://ghosthands.top">Website</a> ·
+  <a href="https://ghosthands.top/docs/">Docs</a> ·
+  <a href="https://ghosthands.top/compare/">Compared with scrcpy and others</a> ·
+  <a href="https://ghosthands.top/testers/">Become a tester</a>
+</p>
 
 <p align="center">
   <a href="https://github.com/Tctcl/ghosthands/actions/workflows/gates.yml"><img src="https://github.com/Tctcl/ghosthands/actions/workflows/gates.yml/badge.svg" alt="gates"></a>
@@ -16,31 +24,39 @@
   <img src="https://img.shields.io/badge/status-alpha-ffc65c?labelColor=0f1115" alt="status: alpha">
 </p>
 
----
+<p align="center">
+  <img src="docs/media/webcam.gif" alt="Animation: the Ghosthands ghost is the phone camera picture in a voice chat, a streaming program, a meeting and a browser call" width="720">
+  <br><sub>Animated demo of the phone camera on the PC. It works in OBS on Windows 11; other programs haven't been tried yet.</sub>
+</p>
 
-AI agents can already tap, swipe and read Android phones. You usually can't see
-them do it. Ghosthands is a desktop app that sits between your phones and your
-agents. The goal: a live view of every device an agent is using, each agent's
-cursor in its own colour, and a clear view of what it has access to (screen,
-cameras, microphone, device audio).
+- **Use it.** The live screen in a window, your keyboard, copy and paste, files, extra screens.
+- **Phone as a webcam.** Front or back camera in OBS on Windows 11. Free and without a watermark.
+- **Agents you can watch.** Claude Code, Codex, OpenCode or any other MCP client. Each one asks before it touches a phone, and Ctrl+Alt+P pauses all of them.
+- **Yours.** Free, MIT licence, no account, no cloud. Works on Windows 11; the Windows 10 and Linux builds still need testers.
 
 > **Alpha, Android only.** Things break, and the API and app change without
 > notice. See the [status](#status) and the [known issues](#known-issues).
 
-Docs: <https://tctcl.de/apps/ghosthands/> · Website: <https://ghosthands.top>
+## Testers wanted
 
-Support Ghosthands: [ko-fi.com/tctcl](https://ko-fi.com/tctcl)
+Ghosthands has run on **two phones**. Yours would be the third, and you don't need to write code.
+We know least about other phone makers, Windows 10, Linux, and the webcam outside OBS.
+
+[Get the alpha](https://ghosthands.top/download/), try one thing, and
+[report your phone](https://github.com/Tctcl/ghosthands/issues/new?template=device_report.yml), whether it worked or
+not. [What to try](https://ghosthands.top/testers/).
 
 ## Status
 
-Ghosthands has been tested on two phones so far (a Pixel 7 Pro and a Nothing
-Phone A059). See the [device support matrix](docs/device-support.md), and
-[report your phone](https://github.com/Tctcl/ghosthands/issues/new?template=device_report.yml)
-— working or not — so we can grow it.
+Tested on a Pixel 7 Pro and a Nothing Phone (A059). See the [device support matrix](docs/device-support.md).
+
+<details>
+<summary>Every feature, and whether it was tested</summary>
 
 | Status | Features | Device and date |
 | ------ | -------- | --------------- |
 | **Tested** | Live screen, touch, scroll, typing and clipboard | Pixel 7 Pro and Android emulator, 2026-12-21 |
+| **Tested** | File browser with copying both ways, and extra (virtual) screens | Pixel 7 Pro and Nothing Phone A059 |
 | **Tested** | Agents: screenshots, waiting for the screen to change or settle, asking the user, and showing what an agent saw | Pixel 7 Pro, 2026-12-23 |
 | **Tested** | Remembered Wi-Fi phones: found again by serial, listed once | Nothing Phone A059, 2026-12-23 |
 | **Tested** | Agents: reading and waiting for notifications, reading and copying files, pausing one agent, limiting it to chosen phones and disconnecting it | Pixel 7 Pro, 2026-12-23 |
@@ -62,12 +78,13 @@ Phone A059). See the [device support matrix](docs/device-support.md), and
 | **Planned** | Game macros and MCP tools for game-playing agents | |
 | **Planned** | Live camera, microphone and device audio streams for agents | |
 | **Planned** | OBS browser source output | |
-| **Planned** | Send and receive files in Use mode | |
 | **Planned** | Per-device read-only mode | |
 
 Everything under **Built, not yet tested on hardware** exists in the code but has
 not been checked on a real phone or a real desktop app yet. Installers for
 Windows and Linux (x64) are on GitHub Releases; package manager packages come with 1.0.
+
+</details>
 
 ## Known issues
 
@@ -79,6 +96,9 @@ Windows and Linux (x64) are on GitHub Releases; package manager packages come wi
   [report it](https://github.com/Tctcl/ghosthands/issues/new?template=device_report.yml).
 
 ## What is built
+
+<details>
+<summary>The modes in detail</summary>
 
 - **Agents mode.** See every open device's screen, each agent's cursor, presence badges, the activity list and permission prompts. Agents connect over MCP on `127.0.0.1` with one token, and Ctrl+Alt+P pauses them. Tested: the MCP connection, permission prompt and pending flow on the Android emulator (2026-12-21). Built, not yet tested on hardware: agent tools, cursors and the rest of the flow.
 - **Use mode.** One large screen for using the phone yourself, with touch, scroll, keyboard, clipboard and Back, Home and Recents. Agent cursors and presence badges still show when an agent acts. Tested: live screen, touch, scroll, typing and clipboard on a Pixel 7 Pro and the Android emulator (2026-12-21). Built, not yet tested on hardware: the one-screen layout and the Back, Home and Recents buttons.
@@ -94,13 +114,14 @@ Windows and Linux (x64) are on GitHub Releases; package manager packages come wi
 - **Camera control for agents and scripts.** Agents and scripts can check camera status, start a camera or audio-only session and stop it. Each capability asks for permission first and shows a live badge naming the caller. Built, not yet tested on hardware.
 - **Rescue and Wi-Fi.** Pair and connect over Wi-Fi, identify a phone in fastboot, rehearse the dead-screen route on an emulator twin with speech, and copy files off the phone. Named tokens, always-allow permissions, QA tools and the stdio bridge are built, not yet tested on hardware.
 
+</details>
+
 ## Planned
 
 - Packages for winget, Scoop and AUR with 1.0. The manifests are in the repository.
 - Live camera, microphone and device audio streams for agents.
 - Macros for game controls and MCP tools for game-playing agents.
 - OBS browser source output.
-- Send and receive files in Use mode.
 - Per-device read-only mode.
 
 ## How it works
@@ -190,6 +211,10 @@ Ctrl+Alt+P pauses all agents.
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md). For security issues, see [SECURITY.md](SECURITY.md).
+
+## Support
+
+Ghosthands is free. If it helps you, you can [buy me a coffee on Ko-fi](https://ko-fi.com/tctcl).
 
 ## Credits
 
