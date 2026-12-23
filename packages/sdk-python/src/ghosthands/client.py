@@ -14,19 +14,23 @@ from .errors import ErrorCode, GhosthandsError
 from .types import (
     ActionResult,
     ClipboardResponse,
+    CopyFileResponse,
     Device,
     DeviceOrientation,
     DevicesResponse,
     ElementBounds,
+    FileEntry,
     FindElementResponse,
     FoundElement,
     KeyName,
     ListNotificationsResponse,
+    ListFilesResponse,
     LogcatResponse,
     Orientation,
     PackagesResponse,
     PhoneNotification,
     Point,
+    ReadFileResponse,
     Screenshot,
     ScreenState,
     ScrollAmount,
@@ -437,6 +441,56 @@ def _parse_wait_for_notification_response(value: object) -> WaitForNotificationR
     return WaitForNotificationResponse(found=_as_bool(data.get("found"), "found"), notification=notification)
 
 
+def _parse_optional_int(data: Mapping[str, object], key: str) -> int | None:
+    value = data.get(key)
+    return None if value is None else _as_int(value, key)
+
+
+def _parse_file_entry(value: object) -> FileEntry:
+    data = _as_object(value)
+    return FileEntry(
+        name=_required_str(data, "name"),
+        path=_required_str(data, "path"),
+        kind=_required_str(data, "kind"),
+        size=_parse_optional_int(data, "size"),
+        modified=_optional_str(data, "modified"),
+    )
+
+
+def _parse_list_files_response(value: object) -> ListFilesResponse:
+    data = _as_object(value)
+    entries = [_parse_file_entry(item) for item in _as_list(data.get("entries"), "entries")]
+    return ListFilesResponse(
+        device=_parse_device(data.get("device")),
+        path=_required_str(data, "path"),
+        entries=entries,
+        truncated=_as_bool(data.get("truncated"), "truncated"),
+    )
+
+
+def _parse_read_file_response(value: object) -> ReadFileResponse:
+    data = _as_object(value)
+    return ReadFileResponse(
+        device=_parse_device(data.get("device")),
+        path=_required_str(data, "path"),
+        kind=_required_str(data, "kind"),
+        text=_optional_str(data, "text"),
+        mime_type=_optional_str(data, "mimeType"),
+        data=_optional_str(data, "data"),
+        size=_parse_optional_int(data, "size"),
+    )
+
+
+def _parse_copy_file_response(value: object) -> CopyFileResponse:
+    data = _as_object(value)
+    return CopyFileResponse(
+        device=_parse_device(data.get("device")),
+        path=_required_str(data, "path"),
+        name=_required_str(data, "name"),
+        size=_as_int(data.get("size"), "size"),
+    )
+
+
 def _compact(fields: Mapping[str, object | None]) -> dict[str, object]:
     return {key: value for key, value in fields.items() if value is not None}
 
@@ -741,6 +795,48 @@ class Ghosthands:
             ),
         )
         return self._parse(response, _parse_wait_for_notification_response)
+
+    def list_files(self, *, serial: str | None = None, path: str | None = None) -> ListFilesResponse:
+        response = self._request("GET", "/api/v1/files", query={"serial": serial, "path": path})
+        return self._parse(response, _parse_list_files_response)
+
+    def read_file(self, path: str, *, serial: str | None = None) -> ReadFileResponse:
+        response = self._request("GET", "/api/v1/read-file", query={"serial": serial, "path": path})
+        return self._parse(response, _parse_read_file_response)
+
+    def copy_file_to_pc(self, path: str, *, serial: str | None = None) -> CopyFileResponse:
+        response = self._request(
+            "POST",
+            "/api/v1/copy-file-to-pc",
+            body=_compact({"serial": serial, "path": path}),
+        )
+        return self._parse(response, _parse_copy_file_response)
+
+    def copy_file_to_phone(
+        self,
+        *,
+        file: str | None = None,
+        text: str | None = None,
+        name: str | None = None,
+        path: str | None = None,
+        overwrite: bool | None = None,
+        serial: str | None = None,
+    ) -> CopyFileResponse:
+        response = self._request(
+            "POST",
+            "/api/v1/copy-file-to-phone",
+            body=_compact(
+                {
+                    "serial": serial,
+                    "file": file,
+                    "text": text,
+                    "name": name,
+                    "path": path,
+                    "overwrite": overwrite,
+                }
+            ),
+        )
+        return self._parse(response, _parse_copy_file_response)
 
     def long_press(
         self,

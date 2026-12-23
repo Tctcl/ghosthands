@@ -15,6 +15,7 @@ import {
   switchRemotePathSchema,
 } from "../switch.js";
 import { isWifiAddress } from "../wifi.js";
+import { isSafeAndroidPath } from "../files.js";
 
 /** adb serials: USB serials, host:port, emulator-NNNN, mDNS names with dots and underscores. */
 export const serialSchema = z
@@ -420,6 +421,56 @@ export const waitForNotificationInputSchema = z
     timeout_ms: z.number().int().min(1000).max(50_000).default(30_000),
   })
   .strict();
+
+/** An absolute Android path under /sdcard with no `..` segments or control characters. */
+export const androidPathSchema = z
+  .string()
+  .min(1)
+  .max(1024)
+  .refine(isSafeAndroidPath, "a path under /sdcard with no .. segments");
+
+export const listFilesInputSchema = z
+  .object({
+    serial: serialSchema.optional(),
+    path: androidPathSchema.default("/sdcard"),
+  })
+  .strict();
+
+export const readFileInputSchema = z
+  .object({
+    serial: serialSchema.optional(),
+    path: androidPathSchema,
+  })
+  .strict();
+
+export const copyFileToPcInputSchema = z
+  .object({
+    serial: serialSchema.optional(),
+    path: androidPathSchema,
+  })
+  .strict();
+
+export const copyFileToPhoneInputSchema = z
+  .object({
+    serial: serialSchema.optional(),
+    file: z.string().min(1).max(255).optional(),
+    text: z.string().max(4_000_000).optional(),
+    name: z.string().min(1).max(255).optional(),
+    path: androidPathSchema.default("/sdcard/Download"),
+    overwrite: z.boolean().optional(),
+  })
+  .strict()
+  .refine(
+    (value) => {
+      const hasFile = value.file !== undefined;
+      const hasText = value.text !== undefined;
+      if (hasFile === hasText) return false;
+      if (hasText && value.name === undefined) return false;
+      if (hasFile && value.name !== undefined) return false;
+      return true;
+    },
+    { message: "give either file, or text with name", path: ["file"] },
+  );
 
 export const startCameraInputSchema = z
   .object({

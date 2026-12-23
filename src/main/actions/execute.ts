@@ -12,6 +12,8 @@ import {
   connectMdnsServicesInputSchema,
   connectSerialSchema,
   connectUsbDevicesInputSchema,
+  copyFileToPcInputSchema,
+  copyFileToPhoneInputSchema,
   createNamedTokenInputSchema,
   deleteMacroInputSchema,
   emulatorCreateSchema,
@@ -25,6 +27,7 @@ import {
   keyInputSchema,
   launchAppInputSchema,
   listDisplaysInputSchema,
+  listFilesInputSchema,
   listPackagesInputSchema,
   listNotificationsInputSchema,
   logcatInputSchema,
@@ -36,6 +39,7 @@ import {
   openUriInputSchema,
   pullFolderSchema,
   qrPairSchema,
+  readFileInputSchema,
   rehearsalExportInputSchema,
   rehearsalRecordInputSchema,
   rehearsalRunInputSchema,
@@ -408,6 +412,28 @@ export async function executeAction(ctx: ActionContext, id: string, rawInput: un
         ...(data.package === undefined ? {} : { package: data.package }),
         ...(data.contains === undefined ? {} : { contains: data.contains }),
         timeoutMs: data.timeout_ms,
+      });
+    }
+    case "list_files": {
+      const data = listFilesInputSchema.parse(input);
+      return hub.listFiles(agent, data.serial, data.path);
+    }
+    case "read_file": {
+      const data = readFileInputSchema.parse(input);
+      return hub.readFile(agent, data.serial, data.path);
+    }
+    case "copy_file_to_pc": {
+      const data = copyFileToPcInputSchema.parse(input);
+      return hub.copyFileToPc(agent, data.serial, data.path);
+    }
+    case "copy_file_to_phone": {
+      const data = copyFileToPhoneInputSchema.parse(input);
+      return hub.copyFileToPhone(agent, data.serial, {
+        ...(data.file === undefined ? {} : { file: data.file }),
+        ...(data.text === undefined ? {} : { text: data.text }),
+        ...(data.name === undefined ? {} : { name: data.name }),
+        path: data.path,
+        ...(data.overwrite === undefined ? {} : { overwrite: data.overwrite }),
       });
     }
     case "camera_status":

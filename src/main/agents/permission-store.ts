@@ -11,6 +11,7 @@ export const capabilitySchema = z.enum([
   "device_audio",
   "clipboard",
   "notifications",
+  "files",
 ]);
 
 const permissionSchema = z.object({

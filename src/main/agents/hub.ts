@@ -86,6 +86,7 @@ import type { UnlockOutcome } from "../../shared/device-pins.js";
 import type { PinReader } from "../device-pins.js";
 import { roomEffectiveDisplay, type Room } from "../../shared/rooms.js";
 import { quoteForDeviceShell } from "../devices/android-files.js";
+import { fileBaseName } from "../../shared/files.js";
 import { deviceSizeFrom } from "../device-size.js";
 import {
   MACRO_KEY_CODES,
@@ -184,6 +185,16 @@ import {
   readPhoneNotifications,
   waitForPhoneNotification,
 } from "./phone-notifications.js";
+import {
+  DEFAULT_PHONE_DOWNLOAD_PATH,
+  DEFAULT_PHONE_PATH,
+  PhoneFiles,
+  assertPlainPcFileName,
+  type CopyFileResult,
+  type CopyFileToPhoneRequest,
+  type ListFilesResult,
+  type ReadFileResult,
+} from "./phone-files.js";
 
 /** An error whose message is meant for the agent. */
 export class AgentError extends Error {
@@ -370,6 +381,10 @@ export interface HubDeps {
   readonly pins?: PinReader | undefined;
   /** In-memory screenshots for the timeline viewer, when the setting is on. */
   readonly evidence?: EvidenceStore | undefined;
+  /** The user's Downloads folder; agents can only use the Ghosthands folder inside it. */
+  readonly downloadsDir?: string | undefined;
+  /** How often a running file copy checks that the phone is still connected. */
+  readonly phoneFilePollMs?: number | undefined;
 }
 
 /** Token and permission administration behind the admin actions. */
@@ -495,6 +510,8 @@ function capabilityLabel(capability: Capability): string {
       return "the clipboard";
     case "notifications":
       return "the notifications";
+    case "files":
+      return "the phone's files";
     case "rescue":
       return "rescue tools";
     case "admin":
@@ -596,6 +613,22 @@ export function summarize(tool: string, args: Readonly<Record<string, unknown>>)
       return "read the phone's notifications";
     case "wait_for_notification":
       return "waited for a notification";
+    case "list_files":
+      return `listed files in ${String(args["path"] ?? DEFAULT_PHONE_PATH)}`;
+    case "read_file":
+      return `read ${fileBaseName(String(args["path"] ?? "a file"))} from the phone`;
+    case "copy_file_to_pc":
+      return `copied ${fileBaseName(String(args["path"] ?? "a file"))} from the phone to the PC`;
+    case "copy_file_to_phone": {
+      const name =
+        typeof args["file"] === "string"
+          ? args["file"]
+          : typeof args["name"] === "string"
+            ? args["name"]
+            : "a file";
+      const target = typeof args["path"] === "string" ? ` in ${args["path"]}` : "";
+      return `copied ${name} to the phone${target}`;
+    }
     case "long_press":
       return `long-pressed at ${pointText(args["x"], args["y"])}`;
     case "swipe":
@@ -819,6 +852,9 @@ export class AgentHub {
   private readonly permissions: PermissionBroker;
   private readonly permissionStore: PermissionStore;
   private readonly agentControls: AgentControlStore;
+  private readonly phoneFiles: PhoneFiles;
+  /** Running file actions by agent session id, so pause and disconnect stop their copies. */
+  private readonly fileTransfers = new Map<string, Set<AbortController>>();
   private readonly sleep: (ms: number) => Promise<void>;
   private readonly now: () => Date;
   private readonly control: ControlManager;
@@ -897,6 +933,11 @@ export class AgentHub {
       show: (question) => this.deps.send({ kind: "question", question }),
       hide: (id) => this.deps.send({ kind: "questionDone", id }),
     });
+    this.phoneFiles = new PhoneFiles({
+      runAdb: deps.runAdb,
+      ...(deps.downloadsDir === undefined ? {} : { downloadsDir: deps.downloadsDir }),
+      ...(deps.phoneFilePollMs === undefined ? {} : { pollMs: deps.phoneFilePollMs }),
+    });
   }
 
   // ---- State shown in the window ----
@@ -970,7 +1011,23 @@ export class AgentHub {
       }
     }
     if (paused) this.questions.pauseWaiting();
+    if (paused) {
+      this.abortFileTransfers(
+        undefined,
+        new AgentError("The user paused all agents in Ghosthands. Wait until they resume."),
+      );
+    }
     this.pushState();
+  }
+
+  /** Stops running file actions for one agent, or for every agent, with the given error. */
+  private abortFileTransfers(agentId: string | undefined, error: AgentError): void {
+    for (const [id, controllers] of this.fileTransfers) {
+      if (agentId !== undefined && id !== agentId) continue;
+      for (const controller of controllers) {
+        if (!controller.signal.aborted) controller.abort(error);
+      }
+    }
   }
 
   isPaused(): boolean {
@@ -1070,6 +1127,7 @@ export class AgentHub {
       entry.resolve({ id, ok: false, error: message });
     }
     this.questions.pauseAgent(agent.id, message);
+    this.abortFileTransfers(agent.id, new AgentError(message));
   }
 
   /** Ends the agent's sessions, open requests and questions, and forgets its session permissions. */
@@ -1078,6 +1136,7 @@ export class AgentHub {
     for (const session of targets) {
       this.sessions.delete(session.id);
       session.ended = true;
+      this.abortFileTransfers(session.id, new AgentError(SESSION_ENDED_MESSAGE));
       for (const [id, entry] of Array.from(this.prompts.entries())) {
         if (entry.request.agentId !== nickname) continue;
         this.prompts.delete(id);
@@ -1208,6 +1267,10 @@ export class AgentHub {
     this.sessions.delete(session.id);
     this.permissions.forgetAgent(current.nickname);
     this.questions.removeAgent(current.id);
+    this.abortFileTransfers(
+      current.id,
+      new AgentError("The agent disconnected before the file copy finished."),
+    );
     for (const key of Array.from(this.uiElements.keys())) {
       if (key.startsWith(`${current.nickname}\u0000`)) this.uiElements.delete(key);
     }
@@ -1317,6 +1380,10 @@ export class AgentHub {
       if (session.verified === true && session.nickname === normalized) {
         this.sessions.delete(session.id);
         this.questions.removeAgent(session.id);
+        this.abortFileTransfers(
+          session.id,
+          new AgentError("The agent disconnected before the file copy finished."),
+        );
       }
     }
     this.permissions.forgetAgent(normalized);
@@ -3754,6 +3821,112 @@ export class AgentHub {
     );
   }
 
+  /** Lists files in the phone's shared storage, behind the separate files permission. */
+  async listFiles(
+    agent: AgentSession,
+    serial: string | undefined,
+    path: string = DEFAULT_PHONE_PATH,
+  ): Promise<ListFilesResult> {
+    return this.act(
+      agent,
+      serial,
+      "files",
+      "list_files",
+      { path },
+      async (device) =>
+        this.withFileTransfer(agent, device.serial, (signal, assertAvailable) =>
+          this.phoneFiles.listFiles(device, path, { signal, assertAvailable }),
+        ),
+    );
+  }
+
+  /** Reads a small text or image file from the phone, behind the separate files permission. */
+  async readFile(agent: AgentSession, serial: string | undefined, path: string): Promise<ReadFileResult> {
+    return this.act(
+      agent,
+      serial,
+      "files",
+      "read_file",
+      { path },
+      async (device) =>
+        this.withFileTransfer(agent, device.serial, (signal, assertAvailable) =>
+          this.phoneFiles.readFile(device, path, { signal, assertAvailable }),
+        ),
+    );
+  }
+
+  /** Copies one file from the phone into the Ghosthands folder in Downloads, behind the files permission. */
+  async copyFileToPc(agent: AgentSession, serial: string | undefined, path: string): Promise<CopyFileResult> {
+    return this.act(
+      agent,
+      serial,
+      "files",
+      "copy_file_to_pc",
+      { path },
+      async (device) =>
+        this.withFileTransfer(agent, device.serial, (signal, assertAvailable) =>
+          this.phoneFiles.copyFileToPc(device, path, { signal, assertAvailable }),
+        ),
+    );
+  }
+
+  /** Copies a file from the Ghosthands folder, or text, onto the phone, behind the files permission. */
+  async copyFileToPhone(
+    agent: AgentSession,
+    serial: string | undefined,
+    request: CopyFileToPhoneRequest,
+  ): Promise<CopyFileResult> {
+    if (request.file !== undefined) assertPlainPcFileName(request.file, "file");
+    if (request.name !== undefined) assertPlainPcFileName(request.name, "name");
+    const targetPath = request.path ?? DEFAULT_PHONE_DOWNLOAD_PATH;
+    const summaryArgs: Record<string, unknown> = {
+      path: targetPath,
+      ...(request.file === undefined ? {} : { file: request.file }),
+      ...(request.name === undefined ? {} : { name: request.name }),
+    };
+    return this.act(
+      agent,
+      serial,
+      "files",
+      "copy_file_to_phone",
+      summaryArgs,
+      async (device) =>
+        this.withFileTransfer(agent, device.serial, (signal, assertAvailable) =>
+          this.phoneFiles.copyFileToPhone(
+            device,
+            { ...request, path: targetPath },
+            { signal, assertAvailable },
+          ),
+        ),
+    );
+  }
+
+  /** Runs one file action while pause, agent disconnect and phone disconnects can stop it. */
+  private async withFileTransfer<T>(
+    agent: AgentSession,
+    serial: string,
+    work: (signal: AbortSignal, assertAvailable: () => Promise<void>) => Promise<T>,
+  ): Promise<T> {
+    const controller = new AbortController();
+    let controllers = this.fileTransfers.get(agent.id);
+    if (controllers === undefined) {
+      controllers = new Set<AbortController>();
+      this.fileTransfers.set(agent.id, controllers);
+    }
+    controllers.add(controller);
+    const assertAvailable = async (): Promise<void> => {
+      this.assertNotPaused(agent);
+      this.assertAgentPhoneAllowed(agent, serial);
+      await this.assertDeviceConnected(serial);
+    };
+    try {
+      return await work(controller.signal, assertAvailable);
+    } finally {
+      controllers.delete(controller);
+      if (controllers.size === 0) this.fileTransfers.delete(agent.id);
+    }
+  }
+
   private async tapPoint(agent: AgentSession, device: Device, display: string, at: Point): Promise<void> {
     const p = this.toVideo(device.serial, display, at);
     this.cursor(agent, device, display, "tap", [p], 0);
@@ -4410,6 +4583,8 @@ export class AgentHub {
               ? "use the clipboard of"
               : capability === "notifications"
                 ? "read the notifications of"
+              : capability === "files"
+                ? "use files on"
                 : `use ${capabilityLabel(capability)} of`;
       throw new AgentError(`The user did not allow ${agent.nickname} to ${verb} ${displayName(device)}.`);
     }

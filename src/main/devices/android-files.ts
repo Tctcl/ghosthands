@@ -10,7 +10,7 @@ export function quoteForDeviceShell(value: string): string {
 }
 
 /** Mode, links, owner, group, size, date, time, then the name, which may contain spaces. */
-const LISTING_LINE = /^([-dlbcps])\S*\s+\d+\s+\S+\s+\S+\s+(\d+)\s+\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}\s(.+)$/;
+const LISTING_LINE = /^([-dlbcps])\S*\s+\d+\s+\S+\s+\S+\s+(\d+)\s+(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2})\s(.+)$/;
 
 /**
  * Parses `ls -lAp` output into file entries. Directories come back with a trailing slash, which
@@ -21,14 +21,23 @@ export function parseAndroidListing(output: string, parent: string): DeviceFileE
   for (const line of output.split(/\r?\n/)) {
     const match = LISTING_LINE.exec(line);
     if (match === null) continue;
-    const [, type, size, shown = ""] = match;
+    const [, type, size, date, time, shown = ""] = match;
     const isDir = type === "d";
     const target = type === "l" ? shown.indexOf(" -> ") : -1;
     const name = isDir ? shown.replace(/\/$/, "") : target === -1 ? shown : shown.slice(0, target);
     if (name === "" || name === "." || name === ".." || name.includes("/")) continue;
     const path = deviceJoin(parent, name);
-    if (isDir) entries.push({ name, path, kind: "directory" });
-    else entries.push({ name, path, kind: "file", ...(type === "-" ? { size: Number(size) } : {}) });
+    const modified = date === undefined || time === undefined ? undefined : `${date} ${time}`;
+    if (isDir) entries.push({ name, path, kind: "directory", ...(modified === undefined ? {} : { modified }) });
+    else {
+      entries.push({
+        name,
+        path,
+        kind: "file",
+        ...(type === "-" ? { size: Number(size) } : {}),
+        ...(modified === undefined ? {} : { modified }),
+      });
+    }
   }
   return entries.toSorted((a, b) => {
     if (a.kind !== b.kind) return a.kind === "directory" ? -1 : 1;
@@ -81,4 +90,22 @@ export async function pushAndroidPath(
   remoteDir: string,
 ): Promise<void> {
   await run(["-s", serial, "push", localPath, remoteDir], { timeoutMs: 10 * 60_000 });
+}
+
+/** Gives a finished copy its real name. Without overwrite it fails when something already has that name. */
+export async function moveAndroidFile(
+  run: AdbRunner,
+  serial: string,
+  from: string,
+  to: string,
+  overwrite: boolean,
+): Promise<void> {
+  const target = quoteForDeviceShell(to);
+  const move = `mv -f ${quoteForDeviceShell(from)} ${target}`;
+  await run(["-s", serial, "shell", overwrite ? move : `[ ! -e ${target} ] && ${move}`], { timeoutMs: 15_000 });
+}
+
+/** Removes one file from the phone, only for cleaning up a half-written copy this app started. */
+export async function removeAndroidFile(run: AdbRunner, serial: string, path: string): Promise<void> {
+  await run(["-s", serial, "shell", "rm", "-f", quoteForDeviceShell(path)], { timeoutMs: 15_000 });
 }

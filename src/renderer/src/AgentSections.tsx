@@ -32,6 +32,8 @@ export function capabilityWords(capability: AgentCapability): string {
       return "clipboard";
     case "notifications":
       return "notifications";
+    case "files":
+      return "files";
     case "rescue":
       return "rescue tools";
     case "admin":
@@ -57,6 +59,8 @@ export function promptCapability(capability: AgentCapability): string {
       return "use the clipboard";
     case "notifications":
       return "read the notifications";
+    case "files":
+      return "use files";
     case "rescue":
       return "use the rescue tools";
     case "admin":

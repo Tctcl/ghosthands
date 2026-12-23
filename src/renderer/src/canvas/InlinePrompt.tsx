@@ -28,6 +28,8 @@ function promptTitle(prompt: PermissionPrompt): string {
       return `${prompt.agentName} wants to use the device clipboard.`;
     case "notifications":
       return `${prompt.agentName} wants to read this device's notifications.`;
+    case "files":
+      return `${prompt.agentName} wants to use files on this phone.`;
     case "rescue":
       return `${prompt.agentName} wants to use rescue tools.`;
     case "admin":

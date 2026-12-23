@@ -360,6 +360,57 @@ async function formatResult(
     }
     case "set_clipboard":
       return text(`Updated the clipboard of ${displayName((result as { device: Device }).device)}.`);
+    case "list_files": {
+      const listed = result as {
+        readonly device: Device;
+        readonly path: string;
+        readonly entries: readonly {
+          readonly name: string;
+          readonly path: string;
+          readonly kind: "file" | "directory";
+          readonly size?: number;
+          readonly modified?: string;
+        }[];
+        readonly truncated: boolean;
+      };
+      if (listed.entries.length === 0) return text(`${listed.path} on ${displayName(listed.device)} is empty.`);
+      const lines = listed.entries.map(
+        (entry) =>
+          `${entry.kind === "directory" ? "dir " : "file"} ${entry.path}${entry.size === undefined ? "" : ` (${entry.size} bytes)`}${entry.modified === undefined ? "" : ` ${entry.modified}`}`,
+      );
+      if (listed.truncated) lines.push(`Only the first ${listed.entries.length} entries are shown.`);
+      return text(lines.join("\n"));
+    }
+    case "read_file": {
+      const file = result as
+        | { readonly device: Device; readonly path: string; readonly kind: "text"; readonly text: string }
+        | {
+            readonly device: Device;
+            readonly path: string;
+            readonly kind: "image";
+            readonly mimeType: string;
+            readonly data: Uint8Array;
+            readonly size: number;
+          };
+      if (file.kind === "text") return text(file.text);
+      return {
+        content: [
+          { type: "image", data: Buffer.from(file.data).toString("base64"), mimeType: file.mimeType },
+          {
+            type: "text",
+            text: `Read ${file.path} (${file.mimeType}, ${file.size} bytes) from ${displayName(file.device)}.`,
+          },
+        ],
+      };
+    }
+    case "copy_file_to_pc": {
+      const copied = result as { readonly device: Device; readonly name: string; readonly path: string };
+      return text(`Copied ${copied.name} from ${displayName(copied.device)} to ${copied.path}.`);
+    }
+    case "copy_file_to_phone": {
+      const copied = result as { readonly device: Device; readonly name: string; readonly path: string };
+      return text(`Copied ${copied.name} to ${copied.path} on ${displayName(copied.device)}.`);
+    }
     case "camera_status":
       return text(await formatCameraStatus(result as { state: CameraModeState; info?: CameraModeInfo }));
     case "start_camera": {
@@ -772,6 +823,7 @@ export function buildMcpServer(agent: AgentSession, hub: AgentHub): McpServer {
         "tap_element can tap an element by number or by those fields. " +
         "install_apk, clear_app_data and logcat help with QA; logcat returns a bounded snapshot, never a stream. " +
         "Clipboard tools read and set the phone's clipboard only, behind a separate permission. " +
+        "File tools list, read and copy files in the phone's shared storage, behind a separate files permission; PC copies stay in the Ghosthands folder in Downloads. " +
         "Rescue tools pair over Wi-Fi, identify a phone in fastboot, create an emulator twin, rehearse and export steps, and copy files to a folder the user picked; pairing and copies need a click from the user every time. " +
         "Use set_nickname to choose the name the user sees for you. " +
         "The first time you look at or control a device, the user is asked to allow it; the call waits for the answer. " +

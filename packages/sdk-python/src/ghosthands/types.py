@@ -199,3 +199,39 @@ class ListNotificationsResponse:
 class WaitForNotificationResponse:
     found: bool
     notification: PhoneNotification | None = None
+
+
+@dataclass(frozen=True)
+class FileEntry:
+    name: str
+    path: str
+    kind: str
+    size: int | None = None
+    modified: str | None = None
+
+
+@dataclass(frozen=True)
+class ListFilesResponse:
+    device: Device
+    path: str
+    entries: list[FileEntry]
+    truncated: bool
+
+
+@dataclass(frozen=True)
+class ReadFileResponse:
+    device: Device
+    path: str
+    kind: str
+    text: str | None = None
+    mime_type: str | None = None
+    data: str | None = None
+    size: int | None = None
+
+
+@dataclass(frozen=True)
+class CopyFileResponse:
+    device: Device
+    path: str
+    name: str
+    size: int

@@ -7,6 +7,8 @@ export interface DeviceFileEntry {
   readonly path: string;
   readonly kind: "file" | "directory";
   readonly size?: number;
+  /** Modification time from Android's listing, as YYYY-MM-DD HH:MM when known. */
+  readonly modified?: string;
 }
 
 /** One decoded or raw frame from a device video source. */

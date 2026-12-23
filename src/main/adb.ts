@@ -12,6 +12,8 @@ export interface RunOptions {
   readonly timeoutMs?: number;
   /** Most stdout bytes to accept before failing. Defaults to 64 MB. */
   readonly maxBuffer?: number;
+  /** Stops the adb process when the copy is paused, cancelled or the phone disconnects. */
+  readonly signal?: AbortSignal;
 }
 
 /** Runs adb with the given arguments and resolves with stdout. */
@@ -25,11 +27,17 @@ export function createAdbRunner(adbPath: string, defaultTimeoutMs = 10_000): Adb
     new Promise<Buffer>((resolve, reject) => {
       const timeout = options?.timeoutMs ?? defaultTimeoutMs;
       const maxBuffer = options?.maxBuffer ?? 64 * 1024 * 1024;
-      execFile(
+      const signal = options?.signal;
+      if (signal?.aborted === true) {
+        reject(new AdbError("adb was stopped before it started."));
+        return;
+      }
+      const child = execFile(
         adbPath,
         [...args],
         { encoding: "buffer", timeout, maxBuffer, windowsHide: true },
         (error, stdout, stderr) => {
+          signal?.removeEventListener("abort", onAbort);
           if (error === null) {
             resolve(stdout);
             return;
@@ -38,6 +46,8 @@ export function createAdbRunner(adbPath: string, defaultTimeoutMs = 10_000): Adb
           let reason: string;
           if (error.code === "ENOENT") {
             reason = NOT_FOUND;
+          } else if (signal?.aborted === true) {
+            reason = "adb was stopped.";
           } else if (error.killed === true) {
             reason = `adb timed out after ${timeout} ms.`;
           } else {
@@ -46,6 +56,10 @@ export function createAdbRunner(adbPath: string, defaultTimeoutMs = 10_000): Adb
           reject(new AdbError(detail === "" ? reason : `${reason} ${detail}`, { cause: error }));
         },
       );
+      const onAbort = (): void => {
+        child.kill();
+      };
+      signal?.addEventListener("abort", onAbort, { once: true });
     });
 }
 

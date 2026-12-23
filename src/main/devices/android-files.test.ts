@@ -8,6 +8,7 @@ import {
   quoteForDeviceShell,
   readAndroidFile,
   readAndroidHead,
+  removeAndroidFile,
 } from "./android-files.js";
 
 describe("parseAndroidListing", () => {
@@ -21,17 +22,17 @@ describe("parseAndroidListing", () => {
       "",
     ].join("\n");
     expect(parseAndroidListing(output, "/sdcard")).toEqual([
-      { name: "Android", path: "/sdcard/Android", kind: "directory" },
-      { name: "DCIM", path: "/sdcard/DCIM", kind: "directory" },
-      { name: "photo.jpg", path: "/sdcard/photo.jpg", kind: "file", size: 53248 },
-      { name: "read me.txt", path: "/sdcard/read me.txt", kind: "file", size: 12 },
+      { name: "Android", path: "/sdcard/Android", kind: "directory", modified: "2024-12-31 10:53" },
+      { name: "DCIM", path: "/sdcard/DCIM", kind: "directory", modified: "2026-10-27 09:35" },
+      { name: "photo.jpg", path: "/sdcard/photo.jpg", kind: "file", size: 53248, modified: "2026-10-27 09:35" },
+      { name: "read me.txt", path: "/sdcard/read me.txt", kind: "file", size: 12, modified: "2026-10-27 09:35" },
     ]);
   });
 
   it("skips the total and blank lines, and drops a symlink's target", () => {
     const output = "total 0\n\nlrwxrwxrwx 1 root root 21 2026-10-27 09:35 notes.md -> /sdcard/a.md\n";
     expect(parseAndroidListing(output, "/sdcard/Docs")).toEqual([
-      { name: "notes.md", path: "/sdcard/Docs/notes.md", kind: "file" },
+      { name: "notes.md", path: "/sdcard/Docs/notes.md", kind: "file", modified: "2026-10-27 09:35" },
     ]);
   });
 });
@@ -58,6 +59,11 @@ describe("android adb calls", () => {
     expect(run).toHaveBeenCalledWith(["-s", "SER1", "pull", "/sdcard/DCIM", "C:/dest"], { timeoutMs: 600_000 });
     await pushAndroidPath(run, "SER1", "C:/dest/a.txt", "/sdcard/Docs");
     expect(run).toHaveBeenCalledWith(["-s", "SER1", "push", "C:/dest/a.txt", "/sdcard/Docs"], { timeoutMs: 600_000 });
+    await removeAndroidFile(run, "SER1", "/sdcard/a b'c.txt");
+    expect(run).toHaveBeenCalledWith(
+      ["-s", "SER1", "shell", "rm", "-f", String.raw`'/sdcard/a b'\''c.txt'`],
+      { timeoutMs: 15_000 },
+    );
   });
 
   it("reads a file head and whole file through exec-out", async () => {

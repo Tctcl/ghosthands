@@ -10,6 +10,9 @@ import type {
   ClearTextRequest,
   ClipboardResponse,
   CloseRoomRequest,
+  CopyFileResponse,
+  CopyFileToPcRequest,
+  CopyFileToPhoneRequest,
   DeleteMacroRequest,
   DevicesResponse,
   EmulatorCreateRequest,
@@ -23,6 +26,8 @@ import type {
   JsonObject,
   KeyRequest,
   LaunchAppRequest,
+  ListFilesQuery,
+  ListFilesResponse,
   LogcatQuery,
   LogcatResponse,
   LongPressRequest,
@@ -38,6 +43,8 @@ import type {
   PackagesQuery,
   PackagesResponse,
   PullFolderRequest,
+  ReadFileQuery,
+  ReadFileResponse,
   RehearsalRunRequest,
   RoomsResponse,
   RunMacroRequest,
@@ -740,6 +747,28 @@ export class Ghosthands {
 
   waitForNotification(request: WaitForNotificationRequest = {}): Promise<WaitForNotificationResponse> {
     return this.postJson<WaitForNotificationResponse>("/api/v1/wait-for-notification", request);
+  }
+
+  listFiles(options: ListFilesQuery = {}): Promise<ListFilesResponse> {
+    return this.getJson<ListFilesResponse>("/api/v1/files", {
+      serial: options.serial,
+      path: options.path,
+    });
+  }
+
+  readFile(options: ReadFileQuery): Promise<ReadFileResponse> {
+    return this.getJson<ReadFileResponse>("/api/v1/read-file", {
+      serial: options.serial,
+      path: options.path,
+    });
+  }
+
+  copyFileToPc(request: CopyFileToPcRequest): Promise<CopyFileResponse> {
+    return this.postJson<CopyFileResponse>("/api/v1/copy-file-to-pc", request);
+  }
+
+  copyFileToPhone(request: CopyFileToPhoneRequest): Promise<CopyFileResponse> {
+    return this.postJson<CopyFileResponse>("/api/v1/copy-file-to-phone", request);
   }
 
   listMacros(): Promise<MacrosResponse> {

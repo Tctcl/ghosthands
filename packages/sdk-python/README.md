@@ -61,6 +61,8 @@ Every endpoint in `docs/api/openapi.yaml` has a method:
 | `list_packages(serial=None, ...)`        | `GET /api/v1/packages`       |
 | `logcat(...)`                            | `GET /api/v1/logcat`         |
 | `get_clipboard(serial=None)`             | `GET /api/v1/clipboard`      |
+| `list_files(serial=None, path=None)`     | `GET /api/v1/files`          |
+| `read_file(path, serial=None)`           | `GET /api/v1/read-file`      |
 | `tap(x, y, ...)`                         | `POST /api/v1/tap`           |
 | `tap_element(index=None, ...)`           | `POST /api/v1/tap-element`   |
 | `wait_for_element(...)`                  | `POST /api/v1/wait-for-element` |
@@ -76,6 +78,8 @@ Every endpoint in `docs/api/openapi.yaml` has a method:
 | `install_apk(path, ...)`                 | `POST /api/v1/install-apk`   |
 | `clear_app_data(package, ...)`           | `POST /api/v1/clear-app-data` |
 | `set_clipboard(text, ...)`               | `POST /api/v1/clipboard`     |
+| `copy_file_to_pc(path, serial=None)`     | `POST /api/v1/copy-file-to-pc` |
+| `copy_file_to_phone(...)`                | `POST /api/v1/copy-file-to-phone` |
 
 Action methods use keyword arguments for optional fields, such as
 `then_ui_tree`, `duration_ms`, `serial` and `third_party_only`. Responses are

@@ -59,6 +59,8 @@ The client covers these endpoints:
 | `listPackages(options)`      | `GET /api/v1/packages`      |
 | `logcat(query)`              | `GET /api/v1/logcat`        |
 | `getClipboard(options)`      | `GET /api/v1/clipboard`     |
+| `listFiles(query)`           | `GET /api/v1/files`         |
+| `readFile(query)`            | `GET /api/v1/read-file`     |
 | `tap(request)`               | `POST /api/v1/tap`          |
 | `tapElement(request)`        | `POST /api/v1/tap-element`  |
 | `waitForElement(request)`    | `POST /api/v1/wait-for-element` |
@@ -74,6 +76,8 @@ The client covers these endpoints:
 | `installApk(request)`        | `POST /api/v1/install-apk`  |
 | `clearAppData(request)`      | `POST /api/v1/clear-app-data` |
 | `setClipboard(request)`      | `POST /api/v1/clipboard`    |
+| `copyFileToPc(request)`      | `POST /api/v1/copy-file-to-pc` |
+| `copyFileToPhone(request)`   | `POST /api/v1/copy-file-to-phone` |
 | `listMacros()`               | `GET /api/v1/macros`        |
 | `runMacro(request)`          | `POST /api/v1/run-macro`    |
 | `saveMacro(request)`         | `POST /api/v1/save-macro`   |

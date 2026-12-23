@@ -21,6 +21,7 @@ const CAPABILITY_ORDER: readonly AgentCapability[] = [
   "control",
   "clipboard",
   "notifications",
+  "files",
   "front_camera",
   "back_camera",
   "mic",
@@ -39,6 +40,8 @@ function capabilityLabel(capability: AgentCapability): string {
       return "Clipboard";
     case "notifications":
       return "Notifications";
+    case "files":
+      return "Files";
     case "front_camera":
       return "Front camera";
     case "back_camera":
@@ -662,7 +665,7 @@ export function AgentsPermissionsSettings({
 
       <div className="settings-always-ask" role="note">
         <Icon name="shield" size="sm" />
-        <span>Flash, unlock, wipe and file writes always ask.</span>
+        <span>Flash, unlock and wipe always ask.</span>
       </div>
 
       <p className="small muted">

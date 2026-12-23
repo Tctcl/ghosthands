@@ -109,6 +109,11 @@ function promptCopy(prompt: PermissionPrompt): { readonly title: string; readonl
         title: `${prompt.agentName} wants to read the notifications of ${prompt.deviceName}`,
         body: "It can read all notifications on this phone, including messages and login codes. Allow lasts until Ghosthands quits.",
       };
+    case "files":
+      return {
+        title: `${prompt.agentName} wants to use files on ${prompt.deviceName}`,
+        body: "It can read files in this phone's shared storage, such as photos and downloads, and copy files to it. Copies on this PC stay in the Ghosthands folder in Downloads. Allow lasts until Ghosthands quits.",
+      };
     case "rescue":
       return {
         title: `${prompt.agentName} wants to use the rescue tools on ${prompt.deviceName}`,

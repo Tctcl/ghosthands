@@ -27,6 +27,8 @@ function capabilityWords(capability: AgentCapability): string {
       return "clipboard";
     case "notifications":
       return "notifications";
+    case "files":
+      return "files";
     case "rescue":
       return "rescue tools";
     case "admin":

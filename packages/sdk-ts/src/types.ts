@@ -346,6 +346,65 @@ export interface SetClipboardRequest extends SerialQuery {
   readonly text: string;
 }
 
+export interface FileEntry {
+  readonly name: string;
+  readonly path: string;
+  readonly kind: "file" | "directory";
+  readonly size?: number;
+  readonly modified?: string;
+}
+
+export interface ListFilesQuery extends SerialQuery {
+  readonly path?: string;
+}
+
+export interface ListFilesResponse {
+  readonly device: Device;
+  readonly path: string;
+  readonly entries: readonly FileEntry[];
+  readonly truncated: boolean;
+}
+
+export interface ReadFileQuery extends SerialQuery {
+  readonly path: string;
+}
+
+export type ReadFileResponse =
+  | {
+      readonly device: Device;
+      readonly path: string;
+      readonly kind: "text";
+      readonly text: string;
+      readonly size?: number;
+    }
+  | {
+      readonly device: Device;
+      readonly path: string;
+      readonly kind: "image";
+      readonly mimeType: string;
+      readonly data: string;
+      readonly size?: number;
+    };
+
+export interface CopyFileToPcRequest extends SerialQuery {
+  readonly path: string;
+}
+
+export interface CopyFileToPhoneRequest extends SerialQuery {
+  readonly file?: string;
+  readonly text?: string;
+  readonly name?: string;
+  readonly path?: string;
+  readonly overwrite?: boolean;
+}
+
+export interface CopyFileResponse {
+  readonly device: Device;
+  readonly path: string;
+  readonly name: string;
+  readonly size: number;
+}
+
 export interface NormalizedPoint {
   readonly x: number;
   readonly y: number;

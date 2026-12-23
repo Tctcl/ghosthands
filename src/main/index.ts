@@ -1483,6 +1483,7 @@ hub = new AgentHub({
   control,
   pins: devicePinStore,
   evidence: evidenceStore,
+  downloadsDir: app.getPath("downloads"),
 });
 
 handleTokenCreated = () => hub.notifyState();

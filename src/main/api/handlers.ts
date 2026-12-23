@@ -179,6 +179,41 @@ function formatResponse(actionId: string, result: unknown): ApiResponse {
         body: shot.jpeg,
       };
     }
+    case "read_file": {
+      const file = result as
+        | {
+            readonly device: Device;
+            readonly path: string;
+            readonly kind: "text";
+            readonly text: string;
+            readonly size: number;
+          }
+        | {
+            readonly device: Device;
+            readonly path: string;
+            readonly kind: "image";
+            readonly mimeType: string;
+            readonly data: Uint8Array;
+            readonly size: number;
+          };
+      if (file.kind === "text") {
+        return jsonResponse(200, {
+          device: file.device,
+          path: file.path,
+          kind: "text",
+          text: file.text,
+          size: file.size,
+        });
+      }
+      return jsonResponse(200, {
+        device: file.device,
+        path: file.path,
+        kind: "image",
+        mimeType: file.mimeType,
+        data: Buffer.from(file.data).toString("base64"),
+        size: file.size,
+      });
+    }
     case "export_macro": {
       const macro = (result as { macro: Macro }).macro;
       return {

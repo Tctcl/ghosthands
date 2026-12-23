@@ -87,7 +87,8 @@ Set `GHOSTHANDS_MCP_URL` when Ghosthands uses another port.
   cursor, and gives each agent a colour.
 - **Permissions.** Granting happens per agent and per device, for **view** (screenshot, screen_state, ui_tree, find_element,
   wait_for_element, list_packages and logcat), **control** (input, launching apps, install_apk and clear_app_data) and a
-  separate **clipboard** permission for reading and setting the phone's clipboard. Camera tools ask separately for
+  separate **clipboard** permission for reading and setting the phone's clipboard. A separate **files** permission covers
+  reading and copying files on the phone. Camera tools ask separately for
   front camera, back camera, microphone or device audio permission. Control includes view. The first time
   an agent uses one, the app asks you. **Allow** lasts until the app quits; **Always allow for this device** is remembered
   across restarts and appears in the Agents card under **Saved permissions**, where you can revoke it. You can use this to
@@ -161,5 +162,16 @@ There is no raw shell tool. `install_apk`, `clear_app_data` and `logcat` are fix
 ## Notifications
 
 `list_notifications` returns the phone's current notifications newest first, with optional `package` and `limit` (1 to 50, default 20). Each entry has `key`, `package`, `title`, `text`, `time` and `ongoing`. `wait_for_notification` waits up to `timeout_ms` (1000 to 50000, default 30000) for a notification posted or updated after the call started, optionally filtered by `package` and by `contains` (matches the title or text, ignoring case); a timeout returns `found: false`. Both use `dumpsys notification --noredact`, need the separate **notifications** permission, and never write notification contents to the activity timeline or action log.
+
+## Phone files
+
+With the separate **files** permission, agents can work with files in the phone's shared storage:
+
+- `list_files` lists up to 500 entries under `/sdcard` (with name, path, kind, size and modified time) and marks when the list is truncated.
+- `read_file` returns a text file up to 200 KB as text, or an image up to 4 MB as an image with its MIME type. Larger files and other kinds point to `copy_file_to_pc`.
+- `copy_file_to_pc` copies one file up to 2 GB into the `Ghosthands` folder in your Downloads folder and returns its full path. It cleans phone names for Windows and never replaces a PC file; a name clash gets ` (2)`.
+- `copy_file_to_phone` copies a plain file name from that `Ghosthands` folder, or text with a name, into a folder on the phone (default `/sdcard/Download`). An existing target fails unless `overwrite` is true.
+
+Paths on the phone must stay under `/sdcard`. On the PC, only plain file names inside `Ghosthands` are accepted; links that lead out are refused. File tools cannot delete, move or rename files. The activity timeline records the file name and direction, never the file contents. Pause, a disconnect or an adb timeout stops a running copy and removes the half-written file. A file being replaced stays as it was until the new copy is complete.
 
 Next: [Architecture](../architecture/).
