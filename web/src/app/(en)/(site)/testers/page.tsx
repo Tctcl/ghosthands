@@ -1,11 +1,12 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { alternates } from '@/lib/language';
 import { repoUrl } from '@/lib/shared';
 
 export const metadata: Metadata = {
   title: 'Testers wanted for the alpha',
   description: 'Ghosthands has been tested on two Android phones. Try it on yours and tell us what works and what breaks. No code needed.',
-  alternates: { canonical: '/testers/', languages: { en: '/testers/', de: '/de/testers/', 'x-default': '/testers/' } },
+  alternates: alternates('en', '/testers/'),
 };
 
 const deviceReport = `${repoUrl}/issues/new?template=device_report.yml`;

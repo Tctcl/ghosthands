@@ -1,14 +1,15 @@
 import { version } from '@/data/release';
-import { repoUrl, siteUrl, summary } from '@/lib/shared';
+import type { Language } from '@/lib/language';
+import { repoUrl, siteUrl, summary, summaryDe } from '@/lib/shared';
 
 /** Facts about the app for search engines (schema.org). No ratings: there are none. */
-export function AppData() {
+export function AppData({ language = 'en' }: { language?: Language }) {
   const data = {
     '@context': 'https://schema.org',
     '@type': 'SoftwareApplication',
     name: 'Ghosthands',
     url: `${siteUrl}/`,
-    description: summary,
+    description: language === 'de' ? summaryDe : summary,
     applicationCategory: 'UtilitiesApplication',
     operatingSystem: 'Windows 10, Windows 11, Linux',
     softwareVersion: version,

@@ -79,7 +79,7 @@ die Einrichtung stehen unter [Agent verbinden](../agents/).
 
 - Status: **Gebaut, noch nicht auf echten Geräten getestet**, sofern unten nichts anderes steht. Heute getestet: Live-Bildschirm,
   Tippen, Scrollen, Tastatureingabe und Zwischenablage auf einem Pixel 7 Pro und dem Android-Emulator (2026-12-21)
-  sowie MCP-Agentenverbindung, Rechte-Abfrage und Pending-Ablauf auf dem Android-Emulator (2026-12-21).
+  sowie MCP-Agentenverbindung, Rechte-Abfrage und Ablauf bei offenen Anfragen auf dem Android-Emulator (2026-12-21).
 - Script-API: eine lokale HTTP-API neben MCP auf `127.0.0.1` für Skripte, mit demselben Token, Rechten, Cursorn, Pause
   und Aktionsprotokoll. Die TypeScript- und Python-SDKs liegen in `packages/` und sind noch nicht veröffentlicht. Das
   TypeScript-Paket bringt `ghosthands-run` mit, einen Testläufer für gespeicherte Makros und SDK-Testdateien, der

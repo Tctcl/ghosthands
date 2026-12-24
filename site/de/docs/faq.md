@@ -116,7 +116,7 @@ und was nie, steht unter [Sicherheit](../security/).
 ## Wann sind die geplanten Funktionen fertig?
 
 Es gibt keine Termine. Ghosthands steht noch am Anfang und ändert sich oft. Die Statustabelle auf der
-Dokumentations-Startseite und der Stand auf der [Website](https://ghosthands.top/status/) zeigen, was getestet ist,
+Dokumentations-Startseite und der Stand auf der [Website](https://ghosthands.top/de/status/) zeigen, was getestet ist,
 was gebaut aber noch nicht auf echten Geräten getestet ist und was geplant ist. Alpha-Installer gibt es auf GitHub Releases, Pakete kommen mit 1.0. Siehe
 [Installation](../install/).
 

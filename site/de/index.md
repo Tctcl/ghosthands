@@ -10,7 +10,7 @@ hero:
       link: ./docs/getting-started/
       icon: right-arrow
     - text: Website
-      link: https://ghosthands.top
+      link: https://ghosthands.top/de/
       icon: right-arrow
       variant: minimal
 ---
@@ -19,7 +19,7 @@ Mit Ghosthands bedienst du dein Android-Handy vom PC aus: mit Maus und Tastatur,
 Auch KI-Agenten können es über MCP bedienen. Dabei gilt eine Regel: Nichts passiert heimlich, du siehst immer, wer
 gerade etwas tut.
 
-Die Übersicht und Screenshots findest du auf der [Ghosthands-Website](https://ghosthands.top).
+Die Übersicht und Screenshots findest du auf der [Ghosthands-Website](https://ghosthands.top/de/).
 
 :::caution
 Alpha, nur für Android: Manches geht noch kaputt, und vieles ändert sich ohne Ankündigung.

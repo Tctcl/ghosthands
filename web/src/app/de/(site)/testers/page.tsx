@@ -1,12 +1,13 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { linuxFiles, version, windowsFiles } from '@/data/release';
+import { alternates } from '@/lib/language';
 import { repoUrl } from '@/lib/shared';
 
 export const metadata: Metadata = {
   title: 'Tester gesucht für die Alpha',
   description: 'Ghosthands bringt dein Android-Handy auf den PC und lief bisher auf zwei Handys. Probier es auf deinem aus und sag uns, was klappt und was nicht.',
-  alternates: { canonical: '/de/testers/', languages: { en: '/testers/', de: '/de/testers/', 'x-default': '/testers/' } },
+  alternates: alternates('de', '/testers/'),
 };
 
 const deviceReport = `${repoUrl}/issues/new?template=device_report_de.yml`;

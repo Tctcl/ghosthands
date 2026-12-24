@@ -1,27 +1,33 @@
 import type { BaseLayoutProps } from 'fumadocs-ui/layouts/shared';
 import { Hand } from '@/components/hand';
-import { useCases } from '@/data/use-cases';
+import { LanguageLink } from '@/components/language-link';
+import { useCasesIn } from '@/data/local';
+import { localPath, type Language } from './language';
 import { repoUrl } from './shared';
 
-export function baseOptions(): BaseLayoutProps {
+export function baseOptions(language: Language): BaseLayoutProps {
   return {
-    nav: { title: <span className="brand"><Hand size={26} /> Ghosthands</span> },
+    nav: { title: <span className="brand"><Hand size={26} /> Ghosthands</span>, url: localPath(language, '/') },
     githubUrl: repoUrl,
   };
 }
 
-export const siteLinksDe: BaseLayoutProps['links'] = [
-  { text: 'Tester werden', url: '/de/testers/' },
-  { text: 'Doku', url: '/de/docs/' },
-  { text: 'English', url: '/' },
-];
+const labels = {
+  en: { jobs: 'What it does', devices: 'Devices', status: 'Status', compare: 'Compare', docs: 'Docs', testers: 'Become a tester', download: 'Download' },
+  de: { jobs: 'Was es kann', devices: 'Geräte', status: 'Stand', compare: 'Vergleich', docs: 'Doku', testers: 'Tester werden', download: 'Download' },
+};
 
-export const siteLinks: BaseLayoutProps['links'] = [
-  { type: 'menu', text: 'What it does', items: useCases.map((item) => ({ text: item.nav, description: item.title, url: `/${item.slug}/` })) },
-  { text: 'Devices', url: '/devices/' },
-  { text: 'Status', url: '/status/' },
-  { text: 'Compare', url: '/compare/' },
-  { text: 'Docs', url: '/docs/' },
-  { text: 'Become a tester', url: '/testers/' },
-  { text: 'Download', url: '/download/' },
-];
+export function siteLinks(language: Language): NonNullable<BaseLayoutProps['links']> {
+  const text = labels[language];
+  const to = (path: string) => localPath(language, path);
+  return [
+    { type: 'menu', text: text.jobs, items: useCasesIn(language).map((item) => ({ text: item.nav, description: item.title, url: to(`/${item.slug}/`) })) },
+    { text: text.devices, url: to('/devices/') },
+    { text: text.status, url: to('/status/') },
+    { text: text.compare, url: to('/compare/') },
+    { text: text.docs, url: to('/docs/') },
+    { text: text.testers, url: to('/testers/') },
+    { text: text.download, url: to('/download/') },
+    { type: 'custom', children: <LanguageLink /> },
+  ];
+}

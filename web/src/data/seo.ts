@@ -3,6 +3,7 @@
 
 /** Start page. Other titles get "| Ghosthands" added. */
 export const homeTitle = 'Ghosthands: control your Android phone from your PC';
+export const homeTitleDe = 'Ghosthands: dein Android-Handy vom PC aus steuern';
 
 export const pageTitles: Record<string, string> = {
   use: 'Control your Android phone from your PC',

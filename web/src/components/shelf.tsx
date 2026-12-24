@@ -1,6 +1,8 @@
 'use client';
 import { useState } from 'react';
-import { devices, type DeviceKind } from '@/data/features';
+import type { DeviceKind } from '@/data/features';
+import { devicesIn } from '@/data/local';
+import type { Language } from '@/lib/language';
 import { Hand } from './hand';
 
 // Generic drawings on purpose: no real product shapes or logos.
@@ -77,14 +79,15 @@ const drawings: Record<DeviceKind, { w: number; h: number; art: React.ReactNode 
   },
 };
 
-export function Shelf() {
+export function Shelf({ language = 'en' }: { language?: Language }) {
+  const devices = devicesIn(language);
   const [kind, setKind] = useState<DeviceKind>('phone');
   const current = devices.find((device) => device.kind === kind) ?? devices[0];
 
   return (
     <div className="shelf">
       <div className="shelf__scroll">
-        <div className="shelf__row" role="group" aria-label="Devices on the shelf">
+        <div className="shelf__row" role="group" aria-label={language === 'de' ? 'Geräte im Regal' : 'Devices on the shelf'}>
           {devices.map((device) => {
             const { w, h, art } = drawings[device.kind];
             return (

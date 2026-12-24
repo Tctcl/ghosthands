@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
+import type { Language } from '@/lib/language';
 import { Hand } from './hand';
 
 const agents = [
@@ -8,7 +9,13 @@ const agents = [
   { name: 'opencode', color: 'var(--agent-4)' },
 ];
 
-export function PauseDemo() {
+const texts = {
+  en: { resume: 'Resume agents', pause: 'Pause all agents', ctrl: 'Ctrl', paused: 'Paused. Nothing moves.', working: 'Three agents working', note: 'Drawing, not the app. The shortcut works here too.' },
+  de: { resume: 'Agenten weitermachen lassen', pause: 'Alle Agenten pausieren', ctrl: 'Strg', paused: 'Pausiert. Nichts bewegt sich.', working: 'Drei Agenten arbeiten', note: 'Zeichnung, nicht die App. Das Tastenkürzel klappt auch hier.' },
+};
+
+export function PauseDemo({ language = 'en' }: { language?: Language }) {
+  const text = texts[language];
   const [paused, setPaused] = useState(false);
 
   useEffect(() => {
@@ -37,11 +44,11 @@ export function PauseDemo() {
       </div>
       <div className="pause__bar">
         <button type="button" className="btn btn--primary" aria-pressed={paused} onClick={() => setPaused(!paused)}>
-          {paused ? 'Resume agents' : 'Pause all agents'}
+          {paused ? text.resume : text.pause}
         </button>
-        <span><kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>P</kbd></span>
-        <span className="pause__state" aria-live="polite">{paused ? 'Paused. Nothing moves.' : 'Three agents working'}</span>
-        <span className="fine">Drawing, not the app. The shortcut works here too.</span>
+        <span><kbd>{text.ctrl}</kbd> <kbd>Alt</kbd> <kbd>P</kbd></span>
+        <span className="pause__state" aria-live="polite">{paused ? text.paused : text.working}</span>
+        <span className="fine">{text.note}</span>
       </div>
     </div>
   );

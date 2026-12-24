@@ -3,19 +3,19 @@ import { DocsBody, DocsDescription, DocsPage, DocsTitle } from 'fumadocs-ui/layo
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import type { ReactNode } from 'react';
+import { LanguageLink } from '@/components/language-link';
 import { getMDXComponents } from '@/components/mdx';
 import { docTitles } from '@/data/seo';
+import type { Language } from '@/lib/language';
 import { baseOptions } from '@/lib/layout.shared';
 import { repoUrl } from '@/lib/shared';
 import { docs, docsDe } from '@/lib/source';
 
-type Language = 'en' | 'de';
 const sources = { en: docs, de: docsDe };
 
 export function DocsShell({ language, children }: { language: Language; children: ReactNode }) {
-  const other = language === 'en' ? { text: 'Deutsch', url: '/de/docs/' } : { text: 'English', url: '/docs/' };
   return (
-    <DocsLayout tree={sources[language].getPageTree()} links={[other]} {...baseOptions()}>
+    <DocsLayout tree={sources[language].getPageTree()} links={[{ type: 'custom', children: <LanguageLink /> }]} {...baseOptions(language)}>
       {children}
     </DocsLayout>
   );

@@ -64,7 +64,7 @@ Jede Anfrage an MCP und die Script-API durchläuft vor dem Handler denselben Gua
 Diese Prüfungen gelten für den MCP-Endpunkt und für jeden Endpunkt der Script-API. Ungültiges JSON und falsche
 Query-Werte werden abgelehnt, bevor ein Gerät berührt wird.
 
-## Rechte und der Pending-Ablauf
+## Rechte und der Ablauf bei offenen Anfragen
 
 Rechte werden pro Agent, pro Gerät und pro Fähigkeit erteilt. Die Fähigkeiten sind:
 

@@ -1,9 +1,10 @@
-import { more } from '@/data/more';
+import { moreIn } from '@/data/local';
+import type { Language } from '@/lib/language';
 
-export function More() {
+export function More({ language = 'en' }: { language?: Language }) {
   return (
     <div className="more">
-      {more.map((group) => (
+      {moreIn(language).map((group) => (
         <section key={group.title}>
           <h3>{group.title}</h3>
           <dl>

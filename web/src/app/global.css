@@ -385,3 +385,6 @@ code, kbd, pre { font-family: var(--mono); }
 @media (prefers-reduced-motion: reduce) {
   .shelf__hand, .pause__cursor, .patch path, .meter i { animation: none !important; }
 }
+
+.language { color: var(--muted); font-size: 0.875rem; padding: 0.5rem; }
+.language:hover { color: var(--ink); }

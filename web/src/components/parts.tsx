@@ -1,85 +1,73 @@
 import Link from 'next/link';
-import { statusLabel, type Status } from '@/data/features';
-import { useCases } from '@/data/use-cases';
+import type { Status } from '@/data/features';
+import { statusLabelIn, useCasesIn } from '@/data/local';
+import { localPath, type Language } from '@/lib/language';
 import { imprintUrl, repoUrl } from '@/lib/shared';
 import { Hand } from './hand';
 
-export function StatusChip({ status }: { status: Status }) {
-  return <span className="chip" data-status={status}>{statusLabel[status]}</span>;
+export function StatusChip({ status, language = 'en' }: { status: Status; language?: Language }) {
+  return <span className="chip" data-status={status}>{statusLabelIn(language)[status]}</span>;
 }
 
 /** Holds the place of a real recording. Swap for a video or image once it exists; never for a mockup. */
-export function Placeholder({ shot, ratio = 'wide' }: { shot: string; ratio?: 'wide' | 'tall' | 'square' }) {
+export function Placeholder({ shot, ratio = 'wide', language = 'en' }: { shot: string; ratio?: 'wide' | 'tall' | 'square'; language?: Language }) {
   return (
     <figure className="placeholder" data-ratio={ratio}>
       <Hand size={40} color="var(--line)" />
       <figcaption>
-        <span className="label">Placeholder: recording to come</span>
+        <span className="label">{language === 'de' ? 'Platzhalter: Aufnahme folgt' : 'Placeholder: recording to come'}</span>
         {shot}
       </figcaption>
     </figure>
   );
 }
 
-export function Footer() {
-  return (
-    <footer className="foot">
-      <div className="wrap foot__grid">
-        <div>
-          <p className="foot__brand"><Hand size={28} /> Ghosthands</p>
-          <p className="fine">Free and open source under the MIT licence. Built on scrcpy&apos;s server by Genymobile and Romain Vimont (Apache-2.0).</p>
-        </div>
-        <nav aria-label="What it does">
-          <p className="label">What it does</p>
-          {useCases.map((item) => <Link key={item.slug} href={`/${item.slug}/`}>{item.nav}</Link>)}
-        </nav>
-        <nav aria-label="Project">
-          <p className="label">Project</p>
-          <Link href="/devices/">Devices</Link>
-          <Link href="/status/">Status</Link>
-          <Link href="/download/">Download</Link>
-          <Link href="/testers/">Become a tester</Link>
-          <Link href="/docs/">Docs</Link>
-          <Link href="/de/docs/">Doku auf Deutsch</Link>
-          <Link href="/de/testers/">Tester werden (Deutsch)</Link>
-          <Link href="/compare/">Compared with other tools</Link>
-        </nav>
-        <nav aria-label="Elsewhere">
-          <p className="label">Elsewhere</p>
-          <a href={repoUrl}>GitHub</a>
-          <a href="https://ko-fi.com/tctcl">Support on Ko-fi</a>
-          <Link href="/privacy/">Privacy</Link>
-          <a href={imprintUrl}>Impressum</a>
-        </nav>
-      </div>
-      <p className="wrap fine">© 2026 Luke Hohlin (<a href="https://tctcl.de/">tctcl</a>). A <a href="https://tctcl.dev/">Tctcl Labs</a> release.</p>
-    </footer>
-  );
-}
+const footer = {
+  en: {
+    about: 'Free and open source under the MIT licence. Built on scrcpy\'s server by Genymobile and Romain Vimont (Apache-2.0).',
+    jobs: 'What it does', project: 'Project', devices: 'Devices', status: 'Status', download: 'Download', testers: 'Become a tester', docs: 'Docs', compare: 'Compared with other tools',
+    other: 'Diese Website auf Deutsch', elsewhere: 'Elsewhere', kofi: 'Support on Ko-fi', privacy: 'Privacy', release: <>A <a href="https://tctcl.dev/">Tctcl Labs</a> release.</>,
+  },
+  de: {
+    about: 'Kostenlos und Open Source unter der MIT-Lizenz. Nutzt den Server von scrcpy von Genymobile und Romain Vimont (Apache-2.0).',
+    jobs: 'Was es kann', project: 'Projekt', devices: 'Geräte', status: 'Stand', download: 'Download', testers: 'Tester werden', docs: 'Doku', compare: 'Vergleich mit anderen Programmen',
+    other: 'This website in English', elsewhere: 'Mehr', kofi: 'Auf Ko-fi unterstützen', privacy: 'Datenschutz', release: <>Ein Projekt von <a href="https://tctcl.dev/">Tctcl Labs</a>.</>,
+  },
+};
 
-export function FooterDe() {
+export function Footer({ language = 'en' }: { language?: Language }) {
+  const text = footer[language];
+  const to = (path: string) => localPath(language, path);
   return (
     <footer className="foot">
       <div className="wrap foot__grid">
         <div>
           <p className="foot__brand"><Hand size={28} /> Ghosthands</p>
-          <p className="fine">Kostenlos und Open Source unter der MIT-Lizenz. Nutzt den Server von scrcpy von Genymobile und Romain Vimont (Apache-2.0).</p>
+          <p className="fine">{text.about}</p>
+          <p className="fine"><Link href={language === 'de' ? '/' : '/de/'} lang={language === 'de' ? 'en' : 'de'}>{text.other}</Link></p>
         </div>
-        <nav aria-label="Projekt">
-          <p className="label">Projekt</p>
-          <Link href="/de/testers/">Tester werden</Link>
-          <Link href="/de/docs/">Doku</Link>
-          <Link href="/">Website auf Englisch</Link>
+        <nav aria-label={text.jobs}>
+          <p className="label">{text.jobs}</p>
+          {useCasesIn(language).map((item) => <Link key={item.slug} href={to(`/${item.slug}/`)}>{item.nav}</Link>)}
         </nav>
-        <nav aria-label="Mehr">
-          <p className="label">Mehr</p>
+        <nav aria-label={text.project}>
+          <p className="label">{text.project}</p>
+          <Link href={to('/devices/')}>{text.devices}</Link>
+          <Link href={to('/status/')}>{text.status}</Link>
+          <Link href={to('/download/')}>{text.download}</Link>
+          <Link href={to('/testers/')}>{text.testers}</Link>
+          <Link href={to('/docs/')}>{text.docs}</Link>
+          <Link href={to('/compare/')}>{text.compare}</Link>
+        </nav>
+        <nav aria-label={text.elsewhere}>
+          <p className="label">{text.elsewhere}</p>
           <a href={repoUrl}>GitHub</a>
-          <a href="https://ko-fi.com/tctcl">Auf Ko-fi unterstützen</a>
-          <Link href="/privacy/#deutsch">Datenschutz</Link>
+          <a href="https://ko-fi.com/tctcl">{text.kofi}</a>
+          <Link href={language === 'de' ? '/privacy/#deutsch' : '/privacy/'}>{text.privacy}</Link>
           <a href={imprintUrl}>Impressum</a>
         </nav>
       </div>
-      <p className="wrap fine">© 2026 Luke Hohlin (<a href="https://tctcl.de/">tctcl</a>)</p>
+      <p className="wrap fine">© 2026 Luke Hohlin (<a href="https://tctcl.de/">tctcl</a>). {text.release}</p>
     </footer>
   );
 }

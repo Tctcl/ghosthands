@@ -2,8 +2,9 @@ import type { Metadata, Viewport } from 'next';
 import localFont from 'next/font/local';
 import type { ReactNode } from 'react';
 import { Provider } from '@/components/provider';
-import { siteUrl, summary } from '@/lib/shared';
-import { homeTitle } from '@/data/seo';
+import type { Language } from '@/lib/language';
+import { siteUrl, summary, summaryDe } from '@/lib/shared';
+import { homeTitle, homeTitleDe } from '@/data/seo';
 import '@/app/global.css';
 
 const display = localFont({ src: '../fonts/bricolage-grotesque-latin-wght-normal.woff2', variable: '--font-bricolage', weight: '200 800' });
@@ -19,6 +20,8 @@ export const metadata: Metadata = {
   twitter: { card: 'summary_large_image' },
 };
 
+export const metadataDe: Metadata = { ...metadata, title: { default: homeTitleDe, template: '%s | Ghosthands' }, description: summaryDe, openGraph: { ...metadata.openGraph, locale: 'de_DE' } };
+
 export const viewport: Viewport = {
   themeColor: [
     { media: '(prefers-color-scheme: dark)', color: '#0f1115' },
@@ -27,11 +30,11 @@ export const viewport: Viewport = {
 };
 
 /** The outer page. Each language has its own root layout, so <html lang> is right for search engines and screen readers. */
-export function Root({ language, children }: { language: 'en' | 'de'; children: ReactNode }) {
+export function Root({ language, children }: { language: Language; children: ReactNode }) {
   return (
     <html lang={language} className={`${display.variable} ${sans.variable} ${mono.variable}`} suppressHydrationWarning>
       <body>
-        <Provider>{children}</Provider>
+        <Provider language={language}>{children}</Provider>
       </body>
     </html>
   );

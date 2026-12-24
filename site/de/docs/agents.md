@@ -10,7 +10,7 @@ Ghosthands betreibt einen MCP server innerhalb der App, nur auf `127.0.0.1`. Age
 HTTP. Über einen Cloud-Dienst läuft dabei nichts.
 
 :::note
-Getestet auf dem Android-Emulator (2026-12-21): MCP-Agentenverbindung, Rechte-Abfrage und Pending-Ablauf. Agenten-Tools,
+Getestet auf dem Android-Emulator (2026-12-21): MCP-Agentenverbindung, Rechte-Abfrage und Ablauf bei offenen Anfragen. Agenten-Tools,
 Cursor, Aktionsprotokoll, benannte Tokens, dauerhafte Freigaben, QA-Tools, Zwischenablage für Agenten und die
 Stdio-Bridge sind gebaut, aber noch nicht auf echten Geräten getestet.
 :::
