@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.1.0-alpha.4](https://github.com/Tctcl/ghosthands/compare/v0.1.0-alpha.3...v0.1.0-alpha.4) (2026-12-24)
+
+
+### Features
+
+* **ui:** add an agent sidebar, custom shortcuts and more rooms ([c5f7f9c](https://github.com/Tctcl/ghosthands/commit/c5f7f9c79eb1a628fd3b1f10f8b5f54f517c8e27))
+* **web:** add a testers page and report form in German, clearer German docs ([02332cd](https://github.com/Tctcl/ghosthands/commit/02332cd9a9a2288079386003ae5b719ef09bbaa0))
+* **web:** add the whole website in German ([f8ab928](https://github.com/Tctcl/ghosthands/commit/f8ab9280fc2f168987badf1fbb78c401ed6bf402))
+* **web:** offer the third alpha and say what the app sends ([352acf1](https://github.com/Tctcl/ghosthands/commit/352acf119dd0f9155bf8bedbd1a113580e0cca8b))
+
+
+### Bug Fixes
+
+* **doctor:** show fixed warnings on the overview sooner ([13f38a5](https://github.com/Tctcl/ghosthands/commit/13f38a5b4692850b471c6d40ba732344793e27a3))
+* **screens:** bring the picture back after the phone's screen was off ([8d48a13](https://github.com/Tctcl/ghosthands/commit/8d48a13abc10d8c789a9014fae661d8a50fb72bb))
+
 ## [0.1.0-alpha.3](https://github.com/Tctcl/ghosthands/compare/v0.1.0-alpha.2...v0.1.0-alpha.3) (2026-12-24)
 
 
