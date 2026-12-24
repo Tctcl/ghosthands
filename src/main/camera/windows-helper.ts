@@ -106,7 +106,7 @@ export class WindowsHelperCameraBackend implements VirtualCameraBackend {
       );
     }
     if (!(await this.registered(dllPath))) {
-      return this.unavailable("The virtual camera is not added to Windows yet. Choose Add virtual camera.");
+      return this.unavailable("The virtual camera is not added to Windows yet. Choose Add virtual camera on the Audio routing page, under Set up the virtual camera and mic.");
     }
     return { available: true, backend: this.kind };
   }

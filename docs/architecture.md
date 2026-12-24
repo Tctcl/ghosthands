@@ -6,7 +6,7 @@ built. Everything else is the plan, and it will change as I learn.
 Ghosthands is a desktop app that sits between Android devices and the AI
 agents that use them. One process owns every device connection and every
 stream. It shows you, live, what each agent is doing, and it hands the
-streams to agents over MCP and, later, to other programs such as OBS.
+streams to agents over MCP and to other programs such as OBS.
 
 ```
  phone(s) ──adb + scrcpy-server──▶  main process (the hub)  ──IPC──▶  window (UI)
@@ -14,7 +14,7 @@ streams to agents over MCP and, later, to other programs such as OBS.
                                      │  sessions per stream            presence, prompts
                                      │  MCP server (localhost)
                                      ▼
-                              agents (Claude Code, Codex, ...)       later: OBS, virtual camera
+                              agents (Claude Code, Codex, ...)       OBS, virtual camera
 ```
 
 ---
@@ -162,8 +162,16 @@ Then the agent works on the **main screen** instead, and the UI says so.
   running app.
 - **Built in phase 3:** `list_devices`, `screenshot`, `ui_tree`,
   `list_packages`, `tap`, `long_press`, `swipe` (slow swipes drag),
-  `type_text`, `key`, `launch_app`. No raw shell tool. Later: `open_room` /
-  `close_room`, `camera_snapshot`, `audio_clip`.
+  `type_text`, `key`, `launch_app`. No raw shell tool.
+- **Game controls:** `list_game_profiles` names the controls the user placed
+  for each app, `play_game` uses them by label, up to five fingers at once and
+  30 seconds a call (`src/shared/game-play.ts`). It refuses when another app is
+  in front, draws every control it uses, and lifts all fingers on a pause or
+  hold. Macros have the same as a `game` step.
+- **Camera and sound:** `camera_picture` returns a JPEG of a running camera and
+  never starts one. `listen` returns 1 to 30 seconds as a 16 kHz mono WAV. It
+  uses a running session with that sound, or starts audio-only mode and stops
+  it again, and never touches the PC's virtual microphone.
 
 ### As built (phase 3)
 
@@ -203,11 +211,15 @@ Then the agent works on the **main screen** instead, and the UI says so.
   with Allow once, Allow for this session and Deny.
 - **Presence is always visible.** Each tile shows a badge for every agent and
   what it is using, and a `live` badge for any mic, camera or recording. The
-  window title and the tray icon show when an agent uses the mic or a camera.
+  window title and the tray icon show when an agent uses the mic or a camera,
+  and the top bar names the agent and what it uses; a click there stops it.
 - A **pause-all hotkey** stops every agent's input at once.
 - An **audit log** records every action with agent, device, time and
   arguments (text input is redacted unless the user turns that off).
-- A device can be marked **read-only**: agents can look but not act.
+- A device can be marked **read-only** in the control menu: agents and scripts
+  can look but not act. Screen, notifications and file lists stay readable;
+  input, clipboard, camera, microphone and file changes are refused. It is
+  kept per phone in `read-only-phones.json` (`src/main/agents/read-only.ts`).
 - **As built (phase 3, extended):** capabilities are *view* (screenshot,
   ui_tree, find_element, wait_for_element, list_packages, logcat), *control*
   (input, launch_app, install_apk, clear_app_data), *clipboard* (phone
@@ -307,10 +319,25 @@ with the macro list.
 
 ---
 
-## 11. Outputs for other programs (later)
+## 11. Outputs for other programs
 
-- **OBS:** a local page per stream (camera, screen) that OBS adds as a
-  Browser Source. No driver needed.
+- **OBS:** a local page per screen and camera that OBS adds as a Browser
+  Source, `http://127.0.0.1:47110/obs/<key>/<source>`. No driver needed. The
+  page decodes the phone's own H.264, so nothing is encoded again, and it
+  waits while a source is off. Video only.
+  - The random key is what lets OBS in, since a browser source can't send a
+    token. It opens video only, never the tools. "Renew addresses" on the Audio
+    routing page replaces it and closes open streams.
+  - `MediaRelay` (`src/main/media/relay.ts`) hands video to every viewer and
+    keeps it from the last key frame on, so a late viewer has a picture at
+    once. It never starts a screen or camera. Addresses use the phone's
+    lasting id, so they survive a new Wi-Fi address. Panels show "In OBS".
+- **Combined camera:** the window draws several sources into one 1280 × 720
+  picture (`src/renderer/src/media/combined.ts`), encodes it and sends it to
+  the relay, so it is an OBS source and can be the webcam.
+- **Several cameras:** each phone has its own camera session
+  (`src/main/camera/fleet.ts`). The PC has one virtual camera: the first to
+  start keeps it until another is chosen with "Use as webcam".
 - **Virtual camera** for Discord, Teams, OBS and browsers, with full feature
   parity on Windows 10, Windows 11 and Linux:
   - **Windows 10 and 11:** a DirectShow camera filter (OBS-style) that runs
@@ -362,13 +389,13 @@ with the macro list.
 | 4     | Macros: record, edit and replay; run_macro and save_macro for agents                    | built       |
 | 5     | Rooms (virtual displays) with main-screen fallback, auto-opening tiles                  | built, untested on real hardware |
 | 6     | Cameras, mic, device audio for agents; presence badges                                  | camera and audio mode built, untested on real hardware; Windows virtual camera built, tested with OBS on Windows 11 |
-| 7     | Installers and releases (unsigned); OBS output                                          | first alpha released; OBS planned |
+| 7     | Installers and releases (unsigned); OBS output                                          | alphas released; OBS output built, tested with OBS on Windows 11 and the emulator |
 | later | Script API and typed SDKs (unpublished), game controls                           | built; game controls untested on real hardware |
 | later | Multi-phone grid and bulk macro runs                                                     | built, untested on real hardware |
 | later | Rescue: Wi-Fi pairing and devices, fastboot identify, emulator twin, rehearsal with speech, file rescue | built, untested on hardware |
 | later | Named tokens, always-allow permissions, QA tools, agent clipboard, stdio bridge         | built, untested on hardware |
 | later | Windows virtual camera (DirectShow filter on Windows 10 and 11) | built, tested with OBS on Windows 11 |
-| later | Game tools for agents                                                                    | planned       |
+| later | Game tools for agents                                                                    | built, untested on real hardware |
 | 1.1   | Bootloader and recovery wizard for Pixels                                                | planned       |
 | 2.0   | More device kinds via drivers                                                            | planned       |
 | post-1.0 | Rescue extras and Ghosthands for Android on-device app                                | planned       |
@@ -418,8 +445,8 @@ in [docs/design/ui-model.md](design/ui-model.md).
 - **Canvas.** A grid of panels per room (`src/renderer/src/canvas/`). A panel
   shows a phone screen, a virtual screen or a camera, can be moved and resized,
   and has its own menu. A saved panel waits for a click before it starts.
-- **Right sidebar (360 px).** One at a time: the agent chat, Game controls or
-  Many phones (`src/renderer/src/tools/`).
+- **Right sidebar (360 px).** One at a time: the agent chat, Game controls,
+  Many phones or Combined camera (`src/renderer/src/tools/`).
 - **Activity (collapses to one line).** One newest-first list for you, agents
   and scripts. Filters run across All, You, Agents and Scripts, and held or
   paused rows say so.
@@ -443,13 +470,14 @@ in [docs/design/ui-model.md](design/ui-model.md).
 
 | Tool or page | What it holds | Opened from |
 | --- | --- | --- |
-| **Game controls** | Profiles per app, mapping editor, input tester and saved versions. Plays on the selected phone's main screen, with the mapped controls drawn on it. Game tools for agents are planned. | A panel's menu, command bar |
+| **Game controls** | Profiles per app, mapping editor, input tester and saved versions. Plays on the selected phone's main screen, with the mapped controls drawn on it, also in the pop-out window. Agents use the same profiles. | A panel's menu, command bar |
 | **Many phones** | Tick screens by hand or by connection, run a macro on them, send your input to all of them; warnings for warm phones and low batteries. From four screens the picture gets lighter while it is open. | Button on the canvas, command bar |
+| **Combined camera** | Which screens and cameras are in the picture, the layout, use as webcam, address for OBS. | A panel's Share menu, command bar |
 | **Camera options** | Lens, resolution, frame rate, sound and live numbers, kept for the next start. | A camera panel's menu |
 | **Broken screen or touch** | Seven rescue steps: check, fastboot identify, emulator twin, rehearse, run on the phone, pair, copy files (`src/renderer/src/rescue/`). | Connect, a device's Rescue page, command bar |
 | **Device page** | Overview, doctor, files, mods, backups, rescue. | Left rail |
 | **Macros** | Record, edit, run and schedule. | Left rail |
-| **Audio routing** | Links between phones and this PC's audio devices. | Top bar, a panel's menu |
+| **Audio routing** | Links between phones and this PC's audio devices, setup of the virtual camera and mic, and the key for OBS addresses. | Top bar, a panel's menu |
 
 While input is linked to several phones or mapped to a game, that panel has a
 dashed border and says so.

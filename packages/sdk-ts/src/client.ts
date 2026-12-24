@@ -61,6 +61,11 @@ import type {
   ListDisplaysQuery,
   ListNotificationsQuery,
   ListNotificationsResponse,
+  CameraPictureQuery,
+  GameProfilesResponse,
+  ListenRequest,
+  PlayGameRequest,
+  PlayGameResponse,
   StartCameraRequest,
   StartCameraResponse,
   StartScreenRequest,
@@ -284,6 +289,35 @@ export class Ghosthands {
 
   startCamera(request: StartCameraRequest = {}): Promise<StartCameraResponse> {
     return this.postJson<StartCameraResponse>("/api/v1/start-camera", request);
+  }
+
+  /** One JPEG from a camera that is running. */
+  async cameraPicture(options: CameraPictureQuery = {}): Promise<Screenshot> {
+    const response = await this.send("GET", "/api/v1/camera-picture", {
+      query: queryString({ serial: options.serial, camera: options.camera }),
+      accept: "image/jpeg",
+    });
+    await this.check(response);
+    return {
+      data: new Uint8Array(await response.arrayBuffer()),
+      width: intHeader(response, "X-Screen-Width"),
+      height: intHeader(response, "X-Screen-Height"),
+    };
+  }
+
+  /** A WAV file with a few seconds of the phone's microphone or sound. */
+  async listen(request: ListenRequest = {}): Promise<Uint8Array> {
+    const response = await this.send("POST", "/api/v1/listen", { query: "", body: request, accept: "audio/wav" });
+    await this.check(response);
+    return new Uint8Array(await response.arrayBuffer());
+  }
+
+  listGameProfiles(): Promise<GameProfilesResponse> {
+    return this.getJson<GameProfilesResponse>("/api/v1/game-profiles");
+  }
+
+  playGame(request: PlayGameRequest): Promise<PlayGameResponse> {
+    return this.postJson<PlayGameResponse>("/api/v1/play-game", request);
   }
 
   stopCamera(request: SerialQuery = {}): Promise<StopCameraResponse> {

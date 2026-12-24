@@ -141,6 +141,22 @@ function successResponse(action: RegisteredAction): JsonValue {
       content: { "image/jpeg": { schema: { type: "string", format: "binary" } } },
     };
   }
+  if (action.id === "camera_picture") {
+    return {
+      description: "The camera picture.",
+      headers: {
+        "X-Screen-Width": { description: "Picture width in pixels.", schema: { type: "integer" } },
+        "X-Screen-Height": { description: "Picture height in pixels.", schema: { type: "integer" } },
+      },
+      content: { "image/jpeg": { schema: { type: "string", format: "binary" } } },
+    };
+  }
+  if (action.id === "listen") {
+    return {
+      description: "The recorded sound, 16 kHz mono.",
+      content: { "audio/wav": { schema: { type: "string", format: "binary" } } },
+    };
+  }
   return {
     description: action.output,
     content: {

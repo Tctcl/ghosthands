@@ -35,8 +35,7 @@ import { listDevices, type AdbRunner } from "../adb.js";
 import type { AgentHub } from "../agents/hub.js";
 import type { PhoneMicService } from "../audio/phone-mic.js";
 import type { PhoneSpeakerService } from "../audio/phone-speaker.js";
-import type { DualCameraManager } from "../camera/dual-manager.js";
-import type { CameraManager } from "../camera/manager.js";
+import type { CameraFleet, DualCameraFleet } from "../camera/fleet.js";
 import type { ScreenManager } from "../screens.js";
 import {
   AppLog,
@@ -66,8 +65,8 @@ export interface DiagnosticsDeps {
   readonly runAdb: AdbRunner;
   readonly getHub: () => AgentHub;
   readonly getScreens: () => ScreenManager;
-  readonly getCamera: () => CameraManager;
-  readonly getDualCamera: () => DualCameraManager;
+  readonly getCamera: () => CameraFleet;
+  readonly getDualCamera: () => DualCameraFleet;
   readonly getPhoneMic: () => PhoneMicService;
   readonly getPhoneSpeaker: () => PhoneSpeakerService;
   readonly pauseAllAgents: () => void;
@@ -334,7 +333,7 @@ function currentFeatures(diagnostics: DiagnosticsDeps): string[] {
   );
   add(
     safeFeature(() => {
-      return diagnostics.getDualCamera().state().running ? "Dual camera running" : undefined;
+      return diagnostics.getDualCamera().isRunning() ? "Dual camera running" : undefined;
     }),
   );
   add(

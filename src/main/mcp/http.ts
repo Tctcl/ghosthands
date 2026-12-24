@@ -18,6 +18,8 @@ export interface McpHttpOptions {
   readonly openSession: (session: AgentSession, clientName: string | undefined, close?: () => void) => void;
   readonly closeSession: (session: AgentSession) => void;
   readonly buildServer: (session: AgentSession) => McpServer;
+  /** Answers /obs/ addresses, which carry their own secret instead of an agent token. */
+  readonly obs?: (req: IncomingMessage, res: ServerResponse, url: URL) => void;
   readonly log?: (line: string) => void;
   /** Time source for idle session expiry. Defaults to Date.now. */
   readonly now?: () => number;
@@ -191,6 +193,10 @@ export function startMcpHttp(options: McpHttpOptions): Promise<Server> {
 
   async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const url = new URL(req.url ?? "/", "http://127.0.0.1");
+    if (options.obs !== undefined && url.pathname.startsWith("/obs/")) {
+      options.obs(req, res, url);
+      return;
+    }
     const isApi = url.pathname === "/api/v1" || url.pathname.startsWith("/api/v1/");
     if (!isApi && url.pathname !== "/mcp") {
       reply(res, 404, "Not found. The MCP endpoint is /mcp.");

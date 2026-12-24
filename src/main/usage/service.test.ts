@@ -99,7 +99,7 @@ function activity(service: UsageService): void {
   service.noteDevices([device]);
   service.traceScreenEvent({ kind: "status", serial: SERIAL, display: "main", status: "starting" });
   service.traceScreenEvent({ kind: "frame", serial: SERIAL, display: "main", key: true, pts: 0, data: new Uint8Array(0) });
-  service.traceCameraEvent({ kind: "status", status: "error", message: "The camera was refused" });
+  service.traceCameraEvent({ serial: SERIAL, kind: "status", status: "error", message: "The camera was refused" });
   service.uiEvent({ kind: "page_opened", page: "device" });
   service.uiEvent({ kind: "button", control: "pause-all" });
   service.hubEvent({ kind: "agent-connected", clientName: "claude-code" });

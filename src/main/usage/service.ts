@@ -95,8 +95,6 @@ export class UsageService {
   private lastSentAt: number | undefined;
   private readonly androidBySerial = new Map<string, string>();
   private readonly androidTries = new Map<string, number>();
-  /** The camera's phone, from its last state. Status events don't name it. */
-  private cameraSerial: string | undefined;
   /** Runs whose code is saved for deletion, once something of them was sent. */
   private readonly savedCodes = new Set<string>();
   private busy = false;
@@ -264,10 +262,9 @@ export class UsageService {
   }
 
   traceCameraEvent(event: CameraEvent): void {
-    if (event.kind === "state") this.cameraSerial = event.state.serial ?? this.cameraSerial;
     if (event.kind !== "status") return;
     this.withRecorder((recorder) => {
-      recorder.cameraStatus("camera", this.cameraSerial, event.status, failureCodeFor(event.message));
+      recorder.cameraStatus("camera", event.serial, event.status, failureCodeFor(event.message));
     });
   }
 

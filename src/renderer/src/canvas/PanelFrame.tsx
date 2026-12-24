@@ -10,6 +10,7 @@ import type { CameraFacing } from "../../../shared/camera.js";
 import { isReady, type Device } from "../../../shared/devices.js";
 import { MAIN_DISPLAY, type BroadcastInput } from "../../../shared/screen.js";
 import type { AppSettings } from "../../../shared/settings.js";
+import { cameraSource, screenSource } from "../../../shared/media.js";
 import { deviceColorValue, type DeviceLook } from "../../../shared/looks.js";
 import { PanelAudioButton } from "../audio/PanelAudioButton";
 import { switchDeviceKey } from "../audio/routing";
@@ -18,7 +19,8 @@ import { Icon } from "../Icons";
 import { DeviceIconGlyph } from "../settings/DeviceIcon";
 import { startedScreens } from "./started";
 import { ScreenView } from "../ScreenView";
-import type { CameraView } from "../useCamera";
+import { copyObsAddress, useInObs } from "../media/obsUse";
+import { useCamera } from "../useCamera";
 import type { DualCameraView } from "../useDualCamera";
 import type { ControlView } from "../useControl";
 import type { ScreenGameProps } from "../GameOverlay";
@@ -78,7 +80,6 @@ export function PanelFrame({
   look,
   onClose,
   doctorWarnings,
-  camera,
   dualCamera,
   audio,
   control,
@@ -87,6 +88,7 @@ export function PanelFrame({
   game,
   many,
   onOpenGames,
+  onCombine,
   inlinePrompts,
   dragging,
   style,
@@ -111,7 +113,6 @@ export function PanelFrame({
   readonly look: DeviceLook | undefined;
   readonly onClose: () => void;
   readonly doctorWarnings: number;
-  readonly camera: CameraView;
   readonly dualCamera: DualCameraView;
   readonly audio: AudioRoutingState;
   readonly control: ControlView;
@@ -121,16 +122,18 @@ export function PanelFrame({
   readonly game: ScreenGameProps | undefined;
   readonly many: PanelMany | undefined;
   readonly onOpenGames: (panelId: string) => void;
+  readonly onCombine: (source: string) => void;
   readonly inlinePrompts: readonly PanelPrompt[];
   readonly dragging: boolean;
   readonly style: CSSProperties;
   readonly onSelect: (panelId: string) => void;
   readonly onAnswerPrompt: (id: string, answer: PermissionAnswer) => void;
   readonly onSwitchSource: (panelId: string, target: PanelSourceTarget) => void;
-  readonly onStartCamera: (serial: string, facing: CameraFacing) => void;
-  readonly onStopCamera: () => void;
+  /** Resolves to false when the camera did not start. */
+  readonly onStartCamera: (serial: string, facing: CameraFacing) => Promise<boolean>;
+  readonly onStopCamera: (serial: string) => void;
   readonly onStartDualCamera: (serial: string) => void;
-  readonly onStopDualCamera: () => void;
+  readonly onStopDualCamera: (serial: string) => void;
   /** Unlock the phone with its saved PIN; shown only when one is saved. */
   readonly onUnlock: ((serial: string) => void) | undefined;
   readonly onOpenAudio: (deviceKey: string) => void;
@@ -185,14 +188,22 @@ export function PanelFrame({
     return () => observer.disconnect();
   }, []);
 
+  const camera = useCamera(deviceKey);
   const cameraState = camera.state;
   const cameraOnDevice =
     cameraState?.running === true && cameraState.serial === deviceKey && cameraState.audioOnly !== true;
-  const dualCameraOnDevice = dualCamera.state.serial === deviceKey && dualCamera.state.status === "running";
-  const webcamActive =
-    cameraOnDevice && facing !== undefined && cameraState?.cameraFacing === facing;
-  const canShare = facing !== undefined && !isDualCameraScreenRef(screen) && camera.info?.virtualCamera.available === true;
-  const sharedWebcam = cameraOnDevice && camera.info?.virtualCamera.available === true;
+  const dualCameraOnDevice = dualCamera.stateFor(deviceKey).status === "running";
+  const cameraLive = cameraOnDevice && facing !== undefined && cameraState?.cameraFacing === facing;
+  const sharedWebcam = cameraLive && cameraState?.webcam === true;
+  const canBeWebcam = facing !== undefined && !isDualCameraScreenRef(screen) && camera.info?.virtualCamera.available === true;
+  const source =
+    facing !== undefined
+      ? cameraSource(deviceKey, facing)
+      : display !== undefined
+        ? screenSource(deviceKey, display)
+        : undefined;
+  const inObs = useInObs(source);
+  const [shareNote, setShareNote] = useState<{ readonly ok: boolean; readonly text: string }>();
 
   const audioState = panelAudioState(audio, cameraState, deviceKey);
   const links = panelAudioLinks(audio, deviceKey);
@@ -225,14 +236,31 @@ export function PanelFrame({
     };
   }, [settingsOpen, shareOpen]);
 
-  const toggleWebcam = (): void => {
-    setShareOpen(false);
+  const openShare = (): void => {
     setSettingsOpen(false);
-    if (webcamActive) {
-      onStopCamera();
-    } else if (facing !== undefined) {
-      onStartCamera(deviceKey, facing);
+    setShareNote(undefined);
+    setShareOpen(true);
+  };
+
+  const toggleWebcam = async (): Promise<void> => {
+    if (facing === undefined) return;
+    setShareNote(undefined);
+    if (!cameraLive && !(await onStartCamera(deviceKey, facing))) {
+      setShareOpen(false);
+      return;
     }
+    const outcome = await window.ghosthands.setWebcam(deviceKey, !sharedWebcam);
+    if (!outcome.ok) setShareNote({ ok: false, text: outcome.error });
+  };
+
+  const copyForObs = async (): Promise<void> => {
+    if (source === undefined) return;
+    const problem = await copyObsAddress(source);
+    setShareNote(
+      problem === undefined
+        ? { ok: true, text: "Copied. Add a Browser source in OBS and paste it as the URL." }
+        : { ok: false, text: problem },
+    );
   };
 
   const startMove = (event: ReactPointerEvent<HTMLDivElement>): void => {
@@ -314,6 +342,12 @@ export function PanelFrame({
               {game.editing ? "Placing" : "Playing"}
             </span>
           )}
+          {inObs && (
+            <span className="panel-share-chip" title="OBS is showing this right now">
+              <span className="dot live" aria-hidden="true" />
+              In OBS
+            </span>
+          )}
           {sharedWebcam && (
             <span className="panel-share-chip" title="This camera is shared as a webcam">
               <span className="dot live" aria-hidden="true" />
@@ -388,7 +422,7 @@ export function PanelFrame({
               </div>
             )}
 
-            {canShare && (
+            {source !== undefined && (
               <div className="panel-share-wrap" ref={shareWrapRef}>
                 <button
                   type="button"
@@ -399,8 +433,8 @@ export function PanelFrame({
                   aria-expanded={shareOpen}
                   onClick={(event) => {
                     event.stopPropagation();
-                    setSettingsOpen(false);
-                    setShareOpen((open) => !open);
+                    if (shareOpen) setShareOpen(false);
+                    else openShare();
                   }}
                 >
                   <Icon name="external" size="sm" />
@@ -408,20 +442,44 @@ export function PanelFrame({
                 {shareOpen && (
                   <div ref={shareMenuRef} popover="manual" className="panel-popover panel-share-popover" role="menu" aria-label="Share">
                     <span className="popover-heading">Share</span>
+                    {canBeWebcam && (
+                      <button
+                        type="button"
+                        role="menuitemcheckbox"
+                        aria-checked={sharedWebcam}
+                        className="pop-row pop-share-toggle"
+                        onClick={() => void toggleWebcam()}
+                      >
+                        <span className="pop-row-main">
+                          <Icon name="video" size="sm" />
+                          <span>Use as webcam</span>
+                        </span>
+                        <span className={sharedWebcam ? "pop-switch is-on" : "pop-switch"} aria-hidden="true" />
+                      </button>
+                    )}
+                    <button type="button" role="menuitem" className="pop-row" onClick={() => void copyForObs()}>
+                      <span className="pop-row-main">
+                        <Icon name="copy" size="sm" />
+                        <span>Copy address for OBS</span>
+                      </span>
+                    </button>
                     <button
                       type="button"
-                      role="menuitemcheckbox"
-                      aria-checked={webcamActive}
-                      className="pop-row pop-share-toggle"
-                      onClick={toggleWebcam}
+                      role="menuitem"
+                      className="pop-row"
+                      onClick={() => {
+                        setShareOpen(false);
+                        onCombine(source);
+                      }}
                     >
                       <span className="pop-row-main">
-                        <Icon name="video" size="sm" />
-                        <span>Use as webcam</span>
+                        <Icon name="layers" size="sm" />
+                        <span>Add to combined camera</span>
                       </span>
-                      <span className={webcamActive ? "pop-switch is-on" : "pop-switch"} aria-hidden="true" />
                     </button>
-                    <p className="pop-share-desc">Video only. Shows up in other apps as a camera.</p>
+                    <p className={shareNote?.ok === false ? "pop-share-desc error-text" : "pop-share-desc"} role="status">
+                      {shareNote?.text ?? "Video only."}
+                    </p>
                   </div>
                 )}
               </div>
@@ -496,13 +554,13 @@ export function PanelFrame({
                       <span className="switch" />
                     </label>
                   )}
-                  {canShare && (
-                    <button type="button" className="pop-row" onClick={toggleWebcam}>
+                  {source !== undefined && (
+                    <button type="button" className="pop-row" onClick={openShare}>
                       <span className="pop-row-main">
                         <Icon name="external" size="sm" />
                         <span>Share</span>
                       </span>
-                      <span className="pop-meta">{webcamActive ? "Webcam on" : "Webcam"}</span>
+                      <span className="pop-meta">{sharedWebcam ? "Webcam on" : inObs ? "In OBS" : ""}</span>
                     </button>
                   )}
                   {display === MAIN_DISPLAY && (
@@ -543,9 +601,9 @@ export function PanelFrame({
                       serial={deviceKey}
                       facing={facing}
                       audio={audioDefaults}
-                      live={webcamActive}
+                      live={cameraLive}
                       stream={camera.stream}
-                      onRestart={() => onStartCamera(deviceKey, facing)}
+                      onRestart={() => void onStartCamera(deviceKey, facing)}
                     />
                   )}
                   <p className="pop-foot">{isCamera ? "Used by every phone camera on this PC." : "Applies to this panel only."}</p>
@@ -602,7 +660,7 @@ export function PanelFrame({
             deviceName={deviceName}
             ready={ready}
             problem={cameraProblem}
-            onStart={onStartCamera}
+            onStart={(serial, side) => void onStartCamera(serial, side)}
             onStop={onStopCamera}
           />
         ) : isDisplay ? (

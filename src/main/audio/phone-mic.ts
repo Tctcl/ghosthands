@@ -76,7 +76,6 @@ export class PhoneMicService {
       height: 720,
       fps: 30,
       audioSource: "mic",
-      audioBufferMs: 80,
     };
     let session: PhoneMicSession;
     try {

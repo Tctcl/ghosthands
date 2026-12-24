@@ -12,6 +12,7 @@ import { isReady, type Device } from "../../../shared/devices.js";
 import type { DeviceLook } from "../../../shared/looks.js";
 import { Icon } from "../Icons";
 import { onePerPhone } from "../lookUtils";
+import { DriverChecklist } from "../CameraPage";
 import { useCamera } from "../useCamera";
 import { useDevices } from "../useDevices";
 import { AudioIcon } from "./icons";
@@ -63,8 +64,6 @@ export interface AudioRoutingViewProps {
   readonly onBack: () => void;
   /** Connected Switches, when the shell knows their addresses. */
   readonly switches?: readonly SwitchAudioDevice[] | undefined;
-  /** A local stream URL for OBS, when the shell has one. The card is hidden otherwise. */
-  readonly streamUrl?: string | undefined;
 }
 
 /** Audio routing page: device ports on the left, PC targets on the right, links drawn as arrows. */
@@ -73,7 +72,6 @@ export function AudioRoutingView({
   looks,
   onBack,
   switches,
-  streamUrl,
 }: AudioRoutingViewProps) {
   const result = useDevices();
   const camera = useCamera();
@@ -82,7 +80,7 @@ export function AudioRoutingView({
   const [plan, setPlan] = useState<AudioSetupPlan>();
   const [routes, setRoutes] = useState<Readonly<Record<string, PhoneAudioRoute>>>();
   const [syncError, setSyncError] = useState<string>();
-  const [copied, setCopied] = useState(false);
+  const [renewed, setRenewed] = useState(false);
   const [filterOverride, setFilterOverride] = useState<{
     readonly from: string | undefined;
     readonly value: string | undefined;
@@ -263,10 +261,10 @@ export function AudioRoutingView({
   }, [activeOpenPortId]);
 
   useEffect(() => {
-    if (!copied) return;
-    const timer = setTimeout(() => setCopied(false), 2_000);
+    if (!renewed) return;
+    const timer = setTimeout(() => setRenewed(false), 2_000);
     return () => clearTimeout(timer);
-  }, [copied]);
+  }, [renewed]);
 
   useLayoutEffect(() => {
     const board = boardRef.current;
@@ -362,14 +360,11 @@ export function AudioRoutingView({
     applyState((state) => toggleTargetMute(state, targetId));
   };
 
-  const obsUrl = streamUrl !== undefined && streamUrl.trim() !== "" ? streamUrl.trim() : undefined;
-
-  const copyStream = (): void => {
-    if (obsUrl === undefined) return;
-    void window.ghosthands
-      .copyText(obsUrl)
-      .then(() => setCopied(true))
-      .catch(() => undefined);
+  const renewAddresses = (): void => {
+    void window.ghosthands.renewObsAddresses().then(
+      () => setRenewed(true),
+      () => undefined,
+    );
   };
 
   const openPort = activeOpenPortId === undefined ? undefined : portMap.get(activeOpenPortId);
@@ -382,9 +377,8 @@ export function AudioRoutingView({
   if (onWindows) {
     const state = camera.state;
     let owner = "none is using it right now.";
-    if (state?.running === true) {
-      if (state.audioOnly === true) owner = "Audio-only mode is using it.";
-      else if (state.cameraFacing === "front") owner = "Front camera is using it.";
+    if (state?.webcam === true) {
+      if (state.cameraFacing === "front") owner = "Front camera is using it.";
       else if (state.cameraFacing === "back") owner = "Back camera is using it.";
       else owner = "A camera is using it.";
     }
@@ -631,25 +625,33 @@ export function AudioRoutingView({
         )}
       </div>
 
-      {(windowsCard !== undefined || obsUrl !== undefined) && (
-        <div className="audio-bottom-cards">
-          {windowsCard}
-          {obsUrl !== undefined && (
-            <section className="audio-info-card" aria-label="Stream to OBS">
-              <h2 className="label audio-info-title">Stream to OBS</h2>
-              <div className="audio-stream-row">
-                <code className="code audio-stream-url">{obsUrl}</code>
-                <button type="button" className="btn sm" onClick={copyStream}>
-                  {copied ? "Copied" : "Copy"}
-                </button>
-              </div>
-              <p className="small muted">
-                This PC only. Add it in OBS as a Media Source. Full quality, no driver needed.
-              </p>
-            </section>
-          )}
-        </div>
-      )}
+      <details className="audio-driver-setup">
+        <summary className="label">Set up the virtual camera and mic</summary>
+        <DriverChecklist
+          info={cameraInfo}
+          deviceName={camera.state?.deviceName}
+          onRecheck={() => void camera.refreshInfo()}
+        />
+      </details>
+
+      <div className="audio-bottom-cards">
+        {windowsCard}
+        <section className="audio-info-card" aria-label="Video for OBS">
+          <h2 className="label audio-info-title">Video for OBS</h2>
+          <p className="small muted">
+            Every screen and camera can be its own Browser source in OBS, without a driver. Copy its address from Share on
+            the panel.
+          </p>
+          <button
+            type="button"
+            className="btn sm"
+            title="Addresses you copied before stop working"
+            onClick={renewAddresses}
+          >
+            {renewed ? "Old addresses no longer work" : "Renew addresses"}
+          </button>
+        </section>
+      </div>
     </section>
   );
 }

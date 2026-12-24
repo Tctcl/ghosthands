@@ -87,13 +87,11 @@ describe("server helpers", () => {
       video: false,
       audio: true,
       audioSource: "output",
-      audioBufferMs: 160,
     });
     expect(audioOnly).toContain("video=false");
     expect(audioOnly).toContain("audio=true");
     expect(audioOnly).toContain("audio_source=output");
     expect(audioOnly).toContain("audio_codec=raw");
-    expect(audioOnly).toContain("audio_buffer=160");
     expect(audioOnly).not.toContain("video_source=camera");
     expect(audioOnly).not.toContain("camera_facing=back");
     expect(audioOnly.some((arg) => arg.startsWith("video_bit_rate="))).toBe(false);

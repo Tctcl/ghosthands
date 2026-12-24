@@ -11,7 +11,7 @@ import { installTypeFrom, languageOf, osFamily } from "./usage/mapping.js";
 import type { UsageEnvironment } from "./usage/recorder.js";
 import { USAGE_ENDPOINT } from "../shared/usage/index.js";
 import { basename, join } from "node:path";
-import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, safeStorage, shell, type IpcMainEvent, type IpcMainInvokeEvent } from "electron";
+import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, safeStorage, shell, type IpcMainEvent, type IpcMainInvokeEvent, type WebContents } from "electron";
 import electronUpdater from "electron-updater";
 const { autoUpdater } = electronUpdater;
 import { z } from "zod";
@@ -163,8 +163,7 @@ import { createCameraBackends } from "./camera/factory.js";
 import { spawnCommand } from "./camera/process.js";
 import { resolveWindowsCameraHelperPath } from "./camera/windows-helper.js";
 import { registerWindowsCameraHelper } from "./camera/register.js";
-import { CameraManager } from "./camera/manager.js";
-import { DualCameraManager } from "./camera/dual-manager.js";
+import { CameraFleet, DualCameraFleet } from "./camera/fleet.js";
 import {
   cableInputEndpointId,
   detectAudioSetup,
@@ -220,6 +219,12 @@ import { MacroStore, nodeMacroFiles } from "./macros/store.js";
 import { nodeScheduleFile, ScheduleStore } from "./macros/schedule-store.js";
 import { MacroScheduler } from "./macros/scheduler.js";
 import { startMcpHttp } from "./mcp/http.js";
+import { CombinedCamera } from "./media/combined.js";
+import { createObsHandler } from "./media/obs-http.js";
+import { MediaRelay } from "./media/relay.js";
+import { PictureRequests, WindowViewers } from "./media/window.js";
+import { cameraSource, combinedFrameSchema, mediaSourceIdSchema, parseMediaSource, pictureResultSchema, type CombinedStartResult, type MediaEvent, type ObsAddressResult } from "../shared/media.js";
+import { ReadOnlyPhones, readOnlyRequestSchema } from "./agents/read-only.js";
 import { buildMcpServer } from "./mcp/tools.js";
 import { installPlatformTools } from "./platform-tools/install.js";
 import { downloadedAdbPath } from "./platform-tools/paths.js";
@@ -443,6 +448,7 @@ function handleScreenEvent(event: ScreenEvent): void {
   if (event.kind === "config") {
     updatePopoutAspect(event.serial, event.display, event.width, event.height);
   }
+  mediaRelay.screenEvent(event);
   sendToWindows(event);
 }
 
@@ -483,10 +489,42 @@ const screenPower = new ScreenPowerWatch({
 });
 setInterval(() => void screenPower.tick(), POWER_TICK_MS).unref();
 
+function sendMediaEvent(event: MediaEvent): void {
+  for (const window of BrowserWindow.getAllWindows()) {
+    if (!window.isDestroyed()) window.webContents.send(IPC.mediaEvent, event);
+  }
+}
+
+/** Hardware ids by serial. A serial that isn't known yet stands for itself until the phone is remembered. */
+const phoneIds = new Map<string, string>();
+function lastingPhoneId(serial: string): string {
+  const cached = phoneIds.get(serial);
+  if (cached !== undefined) return cached;
+  const found = looksStore.list().find((look) => look.hardwareId === serial || look.serials.includes(serial));
+  if (found === undefined) return serial;
+  phoneIds.set(serial, found.hardwareId);
+  return found.hardwareId;
+}
+
+const mediaRelay = new MediaRelay({
+  phoneId: lastingPhoneId,
+  refreshScreen: (serial, display) => screens.refresh(serial, display),
+  obsChanged: (sources) => sendMediaEvent({ kind: "obs", sources }),
+});
+const mediaViewers = new WindowViewers(mediaRelay);
+const cameraPictures = new PictureRequests((event) => {
+  if (mainWindow === undefined || mainWindow.isDestroyed()) return false;
+  mainWindow.webContents.send(IPC.mediaEvent, event);
+  return true;
+});
+const phoneSoundListeners = new Set<(serial: string, pcm: Uint8Array) => void>();
+
 function sendCameraEvent(event: CameraEvent): void {
   traceCameraEvent(event);
   usage.traceCameraEvent(event);
-  presence?.handleCameraEvent(event);
+  // Badges stay on while any phone's camera is.
+  presence?.handleCameraEvent(event.kind === "state" ? { ...event, state: camera.state() } : event);
+  mediaRelay.cameraEvent(event, camera.state(event.serial).cameraFacing);
   for (const window of BrowserWindow.getAllWindows()) {
     if (!window.isDestroyed()) window.webContents.send(IPC.cameraEvent, event);
   }
@@ -495,6 +533,7 @@ function sendCameraEvent(event: CameraEvent): void {
 function sendDualCameraEvent(event: DualCameraEvent): void {
   traceDualCameraEvent(event);
   usage.traceDualCameraEvent(event);
+  mediaRelay.dualCameraEvent(event);
   for (const window of BrowserWindow.getAllWindows()) {
     if (!window.isDestroyed()) window.webContents.send(IPC.dualCameraEvent, event);
   }
@@ -513,7 +552,7 @@ const cameraBackends = createCameraBackends({
   windowsHelperPath: cameraHelperPath,
 });
 
-const camera = new CameraManager({
+const camera = new CameraFleet({
   runAdb,
   spawnAdb,
   connect: (port) => createConnection({ host: "127.0.0.1", port }),
@@ -522,6 +561,9 @@ const camera = new CameraManager({
   virtualCamera: cameraBackends.virtualCamera,
   audioSink: cameraBackends.audioSink,
   emit: sendCameraEvent,
+  onAudio: (serial, pcm) => {
+    for (const listener of phoneSoundListeners) listener(serial, pcm);
+  },
   forwards,
   log: (line) => logAdaptive("camera", line),
   platform: process.platform,
@@ -529,10 +571,18 @@ const camera = new CameraManager({
   micBaseName: appSettings.audio.micName,
 });
 
+const combinedCamera = new CombinedCamera({
+  virtualCamera: cameraBackends.virtualCamera,
+  webcam: camera.webcam,
+  relay: mediaRelay,
+  cameraName: () => appSettings.audio.cameraName,
+  log: (line) => logAdaptive("camera", line),
+});
+
 const dualCameraDexPath = app.isPackaged
   ? join(process.resourcesPath, "dual-camera.dex")
   : join(app.getAppPath(), "resources", "dual-camera.dex");
-const dualCamera = new DualCameraManager({
+const dualCamera = new DualCameraFleet({
   runAdb,
   spawnAdb,
   connect: (port) => createConnection({ host: "127.0.0.1", port }),
@@ -834,7 +884,10 @@ function createWindow(query?: Record<string, string>): BrowserWindow {
     return { action: "deny" };
   });
   guardWindowNavigation(window);
-  window.webContents.on("did-finish-load", () => presence?.refreshWindow());
+  window.webContents.on("did-finish-load", () => {
+    presence?.refreshWindow();
+    sendMediaEvent({ kind: "obs", sources: mediaRelay.obsSources() });
+  });
 
   loadRenderer(window, query);
   return window;
@@ -1268,6 +1321,7 @@ app.on("will-quit", () => {
   updateService.stop();
   wifiReconnector.stop();
   scheduler.stop();
+  combinedCamera.stop();
   camera.stopAll();
   dualCamera.stopAll();
   phoneMicService.stopAll();
@@ -1442,6 +1496,18 @@ const agentControlStore = new AgentControlStore({
   },
 });
 
+const readOnlyFile = join(dataDir, "read-only-phones.json");
+const readOnlyPhones = new ReadOnlyPhones(
+  {
+    read: () => (existsSync(readOnlyFile) ? readFileSync(readOnlyFile, "utf8") : undefined),
+    write: (text) => {
+      mkdirSync(dataDir, { recursive: true });
+      writeFileSync(readOnlyFile, text, { encoding: "utf8", mode: 0o600 });
+    },
+  },
+  () => looksStore.list(),
+);
+
 const agentSessionClosers = new Map<string, () => void>();
 
 const wifiStore = new WifiDeviceStore(nodeWifiDeviceFile(join(dataDir, "wifi-devices.json")));
@@ -1570,6 +1636,7 @@ hub = new AgentHub({
   macros: macroStore,
   permissionStore,
   agentControls: agentControlStore,
+  readOnly: readOnlyPhones,
   endSession: (session) => {
     const close = agentSessionClosers.get(session.id);
     if (close !== undefined) {
@@ -1588,11 +1655,18 @@ hub = new AgentHub({
   },
   speak: (text) => speakText(speechDetection, text),
   camera: {
-    state: () => camera.state(),
+    state: (serial) => camera.state(serial),
     info: () => camera.info(),
-    start: (settings, startedBy) => camera.start(settings, startedBy),
-    stop: () => camera.stop(),
+    start: (settings, startedBy, options) => camera.start(settings, startedBy, options),
+    stop: (serial) => camera.stop(serial),
+    isLive: (serial, facing) => mediaRelay.isLive(cameraSource(serial, facing)),
+    picture: (serial, facing) => cameraPictures.take(cameraSource(serial, facing)),
+    onSound: (listener) => {
+      phoneSoundListeners.add(listener);
+      return () => void phoneSoundListeners.delete(listener);
+    },
   },
+  games: gameStore,
   phoneAudio: phoneAudioControl,
   rescue: rescueService,
   console: switchService,
@@ -2122,6 +2196,12 @@ ipcMain.handle(IPC.agentPhones, (event, raw: unknown) => {
   if (parsed.success) hub.setAgentPhones(parsed.data.nickname, parsed.data.phones);
 });
 
+ipcMain.handle(IPC.phoneReadOnly, (event, raw: unknown) => {
+  if (!isTrusted(event)) return;
+  const parsed = readOnlyRequestSchema.safeParse(raw);
+  if (parsed.success) hub.setPhoneReadOnly(parsed.data.serial, parsed.data.readOnly);
+});
+
 ipcMain.handle(IPC.agentPermissionRemove, (event, raw: unknown) => {
   if (!isTrusted(event)) return;
   const parsed = removeAgentPermissionRequestSchema.safeParse(raw);
@@ -2510,7 +2590,10 @@ ipcMain.handle(IPC.cameraInfo, async (event): Promise<CameraModeInfo> => {
   }
 });
 
-ipcMain.handle(IPC.cameraState, (event): CameraModeState => (isTrusted(event) ? camera.state() : STOPPED_CAMERA_STATE));
+ipcMain.handle(IPC.cameraState, (event, rawSerial: unknown): CameraModeState => {
+  const serial = serialSchema.optional().safeParse(rawSerial);
+  return isTrusted(event) && serial.success ? camera.state(serial.data) : STOPPED_CAMERA_STATE;
+});
 
 ipcMain.handle(IPC.cameraList, async (event, rawSerial: unknown) => {
   if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
@@ -2538,8 +2621,126 @@ ipcMain.handle(IPC.cameraStart, async (event, rawSettings: unknown) => {
   }
 });
 
-ipcMain.handle(IPC.cameraStop, (event) => {
-  if (isTrusted(event)) camera.stop();
+ipcMain.handle(IPC.cameraStop, (event, rawSerial: unknown) => {
+  const serial = serialSchema.optional().safeParse(rawSerial);
+  if (isTrusted(event) && serial.success) camera.stop(serial.data);
+});
+
+ipcMain.handle(IPC.cameraWebcam, async (event, raw: unknown): Promise<CameraActionResult> => {
+  if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
+  const request = z.object({ serial: serialSchema, on: z.boolean() }).strict().safeParse(raw);
+  if (!request.success) return { ok: false, error: firstIssue(request.error) };
+  try {
+    await camera.setWebcam(request.data.serial, request.data.on);
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, error: errorText(error) };
+  }
+});
+
+const mediaWindows = new Set<number>();
+/** The window that composes the combined camera. */
+let combinedOwner: number | undefined;
+
+/** Drops what a window watched or composed once it reloads or closes. */
+function followMediaWindow(contents: WebContents): void {
+  const { id } = contents;
+  if (mediaWindows.has(id)) return;
+  mediaWindows.add(id);
+  const forget = (): void => {
+    mediaViewers.forget(id);
+    if (combinedOwner === id) combinedCamera.stop();
+  };
+  contents.on("did-start-navigation", (details) => {
+    if (details.isMainFrame && !details.isSameDocument) forget();
+  });
+  contents.once("destroyed", () => {
+    forget();
+    mediaWindows.delete(id);
+  });
+}
+
+ipcMain.handle(IPC.mediaWatch, (event, raw: unknown) => {
+  const source = mediaSourceIdSchema.safeParse(raw);
+  if (!isTrusted(event) || !source.success) return;
+  const contents = event.sender;
+  followMediaWindow(contents);
+  mediaViewers.watch(
+    { id: contents.id, isDestroyed: () => contents.isDestroyed(), send: (item) => contents.send(IPC.mediaEvent, item) },
+    source.data,
+  );
+});
+
+ipcMain.handle(IPC.mediaUnwatch, (event, raw: unknown) => {
+  const source = mediaSourceIdSchema.safeParse(raw);
+  if (isTrusted(event) && source.success) mediaViewers.unwatch(event.sender.id, source.data);
+});
+
+const obsKeyFile = join(dataDir, "obs-key");
+let obsKeys: TokenStore | undefined;
+
+/** The secret in OBS addresses. It exists once the user has copied an address. */
+function openObsKeys(create: boolean): TokenStore | undefined {
+  if (obsKeys !== undefined || (!create && !existsSync(obsKeyFile))) return obsKeys;
+  obsKeys = new TokenStore(
+    {
+      read: () => (existsSync(obsKeyFile) ? readFileSync(obsKeyFile) : undefined),
+      write: (data, mode) => {
+        mkdirSync(dataDir, { recursive: true });
+        writeFileSync(obsKeyFile, data, { mode });
+      },
+    },
+    secureTokenCipher(),
+  );
+  return obsKeys;
+}
+
+const obsHttp = createObsHandler({
+  port: config.mcpPort,
+  relay: mediaRelay,
+  checkKey: (key) => openObsKeys(false)?.matches(key) === true,
+});
+
+ipcMain.handle(IPC.obsAddress, (event, raw: unknown): ObsAddressResult => {
+  if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
+  const id = mediaSourceIdSchema.safeParse(raw);
+  const source = id.success ? parseMediaSource(id.data) : undefined;
+  if (!id.success || source === undefined) return { ok: false, error: "That video source is not valid." };
+  if (!hub.state().listening) return { ok: false, error: "The local server is not running. See Settings, Agents and permissions." };
+  const keys = openObsKeys(true);
+  if (keys === undefined) return { ok: false, error: "Could not create the address. Try again." };
+  const path =
+    source.kind === "combined"
+      ? id.data
+      : `${source.kind}/${encodeURIComponent(lastingPhoneId(source.phone))}/${encodeURIComponent(source.part)}`;
+  return { ok: true, url: `http://127.0.0.1:${config.mcpPort}/obs/${keys.token}/${path}` };
+});
+
+ipcMain.handle(IPC.obsRenew, (event) => {
+  if (!isTrusted(event)) return;
+  openObsKeys(true)?.regenerate();
+  obsHttp.closeAll();
+});
+
+ipcMain.handle(IPC.combinedStart, async (event, webcam: unknown): Promise<CombinedStartResult> => {
+  if (!isTrusted(event) || typeof webcam !== "boolean") return { ok: false, webcam: false, message: "Not allowed." };
+  followMediaWindow(event.sender);
+  combinedOwner = event.sender.id;
+  return combinedCamera.start(webcam);
+});
+
+ipcMain.on(IPC.combinedFrame, (event, raw: unknown) => {
+  const frame = combinedFrameSchema.safeParse(raw);
+  if (isTrusted(event) && frame.success) combinedCamera.frame(frame.data);
+});
+
+ipcMain.handle(IPC.combinedStop, (event) => {
+  if (isTrusted(event)) combinedCamera.stop();
+});
+
+ipcMain.on(IPC.mediaPicture, (event, raw: unknown) => {
+  const result = pictureResultSchema.safeParse(raw);
+  if (isTrusted(event) && result.success) cameraPictures.answer(result.data);
 });
 
 const noInputSchema = z.undefined();
@@ -2548,7 +2749,7 @@ ipcMain.handle(IPC.dualCameraStart, async (event, rawSerial: unknown): Promise<C
   if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
   const serial = dualCameraStartSchema.safeParse({ serial: rawSerial });
   if (!serial.success) return { ok: false, error: "That device serial is not valid." };
-  if (camera.state().running && camera.state().serial === serial.data.serial) {
+  if (camera.state(serial.data.serial).running) {
     return { ok: false, error: "Stop the current camera preview before opening both cameras." };
   }
   try {
@@ -2560,8 +2761,9 @@ ipcMain.handle(IPC.dualCameraStart, async (event, rawSerial: unknown): Promise<C
   }
 });
 
-ipcMain.handle(IPC.dualCameraStop, (event, raw: unknown) => {
-  if (isTrusted(event) && noInputSchema.safeParse(raw).success) dualCamera.stop();
+ipcMain.handle(IPC.dualCameraStop, (event, rawSerial: unknown) => {
+  const serial = serialSchema.safeParse(rawSerial);
+  if (isTrusted(event) && serial.success) dualCamera.stop(serial.data);
 });
 
 ipcMain.handle(IPC.cameraRegister, async (event, raw: unknown): Promise<CameraActionResult> => {
@@ -2957,6 +3159,7 @@ void app.whenReady().then(async () => {
           : { kind: "named", id: named.id, name: named.name, slot: named.slot };
       },
       buildServer: (session) => buildMcpServer(session, hub),
+      obs: obsHttp.handle,
       openSession: (session, clientName, close) => {
         hub.openSession(session, clientName);
         if (close !== undefined) agentSessionClosers.set(session.id, close);

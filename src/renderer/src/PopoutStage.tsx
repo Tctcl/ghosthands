@@ -1,13 +1,21 @@
 import { useEffect, useState } from "react";
 import { displayName, type Device } from "../../shared/devices.js";
+import { MAIN_DISPLAY } from "../../shared/screen.js";
 import { Icon } from "./Icons";
 import { ScreenView } from "./ScreenView";
+import { useGames } from "./useGames";
 
 /** The small pop-out window: one device screen, readable on its own, with agent cursors. */
 export function PopoutStage({ serial, display }: { serial: string; display: string }) {
   const [device, setDevice] = useState<Device>();
   const [alwaysOnTop, setAlwaysOnTop] = useState(false);
   const [error, setError] = useState<string>();
+  const [playing, setPlaying] = useState(false);
+  const canPlay = display === MAIN_DISPLAY;
+  const games = useGames(serial, playing && canPlay, (orientation) => {
+    void window.ghosthands.setOrientation({ serial, orientation }).catch(() => undefined);
+  });
+  const profile = playing && canPlay ? games.active : undefined;
 
   useEffect(() => {
     let cancelled = false;
@@ -48,6 +56,22 @@ export function PopoutStage({ serial, display }: { serial: string; display: stri
           {display !== "main" && <span className="chip">{display}</span>}
         </div>
         <div className="popout-actions">
+          {canPlay && (
+            <button
+              type="button"
+              className={playing ? "icon-btn sm active" : "icon-btn sm"}
+              aria-label="Game controls"
+              aria-pressed={playing}
+              title={playing ? "Stop playing with keys and gamepad" : "Play with this app's game profile"}
+              onClick={() => {
+                // Profiles may have been added in the main window since.
+                if (!playing) games.refresh();
+                setPlaying(!playing);
+              }}
+            >
+              <Icon name="gamepad" size="sm" />
+            </button>
+          )}
           <button
             type="button"
             className={alwaysOnTop ? "icon-btn sm active" : "icon-btn sm"}
@@ -68,8 +92,28 @@ export function PopoutStage({ serial, display }: { serial: string; display: stri
           {error}
         </p>
       )}
+      {playing && profile === undefined && games.foregroundPackage !== undefined && (
+        <p className="small muted popout-error" role="status">
+          No game profile for the app on this phone. Create one in the main window under Game controls.
+        </p>
+      )}
       <main className="popout-stage" aria-label={`Screen of ${name}`}>
-        <ScreenView serial={serial} display={display} name={name} keepSessionOnUnmount />
+        <ScreenView
+          serial={serial}
+          display={display}
+          name={name}
+          keepSessionOnUnmount
+          {...(profile === undefined
+            ? {}
+            : {
+                game: {
+                  profile,
+                  editing: false,
+                  onSelectControl: games.selectControl,
+                  onUpdateControl: games.updateControl,
+                },
+              })}
+        />
       </main>
     </div>
   );

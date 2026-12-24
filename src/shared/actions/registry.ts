@@ -53,6 +53,9 @@ import {
   setNicknameInputSchema,
   speakSchema,
   speechInfoInputSchema,
+  cameraPictureInputSchema,
+  listenInputSchema,
+  playGameInputSchema,
   startCameraInputSchema,
   startScreenInputSchema,
   startVirtualDisplayInputSchema,
@@ -622,6 +625,62 @@ export const ALL_ACTIONS = [
     modes: ["camera", "agents"],
     needsUserClick: false,
     http: { method: "POST", path: "/api/v1/stop-camera" },
+  }),
+  action({
+    id: "camera_picture",
+    title: "Take a camera picture",
+    description:
+      "Returns one JPEG picture from a phone camera that is running, so you can see what it sees. Start it with start_camera first. " +
+      "camera picks front or back when both run. Needs permission for that camera.",
+    input: cameraPictureInputSchema,
+    output: "image/jpeg with X-Screen-Width and X-Screen-Height headers",
+    permission: "camera",
+    modes: ["camera", "agents"],
+    needsUserClick: false,
+    http: { method: "GET", path: "/api/v1/camera-picture" },
+    readOnly: true,
+  }),
+  action({
+    id: "listen",
+    title: "Listen",
+    description:
+      "Records 1 to 30 seconds of sound (seconds, 5 by default) and returns it as a WAV file, 16 kHz mono. " +
+      "source is mic for the phone's microphone or output for the sound it plays. " +
+      "Uses running camera or audio mode when it has that sound, otherwise starts audio-only mode and stops it afterwards. " +
+      "Needs microphone or device audio permission, and the user sees it while it runs.",
+    input: listenInputSchema,
+    output: "audio/wav",
+    permission: "audio",
+    modes: ["camera", "agents"],
+    needsUserClick: false,
+    http: { method: "POST", path: "/api/v1/listen" },
+  }),
+  action({
+    id: "list_game_profiles",
+    title: "List game controls",
+    description:
+      "Lists the game controls the user set up for each app: name, package and every control's label and kind. Use them with play_game.",
+    input: getTokenInputSchema,
+    output: "{ profiles: { name, package, orientation?, controls: { id, label, kind }[] }[] }",
+    permission: "view",
+    modes: ["games", "agents"],
+    needsUserClick: false,
+    http: { method: "GET", path: "/api/v1/game-profiles" },
+    readOnly: true,
+  }),
+  action({
+    id: "play_game",
+    title: "Use game controls",
+    description:
+      "Uses the user's game controls by label in the game that is open. Each move has a control, and optionally hold_ms and start_ms (from the start of the call), " +
+      "so several can overlap, such as holding the stick while jumping. Joysticks and mouse look need a direction: up, down, left, right, up_left, up_right, down_left, down_right, or x and y from -1 to 1. " +
+      "At most 5 at once and 30 seconds per call. Returns when every finger is up. For a sequence you repeat, save a macro with a game step: { kind: \"game\", package, moves: [{ control, direction, holdMs, startMs }] }.",
+    input: playGameInputSchema,
+    output: "{ device: Device, package: string, durationMs: number }",
+    permission: "control",
+    modes: ["games", "agents"],
+    needsUserClick: false,
+    http: { method: "POST", path: "/api/v1/play-game" },
   }),
   action({
     id: "audio_setup_plan",

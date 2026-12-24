@@ -67,7 +67,7 @@ describe("PhoneMicService", () => {
     const fixture = setup();
     const state = await fixture.service.start("SERIAL1", "claude-code");
     expect(state).toEqual({ running: true, serial: "SERIAL1", startedBy: "claude-code", sink: "CABLE Input" });
-    expect(fixture.sessionOptions()).toMatchObject({ video: false, audioSource: "mic", audioBufferMs: 80 });
+    expect(fixture.sessionOptions()).toMatchObject({ video: false, audioSource: "mic" });
     expect(fixture.startedFormats[0]).toEqual({
       sampleRate: 48_000,
       channels: 2,

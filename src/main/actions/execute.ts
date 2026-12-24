@@ -57,6 +57,9 @@ import {
   setOrientationInputSchema,
   speakSchema,
   speechInfoInputSchema,
+  cameraPictureInputSchema,
+  listenInputSchema,
+  playGameInputSchema,
   startCameraInputSchema,
   startScreenInputSchema,
   startVirtualDisplayInputSchema,
@@ -452,6 +455,30 @@ export async function executeAction(ctx: ActionContext, id: string, rawInput: un
         ...(data.buffer_ms === undefined ? {} : { audioBufferMs: data.buffer_ms }),
       });
       return result;
+    }
+    case "camera_picture": {
+      const data = cameraPictureInputSchema.parse(input);
+      return hub.cameraPicture(agent, data.serial, data.camera);
+    }
+    case "listen": {
+      const data = listenInputSchema.parse(input);
+      return hub.listen(agent, data.serial, {
+        ...(data.source === undefined ? {} : { source: data.source }),
+        ...(data.seconds === undefined ? {} : { seconds: data.seconds }),
+      });
+    }
+    case "list_game_profiles":
+      getTokenInputSchema.parse(input);
+      return { profiles: hub.listGameProfiles() };
+    case "play_game": {
+      const data = playGameInputSchema.parse(input);
+      const moves = data.moves.map(({ hold_ms: holdMs, start_ms: startMs, control, direction }) => ({
+        control,
+        ...(direction === undefined ? {} : { direction }),
+        ...(holdMs === undefined ? {} : { holdMs }),
+        ...(startMs === undefined ? {} : { startMs }),
+      }));
+      return hub.playGame(agent, serialOf(data), moves, data.package, displayOf(data));
     }
     case "stop_camera": {
       const data = stopCameraInputSchema.parse(input);

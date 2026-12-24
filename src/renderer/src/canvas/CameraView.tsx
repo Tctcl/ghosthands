@@ -20,7 +20,7 @@ export function CanvasCameraView({
   /** Why this camera could not start. */
   readonly problem: string | undefined;
   readonly onStart: (serial: string, facing: CameraFacing) => void;
-  readonly onStop: () => void;
+  readonly onStop: (serial: string) => void;
 }) {
   const state = camera.state;
   const running = state?.running === true;
@@ -44,15 +44,12 @@ export function CanvasCameraView({
   }
 
   if (running) {
-    const elsewhere =
-      state.serial !== undefined && state.serial !== serial
-        ? `The camera is already in use on ${state.deviceName ?? state.serial}.`
-        : `The ${state.audioOnly === true ? "microphone" : state.cameraFacing === "front" ? "front" : "back"} camera is in use.`;
+    const elsewhere = `The ${state.audioOnly === true ? "microphone" : state.cameraFacing === "front" ? "front camera" : "back camera"} is in use.`;
     return (
       <div className="panel-message">
         <strong>{label} is not showing</strong>
         <p className="small">{elsewhere} Stop it, then start {label.toLowerCase()}.</p>
-        <button type="button" className="btn sm" onClick={onStop}>
+        <button type="button" className="btn sm" onClick={() => onStop(serial)}>
           Stop camera
         </button>
         <button type="button" className="btn sm primary" onClick={() => onStart(serial, facing)}>

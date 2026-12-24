@@ -457,6 +457,18 @@ export type MacroStep =
       readonly retries?: number;
       readonly timeoutMs?: number;
     }
+  | {
+      readonly kind: "game";
+      readonly package: string;
+      readonly moves: readonly {
+        readonly control: string;
+        readonly direction?: GameMoveDirection;
+        readonly holdMs?: number;
+        readonly startMs?: number;
+      }[];
+      readonly retries?: number;
+      readonly timeoutMs?: number;
+    }
   | { readonly kind: "checkpoint"; readonly text: string; readonly retries?: number; readonly timeoutMs?: number }
   | { readonly kind: "voice"; readonly text: string; readonly retries?: number; readonly timeoutMs?: number }
   | {
@@ -606,6 +618,59 @@ export interface StartCameraRequest {
 export interface StartCameraResponse {
   readonly device: Device;
   readonly camera: CameraState;
+}
+
+export interface CameraPictureQuery {
+  readonly serial?: string;
+  readonly camera?: "front" | "back";
+}
+
+export interface ListenRequest {
+  readonly serial?: string;
+  readonly source?: "mic" | "output";
+  readonly seconds?: number;
+}
+
+export type GameMoveDirection =
+  | "up"
+  | "down"
+  | "left"
+  | "right"
+  | "up_left"
+  | "up_right"
+  | "down_left"
+  | "down_right"
+  | { readonly x: number; readonly y: number };
+
+export interface GameProfilesResponse {
+  readonly profiles: readonly {
+    readonly name: string;
+    readonly package: string;
+    readonly orientation?: string;
+    readonly controls: readonly {
+      readonly id: string;
+      readonly label: string;
+      readonly kind: "tap" | "joystick" | "swipe" | "mouse_look" | "repeat_tap";
+    }[];
+  }[];
+}
+
+export interface PlayGameRequest {
+  readonly serial?: string;
+  readonly display?: string;
+  readonly package?: string;
+  readonly moves: readonly {
+    readonly control: string;
+    readonly direction?: GameMoveDirection;
+    readonly hold_ms?: number;
+    readonly start_ms?: number;
+  }[];
+}
+
+export interface PlayGameResponse {
+  readonly device: Device;
+  readonly package: string;
+  readonly durationMs: number;
 }
 
 export interface StopCameraResponse {

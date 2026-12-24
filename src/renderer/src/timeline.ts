@@ -81,6 +81,8 @@ const TOOL_LABELS: Readonly<Record<string, string>> = {
   start_camera: "Started the camera",
   stop_camera: "Stopped the camera",
   camera_status: "Checked the camera",
+  camera_picture: "Took a camera picture",
+  list_game_profiles: "Listed game controls",
 };
 
 function capitalize(text: string): string {

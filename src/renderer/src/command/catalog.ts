@@ -74,6 +74,7 @@ export interface CommandCatalogInput {
   readonly onOpenConnect: () => void;
   readonly onOpenGames: () => void;
   readonly onOpenMany: () => void;
+  readonly onOpenCombined: () => void;
   readonly onOpenRescue: () => void;
   readonly onOpenReport?: (() => void) | undefined;
 }
@@ -205,6 +206,16 @@ export function buildCommandCatalog(input: CommandCatalogInput): CommandItem[] {
       keywords: ["many phones", "grid", "broadcast", "bulk", "all phones", "several"],
       hint: "Open many phones",
       run: input.onOpenMany,
+    },
+    {
+      id: "action:combined",
+      group: "action",
+      title: "Combined camera",
+      subtitle: "Several screens and cameras in one picture for calls and OBS",
+      icon: "video",
+      keywords: ["combined camera", "webcam", "obs", "picture in picture", "discord", "teams", "stream"],
+      hint: "Open combined camera",
+      run: input.onOpenCombined,
     },
     {
       id: "action:rescue",

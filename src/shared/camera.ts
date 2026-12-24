@@ -264,13 +264,18 @@ export interface CameraModeState {
   readonly cameraFacing?: CameraFacing;
   /** The phone model used to name the virtual camera and microphone. */
   readonly deviceName?: string;
+  /** True when other programs see this phone as the virtual camera. Only one phone can be. */
+  readonly webcam?: boolean;
 }
 
-export type CameraEvent =
+/** What one phone's camera session reports. */
+export type CameraModeEvent =
   | { readonly kind: "state"; readonly state: CameraModeState }
   | { readonly kind: "status"; readonly status: CameraStreamStatus; readonly message?: string }
   | { readonly kind: "config"; readonly codec: string; readonly width: number; readonly height: number }
   | { readonly kind: "frame"; readonly key: boolean; readonly pts: number; readonly data: Uint8Array };
+
+export type CameraEvent = CameraModeEvent & { readonly serial: string };
 
 export type CameraActionResult = { readonly ok: true } | { readonly ok: false; readonly error: string };
 

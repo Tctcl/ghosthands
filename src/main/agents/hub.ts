@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type {
   ActivityEntry,
+  AgentListening,
   AgentPermission,
   AgentsEvent,
   AgentsState,
@@ -20,9 +21,12 @@ import type {
   PhoneSpeakerState,
 } from "../../shared/audio.js";
 import type { ControlMode, ControlState, DeviceControl } from "../../shared/control.js";
+import { describeGameMoves, planGameMoves, type GameMove, type GamePlan } from "../../shared/game-play.js";
+import type { GameControlKind, GameProfile } from "../../shared/games.js";
 import {
   DEFAULT_CAMERA_SETTINGS,
   type AudioBufferSize,
+  type CameraFacing,
   type AudioChannels,
   type AudioSampleRate,
   type CameraModeInfo,
@@ -137,6 +141,7 @@ import {
 import { targetAt } from "../macros/match.js";
 import { MacroRunner, type MacroHost, type MacroUiSnapshot } from "../macros/runner.js";
 import type { MacroStore } from "../macros/store.js";
+import { clipPeak, encodeClip, soundBytes } from "../media/sound.js";
 import { deviceSizeOf, extractDumpXml, formatUiTreeListing, isInteresting, parseUiDump, type UiNode } from "../ui-tree.js";
 import { uriSchema, type SettingsPage } from "../validate.js";
 import {
@@ -156,6 +161,7 @@ import {
 import type { UsageHubEvent } from "../usage/hub-event.js";
 import { PermissionStore } from "./permission-store.js";
 import { AgentControlStore, agentControlCandidates, agentControlTarget } from "./agent-controls.js";
+import type { ReadOnlyPhones } from "./read-only.js";
 import {
   AGENT_KEYS,
   linePath,
@@ -194,6 +200,9 @@ import {
   type ListFilesResult,
   type ReadFileResult,
 } from "./phone-files.js";
+
+/** File tools that leave the phone unchanged. */
+const READ_ONLY_FILE_TOOLS: ReadonlySet<string> = new Set(["list_files", "read_file", "copy_file_to_pc"]);
 
 /** An error whose message is meant for the agent. */
 export class AgentError extends Error {
@@ -269,10 +278,18 @@ export interface ScreenControl {
 
 /** The camera and audio mode as the hub drives it for agents and scripts. */
 export interface CameraControl {
-  state(): CameraModeState;
+  /** One phone's session. Without a serial, any running one. */
+  state(serial?: string): CameraModeState;
+  /** Whether this camera is sending video, also when front and back run at once. */
+  isLive?(serial: string, facing: CameraFacing): boolean;
+  /** One picture from a camera that is running. */
+  picture?(serial: string, facing: CameraFacing): Promise<{ readonly jpeg: Uint8Array; readonly width: number; readonly height: number }>;
+  /** Passes on raw sound (48 kHz, 16-bit, stereo) from running sessions until the returned function is called. */
+  onSound?(listener: (serial: string, pcm: Uint8Array) => void): () => void;
   info?(): Promise<CameraModeInfo>;
-  start(settings: CameraSettings, startedBy?: string): Promise<void>;
-  stop(): void;
+  /** With toPc false, nothing goes to the PC's virtual camera and microphone. */
+  start(settings: CameraSettings, startedBy?: string, options?: { readonly toPc?: boolean }): Promise<void>;
+  stop(serial?: string): void;
 }
 
 export interface CameraStartOptions {
@@ -285,6 +302,17 @@ export interface CameraStartOptions {
   readonly audioSampleRate?: AudioSampleRate | undefined;
   readonly audioChannels?: AudioChannels | undefined;
   readonly audioBufferMs?: AudioBufferSize | undefined;
+}
+
+/** Fingers of game controls, apart from the user's own (0 to 9). */
+const GAME_POINTER_BASE = 20;
+
+/** One app's game controls as agents see them, without key bindings and positions. */
+export interface GameProfileSummary {
+  readonly name: string;
+  readonly package: string;
+  readonly orientation?: string;
+  readonly controls: readonly { readonly id: string; readonly label: string; readonly kind: GameControlKind }[];
 }
 
 export interface CameraStatusResult {
@@ -350,10 +378,14 @@ export interface HubDeps {
   readonly now?: () => Date;
   /** Saved macros, stored as one JSON file per macro. */
   readonly macros?: MacroStore;
+  /** The game controls the user placed for each app. */
+  readonly games?: { list(): GameProfile[]; get(packageName: string): GameProfile | undefined } | undefined;
   /** Persistent "always allow" grants, stored in the app data folder. */
   readonly permissionStore?: PermissionStore;
   /** Per-agent pause and phone controls kept across reconnects and restarts. */
   readonly agentControls?: AgentControlStore;
+  /** Phones the user locked, so agents and scripts can look but not touch. */
+  readonly readOnly?: Pick<ReadOnlyPhones, "has" | "set" | "serials"> | undefined;
   /** Ends the agent's transport when the user disconnects it from the window. */
   readonly endSession?: (session: AgentSession) => void;
   /** Named script tokens shown in Settings, Agents and permissions. */
@@ -672,6 +704,12 @@ export function summarize(tool: string, args: Readonly<Record<string, unknown>>)
     }
     case "stop_camera":
       return "stopped camera mode";
+    case "camera_picture":
+      return "took a camera picture";
+    case "listen":
+      return `listened to ${args["source"] === "output" ? "the phone's sound" : "the microphone"} for ${String(args["seconds"])} seconds`;
+    case "play_game":
+      return `used game controls: ${String(args["moves"])}`;
     case "audio_setup_plan":
       return "checked the audio setup";
     case "audio_status":
@@ -859,6 +897,7 @@ export class AgentHub {
   private readonly userClickWaitMs: number;
   private readonly health: DeviceHealthMonitor;
   /** Live MCP sessions by session id. */
+  private readonly soundUses = new Set<AgentListening>();
   private readonly sessions = new Map<string, AgentSession>();
   /** Device names by serial, for prompts and the activity list. */
   private readonly names = new Map<string, string>();
@@ -958,6 +997,8 @@ export class AgentHub {
       namedTokens: this.deps.namedTokens?.() ?? [],
       permissions: this.permissionStore.list(),
       agentControls: this.agentControls.list(),
+      readOnlyPhones: this.deps.readOnly?.serials() ?? [],
+      soundUses: [...this.soundUses],
       agentPermissions: this.listAgentPermissions(),
       rooms: this.listRooms(),
       questions: this.questions.list(),
@@ -1064,6 +1105,25 @@ export class AgentHub {
     const target = name === undefined ? serial : `${name} (${serial})`;
     throw new AgentError(
       `The user limited ${agent.nickname} to chosen phones, so it can't use ${target}. Ask the user to allow it in Ghosthands.`,
+    );
+  }
+
+  /** Locks or unlocks a phone. A running gesture or macro stops at its next step. */
+  setPhoneReadOnly(serial: string, readOnly: boolean): void {
+    this.deps.readOnly?.set(serial, readOnly);
+    this.pushState();
+  }
+
+  /** On a read-only phone agents and scripts can see the screen and read notifications and files, and nothing else. */
+  private assertPhoneWritable(agent: AgentSession, device: Device, capability: Capability, tool?: string): void {
+    if (agent.id === "user" || device.serial === "pc") return;
+    const looks =
+      capability === "view" ||
+      capability === "notifications" ||
+      (capability === "files" && tool !== undefined && READ_ONLY_FILE_TOOLS.has(tool));
+    if (looks || this.deps.readOnly?.has(device.serial) !== true) return;
+    throw new AgentError(
+      `${displayName(device)} is read-only: agents can look, but not touch. Ask the user to turn that off in Ghosthands, in the control menu at the top.`,
     );
   }
 
@@ -1199,6 +1259,7 @@ export class AgentHub {
    */
   private assertControlAvailable(agent: AgentSession, device: Device): void {
     if (agent.id === "user") return;
+    this.assertPhoneWritable(agent, device, "control");
     const reason = this.control.heldReason(device.serial);
     if (reason === undefined) return;
     if (reason === "user-only") {
@@ -1419,6 +1480,7 @@ export class AgentHub {
   async requireCameraAccess(agent: AgentSession, serial: string | undefined, capability: Capability): Promise<Device> {
     this.assertNotPaused(agent);
     const device = await this.resolveDevice(serial, agent);
+    this.assertPhoneWritable(agent, device, capability);
     const answer = await this.permissions.check({ agentId: agent.nickname, serial: device.serial, capability });
     if (answer === "pending") {
       throw new AgentError("The user hasn't answered the permission prompt in Ghosthands yet. Wait a moment, then try again.");
@@ -1490,7 +1552,7 @@ export class AgentHub {
       this.assertNotPaused(agent);
       await camera.start(settings, agent.nickname);
       ok = true;
-      return { device, state: camera.state() };
+      return { device, state: camera.state(device.serial) };
     } finally {
       this.record(
         agent,
@@ -1500,6 +1562,220 @@ export class AgentHub {
         ok,
       );
     }
+  }
+
+  /** One picture from a running camera. It never starts a camera; start_camera does that, with its own prompt. */
+  async cameraPicture(
+    agent: AgentSession,
+    serial: string | undefined,
+    wanted?: CameraFacing,
+  ): Promise<{
+    readonly device: Device;
+    readonly facing: CameraFacing;
+    readonly jpeg: Uint8Array;
+    readonly width: number;
+    readonly height: number;
+  }> {
+    this.assertNotPaused(agent);
+    if (serial !== undefined) this.assertAgentPhoneAllowed(agent, serial);
+    const camera = this.deps.camera;
+    if (camera?.picture === undefined || camera.isLive === undefined) {
+      throw new AgentError("Camera pictures aren't available in this Ghosthands build.");
+    }
+    const device = await this.resolveDevice(serial ?? camera.state().serial, agent);
+    const live = (["back", "front"] as const).filter((facing) => camera.isLive?.(device.serial, facing) === true);
+    const facing = wanted ?? live[0];
+    if (facing === undefined || !live.includes(facing)) {
+      throw new AgentError(
+        `The ${facing === undefined ? "camera" : `${facing} camera`} of ${displayName(device)} is not running. Start it with start_camera first.`,
+      );
+    }
+    let picture: Uint8Array | undefined;
+    try {
+      await this.requireCameraAccess(agent, device.serial, facing === "front" ? "front_camera" : "back_camera");
+      this.assertNotPaused(agent);
+      const taken = await camera.picture(device.serial, facing);
+      this.assertNotPaused(agent);
+      picture = taken.jpeg;
+      return { device, facing, ...taken };
+    } finally {
+      this.record(agent, device, "camera_picture", summarize("camera_picture", {}), picture !== undefined, MAIN_DISPLAY, picture);
+    }
+  }
+
+  /** Records a few seconds of the phone's microphone or sound, starting audio-only mode when nothing runs. */
+  async listen(
+    agent: AgentSession,
+    serial: string | undefined,
+    options: { readonly source?: "mic" | "output"; readonly seconds?: number } = {},
+  ): Promise<{
+    readonly device: Device;
+    readonly source: "mic" | "output";
+    readonly wav: Uint8Array;
+    readonly seconds: number;
+    readonly peak: number;
+  }> {
+    this.assertNotPaused(agent);
+    if (serial !== undefined) this.assertAgentPhoneAllowed(agent, serial);
+    const camera = this.deps.camera;
+    if (camera?.onSound === undefined) throw new AgentError("Listening isn't available in this Ghosthands build.");
+    const device = await this.resolveDevice(serial, agent);
+    const source = options.source ?? "mic";
+    const seconds = options.seconds ?? 5;
+    const state = camera.state(device.serial);
+    const hasSound = state.running && (source === "mic" ? state.mic : state.phoneSpeaker);
+    let ok = false;
+    let stopListening: (() => void) | undefined;
+    const use: AgentListening = { agentName: agent.nickname, serial: device.serial, source };
+    let startedHere = false;
+    try {
+      await this.requireCameraAccess(agent, device.serial, source === "mic" ? "mic" : "device_audio");
+      this.assertNotPaused(agent);
+      if (state.running && !hasSound) {
+        throw new AgentError(
+          `The camera of ${displayName(device)} runs without ${source === "mic" ? "its microphone" : "the phone's sound"}. Stop it, or start it again with audio_source ${source}.`,
+        );
+      }
+      this.soundUses.add(use);
+      this.pushState();
+      const chunks: Uint8Array[] = [];
+      const wanted = soundBytes(seconds);
+      let received = 0;
+      stopListening = camera.onSound((from, pcm) => {
+        if (from !== device.serial || received >= wanted) return;
+        chunks.push(pcm.slice(0, wanted - received));
+        received += pcm.length;
+      });
+      if (!state.running) {
+        startedHere = true;
+        await camera.start(
+          {
+            ...DEFAULT_CAMERA_SETTINGS,
+            serial: device.serial,
+            audioOnly: true,
+            mic: source === "mic",
+            phoneSpeaker: source === "output",
+          },
+          agent.nickname,
+          { toPc: false },
+        );
+      }
+      // Shown on the screen too, since a session the user started carries no agent name.
+      this.cursor(agent, device, MAIN_DISPLAY, "key", [], seconds * 1000, source === "mic" ? "Listening to the microphone" : "Listening to the phone's sound");
+      const patience = seconds * 1000 + 8000;
+      const enough = (): boolean => received >= wanted;
+      for (let waited = 0; !enough() && waited < patience; waited += 100) {
+        await this.sleep(100);
+        this.assertNotPaused(agent);
+        this.assertAgentPhoneAllowed(agent, device.serial);
+        if (!camera.state(device.serial).running) break;
+      }
+      if (received === 0) throw new AgentError("The phone sent no sound. Check that no other app is using it, then try again.");
+      const wav = encodeClip(chunks);
+      ok = true;
+      return { device, source, wav, seconds: Math.min(received, wanted) / soundBytes(1), peak: clipPeak(wav) };
+    } finally {
+      stopListening?.();
+      if (this.soundUses.delete(use)) this.pushState();
+      if (startedHere) camera.stop(device.serial);
+      this.record(agent, device, "listen", summarize("listen", { source, seconds }), ok);
+    }
+  }
+
+  // ---- Game controls ----
+
+  /** The user's game controls, without positions or keys. */
+  listGameProfiles(): GameProfileSummary[] {
+    return (this.deps.games?.list() ?? []).map((profile) => ({
+      name: profile.name,
+      package: profile.package,
+      ...(profile.orientation === undefined ? {} : { orientation: profile.orientation }),
+      controls: profile.controls.map(({ id, label, kind }) => ({ id, label, kind })),
+    }));
+  }
+
+  /** Uses game controls by label, several at once if asked. Every finger gets its own cursor. */
+  async playGame(
+    agent: AgentSession,
+    serial: string | undefined,
+    moves: readonly GameMove[],
+    packageName?: string,
+    display?: string,
+  ): Promise<{ readonly device: Device; readonly package: string; readonly durationMs: number }> {
+    return this.act(
+      agent,
+      serial,
+      "control",
+      "play_game",
+      { moves: describeGameMoves(moves) },
+      async (device, activeDisplay) => {
+        await this.ensureShotSize(device.serial, activeDisplay);
+        const played = await this.playGameOn(agent, device, activeDisplay, packageName, moves);
+        return { device, ...played };
+      },
+      display === undefined ? undefined : { display },
+    );
+  }
+
+  private async playGameOn(
+    agent: AgentSession,
+    device: Device,
+    display: string,
+    packageName: string | undefined,
+    moves: readonly GameMove[],
+    prefix = "",
+  ): Promise<{ readonly package: string; readonly durationMs: number }> {
+    // Other displays have their own app in front, which the phone reports no simple way to read.
+    const open =
+      display === MAIN_DISPLAY ? parseForegroundApp(await this.dumpSystem(device.serial, "window"))?.app : undefined;
+    const target = packageName ?? open;
+    if (target === undefined) throw new AgentError("Say which game with package. list_game_profiles shows them.");
+    const profile = this.deps.games?.get(target);
+    if (profile === undefined) {
+      throw new AgentError(`There are no game controls for ${target}. Ask the user to add them with Game controls on the phone's screen.`);
+    }
+    if (open !== undefined && open !== target) {
+      throw new AgentError(`${profile.name} is not in front, ${open} is. Open it with launch_app first.`);
+    }
+    const video = this.sizeOf(device.serial, display);
+    if (video === undefined) throw new AgentError("The screen is not running. Try again once it is open.");
+    let plan: GamePlan;
+    try {
+      plan = planGameMoves(profile, moves, video);
+    } catch (error) {
+      throw new AgentError(error instanceof Error ? error.message : String(error));
+    }
+    const held = new Map<number, Point>();
+    const cursors = [...plan.cursors];
+    const started = this.now().getTime();
+    let elapsed = 0;
+    try {
+      for (const touch of plan.touches) {
+        while (touch.at > elapsed) {
+          // Short slices, so a pause or a user taking over lifts the fingers right away.
+          const slice = Math.min(100, touch.at - elapsed);
+          await this.sleep(slice);
+          // Timers run late, so follow the clock when it is ahead.
+          elapsed = Math.max(elapsed + slice, Math.min(touch.at, this.now().getTime() - started));
+          this.assertGestureAllowed(agent, device);
+        }
+        this.assertGestureAllowed(agent, device);
+        while (cursors[0] !== undefined && cursors[0].at <= touch.at) {
+          const cursor = cursors.shift();
+          if (cursor !== undefined) {
+            this.cursor(agent, device, display, cursor.kind, [...cursor.points], cursor.durationMs, `${prefix}${cursor.label}`);
+          }
+        }
+        const at = { x: touch.x, y: touch.y };
+        const pointerId = GAME_POINTER_BASE + touch.finger;
+        this.sendInput(device.serial, display, { kind: "touch", action: touch.action, ...at, pointerId });
+        if (touch.action === "up") held.delete(pointerId);
+        else held.set(pointerId, at);
+      }
+    } finally {
+      for (const [pointerId, at] of held) this.liftTouch(device.serial, display, at, pointerId);
+    }
+    return { package: target, durationMs: plan.durationMs };
   }
 
   /** Stops the running camera or audio-only session after checking camera permission. */
@@ -1513,7 +1789,7 @@ export class AgentHub {
     if (camera === undefined) {
       throw new AgentError("Camera mode isn't available in this Ghosthands build.");
     }
-    const state = camera.state();
+    const state = camera.state(serial);
     if (!state.running) return { stopped: false, state };
     const device = await this.resolveDevice(serial ?? state.serial, agent);
     if (state.serial !== undefined && device.serial !== state.serial) {
@@ -1531,9 +1807,9 @@ export class AgentHub {
             : "back_camera";
       await this.requireCameraAccess(agent, device.serial, capability);
       this.assertNotPaused(agent);
-      camera.stop();
+      camera.stop(device.serial);
       ok = true;
-      return { stopped: true, state: camera.state() };
+      return { stopped: true, state: camera.state(device.serial) };
     } finally {
       this.record(agent, device, "stop_camera", summarize("stop_camera", {}), ok);
     }
@@ -1664,6 +1940,7 @@ export class AgentHub {
     serial?: string,
   ): Promise<void> {
     this.assertNotPaused(agent);
+    if (serial !== undefined) this.assertPhoneWritable(agent, this.pcDevice(serial), capability, actionId);
     const promptSerial = serial ?? "pc";
     const deviceName =
       serial === undefined ? "this PC" : (this.names.get(serial) ?? serial);
@@ -4468,6 +4745,9 @@ export class AgentHub {
         this.cursor(agent, device, display, "key", [], 0, `${macro.name}: saying ${JSON.stringify(text)}`);
         await this.deps.speak(text);
       },
+      playGame: async (packageName, moves) => {
+        await this.playGameOn(agent, device, display, packageName, moves, `${macro.name}: `);
+      },
       launchApp: async (packageName) => {
         this.cursor(agent, device, display, "launch", [], 0, `${macro.name}: ${packageName}`);
         this.startAppOn(device.serial, display, packageName);
@@ -4556,6 +4836,7 @@ export class AgentHub {
   private async permit(agent: AgentSession, device: Device, capability: Capability, tool: string): Promise<void> {
     // The user never needs their own permission, for example when the window runs the device doctor.
     if (agent.id === "user") return;
+    this.assertPhoneWritable(agent, device, capability, tool);
     const answer = await this.permissions.check({ agentId: agent.nickname, serial: device.serial, capability });
     if (answer === "pending") {
       throw new AgentError(

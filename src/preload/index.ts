@@ -54,6 +54,7 @@ import type {
   CameraModeState,
 } from "../shared/camera.js";
 import type { DualCameraEvent } from "../shared/dual-camera.js";
+import type { CombinedStartResult, MediaEvent, ObsAddressResult } from "../shared/media.js";
 import type {
   GameForegroundResult,
   GameProfile,
@@ -249,6 +250,9 @@ const api: GhosthandsApi = {
   setAgentPaused: async (nickname: string, paused: boolean) => {
     await ipcRenderer.invoke(IPC.agentPause, { nickname, paused });
   },
+  setPhoneReadOnly: async (serial: string, readOnly: boolean) => {
+    await ipcRenderer.invoke(IPC.phoneReadOnly, { serial, readOnly });
+  },
   setAgentPhones: async (nickname: string, phones: readonly string[] | null) => {
     await ipcRenderer.invoke(IPC.agentPhones, { nickname, phones });
   },
@@ -326,18 +330,36 @@ const api: GhosthandsApi = {
   deleteSchedule: async (id) => (await ipcRenderer.invoke(IPC.schedulesDelete, id)) as ScheduleDeleteResult,
 
   cameraInfo: async () => (await ipcRenderer.invoke(IPC.cameraInfo)) as CameraModeInfo,
-  cameraState: async () => (await ipcRenderer.invoke(IPC.cameraState)) as CameraModeState,
+  cameraState: async (serial) => (await ipcRenderer.invoke(IPC.cameraState, serial)) as CameraModeState,
   listCameras: async (serial) => (await ipcRenderer.invoke(IPC.cameraList, serial)) as CameraListResult,
   startCamera: async (settings) => (await ipcRenderer.invoke(IPC.cameraStart, settings)) as CameraActionResult,
-  stopCamera: async () => {
-    await ipcRenderer.invoke(IPC.cameraStop);
+  stopCamera: async (serial) => {
+    await ipcRenderer.invoke(IPC.cameraStop, serial);
   },
+  setWebcam: async (serial, on) => (await ipcRenderer.invoke(IPC.cameraWebcam, { serial, on })) as CameraActionResult,
   registerCamera: async () => (await ipcRenderer.invoke(IPC.cameraRegister)) as CameraActionResult,
   onCameraEvent: (listener) => subscribe<CameraEvent>(IPC.cameraEvent, listener),
   dualCameraStart: async (serial) => (await ipcRenderer.invoke(IPC.dualCameraStart, serial)) as CameraActionResult,
-  dualCameraStop: async () => {
-    await ipcRenderer.invoke(IPC.dualCameraStop);
+  dualCameraStop: async (serial) => {
+    await ipcRenderer.invoke(IPC.dualCameraStop, serial);
   },
+  watchMedia: async (source) => {
+    await ipcRenderer.invoke(IPC.mediaWatch, source);
+  },
+  unwatchMedia: async (source) => {
+    await ipcRenderer.invoke(IPC.mediaUnwatch, source);
+  },
+  onMediaEvent: (listener) => subscribe<MediaEvent>(IPC.mediaEvent, listener),
+  obsAddress: async (source) => (await ipcRenderer.invoke(IPC.obsAddress, source)) as ObsAddressResult,
+  renewObsAddresses: async () => {
+    await ipcRenderer.invoke(IPC.obsRenew);
+  },
+  startCombined: async (webcam) => (await ipcRenderer.invoke(IPC.combinedStart, webcam)) as CombinedStartResult,
+  sendCombinedFrame: (frame) => ipcRenderer.send(IPC.combinedFrame, frame),
+  stopCombined: async () => {
+    await ipcRenderer.invoke(IPC.combinedStop);
+  },
+  sendPicture: (result) => ipcRenderer.send(IPC.mediaPicture, result),
   onDualCameraEvent: (listener) => subscribe<DualCameraEvent>(IPC.dualCameraEvent, listener),
 
   audioSetupPlan: async () => (await ipcRenderer.invoke(IPC.audioSetupPlan)) as AudioSetupPlan,

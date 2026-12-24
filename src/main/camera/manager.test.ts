@@ -1,6 +1,6 @@
 import type { Duplex } from "node:stream";
 import { describe, expect, it, vi } from "vitest";
-import type { CameraEvent, CameraSettings } from "../../shared/camera.js";
+import type { CameraModeEvent, CameraSettings } from "../../shared/camera.js";
 import type { AdbRunner, AdbSpawner } from "../adb.js";
 import type { CameraSessionEvent, CameraSessionOptions } from "../scrcpy/camera-session.js";
 import type { AudioFrame, AudioFormat, AudioSinkBackend, CameraFrame, VideoFormat, VirtualCameraBackend } from "./backend.js";
@@ -25,7 +25,7 @@ function setup(options: {
   audioAvailable?: boolean;
   cameraKind?: string;
 } = {}) {
-  const events: CameraEvent[] = [];
+  const events: CameraModeEvent[] = [];
   const pushedFrames: CameraFrame[] = [];
   const pushedAudio: AudioFrame[] = [];
   const startedFormats: VideoFormat[] = [];
@@ -167,7 +167,6 @@ describe("CameraManager", () => {
       height: 720,
       fps: 30,
       audioSource: "mic",
-      audioBufferMs: 80,
     });
     expect(sessionStart).toHaveBeenCalled();
     expect(startedFormats[0]).toMatchObject({
@@ -214,7 +213,7 @@ describe("CameraManager", () => {
       audioChannels: 1,
       audioBufferMs: 40,
     });
-    expect(sessionOptions()).toMatchObject({ video: false, audioSource: "mic", audioBufferMs: 40 });
+    expect(sessionOptions()).toMatchObject({ video: false, audioSource: "mic" });
     expect(sessionStart).toHaveBeenCalled();
     expect(startedFormats).toEqual([]);
     expect(startedAudioFormats[0]).toEqual({
@@ -227,6 +226,15 @@ describe("CameraManager", () => {
     expect(manager.state()).toMatchObject({ running: true, audioOnly: true, mic: true, cameraFacing: "back" });
     emitSession({ type: "audio", pts: 5, pcm: Uint8Array.from([100, 0, 60, 0]) });
     expect(pushedAudio).toEqual([{ data: Uint8Array.from([80, 0]), pts: 5 }]);
+  });
+
+  it("leaves the PC's microphone alone when only an agent listens", async () => {
+    const { manager, startedAudioFormats, pushedAudio, emitSession } = setup();
+    await manager.start({ ...SETTINGS, audioOnly: true, mic: true }, "agent", { toPc: false });
+    emitSession({ type: "audio", pts: 5, pcm: Uint8Array.from([1, 0, 1, 0]) });
+    expect(startedAudioFormats).toEqual([]);
+    expect(pushedAudio).toEqual([]);
+    expect(manager.state()).toMatchObject({ running: true, startedBy: "agent" });
   });
 
   it("uses the selected sample rate and channel count for the audio sink", async () => {

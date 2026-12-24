@@ -545,9 +545,9 @@ button.pop-row:hover {
 .pop-toggle .switch {
   flex: none;
 }
-.pop-share-desc {
-  margin: 2px 12px 2px;
-  padding-top: 6px;
+.panel-popover .pop-share-desc {
+  margin: 2px 0;
+  padding: 6px 12px 0;
   border-top: 1px solid var(--line-soft);
   font-size: 10px;
   line-height: 1.4;
@@ -677,6 +677,10 @@ button.pop-row:hover {
   min-width: 0;
   padding: var(--space-2);
   overflow: hidden;
+}
+.canvas-camera-view.hidden {
+  position: absolute;
+  visibility: hidden;
 }
 .canvas-camera-view .camera-scene {
   flex: 1 1 auto;

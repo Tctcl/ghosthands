@@ -75,10 +75,11 @@ Tested on a Pixel 7 Pro and a Nothing Phone (A059). See the [device support matr
 | **Built, not yet tested on hardware** | Games mode: key, mouse and gamepad mapping with profiles per app | |
 | **Built, not yet tested on hardware** | Rescue: Wi-Fi pairing and devices, fastboot identify, emulator twin, rehearsal with speech and file copy | |
 | **Built, partly tested** | Alpha installers: the Windows installer works on Windows 11. Windows 10 and the Linux AppImage, deb and rpm have not been tried yet. Packages for winget, Scoop and AUR come with 1.0. | |
-| **Planned** | Game macros and MCP tools for game-playing agents | |
-| **Planned** | Live camera, microphone and device audio streams for agents | |
-| **Planned** | OBS browser source output | |
-| **Planned** | Per-device read-only mode | |
+| **Built, not yet tested on hardware** | Video for OBS: every phone screen and camera as its own browser source (tested in OBS on Windows 11 with the Android emulator) | |
+| **Built, not yet tested on hardware** | Combined camera: several screens and cameras in one picture, for OBS or as the webcam | |
+| **Built, not yet tested on hardware** | Agents play with your game controls, also as macro steps (tested on the Android emulator) | |
+| **Built, not yet tested on hardware** | Camera pictures and sound clips for agents (tested on the Android emulator) | |
+| **Built, not yet tested on hardware** | Read-only phones: agents can look, not touch | |
 
 Everything under **Built, not yet tested on hardware** exists in the code but has
 not been checked on a real phone or a real desktop app yet. Installers for
@@ -107,10 +108,12 @@ Windows and Linux (x64) are on GitHub Releases; package manager packages come wi
 - **Script API and SDKs.** A local HTTP API next to MCP for scripts, plus typed TypeScript and Python clients in `packages/sdk-ts` and `packages/sdk-python`. The TypeScript package includes `ghosthands-run`, a test runner for saved macros and SDK test files that writes JUnit XML for CI. Built, not yet tested on hardware. The SDKs are not published to npm or PyPI.
 - **Connection check and health.** The connection check shows common connection problems with next steps, the health of each device (connection, screen wakefulness and battery) and the Wi-Fi devices Ghosthands remembers. Wi-Fi devices paired in Rescue mode reconnect automatically by default and can be turned off or forgotten. Built, not yet tested on hardware.
 - **One-click adb.** If Ghosthands finds no adb, it can download Google's platform-tools into its app data folder after showing Google's terms. Built, not yet tested on hardware.
-- **Game controls.** Map keys, mouse and a gamepad to touches on the phone screen with per-app profiles, from a phone panel's menu. Tested on the Android emulator (2026-12-24), not yet on a real phone.
+- **Game controls.** Map keys, mouse and a gamepad to touches on the phone screen with per-app profiles, from a phone panel's menu or in the pop-out window. Agents can use the same controls by name, several at once, and save them as macro steps. Tested on the Android emulator (2026-12-24), not yet on a real phone.
 - **Rooms and the many-phone grid.** Open a virtual display for an agent with main-screen fallback, see open screens in Grid view, run one macro on several selected screens at once, and turn on broadcast input to send your taps, keys and text to every selected screen. Built, not yet tested on hardware.
 - **Camera and audio mode.** Preview the phone's camera or use audio-only mode, with device names in the virtual camera and microphone names, sample rate, channel and buffer options, and a driver checklist for the current platform. The camera core includes the Linux virtual camera (v4l2loopback with ffmpeg) and VB-Cable or PipeWire audio. Built, not yet tested on hardware. The Windows virtual camera works in OBS on Windows 11.
-- **Camera control for agents and scripts.** Agents and scripts can check camera status, start a camera or audio-only session and stop it. Each capability asks for permission first and shows a live badge naming the caller. Built, not yet tested on hardware.
+- **Camera control for agents and scripts.** Agents and scripts can check camera status, start a camera or audio-only session and stop it. They can take a picture from a running camera and record up to 30 seconds of the microphone or the phone's sound. Each capability asks for permission first, and the top bar names the caller and what it uses. Tested on the Android emulator (2026-12-24), not yet on a real phone.
+- **Video for OBS and the combined camera.** A panel's Share menu copies an address for its screen or camera, which OBS adds as a browser source. Several phones work at once, without a driver. The combined camera puts several of them in one picture, side by side, as a grid or with one in the corner, for OBS or as the webcam in other programs. Video only. Tested in OBS on Windows 11 with the Android emulator (2026-12-24); the combined camera as a webcam has not been tried yet.
+- **Read-only phones.** Mark a phone read-only in the control menu, and agents and scripts can look at its screen but not touch it, use its camera or microphone, or change its clipboard and files.
 - **Rescue and Wi-Fi.** Pair and connect over Wi-Fi, identify a phone in fastboot, rehearse the dead-screen route on an emulator twin with speech, and copy files off the phone. Named tokens, always-allow permissions, QA tools and the stdio bridge are built, not yet tested on hardware.
 
 </details>
@@ -118,10 +121,7 @@ Windows and Linux (x64) are on GitHub Releases; package manager packages come wi
 ## Planned
 
 - Packages for winget, Scoop and AUR with 1.0. The manifests are in the repository.
-- Live camera, microphone and device audio streams for agents.
-- Macros for game controls and MCP tools for game-playing agents.
-- OBS browser source output.
-- Per-device read-only mode.
+- Sound for OBS sources. They carry video only for now.
 
 ## How it works
 

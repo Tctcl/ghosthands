@@ -31,8 +31,6 @@ export interface CameraSessionOptions {
   /** Use camera_ar instead of camera_size when set. */
   readonly aspectRatio?: string | undefined;
   readonly audioSource?: "mic" | "output" | undefined;
-  /** Audio buffer in milliseconds, passed to scrcpy as audio_buffer. */
-  readonly audioBufferMs?: number | undefined;
   readonly bitRate?: number | undefined;
 }
 
@@ -123,7 +121,6 @@ export class CameraSession {
         ? { cameraSize: `${options.width}x${options.height}` }
         : { cameraAspectRatio: options.aspectRatio }),
       ...(options.audioSource === undefined ? {} : { audioSource: options.audioSource }),
-      ...(options.audioBufferMs === undefined ? {} : { audioBufferMs: options.audioBufferMs }),
       ...(options.bitRate === undefined ? {} : { bitRate: options.bitRate }),
     };
     const server = spawnAdb([

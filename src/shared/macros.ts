@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { gameMoveListSchema } from "./game-play.js";
 import type { Point, Size } from "./geometry.js";
 
 /** Version written into every macro file. */
@@ -204,6 +205,16 @@ const assertStepSchema = z
     message: "Give a target element or text to assert.",
   });
 
+/** Uses the phone's game controls, by label. Moves in one step can overlap, like running while jumping. */
+const gameStepSchema = z
+  .object({
+    kind: z.literal("game"),
+    package: macroPackageSchema,
+    moves: gameMoveListSchema,
+    ...stepOptions,
+  })
+  .strict();
+
 export const macroStepSchema = z.discriminatedUnion("kind", [
   tapStepSchema,
   swipeStepSchema,
@@ -215,6 +226,7 @@ export const macroStepSchema = z.discriminatedUnion("kind", [
   voiceStepSchema,
   waitForElementStepSchema,
   assertStepSchema,
+  gameStepSchema,
 ]);
 export type MacroStep = z.infer<typeof macroStepSchema>;
 

@@ -25,7 +25,8 @@ The design is in [docs/architecture.md](docs/architecture.md), the brand in
 - **Screens start only when the user asks**, or later when an agent with
   permission does. Never on their own because a phone is plugged in.
 - **The MCP server listens on `127.0.0.1` only** and every agent needs its own
-  token.
+  token. The OBS pages under `/obs/` on the same port need the random key in
+  their address instead, and serve video only.
 - **`src/main/config.ts` is the only module that reads `process.env`.**
 - **No secrets anywhere.** No `.env` files, tokens or keys in the repo.
 - **Dependencies:** add new ones only after discussion. Use `pnpm add`, never

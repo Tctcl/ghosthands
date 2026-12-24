@@ -4,7 +4,7 @@ import {
   micNameFor,
   resolveAudioSource,
   sanitizeDeviceName,
-  type CameraEvent,
+  type CameraModeEvent,
   type CameraListResult,
   type CameraModeInfo,
   type CameraModeState,
@@ -30,6 +30,11 @@ export type CameraSessionFactory = (
   onEvent: (event: CameraSessionEvent) => void,
 ) => ManagedCameraSession;
 
+export interface CameraRunOptions {
+  /** False leaves the virtual camera and microphone alone, for an agent that only listens. */
+  readonly toPc?: boolean;
+}
+
 export interface CameraManagerDeps {
   readonly runAdb: AdbRunner;
   readonly spawnAdb: AdbSpawner;
@@ -38,7 +43,9 @@ export interface CameraManagerDeps {
   readonly serverVersion: string;
   readonly virtualCamera: VirtualCameraBackend;
   readonly audioSink: AudioSinkBackend;
-  readonly emit: (event: CameraEvent) => void;
+  readonly emit: (event: CameraModeEvent) => void;
+  /** Raw phone sound of a running session: 48 kHz, signed 16-bit, stereo. */
+  readonly onAudio?: (pcm: Uint8Array) => void;
   readonly forwards?: ForwardTracker;
   readonly log?: (line: string) => void;
   readonly sleep?: (ms: number) => Promise<void>;
@@ -51,7 +58,7 @@ export interface CameraManagerDeps {
   readonly micBaseName?: string | undefined;
 }
 
-/** Owns the one camera session in camera and audio mode and reports backend availability. */
+/** Owns one phone's session in camera and audio mode and reports backend availability. */
 export class CameraManager {
   private session: ManagedCameraSession | undefined;
   private serial: string | undefined;
@@ -88,6 +95,11 @@ export class CameraManager {
     };
   }
 
+  /** The running session's settings, to start it again. */
+  current(): CameraSettings | undefined {
+    return this.session === undefined ? undefined : this.settings;
+  }
+
   state(): CameraModeState {
     if (this.session === undefined) return { running: false, mic: false, phoneSpeaker: false };
     const settings = this.settings;
@@ -113,7 +125,7 @@ export class CameraManager {
   }
 
   /** Starts the camera or audio-only session. `startedBy` names the user or agent shown on the live badge. */
-  async start(settings: CameraSettings, startedBy?: string): Promise<void> {
+  async start(settings: CameraSettings, startedBy?: string, options: CameraRunOptions = {}): Promise<void> {
     if (this.session !== undefined) this.stop();
     this.stopping = false;
     this.settings = settings;
@@ -126,21 +138,20 @@ export class CameraManager {
       this.fail(settings, "Pick the microphone or phone audio for audio-only mode.");
       return;
     }
-    const options: CameraSessionOptions = {
+    const sessionOptions: CameraSessionOptions = {
       video: !settings.audioOnly,
       camera: settings.camera,
       width: settings.width,
       height: settings.height,
       fps: settings.fps,
       audioSource,
-      audioBufferMs: settings.audioBufferMs,
     };
     const create: CameraSessionFactory =
       this.deps.sessionFactory ??
-      ((serial, sessionOptions, onEvent) => new CameraSession(serial, this.sessionDeps(sessionOptions), onEvent));
+      ((serial, wanted, onEvent) => new CameraSession(serial, this.sessionDeps(wanted), onEvent));
     let session: ManagedCameraSession;
     try {
-      session = create(settings.serial, options, (event) => this.onSessionEvent(session, event));
+      session = create(settings.serial, sessionOptions, (event) => this.onSessionEvent(session, event));
     } catch (error) {
       this.fail(settings, error instanceof Error ? error.message : String(error));
       return;
@@ -158,8 +169,9 @@ export class CameraManager {
         channels: settings.audioChannels,
       });
     }
-    await this.startBackends(settings, audioSource !== undefined, session, deviceName);
+    if (options.toPc !== false) await this.startBackends(settings, audioSource !== undefined, session, deviceName);
     if (this.session !== session) return;
+    if (this.virtualStarted) this.emitState();
     try {
       await session.start();
     } catch (error) {
@@ -276,6 +288,7 @@ export class CameraManager {
         this.deps.emit({ kind: "frame", key: event.key, pts: event.pts, data: event.data });
         break;
       case "audio":
+        this.deps.onAudio?.(event.pcm);
         if (this.audioStarted) {
           const converted = this.converter?.push(event.pcm) ?? event.pcm;
           if (converted.length > 0) this.deps.audioSink.pushFrame({ data: converted, pts: event.pts });

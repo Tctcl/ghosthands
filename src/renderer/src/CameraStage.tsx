@@ -1,4 +1,5 @@
 import { sanitizeDeviceName, type CameraModeState, type CameraModeInfo } from "../../shared/camera.js";
+import { cameraSource } from "../../shared/media.js";
 import { CameraPreview } from "./CameraPage";
 import { Icon } from "./Icons";
 import type { CameraView } from "./useCamera";
@@ -31,7 +32,12 @@ export function CameraStage({
   return (
     <div className="camera-scene">
       <div className="camera-frame">
-        <CameraPreview running={live} audioOnly={audioOnly} />
+        <CameraPreview
+          source={live && state?.serial !== undefined ? cameraSource(state.serial, state.cameraFacing ?? "back") : undefined}
+          running={live}
+          audioOnly={audioOnly}
+          problem={stream.status === "error" ? stream.message : undefined}
+        />
         <div className="cam-top">
           {running ? (
             <span className="chip live">
@@ -69,7 +75,7 @@ export function CameraStage({
               {stream.bitrateKbps !== undefined ? ` · ${formatBitrate(stream.bitrateKbps)}` : ""}
             </div>
             <span className="cam-chip">
-              {info?.virtualCamera.available === true ? "Virtual camera ready" : "Virtual camera unavailable"}
+              {state?.webcam === true ? "In use as webcam" : info?.virtualCamera.available === true ? "Not the webcam" : "Virtual camera unavailable"}
               {info?.virtualMic.available === true ? " · Virtual mic ready" : ""}
             </span>
           </div>

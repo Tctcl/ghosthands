@@ -1,3 +1,4 @@
+import { describeGameMoves } from "./game-play.js";
 import type {
   Macro,
   MacroFailedStep,
@@ -228,6 +229,8 @@ export function macroStepInstruction(step: MacroStep): string {
       }
       return "Check the screen.";
     }
+    case "game":
+      return `Use the game controls: ${describeGameMoves(step.moves)}.`;
   }
 }
 

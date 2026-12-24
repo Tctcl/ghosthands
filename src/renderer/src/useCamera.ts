@@ -25,8 +25,11 @@ export interface CameraView {
   readonly refreshInfo: () => Promise<void>;
 }
 
-/** Camera mode state, stream health and backend availability as the window sees them. */
-export function useCamera(): CameraView {
+/**
+ * One phone's camera state, stream health and backend availability as the window sees them.
+ * Without a serial: the phone in use as webcam, else any running one.
+ */
+export function useCamera(serial?: string): CameraView {
   const [state, setState] = useState<CameraModeState>();
   const [info, setInfo] = useState<CameraModeInfo>();
   const [stream, setStream] = useState<CameraStream>({ status: "idle" });
@@ -43,9 +46,15 @@ export function useCamera(): CameraView {
     let cancelled = false;
     let frames = 0;
     let bytes = 0;
-    void window.ghosthands.cameraState().then((next) => {
-      if (!cancelled) setState(next);
-    });
+    const readState = (): void => {
+      window.ghosthands.cameraState(serial).then(
+        (next) => {
+          if (!cancelled) setState(next);
+        },
+        () => undefined,
+      );
+    };
+    readState();
     void window.ghosthands
       .cameraInfo()
       .then((next) => {
@@ -53,6 +62,11 @@ export function useCamera(): CameraView {
       })
       .catch(() => undefined);
     const unsubscribe = window.ghosthands.onCameraEvent((event) => {
+      if (serial === undefined) {
+        if (event.kind === "state") readState();
+        return;
+      }
+      if (event.serial !== serial) return;
       switch (event.kind) {
         case "state":
           setState(event.state);
@@ -103,7 +117,7 @@ export function useCamera(): CameraView {
       unsubscribe();
       clearInterval(timer);
     };
-  }, []);
+  }, [serial]);
 
   const start = useCallback(
     async (settings: CameraSettings) => {
@@ -115,8 +129,8 @@ export function useCamera(): CameraView {
   );
 
   const stop = useCallback(async () => {
-    await window.ghosthands.stopCamera();
-  }, []);
+    await window.ghosthands.stopCamera(serial);
+  }, [serial]);
 
   return { state, info, stream, start, stop, refreshInfo };
 }

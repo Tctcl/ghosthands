@@ -22,7 +22,7 @@ export interface DualCameraManagerDeps {
   readonly sessionFactory?: DualCameraSessionFactory;
 }
 
-/** Owns the one concurrent front and back camera session. */
+/** Owns one phone's concurrent front and back camera session. */
 export class DualCameraManager {
   private session: ManagedDualCameraSession | undefined;
   private serial: string | undefined;

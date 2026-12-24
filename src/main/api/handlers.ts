@@ -97,6 +97,24 @@ export function callerName(raw: string | readonly string[] | undefined): string 
 
 function formatResponse(actionId: string, result: unknown): ApiResponse {
   switch (actionId) {
+    case "camera_picture": {
+      const picture = result as { readonly jpeg: Uint8Array; readonly width: number; readonly height: number };
+      return {
+        status: 200,
+        headers: {
+          "content-type": "image/jpeg",
+          "X-Screen-Width": String(picture.width),
+          "X-Screen-Height": String(picture.height),
+        },
+        body: picture.jpeg,
+      };
+    }
+    case "listen":
+      return {
+        status: 200,
+        headers: { "content-type": "audio/wav" },
+        body: (result as { readonly wav: Uint8Array }).wav,
+      };
     case "screenshot": {
       const shot = result as {
         readonly jpeg: Uint8Array;

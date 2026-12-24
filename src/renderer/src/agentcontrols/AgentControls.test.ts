@@ -15,6 +15,7 @@ const state: AgentsState = {
   tokenStored: "plain",
   namedTokens: [],
   permissions: [],
+  readOnlyPhones: [],
   agentControls: [
     { nickname: "claude-code", paused: true, phones: ["SERIAL1"] },
     { nickname: "nightly-check", paused: false, phones: ["SERIAL2"] },

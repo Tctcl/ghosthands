@@ -17,7 +17,6 @@ import type { ScreenGameProps } from "../GameOverlay";
 import { Icon } from "../Icons";
 import { PermissionDialog } from "../PermissionDialog";
 import type { AgentsView } from "../useAgents";
-import { useCamera } from "../useCamera";
 import type { DualCameraView } from "../useDualCamera";
 import { useControl } from "../useControl";
 import { useDevices } from "../useDevices";
@@ -64,6 +63,8 @@ export interface CanvasProps {
   /** Remembered looks keyed by device serial. */
   readonly looks: Readonly<Record<string, DeviceLook>>;
   readonly dualCamera: DualCameraView;
+  /** Puts a panel in the combined camera and opens that tool. */
+  readonly onCombine: (source: string) => void;
   readonly audioDefaults: AppSettings["audio"];
   readonly game: { readonly panelId: string; readonly controls: ScreenGameProps } | undefined;
   readonly many: CanvasMany | undefined;
@@ -139,6 +140,7 @@ export function Canvas({
   many,
   canOpenMany,
   onOpenGames,
+  onCombine,
   onToggleMany,
   onOpenAudio,
   onOpenWorkspace,
@@ -147,7 +149,6 @@ export function Canvas({
   const room = useCanvasRoom(roomId);
   const result = useDevices();
   const devices = result?.ok === true ? result.devices : NO_DEVICES;
-  const camera = useCamera();
   const startDualCameraAction = dualCamera.start;
   const stopDualCameraAction = dualCamera.stop;
   const control = useControl();
@@ -158,7 +159,6 @@ export function Canvas({
   const gridRef = useRef<HTMLDivElement>(null);
   const layoutRef = useRef(room.layout);
   const devicesRef = useRef(devices);
-  const cameraRef = useRef(camera);
   const controlRef = useRef(control);
   const roomRef = useRef(room);
   const removePanelRef = useRef(room.removePanel);
@@ -169,7 +169,6 @@ export function Canvas({
   useEffect(() => {
     layoutRef.current = room.layout;
     devicesRef.current = devices;
-    cameraRef.current = camera;
     controlRef.current = control;
     roomRef.current = room;
     removePanelRef.current = room.removePanel;
@@ -339,20 +338,21 @@ export function Canvas({
     };
   }, [draggingActive, active]);
 
-  const startCamera = useCallback((serial: string, facing: CameraFacing) => {
-    const current = cameraRef.current;
+  const startCamera = useCallback(async (serial: string, facing: CameraFacing): Promise<boolean> => {
     setCameraProblem(undefined);
-    void current.start(cameraSettingsFor(serial, facing, loadCameraPrefs(browserStorage()), audioDefaults)).then(
-      (outcome) => {
-        if (!outcome.ok) setCameraProblem({ serial, facing, text: outcome.error });
-      },
-      (error: unknown) => {
-        setCameraProblem({ serial, facing, text: error instanceof Error ? error.message : String(error) });
-      },
-    );
+    try {
+      const outcome = await window.ghosthands.startCamera(
+        cameraSettingsFor(serial, facing, loadCameraPrefs(browserStorage()), audioDefaults),
+      );
+      if (outcome.ok) return true;
+      setCameraProblem({ serial, facing, text: outcome.error });
+    } catch (error) {
+      setCameraProblem({ serial, facing, text: error instanceof Error ? error.message : String(error) });
+    }
+    return false;
   }, [audioDefaults]);
-  const stopCamera = useCallback(() => {
-    void cameraRef.current.stop().catch(() => undefined);
+  const stopCamera = useCallback((serial: string) => {
+    void window.ghosthands.stopCamera(serial).catch(() => undefined);
   }, []);
   const startDualCamera = useCallback(
     (serial: string) => {
@@ -360,8 +360,8 @@ export function Canvas({
     },
     [startDualCameraAction],
   );
-  const stopDualCamera = useCallback(() => {
-    void stopDualCameraAction().catch(() => undefined);
+  const stopDualCamera = useCallback((serial: string) => {
+    void stopDualCameraAction(serial).catch(() => undefined);
   }, [stopDualCameraAction]);
   const unlock = useCallback((serial: string) => {
     void window.ghosthands.unlockDevice(serial).catch(() => undefined);
@@ -378,8 +378,7 @@ export function Canvas({
       if (target === "screen") {
         if (displayForScreenRef(panel.screen) !== undefined) return;
         roomRef.current.setPanelScreen(panelId, displayScreenRef(deviceKey, MAIN_DISPLAY, name));
-        const state = cameraRef.current.state;
-        if (state?.running === true && state.serial === deviceKey) stopCamera();
+        stopCamera(deviceKey);
         return;
       }
       const facing: CameraFacing = target === "front" ? "front" : "back";
@@ -388,12 +387,12 @@ export function Canvas({
         const otherDualPanel = layout.panels.some(
           (item) => item.id !== panelId && item.screen.deviceKey === deviceKey && isDualCameraScreenRef(item.screen),
         );
-        if (!otherDualPanel) stopDualCamera();
+        if (!otherDualPanel) stopDualCamera(deviceKey);
       }
       if (panel.screen.kind !== kind) {
         roomRef.current.setPanelScreen(panelId, cameraScreenRef(deviceKey, facing, name));
       }
-      startCamera(deviceKey, facing);
+      void startCamera(deviceKey, facing);
     },
     [startCamera, stopCamera, stopDualCamera],
   );
@@ -410,7 +409,7 @@ export function Canvas({
       const anotherDualPanel = layoutRef.current.panels.some(
         (item) => item.id !== panelId && item.screen.deviceKey === panel.screen.deviceKey && isDualCameraScreenRef(item.screen),
       );
-      if (!anotherDualPanel) stopDualCamera();
+      if (!anotherDualPanel) stopDualCamera(panel.screen.deviceKey);
     }
     const open = agents.rooms.find(
       (item) => item.serial === panel.screen.deviceKey && item.display === display && !item.fallback,
@@ -507,7 +506,6 @@ export function Canvas({
               look={looks[screen.deviceKey]}
               onClose={() => closePanel(panel.id)}
               doctorWarnings={warnings}
-              camera={camera}
               dualCamera={dualCamera}
               audio={audio}
               audioDefaults={audioDefaults}
@@ -527,6 +525,7 @@ export function Canvas({
                     }
               }
               onOpenGames={onOpenGames}
+              onCombine={onCombine}
               control={control}
               inlinePrompts={pendingByPanel.get(panel.id) ?? []}
               dragging={dragPreview?.panelId === panel.id}

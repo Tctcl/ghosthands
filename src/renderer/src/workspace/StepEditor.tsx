@@ -1,3 +1,4 @@
+import { describeGameMoves } from "../../../shared/game-play.js";
 import { formatMacroTarget, macroStepSchema, type MacroStep } from "../../../shared/macros.js";
 import { keyStepLabel } from "../../../shared/rescue.js";
 
@@ -48,6 +49,8 @@ export function describeMacroStep(step: MacroStep): string {
       if (step.text !== undefined) parts.push(`text ${JSON.stringify(step.text)} is visible`);
       return `Assert ${parts.join(" and ")}`;
     }
+    case "game":
+      return `Game controls: ${describeGameMoves(step.moves)}`;
   }
 }
 

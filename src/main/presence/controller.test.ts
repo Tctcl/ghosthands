@@ -15,6 +15,7 @@ function state(overrides: Partial<AgentsState> = {}): AgentsState {
     namedTokens: [],
     permissions: [],
     agentControls: [],
+    readOnlyPhones: [],
     agentPermissions: [],
     rooms: [], questions: [],
     ...overrides,

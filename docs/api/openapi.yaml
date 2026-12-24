@@ -2279,6 +2279,222 @@ paths:
           "$ref": "#/components/responses/Conflict"
         '500':
           "$ref": "#/components/responses/ServerError"
+  /api/v1/camera-picture:
+    get:
+      operationId: cameraPicture
+      summary: "Take a camera picture"
+      description: "Returns one JPEG picture from a phone camera that is running, so you can see what it sees. Start it with start_camera first. camera picks front or back when both run. Needs permission for that camera."
+      tags: [camera]
+      parameters:
+        - "$ref": "#/components/parameters/AgentHeader"
+        - name: serial
+          in: query
+          required: false
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 200
+            pattern: "^[A-Za-z0-9._:-]+$"
+        - name: camera
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [front, back]
+      responses:
+        '200':
+          description: "The camera picture."
+          headers:
+            X-Screen-Width:
+              description: "Picture width in pixels."
+              schema:
+                type: integer
+            X-Screen-Height:
+              description: "Picture height in pixels."
+              schema:
+                type: integer
+          content:
+            "image/jpeg":
+              schema:
+                type: string
+                format: binary
+        '400':
+          "$ref": "#/components/responses/BadRequest"
+        '401':
+          "$ref": "#/components/responses/Unauthorized"
+        '403':
+          "$ref": "#/components/responses/Forbidden"
+        '409':
+          "$ref": "#/components/responses/Conflict"
+        '500':
+          "$ref": "#/components/responses/ServerError"
+  /api/v1/listen:
+    post:
+      operationId: listen
+      summary: Listen
+      description: "Records 1 to 30 seconds of sound (seconds, 5 by default) and returns it as a WAV file, 16 kHz mono. source is mic for the phone's microphone or output for the sound it plays. Uses running camera or audio mode when it has that sound, otherwise starts audio-only mode and stops it afterwards. Needs microphone or device audio permission, and the user sees it while it runs."
+      tags: [audio]
+      parameters:
+        - "$ref": "#/components/parameters/AgentHeader"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: object
+              properties:
+                serial:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                  pattern: "^[A-Za-z0-9._:-]+$"
+                source:
+                  type: string
+                  enum: [mic, output]
+                seconds:
+                  type: number
+                  minimum: 1
+                  maximum: 30
+              additionalProperties: false
+      responses:
+        '200':
+          description: "The recorded sound, 16 kHz mono."
+          content:
+            "audio/wav":
+              schema:
+                type: string
+                format: binary
+        '400':
+          "$ref": "#/components/responses/BadRequest"
+        '401':
+          "$ref": "#/components/responses/Unauthorized"
+        '403':
+          "$ref": "#/components/responses/Forbidden"
+        '409':
+          "$ref": "#/components/responses/Conflict"
+        '500':
+          "$ref": "#/components/responses/ServerError"
+  /api/v1/game-profiles:
+    get:
+      operationId: listGameProfiles
+      summary: "List game controls"
+      description: "Lists the game controls the user set up for each app: name, package and every control's label and kind. Use them with play_game."
+      tags: [view]
+      parameters:
+        - "$ref": "#/components/parameters/AgentHeader"
+      responses:
+        '200':
+          description: "{ profiles: { name, package, orientation?, controls: { id, label, kind }[] }[] }"
+          content:
+            "application/json":
+              schema:
+                type: object
+                description: "{ profiles: { name, package, orientation?, controls: { id, label, kind }[] }[] }"
+        '400':
+          "$ref": "#/components/responses/BadRequest"
+        '401':
+          "$ref": "#/components/responses/Unauthorized"
+        '403':
+          "$ref": "#/components/responses/Forbidden"
+        '409':
+          "$ref": "#/components/responses/Conflict"
+        '500':
+          "$ref": "#/components/responses/ServerError"
+  /api/v1/play-game:
+    post:
+      operationId: playGame
+      summary: "Use game controls"
+      description: "Uses the user's game controls by label in the game that is open. Each move has a control, and optionally hold_ms and start_ms (from the start of the call), so several can overlap, such as holding the stick while jumping. Joysticks and mouse look need a direction: up, down, left, right, up_left, up_right, down_left, down_right, or x and y from -1 to 1. At most 5 at once and 30 seconds per call. Returns when every finger is up. For a sequence you repeat, save a macro with a game step: { kind: \"game\", package, moves: [{ control, direction, holdMs, startMs }] }."
+      tags: [control]
+      parameters:
+        - "$ref": "#/components/parameters/AgentHeader"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: object
+              properties:
+                serial:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                  pattern: "^[A-Za-z0-9._:-]+$"
+                device:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                  pattern: "^[A-Za-z0-9._:-]+$"
+                display:
+                  type: string
+                  minLength: 1
+                  maxLength: 64
+                  pattern: "^[A-Za-z0-9._:-]+$"
+                room:
+                  type: string
+                  minLength: 1
+                  maxLength: 64
+                  pattern: "^[A-Za-z0-9._:-]+$"
+                package:
+                  type: string
+                  pattern: "^[A-Za-z][\\w]*(\\.[A-Za-z][\\w]*)+$"
+                moves:
+                  minItems: 1
+                  maxItems: 20
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      control:
+                        type: string
+                        minLength: 1
+                        maxLength: 80
+                      direction:
+                        anyOf:
+                          - type: string
+                            enum: [up, down, left, right, up_left, up_right, down_left, down_right]
+                          - type: object
+                            properties:
+                              x:
+                                type: number
+                                minimum: -1
+                                maximum: 1
+                              y:
+                                type: number
+                                minimum: -1
+                                maximum: 1
+                            required: [x, y]
+                            additionalProperties: false
+                      hold_ms:
+                        type: integer
+                        minimum: 30
+                        maximum: 30000
+                      start_ms:
+                        type: integer
+                        minimum: 0
+                        maximum: 30000
+                    required: [control]
+                    additionalProperties: false
+              required: [moves]
+              additionalProperties: false
+      responses:
+        '200':
+          description: "{ device: Device, package: string, durationMs: number }"
+          content:
+            "application/json":
+              schema:
+                type: object
+                description: "{ device: Device, package: string, durationMs: number }"
+        '400':
+          "$ref": "#/components/responses/BadRequest"
+        '401':
+          "$ref": "#/components/responses/Unauthorized"
+        '403':
+          "$ref": "#/components/responses/Forbidden"
+        '409':
+          "$ref": "#/components/responses/Conflict"
+        '500':
+          "$ref": "#/components/responses/ServerError"
   /api/v1/audio/setup-plan:
     get:
       operationId: audioSetupPlan
@@ -2959,6 +3175,61 @@ paths:
                             maximum: 300000
                         required: [kind]
                         additionalProperties: false
+                      - type: object
+                        properties:
+                          kind:
+                            type: string
+                            const: game
+                          package:
+                            type: string
+                            pattern: "^[A-Za-z][\\w]*(\\.[A-Za-z][\\w]*)+$"
+                          moves:
+                            minItems: 1
+                            maxItems: 20
+                            type: array
+                            items:
+                              type: object
+                              properties:
+                                control:
+                                  type: string
+                                  minLength: 1
+                                  maxLength: 80
+                                direction:
+                                  anyOf:
+                                    - type: string
+                                      enum: [up, down, left, right, up_left, up_right, down_left, down_right]
+                                    - type: object
+                                      properties:
+                                        x:
+                                          type: number
+                                          minimum: -1
+                                          maximum: 1
+                                        y:
+                                          type: number
+                                          minimum: -1
+                                          maximum: 1
+                                      required: [x, y]
+                                      additionalProperties: false
+                                holdMs:
+                                  type: integer
+                                  minimum: 30
+                                  maximum: 30000
+                                startMs:
+                                  type: integer
+                                  minimum: 0
+                                  maximum: 30000
+                              required: [control]
+                              additionalProperties: false
+                          retries:
+                            type: integer
+                            minimum: 0
+                            maximum: 10
+                          timeoutMs:
+                            type: integer
+                            minimum: 1
+                            maximum: 300000
+                        required: [kind, package, moves]
+                        additionalProperties: false
               required: [name, steps]
               additionalProperties: false
       responses:
@@ -3320,6 +3591,61 @@ paths:
                             minimum: 1
                             maximum: 300000
                         required: [kind]
+                        additionalProperties: false
+                      - type: object
+                        properties:
+                          kind:
+                            type: string
+                            const: game
+                          package:
+                            type: string
+                            pattern: "^[A-Za-z][\\w]*(\\.[A-Za-z][\\w]*)+$"
+                          moves:
+                            minItems: 1
+                            maxItems: 20
+                            type: array
+                            items:
+                              type: object
+                              properties:
+                                control:
+                                  type: string
+                                  minLength: 1
+                                  maxLength: 80
+                                direction:
+                                  anyOf:
+                                    - type: string
+                                      enum: [up, down, left, right, up_left, up_right, down_left, down_right]
+                                    - type: object
+                                      properties:
+                                        x:
+                                          type: number
+                                          minimum: -1
+                                          maximum: 1
+                                        y:
+                                          type: number
+                                          minimum: -1
+                                          maximum: 1
+                                      required: [x, y]
+                                      additionalProperties: false
+                                holdMs:
+                                  type: integer
+                                  minimum: 30
+                                  maximum: 30000
+                                startMs:
+                                  type: integer
+                                  minimum: 0
+                                  maximum: 30000
+                              required: [control]
+                              additionalProperties: false
+                          retries:
+                            type: integer
+                            minimum: 0
+                            maximum: 10
+                          timeoutMs:
+                            type: integer
+                            minimum: 1
+                            maximum: 300000
+                        required: [kind, package, moves]
                         additionalProperties: false
               required: [id]
               additionalProperties: false
@@ -3767,6 +4093,61 @@ paths:
                             minimum: 1
                             maximum: 300000
                         required: [kind]
+                        additionalProperties: false
+                      - type: object
+                        properties:
+                          kind:
+                            type: string
+                            const: game
+                          package:
+                            type: string
+                            pattern: "^[A-Za-z][\\w]*(\\.[A-Za-z][\\w]*)+$"
+                          moves:
+                            minItems: 1
+                            maxItems: 20
+                            type: array
+                            items:
+                              type: object
+                              properties:
+                                control:
+                                  type: string
+                                  minLength: 1
+                                  maxLength: 80
+                                direction:
+                                  anyOf:
+                                    - type: string
+                                      enum: [up, down, left, right, up_left, up_right, down_left, down_right]
+                                    - type: object
+                                      properties:
+                                        x:
+                                          type: number
+                                          minimum: -1
+                                          maximum: 1
+                                        y:
+                                          type: number
+                                          minimum: -1
+                                          maximum: 1
+                                      required: [x, y]
+                                      additionalProperties: false
+                                holdMs:
+                                  type: integer
+                                  minimum: 30
+                                  maximum: 30000
+                                startMs:
+                                  type: integer
+                                  minimum: 0
+                                  maximum: 30000
+                              required: [control]
+                              additionalProperties: false
+                          retries:
+                            type: integer
+                            minimum: 0
+                            maximum: 10
+                          timeoutMs:
+                            type: integer
+                            minimum: 1
+                            maximum: 300000
+                        required: [kind, package, moves]
                         additionalProperties: false
               required: [schemaVersion, id, name, createdBy, steps]
               additionalProperties: false
@@ -5266,6 +5647,61 @@ paths:
                             minimum: 1
                             maximum: 300000
                         required: [kind]
+                        additionalProperties: false
+                      - type: object
+                        properties:
+                          kind:
+                            type: string
+                            const: game
+                          package:
+                            type: string
+                            pattern: "^[A-Za-z][\\w]*(\\.[A-Za-z][\\w]*)+$"
+                          moves:
+                            minItems: 1
+                            maxItems: 20
+                            type: array
+                            items:
+                              type: object
+                              properties:
+                                control:
+                                  type: string
+                                  minLength: 1
+                                  maxLength: 80
+                                direction:
+                                  anyOf:
+                                    - type: string
+                                      enum: [up, down, left, right, up_left, up_right, down_left, down_right]
+                                    - type: object
+                                      properties:
+                                        x:
+                                          type: number
+                                          minimum: -1
+                                          maximum: 1
+                                        y:
+                                          type: number
+                                          minimum: -1
+                                          maximum: 1
+                                      required: [x, y]
+                                      additionalProperties: false
+                                holdMs:
+                                  type: integer
+                                  minimum: 30
+                                  maximum: 30000
+                                startMs:
+                                  type: integer
+                                  minimum: 0
+                                  maximum: 30000
+                              required: [control]
+                              additionalProperties: false
+                          retries:
+                            type: integer
+                            minimum: 0
+                            maximum: 10
+                          timeoutMs:
+                            type: integer
+                            minimum: 1
+                            maximum: 300000
+                        required: [kind, package, moves]
                         additionalProperties: false
               required: [name, steps]
               additionalProperties: false

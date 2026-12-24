@@ -285,7 +285,8 @@ function isTypingTarget(target: EventTarget | null): boolean {
 }
 
 function readGamepad(): GamepadLike | undefined {
-  if (typeof navigator.getGamepads !== "function") return undefined;
+  // Only the window in front plays, so a pop-out and the main window never both send a gamepad.
+  if (typeof navigator.getGamepads !== "function" || !document.hasFocus()) return undefined;
   for (const pad of navigator.getGamepads()) {
     if (pad !== null && pad.connected) return pad;
   }

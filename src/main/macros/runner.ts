@@ -1,3 +1,4 @@
+import type { GameMove } from "../../shared/game-play.js";
 import type { Size } from "../../shared/geometry.js";
 import {
   formatMacroTarget,
@@ -36,6 +37,8 @@ export interface MacroHost {
   /** Speaks a voice command on the PC, for a phone with a dead screen. */
   speak?(text: string): Promise<void>;
   launchApp(packageName: string): Promise<void>;
+  /** Uses the game controls saved for an app. */
+  playGame?(packageName: string, moves: readonly GameMove[]): Promise<void>;
   sleep(ms: number): Promise<void>;
   /** Throws when the user has paused agents. Checked before every step and retry. */
   assertRunning(): void;
@@ -159,6 +162,13 @@ export class MacroRunner {
       case "launch_app":
         await this.host.launchApp(step.package);
         return;
+      case "game": {
+        if (this.host.playGame === undefined) {
+          throw new Error("This build cannot use game controls.");
+        }
+        await this.host.playGame(step.package, step.moves);
+        return;
+      }
       case "checkpoint": {
         if (this.host.checkCheckpoint === undefined) {
           throw new Error("This build cannot check a screen checkpoint. Check the phone's screen yourself and continue.");

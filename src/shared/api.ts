@@ -33,6 +33,7 @@ import type {
   CameraSettings,
 } from "./camera.js";
 import type { DualCameraEvent } from "./dual-camera.js";
+import type { CombinedFrame, CombinedStartResult, MediaEvent, ObsAddressResult, PictureResult } from "./media.js";
 import type { Device, DoctorCheck, DoctorFixOutcome, DoctorTarget } from "./devices.js";
 import type { PhysicalDisplay } from "./displays.js";
 import type { QuestionReply } from "./questions.js";
@@ -399,6 +400,8 @@ export interface GhosthandsApi {
   setAgentPaused(nickname: string, paused: boolean): Promise<void>;
   /** Limits one agent to chosen phone serials, or null for all phones. */
   setAgentPhones(nickname: string, phones: readonly string[] | null): Promise<void>;
+  /** Locks a phone so agents and scripts can look but not touch, or lifts that lock. */
+  setPhoneReadOnly(serial: string, readOnly: boolean): Promise<void>;
   /** Removes one session, denied or always permission answer for an agent. */
   removeAgentPermission(request: RemoveAgentPermissionRequest): Promise<void>;
   /** Ends one agent's session and forgets its session permissions. It can connect again. */
@@ -481,20 +484,36 @@ export interface GhosthandsApi {
 
   /** Whether the virtual camera and virtual microphone backends are available. */
   cameraInfo(): Promise<CameraModeInfo>;
-  /** The active camera session, for presence badges. */
-  cameraState(): Promise<CameraModeState>;
+  /** One phone's camera session, or without a serial the one in use as webcam, else any running one. */
+  cameraState(serial?: string): Promise<CameraModeState>;
   /** Asks the phone which cameras it has. */
   listCameras(serial: string): Promise<CameraListResult>;
   /** Starts the phone camera stream, preview and optional audio in camera mode. Only the user can call this. */
   startCamera(settings: CameraSettings): Promise<CameraActionResult>;
-  stopCamera(): Promise<void>;
+  /** Stops one phone's camera, or all of them without a serial. */
+  stopCamera(serial?: string): Promise<void>;
+  /** Makes a running camera the webcam other programs see, or stops that. Its preview goes on. */
+  setWebcam(serial: string, on: boolean): Promise<CameraActionResult>;
   /** Adds the virtual camera for the current Windows account. */
   registerCamera(): Promise<CameraActionResult>;
   /** Subscribes to camera state, status, config and video frames; returns the unsubscribe function. */
   onCameraEvent(listener: (event: CameraEvent) => void): () => void;
   /** Starts and stops front and back camera previews at the same time. */
   dualCameraStart(serial: string): Promise<CameraActionResult>;
-  dualCameraStop(): Promise<void>;
+  dualCameraStop(serial: string): Promise<void>;
+  /** Sends a running screen's or camera's video to this window, starting with a key frame. */
+  watchMedia(source: string): Promise<void>;
+  unwatchMedia(source: string): Promise<void>;
+  onMediaEvent(listener: (event: MediaEvent) => void): () => void;
+  /** The address of a source for an OBS browser source. Anyone on this PC with it can watch while it runs. */
+  obsAddress(source: string): Promise<ObsAddressResult>;
+  /** Makes every copied OBS address stop working. */
+  renewObsAddresses(): Promise<void>;
+  /** Starts handing out the combined camera's picture, as the webcam too when asked. */
+  startCombined(webcam: boolean): Promise<CombinedStartResult>;
+  sendCombinedFrame(frame: CombinedFrame): void;
+  stopCombined(): Promise<void>;
+  sendPicture(result: PictureResult): void;
   /** Subscribes to the separate front and back video streams. */
   onDualCameraEvent(listener: (event: DualCameraEvent) => void): () => void;
 
@@ -675,6 +694,7 @@ export const IPC = {
   setPaused: "agents:pause",
   agentPause: "agents:agent-pause",
   agentPhones: "agents:agent-phones",
+  phoneReadOnly: "agents:phone-read-only",
   agentPermissionRemove: "agents:agent-permission-remove",
   agentDisconnect: "agents:agent-disconnect",
   answerPermission: "agents:permission",
@@ -735,6 +755,16 @@ export const IPC = {
   dualCameraStart: "camera:dual-start",
   dualCameraStop: "camera:dual-stop",
   dualCameraEvent: "camera:dual-event",
+  cameraWebcam: "camera:webcam",
+  mediaWatch: "media:watch",
+  mediaUnwatch: "media:unwatch",
+  mediaEvent: "media:event",
+  obsAddress: "media:obs-address",
+  obsRenew: "media:obs-renew",
+  combinedStart: "media:combined-start",
+  combinedFrame: "media:combined-frame",
+  combinedStop: "media:combined-stop",
+  mediaPicture: "media:picture",
   audioSetupPlan: "audio:setup-plan",
   audioStatus: "audio:status",
   audioRoute: "audio:route",

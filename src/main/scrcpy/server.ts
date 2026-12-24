@@ -96,8 +96,6 @@ export interface CameraServerOptions {
   readonly video?: boolean;
   readonly audio: boolean;
   readonly audioSource?: "mic" | "output";
-  /** Audio buffer in milliseconds, passed to scrcpy as audio_buffer. */
-  readonly audioBufferMs?: number;
   readonly bitRate?: number;
 }
 
@@ -135,7 +133,6 @@ export function cameraShellArgs(version: string, scid: number, options: CameraSe
   }
   if (options.audio) {
     args.push("audio=true", `audio_source=${options.audioSource ?? "mic"}`, "audio_codec=raw");
-    if (options.audioBufferMs !== undefined) args.push(`audio_buffer=${options.audioBufferMs}`);
   } else {
     args.push("audio=false");
   }

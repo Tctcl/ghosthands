@@ -6,6 +6,7 @@ import type { IconName } from "./Icons";
 import type { ShortcutActionId } from "../../shared/shortcuts.js";
 import { MAX_ROOM_NAME } from "./canvas/rooms";
 import { withKeys } from "./Sidebar";
+import type { AgentUse } from "./media/agentUse";
 import { Icon } from "./Icons";
 import { UpdateBanner } from "./updates/UpdateBanner";
 import {
@@ -141,6 +142,12 @@ export function TopBar({
   controlMode,
   controlDisabled,
   onControlModeChange,
+  readOnly,
+  onReadOnlyChange,
+  agentUses,
+  onStopAgentUse,
+  combinedOn,
+  onOpenCombined,
   theme,
   onToggleTheme,
 }: {
@@ -165,6 +172,15 @@ export function TopBar({
   readonly controlMode: ControlMode;
   readonly controlDisabled: boolean;
   readonly onControlModeChange: (mode: ControlMode) => void;
+  /** Agents and scripts can look at the selected phone, but not touch it. */
+  readonly readOnly: boolean;
+  readonly onReadOnlyChange: (readOnly: boolean) => void;
+  /** Cameras and microphones agents use right now. */
+  readonly agentUses: readonly AgentUse[];
+  readonly onStopAgentUse: (serial: string) => void;
+  /** The combined camera is sending its picture. */
+  readonly combinedOn: boolean;
+  readonly onOpenCombined: () => void;
   readonly theme: "dark" | "light";
   readonly onToggleTheme: () => void;
 }) {
@@ -385,6 +401,30 @@ export function TopBar({
           <Icon name="volume" />
         </button>
 
+        {agentUses.map((use) => (
+          <button
+            key={`${use.serial}-${use.agentName}`}
+            type="button"
+            className="request-chip"
+            disabled={!use.canStop}
+            title={
+              use.canStop
+                ? `${use.agentName} uses the ${use.what}. Click to stop it.`
+                : `${use.agentName} records the ${use.what} for a moment.`
+            }
+            onClick={() => onStopAgentUse(use.serial)}
+          >
+            <span className="dot live" />
+            {use.agentName}: {use.what}
+          </button>
+        ))}
+        {combinedOn && (
+          <button type="button" className="request-chip" title="The combined camera is on. Open it." onClick={onOpenCombined}>
+            <span className="dot live" />
+            Combined camera
+          </button>
+        )}
+
         {requestCount > 0 && (
           <button
             type="button"
@@ -405,14 +445,14 @@ export function TopBar({
             aria-haspopup="menu"
             aria-expanded={openMenu === "control"}
             aria-controls="control-menu"
-            aria-label={`Control: ${CONTROL_MODE_LABELS[controlMode]}`}
+            aria-label={`Control: ${readOnly ? "Read-only for agents" : CONTROL_MODE_LABELS[controlMode]}`}
             disabled={controlDisabled}
             title="Who can act on the selected device. Shared holds agents while you use it."
             data-tour="control-switch"
             onClick={() => toggleMenu("control")}
           >
-            <span className={`dot ${controlMode === "shared" ? "ecto" : controlMode === "you" ? "warn" : "ready"}`} />
-            <span>{CONTROL_MODE_LABELS[controlMode]}</span>
+            <span className={`dot ${readOnly || controlMode === "you" ? "warn" : controlMode === "shared" ? "ecto" : "ready"}`} />
+            <span>{readOnly ? "Read-only" : CONTROL_MODE_LABELS[controlMode]}</span>
             <Icon name="chevron" size="xs" />
           </button>
           {openMenu === "control" && (
@@ -448,6 +488,22 @@ export function TopBar({
                   </span>
                 </button>
               ))}
+              <button
+                type="button"
+                className="menu-item control-item"
+                role="menuitemcheckbox"
+                aria-checked={readOnly}
+                onClick={() => {
+                  onReadOnlyChange(!readOnly);
+                  closeMenu(true);
+                }}
+              >
+                <span className="control-item-check">{readOnly && <Icon name="check" size="xs" />}</span>
+                <span className="control-item-copy">
+                  <span className="control-item-label">Read-only for agents</span>
+                  <span className="control-item-note">They can look, but not touch. Stays on until you turn it off</span>
+                </span>
+              </button>
               <p className="menu-hint">Pause is separate and stops every agent on every device.</p>
             </div>
           )}

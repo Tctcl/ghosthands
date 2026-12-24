@@ -8,7 +8,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass
-from typing import Callable, Mapping, Protocol, TypeVar, cast
+from typing import Callable, Mapping, Protocol, Sequence, TypeVar, cast
 
 from .errors import ErrorCode, GhosthandsError
 from .types import (
@@ -1021,6 +1021,55 @@ class Ghosthands:
                     "sample_rate": sample_rate,
                     "channels": channels,
                     "buffer_ms": buffer_ms,
+                }
+            ),
+        )
+        return self._parse(response, _parse_object)
+
+    def camera_picture(self, *, serial: str | None = None, camera: str | None = None) -> Screenshot:
+        """One JPEG from a camera that is running."""
+        response = self._request(
+            "GET", "/api/v1/camera-picture", query={"serial": serial, "camera": camera}, accept="image/jpeg"
+        )
+        return Screenshot(
+            data=response.body,
+            width=self._int_header(response, "x-screen-width"),
+            height=self._int_header(response, "x-screen-height"),
+        )
+
+    def listen(
+        self, *, serial: str | None = None, source: str | None = None, seconds: float | None = None
+    ) -> bytes:
+        """A WAV file with a few seconds of the phone's microphone or sound."""
+        response = self._request(
+            "POST",
+            "/api/v1/listen",
+            body=_compact({"serial": serial, "source": source, "seconds": seconds}),
+            accept="audio/wav",
+        )
+        return response.body
+
+    def list_game_profiles(self) -> dict[str, object]:
+        response = self._request("GET", "/api/v1/game-profiles")
+        return self._parse(response, _parse_object)
+
+    def play_game(
+        self,
+        moves: Sequence[Mapping[str, object]],
+        *,
+        serial: str | None = None,
+        display: str | None = None,
+        package: str | None = None,
+    ) -> dict[str, object]:
+        response = self._request(
+            "POST",
+            "/api/v1/play-game",
+            body=_compact(
+                {
+                    "moves": [dict(move) for move in moves],
+                    "serial": serial,
+                    "display": display,
+                    "package": package,
                 }
             ),
         )

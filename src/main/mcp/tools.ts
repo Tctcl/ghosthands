@@ -13,6 +13,7 @@ import type {
   CameraModeState,
 } from "../../shared/camera.js";
 import { displayName, isReady, type Device } from "../../shared/devices.js";
+import { GAME_CONTROL_LABELS } from "../../shared/games.js";
 import type { DeviceHealth } from "../../shared/health.js";
 import type { Macro } from "../../shared/macros.js";
 import type {
@@ -48,7 +49,7 @@ import type {
 import type { DoctorCheck, DoctorFixOutcome } from "../../shared/devices.js";
 import { orientationLabel, type DeviceOrientation } from "../../shared/orientation.js";
 import { assertDeviceKindOffered, executeAction } from "../actions/execute.js";
-import type { AgentHub } from "../agents/hub.js";
+import type { AgentHub, GameProfileSummary } from "../agents/hub.js";
 import type { AgentSession } from "../agents/identity.js";
 import {
   describeFoundElement,
@@ -423,6 +424,58 @@ async function formatResult(
       return text(
         `Started ${what} on ${displayName(started.device)} (${started.device.serial}). The user sees a live badge for ${agent.nickname}.`,
       );
+    }
+    case "camera_picture": {
+      const picture = result as {
+        readonly device: Device;
+        readonly facing: string;
+        readonly jpeg: Uint8Array;
+        readonly width: number;
+        readonly height: number;
+      };
+      return {
+        content: [
+          { type: "image", data: Buffer.from(picture.jpeg).toString("base64"), mimeType: "image/jpeg" },
+          { type: "text", text: `${picture.facing === "front" ? "Front" : "Back"} camera of ${displayName(picture.device)}, ${picture.width}x${picture.height} pixels.` },
+        ],
+      };
+    }
+    case "listen": {
+      const clip = result as {
+        readonly device: Device;
+        readonly source: "mic" | "output";
+        readonly wav: Uint8Array;
+        readonly seconds: number;
+        readonly peak: number;
+      };
+      const what = clip.source === "mic" ? "the microphone" : "the sound";
+      return {
+        content: [
+          { type: "audio", data: Buffer.from(clip.wav).toString("base64"), mimeType: "audio/wav" },
+          {
+            type: "text",
+            text: `${clip.seconds.toFixed(1)} seconds from ${what} of ${displayName(clip.device)}. ${clip.peak < 0.005 ? "It is silent." : `Loudest point: ${Math.round(clip.peak * 100)}%.`}`,
+          },
+        ],
+      };
+    }
+    case "list_game_profiles": {
+      const profiles = (result as { readonly profiles: readonly GameProfileSummary[] }).profiles;
+      if (profiles.length === 0) return text("No game controls are set up. The user can add them with Game controls on a phone's screen.");
+      return text(
+        profiles
+          .map((profile) =>
+            [
+              `${profile.name} (${profile.package})${profile.orientation === undefined ? "" : `, ${profile.orientation}`}:`,
+              ...profile.controls.map((item) => `  ${item.label}: ${GAME_CONTROL_LABELS[item.kind].toLowerCase()}`),
+            ].join("\n"),
+          )
+          .join("\n"),
+      );
+    }
+    case "play_game": {
+      const played = result as { readonly device: Device; readonly package: string; readonly durationMs: number };
+      return text(`Played for ${played.durationMs} ms in ${played.package} on ${displayName(played.device)}. Take a screenshot to see what happened.`);
     }
     case "stop_camera": {
       const stopped = result as { readonly stopped: boolean; readonly state: CameraModeState };
@@ -813,6 +866,8 @@ export function buildMcpServer(agent: AgentSession, hub: AgentHub): McpServer {
         "Every action tool accepts an optional display set to the room id, virtual display id or display-<n> to act on that screen instead of the main screen. " +
         "unlock wakes the phone and enters the PIN the user saved for it; you never see the PIN and need control permission. " +
         "Macros replay saved sequences of steps: list_macros, then run_macro instead of repeating every tap. " +
+        "Games: list_game_profiles shows the controls the user placed for each game, play_game uses them, several at once if needed. " +
+        "Camera and sound: start_camera, then camera_picture to see through it; listen records a few seconds of sound. " +
         "find_element and wait_for_element find UI elements by text, resource id, content description or class, with bounds; " +
         "tap_element can tap an element by number or by those fields. " +
         "install_apk, clear_app_data and logcat help with QA; logcat returns a bounded snapshot, never a stream. " +

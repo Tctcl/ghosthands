@@ -16,14 +16,13 @@ import {
   type AudioChannels,
   type AudioSampleRate,
   type Availability,
-  type CameraEvent,
   type CameraInfo,
   type CameraModeInfo,
   type CameraSource,
-  type CameraStreamStatus,
 } from "../../shared/camera.js";
 import { displayName, isReady, type Device } from "../../shared/devices.js";
 import { ReportProblemLink } from "./diagnostics/ReportProblemLink";
+import { drawOn, playSource } from "./media/player";
 import type { CameraView } from "./useCamera";
 
 const STATUS_TEXT: Readonly<Record<string, string>> = {
@@ -487,6 +486,7 @@ export function CameraPage({
               </span>
             </header>
             <CameraPreview
+              source={undefined}
               running={running && liveState?.audioOnly !== true}
               audioOnly={audioOnly || liveState?.audioOnly === true}
             />
@@ -570,6 +570,25 @@ export function DriverChecklist({
       .then(() => setCopied(command))
       .catch(() => undefined);
   };
+  const [adding, setAdding] = useState(false);
+  const [addResult, setAddResult] = useState<{ readonly ok: boolean; readonly text: string }>();
+  const addCamera = async (): Promise<void> => {
+    setAdding(true);
+    setAddResult(undefined);
+    try {
+      const outcome = await window.ghosthands.registerCamera();
+      setAddResult(
+        outcome.ok
+          ? { ok: true, text: "The virtual camera is added. Restart programs that are already open so they can see it." }
+          : { ok: false, text: outcome.error },
+      );
+      if (outcome.ok) onRecheck();
+    } catch (error) {
+      setAddResult({ ok: false, text: error instanceof Error ? error.message : String(error) });
+    } finally {
+      setAdding(false);
+    }
+  };
   if (guide.platform === "other") return null;
   const cameraReady = info?.virtualCamera.available === true;
   const micReady = info?.virtualMic.available === true;
@@ -618,6 +637,16 @@ export function DriverChecklist({
                   {step.link.label}
                 </a>
               )}
+              {guide.platform === "windows" && index === 1 && !ready && (
+                <button type="button" className="button" disabled={adding} onClick={() => void addCamera()}>
+                  {adding ? "Adding" : "Add virtual camera"}
+                </button>
+              )}
+              {guide.platform === "windows" && index === 1 && addResult !== undefined && (
+                <p className={addResult.ok ? "small" : "small error-text"} role={addResult.ok ? "status" : "alert"}>
+                  {addResult.text}
+                </p>
+              )}
               {step.commands?.map((entry) => (
                 <div key={`${entry.label}-${entry.command}`} className="setup-command">
                   <span className="small muted">{entry.label}</span>
@@ -637,74 +666,39 @@ export function DriverChecklist({
   );
 }
 
-type PreviewStatus =
-  | { readonly state: "idle" }
-  | { readonly state: CameraStreamStatus; readonly message?: string };
-
-export function CameraPreview({ running, audioOnly }: { running: boolean; audioOnly: boolean }) {
+/** The live picture of one running camera. */
+export function CameraPreview({
+  source,
+  running,
+  audioOnly,
+  problem,
+}: {
+  source: string | undefined;
+  running: boolean;
+  audioOnly: boolean;
+  /** Why the camera stopped. */
+  problem?: string | undefined;
+}) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const [status, setStatus] = useState<PreviewStatus>({ state: "idle" });
+  const [showing, setShowing] = useState(false);
+  const [decodeProblem, setDecodeProblem] = useState<string>();
 
   useEffect(() => {
-    let decoder: VideoDecoder | undefined;
-    let waitingForKey = true;
-    const closeDecoder = () => {
-      if (decoder !== undefined && decoder.state !== "closed") decoder.close();
-      decoder = undefined;
-      waitingForKey = true;
-    };
-    const draw = (frame: VideoFrame) => {
-      const canvas = canvasRef.current;
-      const context = canvas?.getContext("2d");
-      if (canvas !== null && canvas !== undefined && context !== null && context !== undefined) {
-        if (canvas.width !== frame.displayWidth || canvas.height !== frame.displayHeight) {
-          canvas.width = frame.displayWidth;
-          canvas.height = frame.displayHeight;
-        }
-        context.drawImage(frame, 0, 0, canvas.width, canvas.height);
-      }
-      frame.close();
-    };
-    const unsubscribe = window.ghosthands.onCameraEvent((event: CameraEvent) => {
-      switch (event.kind) {
-        case "status":
-          if (event.status === "error") {
-            closeDecoder();
-            setStatus({ state: "error", message: event.message ?? "The camera stopped." });
-          } else if (event.status === "stopped") {
-            closeDecoder();
-            setStatus({ state: "stopped" });
-          } else {
-            setStatus({ state: event.status });
-          }
-          break;
-        case "config":
-          closeDecoder();
-          decoder = new VideoDecoder({
-            output: draw,
-            error: (cause) => setStatus({ state: "error", message: `Video decoding failed: ${cause.message}` }),
-          });
-          decoder.configure({ codec: event.codec, optimizeForLatency: true });
-          waitingForKey = true;
-          setStatus({ state: "running" });
-          break;
-        case "frame":
-          if (decoder === undefined || decoder.state !== "configured") return;
-          if (waitingForKey && !event.key) return;
-          waitingForKey = false;
-          decoder.decode(new EncodedVideoChunk({ type: event.key ? "key" : "delta", timestamp: event.pts, data: event.data }));
-          break;
-        case "state":
-          break;
-      }
+    if (source === undefined) return;
+    return playSource(source, {
+      onFrame: (frame) => {
+        drawOn(canvasRef.current, frame);
+        setShowing(true);
+        setDecodeProblem(undefined);
+      },
+      onStop: (message) => {
+        setShowing(false);
+        setDecodeProblem(message);
+      },
     });
-    return () => {
-      unsubscribe();
-      closeDecoder();
-    };
-  }, []);
+  }, [source]);
 
-  const showCanvas = running && status.state === "running";
+  const showCanvas = running && showing;
   return (
     <div className="camera-preview">
       <canvas ref={canvasRef} className={showCanvas ? "camera-canvas" : "camera-canvas hidden"} />
@@ -714,9 +708,7 @@ export function CameraPreview({ running, audioOnly }: { running: boolean; audioO
             ? "Audio-only mode does not start the camera. Other programs use the virtual microphone."
             : !running
               ? "Start the camera to see a live preview."
-              : status.state === "error"
-                ? status.message ?? "The camera stopped."
-                : "Connecting to the phone camera."}
+              : problem ?? decodeProblem ?? "Connecting to the phone camera."}
         </p>
       )}
     </div>

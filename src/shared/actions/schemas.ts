@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { gamePlayDirectionSchema, MAX_GAME_MOVES, MAX_GAME_PLAY_MS } from "../game-play.js";
+import { gamePackageSchema } from "../games.js";
 import {
   macroIdSchema,
   macroKeyModifiersSchema,
@@ -484,6 +486,44 @@ export const startCameraInputSchema = z
     sample_rate: z.union([z.literal(48_000), z.literal(44_100), z.literal(32_000), z.literal(16_000)]).optional(),
     channels: z.union([z.literal(1), z.literal(2)]).optional(),
     buffer_ms: z.union([z.literal(40), z.literal(80), z.literal(160)]).optional(),
+  })
+  .strict();
+
+export const cameraPictureInputSchema = z
+  .object({
+    serial: serialSchema.optional(),
+    camera: z.enum(["front", "back"]).optional(),
+  })
+  .strict();
+
+export const listenInputSchema = z
+  .object({
+    serial: serialSchema.optional(),
+    source: z.enum(["mic", "output"]).optional(),
+    seconds: z.number().min(1).max(30).optional(),
+  })
+  .strict();
+
+export const playGameInputSchema = z
+  .object({
+    serial: serialSchema.optional(),
+    device: serialSchema.optional(),
+    display: roomIdSchema.optional(),
+    room: roomIdSchema.optional(),
+    package: gamePackageSchema.optional(),
+    moves: z
+      .array(
+        z
+          .object({
+            control: z.string().trim().min(1).max(80),
+            direction: gamePlayDirectionSchema.optional(),
+            hold_ms: z.number().int().min(30).max(MAX_GAME_PLAY_MS).optional(),
+            start_ms: z.number().int().min(0).max(MAX_GAME_PLAY_MS).optional(),
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(MAX_GAME_MOVES),
   })
   .strict();
 

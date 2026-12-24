@@ -6,6 +6,7 @@ import type { AdbRunner } from "../adb.js";
 import { AgentControlStore, type AgentControlFile } from "./agent-controls.js";
 import { AgentHub, type ScreenControl } from "./hub.js";
 import { createSession } from "./identity.js";
+import { ReadOnlyPhones } from "./read-only.js";
 
 const DEVICES = "List of devices attached\nSERIAL1  device model:Pixel_8\nSERIAL2  device model:Pixel_6\n";
 const AWAKE = "Power Manager State:\n  mWakefulness=Awake\n";
@@ -25,6 +26,7 @@ function setup(
   options: {
     answer?: (id: string) => PermissionAnswer | undefined;
     controls?: AgentControlStore;
+    readOnly?: ReadOnlyPhones;
     pins?: ReadonlyMap<string, string>;
     respondSignature?: boolean;
   } = {},
@@ -80,6 +82,7 @@ function setup(
     },
     now: () => new Date("2026-01-01T00:00:00Z"),
     ...(options.controls === undefined ? {} : { agentControls: options.controls }),
+    ...(options.readOnly === undefined ? {} : { readOnly: options.readOnly }),
     endSession: (session) => ended.push(session.id),
     ...(options.pins === undefined
       ? {}
@@ -115,6 +118,45 @@ function setup(
 function touch(inputs: readonly ScreenInput[]) {
   return inputs.filter((input) => input.kind === "touch");
 }
+
+describe("read-only phones", () => {
+  function lockedSetup() {
+    const readOnly = new ReadOnlyPhones(memoryFile(), () => [
+      { hardwareId: "HW1", serials: ["SERIAL1"] },
+      { hardwareId: "HW2", serials: ["SERIAL2"] },
+    ]);
+    readOnly.set("SERIAL1", true);
+    return setup({ readOnly, pins: new Map([["SERIAL1", "2468"]]) });
+  }
+
+  it("lets an agent look but not touch, without asking the user", async () => {
+    const { hub, agent, inputs, permissionEvents } = lockedSetup();
+    await expect(hub.tap(agent, "SERIAL1", { x: 1, y: 1 })).rejects.toThrow(/is read-only/);
+    await expect(hub.setClipboard(agent, "SERIAL1", "text")).rejects.toThrow(/is read-only/);
+    await expect(hub.requireCameraAccess(agent, "SERIAL1", "front_camera")).rejects.toThrow(/is read-only/);
+    await expect(hub.requireUserClick(agent, "install_apk", "Install", "control", "SERIAL1")).rejects.toThrow(/is read-only/);
+    expect(permissionEvents()).toHaveLength(0);
+    expect(inputs).toHaveLength(0);
+    await hub.screenshot(agent, "SERIAL1");
+    await hub.tap(agent, "SERIAL2", { x: 1, y: 1 });
+    expect(hub.state().readOnlyPhones).toContain("SERIAL1");
+  });
+
+  it("never holds the user, and stops a running gesture with the finger lifted", async () => {
+    const { hub, agent, inputs, setSleepHook } = lockedSetup();
+    expect((await hub.unlockAsUser("SERIAL1")).unlocked).toBe(true);
+    hub.setPhoneReadOnly("SERIAL1", false);
+    inputs.length = 0;
+    let calls = 0;
+    setSleepHook(() => {
+      calls += 1;
+      if (calls === 3) hub.setPhoneReadOnly("SERIAL1", true);
+    });
+    await expect(hub.swipe(agent, "SERIAL1", { x: 0, y: 1000 }, { x: 0, y: 200 }, 64)).rejects.toThrow(/is read-only/);
+    const last = touch(inputs).at(-1);
+    expect(last?.kind === "touch" ? last.action : undefined).toBe("up");
+  });
+});
 
 describe("per-agent pause", () => {
   it("pauses only one agent with its own message while other agents and the user continue", async () => {

@@ -61,6 +61,7 @@ import { AudioRoutingView } from "./audio/AudioRoutingView";
 import {
   cameraScreenRef,
   displayForScreenRef,
+  facingForScreenRef,
   displayScreenRef,
   dualCameraScreenRef,
   switchScreenRef,
@@ -72,6 +73,10 @@ import { broadcastProblem, phoneScreens, screensInGroup } from "./canvas/many";
 import { useGridQuality } from "./canvas/useGridQuality";
 import { MacrosPage } from "./macros/MacrosPage";
 import { RescuePage } from "./rescue/RescuePage";
+import { useAgentUses } from "./media/agentUse";
+import { combinedCamera, useCombinedCamera } from "./media/combined";
+import { cameraSource, screenSource } from "../../shared/media.js";
+import { CombinedPanel } from "./tools/CombinedPanel";
 import { GamesPanel } from "./tools/GamesPanel";
 import { ManyPhones } from "./tools/ManyPhones";
 import { useGames } from "./useGames";
@@ -138,8 +143,8 @@ async function startCamera(
   facing: "front" | "back",
   audio: AppSettings["audio"],
 ): Promise<string | undefined> {
-  const state = await window.ghosthands.cameraState();
-  if (state.running && state.serial === serial && state.cameraFacing === facing && state.audioOnly !== true) return undefined;
+  const state = await window.ghosthands.cameraState(serial);
+  if (state.running && state.cameraFacing === facing && state.audioOnly !== true) return undefined;
   const prefs = loadCameraPrefs(browserStorage());
   const result = await window.ghosthands.startCamera(cameraSettingsFor(serial, facing, prefs, audio));
   return result.ok ? undefined : result.error;
@@ -345,8 +350,8 @@ export function App() {
   const [agentOpen, setAgentOpen] = useState(false);
   const [ask, setAsk] = useState<AskRequest>();
   const agentInput = useRef<HTMLTextAreaElement>(null);
-  // Game controls and many phones use the same place as the agent chat, one at a time.
-  const [openedTool, setTool] = useState<"games" | "many">();
+  // Game controls, many phones and the combined camera use the same place as the agent chat, one at a time.
+  const [openedTool, setTool] = useState<"games" | "many" | "combined">();
   const openAgent = useCallback(() => {
     setTool(undefined);
     setAgentOpen(true);
@@ -356,7 +361,7 @@ export function App() {
     if (agentOpen) setAgentOpen(false);
     else openAgent();
   }, [agentOpen, openAgent]);
-  const openTool = useCallback((next: "games" | "many") => {
+  const openTool = useCallback((next: "games" | "many" | "combined") => {
     setAgentOpen(false);
     setTool(next);
     dispatchRoute({ type: "open-canvas" });
@@ -370,6 +375,8 @@ export function App() {
     if (macrosOffered) refreshMacros();
   }, [macrosOffered, refreshMacros]);
 
+  const combined = useCombinedCamera();
+  const agentUses = useAgentUses(agents.state?.soundUses);
   const gameSerial = selectedScreen?.display === MAIN_DISPLAY ? selectedScreen.serial : undefined;
   const games = useGames(gameSerial, activeTool === "games", (orientation) => {
     if (gameSerial !== undefined) void window.ghosthands.setOrientation({ serial: gameSerial, orientation }).catch(() => undefined);
@@ -391,6 +398,14 @@ export function App() {
     const device = devices.find((item) => item.serial === serial);
     return device === undefined ? serial : resolveDeviceLook(device, looks).nickname;
   };
+  const combinedChoices = room.panels.flatMap(({ screen }) => {
+    const name = phoneName(screen.deviceKey);
+    const facing = facingForScreenRef(screen);
+    if (facing !== undefined) return [{ source: cameraSource(screen.deviceKey, facing), label: `${name}, ${facing} camera` }];
+    const display = displayForScreenRef(screen);
+    if (display === undefined) return [];
+    return [{ source: screenSource(screen.deviceKey, display), label: display === MAIN_DISPLAY ? `${name}, screen` : `${name}, ${screen.subtitle}` }];
+  });
   const pickScreens = (ids: Iterable<string>): void => {
     const next = new Set(ids);
     setPickedScreens(next);
@@ -804,6 +819,7 @@ export function App() {
         onOpenSetup: openSetupAgain,
         onOpenConnect: openConnect,
         onOpenGames: () => openTool("games"),
+        onOpenCombined: () => openTool("combined"),
         onOpenMany: () => {
           if (activeTool !== "many") toggleMany();
         },
@@ -858,6 +874,14 @@ export function App() {
           controlDisabled={controlSerial === undefined}
           onControlModeChange={(next) => {
             if (controlSerial !== undefined) control.setMode(controlSerial, next);
+          }}
+          agentUses={agentUses}
+          onStopAgentUse={(serial) => void window.ghosthands.stopCamera(serial).catch(() => undefined)}
+          combinedOn={combined.status !== "off"}
+          onOpenCombined={() => openTool("combined")}
+          readOnly={controlSerial !== undefined && agents.state?.readOnlyPhones.includes(controlSerial) === true}
+          onReadOnlyChange={(next) => {
+            if (controlSerial !== undefined) void window.ghosthands.setPhoneReadOnly(controlSerial, next).catch(() => undefined);
           }}
           theme={layout.theme}
           onToggleTheme={() => onLayoutAction({ type: "set-theme", theme: layout.theme === "dark" ? "light" : "dark" })}
@@ -932,6 +956,10 @@ export function App() {
               room.select(panelId);
               openTool("games");
             }}
+            onCombine={(source) => {
+              if (!combined.sources.includes(source)) combinedCamera.toggleSource(source);
+              openTool("combined");
+            }}
             onToggleMany={toggleMany}
             hidden={canvasHost.hidden}
             inert={canvasHost.inert}
@@ -1001,6 +1029,11 @@ export function App() {
             phoneName={gameSerial === undefined ? undefined : phoneName(gameSerial)}
             onClose={closeTool}
           />
+        </ErrorBoundary>
+      )}
+      {activeTool === "combined" && (
+        <ErrorBoundary scope="panel" label="combined camera">
+          <CombinedPanel choices={combinedChoices} onClose={closeTool} />
         </ErrorBoundary>
       )}
       {activeTool === "many" && (

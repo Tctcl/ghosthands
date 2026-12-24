@@ -196,7 +196,6 @@ describe("CameraSession", () => {
           height: 720,
           fps: 30,
           audioSource: "mic",
-          audioBufferMs: 80,
         },
       },
       (event) => events.push(event),
@@ -206,7 +205,8 @@ describe("CameraSession", () => {
     expect(args).toContain("video=false");
     expect(args).toContain("audio=true");
     expect(args).toContain("audio_source=mic");
-    expect(args).toContain("audio_buffer=80");
+    // Not an option of scrcpy-server; the buffer is on the PC side.
+    expect(args.some((arg) => arg.startsWith("audio_buffer"))).toBe(false);
     expect(args).not.toContain("video_source=camera");
     expect(events).toContainEqual({ type: "status", status: "running" });
     expect(events.some((event) => event.type === "config")).toBe(false);

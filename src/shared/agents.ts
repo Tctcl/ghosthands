@@ -78,6 +78,12 @@ export interface PersistentPermission {
 
 export type PermissionAnswer = "allow" | "deny" | "always";
 
+export interface AgentListening {
+  readonly agentName: string;
+  readonly serial: string;
+  readonly source: "mic" | "output";
+}
+
 export interface AgentsState {
   readonly port: number;
   readonly listening: boolean;
@@ -89,6 +95,10 @@ export interface AgentsState {
   readonly permissions: readonly PersistentPermission[];
   /** Per-agent pause and phone controls stored by nickname. */
   readonly agentControls: readonly AgentControl[];
+  /** Serials of phones the user locked: agents and scripts can look, but not touch. */
+  readonly readOnlyPhones: readonly string[];
+  /** Agents recording sound right now. */
+  readonly soundUses?: readonly AgentListening[];
   /** Session, denied and always permissions for each agent. */
   readonly agentPermissions: readonly AgentPermission[];
   readonly rooms: readonly Room[];

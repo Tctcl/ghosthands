@@ -6,10 +6,10 @@ Ghosthands is one canvas of live panels with tools and pages around it. Sessions
 
 At 1440 × 900 the window has five regions.
 
-- **Top bar (56 px).** Wordmark; room picker; command bar; audio routing; control switch (You only, Shared, Agents); request chip; Pause; Connect; theme.
+- **Top bar (56 px).** Wordmark; room picker; command bar; audio routing; control switch (You only, Shared, Agents, and Read-only for agents); what agents film or hear; request chip; Pause; Connect; theme.
 - **Left rail (72 px).** One button per device with its state, then Macros, Agent and Settings. A device button opens its screens, files and page.
 - **Canvas.** Panels on a grid, saved per room. Each shows a phone screen, a virtual screen or a camera. Drag to move, pull an edge to resize.
-- **Right sidebar (360 px).** The agent chat, Game controls or Many phones, one at a time. Closed by default.
+- **Right sidebar (360 px).** The agent chat, Game controls, Many phones or Combined camera, one at a time. Closed by default.
 - **Activity.** One newest-first list for you, agents and scripts. Rows show time, actor, action, device and result. Filters: All, You, Agents, Scripts. Held and paused rows say so.
 
 ## Control, takeover and pause
@@ -40,6 +40,8 @@ A tool opens where you already are and closes without leaving anything running.
 
 - **Game controls.** From a phone panel's menu or the command bar. Plays on the selected phone's main screen: profile per app, control placement on the picture, key, mouse and gamepad bindings, an input test, saved versions. Closing it stops the mapping.
 - **Many phones.** From the button on the canvas once there are two phones or screens, or the command bar. Tick screens, then run a macro on them or send your input to all of them. Linking is off until you switch it on, and off again when the tool closes.
+- **Share.** A menu on every screen and camera panel: use as webcam (cameras), copy the address for OBS, add to the combined camera. The panel says when OBS shows it or it is the webcam.
+- **Combined camera.** Tick sources, pick side by side, grid or corner, then start it. It goes on when the tool closes, and the top bar shows it.
 - **Camera options.** In a camera panel's menu: lens, resolution, frame rate, sound, live numbers. A running camera restarts with the new choice.
 - **Broken screen or touch.** Its own page, from Connect, a device's Rescue page or the command bar. Seven steps beside the phone or its practice twin: What is wrong, Identify via fastboot, Build the twin, Rehearse, Type it on your phone, Pair over Wi-Fi, Copy files. Each step has a checkpoint. No screen starts until you click Show screen, and copies go only to a folder you pick.
 
