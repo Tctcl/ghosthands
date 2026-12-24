@@ -149,6 +149,24 @@ describe("auto placement", () => {
   });
 });
 
+describe("a full canvas", () => {
+  it("shrinks a panel the user stretched over everything, so a new screen is never hidden", () => {
+    const full = layoutOf({ cols: 4, rows: 3 }, [panel("panel-1", PIXEL, 0, 0, 4, 3, true)]);
+    const next = addPanel(full, SWITCH);
+    expect(next.panels.map((item) => item.screen.id)).toEqual([PIXEL.id, SWITCH.id]);
+    expect(next.selectedId).toBe(next.panels[1]?.id);
+    expect(next.grid).toEqual(full.grid);
+    expect(noOverlap(next.panels)).toBe(true);
+  });
+
+  it("grows the grid when every cell is taken", () => {
+    const full = layoutOf({ cols: 1, rows: 1 }, [panel("panel-1", PIXEL, 0, 0, 1, 1, true)]);
+    const next = addPanel(full, SWITCH);
+    expect(next.panels).toHaveLength(2);
+    expect(noOverlap(next.panels)).toBe(true);
+  });
+});
+
 describe("moving and resizing", () => {
   it("snaps moves to the grid and pins the panel", () => {
     const start = layoutOf({ cols: 4, rows: 3 }, [panel("a", PIXEL, 0, 0, 1, 2)]);

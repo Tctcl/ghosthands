@@ -160,13 +160,14 @@ interface Placement {
 /**
  * Places one panel without disturbing pinned panels. Free cells come first; if the
  * preferred size does not fit, auto-placed panels shrink (largest first), and only
- * then does the new panel ask for a smaller size.
+ * then does the new panel ask for a smaller size. shrinkPinned also lets pinned panels shrink.
  */
 function autoPlaceInto(
   initial: readonly CanvasPanel[],
   grid: GridSize,
   panel: CanvasPanel,
   preferred: { readonly w: number; readonly h: number },
+  shrinkPinned = false,
 ): Placement | undefined {
   const panels = [...initial];
   const occupied = (): CellRect[] => panels.map((item) => item.rect);
@@ -179,7 +180,7 @@ function autoPlaceInto(
       let largestArea = 1;
       for (let index = 0; index < panels.length; index++) {
         const candidate = panels[index];
-        if (candidate === undefined || candidate.pinned) continue;
+        if (candidate === undefined || (candidate.pinned && !shrinkPinned)) continue;
         const area = candidate.rect.w * candidate.rect.h;
         if (area > largestArea) {
           largestArea = area;
@@ -245,9 +246,16 @@ export function addPanel(layout: RoomLayout, screen: ScreenRef, id?: string): Ro
     rect: { x: 0, y: 0, w: clamp(preferred.w, 1, layout.grid.cols), h: clamp(preferred.h, 1, layout.grid.rows) },
     pinned: false,
   };
-  const result = autoPlaceInto(layout.panels, layout.grid, template, preferred);
+  // A new screen always gets a panel, even on a full canvas: an agent must never act on a phone nobody can see.
+  let grid = layout.grid;
+  let result =
+    autoPlaceInto(layout.panels, grid, template, preferred) ?? autoPlaceInto(layout.panels, grid, template, preferred, true);
+  while (result === undefined && (grid.cols < MAX_GRID || grid.rows < MAX_GRID)) {
+    grid = grid.cols < MAX_GRID ? { ...grid, cols: grid.cols + 1 } : { ...grid, rows: grid.rows + 1 };
+    result = autoPlaceInto(layout.panels, grid, template, preferred);
+  }
   if (result === undefined) return layout;
-  return { grid: layout.grid, panels: result.panels, selectedId: result.placed.id };
+  return { grid, panels: result.panels, selectedId: result.placed.id };
 }
 
 export function removePanel(layout: RoomLayout, panelId: string): RoomLayout {
