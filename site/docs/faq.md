@@ -109,7 +109,7 @@ says how many exist. See [Security](../security/) for what is logged and what is
 ## When will the planned features be ready?
 
 There are no promised dates. Ghosthands is early and changes often. The status table on the docs home page and the
-status on the [website](https://ghosthands.top/#roadmap) list what is tested, what is built but not yet tested on
+status on the [website](https://ghosthands.top/status/) list what is tested, what is built but not yet tested on
 hardware and what is planned. Alpha installers are on GitHub Releases; packages come with 1.0. See [Install](../install/).
 
 ## Can I use Ghosthands with an Android emulator?

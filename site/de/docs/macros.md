@@ -1,6 +1,6 @@
 ---
 title: Makros
-description: Zeichne eine Schrittfolge auf deinem Smartphone auf, bearbeite sie und spiele sie aus der App, per MCP oder über die Script-API ab.
+description: Zeichne eine Schrittfolge auf deinem Handy auf, bearbeite sie und spiele sie aus der App, per MCP oder über die Script-API ab.
 sidebar:
   order: 9
   label: Makros
@@ -11,7 +11,7 @@ eine wiederkehrende Aufgabe zu automatisieren, oder speichere eines von einem Ag
 einer bekannten Aufgabe einen Screenshot und eine Entscheidung braucht.
 
 :::note
-Status: **Built, not yet tested on hardware.**
+Status: **Gebaut, noch nicht auf echten Geräten getestet.**
 :::
 
 Bei Makros läuft nichts heimlich. Ein laufendes Makro geht durch denselben Hub wie eine Agenten-Aktion: Es braucht
@@ -50,7 +50,7 @@ Starter nicht auch von Hand dürfte.
 
 1. Öffne den Modus **Use** und wähle ein Gerät.
 2. Drücke im Panel **Macros** auf **Record**.
-3. Bediene den Bildschirm des Smartphones wie gewohnt. Taps, Wische, Tippen und Navigationstasten werden zu
+3. Bediene den Bildschirm des Handys wie gewohnt. Taps, Wische, Tippen und Navigationstasten werden zu
    Schritten. Bei jedem Tap und Wisch merkt sich Ghosthands zusätzlich das Element unter dem Finger als Ziel.
 4. Drücke **Stop recording** und bearbeite die Schritte: nach oben oder unten verschieben, löschen, eine Pause
    ändern, Wiederholungen oder ein Zeitlimit setzen oder die gespeicherte Position als Ersatz erlauben.

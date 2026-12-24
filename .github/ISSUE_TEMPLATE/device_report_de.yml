@@ -1,0 +1,86 @@
+name: Handy-Bericht (Deutsch)
+description: Sag uns, ob Ghosthands auf deinem Handy läuft oder was nicht geklappt hat.
+labels: [device-report]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Ghosthands wurde bisher nur auf zwei Handys getestet. Mit deinem Bericht wächst die
+        [Liste der getesteten Handys](https://github.com/Tctcl/ghosthands/blob/main/docs/device-support.md).
+        Kreuze nur an, was du wirklich ausprobiert hast. Der Bericht ist öffentlich, lass also alles Private weg.
+  - type: input
+    id: phone
+    attributes:
+      label: Handymodell
+      description: So, wie der Hersteller es nennt, zum Beispiel "Pixel 7 Pro" oder "Samsung Galaxy S24".
+    validations:
+      required: true
+  - type: input
+    id: android
+    attributes:
+      label: Android-Version
+      description: Zum Beispiel "14" oder "One UI 6 (Android 14)".
+    validations:
+      required: true
+  - type: dropdown
+    id: connection
+    attributes:
+      label: Verbindung
+      options:
+        - USB
+        - WLAN
+        - Beides
+    validations:
+      required: true
+  - type: dropdown
+    id: result
+    attributes:
+      label: Ergebnis
+      options:
+        - Läuft gut
+        - Läuft mit Problemen
+        - Läuft nicht
+    validations:
+      required: true
+  - type: checkboxes
+    id: worked
+    attributes:
+      label: Das habe ich ausprobiert, und es hat geklappt
+      description: Lass das Kästchen leer, wenn du es nicht ausprobiert hast oder es nicht geklappt hat.
+      options:
+        - label: Live-Bildschirm (das Handy am PC sehen)
+        - label: Tippen, Wischen und Scrollen
+        - label: Schreiben und Zwischenablage
+        - label: Dateien vom und aufs Handy kopieren
+        - label: Kamera-Vorschau
+        - label: Beide Kameras gleichzeitig
+        - label: Zusätzlicher (virtueller) Bildschirm
+        - label: Entsperren mit gespeicherter PIN
+        - label: Handy drehen
+        - label: Ein KI-Agent über MCP
+        - label: Handy als Webcam in einem anderen Programm (schreib unten, in welchem)
+        - label: Handy als Mikrofon
+        - label: PC-Ton auf dem Handy
+        - label: Spielsteuerung
+  - type: textarea
+    id: broken
+    attributes:
+      label: Was hat nicht geklappt oder war umständlich?
+      description: Was hast du erwartet, und was ist stattdessen passiert?
+  - type: input
+    id: version
+    attributes:
+      label: Ghosthands-Version
+      description: Zum Beispiel 0.1.0-alpha.3. Sie steht in der App unter Settings, About.
+    validations:
+      required: true
+  - type: dropdown
+    id: pc
+    attributes:
+      label: Dein PC
+      options:
+        - Windows 11
+        - Windows 10
+        - Linux
+    validations:
+      required: true

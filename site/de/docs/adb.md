@@ -6,13 +6,12 @@ sidebar:
   label: adb
 ---
 
-Ghosthands spricht über `adb` aus Googles Android SDK Platform-Tools mit Android-Smartphones und Emulatoren. adb
+Ghosthands spricht über `adb` aus Googles Android SDK Platform-Tools mit Android-Handys und Emulatoren. adb
 wird nicht mit Ghosthands ausgeliefert. Ghosthands nutzt ein vorhandenes adb oder lädt Googles Kopie in seinen
 eigenen Datenordner, wenn du es möchtest.
 
 :::note
-Status: Ein vorhandenes adb zu finden ist getestet. Der Download mit einem Klick unter Windows ist **Built, not yet
-tested on hardware**. Der Connect-Assistent, die USB-Erkennung und das QR-Koppeln sind gebaut, aber auf Hardware noch
+Status: Ein vorhandenes adb zu finden ist getestet. Der Download mit einem Klick unter Windows ist **Gebaut, noch nicht auf echten Geräten getestet**. Der Connect-Assistent, die USB-Erkennung und das QR-Koppeln sind gebaut, aber auf Hardware noch
 ungetestet.
 :::
 

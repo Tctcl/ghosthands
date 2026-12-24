@@ -1,33 +1,33 @@
 ---
 title: Kamera, Mikrofon und Lautsprecher
-description: "Kamera- und Audio-Modus für Ghosthands unter Windows 10, Windows 11 und Linux: Smartphone-Kameras als virtuelle Kamera, das Smartphone-Mikrofon als PC-Mikrofon und Audio-Routing."
+description: "Kamera- und Audio-Modus für Ghosthands unter Windows 10, Windows 11 und Linux: Handy-Kameras als virtuelle Kamera, das Handy-Mikrofon als PC-Mikrofon und Audio-Routing."
 sidebar:
   order: 5
   label: Kamera, Mikrofon und Lautsprecher
 ---
 
 :::caution
-Status: **Built, not yet tested on hardware.** Der Kamera-Kern und beide Backends der virtuellen Kamera sind gebaut.
-Front- und Rückkamera gleichzeitig live sind auf einem Pixel 7 Pro und einem Nothing Phone (A059) getestet. Die
-virtuelle Kamera unter Windows funktioniert in OBS unter Windows 11, mit einer Smartphone-Kamera auf einmal. Andere
+Status: **Gebaut, noch nicht auf echten Geräten getestet.** Der Kamera-Kern und beide Backends der virtuellen Kamera sind gebaut.
+Front- und Rückkamera gleichzeitig anzuzeigen, ist auf einem Pixel 7 Pro und einem Nothing Phone (A059) getestet. Die
+virtuelle Kamera unter Windows funktioniert in OBS unter Windows 11, mit einer Handy-Kamera zur Zeit. Andere
 Programme und Windows 10 wurden noch nicht ausprobiert. Ton wurde noch nicht auf echter Hardware getestet. Fehlt der Helfer, die DLL oder die Registrierung, nennt die Karte **Virtuelle Kamera** dies
 und verlinkt diese Seite.
 :::
 
 ## Was der Modus tut
 
-- Zeigt im Modus Kamera und Audio eine Live-Vorschau der vorderen oder hinteren Smartphone-Kamera. Wähle Smartphone,
-  Kamera, Auflösung, Bildrate, Mikrofon und die Option für den Smartphone-Lautsprecher.
-- Hat einen Audio-only-Modus, der das Smartphone als Mikrofon oder Audioquelle nutzt, ohne die Kamera zu starten.
-  Mikrofon und Smartphone-Audio werden als eine Audioquelle gewählt, weil scrcpy einen Audiostream pro Sitzung hat.
-- Nutzt das Mikrofon des Smartphones als virtuelles Mikrofon und kann den Smartphone-Lautsprecher an den PC leiten.
-- Nutzt die Smartphone-Kamera als virtuelle Kamera, die Discord, Teams, OBS und Browser auswählen können, wenn das
+- Zeigt im Modus Kamera und Audio eine Live-Vorschau der vorderen oder hinteren Handy-Kamera. Wähle Handy,
+  Kamera, Auflösung, Bildrate, Mikrofon und die Option für den Handy-Lautsprecher.
+- Hat einen Nur-Ton-Modus, der das Handy als Mikrofon oder Audioquelle nutzt, ohne die Kamera zu starten.
+  Mikrofon und Handy-Audio werden als eine Audioquelle gewählt, weil scrcpy einen Audiostream pro Sitzung hat.
+- Nutzt das Mikrofon des Handys als virtuelles Mikrofon und kann den Handy-Lautsprecher an den PC leiten.
+- Nutzt die Handy-Kamera als virtuelle Kamera, die Discord, Teams, OBS und Browser auswählen können, wenn das
   Backend der Plattform verfügbar ist. Die Namen der virtuellen Kamera und des Mikrofons enthalten das Handymodell,
   etwa `Ghosthands Camera (Pixel 7 Pro)` und `Ghosthands Microphone (Pixel 7 Pro)`.
-- Wandelt die 48-kHz-Stereo-Audio des Smartphones in die gewählte Abtastrate (48, 44,1, 32 oder 16 kHz), Kanalzahl
+- Wandelt die 48-kHz-Stereo-Audio des Handys in die gewählte Abtastrate (48, 44,1, 32 oder 16 kHz), Kanalzahl
   (Mono oder Stereo) und Puffergröße (40, 80 oder 160 ms) um. Die Umwandlung bleibt über ungleiche Pakete hinweg
   zusammenhängend.
-- Zeigt eine Treiber-Checkliste für die aktuelle Plattform und das gewählte Smartphone, mit kopierbaren Befehlen und
+- Zeigt eine Treiber-Checkliste für die aktuelle Plattform und das gewählte Handy, mit kopierbaren Befehlen und
   Links. Ghosthands führt diese Befehle nie selbst aus.
 
 Der Modus zeigt immer zwei Statuskarten: **Virtuelle Kamera** und **Virtuelles Mikrofon**. Jede sagt, ob das Backend
@@ -39,13 +39,13 @@ Agenten haben drei MCP-Tools, und die Script-API hat passende Endpunkte:
 
 | MCP-Tool         | Script-API-Endpunkt          | Was er tut                                                       |
 | ---------------- | ---------------------------- | ---------------------------------------------------------------- |
-| `camera_status`  | `GET /api/v1/camera-status`  | Meldet die laufende Kamera- oder Audio-only-Sitzung und die Backends. |
-| `start_camera`   | `POST /api/v1/start-camera`  | Startet Kamera, Audio-only-Modus oder beides, mit Auflösung, Bildrate und Audiooptionen. |
-| `stop_camera`    | `POST /api/v1/stop-camera`   | Stoppt die laufende Kamera- oder Audio-only-Sitzung.             |
+| `camera_status`  | `GET /api/v1/camera-status`  | Meldet die laufende Kamera- oder Nur-Ton-Sitzung und die Backends. |
+| `start_camera`   | `POST /api/v1/start-camera`  | Startet Kamera, Nur-Ton-Modus oder beides, mit Auflösung, Bildrate und Audiooptionen. |
+| `stop_camera`    | `POST /api/v1/stop-camera`   | Stoppt die laufende Kamera- oder Nur-Ton-Sitzung.             |
 
 Kamera und Audio fragen jeweils zuerst nach Berechtigung: vordere Kamera, hintere Kamera, Mikrofon oder Geräteaudio.
 Das Live-Badge auf der Kachel und in diesem Modus nennt den Aufrufer, der die Sitzung gestartet hat. Diese Tools und
-Endpunkte sind gebaut, aber auf Hardware noch nicht getestet.
+Endpunkte sind gebaut, aber noch nicht auf echten Geräten getestet.
 
 ## Plattformen und Backends
 

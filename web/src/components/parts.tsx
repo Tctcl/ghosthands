@@ -41,6 +41,7 @@ export function Footer() {
           <Link href="/testers/">Become a tester</Link>
           <Link href="/docs/">Docs</Link>
           <Link href="/de/docs/">Doku auf Deutsch</Link>
+          <Link href="/de/testers/">Tester werden (Deutsch)</Link>
           <Link href="/compare/">Compared with other tools</Link>
         </nav>
         <nav aria-label="Elsewhere">
@@ -52,6 +53,33 @@ export function Footer() {
         </nav>
       </div>
       <p className="wrap fine">© 2026 Luke Hohlin (<a href="https://tctcl.de/">tctcl</a>). A <a href="https://tctcl.dev/">Tctcl Labs</a> release.</p>
+    </footer>
+  );
+}
+
+export function FooterDe() {
+  return (
+    <footer className="foot">
+      <div className="wrap foot__grid">
+        <div>
+          <p className="foot__brand"><Hand size={28} /> Ghosthands</p>
+          <p className="fine">Kostenlos und Open Source unter der MIT-Lizenz. Nutzt den Server von scrcpy von Genymobile und Romain Vimont (Apache-2.0).</p>
+        </div>
+        <nav aria-label="Projekt">
+          <p className="label">Projekt</p>
+          <Link href="/de/testers/">Tester werden</Link>
+          <Link href="/de/docs/">Doku</Link>
+          <Link href="/">Website auf Englisch</Link>
+        </nav>
+        <nav aria-label="Mehr">
+          <p className="label">Mehr</p>
+          <a href={repoUrl}>GitHub</a>
+          <a href="https://ko-fi.com/tctcl">Auf Ko-fi unterstützen</a>
+          <Link href="/privacy/#deutsch">Datenschutz</Link>
+          <a href={imprintUrl}>Impressum</a>
+        </nav>
+      </div>
+      <p className="wrap fine">© 2026 Luke Hohlin (<a href="https://tctcl.de/">tctcl</a>)</p>
     </footer>
   );
 }

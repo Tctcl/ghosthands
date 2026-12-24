@@ -92,8 +92,10 @@ export default function PrivacyPage() {
           nichts teilen willst. Bevor du wählst, wird nichts aufgezeichnet oder gesendet, und du kannst es jederzeit in den
           Einstellungen unter Sharing ändern (Art. 6 Abs. 1 lit. a DSGVO). Das Wichtigste sind App-Version, Windows oder
           Linux, Sprache, ungefähre Laufzeit, Handymodell und Android-Version, was auf dem Handy funktioniert hat und was
-          nicht. Bei allem kommen genutzte Funktionen, verbundene Agenten-Programme, die Art ihrer Aktionen, die Anzahl der Taps sowie geöffnete
-          Seiten und Knöpfe von Ghosthands in ihrer Reihenfolge dazu. Nie gesendet werden Bildschirminhalte, Eingaben,
+          nicht. Wählst du alles,
+          kommt noch dazu: welche Funktionen du genutzt hast, welche Agenten-Programme verbunden waren und welche Art von
+          Aktionen sie ausgeführt haben, wie oft getippt wurde und welche Seiten und Knöpfe von Ghosthands du in welcher
+          Reihenfolge genutzt hast. Nie gesendet werden Bildschirminhalte, Eingaben,
           Tipp-Positionen, Namen, Dateien, Apps auf dem Handy oder Seriennummern. Jeder Start der App bekommt einen neuen
           zufälligen Code, und nichts Gesendetes sagt, wer du bist oder welche Starts zusammengehören. Die Daten liegen auf
           unserem eigenen Server. Einzelne Läufe werden nach 90 Tagen gelöscht, nur Summen bleiben. In den Einstellungen

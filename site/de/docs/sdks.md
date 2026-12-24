@@ -7,7 +7,7 @@ sidebar:
 ---
 
 :::note
-Status: **Built, not yet tested on hardware.** Die SDK-Pakete sind noch nicht veröffentlicht.
+Status: **Gebaut, noch nicht auf echten Geräten getestet.** Die SDK-Pakete sind noch nicht veröffentlicht.
 :::
 
 Ghosthands hat zwei kleine Clients für die [Script-API](../script-api/): ein TypeScript-Paket (`@ghosthands/sdk`) und
@@ -78,7 +78,7 @@ Es braucht die laufende App und ein Token aus der Agents-Karte oder `GHOSTHANDS_
 Standardfunktion `(gh, context)` oder ein Array aus `{ name, run }`-Fällen. Optionen sind `--macro` (mehrfach
 möglich), `--serial`, `--junit`, `--token`, `--base-url`, `--agent`, `--timeout-ms` und `--help`. JSON-Dateien
 können ein exportiertes Makro, eine Liste von Makronamen oder `{ "macros": [...] }` enthalten. Der Testläufer ist
-gebaut, aber auf Hardware noch nicht getestet.
+gebaut, aber noch nicht auf echten Geräten getestet.
 
 ## Python
 

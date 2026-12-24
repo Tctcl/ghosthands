@@ -11,8 +11,8 @@ Diese Anleitung ist für ein Handy, dessen Bildschirm und Touch nicht mehr funkt
 Ghosthands hilft beim Koppeln, beim Erkennen des Handys im Fastboot-Modus, beim Üben der Tastenfolge auf einem Emulator-Zwilling und beim Herunterkopieren der Dateien. Ghosthands umgeht keinen Sperrbildschirm, entfernt kein Google-Konto und entschlüsselt kein Handy ohne PIN, Muster oder Passwort.
 
 :::note
-Status: Die Rettungswerkzeuge sind **Built, not yet tested on hardware**. Das siebenstufige Rescue-Panel und das
-QR-Koppeln im Connect-Assistenten sind gebaut, aber auf Hardware noch ungetestet.
+Status: Die Rettungswerkzeuge sind **Gebaut, noch nicht auf echten Geräten getestet**. Das siebenstufige Rescue-Panel und das
+QR-Koppeln im Connect-Assistenten sind gebaut, aber noch nicht auf echten Geräten getestet.
 :::
 
 ## Was du brauchst
@@ -107,7 +107,7 @@ Ghosthands merkt sich jedes WLAN-Gerät, mit dem es sich verbindet, und verbinde
 Öffne **Check connection** in der Seitenleiste oder Raster-Ansicht oder die Liste der gemerkten WLAN-Geräte im
 Connect-Assistenten, um die Wiederverbindung aus- oder einzuschalten, ein Gerät zu vergessen oder die letzte
 Verbindungszeit und den letzten Fehler zu sehen. Gemerkte WLAN-Geräte und die automatische Wiederverbindung sind
-gebaut, aber auf Hardware noch ungetestet.
+gebaut, aber noch nicht auf echten Geräten getestet.
 
 Scheitert das Koppeln, prüfe ob beide Geräte im selben Netz sind, ob der Code noch gültig ist und ob du den Kopplungsport für den Code und den Verbindungsport für die Verbindung benutzt hast. Ein Router, der WLAN-Clients voneinander trennt, blockiert das.
 

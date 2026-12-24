@@ -10,6 +10,12 @@ export function baseOptions(): BaseLayoutProps {
   };
 }
 
+export const siteLinksDe: BaseLayoutProps['links'] = [
+  { text: 'Tester werden', url: '/de/testers/' },
+  { text: 'Doku', url: '/de/docs/' },
+  { text: 'English', url: '/' },
+];
+
 export const siteLinks: BaseLayoutProps['links'] = [
   { type: 'menu', text: 'What it does', items: useCases.map((item) => ({ text: item.nav, description: item.title, url: `/${item.slug}/` })) },
   { text: 'Devices', url: '/devices/' },

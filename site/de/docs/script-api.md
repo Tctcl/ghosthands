@@ -10,7 +10,7 @@ Ghosthands hat eine HTTP-API neben MCP, für Skripte von Agenten oder dir: ein C
 CI-Test. Die API läuft in der App nur auf `127.0.0.1`. Über einen Cloud-Dienst läuft nichts.
 
 :::note
-Status: **Built, not yet tested on hardware.**
+Status: **Gebaut, noch nicht auf echten Geräten getestet.**
 :::
 
 ## Adresse und Token
@@ -43,14 +43,14 @@ von Skripten, auch mit gespeicherten Rechten.
 | ------------------------------------------ | -------------------------------------------------------------------------------------------- |
 | `GET /devices`                             | `{ "devices": [...] }` mit Seriennummer, Status, Modell und Verbindung.                      |
 | `GET /health?serial=`                      | `{ "devices": [...] }` mit Verbindung, Bildschirm-Aufwachzustand, Akku und letztem Fehler pro Gerät. |
-| `GET /camera-status`                       | Zustand der Kamera- oder Audio-only-Sitzung sowie Verfügbarkeit von virtueller Kamera und Mikrofon. |
+| `GET /camera-status`                       | Zustand der Kamera- oder Nur-Ton-Sitzung sowie Verfügbarkeit von virtueller Kamera und Mikrofon. |
 | `GET /screenshot?serial=`                  | Ein JPEG mit den Headern `X-Screen-Width` und `X-Screen-Height` in Pixeln.                   |
 | `GET /ui-tree?serial=`                     | `{ "device", "width", "height", "elements": [...] }` mit den Elementen auf dem Bildschirm.   |
 | `GET /find-element?serial=&text=`          | `{ "device", "width", "height", "found", "elements": [...] }` gefunden per `text`, `resource_id`, `content_description` oder `class`, mit Grenzen. |
 | `GET /screen-state?serial=`                | Vordergrund-App und Activity, Tastatur, Aufwachzustand, Sperrbildschirm, Ausrichtung und ob Screenshots blockiert sind. |
 | `GET /packages?serial=`                    | `{ "device", "packages": [...] }`. Mit `third_party_only=false` sind auch System-Apps dabei. |
 | `GET /logcat?serial=&lines=&tag=&package=` | `{ "device", "lines": [...] }` mit einmalig den letzten N Logcat-Zeilen. Streamt nie endlos. |
-| `GET /clipboard?serial=`                   | `{ "device", "text": "..." }` mit der Zwischenablage des Smartphones. Braucht die clipboard-Berechtigung. |
+| `GET /clipboard?serial=`                   | `{ "device", "text": "..." }` mit der Zwischenablage des Handys. Braucht die clipboard-Berechtigung. |
 
 `serial` ist optional, wenn genau ein bereites Gerät verbunden ist. Der Screenshot öffnet den Bildschirm des Geräts in
 Ghosthands, falls er noch nicht offen ist. Blockiert die aktive App Screenshots, hat die Antwort den Header
@@ -80,9 +80,9 @@ Sende JSON per `POST`. Die Felder im Body entsprechen den Argumenten der MCP-Too
 | `POST /open-settings`    | `page`, optional `serial`.                                                           |
 | `POST /install-apk`      | `path`, optional `serial`. Pfad muss absolut auf dem PC sein, auf `.apk` enden und existieren. Braucht control und wird protokolliert. |
 | `POST /clear-app-data`   | `package`, optional `serial`. Läuft mit `pm clear`. Braucht control und wird protokolliert. |
-| `POST /clipboard`        | `text`, optional `serial`. Setzt die Zwischenablage des Smartphones ohne Einfügen. Braucht die clipboard-Berechtigung. |
+| `POST /clipboard`        | `text`, optional `serial`. Setzt die Zwischenablage des Handys ohne Einfügen. Braucht die clipboard-Berechtigung. |
 | `POST /start-camera`     | Optional `serial`, `camera` (`front` oder `back`), `audio_only`, `audio_source` (`mic`, `output` oder `none`), `width`, `height`, `fps`, `sample_rate`, `channels` und `buffer_ms`. Braucht Kamera- oder Audio-Berechtigung. |
-| `POST /stop-camera`      | Optional `serial`. Stoppt die laufende Kamera- oder Audio-only-Sitzung.               |
+| `POST /stop-camera`      | Optional `serial`. Stoppt die laufende Kamera- oder Nur-Ton-Sitzung.               |
 | `POST /start-screen` / `POST /stop-screen` | `serial` und optional `display`. Öffnet oder schließt einen Bildschirm in Ghosthands. |
 | `POST /screen-quality`   | `serial`, optional `display` und `quality` (`full` oder `grid`).                      |
 | `POST /broadcast-input`  | `targets` (jeweils `serial` und optional `display`) und ein `input` aus Tap, Wisch, Scroll, Taste oder Text. |
@@ -95,13 +95,13 @@ Rettungs-Endpunkte nutzen dasselbe Token, dieselbe Aufrufer-Identität, dasselbe
 
 | Endpunkt | Was er tut |
 | -------- | ---------- |
-| `POST /rescue/fastboot-identify` | Liest ein Smartphone im Fastboot (`fastboot devices` und `fastboot getvar all`). Optional `serial`. |
-| `POST /rescue/fastboot-reboot` | Startet ein Smartphone aus dem Fastboot neu. Braucht einen Klick vom Nutzer. |
+| `POST /rescue/fastboot-identify` | Liest ein Handy im Fastboot (`fastboot devices` und `fastboot getvar all`). Optional `serial`. |
+| `POST /rescue/fastboot-reboot` | Startet ein Handy aus dem Fastboot neu. Braucht einen Klick vom Nutzer. |
 | `GET /rescue/emulator-info?product=` | Listet Android-SDK, Emulator und Images für den Emulator-Zwilling. |
 | `POST /rescue/emulator-create` | Erstellt und startet den Emulator-Zwilling. Optionaler `product`-Codename. |
-| `POST /rescue/wifi-pair` | Koppelt ein neues Smartphone per WLAN und verbindet sich. `host`, `pairingPort`, `code` und `connectPort`. Braucht jedes Mal einen Klick vom Nutzer. |
-| `POST /rescue/wifi-connect` | Verbindet sich mit einem bereits gekoppelten Smartphone mit `host` und `port`. |
-| `GET /rescue/folders?serial=` | Listet Ordner unter `/sdcard`. Ändert nie etwas auf dem Smartphone. |
+| `POST /rescue/wifi-pair` | Koppelt ein neues Handy per WLAN und verbindet sich. `host`, `pairingPort`, `code` und `connectPort`. Braucht jedes Mal einen Klick vom Nutzer. |
+| `POST /rescue/wifi-connect` | Verbindet sich mit einem bereits gekoppelten Handy mit `host` und `port`. |
+| `GET /rescue/folders?serial=` | Listet Ordner unter `/sdcard`. Ändert nie etwas auf dem Handy. |
 | `POST /rescue/choose-folder` | Öffnet die Ordnerauswahl für den Nutzer. Agenten können keinen PC-Pfad übergeben. Braucht einen Klick vom Nutzer. |
 | `POST /rescue/pull-folder` | Kopiert einen `/sdcard`-Ordner in den PC-Ordner, den der Nutzer in der App gewählt hat. `serial` und `folder`; ein Feld `path` wird abgelehnt. Braucht für jeden Lauf einen Klick vom Nutzer. |
 | `GET /rescue/speech-info` / `POST /rescue/speak` | Prüft optionale Sprachausgabe des PCs und spricht `text` für einen Sprachschritt. |
@@ -116,7 +116,7 @@ Jedes Gerät hat einen Steuerungsmodus: `shared` (Standard), `user` (nur Nutzer)
 
 Makro-Endpunkte (`GET /api/v1/macros`, `POST /api/v1/run-macro`, `POST /api/v1/save-macro`, `GET /api/v1/export-macro`
 und `POST /api/v1/import-macro`) stehen unter [Makros](../macros/). Raum-Endpunkte stehen unter
-[Räume und viele Smartphones](../rooms-and-many-phones/).
+[Räume und viele Handys](../rooms-and-many-phones/).
 
 Koordinaten sind Pixel des neuesten Screenshots, mit `(0, 0)` oben links. Punkte außerhalb des Screenshots werden
 abgelehnt. Jede Aktion gibt `{ "device": ... }` zurück. Mit `then_ui_tree: true` enthält die Antwort zusätzlich
@@ -124,7 +124,7 @@ abgelehnt. Jede Aktion gibt `{ "device": ... }` zurück. Mit `then_ui_tree: true
 mit Grenzen zurück.
 
 Skripte haben kein Roh-Shell-Tool. `install-apk`, `clear-app-data` und `logcat` sind feste Tools mit geprüften
-Argumenten und Berechtigungen. Die Zwischenablage-Endpunkte berühren nur die Zwischenablage des Smartphones hinter der
+Argumenten und Berechtigungen. Die Zwischenablage-Endpunkte berühren nur die Zwischenablage des Handys hinter der
 eigenen clipboard-Berechtigung und lesen oder ändern nie die PC-Zwischenablage.
 
 ## Fehler

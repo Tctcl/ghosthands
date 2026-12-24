@@ -5,7 +5,7 @@ import { repoUrl } from '@/lib/shared';
 export const metadata: Metadata = {
   title: 'Testers wanted for the alpha',
   description: 'Ghosthands has been tested on two Android phones. Try it on yours and tell us what works and what breaks. No code needed.',
-  alternates: { canonical: '/testers/' },
+  alternates: { canonical: '/testers/', languages: { en: '/testers/', de: '/de/testers/', 'x-default': '/testers/' } },
 };
 
 const deviceReport = `${repoUrl}/issues/new?template=device_report.yml`;
@@ -27,7 +27,8 @@ export default function TestersPage() {
         <h1>Testers wanted</h1>
         <p className="lead">
           Ghosthands has run on two phones so far. Yours would be the third. Pick one thing from the list, try it, and
-          tell us how it went. You don&apos;t need to write code.
+          tell us how it went. You don&apos;t need to write code.{' '}
+          <Link href="/de/testers/" lang="de">Auf Deutsch</Link>
         </p>
         <p className="actions">
           <Link className="btn btn--primary" href="/download/">Get the alpha</Link>

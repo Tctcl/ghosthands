@@ -19,9 +19,7 @@ An emulator from Android Studio works too: start it before or after Ghosthands.
 
 ## 2. Start Ghosthands
 
-```sh
-pnpm dev
-```
+Open Ghosthands like any other program. If you run it from source, use `pnpm dev`.
 
 The window lists every device adb can reach, with a chip for its state:
 

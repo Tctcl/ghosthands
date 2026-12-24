@@ -12,7 +12,7 @@ HTTP. Über einen Cloud-Dienst läuft dabei nichts.
 :::note
 Getestet auf dem Android-Emulator (2026-12-21): MCP-Agentenverbindung, Rechte-Abfrage und Pending-Ablauf. Agenten-Tools,
 Cursor, Aktionsprotokoll, benannte Tokens, dauerhafte Freigaben, QA-Tools, Zwischenablage für Agenten und die
-Stdio-Bridge sind gebaut, aber auf Hardware noch ungetestet.
+Stdio-Bridge sind gebaut, aber noch nicht auf echten Geräten getestet.
 :::
 
 ## Die Agents-Karte
@@ -92,8 +92,8 @@ Setze `GHOSTHANDS_MCP_URL`, wenn Ghosthands einen anderen Port nutzt.
   Aktivitätsliste und am Cursor des Agenten und gibt jedem Agenten eine Farbe.
 - **Rechte.** Erteilt wird pro Agent und pro Gerät, für **view** (screenshot, screen_state, ui_tree, find_element,
   wait_for_element, list_packages und logcat), **control** (Eingaben, Apps starten, install_apk und clear_app_data) und
-  eine eigene **clipboard**-Berechtigung für Lesen und Setzen der Zwischenablage des Smartphones. **files** gilt
-  für Dateien und **notifications** für Benachrichtigungen des Smartphones. Kamera-Tools fragen
+  eine eigene **clipboard**-Berechtigung für Lesen und Setzen der Zwischenablage des Handys. **files** gilt
+  für Dateien und **notifications** für Benachrichtigungen des Handys. Kamera-Tools fragen
   getrennt nach vorderer Kamera, hinterer Kamera, Mikrofon oder Geräteaudio. Control schließt
   view ein. Beim ersten Mal fragt dich die App. **Allow** gilt, bis die App beendet wird; **Always allow for this
   device** wird über Neustarts hinweg gespeichert und steht in der Agents-Karte unter **Saved permissions**, wo du es
@@ -104,10 +104,10 @@ Setze `GHOSTHANDS_MCP_URL`, wenn Ghosthands einen anderen Port nutzt.
   Ring für einen Tap, eine Spur für einen Wisch. Präsenz-Badges auf der Kachel zeigen, welche Agenten in den letzten
   zwei Minuten aktiv waren.
 - **Steuerungsmodi.** Jedes Gerät hat einen Steuerungsmodus: **Shared** (Standard, du und berechtigte Agenten dürfen handeln), **You** (nur du: Agenten werden mit `held by user` abgelehnt, bis du freigibst) und **Agent** (Agenten dürfen handeln). Wenn du auf einem Gerät tippst, schreibst, wischst oder einfügst, warten Agenten auf diesem Gerät zwei Sekunden nach deiner letzten Eingabe; Lesen wie Screenshots und `ui_tree` läuft weiter. Ein abgelehnter Aufruf meldet `held by user` und bittet den Agenten, es erneut zu versuchen. Den Modus änderst du im Fenster oder per IPC `control:set`; `control:state` liefert `{ serial, mode, holding }`.
-- **Aktionen, die deinen Klick brauchen.** Ein neues Smartphone per WLAN koppeln, einen ganzen Smartphone-Ordner auf den PC kopieren, aus Fastboot neu starten sowie Tokens oder Rechte ändern brauchen jedes Mal einen Klick von dir. Agenten und Skripte sehen diese Aktionen in MCP, Script-API und SDKs, aber ein Aufruf liefert `needs_user` und öffnet eine Abfrage in Ghosthands. Für diese Aktionen gibt es nie **Always allow**.
+- **Aktionen, die deinen Klick brauchen.** Ein neues Handy per WLAN koppeln, einen ganzen Handy-Ordner auf den PC kopieren, aus Fastboot neu starten sowie Tokens oder Rechte ändern brauchen jedes Mal einen Klick von dir. Agenten und Skripte sehen diese Aktionen in MCP, Script-API und SDKs, aber ein Aufruf liefert `needs_user` und öffnet eine Abfrage in Ghosthands. Für diese Aktionen gibt es nie **Always allow**.
 - **Pause.** Drück **Strg+Alt+P** oder den Pause-Button, um alle Agenten auf einmal zu pausieren, auch gespeicherte
   Rechte. Aufrufe werden abgelehnt, bis du fortsetzt. Unter **Settings**, **Agents and permissions** kannst du auch
-  einen einzelnen Agenten pausieren, auf bestimmte Smartphones beschränken oder trennen. Siehe
+  einen einzelnen Agenten pausieren, auf bestimmte Handys beschränken oder trennen. Siehe
   [Sicherheit](../security/).
 - **Aktionsprotokoll.** Jede Aktion landet in `logs/actions.jsonl` im Datenordner von Ghosthands, mit Agent, Gerät,
   Zeit, Tool und Argumenten. Getippter Text wird nie protokolliert, nur seine Länge; Änderungen an der
@@ -115,7 +115,7 @@ Setze `GHOSTHANDS_MCP_URL`, wenn Ghosthands einen anderen Port nutzt.
 
 ## Koordinaten
 
-Agenten arbeiten in Screenshot-Pixeln. Ein Screenshot ist das neueste Bild des Smartphone-Bildschirms, skaliert so,
+Agenten arbeiten in Screenshot-Pixeln. Ein Screenshot ist das neueste Bild des Handy-Bildschirms, skaliert so,
 dass die längste Seite höchstens 1280 Pixel misst. `ui_tree` gibt den Mittelpunkt jedes Elements in denselben Pixeln
 zurück, und die Eingabe-Tools rechnen diese Punkte auf den Bildschirm zurück. Punkte außerhalb des Screenshots werden
 abgelehnt.
@@ -127,7 +127,7 @@ abgelehnt.
 | `list_devices`  | Listet die Android-Geräte, die adb erreicht, mit Status, Modell und Verbindung.             |
 | `screenshot`    | Gibt das neueste Bild des Gerätebildschirms als Bild zurück, längste Seite höchstens 1280 px. |
 | `screen_state`  | Meldet Vordergrund-App und Activity, Tastatur, Aufwachzustand, Sperrbildschirm, Ausrichtung und ob Screenshots blockiert sind. |
-| `camera_status` | Meldet, ob Kamera- oder Audio-only-Modus läuft, wer ihn gestartet hat und welche virtuellen Backends verfügbar sind. |
+| `camera_status` | Meldet, ob Kamera- oder Nur-Ton-Modus läuft, wer ihn gestartet hat und welche virtuellen Backends verfügbar sind. |
 | `ui_tree`       | Gibt den Bedienbaum des Bildschirms mit Text, IDs, Beschreibungen und Element-Mittelpunkten zurück. |
 | `find_element`  | Findet Elemente per Text, Ressourcen-ID, Beschreibung oder Klasse, mit Grenzen in Screenshot-Pixeln. |
 | `wait_for_element` | Wartet bis zu einem Timeout darauf, dass ein Element erscheint.                                  |
@@ -146,17 +146,17 @@ abgelehnt.
 | `install_apk`   | Installiert eine APK von einem vollständigen Pfad auf diesem PC mit adb install. Braucht control und wird protokolliert. |
 | `clear_app_data` | Löscht die Daten einer App mit `pm clear`. Braucht control und wird protokolliert.          |
 | `logcat`        | Gibt einmalig die letzten N Logcat-Zeilen zurück, optional gefiltert nach Tag oder App-Paket. Braucht view und streamt nie endlos. |
-| `get_clipboard` / `set_clipboard` | Liest oder setzt die Zwischenablage des Smartphones, hinter der clipboard-Berechtigung. Die PC-Zwischenablage wird nie gelesen oder geändert. |
-| `start_camera`  | Startet die Smartphone-Kamera oder den Audio-only-Modus, mit Kameraausrichtung, Auflösung, Bildrate und Audiooptionen. Fragt nach Kamera- oder Audio-Berechtigung und zeigt ein Live-Badge mit dem Namen des Aufrufers. |
-| `stop_camera`   | Stoppt die laufende Kamera- oder Audio-only-Sitzung. Braucht Kamera-Berechtigung und wird protokolliert. |
+| `get_clipboard` / `set_clipboard` | Liest oder setzt die Zwischenablage des Handys, hinter der clipboard-Berechtigung. Die PC-Zwischenablage wird nie gelesen oder geändert. |
+| `start_camera`  | Startet die Handy-Kamera oder den Nur-Ton-Modus, mit Kameraausrichtung, Auflösung, Bildrate und Audiooptionen. Fragt nach Kamera- oder Audio-Berechtigung und zeigt ein Live-Badge mit dem Namen des Aufrufers. |
+| `stop_camera`   | Stoppt die laufende Kamera- oder Nur-Ton-Sitzung. Braucht Kamera-Berechtigung und wird protokolliert. |
 | `set_nickname`  | Legt den Namen fest, der in Abfragen, Aktivitätsliste und am Cursor erscheint (nur mit gemeinsamem Token). |
 | `device_health` | Liest Verbindung, Bildschirm- und Akkuzustand für ein Gerät oder alle Geräte, ohne einen Bildschirm zu öffnen. |
 | `start_screen` / `stop_screen` / `set_screen_quality` | Öffnet oder schließt einen Gerätebildschirm im Fenster oder fragt scrcpy nach geringerer Qualität für Grid-Kacheln. |
 | `broadcast_input` | Sendet einen Tap, Wisch, Scroll, eine Taste oder Text an mehrere ausgewählte Bildschirme zugleich. |
 | `update_macro` / `delete_macro` / `export_macro` / `import_macro` | Bearbeitet, löscht, exportiert und importiert gespeicherte Makros. |
 | `list_named_tokens` / `create_named_token` / `revoke_named_token` / `regenerate_token` / `get_token` / `revoke_permission` | Admin-Tools für benannte Tokens, das gemeinsame Token und gespeicherte Rechte. Jeder Aufruf braucht einen Klick von dir. |
-| `wifi_pair` / `wifi_connect` | Koppelt ein neues Smartphone per WLAN und verbindet sich mit einem gekoppelten Smartphone. Koppeln braucht jedes Mal einen Klick von dir. |
-| `fastboot_identify` / `fastboot_reboot` | Liest ein Smartphone im Fastboot oder startet es aus dem Bootloader neu. Neustarten braucht einen Klick von dir. |
+| `wifi_pair` / `wifi_connect` | Koppelt ein neues Handy per WLAN und verbindet sich mit einem gekoppelten Handy. Koppeln braucht jedes Mal einen Klick von dir. |
+| `fastboot_identify` / `fastboot_reboot` | Liest ein Handy im Fastboot oder startet es aus dem Bootloader neu. Neustarten braucht einen Klick von dir. |
 | `emulator_info` / `emulator_create` | Liest das Android-SDK und erstellt und startet den Emulator-Zwilling. |
 | `rescue_list_folders` / `rescue_choose_folder` / `rescue_pull_folder` | Listet Ordner unter `/sdcard`, lässt dich einen PC-Ordner wählen und kopiert einen Ordner hinein. Agenten können keinen PC-Pfad wählen, und jeder Kopiervorgang braucht einen Klick von dir. |
 | `speech_info` / `speak` | Prüft die Sprachausgabe des PCs und spricht einen Sprachschritt. |
@@ -167,20 +167,20 @@ Die gemeinsame Aktions-Registry in `src/shared/actions/` definiert jede Aktion e
 
 `tap`, `tap_element`, `swipe`, `scroll`, `type_text`, `key` und `launch_app` akzeptieren ein optionales `then_ui_tree: true`: Sie warten 400 ms und hängen dann eine frische `ui_tree`-Liste an das Ergebnis an.
 
-Es gibt kein Roh-Shell-Tool. `install_apk`, `clear_app_data` und `logcat` sind feste Tools mit geprüften Argumenten, control- oder view-Berechtigung und einem Eintrag im Aktionsprotokoll. Der Zugriff auf die Zwischenablage beschränkt sich auf die des Smartphones und hat eine eigene Berechtigung.
+Es gibt kein Roh-Shell-Tool. `install_apk`, `clear_app_data` und `logcat` sind feste Tools mit geprüften Argumenten, control- oder view-Berechtigung und einem Eintrag im Aktionsprotokoll. Der Zugriff auf die Zwischenablage beschränkt sich auf die des Handys und hat eine eigene Berechtigung.
 
 ## Benachrichtigungen
 
 `list_notifications` liefert die aktuellen Benachrichtigungen, die neuesten zuerst, optional nach `package` gefiltert und mit `limit` (1 bis 50, Standard 20). `wait_for_notification` wartet bis zu `timeout_ms` (1000 bis 50000, Standard 30000) auf eine neue oder geänderte Benachrichtigung, optional gefiltert nach `package` und `contains`. Läuft die Zeit ab, kommt `found: false`. Beide brauchen die eigene **notifications**-Berechtigung, und der Inhalt landet nie im Protokoll.
 
-## Dateien auf dem Smartphone
+## Dateien auf dem Handy
 
 Mit der eigenen **files**-Berechtigung arbeiten Agenten mit Dateien unter `/sdcard`:
 
 - `list_files` listet bis zu 500 Einträge eines Ordners.
 - `read_file` liefert Text bis 200 KB oder ein Bild bis 4 MB.
 - `copy_file_to_pc` kopiert eine Datei bis 2 GB in den Ordner `Ghosthands` in deinem Download-Ordner und ersetzt dort nie eine Datei.
-- `copy_file_to_phone` kopiert eine Datei aus diesem Ordner oder einen Text auf das Smartphone. Eine vorhandene Datei wird nur mit `overwrite: true` ersetzt.
+- `copy_file_to_phone` kopiert eine Datei aus diesem Ordner oder einen Text auf das Handy. Eine vorhandene Datei wird nur mit `overwrite: true` ersetzt.
 
 Die Tools können nichts löschen, verschieben oder umbenennen. Eine gestoppte Kopie lässt nichts zurück, und eine Datei, die ersetzt wird, bleibt erhalten, bis die neue vollständig ist.
 

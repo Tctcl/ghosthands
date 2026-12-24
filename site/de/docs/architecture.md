@@ -7,7 +7,7 @@ sidebar:
 ---
 
 Ghosthands ist eine einzige Electron-Desktop-App. Es gibt kein Backend und keinen Cloud-Dienst: Alles läuft auf
-deinem PC und auf dem Smartphone. Diese Seite beschreibt, was der Code heute tut. Das komplette Design, inklusive
+deinem PC und auf dem Handy. Diese Seite beschreibt, was der Code heute tut. Das komplette Design, inklusive
 der geplanten Agenten-Features, steht in
 [docs/architecture.md](https://github.com/Tctcl/ghosthands/blob/main/docs/architecture.md) auf GitHub (auf Englisch).
 
@@ -24,13 +24,13 @@ der geplanten Agenten-Features, steht in
 der einzige Teil, der adb startet oder Sockets öffnet.
 
 - Findet adb und fragt alle 2 Sekunden mit `adb devices -l` die Geräte ab.
-- Führt pro Gerät mit offenem Bildschirm eine scrcpy-Session: Server aufs Smartphone kopieren, adb-Portweiterleitung
+- Führt pro Gerät mit offenem Bildschirm eine scrcpy-Session: Server aufs Handy kopieren, adb-Portweiterleitung
   anlegen, Server per `adb shell` starten, dann einen Video-Socket und einen Control-Socket verbinden.
 - Zerlegt den Videostream (im Format von scrcpy 5.1) in H.264-Frames und schickt sie ans Fenster.
 - Übersetzt deine Klicks und Tasten in Control-Nachrichten von scrcpy.
 - Betreibt den MCP server auf `127.0.0.1` und die Agenten-Zentrale: ein Token, Rechte, Pause, Aktionsprotokoll und
   eine Sperre, damit pro Gerät immer nur eine Agenten-Aktion läuft.
-- Liest die PC-Zwischenablage, wenn du Strg+V drückst, und schreibt sie, wenn das Smartphone auf Strg+C oder Strg+X
+- Liest die PC-Zwischenablage, wenn du Strg+V drückst, und schreibt sie, wenn das Handy auf Strg+C oder Strg+X
   antwortet.
 - Prüft jede Nachricht aus dem Fenster (Seriennummern, Form und Wertebereich der Eingaben), bevor es etwas tut.
 - Bedient die Script-API auf `127.0.0.1` neben MCP, führt Makros aus der App, von Agenten und Skripten aus und
@@ -45,13 +45,13 @@ dekodiert das Video mit WebCodecs (wo möglich auf der GPU), zeichnet es auf ein
 Tastatur-Events Eingabe-Nachrichten. Es läuft in einer Sandbox, mit Context Isolation und ohne Zugriff auf Node.
 
 **scrcpy-server.** Das kleine Java-Programm von [scrcpy](https://github.com/Genymobile/scrcpy) (Apache-2.0), das auf
-dem Smartphone läuft, den Bildschirm aufnimmt und Eingaben auslöst. Ghosthands nutzt fest Version 5.1 und prüft vor
+dem Handy läuft, den Bildschirm aufnimmt und Eingaben auslöst. Ghosthands nutzt fest Version 5.1 und prüft vor
 der Nutzung den SHA-256-Hash.
 
 ## Was passiert, wenn du einen Bildschirm öffnest
 
 1. Das Fenster bittet den Main-Prozess, den Bildschirm des Geräts zu starten.
-2. Main kopiert `scrcpy-server` aufs Smartphone und legt mit `adb forward` eine Weiterleitung von einem freien lokalen
+2. Main kopiert `scrcpy-server` aufs Handy und legt mit `adb forward` eine Weiterleitung von einem freien lokalen
    Port an.
 3. Main startet den Server über `adb shell` und verbindet sich, bis der Server bereit ist.
 4. Der Server schickt das Video: einen Header mit der Bildschirmgröße, dann H.264-Frames.
@@ -77,7 +77,7 @@ die Einrichtung stehen unter [Agent verbinden](../agents/).
 
 ## Über Bildschirme und MCP hinaus gebaut
 
-- Status: **Built, not yet tested on hardware**, sofern unten nichts anderes steht. Heute getestet: Live-Bildschirm,
+- Status: **Gebaut, noch nicht auf echten Geräten getestet**, sofern unten nichts anderes steht. Heute getestet: Live-Bildschirm,
   Tippen, Scrollen, Tastatureingabe und Zwischenablage auf einem Pixel 7 Pro und dem Android-Emulator (2026-12-21)
   sowie MCP-Agentenverbindung, Rechte-Abfrage und Pending-Ablauf auf dem Android-Emulator (2026-12-21).
 - Script-API: eine lokale HTTP-API neben MCP auf `127.0.0.1` für Skripte, mit demselben Token, Rechten, Cursorn, Pause
@@ -87,8 +87,8 @@ die Einrichtung stehen unter [Agent verbinden](../agents/).
 - Makros: Schritte aufzeichnen, bearbeiten und abspielen, mit MCP-Tools und Script-API-Endpunkten für Agenten und
   Skripte, dazu Wiederholungen, Zeitlimits pro Schritt, `wait_for_element`- und `assert`-Schritte, JSON-Export und
   -Import sowie tägliche oder Intervall-Zeitpläne auf gewählten Geräten, solange die App offen ist.
-- Modi: Agents, Grid, Use, Camera and audio und Games sind gebaut. Spiele-Modus, Räume und das Multi-Phone-Raster
-  sowie der Kamera-Kern (Live-Vorschau, Audio-only-Modus, Gerätenamen, Optionen für Abtastrate, Kanäle und Puffer,
+- Modi: Agents, Grid, Use, Camera and audio und Games sind gebaut. Spiele-Modus, Räume und das Raster für viele Handys
+  sowie der Kamera-Kern (Live-Vorschau, Nur-Ton-Modus, Gerätenamen, Optionen für Abtastrate, Kanäle und Puffer,
   die Treiber-Checkliste, virtuelle Linux-Kamera, VB-Cable-/PipeWire-Audio) sind gebaut, aber auf echter Hardware noch
   ungetestet. Die virtuelle Kamera funktioniert unter Windows 11 in OBS; Windows 10 und andere Programme sind noch nicht ausprobiert.
 - Raster-Ansicht: Makro-Läufe auf mehreren Geräten und Broadcast-Eingabe, die deine Taps, Tasten und deinen Text an
@@ -97,10 +97,10 @@ die Einrichtung stehen unter [Agent verbinden](../agents/).
 - Verbindungsprüfung und Zustand: Verbindungsdiagnose mit nächsten Schritten, Gerätezustand pro Gerät (Verbindung,
   Bildschirm-Aufwachzustand und Akku) und gemerkte WLAN-Geräte mit automatischer Wiederverbindung, die sich abschalten
   oder vergessen lassen. Gebaut, auf Hardware noch ungetestet.
-- Kamera- und Audio-Steuerung für Agenten und Skripte: Status abfragen, eine Kamera- oder Audio-only-Sitzung starten
+- Kamera- und Audio-Steuerung für Agenten und Skripte: Status abfragen, eine Kamera- oder Nur-Ton-Sitzung starten
   und stoppen, mit Rechte-Abfragen und einem Live-Badge mit dem Namen des Aufrufers. Gebaut, auf Hardware noch
   ungetestet.
-- Rescue-Modus: über WLAN koppeln und verbinden, ein Smartphone im Fastboot erkennen, den Weg bei defektem Bildschirm
+- Rescue-Modus: über WLAN koppeln und verbinden, ein Handy im Fastboot erkennen, den Weg bei defektem Bildschirm
   auf einem Emulator-Zwilling mit Sprache üben und Dateien herunterkopieren. Gebaut, auf Hardware noch ungetestet.
 - Benannte Tokens, dauerhafte Freigaben, QA-Tools, Zwischenablage für Agenten und die Stdio-Bridge sind gebaut, auf
   Hardware noch ungetestet.

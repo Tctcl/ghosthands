@@ -6,7 +6,7 @@ sidebar:
   label: Sicherheit
 ---
 
-Ghosthands beruht auf einer Regel: Nichts tut auf deinem Smartphone etwas unsichtbar. Diese Seite beschreibt die
+Ghosthands beruht auf einer Regel: Nichts tut auf deinem Handy etwas unsichtbar. Diese Seite beschreibt die
 Schutzmaßnahmen, die heute in der App stecken, und was sie noch nicht abdecken.
 
 ## Token-Speicherung
@@ -38,9 +38,9 @@ Der MCP-Server lauscht nur auf `127.0.0.1`. Er bindet sich nie an `0.0.0.0` oder
 Standardadresse ist `http://127.0.0.1:47110/mcp`. Setze `GHOSTHANDS_MCP_PORT` vor dem Start von Ghosthands, um einen
 anderen Port zu nutzen. Die Script-API läuft auf derselben Loopback-Adresse und demselben Port unter `/api/v1`.
 
-Bildschirm und Dateien deines Smartphones laufen über keinen Cloud-Dienst. Ghosthands selbst startet diese Verbindungen:
+Bildschirm und Dateien deines Handys laufen über keinen Cloud-Dienst. Ghosthands selbst startet diese Verbindungen:
 
-- zu deinem Smartphone, über adb;
+- zu deinem Handy, über adb;
 - zu GitHub, um nach einer neuen Version zu suchen und sie zu laden (die automatische Suche kannst du abschalten);
 - zu Google, wenn du unter Windows den Download der Android SDK Platform-Tools mit einem Klick auslöst;
 - zu `telemetry.ghosthands.top`, nur wenn du deine Nutzung der App teilen willst (ab Version 0.1.0-alpha.3). Siehe die
@@ -73,12 +73,12 @@ Rechte werden pro Agent, pro Gerät und pro Fähigkeit erteilt. Die Fähigkeiten
 - **control** umfasst Eingaben, das Starten von Apps, `install_apk` und `clear_app_data`: `tap`, `tap_element`,
   `long_press`, `swipe`, `scroll`, `type_text`, `clear_text`, `key`, `launch_app`, `open_uri`, `open_settings`,
   `install_apk`, `clear_app_data` und `run_macro`. Control schließt view ein.
-- **clipboard** umfasst `get_clipboard` und `set_clipboard` nur auf dem Smartphone. Die PC-Zwischenablage wird nie
+- **clipboard** umfasst `get_clipboard` und `set_clipboard` nur auf dem Handy. Die PC-Zwischenablage wird nie
   gelesen oder geändert.
 - **notifications** umfasst `list_notifications` und `wait_for_notification`. Ein Agent damit kann jede
-  Benachrichtigung auf dem Smartphone lesen, auch Nachrichten und Anmeldecodes.
+  Benachrichtigung auf dem Handy lesen, auch Nachrichten und Anmeldecodes.
 - **files** umfasst `list_files`, `read_file`, `copy_file_to_pc` und `copy_file_to_phone`, nur im gemeinsamen Speicher
-  des Smartphones (`/sdcard`). Auf dem PC erreichen diese Tools nur den Ordner `Ghosthands` in deinem Download-Ordner.
+  des Handys (`/sdcard`). Auf dem PC erreichen diese Tools nur den Ordner `Ghosthands` in deinem Download-Ordner.
 - Kamera, Mikrofon und Geräteaudio haben eigene Fähigkeiten.
 
 Skripte werden unter ihrem Aufrufernamen genauso geprüft. Ein Makro, das ein Agent oder Skript startet, braucht die
@@ -125,7 +125,7 @@ Ghosthands führt außerdem ein App-Protokoll unter `logs/app.log` im Datenordne
 Es protokolliert App-Start, adb- und Geräteänderungen, Meilensteine von Bildschirm-, Kamera- und Audiositzungen, den
 MCP-Server, Update-Prüfungen, Fehler und sauberes Beenden. Die neuesten Einträge bleiben erhalten, die Datei
 rotiert bei 1 MB und behält zwei ältere Dateien, und jede Zeile wird vor dem Schreiben unkenntlich gemacht: Bearer- und
-App-Tokens, PINs, Smartphone-Seriennummern, IP- und MAC-Adressen, E-Mail-Adressen, Benutzername und Home-Ordner des
+App-Tokens, PINs, Handy-Seriennummern, IP- und MAC-Adressen, E-Mail-Adressen, Benutzername und Home-Ordner des
 PCs, der Hostname des PCs und URL-Query-Zeichenketten werden ersetzt. Schlägt ein adb-Befehl fehl, steht nur der Befehl
 im Protokoll, nicht der übergebene Text oder Dateiname.
 
@@ -137,7 +137,7 @@ Unter **Settings**, **General** gibt es **Open log folder**.
 Um ein Problem zu melden, öffne **Settings**, **About** (oder drück **Strg+K** und wähle **Report a problem**, oder
 nutz den Button an einem Absturz-Hinweis oder einer Fehlermeldung). **What happened?** ist dein eigener Text. Der
 Bericht darunter listet App-Version, Betriebssystem, Installationsart, App-Sprache, adb-Version, Laufzeit, verbundene
-Smartphones mit Modell, Android-Version, Verbindung und Zustand, laufende Funktionen, letzte Fehler, die letzten 200
+Handys mit Modell, Android-Version, Verbindung und Zustand, laufende Funktionen, letzte Fehler, die letzten 200
 Protokollzeilen (höchstens 60 KB oder keine, wenn du **Include the app log** abwählst), ob die letzte Sitzung
 unerwartet endete, und wie viele native Crash-Dumps es gibt. Crash-Dump-Dateien können Speicherinhalte enthalten und
 werden nie eingefügt; nur ihre Anzahl erscheint.
@@ -170,12 +170,12 @@ Agenten, stoppt kein Makro und erteilt kein Recht.
 Unter **Settings**, **Agents and permissions** hat jeder verbundene Agent eigene Regler:
 
 - **Pause** stoppt nur diesen Agenten. Laufendes Warten und Dateikopien enden sofort.
-- **Phones** beschränkt ihn auf Smartphones deiner Wahl. Andere sieht er nicht, und Aufrufe dafür werden abgelehnt.
+- **Phones** beschränkt ihn auf Handys deiner Wahl. Andere sieht er nicht, und Aufrufe dafür werden abgelehnt.
 - **Permissions** zeigt, was du erlaubt oder abgelehnt hast. Nach **Remove** fragt Ghosthands wieder.
 - **Disconnect** beendet die Sitzung und vergisst, was du bis zum Beenden erlaubt hast. Der Agent kann sich mit
   demselben Token neu verbinden.
 
-Pausen und Smartphone-Grenzen merkt sich Ghosthands unter dem Namen des Agenten, auch nach neuem Verbinden und
+Pausen und Handy-Grenzen merkt sich Ghosthands unter dem Namen des Agenten, auch nach neuem Verbinden und
 Neustarts. Agenten und Skripte können sie weder lesen noch ändern. Mit dem gemeinsamen Token wählt ein Agent seinen
 Namen selbst. Gib ihm ein benanntes Token, wenn eine Grenze sicher gelten soll.
 
@@ -186,7 +186,7 @@ Zwischenablage und Dateien haben je eine eigene Berechtigung, und die Datei-Tool
 oder umbenennen.
 
 Ein Shell-Tool würde einem Agenten alles erlauben, was adb kann: Dateien lesen, Apps installieren, Systemeinstellungen
-ändern oder Prozesse auf dem Smartphone starten. Das meiste davon ließe sich nicht als Cursor zeichnen, passte
+ändern oder Prozesse auf dem Handy starten. Das meiste davon ließe sich nicht als Cursor zeichnen, passte
 nicht in eine Rechte-Abfrage und wäre im Aktionsprotokoll schwer zusammenzufassen. Die festen Tools halten jede
 Aktion sichtbar, rechtegeprüft und protokolliert.
 
@@ -200,11 +200,11 @@ jede IPC-Nachricht mit zod.
 ## Die PC-Zwischenablage wird nie offengelegt
 
 Der Zugriff auf die Zwischenablage ist in beide Richtungen ausdrücklich. Im Nutzungsmodus liest Strg+V die
-PC-Zwischenablage im Hauptprozess und fügt sie auf dem Smartphone ein. Strg+C und Strg+X kopieren oder schneiden die
-Auswahl des Smartphones in die PC-Zwischenablage. Das Fenster bekommt den Inhalt der PC-Zwischenablage nie zu sehen.
-Die Zwischenablagen von Smartphone und PC werden nicht automatisch synchronisiert; nichts bewegt sich, solange du
+PC-Zwischenablage im Hauptprozess und fügt sie auf dem Handy ein. Strg+C und Strg+X kopieren oder schneiden die
+Auswahl des Handys in die PC-Zwischenablage. Das Fenster bekommt den Inhalt der PC-Zwischenablage nie zu sehen.
+Die Zwischenablagen von Handy und PC werden nicht automatisch synchronisiert; nichts bewegt sich, solange du
 diese Tasten nicht drückst.
 
-Agenten und Skripte können die Zwischenablage des Smartphones mit `get_clipboard` und `set_clipboard` oder den
+Agenten und Skripte können die Zwischenablage des Handys mit `get_clipboard` und `set_clipboard` oder den
 Clipboard-Endpunkten der Script-API lesen und setzen, hinter einer eigenen **clipboard**-Berechtigung mit eigener
 Abfrage. Die PC-Zwischenablage wird Agenten und Skripten weiterhin nie offengelegt.

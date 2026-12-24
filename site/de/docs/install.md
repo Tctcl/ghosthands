@@ -6,21 +6,21 @@ sidebar:
   label: Installation
 ---
 
-Ghosthands zielt auf dieselben Funktionen unter Windows 10, Windows 11 und Linux (x64). Noch sind nicht alle
-getestet; die Statustabelle steht auf der [Dokumentations-Startseite](../../).
+Ghosthands soll unter Windows 10, Windows 11 und Linux (x64) dasselbe können. Getestet ist davon erst ein Teil. Was
+schon getestet ist, steht auf der [Startseite der Doku](../../).
 
-Ghosthands ist eine Alpha: Dinge gehen kaputt und ändern sich ohne Ankündigung. Lade es von den
+Ghosthands ist eine Alpha: Manches geht noch kaputt, und vieles ändert sich ohne Ankündigung. Lade es von
 [GitHub Releases](https://github.com/Tctcl/ghosthands/releases) herunter oder starte es
-[aus dem Quellcode](#aus-dem-quellcode-starten). Der Windows-Installer ist unter Windows 11 ausprobiert, Windows 10 und
-die Linux-Dateien noch nicht.
+[aus dem Quellcode](#aus-dem-quellcode-starten). Der Windows-Installer wurde unter Windows 11 ausprobiert,
+Windows 10 und die Linux-Dateien noch nicht.
 
-macOS wird noch nicht unterstützt. Ghosthands ist eine Electron-App, deshalb ist ein macOS-Build möglich, und
-Beiträge sind willkommen. Eine iOS-App gibt es nicht. iPhone wird nicht unterstützt.
+Für macOS gibt es noch keine Version. Möglich wäre sie, weil Ghosthands eine Electron-App ist, und Hilfe dabei ist
+willkommen. iPhones werden nicht unterstützt.
 
 ## Windows 10 und Windows 11
 
 Lade den Installer (`Ghosthands-<version>-win-x64.exe`) oder das portable
-Zip (`Ghosthands-<version>-win-x64.zip`) von den [GitHub Releases](https://github.com/Tctcl/ghosthands/releases) herunter.
+Zip (`Ghosthands-<version>-win-x64.zip`) von [GitHub Releases](https://github.com/Tctcl/ghosthands/releases) herunter.
 Der Installer installiert nur für deinen Benutzer und verlangt keine Administratorrechte. Er zeigt die MIT-Lizenz,
 lässt dich den Installationsordner wählen und bietet optional **Add the virtual camera** an, damit
 Programme wie OBS die Kamera deines Handys zeigen können. Du kannst das später auch mit **Add virtual camera** unter
@@ -51,12 +51,13 @@ scoop install https://raw.githubusercontent.com/Tctcl/ghosthands/main/packaging/
 ### SmartScreen-Warnung
 
 Der Windows-Installer ist noch nicht signiert. SmartScreen kann beim
-ersten Start **Windows hat den PC geschützt** anzeigen. Klicke auf **Weitere Informationen** und dann auf
-**Trotzdem ausführen**. Die Signierung über die SignPath Foundation ist geplant.
+ersten Start **Der Computer wurde durch Windows geschützt** anzeigen. Klicke auf **Weitere Informationen** und dann auf
+**Trotzdem ausführen**, aber nur, wenn die Datei von GitHub oder ghosthands.top kommt. Eine Signatur über die
+SignPath Foundation ist geplant.
 
 ## Linux
 
-Lade die AppImage-, deb- oder rpm-Datei von den
+Lade die AppImage-, deb- oder rpm-Datei von
 [GitHub Releases](https://github.com/Tctcl/ghosthands/releases) herunter:
 
 - **Debian und Ubuntu:** `sudo apt install ./Ghosthands-<version>-linux-amd64.deb`
@@ -65,22 +66,21 @@ Lade die AppImage-, deb- oder rpm-Datei von den
   `chmod +x Ghosthands-<version>-linux-x86_64.AppImage && ./Ghosthands-<version>-linux-x86_64.AppImage`
 - **Arch Linux (AUR):** das Manifest `ghosthands-bin` liegt in `packaging/aur/` und ist noch nicht veröffentlicht.
   Nach der Veröffentlichung von 1.0 und der Aufnahme in das AUR installierst du es mit `yay -S ghosthands-bin` oder
-  `paru -S ghosthands-bin`. Das Paket packt das Release-AppImage neu.
+  `paru -S ghosthands-bin`. Das Paket enthält das AppImage aus dem Release.
 
 ## Aktualisieren
 
 Wenn du Ghosthands mit dem Windows-Installer oder dem Linux-AppImage installiert hast, prüft die App im Hintergrund
-auf GitHub Releases: kurz nach dem Start und dann alle 6 Stunden, solange sie offen ist. Updates werden im Hintergrund
-heruntergeladen. Ghosthands startet nie von selbst neu. Ist ein Update fertig, erscheint oben in der Leiste eine
-**Update ready**-Plakette; **Restart to update** in den Einstellungen unter Updates startet neu und installiert erst,
-wenn du klickst. Unter Updates gibt es außerdem **Check now**, automatische Prüfungen ein oder aus sowie den Kanal
+auf GitHub, ob es eine neue Version gibt: kurz nach dem Start und dann alle 6 Stunden, solange sie offen ist. Updates werden im Hintergrund
+heruntergeladen. Ghosthands startet nie von selbst neu. Ist ein Update fertig, erscheint oben in der Leiste der
+Hinweis **Update ready**. Installiert wird erst, wenn du in den Einstellungen unter Updates auf **Restart to update**
+klickst. Unter Updates gibt es außerdem **Check now**, automatische Prüfungen ein oder aus sowie den Kanal
 **Stable** oder **Preview** (Preview enthält Vorabversionen).
 
 Bis Version 1.0 gibt es nur Alphas und Betas, deshalb nutzen neue Installationen **Preview**. Falls du noch
-0.1.0-alpha.1 hast, wähle **Preview** selbst: Die Version startet mit Stable und bekommt keine neueren Alphas angeboten.
+0.1.0-alpha.1 hast, stell selbst auf **Preview** um. Diese Version steht auf Stable und findet sonst keine neueren Alphas.
 
-Update-Ereignisse gehen an stderr und enthalten keine
-persönlichen Daten.
+Die Meldungen über Updates landen in stderr und enthalten keine persönlichen Daten.
 
 Hast du Ghosthands mit winget, Scoop, dem AUR-Paket, deb oder rpm installiert, ersetzt es seine eigenen Dateien nicht.
 Es zeigt an, dass eine neue Version verfügbar ist, und nennt den Update-Befehl für den Paketmanager:
@@ -100,15 +100,15 @@ Ein-Klick-Download in der App (nachdem du Googles Bedingungen für Android SDK P
 - Fedora: `sudo dnf install android-tools`
 - Arch: `sudo pacman -S android-tools`
 
-Wenn `adb devices` dein Smartphone als `no permissions` zeigt oder es per USB nicht aufführt, installiere die
+Wenn `adb devices` dein Handy als `no permissions` zeigt oder es per USB nicht aufführt, installiere die
 udev-Regeln deiner Distribution: `android-sdk-platform-tools-common` unter Debian und Ubuntu oder `android-udev` unter
 Arch. Unter Fedora legst du eine Android-udev-Regeldatei als `/etc/udev/rules.d/51-android.rules` ab. Verbinde das
-Smartphone dann neu und führe `adb kill-server` aus.
+Handy dann neu und führe `adb kill-server` aus.
 
 ## Windows 10, Windows 11 und Linux
 
 Dieselben Funktionen sind für Windows 10, Windows 11 und Linux (x64) gebaut, aber noch nicht alle getestet. Im Modus
-Kamera und Audio ist der Kamera-Kern gebaut, aber auf echter Hardware noch ungetestet: Live-Vorschau, die virtuelle
+Kamera und Audio ist der Kamera-Kern gebaut, aber noch nicht auf echten Geräten getestet: Live-Vorschau, die virtuelle
 Linux-Kamera über v4l2loopback und ffmpeg sowie Audio über VB-Cable unter Windows und virtuelle PipeWire-Geräte unter
 Linux. Die virtuelle Kamera funktioniert unter Windows 11 in OBS; Windows 10 und andere Programme sind noch nicht
 ausprobiert:
@@ -135,9 +135,9 @@ Details stehen unter [Kamera, Mikrofon und Lautsprecher](../camera-and-audio/).
   an, nachdem Googles Bedingungen angezeigt wurden. Unter Linux ist das `adb`-Paket deiner Distribution meist der
   einfachste Weg.
 
-**Auf dem Smartphone**
+**Auf dem Handy**
 
-- Ein Android-Smartphone mit aktiviertem USB-Debugging, oder ein Android-Emulator.
+- Ein Android-Handy mit aktiviertem USB-Debugging, oder ein Android-Emulator.
 
 scrcpy brauchst du nicht. Das Packaging ist so konfiguriert, dass die Installer den Geräte-Server von scrcpy
 (Version 5.1) enthalten. Beim Start aus dem Quellcode lädt Ghosthands die eine Datei, die es braucht, selbst herunter
