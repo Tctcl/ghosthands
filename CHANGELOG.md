@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.1.0-alpha.5](https://github.com/Tctcl/ghosthands/compare/v0.1.0-alpha.4...v0.1.0-alpha.5) (2026-12-24)
+
+
+### Features
+
+* add obs sources, a combined camera and game tools for agents ([68a5c03](https://github.com/Tctcl/ghosthands/commit/68a5c032ea6501c74792f3b5e605af39bb5a3e3f))
+* **ui:** bring back game controls, many phones, camera options and rescue ([b333c44](https://github.com/Tctcl/ghosthands/commit/b333c44369ea6a622d9460e3fc28cb1961242abd))
+
+
+### Bug Fixes
+
+* **agents:** point to the settings page instead of the old Agents card ([be588cc](https://github.com/Tctcl/ghosthands/commit/be588cc9e2520ad56774b8977d7a1f2b5c802da8))
+* **audio:** accept the sound that phones really send ([f7f86f0](https://github.com/Tctcl/ghosthands/commit/f7f86f05833e90515c1f80ef534fc2f73edff4cf))
+
 ## [0.1.0-alpha.4](https://github.com/Tctcl/ghosthands/compare/v0.1.0-alpha.3...v0.1.0-alpha.4) (2026-12-24)
 
 
