@@ -32,7 +32,7 @@
 - **Use it.** The live screen in a window, your keyboard, copy and paste, files, extra screens.
 - **Phone as a webcam.** Front or back camera in OBS on Windows 11. Free and without a watermark.
 - **Agents you can watch.** Claude Code, Codex, OpenCode or any other MCP client. Each one asks before it touches a phone, and Ctrl+Alt+P pauses all of them.
-- **Yours.** Free, MIT licence, no account, no cloud. Works on Windows 11; the Windows 10 and Linux builds still need testers.
+- **Yours.** Free, MIT licence, no account, no cloud. It shares how you use it only if you say yes. Works on Windows 11; the Windows 10 and Linux builds still need testers.
 
 > **Alpha, Android only.** Things break, and the API and app change without
 > notice. See the [status](#status) and the [known issues](#known-issues).

@@ -1,7 +1,7 @@
 import { repoUrl } from '@/lib/shared';
 
 /** The version offered on the download page. Change it after the files of a new release are on GitHub. */
-export const version = '0.1.0-alpha.2';
+export const version = '0.1.0-alpha.3';
 
 const file = (name: string) => `${repoUrl}/releases/download/v${version}/${name}`;
 

@@ -50,6 +50,7 @@ export default function DownloadPage() {
             <li>What is in this version: <a href={releasePage}>release notes on GitHub</a>.</li>
             <li>Already on 0.1.0-alpha.1? To be offered newer alphas, choose Preview in Settings under Updates.</li>
             <li>Tried it? <Link href="/testers/">Tell us how it went</Link>, also when it simply worked.</li>
+            <li>The app asks once if you want to share how you use it. Nothing is sent unless you say yes. <Link href="/privacy/">What that includes</Link>.</li>
             <li>There is no macOS build.</li>
           </ul>
         </div>

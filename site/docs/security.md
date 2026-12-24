@@ -36,8 +36,15 @@ The MCP server listens on `127.0.0.1` only. It never binds to `0.0.0.0` or a LAN
 `http://127.0.0.1:47110/mcp`. Set `GHOSTHANDS_MCP_PORT` before starting Ghosthands to use another port. The script
 API runs on the same loopback address and port, under `/api/v1`.
 
-Nothing goes through a cloud service. The only network traffic Ghosthands starts is to your phone through adb and,
-if you ask for it on Windows, the one-click download of Google's Android SDK Platform-Tools over HTTPS.
+Your phone's screen and files don't go through a cloud service. Ghosthands itself starts these connections:
+
+- to your phone, through adb;
+- to GitHub, to look for a new version and download it (you can turn the automatic check off);
+- to Google, if you ask for the one-click download of the Android SDK Platform-Tools on Windows;
+- to `telemetry.ghosthands.top`, only if you chose to share how you use the app (from version 0.1.0-alpha.3). See the
+  [privacy page](https://ghosthands.top/privacy/).
+
+An AI agent you connect sends what it sees to the model behind it.
 
 ### Request guard
 

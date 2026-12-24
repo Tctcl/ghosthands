@@ -24,7 +24,7 @@ const jobs = [
 const faq = [
   { q: 'Which devices work today?', a: 'Android phones, tested on a Pixel 7 Pro and a Nothing Phone (A059). Most modern Android phones should work, but nobody has checked yours yet.' },
   { q: 'Is it free?', a: 'Yes. It is open source under the MIT licence. There is no account and no cloud service.' },
-  { q: 'Does anything leave my PC?', a: 'Ghosthands runs on your PC and talks to the device directly. If you connect an AI agent, what it sees goes to the model behind that agent.' },
+  { q: 'Does anything leave my PC?', a: 'Only what you allow. Ghosthands runs on your PC and talks to the device directly. It looks for updates on GitHub, and asks once if you want to share how you use the app, never what is on your screens. If you connect an AI agent, what it sees goes to the model behind that agent.' },
   { q: 'Do I need to root the phone?', a: 'No. You turn on USB debugging, a setting in Android\'s developer options.' },
   { q: 'Which PCs does it run on?', a: 'Windows 10, Windows 11 and Linux (x64). There is no macOS build.' },
   { q: 'When do other devices arrive?', a: 'One kind at a time, after Android 1.0. There are no dates. A device lights up on the shelf when it has been tested on real hardware.' },

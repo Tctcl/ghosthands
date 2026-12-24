@@ -38,9 +38,15 @@ Der MCP-Server lauscht nur auf `127.0.0.1`. Er bindet sich nie an `0.0.0.0` oder
 Standardadresse ist `http://127.0.0.1:47110/mcp`. Setze `GHOSTHANDS_MCP_PORT` vor dem Start von Ghosthands, um einen
 anderen Port zu nutzen. Die Script-API läuft auf derselben Loopback-Adresse und demselben Port unter `/api/v1`.
 
-Über einen Cloud-Dienst läuft nichts. Die einzigen Netzwerkverbindungen, die Ghosthands startet, gehen über adb zu
-deinem Smartphone und, wenn du es unter Windows auslöst, zum HTTPS-Download der Android SDK Platform-Tools von
-Google.
+Bildschirm und Dateien deines Smartphones laufen über keinen Cloud-Dienst. Ghosthands selbst startet diese Verbindungen:
+
+- zu deinem Smartphone, über adb;
+- zu GitHub, um nach einer neuen Version zu suchen und sie zu laden (die automatische Suche kannst du abschalten);
+- zu Google, wenn du unter Windows den Download der Android SDK Platform-Tools mit einem Klick auslöst;
+- zu `telemetry.ghosthands.top`, nur wenn du deine Nutzung der App teilen willst (ab Version 0.1.0-alpha.3). Siehe die
+  [Datenschutzseite](https://ghosthands.top/privacy/#deutsch).
+
+Ein KI-Agent, den du verbindest, sendet das, was er sieht, an das Modell dahinter.
 
 ### Request-Guard
 
