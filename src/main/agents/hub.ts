@@ -142,6 +142,12 @@ import { targetAt } from "../macros/match.js";
 import { MacroRunner, type MacroHost, type MacroUiSnapshot } from "../macros/runner.js";
 import type { MacroStore } from "../macros/store.js";
 import { clipPeak, encodeClip, soundBytes } from "../media/sound.js";
+import type { Crop } from "../../shared/adapters/readers.js";
+import type { AdapterRule } from "../../shared/adapters/schema.js";
+import type { AdapterMoveResult, AdapterReading, AdapterSummary, RunningRules } from "../../shared/adapters/state.js";
+import { AdapterService, type AdapterHands, type AdapterMove, type TeachRequest } from "../adapters/service.js";
+import type { AdapterStore } from "../adapters/store.js";
+import type { LookArea } from "../adapters/watcher.js";
 import type { ScreenReader, SettleOptions } from "../reader/screen-reader.js";
 import { deviceSizeOf, extractDumpXml, formatUiTreeListing, isInteresting, parseUiDump, type UiNode } from "../ui-tree.js";
 import { uriSchema, type SettingsPage } from "../validate.js";
@@ -383,6 +389,8 @@ export interface HubDeps {
   readonly macros?: MacroStore;
   /** The game controls the user placed for each app. */
   readonly games?: { list(): GameProfile[]; get(packageName: string): GameProfile | undefined } | undefined;
+  /** App adapters, one JSON file per app. */
+  readonly adapters?: AdapterStore | undefined;
   /** Persistent "always allow" grants, stored in the app data folder. */
   readonly permissionStore?: PermissionStore;
   /** Per-agent pause and phone controls kept across reconnects and restarts. */
@@ -711,6 +719,16 @@ export function summarize(tool: string, args: Readonly<Record<string, unknown>>)
       return "took a camera picture";
     case "listen":
       return `listened to ${args["source"] === "output" ? "the phone's sound" : "the microphone"} for ${String(args["seconds"])} seconds`;
+    case "teach_adapter":
+      return `taught the adapter for ${String(args["package"])}: ${String(args["set"])}`;
+    case "read_state":
+      return "read the app's state";
+    case "wait_state":
+      return `waited for ${String(args["condition"])}`;
+    case "do_actions":
+      return `did ${String(args["moves"])}`;
+    case "set_rules":
+      return args["on"] === true ? "turned rules on" : "turned rules off";
     case "play_game":
       return `used game controls: ${String(args["moves"])}`;
     case "audio_setup_plan":
@@ -914,6 +932,11 @@ export class AgentHub {
   private readonly rooms = new Map<string, Room>();
   /** Virtual displays started as extra screens, keyed by Ghosthands display id. */
   private readonly virtualDisplays = new Map<string, ScreenInfo>();
+  private readonly adapters: AdapterService | undefined;
+  /** Each agent's last screenshot of a screen, by nickname, serial and display. */
+  private readonly lastShots = new Map<string, string>();
+  /** Rules acting on their own, by serial and display. */
+  private readonly rules = new Map<string, { readonly info: RunningRules; readonly agent: AgentSession; readonly stop: () => void }>();
   private readonly orientations: OrientationManager;
   private readonly androidDoctor: AndroidDoctor;
   private nextRoomNumber = 1;
@@ -924,6 +947,20 @@ export class AgentHub {
     this.now = deps.now ?? (() => new Date());
     this.control = deps.control ?? new ControlManager(() => undefined, () => this.now().getTime());
     this.userClickWaitMs = deps.userClickWaitMs ?? 50_000;
+    this.adapters =
+      deps.adapters === undefined
+        ? undefined
+        : new AdapterService({
+            store: deps.adapters,
+            now: () => this.now().getTime(),
+            sleep: this.sleep,
+            // Other displays have their own app in front, which the phone reports no simple way to read.
+            foreground: async (serial, display) =>
+              display === MAIN_DISPLAY ? parseForegroundApp(await this.dumpSystem(serial, "window"))?.app : undefined,
+            look: (serial, display, areas, still) => this.look(serial, display, areas, still),
+            size: (serial, display) => this.sizeOf(serial, display),
+            show: (watch) => this.deps.send({ kind: "watch", watch }),
+          });
     this.health = new DeviceHealthMonitor(deps.runAdb);
     this.orientations = new OrientationManager(deps.runAdb);
     const rescue = deps.rescue;
@@ -998,6 +1035,7 @@ export class AgentHub {
       }),
       tokenStored: this.deps.tokenStored?.() ?? "plain",
       namedTokens: this.deps.namedTokens?.() ?? [],
+      runningRules: [...this.rules.values()].map((entry) => entry.info),
       permissions: this.permissionStore.list(),
       agentControls: this.agentControls.list(),
       readOnlyPhones: this.deps.readOnly?.serials() ?? [],
@@ -1053,6 +1091,7 @@ export class AgentHub {
         entry.resolve({ id, ok: false, error: PAUSED_ALL_MESSAGE });
       }
     }
+    if (paused) this.endRules();
     if (paused) this.questions.pauseWaiting();
     if (paused) {
       this.abortFileTransfers(
@@ -1188,6 +1227,7 @@ export class AgentHub {
       this.signatureCaptures.delete(id);
       entry.resolve({ id, ok: false, error: message });
     }
+    this.endRules(agent.id);
     this.questions.pauseAgent(agent.id, message);
     this.abortFileTransfers(agent.id, new AgentError(message));
   }
@@ -1198,6 +1238,7 @@ export class AgentHub {
     for (const session of targets) {
       this.sessions.delete(session.id);
       session.ended = true;
+      this.endRules(session.id);
       this.abortFileTransfers(session.id, new AgentError(SESSION_ENDED_MESSAGE));
       for (const [id, entry] of Array.from(this.prompts.entries())) {
         if (entry.request.agentId !== nickname) continue;
@@ -1330,6 +1371,7 @@ export class AgentHub {
     const current = this.sessions.get(session.id);
     if (current === undefined) return;
     this.sessions.delete(session.id);
+    this.endRules(current.id);
     this.permissions.forgetAgent(current.nickname);
     this.questions.removeAgent(current.id);
     this.abortFileTransfers(
@@ -1683,6 +1725,270 @@ export class AgentHub {
       if (startedHere) camera.stop(device.serial);
       this.record(agent, device, "listen", summarize("listen", { source, seconds }), ok);
     }
+  }
+
+  // ---- App adapters ----
+
+  private adapterService(): AdapterService {
+    if (this.adapters === undefined) throw new AgentError("App adapters aren't available in this Ghosthands build.");
+    return this.adapters;
+  }
+
+  /** Adapter problems are things the agent can fix, so they reach it in their own words. */
+  private async withAdapters<T>(work: (adapters: AdapterService) => T | Promise<T>): Promise<T> {
+    const adapters = this.adapterService();
+    try {
+      return await work(adapters);
+    } catch (error) {
+      throw error instanceof AgentError ? error : new AgentError(error instanceof Error ? error.message : String(error));
+    }
+  }
+
+  listAdapters(): AdapterSummary[] {
+    return this.adapters?.list() ?? [];
+  }
+
+  saveAdapter(agent: AgentSession, adapter: unknown): AdapterSummary {
+    this.assertNotPaused(agent);
+    const adapters = this.adapterService();
+    try {
+      return adapters.save(adapter, agent.id === "user" ? undefined : agent.nickname);
+    } catch (error) {
+      throw new AgentError(error instanceof Error ? error.message : String(error));
+    }
+  }
+
+  async teachAdapter(
+    agent: AgentSession,
+    serial: string | undefined,
+    request: TeachRequest,
+    display?: string,
+  ): Promise<{ readonly set: string; readonly knows: readonly string[] }> {
+    return this.act(
+      agent,
+      serial,
+      "view",
+      "teach_adapter",
+      { package: request.package, set: request.set },
+      async (device, activeDisplay) => {
+        await this.ensureShotSize(device.serial, activeDisplay);
+        const still = this.lastShots.get(`${agent.nickname}\u0000${device.serial}\u0000${activeDisplay}`);
+        const knows = await this.withAdapters((adapters) => adapters.teach(device.serial, activeDisplay, request, still));
+        return { set: request.set, knows };
+      },
+      display === undefined ? undefined : { display },
+    );
+  }
+
+  async readState(agent: AgentSession, serial: string | undefined, seconds: number, display?: string): Promise<AdapterReading> {
+    return this.act(
+      agent,
+      serial,
+      "view",
+      "read_state",
+      {},
+      async (device, activeDisplay) => {
+        await this.ensureShotSize(device.serial, activeDisplay);
+        return this.withAdapters((adapters) =>
+          adapters.read(device.serial, activeDisplay, seconds, () => this.assertWatchAllowed(agent, device)),
+        );
+      },
+      display === undefined ? undefined : { display },
+    );
+  }
+
+  async waitState(
+    agent: AgentSession,
+    serial: string | undefined,
+    condition: string,
+    timeoutMs: number,
+    display?: string,
+  ): Promise<{ readonly met: boolean; readonly waitedMs: number; readonly state: AdapterReading }> {
+    return this.act(
+      agent,
+      serial,
+      "view",
+      "wait_state",
+      { condition },
+      async (device, activeDisplay) => {
+        await this.ensureShotSize(device.serial, activeDisplay);
+        return this.withAdapters((adapters) =>
+          adapters.wait(device.serial, activeDisplay, condition, timeoutMs, () => this.assertWatchAllowed(agent, device)),
+        );
+      },
+      display === undefined ? undefined : { display },
+    );
+  }
+
+  async doActions(
+    agent: AgentSession,
+    serial: string | undefined,
+    moves: readonly AdapterMove[],
+    timeoutMs: number,
+    display?: string,
+  ): Promise<{ readonly device: Device; readonly moves: readonly AdapterMoveResult[]; readonly state: AdapterReading }> {
+    return this.act(
+      agent,
+      serial,
+      "control",
+      "do_actions",
+      { moves: moves.map((move) => move.do).join(", ") },
+      async (device, activeDisplay) => {
+        await this.ensureShotSize(device.serial, activeDisplay);
+        const played = await this.withAdapters((adapters) =>
+          adapters.play(device.serial, activeDisplay, moves, timeoutMs, this.adapterHands(agent, device, activeDisplay)),
+        );
+        return { device, ...played };
+      },
+      { ok: (result) => result.moves.every((move) => move.ok), locksItself: true, ...(display === undefined ? {} : { display }) },
+    );
+  }
+
+  /** Turns rules on or off. One set of rules per screen: new ones replace the old. */
+  async setRules(
+    agent: AgentSession,
+    serial: string | undefined,
+    options: { readonly on: boolean; readonly rules?: readonly AdapterRule[] | undefined; readonly seconds: number },
+    display?: string,
+  ): Promise<{ readonly on: boolean; readonly rules: readonly string[]; readonly until?: string }> {
+    return this.act(
+      agent,
+      serial,
+      "control",
+      "set_rules",
+      { on: options.on },
+      async (device, activeDisplay) => {
+        const key = `${device.serial}\u0000${activeDisplay}`;
+        const running = this.rules.get(key);
+        if (running !== undefined && running.agent.id !== agent.id && agent.id !== "user") {
+          throw new AgentError(`Rules of ${running.agent.nickname} are running on this screen. Ask the user to stop them first.`);
+        }
+        running?.stop();
+        if (!options.on) return { on: false, rules: [] };
+        await this.ensureShotSize(device.serial, activeDisplay);
+        const until = this.now().getTime() + options.seconds * 1000;
+        const started = await this.withAdapters((adapters) =>
+          adapters.start(device.serial, activeDisplay, options.rules, this.adapterHands(agent, device, activeDisplay), {
+            ends: () => this.now().getTime() >= until || !this.rulesAllowed(agent, device),
+            acted: (result) =>
+              this.record(
+                agent,
+                device,
+                "set_rules",
+                `rule: ${result.do}${result.changed.length === 0 ? "" : ` (${result.changed.join(", ")})`}`,
+                result.ok,
+                activeDisplay,
+              ),
+            ended: () => {
+              this.rules.delete(key);
+              this.pushState();
+            },
+          }),
+        );
+        const info: RunningRules = {
+          serial: device.serial,
+          display: activeDisplay,
+          agentName: agent.nickname,
+          slot: agent.slot,
+          name: started.adapter.name,
+          until: new Date(until).toISOString(),
+        };
+        this.rules.set(key, { info, agent, stop: started.stop });
+        this.pushState();
+        return {
+          on: true,
+          rules: (options.rules ?? started.adapter.rules).map((rule) => `when ${rule.when}, ${rule.do}`),
+          until: info.until,
+        };
+      },
+      { locksItself: true, ...(display === undefined ? {} : { display }) },
+    );
+  }
+
+  /** An adapter as text to edit or export. What it learned is only in the export. */
+  adapterText(packageName: string, withLearned: boolean): string | undefined {
+    return this.adapters?.text(packageName, withLearned);
+  }
+
+  /** Saves an adapter the user edited or imported. */
+  saveAdapterText(text: string): AdapterSummary {
+    return this.adapterService().saveText(text);
+  }
+
+  deleteAdapter(packageName: string): boolean {
+    return this.adapters?.delete(packageName) ?? false;
+  }
+
+  /** Ends rules from the window, for one screen. */
+  stopRules(serial: string, display: string): void {
+    this.rules.get(`${serial}\u0000${display}`)?.stop();
+  }
+
+  /** Ends one agent's rules, or everyone's. */
+  private endRules(agentId?: string): void {
+    for (const entry of this.rules.values()) if (agentId === undefined || entry.agent.id === agentId) entry.stop();
+  }
+
+  /** Pause and disconnect end rules for good, so nothing starts moving again by itself on resume. */
+  private rulesAllowed(agent: AgentSession, device: Device): boolean {
+    if (this.paused || agent.ended === true) return false;
+    try {
+      this.assertWatchAllowed(agent, device);
+      this.assertPhoneWritable(agent, device, "control");
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  private assertWatchAllowed(agent: AgentSession, device: Device): void {
+    this.assertNotPaused(agent);
+    this.assertAgentPhoneAllowed(agent, device.serial);
+  }
+
+  /** An adapter's touches go the same way as an agent's own: checked, one at a time, and drawn. */
+  private adapterHands(agent: AgentSession, device: Device, display: string): AdapterHands {
+    const at = ([x, y]: readonly [number, number]): Point => this.normalizedToVideo(device.serial, display, { x, y });
+    return {
+      check: () => this.assertGestureAllowed(agent, device),
+      exclusive: (work) => this.lockFor(device.serial, display).run(work),
+      tap: async (point, label) => {
+        const p = at(point);
+        this.cursor(agent, device, display, "tap", [p], 0, label);
+        await this.tapOnScreen(agent, device, display, p);
+      },
+      hold: async (point, ms, label) => {
+        const p = at(point);
+        this.cursor(agent, device, display, "long_press", [p], ms, label);
+        await this.longPressOn(agent, device, display, p, ms);
+      },
+      swipe: async (from, to, ms, label) => {
+        const [a, b] = [at(from), at(to)];
+        this.cursor(agent, device, display, "swipe", [a, b], ms, label);
+        await this.swipeOnScreen(agent, device, display, a, b, ms);
+      },
+    };
+  }
+
+  /** Asks the window for boxes of the live picture. */
+  private async look(serial: string, display: string, areas: readonly LookArea[], still?: string): Promise<readonly Crop[]> {
+    const data = await this.requestCapture((id) => ({
+      kind: "look",
+      id,
+      serial,
+      display,
+      areas,
+      ...(still === undefined ? {} : { still }),
+    }));
+    const crops: Crop[] = [];
+    let offset = 0;
+    for (const { width, height } of areas) {
+      const length = width * height * 4;
+      crops.push({ width, height, data: data.subarray(offset, offset + length) });
+      offset += length;
+    }
+    if (offset !== data.length) throw new AgentError("The window returned a picture of the wrong size.");
+    return crops;
   }
 
   // ---- Game controls ----
@@ -3453,7 +3759,9 @@ export class AgentHub {
       {},
       async (device, activeDisplay) => {
         const size = await this.ensureShotSize(device.serial, activeDisplay);
-        const result = await this.capture(device.serial, activeDisplay, size);
+        const result = await this.capture(device.serial, activeDisplay, size, (id) =>
+          this.lastShots.set(`${agent.nickname}\u0000${device.serial}\u0000${activeDisplay}`, id),
+        );
         const windowOutput = await this.readWindowDump(device.serial);
         const warning =
           windowOutput !== undefined && parseFocusedWindowSecure(windowOutput) === true
@@ -4798,6 +5106,8 @@ export class AgentHub {
       readonly summary?: (result: T) => string;
       /** The JPEG to keep for the viewer, when the call returns one. */
       readonly picture?: (result: T) => Uint8Array | undefined;
+      /** The work takes the screen's lock itself, only while it touches. For long calls that mostly wait. */
+      readonly locksItself?: boolean;
     },
   ): Promise<T> {
     this.assertNotPaused(agent);
@@ -4812,7 +5122,7 @@ export class AgentHub {
       this.assertNotPaused(agent);
       this.assertAgentPhoneAllowed(agent, device.serial);
       if (capability === "control") this.assertControlAvailable(agent, device);
-      const serialized = capability === "control" || capability === "clipboard";
+      const serialized = (capability === "control" || capability === "clipboard") && options?.locksItself !== true;
       const result = serialized
         ? await this.lockFor(device.serial, display).run(async () => {
             if (capability === "control" && options?.wake !== false) await this.wakeIfAsleep(device.serial, display);
@@ -5081,7 +5391,14 @@ export class AgentHub {
     });
   }
 
-  private capture(serial: string, display: string, size: Size): Promise<Uint8Array> {
+  private capture(serial: string, display: string, size: Size, named?: (id: string) => void): Promise<Uint8Array> {
+    return this.requestCapture((id) => {
+      named?.(id);
+      return { kind: "capture", id, serial, display, width: size.width, height: size.height };
+    });
+  }
+
+  private requestCapture(event: (id: string) => AgentsEvent): Promise<Uint8Array> {
     const id = randomUUID();
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
@@ -5093,7 +5410,7 @@ export class AgentHub {
         if (result.ok) resolve(result.data);
         else reject(new AgentError(result.error));
       });
-      this.deps.send({ kind: "capture", id, serial, display, width: size.width, height: size.height });
+      this.deps.send(event(id));
     });
   }
 

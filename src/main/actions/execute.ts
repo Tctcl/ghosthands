@@ -1,3 +1,4 @@
+import { ADAPTER_GUIDE } from "../../shared/adapters/guide.js";
 import { AgentError, type AgentHub } from "../agents/hub.js";
 import type { AgentSession } from "../agents/identity.js";
 import type { ElementSelector } from "../qa.js";
@@ -16,6 +17,13 @@ import {
   copyFileToPhoneInputSchema,
   createNamedTokenInputSchema,
   deleteMacroInputSchema,
+  doActionsInputSchema,
+  listAdaptersInputSchema,
+  readStateInputSchema,
+  saveAdapterInputSchema,
+  setRulesInputSchema,
+  teachAdapterInputSchema,
+  waitStateInputSchema,
   emulatorCreateSchema,
   exportMacroInputSchema,
   fastbootIdentifySchema,
@@ -470,6 +478,38 @@ export async function executeAction(ctx: ActionContext, id: string, rawInput: un
     case "list_game_profiles":
       getTokenInputSchema.parse(input);
       return { profiles: hub.listGameProfiles() };
+    case "list_adapters": {
+      const data = listAdaptersInputSchema.parse(input);
+      const adapters = hub.listAdapters().filter((adapter) => data.package === undefined || adapter.package === data.package);
+      return { adapters, ...(data.guide === true ? { guide: ADAPTER_GUIDE } : {}) };
+    }
+    case "save_adapter":
+      return { adapter: hub.saveAdapter(agent, saveAdapterInputSchema.parse(input).adapter) };
+    case "teach_adapter": {
+      const data = teachAdapterInputSchema.parse(input);
+      return hub.teachAdapter(
+        agent,
+        serialOf(data),
+        { package: data.package, set: data.set, area: data.area, text: data.text, label: data.label, ink: data.ink, replace: data.replace },
+        displayOf(data),
+      );
+    }
+    case "read_state": {
+      const data = readStateInputSchema.parse(input);
+      return hub.readState(agent, serialOf(data), data.seconds ?? 0, displayOf(data));
+    }
+    case "wait_state": {
+      const data = waitStateInputSchema.parse(input);
+      return hub.waitState(agent, serialOf(data), data.condition, data.timeout_ms, displayOf(data));
+    }
+    case "do_actions": {
+      const data = doActionsInputSchema.parse(input);
+      return hub.doActions(agent, serialOf(data), data.moves, data.timeout_ms, displayOf(data));
+    }
+    case "set_rules": {
+      const data = setRulesInputSchema.parse(input);
+      return hub.setRules(agent, serialOf(data), { on: data.on, rules: data.rules, seconds: data.seconds }, displayOf(data));
+    }
     case "play_game": {
       const data = playGameInputSchema.parse(input);
       const moves = data.moves.map(({ hold_ms: holdMs, start_ms: startMs, control, direction }) => ({

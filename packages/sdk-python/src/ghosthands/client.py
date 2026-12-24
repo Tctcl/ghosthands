@@ -1053,6 +1053,111 @@ class Ghosthands:
         response = self._request("GET", "/api/v1/game-profiles")
         return self._parse(response, _parse_object)
 
+    def list_adapters(self, *, package: str | None = None, guide: bool = False) -> dict[str, object]:
+        """The apps Ghosthands can read by itself. guide also explains how to write an adapter."""
+        query = _compact({"package": package, "guide": "true" if guide else None})
+        response = self._request("GET", "/api/v1/adapters", query=query)
+        return self._parse(response, _parse_object)
+
+    def save_adapter(self, adapter: Mapping[str, object]) -> dict[str, object]:
+        response = self._request("POST", "/api/v1/save-adapter", body={"adapter": dict(adapter)})
+        return self._parse(response, _parse_object)
+
+    def teach_adapter(
+        self,
+        package: str,
+        set: str,
+        area: Sequence[float],
+        *,
+        text: str | None = None,
+        label: str | None = None,
+        ink: str | None = None,
+        replace: bool | None = None,
+        serial: str | None = None,
+        display: str | None = None,
+    ) -> dict[str, object]:
+        """Learns the text or the picture in a box: left, top, width, height as fractions."""
+        response = self._request(
+            "POST",
+            "/api/v1/teach-adapter",
+            body=_compact(
+                {
+                    "package": package,
+                    "set": set,
+                    "area": list(area),
+                    "text": text,
+                    "label": label,
+                    "ink": ink,
+                    "replace": replace,
+                    "serial": serial,
+                    "display": display,
+                }
+            ),
+        )
+        return self._parse(response, _parse_object)
+
+    def read_state(
+        self, *, serial: str | None = None, display: str | None = None, seconds: float | None = None
+    ) -> dict[str, object]:
+        """What the app in front shows right now, read by its adapter."""
+        query = _compact({"serial": serial, "display": display, "seconds": seconds})
+        response = self._request("GET", "/api/v1/state", query=query)
+        return self._parse(response, _parse_object)
+
+    def wait_state(
+        self,
+        condition: str,
+        *,
+        timeout_ms: int | None = None,
+        serial: str | None = None,
+        display: str | None = None,
+    ) -> dict[str, object]:
+        """Waits until a condition such as "elixir >= 7" is true."""
+        body = _compact({"condition": condition, "timeout_ms": timeout_ms, "serial": serial, "display": display})
+        response = self._request("POST", "/api/v1/wait-state", body=body)
+        return self._parse(response, _parse_object)
+
+    def do_actions(
+        self,
+        moves: Sequence[Mapping[str, object]],
+        *,
+        timeout_ms: int | None = None,
+        serial: str | None = None,
+        display: str | None = None,
+    ) -> dict[str, object]:
+        """Does an adapter's named actions, each as soon as its condition is true."""
+        body = _compact(
+            {
+                "moves": [dict(move) for move in moves],
+                "timeout_ms": timeout_ms,
+                "serial": serial,
+                "display": display,
+            }
+        )
+        response = self._request("POST", "/api/v1/do-actions", body=body)
+        return self._parse(response, _parse_object)
+
+    def set_rules(
+        self,
+        on: bool,
+        *,
+        rules: Sequence[Mapping[str, object]] | None = None,
+        seconds: int | None = None,
+        serial: str | None = None,
+        display: str | None = None,
+    ) -> dict[str, object]:
+        body = _compact(
+            {
+                "on": on,
+                "rules": None if rules is None else [dict(rule) for rule in rules],
+                "seconds": seconds,
+                "serial": serial,
+                "display": display,
+            }
+        )
+        response = self._request("POST", "/api/v1/set-rules", body=body)
+        return self._parse(response, _parse_object)
+
     def play_game(
         self,
         moves: Sequence[Mapping[str, object]],

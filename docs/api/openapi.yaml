@@ -2495,6 +2495,464 @@ paths:
           "$ref": "#/components/responses/Conflict"
         '500':
           "$ref": "#/components/responses/ServerError"
+  /api/v1/adapters:
+    get:
+      operationId: listAdapters
+      summary: "List app adapters"
+      description: "Lists the apps Ghosthands can read by itself: their screens, values, named actions and notes. With one of these, use read_state, wait_state and do_actions instead of screenshots and taps. guide true also explains how to write an adapter for another app or game, which pays off when you will repeat something in it."
+      tags: [view]
+      parameters:
+        - "$ref": "#/components/parameters/AgentHeader"
+        - name: package
+          in: query
+          required: false
+          schema:
+            type: string
+            pattern: "^[A-Za-z][\\w]*(\\.[A-Za-z][\\w]*)+$"
+        - name: guide
+          in: query
+          required: false
+          schema:
+            type: boolean
+      responses:
+        '200':
+          description: "{ adapters: AdapterSummary[], guide?: string }"
+          content:
+            "application/json":
+              schema:
+                type: object
+                description: "{ adapters: AdapterSummary[], guide?: string }"
+        '400':
+          "$ref": "#/components/responses/BadRequest"
+        '401':
+          "$ref": "#/components/responses/Unauthorized"
+        '403':
+          "$ref": "#/components/responses/Forbidden"
+        '409':
+          "$ref": "#/components/responses/Conflict"
+        '500':
+          "$ref": "#/components/responses/ServerError"
+  /api/v1/save-adapter:
+    post:
+      operationId: saveAdapter
+      summary: "Save an app adapter"
+      description: "Saves an adapter you wrote for one app. Call list_adapters with guide true for the format. What was taught before is kept."
+      tags: [view]
+      parameters:
+        - "$ref": "#/components/parameters/AgentHeader"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: object
+              properties:
+                adapter:
+                  type: object
+                  propertyNames:
+                    type: string
+                  additionalProperties: {}
+              required: [adapter]
+              additionalProperties: false
+      responses:
+        '200':
+          description: "{ adapter: AdapterSummary }"
+          content:
+            "application/json":
+              schema:
+                type: object
+                description: "{ adapter: AdapterSummary }"
+        '400':
+          "$ref": "#/components/responses/BadRequest"
+        '401':
+          "$ref": "#/components/responses/Unauthorized"
+        '403':
+          "$ref": "#/components/responses/Forbidden"
+        '409':
+          "$ref": "#/components/responses/Conflict"
+        '500':
+          "$ref": "#/components/responses/ServerError"
+  /api/v1/teach-adapter:
+    post:
+      operationId: teachAdapter
+      summary: "Teach an adapter"
+      description: "Shows an adapter an example from your last screenshot of the screen, or from the live screen if you took none. With text, it learns the letters in the box. With label, it learns the picture in the box. area is [left, top, width, height] as fractions of the screen."
+      tags: [view]
+      parameters:
+        - "$ref": "#/components/parameters/AgentHeader"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: object
+              properties:
+                serial:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                  pattern: "^[A-Za-z0-9._:-]+$"
+                device:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                  pattern: "^[A-Za-z0-9._:-]+$"
+                display:
+                  type: string
+                  minLength: 1
+                  maxLength: 64
+                  pattern: "^[A-Za-z0-9._:-]+$"
+                room:
+                  type: string
+                  minLength: 1
+                  maxLength: 64
+                  pattern: "^[A-Za-z0-9._:-]+$"
+                package:
+                  type: string
+                  pattern: "^[A-Za-z][\\w]*(\\.[A-Za-z][\\w]*)+$"
+                set:
+                  type: string
+                  pattern: "^[A-Za-z]\\w{0,39}$"
+                area:
+                  type: array
+                  prefixItems:
+                    - type: number
+                      minimum: 0
+                      maximum: 1
+                    - type: number
+                      minimum: 0
+                      maximum: 1
+                    - type: number
+                      exclusiveMinimum: 0
+                      maximum: 1
+                    - type: number
+                      exclusiveMinimum: 0
+                      maximum: 1
+                  items: false
+                  minItems: 4
+                  maxItems: 4
+                text:
+                  type: string
+                  minLength: 1
+                  maxLength: 40
+                label:
+                  type: string
+                  pattern: "^[A-Za-z]\\w{0,39}$"
+                ink:
+                  type: string
+                  enum: [light, dark]
+                replace:
+                  type: boolean
+              required: [package, set, area]
+              additionalProperties: false
+      responses:
+        '200':
+          description: "{ set: string, knows: string[] }"
+          content:
+            "application/json":
+              schema:
+                type: object
+                description: "{ set: string, knows: string[] }"
+        '400':
+          "$ref": "#/components/responses/BadRequest"
+        '401':
+          "$ref": "#/components/responses/Unauthorized"
+        '403':
+          "$ref": "#/components/responses/Forbidden"
+        '409':
+          "$ref": "#/components/responses/Conflict"
+        '500':
+          "$ref": "#/components/responses/ServerError"
+  /api/v1/state:
+    get:
+      operationId: readState
+      summary: "Read an app's state"
+      description: "What the app in front shows right now, read by its adapter: the screen, its values and the actions that work there. Much cheaper than a screenshot. seconds (up to 60) adds what changed in that time, as long as Ghosthands was watching."
+      tags: [view]
+      parameters:
+        - "$ref": "#/components/parameters/AgentHeader"
+        - name: serial
+          in: query
+          required: false
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 200
+            pattern: "^[A-Za-z0-9._:-]+$"
+        - name: device
+          in: query
+          required: false
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 200
+            pattern: "^[A-Za-z0-9._:-]+$"
+        - name: display
+          in: query
+          required: false
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 64
+            pattern: "^[A-Za-z0-9._:-]+$"
+        - name: room
+          in: query
+          required: false
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 64
+            pattern: "^[A-Za-z0-9._:-]+$"
+        - name: seconds
+          in: query
+          required: false
+          schema:
+            type: number
+            minimum: 0
+            maximum: 60
+      responses:
+        '200':
+          description: AdapterReading
+          content:
+            "application/json":
+              schema:
+                type: object
+                description: AdapterReading
+        '400':
+          "$ref": "#/components/responses/BadRequest"
+        '401':
+          "$ref": "#/components/responses/Unauthorized"
+        '403':
+          "$ref": "#/components/responses/Forbidden"
+        '409':
+          "$ref": "#/components/responses/Conflict"
+        '500':
+          "$ref": "#/components/responses/ServerError"
+  /api/v1/wait-state:
+    post:
+      operationId: waitState
+      summary: "Wait for a value"
+      description: "Waits until a condition on the adapter's values is true, checked ten times a second, such as \"elixir >= 7\" or \"screen == 'victory'\" or \"enemyLeft < 300 or myLeft < 500\". Up to 55 seconds, then met is false and you can call it again."
+      tags: [view]
+      parameters:
+        - "$ref": "#/components/parameters/AgentHeader"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: object
+              properties:
+                serial:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                  pattern: "^[A-Za-z0-9._:-]+$"
+                device:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                  pattern: "^[A-Za-z0-9._:-]+$"
+                display:
+                  type: string
+                  minLength: 1
+                  maxLength: 64
+                  pattern: "^[A-Za-z0-9._:-]+$"
+                room:
+                  type: string
+                  minLength: 1
+                  maxLength: 64
+                  pattern: "^[A-Za-z0-9._:-]+$"
+                condition:
+                  type: string
+                  minLength: 1
+                  maxLength: 300
+                timeout_ms:
+                  default: 30000
+                  type: integer
+                  minimum: 100
+                  maximum: 55000
+              required: [condition, timeout_ms]
+              additionalProperties: false
+      responses:
+        '200':
+          description: "{ met: boolean, waitedMs: number, state: AdapterReading }"
+          content:
+            "application/json":
+              schema:
+                type: object
+                description: "{ met: boolean, waitedMs: number, state: AdapterReading }"
+        '400':
+          "$ref": "#/components/responses/BadRequest"
+        '401':
+          "$ref": "#/components/responses/Unauthorized"
+        '403':
+          "$ref": "#/components/responses/Forbidden"
+        '409':
+          "$ref": "#/components/responses/Conflict"
+        '500':
+          "$ref": "#/components/responses/ServerError"
+  /api/v1/do-actions:
+    post:
+      operationId: doActions
+      summary: "Do an app's actions"
+      description: "Does named actions of the adapter in order, each the moment it is possible and its own condition is true. So plan ahead: [{ do: \"play card1 left\", when: \"elixir >= 8\" }, { do: \"play card2 left\" }]. Every move returns what it changed, and the call ends with the new state, so no screenshot is needed. Stops at the first move that fails."
+      tags: [control]
+      parameters:
+        - "$ref": "#/components/parameters/AgentHeader"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: object
+              properties:
+                serial:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                  pattern: "^[A-Za-z0-9._:-]+$"
+                device:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                  pattern: "^[A-Za-z0-9._:-]+$"
+                display:
+                  type: string
+                  minLength: 1
+                  maxLength: 64
+                  pattern: "^[A-Za-z0-9._:-]+$"
+                room:
+                  type: string
+                  minLength: 1
+                  maxLength: 64
+                  pattern: "^[A-Za-z0-9._:-]+$"
+                moves:
+                  minItems: 1
+                  maxItems: 10
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      do:
+                        type: string
+                        minLength: 1
+                        maxLength: 200
+                      when:
+                        type: string
+                        minLength: 1
+                        maxLength: 300
+                    required: [do]
+                    additionalProperties: false
+                timeout_ms:
+                  default: 20000
+                  type: integer
+                  minimum: 100
+                  maximum: 50000
+              required: [moves, timeout_ms]
+              additionalProperties: false
+      responses:
+        '200':
+          description: "{ moves: AdapterMoveResult[], state: AdapterReading }"
+          content:
+            "application/json":
+              schema:
+                type: object
+                description: "{ moves: AdapterMoveResult[], state: AdapterReading }"
+        '400':
+          "$ref": "#/components/responses/BadRequest"
+        '401':
+          "$ref": "#/components/responses/Unauthorized"
+        '403':
+          "$ref": "#/components/responses/Forbidden"
+        '409':
+          "$ref": "#/components/responses/Conflict"
+        '500':
+          "$ref": "#/components/responses/ServerError"
+  /api/v1/set-rules:
+    post:
+      operationId: setRules
+      summary: "Turn reflexes on or off"
+      description: "Lets Ghosthands react by itself while you think: whenever a rule's condition is true, its action happens at once. Uses the adapter's rules or the ones you pass. They end after seconds (default 120, at most 1800), when agents are paused, when you disconnect, or with on false. Call read_state to see how it goes."
+      tags: [control]
+      parameters:
+        - "$ref": "#/components/parameters/AgentHeader"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: object
+              properties:
+                serial:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                  pattern: "^[A-Za-z0-9._:-]+$"
+                device:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                  pattern: "^[A-Za-z0-9._:-]+$"
+                display:
+                  type: string
+                  minLength: 1
+                  maxLength: 64
+                  pattern: "^[A-Za-z0-9._:-]+$"
+                room:
+                  type: string
+                  minLength: 1
+                  maxLength: 64
+                  pattern: "^[A-Za-z0-9._:-]+$"
+                on:
+                  type: boolean
+                rules:
+                  minItems: 1
+                  maxItems: 30
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      when:
+                        type: string
+                        minLength: 1
+                        maxLength: 300
+                      do:
+                        type: string
+                        minLength: 1
+                        maxLength: 200
+                      atMostEveryMs:
+                        default: 1000
+                        type: integer
+                        minimum: 200
+                        maximum: 600000
+                    required: [when, do, atMostEveryMs]
+                    additionalProperties: false
+                seconds:
+                  default: 120
+                  type: integer
+                  minimum: 5
+                  maximum: 1800
+              required: [on, seconds]
+              additionalProperties: false
+      responses:
+        '200':
+          description: "{ on: boolean, rules: string[], until?: string }"
+          content:
+            "application/json":
+              schema:
+                type: object
+                description: "{ on: boolean, rules: string[], until?: string }"
+        '400':
+          "$ref": "#/components/responses/BadRequest"
+        '401':
+          "$ref": "#/components/responses/Unauthorized"
+        '403':
+          "$ref": "#/components/responses/Forbidden"
+        '409':
+          "$ref": "#/components/responses/Conflict"
+        '500':
+          "$ref": "#/components/responses/ServerError"
   /api/v1/audio/setup-plan:
     get:
       operationId: audioSetupPlan

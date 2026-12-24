@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import type { ActivityEntry, AgentsState, PermissionAnswer, PermissionPrompt } from "../../shared/agents.js";
 import type { Room } from "../../shared/rooms.js";
 import { MAIN_DISPLAY } from "../../shared/screen.js";
-import { captureJpeg, captureSignature } from "./capture";
+import { captureAreas, captureJpeg, captureSignature } from "./capture";
 
 const MAX_ACTIVITY = 50;
 
@@ -59,7 +59,18 @@ export function useAgents(
           closeScreen(event.serial, event.display);
           break;
         case "capture":
-          captureJpeg(event.serial, event.width, event.height, event.display).then(
+          captureJpeg(event.serial, event.width, event.height, event.display, undefined, event.id).then(
+            (data) => window.ghosthands.sendCapture({ id: event.id, ok: true, data }),
+            (error: unknown) =>
+              window.ghosthands.sendCapture({
+                id: event.id,
+                ok: false,
+                error: error instanceof Error ? error.message : String(error),
+              }),
+          );
+          break;
+        case "look":
+          captureAreas(event.serial, event.areas, event.display, event.still).then(
             (data) => window.ghosthands.sendCapture({ id: event.id, ok: true, data }),
             (error: unknown) =>
               window.ghosthands.sendCapture({

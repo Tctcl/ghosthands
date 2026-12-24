@@ -683,3 +683,32 @@
 .settings-page > * + * {
   margin-top: var(--space-4);
 }
+
+/* ---- App adapters ---- */
+.adapter-editor {
+  width: 100%;
+  padding: 9px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--ink);
+  resize: vertical;
+}
+.adapter-details dl {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin: 0;
+}
+.adapter-details dl > div {
+  display: grid;
+  grid-template-columns: minmax(90px, 140px) 1fr;
+  gap: 8px;
+}
+.adapter-details dt {
+  color: var(--muted);
+}
+.adapter-details dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}

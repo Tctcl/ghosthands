@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { gamePlayDirectionSchema, MAX_GAME_MOVES, MAX_GAME_PLAY_MS } from "../game-play.js";
+import { adapterNameSchema, adapterRuleSchema, areaSchema, conditionSchema } from "../adapters/schema.js";
 import { gamePackageSchema } from "../games.js";
 import {
   macroIdSchema,
@@ -501,6 +502,68 @@ export const listenInputSchema = z
     serial: serialSchema.optional(),
     source: z.enum(["mic", "output"]).optional(),
     seconds: z.number().min(1).max(30).optional(),
+  })
+  .strict();
+
+const onScreen = {
+  serial: serialSchema.optional(),
+  device: serialSchema.optional(),
+  display: roomIdSchema.optional(),
+  room: roomIdSchema.optional(),
+};
+
+export const listAdaptersInputSchema = z
+  .object({
+    package: gamePackageSchema.optional(),
+    /** Also explains how to write an adapter. */
+    guide: z.stringbool().or(z.boolean()).optional(),
+  })
+  .strict();
+
+export const saveAdapterInputSchema = z.object({ adapter: z.record(z.string(), z.unknown()) }).strict();
+
+export const teachAdapterInputSchema = z
+  .object({
+    ...onScreen,
+    package: gamePackageSchema,
+    set: adapterNameSchema,
+    area: areaSchema,
+    text: z.string().trim().min(1).max(40).optional(),
+    label: adapterNameSchema.optional(),
+    ink: z.enum(["light", "dark"]).optional(),
+    replace: z.boolean().optional(),
+  })
+  .strict();
+
+export const readStateInputSchema = z
+  .object({ ...onScreen, seconds: z.coerce.number().min(0).max(60).optional() })
+  .strict();
+
+export const waitStateInputSchema = z
+  .object({
+    ...onScreen,
+    condition: conditionSchema,
+    timeout_ms: z.number().int().min(100).max(55_000).default(30_000),
+  })
+  .strict();
+
+export const doActionsInputSchema = z
+  .object({
+    ...onScreen,
+    moves: z
+      .array(z.object({ do: z.string().trim().min(1).max(200), when: conditionSchema.optional() }).strict())
+      .min(1)
+      .max(10),
+    timeout_ms: z.number().int().min(100).max(50_000).default(20_000),
+  })
+  .strict();
+
+export const setRulesInputSchema = z
+  .object({
+    ...onScreen,
+    on: z.boolean(),
+    rules: z.array(adapterRuleSchema).min(1).max(30).optional(),
+    seconds: z.number().int().min(5).max(1800).default(120),
   })
   .strict();
 

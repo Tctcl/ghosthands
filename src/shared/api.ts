@@ -1,3 +1,4 @@
+import type { AdapterFileResult, AdapterSummary } from "./adapters/state.js";
 import type {
   AgentsEvent,
   AgentsState,
@@ -556,6 +557,15 @@ export interface GhosthandsApi {
   /** Subscribes to update state changes; returns the unsubscribe function. */
   onUpdateState(listener: (state: UpdateState) => void): () => void;
 
+  listAdapters(): Promise<readonly AdapterSummary[]>;
+  /** An adapter as JSON to edit, without what it learned. */
+  adapterText(packageName: string): Promise<string | undefined>;
+  saveAdapter(text: string): Promise<AdapterFileResult>;
+  deleteAdapter(packageName: string): Promise<AdapterFileResult>;
+  importAdapter(): Promise<AdapterFileResult>;
+  exportAdapter(packageName: string): Promise<AdapterFileResult>;
+  /** Ends the adapter rules running on one screen. */
+  stopRules(serial: string, display: string): void;
   listGameProfiles(): Promise<GameProfile[]>;
   saveGameProfile(profile: GameProfile): Promise<GameProfileResult>;
   deleteGameProfile(packageName: string): Promise<GameProfileDeleteResult>;
@@ -784,6 +794,13 @@ export const IPC = {
   updatesCheck: "updates:check",
   updatesRestart: "updates:restart",
   updatesEvent: "updates:event",
+  adaptersList: "adapters:list",
+  adaptersText: "adapters:text",
+  adaptersSave: "adapters:save",
+  adaptersDelete: "adapters:delete",
+  adaptersImport: "adapters:import",
+  adaptersExport: "adapters:export",
+  adaptersStopRules: "adapters:stop-rules",
   gamesProfiles: "games:profiles",
   gamesSaveProfile: "games:save-profile",
   gamesDeleteProfile: "games:delete-profile",

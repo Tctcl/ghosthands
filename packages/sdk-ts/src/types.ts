@@ -655,6 +655,126 @@ export interface GameProfilesResponse {
   }[];
 }
 
+export type AdapterValue = string | number | boolean | null;
+
+export interface AdapterSummary {
+  readonly package: string;
+  readonly name: string;
+  readonly madeBy?: string;
+  readonly notes: string;
+  readonly screens: readonly {
+    readonly name: string;
+    readonly stop: boolean;
+    readonly values: readonly string[];
+    readonly actions: readonly string[];
+  }[];
+  readonly rules: readonly string[];
+  readonly learned: Readonly<Record<string, readonly string[]>>;
+}
+
+export interface AdapterReading {
+  readonly package: string;
+  /** Absent when the adapter doesn't know the screen. */
+  readonly screen?: string;
+  readonly stop: boolean;
+  /** null means it couldn't be read for certain. */
+  readonly values: Readonly<Record<string, AdapterValue>>;
+  readonly actions: readonly string[];
+  readonly changes: readonly {
+    readonly secondsAgo: number;
+    readonly name: string;
+    readonly from: AdapterValue;
+    readonly to: AdapterValue;
+  }[];
+}
+
+export interface ListAdaptersQuery {
+  readonly package?: string;
+  readonly guide?: boolean;
+}
+
+export interface ListAdaptersResponse {
+  readonly adapters: readonly AdapterSummary[];
+  readonly guide?: string;
+}
+
+export interface SaveAdapterRequest {
+  readonly adapter: JsonObject;
+}
+
+export interface SaveAdapterResponse {
+  readonly adapter: AdapterSummary;
+}
+
+export interface TeachAdapterRequest {
+  readonly serial?: string;
+  readonly display?: string;
+  readonly package: string;
+  readonly set: string;
+  /** Left, top, width and height as fractions of the screen. */
+  readonly area: readonly [number, number, number, number];
+  readonly text?: string;
+  readonly label?: string;
+  readonly ink?: "light" | "dark";
+  readonly replace?: boolean;
+}
+
+export interface TeachAdapterResponse {
+  readonly set: string;
+  readonly knows: readonly string[];
+}
+
+export interface ReadStateQuery {
+  readonly serial?: string;
+  readonly display?: string;
+  readonly seconds?: number;
+}
+
+export interface WaitStateRequest {
+  readonly serial?: string;
+  readonly display?: string;
+  readonly condition: string;
+  readonly timeout_ms?: number;
+}
+
+export interface WaitStateResponse {
+  readonly met: boolean;
+  readonly waitedMs: number;
+  readonly state: AdapterReading;
+}
+
+export interface DoActionsRequest {
+  readonly serial?: string;
+  readonly display?: string;
+  readonly moves: readonly { readonly do: string; readonly when?: string }[];
+  readonly timeout_ms?: number;
+}
+
+export interface DoActionsResponse {
+  readonly device: Device;
+  readonly moves: readonly {
+    readonly do: string;
+    readonly ok: boolean;
+    readonly problem?: string;
+    readonly changed: readonly string[];
+  }[];
+  readonly state: AdapterReading;
+}
+
+export interface SetRulesRequest {
+  readonly serial?: string;
+  readonly display?: string;
+  readonly on: boolean;
+  readonly rules?: readonly { readonly when: string; readonly do: string; readonly atMostEveryMs?: number }[];
+  readonly seconds?: number;
+}
+
+export interface SetRulesResponse {
+  readonly on: boolean;
+  readonly rules: readonly string[];
+  readonly until?: string;
+}
+
 export interface PlayGameRequest {
   readonly serial?: string;
   readonly display?: string;

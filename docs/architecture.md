@@ -197,6 +197,14 @@ Then the agent works on the **main screen** instead, and the UI says so.
 - **Stdio bridge:** built in `packages/mcp-bridge` as `ghosthands-mcp`. It
   forwards stdio MCP calls to the running app on `127.0.0.1` with
   `GHOSTHANDS_TOKEN`, and Configure agents writes it for Claude Desktop.
+- **App adapters** (`src/shared/adapters`, `src/main/adapters`): one JSON file
+  per app that says how to recognise its screens, where its values are and what
+  its named actions do. While someone waits or a rule runs, the window cuts
+  those boxes out of the live picture about ten times a second and main reads
+  them without a model. A value counts after two equal readings, and what can't
+  be read for certain is unknown, which never makes a condition true. Rules act
+  by themselves, so they show a badge with a Stop button, end on pause,
+  disconnect or after their time, and never act on a screen marked `stop`.
 - **Reading elements:** a small helper (`native/screen-reader`, started through
   adb like scrcpy-server, nothing installed) stays running while it is needed
   and answers in milliseconds. It ends after 45 s without a read, because

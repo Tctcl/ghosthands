@@ -130,6 +130,8 @@ import { bringMainWindowForward } from "./single-instance.js";
 import { resolveTrayIconPath } from "./presence/model.js";
 import { PresenceService } from "./presence/service.js";
 import { isAppPageUrl, type AppPageOptions } from "./window-guard.js";
+import type { AdapterFileResult, AdapterSummary } from "../shared/adapters/state.js";
+import { AdapterStore } from "./adapters/store.js";
 import { ScreenReader } from "./reader/screen-reader.js";
 import { createAdbRunner, createAdbSpawner, createAdbTalker, listDevices, type AdbRunner, type AdbSpawner } from "./adb.js";
 import { loadConfig, readPathEnv, readUsageEndpointOverride } from "./config.js";
@@ -352,6 +354,7 @@ let hub: AgentHub;
 const macroStore = new MacroStore(nodeMacroFiles(join(dataDir, "macros")));
 const scheduleStore = new ScheduleStore(nodeScheduleFile(join(dataDir, "schedules.json")));
 const gameStore = new GameProfileStore(nodeGameProfileFiles(join(dataDir, "games")));
+const adapterStore = new AdapterStore(nodeGameProfileFiles(join(dataDir, "adapters")));
 const adbLookup = { platform: process.platform, homeDir: homedir(), exists: existsSync, userDataDir: dataDir };
 let adbPath = resolveAdbPath(config, adbLookup);
 let directRunAdb = createAdbRunner(adbPath);
@@ -1636,6 +1639,7 @@ hub = new AgentHub({
   screens,
   runAdb,
   reader: screenReader,
+  adapters: adapterStore,
   port: config.mcpPort,
   tokenStored: tokenStorage,
   send: sendAgentsEvent,
@@ -2927,6 +2931,77 @@ ipcMain.handle(IPC.updatesCheck, async (event, raw: unknown): Promise<UpdateStat
 ipcMain.handle(IPC.updatesRestart, (event, raw: unknown): UpdateActionResult => {
   if (!isTrusted(event) || !noInputSchema.safeParse(raw).success) return { ok: false, error: "Not allowed." };
   return updateService.restartToUpdate();
+});
+
+// ---- App adapters ----
+
+const adapterFilters = [{ name: "App adapter", extensions: ["json"] }];
+const MAX_ADAPTER_TEXT = 4_000_000;
+
+ipcMain.handle(IPC.adaptersList, (event): readonly AdapterSummary[] => (isTrusted(event) ? hub.listAdapters() : []));
+
+ipcMain.handle(IPC.adaptersText, (event, raw: unknown): string | undefined => {
+  const parsed = gamePackageSchema.safeParse(raw);
+  return isTrusted(event) && parsed.success ? hub.adapterText(parsed.data, false) : undefined;
+});
+
+ipcMain.handle(IPC.adaptersSave, (event, raw: unknown): AdapterFileResult => {
+  if (!isTrusted(event) || typeof raw !== "string" || raw.length > MAX_ADAPTER_TEXT) return { ok: false, error: "Not allowed." };
+  try {
+    hub.saveAdapterText(raw);
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, error: errorText(error) };
+  }
+});
+
+ipcMain.handle(IPC.adaptersDelete, (event, raw: unknown): AdapterFileResult => {
+  const parsed = gamePackageSchema.safeParse(raw);
+  if (!isTrusted(event) || !parsed.success) return { ok: false, error: "Not allowed." };
+  try {
+    return hub.deleteAdapter(parsed.data) ? { ok: true } : { ok: false, error: "That adapter is no longer saved." };
+  } catch (error) {
+    return { ok: false, error: errorText(error) };
+  }
+});
+
+ipcMain.handle(IPC.adaptersImport, async (event): Promise<AdapterFileResult> => {
+  if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
+  const parent = BrowserWindow.fromWebContents(event.sender);
+  const options = { title: "Import app adapter", filters: adapterFilters, properties: ["openFile" as const] };
+  const picked = parent === null ? await dialog.showOpenDialog(options) : await dialog.showOpenDialog(parent, options);
+  const file = picked.filePaths[0];
+  if (picked.canceled || file === undefined) return { ok: false, error: "No file was chosen.", cancelled: true };
+  try {
+    if (statSync(file).size > MAX_ADAPTER_TEXT) return { ok: false, error: "That file is too large. App adapters are under 4 MB." };
+    hub.saveAdapterText(readFileSync(file, "utf8"));
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, error: errorText(error) };
+  }
+});
+
+ipcMain.handle(IPC.adaptersExport, async (event, raw: unknown): Promise<AdapterFileResult> => {
+  const parsed = gamePackageSchema.safeParse(raw);
+  if (!isTrusted(event) || !parsed.success) return { ok: false, error: "Not allowed." };
+  const text = hub.adapterText(parsed.data, true);
+  if (text === undefined) return { ok: false, error: "That adapter is no longer saved." };
+  const parent = BrowserWindow.fromWebContents(event.sender);
+  const options = { title: "Export app adapter", defaultPath: `${parsed.data}.json`, filters: adapterFilters };
+  const picked = parent === null ? await dialog.showSaveDialog(options) : await dialog.showSaveDialog(parent, options);
+  if (picked.canceled || picked.filePath === "") return { ok: false, error: "No file was chosen.", cancelled: true };
+  try {
+    writeFileSync(picked.filePath, text, "utf8");
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, error: errorText(error) };
+  }
+});
+
+ipcMain.on(IPC.adaptersStopRules, (event, rawSerial: unknown, rawDisplay: unknown) => {
+  const serial = serialSchema.safeParse(rawSerial);
+  const display = roomIdSchema.safeParse(rawDisplay);
+  if (isTrusted(event) && serial.success && display.success) hub.stopRules(serial.data, display.data);
 });
 
 // ---- Games ----

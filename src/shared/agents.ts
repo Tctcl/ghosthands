@@ -1,3 +1,5 @@
+import type { AdapterWatch, RunningRules } from "./adapters/state.js";
+import type { Area } from "./adapters/schema.js";
 import type { ControlState } from "./control.js";
 import type { Point } from "./geometry.js";
 import type { QuestionPrompt } from "./questions.js";
@@ -99,6 +101,8 @@ export interface AgentsState {
   readonly readOnlyPhones: readonly string[];
   /** Agents recording sound right now. */
   readonly soundUses?: readonly AgentListening[];
+  /** Adapter rules acting on their own right now. */
+  readonly runningRules?: readonly RunningRules[];
   /** Session, denied and always permissions for each agent. */
   readonly agentPermissions: readonly AgentPermission[];
   readonly rooms: readonly Room[];
@@ -204,6 +208,17 @@ export type AgentsEvent =
       readonly width: number;
       readonly height: number;
     }
+  | {
+      /** Cuts boxes out of the live picture. Answered like capture, with their RGBA pixels one after another. */
+      readonly kind: "look";
+      readonly id: string;
+      readonly serial: string;
+      readonly display: string;
+      /** The id of a capture to cut from instead of the live picture. */
+      readonly still?: string;
+      readonly areas: readonly { readonly area: Area; readonly width: number; readonly height: number }[];
+    }
+  | { readonly kind: "watch"; readonly watch: AdapterWatch }
   | {
       readonly kind: "signature";
       readonly id: string;

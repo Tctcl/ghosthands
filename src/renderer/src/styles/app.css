@@ -144,6 +144,15 @@ button { font: inherit; color: inherit; }
 @keyframes ripple { from { transform: scale(0.3); opacity: 1; } to { transform: scale(1.4); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .agent-ripple { display: none; } .agent-cursor { transition: none !important; } }
 
+/* ---- What Ghosthands reads and does by itself on a screen ---- */
+.watch-overlay { position: absolute; z-index: 1; pointer-events: none; }
+.watch-box { position: absolute; border: 1px solid var(--ecto); border-radius: 2px; box-shadow: 0 0 0 1px var(--ground); }
+.watch-badges { position: absolute; top: var(--space-1); left: var(--space-1); right: var(--space-1); display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); rotate: var(--turn-back, 0deg); }
+.watch-badges .chip { box-shadow: 0 0 0 1px var(--line); }
+.watch-rules { pointer-events: auto; }
+.watch-rules .btn { min-height: 0; padding: 0 var(--space-2); }
+.watch-dot { width: 8px; height: 8px; border-radius: 50%; }
+
 /* ---- Configure agents dialog ---- */
 .configure-list { display: flex; flex-direction: column; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
 .configure-item { display: flex; flex-direction: column; gap: var(--space-1); }

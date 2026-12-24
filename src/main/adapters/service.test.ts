@@ -1,0 +1,196 @@
+import { describe, expect, it } from "vitest";
+import type { Crop } from "../../shared/adapters/readers.js";
+import type { AdapterMoveResult } from "../../shared/adapters/state.js";
+import type { GameProfileFiles } from "../games/store.js";
+import { AdapterService, type AdapterHands } from "./service.js";
+import { AdapterStore } from "./store.js";
+import type { LookArea } from "./watcher.js";
+
+const RED = [200, 20, 20];
+const BLUE = [20, 20, 200];
+const GREEN = [20, 200, 20];
+const PACKAGE = "com.example.game";
+
+const ADAPTER = {
+  package: PACKAGE,
+  name: "Example",
+  points: { card1: [0.3, 0.9], card2: [0.5, 0.9], left: [0.2, 0.5] },
+  tables: { cost: { card1: 30, card2: 60 } },
+  screens: {
+    fight: {
+      when: [{ area: [0, 0, 0.1, 0.1], color: RED }],
+      values: { power: { read: "bar", area: [0.5, 0, 0.4, 0.1], color: RED } },
+      actions: {
+        play: {
+          params: [
+            { name: "slot", values: ["card1", "card2"] },
+            { name: "place", values: ["left"] },
+          ],
+          do: [{ swipe: { from: "$slot", to: "$place" } }],
+          expect: "power < 90",
+        },
+      },
+    },
+    shop: { when: [{ area: [0, 0, 0.1, 0.1], color: BLUE }], stop: true },
+  },
+  rules: [{ when: "power >= 80", do: "play card1 left", atMostEveryMs: 1000 }],
+};
+
+/** A game where power grows with time and every card costs 30. */
+function setup() {
+  let now = 0;
+  const game = { mark: RED, power: 20, grows: 0.01, allowed: true, touches: [] as string[], app: PACKAGE };
+  const files = new Map<string, string>();
+  const shown: number[] = [];
+  const sleep = async (ms: number): Promise<void> => {
+    now += ms;
+    game.power = Math.min(100, game.power + ms * game.grows);
+    await new Promise((resolve) => setImmediate(resolve));
+  };
+  const service = new AdapterService({
+    store: new AdapterStore({
+      list: () => [...files.keys()],
+      read: (name) => files.get(name),
+      write: (name, content) => void files.set(name, content),
+      remove: (name) => void files.delete(name),
+    } satisfies GameProfileFiles),
+    now: () => now,
+    sleep,
+    foreground: async () => game.app,
+    size: () => ({ width: 1000, height: 2000 }),
+    show: (watch) => void shown.push(watch.boxes.length),
+    look: async (_serial, _display, areas: readonly LookArea[]) =>
+      areas.map(({ area, width, height }): Crop => {
+        const data = new Uint8Array(width * height * 4);
+        for (let i = 0; i < width * height; i++) {
+          const color = area[0] === 0.5 ? ((i % width) * 100 < game.power * width ? RED : GREEN) : game.mark;
+          data.set([...color, 255], i * 4);
+        }
+        return { width, height, data };
+      }),
+  });
+  const hands: AdapterHands = {
+    check: () => {
+      if (!game.allowed) throw new Error("Paused.");
+    },
+    exclusive: (work) => work(),
+    tap: async () => undefined,
+    hold: async () => undefined,
+    swipe: async (from, to, _ms, label) => {
+      game.touches.push(`${from.join()} ${to.join()} ${label}`);
+      game.power -= 30;
+    },
+  };
+  return { game, service, hands, shown, sleep };
+}
+
+describe("AdapterService", () => {
+  it("plays each move the moment its condition is true and says what changed", async () => {
+    const { game, service, hands } = setup();
+    service.save(ADAPTER, "claude");
+    const played = await service.play("S", "main", [{ do: "play card1 left", when: "power >= 60" }], 20_000, hands);
+    expect(game.touches).toEqual(["0.3,0.9 0.2,0.5 Example: play card1 left"]);
+    expect(played.moves[0]?.ok).toBe(true);
+    expect(played.moves[0]?.changed[0]).toMatch(/^power 6\d to [34]\d$/);
+    expect(played.state.screen).toBe("fight");
+  });
+
+  it("touches nothing when a later move has a mistake", async () => {
+    const { game, service, hands } = setup();
+    service.save(ADAPTER);
+    await expect(service.play("S", "main", [{ do: "play card1 left" }, { do: "play card3 left" }], 5000, hands)).rejects.toThrow(
+      /slot can be card1 or card2|slot can be card1, card2/,
+    );
+    expect(game.touches).toEqual([]);
+  });
+
+  it("gives up after the time is over, and does nothing on a stop screen", async () => {
+    const { game, service, hands } = setup();
+    game.grows = 0;
+    service.save(ADAPTER);
+    const late = await service.play("S", "main", [{ do: "play card1 left", when: "power > 90" }], 1000, hands);
+    expect(late.moves).toEqual([{ do: "play card1 left", ok: false, problem: "Its condition didn't become true in time.", changed: [] }]);
+    game.mark = BLUE;
+    const shop = await service.play("S", "main", [{ do: "play card1 left" }], 1000, hands);
+    expect(shop.moves[0]?.problem).toMatch(/everything stops/);
+    expect(game.touches).toEqual([]);
+  });
+
+  it("stops at once when the agent is paused", async () => {
+    const { game, service, hands } = setup();
+    service.save(ADAPTER);
+    game.allowed = false;
+    await expect(service.play("S", "main", [{ do: "play card1 left" }], 5000, hands)).rejects.toThrow("Paused.");
+    expect(game.touches).toEqual([]);
+  });
+
+  it("runs rules by itself until they end, one action at a time", async () => {
+    const { game, service, hands, sleep } = setup();
+    service.save(ADAPTER);
+    const acted: AdapterMoveResult[] = [];
+    let ended = 0;
+    let over = false;
+    await service.start("S", "main", undefined, hands, {
+      ends: () => over,
+      acted: (result) => void acted.push(result),
+      ended: () => void ended++,
+    });
+    for (let i = 0; i < 400 && game.touches.length < 2; i++) await sleep(10);
+    expect(game.touches.length).toBe(2);
+    expect(acted[0]?.ok).toBe(true);
+    game.mark = BLUE;
+    game.power = 100;
+    for (let i = 0; i < 100; i++) await sleep(10);
+    expect(game.touches.length).toBe(2);
+    over = true;
+    for (let i = 0; i < 50 && ended === 0; i++) await sleep(10);
+    expect(ended).toBe(1);
+  });
+
+  it("keeps what was taught when the adapter is saved again", async () => {
+    const { service } = setup();
+    service.save(ADAPTER);
+    expect(await service.teach("S", "main", { package: PACKAGE, set: "marks", area: [0, 0, 0.1, 0.1], label: "flag" })).toEqual(["flag"]);
+    expect(service.save({ ...ADAPTER, notes: "Changed." }).learned).toEqual({ marks: ["flag"] });
+    await expect(service.teach("S", "main", { package: PACKAGE, set: "marks", area: [0, 0, 0.1, 0.1], text: "4" })).rejects.toThrow(
+      /holds pictures/,
+    );
+  });
+
+  it("refuses to learn one look under two names, unless told to replace the old one", async () => {
+    const { game, service } = setup();
+    service.save(ADAPTER);
+    const mark = { package: PACKAGE, set: "marks", area: [0, 0, 0.1, 0.1] as [number, number, number, number] };
+    await service.teach("S", "main", { ...mark, label: "sword" });
+    await expect(service.teach("S", "main", { ...mark, label: "shield" })).rejects.toThrow(/looks the same as sword/);
+    expect(await service.teach("S", "main", { ...mark, label: "shield", replace: true })).toEqual(["shield"]);
+    game.mark = BLUE;
+    expect(await service.teach("S", "main", { ...mark, label: "sword" })).toEqual(["shield", "sword"]);
+  });
+
+  it("keeps what was learned out of the text to edit, but in the export", async () => {
+    const { service } = setup();
+    service.save(ADAPTER);
+    await service.teach("S", "main", { package: PACKAGE, set: "marks", area: [0, 0, 0.1, 0.1], label: "flag" });
+    const text = service.text(PACKAGE, false) ?? "";
+    expect(text).not.toContain("flag");
+    expect(service.text(PACKAGE, true)).toContain("flag");
+    expect(service.saveText(text).learned).toEqual({ marks: ["flag"] });
+    expect(() => service.saveText("{")).toThrow(/isn't valid JSON/);
+  });
+
+  it("shows the watched boxes and takes them away again", async () => {
+    const { service, shown, sleep } = setup();
+    service.save(ADAPTER);
+    await service.read("S", "main", 0, () => undefined);
+    for (let i = 0; i < 10; i++) await sleep(100);
+    expect(Math.max(...shown)).toBe(1);
+    expect(shown.at(-1)).toBe(0);
+  });
+
+  it("says what to do when an app has no adapter", async () => {
+    const { game, service } = setup();
+    game.app = "com.example.other";
+    await expect(service.read("S", "main", 0, () => undefined)).rejects.toThrow(/no adapter for com.example.other yet/);
+  });
+});

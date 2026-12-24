@@ -65,6 +65,20 @@ import type {
   GameProfilesResponse,
   ListenRequest,
   PlayGameRequest,
+  AdapterReading,
+  DoActionsRequest,
+  DoActionsResponse,
+  ListAdaptersQuery,
+  ListAdaptersResponse,
+  ReadStateQuery,
+  SaveAdapterRequest,
+  SaveAdapterResponse,
+  SetRulesRequest,
+  SetRulesResponse,
+  TeachAdapterRequest,
+  TeachAdapterResponse,
+  WaitStateRequest,
+  WaitStateResponse,
   PlayGameResponse,
   StartCameraRequest,
   StartCameraResponse,
@@ -314,6 +328,43 @@ export class Ghosthands {
 
   listGameProfiles(): Promise<GameProfilesResponse> {
     return this.getJson<GameProfilesResponse>("/api/v1/game-profiles");
+  }
+
+  /** The apps Ghosthands can read by itself. */
+  listAdapters(options: ListAdaptersQuery = {}): Promise<ListAdaptersResponse> {
+    return this.getJson<ListAdaptersResponse>(
+      "/api/v1/adapters",
+      { package: options.package, guide: options.guide },
+    );
+  }
+
+  saveAdapter(request: SaveAdapterRequest): Promise<SaveAdapterResponse> {
+    return this.postJson<SaveAdapterResponse>("/api/v1/save-adapter", request);
+  }
+
+  teachAdapter(request: TeachAdapterRequest): Promise<TeachAdapterResponse> {
+    return this.postJson<TeachAdapterResponse>("/api/v1/teach-adapter", request);
+  }
+
+  /** What the app in front shows right now, read by its adapter. */
+  readState(options: ReadStateQuery = {}): Promise<AdapterReading> {
+    return this.getJson<AdapterReading>(
+      "/api/v1/state",
+      { serial: options.serial, display: options.display, seconds: options.seconds },
+    );
+  }
+
+  /** Waits until a condition such as "elixir >= 7" is true. */
+  waitState(request: WaitStateRequest): Promise<WaitStateResponse> {
+    return this.postJson<WaitStateResponse>("/api/v1/wait-state", request);
+  }
+
+  doActions(request: DoActionsRequest): Promise<DoActionsResponse> {
+    return this.postJson<DoActionsResponse>("/api/v1/do-actions", request);
+  }
+
+  setRules(request: SetRulesRequest): Promise<SetRulesResponse> {
+    return this.postJson<SetRulesResponse>("/api/v1/set-rules", request);
   }
 
   playGame(request: PlayGameRequest): Promise<PlayGameResponse> {

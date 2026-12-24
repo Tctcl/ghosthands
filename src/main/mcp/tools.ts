@@ -46,6 +46,7 @@ import type {
   SwitchTransferResult,
   SwitchUpdateCheck,
 } from "../../shared/switch.js";
+import type { AdapterMoveResult, AdapterReading, AdapterSummary } from "../../shared/adapters/state.js";
 import type { DoctorCheck, DoctorFixOutcome } from "../../shared/devices.js";
 import { orientationLabel, type DeviceOrientation } from "../../shared/orientation.js";
 import { assertDeviceKindOffered, executeAction } from "../actions/execute.js";
@@ -64,6 +65,41 @@ export const SERVER_VERSION = "0.0.0"; // x-release-please-version
 
 function text(message: string): CallToolResult {
   return { content: [{ type: "text", text: message }] };
+}
+
+function adapterText(adapter: AdapterSummary): string {
+  const lines = [`${adapter.name} (${adapter.package})`];
+  if (adapter.notes !== "") lines.push(adapter.notes);
+  for (const screen of adapter.screens) {
+    if (screen.stop) {
+      lines.push(`  ${screen.name}: stop here`);
+      continue;
+    }
+    const parts = [
+      ...(screen.values.length === 0 ? [] : [`reads ${screen.values.join(", ")}`]),
+      ...(screen.actions.length === 0 ? [] : [`can ${screen.actions.join("; ")}`]),
+    ];
+    lines.push(`  ${screen.name}${parts.length === 0 ? "" : `: ${parts.join(". ")}`}`);
+  }
+  for (const rule of adapter.rules) lines.push(`  rule: ${rule}`);
+  for (const [set, labels] of Object.entries(adapter.learned)) lines.push(`  ${set} knows: ${labels.join(", ")}`);
+  return lines.join("\n");
+}
+
+function readingText(reading: AdapterReading): string {
+  if (reading.screen === undefined) return "Screen: unknown to the adapter. Take a screenshot to look.";
+  const say = (value: string | number | boolean | null): string => (value === null ? "unknown" : String(value));
+  const values = Object.entries(reading.values).map(([name, value]) => `${name} ${say(value)}`);
+  const lines = [`Screen: ${reading.screen}${reading.stop ? " (stop here and ask the user)" : ""}`];
+  if (values.length > 0) lines.push(values.join(", "));
+  if (reading.actions.length > 0) lines.push(`Can: ${reading.actions.join("; ")}`);
+  if (reading.changes.length > 0) {
+    lines.push(
+      "Changes:",
+      ...reading.changes.slice(-40).map(({ secondsAgo, name, from, to }) => `  ${secondsAgo} s ago: ${name} ${say(from)} to ${say(to)}`),
+    );
+  }
+  return lines.join("\n");
 }
 
 function errorText(error: unknown): string {
@@ -472,6 +508,39 @@ async function formatResult(
           )
           .join("\n"),
       );
+    }
+    case "list_adapters": {
+      const { adapters, guide } = result as { readonly adapters: readonly AdapterSummary[]; readonly guide?: string };
+      const known =
+        adapters.length === 0
+          ? "No adapters yet. Call list_adapters with guide true to learn how to write one."
+          : adapters.map(adapterText).join("\n\n");
+      return text(guide === undefined ? known : `${known}\n\n${guide}`);
+    }
+    case "save_adapter":
+      return text(`Saved.\n${adapterText((result as { readonly adapter: AdapterSummary }).adapter)}`);
+    case "teach_adapter": {
+      const taught = result as { readonly set: string; readonly knows: readonly string[] };
+      return text(`${taught.set} now knows: ${taught.knows.join(", ")}`);
+    }
+    case "read_state":
+      return text(readingText(result as AdapterReading));
+    case "wait_state": {
+      const waited = result as { readonly met: boolean; readonly waitedMs: number; readonly state: AdapterReading };
+      const seconds = (waited.waitedMs / 1000).toFixed(1);
+      return text(`${waited.met ? `True after ${seconds} s.` : `Not true within ${seconds} s. Call again to keep waiting.`}\n${readingText(waited.state)}`);
+    }
+    case "do_actions": {
+      const played = result as { readonly moves: readonly AdapterMoveResult[]; readonly state: AdapterReading };
+      const lines = played.moves.map((move) => {
+        const changed = move.changed.length === 0 ? "" : ` (${move.changed.join(", ")})`;
+        return move.ok ? `Done: ${move.do}${changed}` : `Failed: ${move.do}. ${move.problem ?? ""}${changed}`;
+      });
+      return { ...text([...lines, readingText(played.state)].join("\n")), ...(played.moves.every((move) => move.ok) ? {} : { isError: true }) };
+    }
+    case "set_rules": {
+      const rules = result as { readonly on: boolean; readonly rules: readonly string[]; readonly until?: string };
+      return text(rules.on ? `Rules are on until ${rules.until ?? "turned off"}:\n${rules.rules.join("\n")}` : "Rules are off.");
     }
     case "play_game": {
       const played = result as { readonly device: Device; readonly package: string; readonly durationMs: number };

@@ -1,3 +1,4 @@
+import type { AdapterFileResult, AdapterSummary } from "../shared/adapters/state.js";
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron";
 import type {
   AgentsEvent,
@@ -391,6 +392,13 @@ const api: GhosthandsApi = {
   restartToUpdate: async () => (await ipcRenderer.invoke(IPC.updatesRestart)) as UpdateActionResult,
   onUpdateState: (listener) => subscribe<UpdateState>(IPC.updatesEvent, listener),
 
+  listAdapters: async () => (await ipcRenderer.invoke(IPC.adaptersList)) as readonly AdapterSummary[],
+  adapterText: async (packageName) => (await ipcRenderer.invoke(IPC.adaptersText, packageName)) as string | undefined,
+  saveAdapter: async (text) => (await ipcRenderer.invoke(IPC.adaptersSave, text)) as AdapterFileResult,
+  deleteAdapter: async (packageName) => (await ipcRenderer.invoke(IPC.adaptersDelete, packageName)) as AdapterFileResult,
+  importAdapter: async () => (await ipcRenderer.invoke(IPC.adaptersImport)) as AdapterFileResult,
+  exportAdapter: async (packageName) => (await ipcRenderer.invoke(IPC.adaptersExport, packageName)) as AdapterFileResult,
+  stopRules: (serial, display) => ipcRenderer.send(IPC.adaptersStopRules, serial, display),
   listGameProfiles: async () => (await ipcRenderer.invoke(IPC.gamesProfiles)) as GameProfile[],
   saveGameProfile: async (profile) => (await ipcRenderer.invoke(IPC.gamesSaveProfile, profile)) as GameProfileResult,
   deleteGameProfile: async (packageName) =>

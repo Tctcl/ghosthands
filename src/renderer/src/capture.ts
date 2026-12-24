@@ -25,6 +25,7 @@ export async function captureJpeg(
   height: number,
   display: string = MAIN_DISPLAY,
   waitMs = 15_000,
+  id?: string,
 ): Promise<Uint8Array> {
   const deadline = Date.now() + waitMs;
   const key = screenKey(serial, display);
@@ -37,6 +38,7 @@ export async function captureJpeg(
   const target = new OffscreenCanvas(width, height);
   const context = target.getContext("2d");
   if (context === null) throw new Error("Could not draw the screenshot.");
+  if (id !== undefined) await keepStill(id, canvas);
   context.drawImage(canvas, 0, 0, width, height);
   const blob = await target.convertToBlob({ type: "image/jpeg", quality: 0.8 });
   return new Uint8Array(await blob.arrayBuffer());
@@ -76,6 +78,67 @@ export async function captureSignature(
     signature[index] = Math.round(0.299 * red + 0.587 * green + 0.114 * blue);
   }
   return signature;
+}
+
+/** The last screenshots at full size, so an agent can teach from exactly what it saw. In memory only. */
+const stills = new Map<string, ImageBitmap>();
+const MAX_STILLS = 3;
+
+async function keepStill(id: string, canvas: HTMLCanvasElement): Promise<void> {
+  stills.set(id, await createImageBitmap(canvas));
+  for (const [old, bitmap] of stills) {
+    if (stills.size <= MAX_STILLS) break;
+    stills.delete(old);
+    bitmap.close();
+  }
+}
+
+/**
+ * Boxes of the current frame at the asked sizes, as RGBA pixels one after another. Drawn into
+ * one strip, so the picture is read back from the graphics card once per look.
+ */
+export async function captureAreas(
+  serial: string,
+  areas: readonly { readonly area: readonly [number, number, number, number]; readonly width: number; readonly height: number }[],
+  display: string = MAIN_DISPLAY,
+  still?: string,
+  waitMs = 2_000,
+): Promise<Uint8Array> {
+  const deadline = Date.now() + waitMs;
+  const key = screenKey(serial, display);
+  let canvas: HTMLCanvasElement | ImageBitmap | undefined = still === undefined ? canvases.get(key) : stills.get(still);
+  if (still !== undefined && canvas === undefined) throw new Error("That screenshot is too old. Take a new one and try again.");
+  while (canvas === undefined && Date.now() < deadline) {
+    await sleep(100);
+    canvas = canvases.get(key);
+  }
+  if (canvas === undefined || canvas.width === 0 || canvas.height === 0) {
+    throw new Error("The screen isn't showing in Ghosthands yet. Try again in a moment.");
+  }
+  const width = Math.max(1, ...areas.map((box) => box.width));
+  const height = areas.reduce((sum, box) => sum + box.height, 0);
+  const strip = new OffscreenCanvas(width, Math.max(1, height));
+  const context = strip.getContext("2d", { willReadFrequently: true });
+  if (context === null) throw new Error("Could not read the screen.");
+  let top = 0;
+  for (const { area, width: w, height: h } of areas) {
+    const [x, y, across, down] = area;
+    context.drawImage(canvas, x * canvas.width, y * canvas.height, across * canvas.width, down * canvas.height, 0, top, w, h);
+    top += h;
+  }
+  const pixels = context.getImageData(0, 0, strip.width, strip.height).data;
+  const result = new Uint8Array(areas.reduce((sum, box) => sum + box.width * box.height * 4, 0));
+  let offset = 0;
+  let row = 0;
+  for (const { width: w, height: h } of areas) {
+    for (let line = 0; line < h; line++) {
+      const from = (row + line) * strip.width * 4;
+      result.set(pixels.subarray(from, from + w * 4), offset);
+      offset += w * 4;
+    }
+    row += h;
+  }
+  return result;
 }
 
 /** A full-size JPEG of the current frame, for the Use panel's Screenshot action. */

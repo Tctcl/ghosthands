@@ -21,6 +21,7 @@ import { ReportProblemLink } from "./diagnostics/ReportProblemLink";
 import { forget, markDrawn } from "./capture";
 import { GameOverlay, type ScreenGameProps } from "./GameOverlay";
 import { screenLifecycle } from "./screenLifecycle";
+import { WatchOverlay } from "./WatchOverlay";
 
 export type ScreenStatus =
   | { readonly state: "starting" }
@@ -462,6 +463,7 @@ function LiveScreen({
           {status.state === "running" && game !== undefined && (
             <GameOverlay serial={serial} canvasRef={canvasRef} phoneRef={phoneRef} game={game} rotation={rotation} />
           )}
+          {status.state === "running" && <WatchOverlay serial={serial} display={display} canvasRef={canvasRef} />}
           {status.state === "running" && <AgentCursors serial={serial} display={display} canvasRef={canvasRef} />}
           {status.state === "running" && phoneOff && (
             <div className="screen-off">

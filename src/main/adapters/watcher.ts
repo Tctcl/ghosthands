@@ -1,0 +1,326 @@
+import { evaluate, parseExpression, type AdapterValue, type Expression, type ExpressionScope } from "../../shared/adapters/expression.js";
+import { readBar, readColor, readPicture, readShapes, type Crop, type KnownPicture, type KnownShape } from "../../shared/adapters/readers.js";
+import { cropSize, type Adapter, type AdapterMark, type AdapterReader, type Area } from "../../shared/adapters/schema.js";
+import type { Size } from "../../shared/geometry.js";
+
+/** Ten looks a second. */
+export const WATCH_INTERVAL_MS = 100;
+/** How long "what happened" can look back. */
+const HISTORY_MS = 60_000;
+const MAX_HISTORY = 300;
+/** A value counts after two equal readings, and is unknown again after this many failed ones. */
+const FORGET_AFTER = 5;
+/** Checks which app is in front this often. It costs an adb call. */
+const FOREGROUND_MS = 2000;
+
+/** A bar that keeps moving never reads the same twice, so readings this close agree. In percent. */
+const BAR_STEP = 6;
+
+function agrees(a: AdapterValue, b: AdapterValue | undefined, slack: number): boolean {
+  return typeof a === "number" && typeof b === "number" ? Math.abs(a - b) <= slack : a === b;
+}
+
+export interface LookArea {
+  readonly area: Area;
+  readonly width: number;
+  readonly height: number;
+}
+
+export interface WatchedScreen {
+  /** The app in front, or undefined when the phone didn't say. */
+  foreground(): Promise<string | undefined>;
+  /** Cuts boxes out of the live picture. */
+  look(areas: readonly LookArea[]): Promise<readonly Crop[]>;
+  size(): Size | undefined;
+}
+
+export interface AdapterChange {
+  readonly at: number;
+  readonly name: string;
+  readonly from: AdapterValue | undefined;
+  readonly to: AdapterValue | undefined;
+}
+
+export interface AdapterState {
+  /** The recognised screen, or undefined when it isn't one the adapter knows. */
+  readonly screen: string | undefined;
+  readonly stop: boolean;
+  /** undefined means it couldn't be read for certain. */
+  readonly values: Readonly<Record<string, AdapterValue | undefined>>;
+}
+
+interface Tracked {
+  value: AdapterValue | undefined;
+  candidate: AdapterValue | undefined;
+  misses: number;
+}
+
+function known(adapter: Adapter, name: string, kind: "shapes"): readonly KnownShape[];
+function known(adapter: Adapter, name: string, kind: "pictures"): readonly KnownPicture[];
+function known(adapter: Adapter, name: string, kind: "shapes" | "pictures"): readonly (KnownShape | KnownPicture)[] {
+  const set = adapter.sets[name];
+  return set?.kind === kind ? set.items : [];
+}
+
+/** Reads one value from its box. undefined means not certain. */
+export function readValue(adapter: Adapter, reader: AdapterReader, crop: Crop): AdapterValue | undefined {
+  switch (reader.read) {
+    case "shapes": {
+      const text = readShapes(crop, known(adapter, reader.set, "shapes"), reader.ink);
+      if (text === undefined || text === "") return undefined;
+      if (!/^\d+(:\d\d){0,2}$/.test(text)) return reader.range === undefined ? text : undefined;
+      // A clock such as 2:45 counts in seconds, so conditions can compare it.
+      const number = text.split(":").reduce((sum, part) => sum * 60 + Number(part), 0);
+      if (reader.range !== undefined && (number < reader.range[0] || number > reader.range[1])) return undefined;
+      return number;
+    }
+    case "picture":
+      return readPicture(crop, known(adapter, reader.set, "pictures"));
+    case "color":
+      return readColor(crop, reader.color, reader.tolerance);
+    case "bar":
+      return readBar(crop, reader.color, reader.tolerance, reader.upright);
+  }
+}
+
+function markSeen(adapter: Adapter, mark: AdapterMark, crop: Crop): boolean {
+  if ("color" in mark) return readColor(crop, mark.color, mark.tolerance);
+  return readPicture(crop, known(adapter, mark.set, "pictures")) === mark.label;
+}
+
+/** The names a condition can use: this screen's values, "screen", the adapter's tables, and any extra names. */
+export function scopeOf(adapter: Adapter, state: AdapterState, extra: Readonly<Record<string, string>> = {}): ExpressionScope {
+  return {
+    value: (name) => {
+      if (name === "screen") return state.screen ?? "unknown";
+      const given = extra[name];
+      // cost[slot] with slot = card1 means the card in card1.
+      if (given !== undefined) return Object.hasOwn(state.values, given) ? state.values[given] : given;
+      return Object.hasOwn(state.values, name) ? state.values[name] : undefined;
+    },
+    table: (name, key) => {
+      const table = adapter.tables[name];
+      return table !== undefined && Object.hasOwn(table, key) ? table[key] : undefined;
+    },
+  };
+}
+
+export function holds(expression: Expression, scope: ExpressionScope): boolean {
+  return evaluate(expression, scope) === true;
+}
+
+/** Watches one screen through an adapter for as long as someone needs it. */
+export class AdapterWatcher {
+  private current: AdapterState = { screen: undefined, stop: false, values: {} };
+  private readonly tracked = new Map<string, Tracked>();
+  private readonly changes: AdapterChange[] = [];
+  private screenCandidate: string | undefined;
+  private frontCheckedAt = -Infinity;
+  private inFront = true;
+  private users = 0;
+  private loop: Promise<void> | undefined;
+  private readonly listeners = new Set<(state: AdapterState) => void>();
+  private failure: Error | undefined;
+  /** Counts finished looks, so a waiter can ask for a look that started after its call. */
+  private looks = 0;
+
+  constructor(
+    public adapter: Adapter,
+    private readonly target: WatchedScreen,
+    private readonly now: () => number,
+    private readonly sleep: (ms: number) => Promise<void>,
+    /** Watching started, moved to another screen, or stopped. */
+    private readonly onView: (watching: boolean) => void = () => undefined,
+  ) {}
+
+  state(): AdapterState {
+    return this.current;
+  }
+
+  /** What changed in the last ms, oldest first. */
+  history(ms: number): readonly AdapterChange[] {
+    const from = this.now() - ms;
+    return this.changes.filter((change) => change.at >= from);
+  }
+
+  /** Keeps watching until the returned function is called. */
+  use(listener?: (state: AdapterState) => void): () => void {
+    this.users++;
+    if (listener !== undefined) this.listeners.add(listener);
+    this.loop ??= this.run();
+    let done = false;
+    return () => {
+      if (done) return;
+      done = true;
+      this.users--;
+      if (listener !== undefined) this.listeners.delete(listener);
+    };
+  }
+
+  /**
+   * Waits until the condition is true, or time runs out. check runs on every look and throws
+   * when the agent has to stop. Looks from before this call don't count.
+   */
+  async until(met: (state: AdapterState) => boolean, timeoutMs: number, check: () => void): Promise<boolean> {
+    const release = this.use();
+    const started = this.now();
+    const from = this.looks;
+    try {
+      for (;;) {
+        check();
+        if (this.failure !== undefined) throw this.failure;
+        // Two looks, because a value counts only after two equal readings.
+        if (this.looks >= from + 2 && met(this.current)) return true;
+        if (this.now() - started >= timeoutMs) return false;
+        await this.sleep(WATCH_INTERVAL_MS / 4);
+      }
+    } finally {
+      release();
+    }
+  }
+
+  private async run(): Promise<void> {
+    this.failure = undefined;
+    this.onView(true);
+    let failures = 0;
+    while (this.users > 0) {
+      const started = this.now();
+      try {
+        await this.lookOnce();
+        failures = 0;
+        this.looks++;
+        for (const listener of this.listeners) listener(this.current);
+      } catch (error) {
+        // One lost picture is fine, for example while the screen turns.
+        if (++failures >= 5) {
+          this.failure = error instanceof Error ? error : new Error(String(error));
+          this.forget();
+          break;
+        }
+      }
+      await this.sleep(Math.max(10, WATCH_INTERVAL_MS - (this.now() - started)));
+    }
+    this.loop = undefined;
+    // Someone may have started waiting while the last look was running.
+    if (this.users > 0 && this.failure === undefined) this.loop = this.run();
+    else this.onView(false);
+  }
+
+  /** One look: which screen is this, and what do its boxes say? */
+  async lookOnce(): Promise<void> {
+    if (this.now() - this.frontCheckedAt >= FOREGROUND_MS) {
+      const front = await this.target.foreground();
+      this.frontCheckedAt = this.now();
+      this.inFront = front === undefined || front === this.adapter.package;
+    }
+    if (!this.inFront) {
+      this.forget();
+      return;
+    }
+    const video = this.target.size();
+    if (video === undefined) throw new Error("The screen is not running. Open it and try again.");
+    const { adapter } = this;
+    const areas: LookArea[] = [];
+    const add = (kind: AdapterReader["read"], area: Area): number =>
+      areas.push({ area, ...cropSize(kind, area, video) }) - 1;
+    const screens = Object.entries(adapter.screens).map(([name, screen]) => ({
+      name,
+      marks: screen.when.map((mark) => ({ mark, at: add("color" in mark ? "color" : "picture", mark.area) })),
+    }));
+    const before = this.current.screen;
+    const readers = Object.entries(before === undefined ? {} : (adapter.screens[before]?.values ?? {})).map(
+      ([name, reader]) => ({ name, reader, at: add(reader.read, reader.area) }),
+    );
+    if (areas.length === 0) return;
+    const crops = await this.target.look(areas);
+    const seen = screens.find(({ marks }) =>
+      marks.every(({ mark, at }) => {
+        const crop = crops[at];
+        return crop !== undefined && markSeen(adapter, mark, crop);
+      }),
+    )?.name;
+
+    if (seen !== before) {
+      // Like values, a screen counts after two looks. Animations between screens don't flicker through.
+      const sure = seen === this.screenCandidate;
+      this.screenCandidate = seen;
+      if (sure) this.enter(seen);
+      return;
+    }
+    this.screenCandidate = seen;
+    for (const { name, reader, at } of readers) {
+      const crop = crops[at];
+      if (crop !== undefined) this.track(name, readValue(adapter, reader, crop), reader.read === "bar" ? BAR_STEP : 0);
+    }
+    this.publish();
+  }
+
+  private track(name: string, reading: AdapterValue | undefined, slack: number): void {
+    const entry = this.tracked.get(name) ?? { value: undefined, candidate: undefined, misses: 0 };
+    this.tracked.set(name, entry);
+    if (reading === undefined) {
+      if (++entry.misses >= FORGET_AFTER) this.change(name, entry, undefined);
+      return;
+    }
+    entry.misses = 0;
+    if (agrees(reading, entry.candidate, slack)) this.change(name, entry, reading);
+    entry.candidate = reading;
+  }
+
+  private change(name: string, entry: Tracked, to: AdapterValue | undefined): void {
+    if (entry.value === to) return;
+    this.note(name, entry.value, to);
+    entry.value = to;
+  }
+
+  private note(name: string, from: AdapterValue | undefined, to: AdapterValue | undefined): void {
+    this.changes.push({ at: this.now(), name, from, to });
+    const oldest = this.now() - HISTORY_MS;
+    while (this.changes.length > MAX_HISTORY || (this.changes[0]?.at ?? Infinity) < oldest) this.changes.shift();
+  }
+
+  private enter(screen: string | undefined): void {
+    this.note("screen", this.current.screen, screen);
+    this.tracked.clear();
+    const definition = screen === undefined ? undefined : this.adapter.screens[screen];
+    for (const name of Object.keys(definition?.values ?? {})) {
+      this.tracked.set(name, { value: undefined, candidate: undefined, misses: 0 });
+    }
+    this.current = { screen, stop: definition?.stop === true, values: {} };
+    this.publish();
+    if (this.loop !== undefined) this.onView(true);
+  }
+
+  private forget(): void {
+    this.screenCandidate = undefined;
+    if (this.current.screen !== undefined) this.enter(undefined);
+  }
+
+  private publish(): void {
+    this.current = {
+      ...this.current,
+      values: Object.fromEntries([...this.tracked].map(([name, entry]) => [name, entry.value])),
+    };
+  }
+}
+
+/** Checks a condition an agent wrote against what the adapter can read, with a helpful error. */
+export function readCondition(adapter: Adapter, source: string): Expression {
+  const expression = parseExpression(source);
+  const values = new Set(["screen", ...Object.values(adapter.screens).flatMap((screen) => Object.keys(screen.values))]);
+  const check = (e: Expression): void => {
+    if (e.kind === "name" && !values.has(e.name)) {
+      throw new Error(`${adapter.name} has no value named ${e.name}. It can read: ${[...values].join(", ")}.`);
+    }
+    if (e.kind === "lookup") {
+      if (adapter.tables[e.table] === undefined) throw new Error(`${adapter.name} has no table named ${e.table}.`);
+      check(e.key);
+    } else if (e.kind === "not") check(e.of);
+    else if (e.kind !== "name" && e.kind !== "value") {
+      check(e.left);
+      check(e.right);
+    }
+  };
+  check(expression);
+  return expression;
+}
