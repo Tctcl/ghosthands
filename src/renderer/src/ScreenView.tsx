@@ -173,6 +173,8 @@ function LiveScreen({
   const [videoSize, setVideoSize] = useState<Size>();
   const [fitSize, setFitSize] = useState<Size>({ width: 0, height: 0 });
   const rotation: QuarterTurn = rotated ? 90 : 0;
+  // A phone whose screen is off sends no video, so the last picture would look frozen.
+  const [phoneOff, setPhoneOff] = useState(false);
 
   const fallbackVideo: Size = { width: 1080, height: 2400 };
   const content = videoSize ?? fallbackVideo;
@@ -224,7 +226,11 @@ function LiveScreen({
     const unsubscribe = window.ghosthands.onScreenEvent((event) => {
       if (event.serial !== serial || event.display !== display) return;
       switch (event.kind) {
+        case "power":
+          setPhoneOff(!event.on);
+          break;
         case "status":
+          if (event.status !== "running") setPhoneOff(false);
           if (event.status === "error") {
             setStatus({ state: "error", message: event.message ?? "The screen stopped." });
           } else if (event.status === "running" || event.status === "stopped" || event.status === "starting") {
@@ -407,6 +413,11 @@ function LiveScreen({
     }
   };
 
+  const turnScreenOn = (): void => {
+    onUserInput?.();
+    send({ kind: "key", keycode: AndroidKey.wakeUp, ctrl: false });
+  };
+
   const pressNavKey = (keycode: number, macroKey: MacroKey): void => {
     onUserInput?.();
     if (activeBroadcast !== undefined) {
@@ -446,6 +457,14 @@ function LiveScreen({
             <GameOverlay serial={serial} canvasRef={canvasRef} phoneRef={phoneRef} game={game} rotation={rotation} />
           )}
           {status.state === "running" && <AgentCursors serial={serial} display={display} canvasRef={canvasRef} />}
+          {status.state === "running" && phoneOff && (
+            <div className="screen-off">
+              <p className="body">The phone's screen is off.</p>
+              <button type="button" className="btn primary" onClick={turnScreenOn}>
+                Turn on screen
+              </button>
+            </div>
+          )}
           {status.state !== "running" && (
             <div className="screen-status">
               {status.state === "error" ? (

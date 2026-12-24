@@ -225,6 +225,7 @@ import { installPlatformTools } from "./platform-tools/install.js";
 import { downloadedAdbPath } from "./platform-tools/paths.js";
 import { hasAcceptedTerms, rememberTermsAcceptance } from "./platform-tools/terms.js";
 import { ScreenManager } from "./screens.js";
+import { POWER_READING_COMMAND, POWER_TICK_MS, ScreenPowerWatch, parsePowerReading } from "./screen-power.js";
 import { parseForegroundApp } from "./screen-state.js";
 import { fetchGitHubReleaseVersions } from "./updates/github.js";
 import { detectPackageManager } from "./updates/package-manager.js";
@@ -429,6 +430,7 @@ const control = new ControlManager(sendControlState);
 
 /** Screen errors feed the health view's last error, then go on to the window. */
 function handleScreenEvent(event: ScreenEvent): void {
+  queueMicrotask(() => screenPower.note(event));
   traceScreenEvent(event);
   usage.traceScreenEvent(event);
   if (event.kind === "status") {
@@ -465,6 +467,21 @@ const screens = new ScreenManager(
   },
 );
 screens.setVideoOptions(appSettings.video);
+
+const screenPower = new ScreenPowerWatch({
+  read: async (serial) =>
+    parsePowerReading((await runAdb(["-s", serial, "shell", POWER_READING_COMMAND], { timeoutMs: 4_000 })).toString("utf8")),
+  changed: (serial, on) => {
+    logInfo("screen", `Phone screen ${on ? "on" : "off"}: ${serial}`);
+    sendToWindows({ serial, display: "main", kind: "power", on });
+  },
+  refresh: (serial) => screens.refresh(serial),
+  restart: (serial) => {
+    logInfo("screen", `No picture after the phone woke, starting its screen again: ${serial}`);
+    screens.restart(serial);
+  },
+});
+setInterval(() => void screenPower.tick(), POWER_TICK_MS).unref();
 
 function sendCameraEvent(event: CameraEvent): void {
   traceCameraEvent(event);

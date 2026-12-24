@@ -284,6 +284,17 @@ export class ScreenManager {
     const key = screenKey(serial, display);
     if ((this.qualities.get(key) ?? "full") === quality) return;
     this.qualities.set(key, quality);
+    this.restart(serial, display);
+  }
+
+  /** Asks a running session to send its video from the beginning. */
+  refresh(serial: string, display: string = MAIN_DISPLAY): void {
+    this.sessions.get(screenKey(serial, display))?.resendVideo?.();
+  }
+
+  /** Replaces a wanted screen's session with a new one. */
+  restart(serial: string, display: string = MAIN_DISPLAY): void {
+    const key = screenKey(serial, display);
     if (!this.wanted.has(key)) return;
     const timer = this.retryTimers.get(key);
     if (timer !== undefined) {

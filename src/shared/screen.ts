@@ -220,6 +220,13 @@ export type ScreenEvent =
   | {
       readonly serial: string;
       readonly display: string;
+      /** The phone's own screen went off or came back. While it is off, no pictures arrive. */
+      readonly kind: "power";
+      readonly on: boolean;
+    }
+  | {
+      readonly serial: string;
+      readonly display: string;
       readonly kind: "config";
       readonly codec: string;
       readonly width: number;
@@ -254,6 +261,10 @@ export const AndroidKey = {
   moveHome: 122,
   moveEnd: 123,
   appSwitch: 187,
+  volumeUp: 24,
+  volumeDown: 25,
+  /** Turns the screen on and never off, unlike the power key. */
+  wakeUp: 224,
 } as const;
 
 /** Clockwise rotation of the displayed video in degrees. */
