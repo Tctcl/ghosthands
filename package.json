@@ -1,6 +1,6 @@
 {
   "name": "ghosthands",
-  "version": "0.1.0-alpha.2",
+  "version": "0.1.0-alpha.3",
   "private": true,
   "description": "Watch your agents use your phone. A desktop app that lets AI agents see and control Android devices, and shows you everything they do.",
   "license": "MIT",
