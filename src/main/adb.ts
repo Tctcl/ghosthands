@@ -1,5 +1,5 @@
-import { execFile, spawn } from "node:child_process";
-import type { Readable } from "node:stream";
+import { execFile, spawn, type ChildProcessByStdio } from "node:child_process";
+import type { Readable, Writable } from "node:stream";
 import { parseDevices, type Device } from "../shared/devices.js";
 
 /** Thrown when adb exits with an error, times out, or cannot be started. */
@@ -77,6 +77,11 @@ export type AdbSpawner = (args: readonly string[]) => AdbProcess;
 
 export function createAdbSpawner(adbPath: string): AdbSpawner {
   return (args) => spawn(adbPath, [...args], { windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+}
+
+/** Like createAdbSpawner, but the process also takes input, for the screen reader helper. */
+export function createAdbTalker(adbPath: string): (args: readonly string[]) => ChildProcessByStdio<Writable, Readable, null> {
+  return (args) => spawn(adbPath, [...args], { windowsHide: true, stdio: ["pipe", "pipe", "ignore"] });
 }
 
 export async function listDevices(run: AdbRunner): Promise<Device[]> {

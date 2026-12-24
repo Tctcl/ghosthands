@@ -142,6 +142,7 @@ import { targetAt } from "../macros/match.js";
 import { MacroRunner, type MacroHost, type MacroUiSnapshot } from "../macros/runner.js";
 import type { MacroStore } from "../macros/store.js";
 import { clipPeak, encodeClip, soundBytes } from "../media/sound.js";
+import type { ScreenReader, SettleOptions } from "../reader/screen-reader.js";
 import { deviceSizeOf, extractDumpXml, formatUiTreeListing, isInteresting, parseUiDump, type UiNode } from "../ui-tree.js";
 import { uriSchema, type SettingsPage } from "../validate.js";
 import {
@@ -364,6 +365,8 @@ export interface DisplaysData {
 export interface HubDeps {
   readonly screens: ScreenControl;
   readonly runAdb: AdbRunner;
+  /** Reads the elements on screen in milliseconds. Without it, uiautomator is used. */
+  readonly reader?: Pick<ScreenReader, "read" | "stop"> | undefined;
   readonly port: number;
   /** How the single MCP token is stored at rest. */
   readonly tokenStored?: () => TokenStorage;
@@ -3724,12 +3727,11 @@ export class AgentHub {
     readonly elements: readonly UiTreeElement[];
   }> {
     const size = await this.ensureShotSize(device.serial, display);
-    const xml = await this.dumpUi(device.serial);
-    if (xml === undefined) {
+    const read = await this.readScreen(device.serial);
+    if (read === undefined) {
       throw new AgentError("uiautomator couldn't read the screen (it fails while animations run). Try again, or use a screenshot.");
     }
-    const nodes = parseUiDump(xml);
-    const deviceSize = (await this.readDeviceSize(device.serial)) ?? deviceSizeOf(nodes);
+    const { nodes, size: deviceSize } = read;
     if (deviceSize === undefined) throw new AgentError("The UI tree was empty. Use a screenshot instead.");
     const listing = formatUiTreeListing(nodes, deviceSize, size);
     this.uiElements.set(elementKey(agent.nickname, device.serial, display), listing.centres);
@@ -4692,12 +4694,9 @@ export class AgentHub {
     await this.ensureShotSize(device.serial, display);
     const host: MacroHost = {
       readUi: async (): Promise<MacroUiSnapshot | undefined> => {
-        const xml = await this.dumpUi(device.serial);
-        if (xml === undefined) return undefined;
-        const nodes = parseUiDump(xml);
-        const deviceSize = (await this.readDeviceSize(device.serial)) ?? deviceSizeOf(nodes);
-        if (deviceSize === undefined) return undefined;
-        return { nodes, device: deviceSize };
+        const read = await this.readScreen(device.serial);
+        if (read?.size === undefined) return undefined;
+        return { nodes: read.nodes, device: read.size };
       },
       tap: async (point) => {
         const p = this.normalizedToVideo(device.serial, display, point);
@@ -4723,13 +4722,12 @@ export class AgentHub {
         }
       },
       checkCheckpoint: async (expected) => {
-        const xml = await this.dumpUi(device.serial);
-        if (xml === undefined) {
+        const read = await this.readScreen(device.serial);
+        if (read === undefined) {
           throw new Error(`Could not read the screen to check for "${expected}". Try again, or check the phone yourself.`);
         }
         const wanted = expected.toLocaleLowerCase();
-        const nodes = parseUiDump(xml);
-        const found = nodes.some(
+        const found = read.nodes.some(
           (node) =>
             node.text.toLocaleLowerCase().includes(wanted) ||
             node.description.toLocaleLowerCase().includes(wanted),
@@ -4772,12 +4770,9 @@ export class AgentHub {
   /** The selector of the UI element under a recorded point, for the user's recorder. */
   async macroTargetAt(serial: string, point: NormalizedPoint): Promise<MacroTarget | undefined> {
     try {
-      const xml = await this.dumpUi(serial);
-      if (xml === undefined) return undefined;
-      const nodes = parseUiDump(xml);
-      const device = (await this.readDeviceSize(serial)) ?? deviceSizeOf(nodes);
-      if (device === undefined) return undefined;
-      return targetAt(nodes, device, point);
+      const read = await this.readScreen(serial);
+      if (read?.size === undefined) return undefined;
+      return targetAt(read.nodes, read.size, point);
     } catch {
       return undefined;
     }
@@ -4954,6 +4949,24 @@ export class AgentHub {
     } catch {
       return undefined;
     }
+  }
+
+  /** The elements on screen: through the running helper, or the slower uiautomator when that isn't possible. */
+  private async readScreen(
+    serial: string,
+    settle?: SettleOptions,
+  ): Promise<{ readonly nodes: readonly UiNode[]; readonly size: Size | undefined; readonly events: number | undefined } | undefined> {
+    const read = await this.deps.reader?.read(serial, settle);
+    if (read !== undefined) {
+      const nodes = parseUiDump(read.xml);
+      if (nodes.length > 0) return { nodes, size: read.size ?? deviceSizeOf(nodes), events: read.events };
+      // Android allows one reader at a time, so the helper has to go before uiautomator can look.
+      await this.deps.reader?.stop(serial);
+    }
+    const xml = await this.dumpUi(serial);
+    if (xml === undefined) return undefined;
+    const nodes = parseUiDump(xml);
+    return { nodes, size: (await this.readDeviceSize(serial)) ?? deviceSizeOf(nodes), events: undefined };
   }
 
   /** Runs uiautomator's dump, retrying once because it often fails while animations run. */

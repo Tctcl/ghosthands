@@ -197,6 +197,11 @@ Then the agent works on the **main screen** instead, and the UI says so.
 - **Stdio bridge:** built in `packages/mcp-bridge` as `ghosthands-mcp`. It
   forwards stdio MCP calls to the running app on `127.0.0.1` with
   `GHOSTHANDS_TOKEN`, and Configure agents writes it for Claude Desktop.
+- **Reading elements:** a small helper (`native/screen-reader`, started through
+  adb like scrcpy-server, nothing installed) stays running while it is needed
+  and answers in milliseconds. It ends after 45 s without a read, because
+  Android allows only one reader at a time. Where it can't start, Ghosthands
+  uses `uiautomator dump`, which takes about 2.6 s.
 - **QA and clipboard tools:** `find_element`, `wait_for_element`, selector
   `tap_element`, `install_apk`, `clear_app_data`, bounded `logcat`, and phone
   clipboard get/set behind the separate clipboard permission.

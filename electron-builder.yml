@@ -14,6 +14,8 @@ extraResources:
     to: phone-audio.dex
   - from: resources/dual-camera.dex
     to: dual-camera.dex
+  - from: resources/screen-reader.dex
+    to: screen-reader.dex
   - from: build/icon.png
     to: tray-icon.png
 publish:

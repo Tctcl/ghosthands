@@ -130,7 +130,8 @@ import { bringMainWindowForward } from "./single-instance.js";
 import { resolveTrayIconPath } from "./presence/model.js";
 import { PresenceService } from "./presence/service.js";
 import { isAppPageUrl, type AppPageOptions } from "./window-guard.js";
-import { createAdbRunner, createAdbSpawner, listDevices, type AdbRunner, type AdbSpawner } from "./adb.js";
+import { ScreenReader } from "./reader/screen-reader.js";
+import { createAdbRunner, createAdbSpawner, createAdbTalker, listDevices, type AdbRunner, type AdbSpawner } from "./adb.js";
 import { loadConfig, readPathEnv, readUsageEndpointOverride } from "./config.js";
 import { ControlManager } from "./control.js";
 import {
@@ -355,6 +356,7 @@ const adbLookup = { platform: process.platform, homeDir: homedir(), exists: exis
 let adbPath = resolveAdbPath(config, adbLookup);
 let directRunAdb = createAdbRunner(adbPath);
 let directSpawnAdb = createAdbSpawner(adbPath);
+let talkToAdb = createAdbTalker(adbPath);
 /** Delegates pick up a downloaded adb after it is installed, without a restart. */
 const runAdb: AdbRunner = (args, options) => directRunAdb(args, options);
 
@@ -591,6 +593,16 @@ const dualCamera = new DualCameraFleet({
   emit: sendDualCameraEvent,
   forwards,
   log: (line) => logAdaptive("camera", line),
+});
+
+const screenReader = new ScreenReader({
+  runAdb,
+  spawnAdb: (args) => talkToAdb(args),
+  dexPath: app.isPackaged
+    ? join(process.resourcesPath, "screen-reader.dex")
+    : join(app.getAppPath(), "resources", "screen-reader.dex"),
+  exists: (path) => existsSync(path),
+  log: (line) => logAdaptive("agents", line),
 });
 
 const windowsAudioHelperPath = resolveWindowsAudioHelperPath({
@@ -1018,6 +1030,7 @@ function refreshAdbPath(): void {
   adbPath = resolveAdbPath(config, adbLookup);
   directRunAdb = createAdbRunner(adbPath);
   directSpawnAdb = createAdbSpawner(adbPath);
+  talkToAdb = createAdbTalker(adbPath);
 }
 
 ipcMain.handle(IPC.adbSetup, (event): AdbSetupInfo => {
@@ -1326,6 +1339,7 @@ app.on("will-quit", () => {
   dualCamera.stopAll();
   phoneMicService.stopAll();
   phoneSpeakerService.stopAll();
+  screenReader.stopAll();
   screens.stopAll();
   evidenceStore.clear();
 });
@@ -1621,6 +1635,7 @@ hub = new AgentHub({
   usage: (event) => usage.hubEvent(event),
   screens,
   runAdb,
+  reader: screenReader,
   port: config.mcpPort,
   tokenStored: tokenStorage,
   send: sendAgentsEvent,
