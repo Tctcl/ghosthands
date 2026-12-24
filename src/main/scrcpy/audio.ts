@@ -10,7 +10,7 @@
  * at 48 kHz. Each payload is a chunk of that PCM.
  */
 
-export const CODEC_RAW = 0x72617720; // "raw "
+export const CODEC_RAW = 0x00726177; // "raw", as scrcpy's AudioCodec.RAW sends it
 export const CODEC_OPUS = 0x6f707573; // "opus"
 
 export const AUDIO_SAMPLE_RATE = 48_000;

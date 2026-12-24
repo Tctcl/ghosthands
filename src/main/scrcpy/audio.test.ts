@@ -70,6 +70,8 @@ describe("AudioStreamParser", () => {
 
   it("recognises raw and opus codec ids", () => {
     expect(isRawAudioCodec(CODEC_RAW)).toBe(true);
+    // The bytes a phone running scrcpy-server really sends.
+    expect(isRawAudioCodec(new DataView(new Uint8Array([0, 0x72, 0x61, 0x77]).buffer).getUint32(0))).toBe(true);
     expect(isRawAudioCodec(CODEC_OPUS)).toBe(false);
     expect(new AudioStreamParser().feed(new Uint8Array(u32(CODEC_OPUS)))).toEqual([
       { type: "codec", codecId: CODEC_OPUS },
