@@ -51,7 +51,7 @@ export function PermissionDialog({
         </h2>
         <p className="body">{body}</p>
         {prompt.needsUserClick !== true && (
-          <p className="small muted">Always allow remembers this on this phone until you revoke it in the Agents card.</p>
+          <p className="small muted">Always allow remembers this on this phone until you revoke it in Settings under Agents and permissions.</p>
         )}
         <div className="dialog-actions">
           {permissionChoices(prompt).map((choice) => (

@@ -823,7 +823,7 @@ describe("named tokens in the hub", () => {
     );
     expect(session).toMatchObject({ nickname: "nightly-check", slot: 3, verified: true, nameLocked: true });
     expect(hub.state().connected).toEqual([{ nickname: "nightly-check", slot: 3, verified: true }]);
-    expect(() => hub.setNickname(session, "other")).toThrow(/Agents card/);
+    expect(() => hub.setNickname(session, "other")).toThrow(/Agents and permissions/);
 
     await hub.tap(session, undefined, { x: 288, y: 640 });
     const prompt = events.find((event) => event.kind === "permission");

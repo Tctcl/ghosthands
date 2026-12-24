@@ -146,7 +146,7 @@ describe("MCP HTTP sessions", () => {
 
     const rename = await client.callTool({ name: "set_nickname", arguments: { nickname: "other" } });
     expect(rename.isError).toBe(true);
-    expect(JSON.stringify(rename.content)).toContain("Agents card");
+    expect(JSON.stringify(rename.content)).toContain("Agents and permissions");
     expect(hub.state().connected).toEqual([{ nickname: "nightly-check", slot: 3, verified: true }]);
 
     const devices = await client.callTool({ name: "list_devices", arguments: {} });

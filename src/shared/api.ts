@@ -388,7 +388,7 @@ export interface GhosthandsApi {
   /** The single shared MCP token. Only the app's own window gets it. */
   agentsToken(): Promise<string | undefined>;
   regenerateToken(): Promise<void>;
-  /** Named script tokens with their secrets, for Show and Copy in the Agents card. */
+  /** Named script tokens with their secrets, for Show and Copy in Settings. */
   namedTokens(): Promise<NamedToken[]>;
   createNamedToken(name: string): Promise<NamedTokenResult>;
   revokeNamedToken(id: string): Promise<void>;

@@ -356,7 +356,7 @@ export interface HubDeps {
   readonly agentControls?: AgentControlStore;
   /** Ends the agent's transport when the user disconnects it from the window. */
   readonly endSession?: (session: AgentSession) => void;
-  /** Named script tokens shown in the Agents card. */
+  /** Named script tokens shown in Settings, Agents and permissions. */
   readonly namedTokens?: () => readonly NamedTokenInfo[];
   /** Checks an APK on the PC before adb installs it. */
   readonly apkStat?: (path: string) => { readonly isFile: boolean; readonly size: number } | undefined;
@@ -1237,7 +1237,7 @@ export class AgentHub {
     const current = this.sessions.get(session.id);
     if (current === undefined) throw new AgentError("This session is no longer connected. Reconnect to Ghosthands.");
     if (current.nameLocked === true) {
-      throw new AgentError("This token's name is set in the Ghosthands Agents card, so it can't be changed. Create another named token to use a different name.");
+      throw new AgentError("This token's name is set in Ghosthands under Settings, Agents and permissions, so it can't be changed. Create another named token to use a different name.");
     }
     if (this.agentControls.hasLimits(current.nickname)) {
       throw new AgentError("The user limited this agent in Ghosthands, so its name can't be changed. Ask the user to remove the limit first.");
