@@ -15,6 +15,21 @@ Decided while building:
 - Teaching uses the agent's last screenshot. On a live screen a number can
   change between looking and teaching, which stored a 0 as a 9 in the first try.
 
+Measured on 2026-12-24 by playing the recording of the third training fight on
+an emulator, with digits taught from the second fight:
+
+- 109 looks at elixir and both tower numbers in 42 seconds, 0.16 s each. The
+  agent took 5 screenshots in the same fight.
+- 180 readings right, 21 unsure, 5 at the moment of a change, 1 a fifth of a
+  second ahead of the hand-made list, which has half-second steps.
+- A rule on "elixir >= 5" acted within about half a second. The agent's own
+  moves were 6 to 8 seconds apart.
+
+A recording can't react, so this shows reading and timing, not better play.
+
+Not built: general text recognition, speech, handing an agent a part of the
+picture, and testing an adapter on a recording from inside the app.
+
 The first time, an AI uses the app. After that, the app has an API.
 
 While agents work, Ghosthands learns which screens an app has, what leads

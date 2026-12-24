@@ -5,7 +5,7 @@ import type { AdapterMoveResult, AdapterReading, AdapterSummary, AdapterWatch } 
 import type { Size } from "../../shared/geometry.js";
 import { elementPlace, findElement, type ScreenElements } from "./elements.js";
 import type { AdapterStore } from "./store.js";
-import { AdapterWatcher, holds, readCondition, scopeOf, type AdapterChange, type LookArea } from "./watcher.js";
+import { AdapterWatcher, SETTLED_LOOKS, holds, readCondition, scopeOf, type AdapterChange, type LookArea } from "./watcher.js";
 
 /** Enough examples of one digit or picture to know it again. More would only slow reading down. */
 const MAX_EXAMPLES = 8;
@@ -191,9 +191,18 @@ export class AdapterService {
   }
 
   async read(serial: string, display: string, seconds: number, check: () => void): Promise<AdapterReading> {
+    check();
+    const running = [...this.watchers].find(([key, item]) => key.startsWith(`${serial}\u0000${display}\u0000`) && item.upToDate())?.[1];
+    if (running !== undefined) return this.reading(running, seconds * 1000);
     const watcher = this.watcher(serial, display, await this.find(serial, display));
-    // Known screens give their values within a moment. An unknown one is reported as such.
-    await watcher.until((state) => state.screen !== undefined && Object.values(state.values).every((value) => value !== undefined), 900, check);
+    watcher.confirmFront();
+    // Some values are only there at times, so a missing one doesn't hold up the others for long.
+    await watcher.until(
+      (state, looks) =>
+        state.screen !== undefined && (looks > SETTLED_LOOKS || Object.values(state.values).every((value) => value !== undefined)),
+      900,
+      check,
+    );
     return this.reading(watcher, seconds * 1000);
   }
 

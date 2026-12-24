@@ -15,6 +15,8 @@ const SHAPE_LIMIT = 0.16;
 const PICTURE_LIMIT = 0.13;
 /** The best match must beat the best match with another label by this much. */
 const CLEAR_WIN = 0.015;
+/** The same digit from two places in an app differs by up to 0.09, different digits by 0.12 or more. */
+const SAME_SHAPE = 0.1;
 
 /** One letter or digit, scaled to 12 x 16 with coverage from 0 to 1, and its width by height. */
 export interface Shape {
@@ -249,7 +251,7 @@ export function readPicture(crop: Crop, known: readonly KnownPicture[]): string 
 export function sameLook(a: KnownShape | KnownPicture, b: KnownShape | KnownPicture): boolean {
   if ("ratio" in a && "ratio" in b) {
     const cells = Float32Array.from(a.cells, (cell) => Number.parseInt(cell, 16) / 15);
-    return shapeDifference({ ratio: a.ratio, cells }, b) < CLEAR_WIN * 2;
+    return shapeDifference({ ratio: a.ratio, cells }, b) < SAME_SHAPE;
   }
   return !("ratio" in a) && !("ratio" in b) && pictureDifference(a.cells, b.cells) < CLEAR_WIN * 2;
 }

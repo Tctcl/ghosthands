@@ -43,6 +43,7 @@ function setup() {
   const game = { mark: RED, power: 20, grows: 0.01, allowed: true, touches: [] as string[], app: PACKAGE, nodes: [] as UiNode[], afterTap: undefined as UiNode[] | undefined };
   const files = new Map<string, string>();
   const shown: number[] = [];
+  let foregrounds = 0;
   const sleep = async (ms: number): Promise<void> => {
     now += ms;
     game.power = Math.min(100, game.power + ms * game.grows);
@@ -57,7 +58,10 @@ function setup() {
     } satisfies GameProfileFiles),
     now: () => now,
     sleep,
-    foreground: async () => game.app,
+    foreground: async () => {
+      foregrounds++;
+      return game.app;
+    },
     size: () => ({ width: 1000, height: 2000 }),
     elements: async () => ({ nodes: game.nodes, size: { width: 1000, height: 2000 } }),
     show: (watch) => void shown.push(watch.boxes.length),
@@ -89,7 +93,7 @@ function setup() {
       game.power -= 30;
     },
   };
-  return { game, service, hands, shown, sleep };
+  return { game, service, hands, shown, sleep, asked: () => foregrounds };
 }
 
 describe("AdapterService", () => {
@@ -110,6 +114,19 @@ describe("AdapterService", () => {
       /slot can be card1 or card2|slot can be card1, card2/,
     );
     expect(game.touches).toEqual([]);
+  });
+
+  it("answers from a running watch without asking the phone again", async () => {
+    const { game, service, hands, asked, sleep } = setup();
+    game.grows = 0;
+    service.save(ADAPTER);
+    const playing = service.play("S", "main", [{ do: "play card1 left", when: "power > 90" }], 20_000, hands);
+    await sleep(0);
+    for (let i = 0; i < 40; i++) await new Promise((resolve) => setImmediate(resolve));
+    const before = asked();
+    expect((await service.read("S", "main", 0, () => undefined)).values).toEqual({ power: 20 });
+    expect(asked()).toBe(before);
+    await playing;
   });
 
   it("gives up after the time is over, and does nothing on a stop screen", async () => {

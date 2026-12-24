@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { evaluate, parseExpression, type AdapterValue } from "./expression.js";
-import { learnShapes, pictureCells, readBar, readColor, readPicture, readShapes, type Crop } from "./readers.js";
+import { learnShapes, pictureCells, readBar, readColor, readPicture, readShapes, type Crop, sameLook } from "./readers.js";
 import { adapterSchema, cropSize, parseCall } from "./schema.js";
 
 const values: Record<string, AdapterValue | undefined> = { elixir: 5, card1: "giant", tower: undefined, ready: true };
@@ -167,5 +167,21 @@ describe("adapters", () => {
   it("asks for text boxes at one height, whatever the video size", () => {
     const area = [0.1, 0.1, 0.2, 0.02] as [number, number, number, number];
     expect(cropSize("shapes", area, { width: 1080, height: 2340 })).toEqual(cropSize("shapes", area, { width: 540, height: 1170 }));
+  });
+});
+
+describe("sameLook", () => {
+  const shape = (label: string, cells: string) => ({ label, ratio: 0.6, cells });
+  const SIX = "f0".repeat(96);
+  /** The same cells, with a share of them turned over. */
+  const changed = (share: number): string => [...SIX].map((cell, i) => (i < SIX.length * share ? (cell === "f" ? "0" : "f") : cell)).join("");
+
+  it("knows a digit again when it is drawn a little differently elsewhere", () => {
+    expect(sameLook(shape("2", changed(0.07)), shape("6", SIX))).toBe(true);
+    expect(sameLook(shape("4", changed(0.09)), shape("5", SIX))).toBe(true);
+  });
+
+  it("keeps similar but different digits apart", () => {
+    expect(sameLook(shape("3", changed(0.122)), shape("8", SIX))).toBe(false);
   });
 });

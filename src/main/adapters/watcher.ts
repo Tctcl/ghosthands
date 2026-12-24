@@ -12,6 +12,8 @@ const MAX_HISTORY = 300;
 /** A value counts after two equal readings, and is unknown again after this many failed ones. */
 const FORGET_AFTER = 5;
 /** Checks which app is in front this often. It costs an adb call. */
+/** After this many looks in a row, what is still unknown is not on the screen. */
+export const SETTLED_LOOKS = 4;
 const FOREGROUND_MS = 2000;
 
 /** A bar that keeps moving never reads the same twice, so readings this close agree. In percent. */
@@ -126,6 +128,9 @@ export class AdapterWatcher {
   private failure: Error | undefined;
   /** Counts finished looks, so a waiter can ask for a look that started after its call. */
   private looks = 0;
+  /** Looks since watching started without a break. */
+  private inARow = 0;
+  private lookedAt = -Infinity;
 
   constructor(
     public adapter: Adapter,
@@ -138,6 +143,17 @@ export class AdapterWatcher {
 
   state(): AdapterState {
     return this.current;
+  }
+
+  /** True while someone else keeps this going, so what it knows is as new as another look. */
+  upToDate(): boolean {
+    return this.users > 0 && this.inFront && this.inARow >= SETTLED_LOOKS && this.now() - this.lookedAt < WATCH_INTERVAL_MS * 3;
+  }
+
+  /** The phone was just asked and has this app in front, so there's no need to ask again. */
+  confirmFront(): void {
+    this.frontCheckedAt = this.now();
+    this.inFront = true;
   }
 
   /** What changed in the last ms, oldest first. */
@@ -164,7 +180,7 @@ export class AdapterWatcher {
    * Waits until the condition is true, or time runs out. check runs on every look and throws
    * when the agent has to stop. Looks from before this call don't count.
    */
-  async until(met: (state: AdapterState) => boolean, timeoutMs: number, check: () => void): Promise<boolean> {
+  async until(met: (state: AdapterState, looks: number) => boolean, timeoutMs: number, check: () => void): Promise<boolean> {
     const release = this.use();
     const started = this.now();
     const from = this.looks;
@@ -173,7 +189,7 @@ export class AdapterWatcher {
         check();
         if (this.failure !== undefined) throw this.failure;
         // Two looks, because a value counts only after two equal readings.
-        if (this.looks >= from + 2 && met(this.current)) return true;
+        if (this.looks >= from + 2 && met(this.current, this.looks - from)) return true;
         if (this.now() - started >= timeoutMs) return false;
         await this.sleep(WATCH_INTERVAL_MS / 4);
       }
@@ -184,6 +200,7 @@ export class AdapterWatcher {
 
   private async run(): Promise<void> {
     this.failure = undefined;
+    this.inARow = 0;
     this.onView(true);
     let failures = 0;
     while (this.users > 0) {
@@ -192,6 +209,8 @@ export class AdapterWatcher {
         await this.lookOnce();
         failures = 0;
         this.looks++;
+        this.inARow++;
+        this.lookedAt = this.now();
         for (const listener of this.listeners) listener(this.current);
       } catch (error) {
         // One lost picture is fine, for example while the screen turns.
