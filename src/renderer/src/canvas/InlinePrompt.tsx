@@ -1,6 +1,7 @@
 import { useId, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import type { PermissionAnswer, PermissionPrompt } from "../../../shared/agents.js";
 import { permissionChoices } from "../permissionChoices";
+import { toViewNormalized, type QuarterTurn } from "../../../shared/screen.js";
 import type { AgentPoint } from "./useAgentPoints";
 
 const PROMPT_MAX_WIDTH = 236;
@@ -42,12 +43,15 @@ export function InlinePermissionPrompt({
   prompt,
   point,
   bodyRef,
+  turn,
   stackIndex = 0,
   onAnswer,
 }: {
   readonly prompt: PermissionPrompt;
   readonly point: AgentPoint;
   readonly bodyRef: RefObject<HTMLDivElement | null>;
+  /** How far the picture is turned in the window. */
+  readonly turn: QuarterTurn;
   readonly stackIndex?: number;
   readonly onAnswer: (id: string, answer: PermissionAnswer) => void;
 }) {
@@ -68,8 +72,9 @@ export function InlinePermissionPrompt({
       let top: number;
       if (canvas !== null && canvas.width > 0 && canvas.height > 0) {
         const rect = canvas.getBoundingClientRect();
-        const x = rect.left - bodyRect.left + (point.x / canvas.width) * rect.width;
-        const y = rect.top - bodyRect.top + (point.y / canvas.height) * rect.height;
+        const view = toViewNormalized({ x: point.x / canvas.width, y: point.y / canvas.height }, turn);
+        const x = rect.left - bodyRect.left + view.x * rect.width;
+        const y = rect.top - bodyRect.top + view.y * rect.height;
         left = x - width + 14;
         top = y - height - 10;
       } else {
@@ -93,7 +98,7 @@ export function InlinePermissionPrompt({
       observer.disconnect();
       window.removeEventListener("resize", measure);
     };
-  }, [bodyRef, point.x, point.y, stackIndex]);
+  }, [bodyRef, point.x, point.y, stackIndex, turn]);
 
   return (
     <div

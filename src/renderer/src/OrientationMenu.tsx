@@ -6,27 +6,30 @@ import {
   orientationLabel,
   type DeviceOrientation,
 } from "../../shared/orientation.js";
+import type { QuarterTurn } from "../../shared/screen.js";
 import { useFloating } from "./floating";
 import { Icon } from "./Icons";
 
+const PICTURE_TURNS: readonly { readonly turn: QuarterTurn; readonly label: string }[] = [
+  { turn: 0, label: "Not turned" },
+  { turn: 90, label: "Turned right" },
+  { turn: 270, label: "Turned left" },
+  { turn: 180, label: "Upside down" },
+];
+
 /**
- * The rotate control for a phone: Auto, Portrait and Landscape at the top, with the two
- * reverse variants in a small second group. Selecting one sends adb rotation settings.
+ * The rotate menu of a screen. "Picture only" turns the video in Ghosthands and nothing on the
+ * phone. "Phone itself" changes Android's rotation through adb.
  */
 export function OrientationMenu({
-  orientation,
-  disabled = false,
-  pending = false,
-  label = "Phone orientation",
-  compact = false,
-  onSelect,
+  turn,
+  onTurn,
+  phone,
 }: {
-  orientation: DeviceOrientation;
-  disabled?: boolean;
-  pending?: boolean;
-  label?: string;
-  compact?: boolean;
-  onSelect: (orientation: DeviceOrientation) => void;
+  turn: QuarterTurn;
+  onTurn: (turn: QuarterTurn) => void;
+  /** Missing for screens that have no rotation of their own. */
+  phone?: { readonly orientation: DeviceOrientation; readonly pending: boolean; readonly onSelect: (orientation: DeviceOrientation) => void };
 }) {
   const [open, setOpen] = useState(false);
   const wrap = useRef<HTMLDivElement>(null);
@@ -34,7 +37,6 @@ export function OrientationMenu({
   const menu = useRef<HTMLDivElement>(null);
   const menuId = useId();
   useFloating(open, button, menu, "top");
-  const current = orientationLabel(orientation);
 
   useEffect(() => {
     if (!open) return;
@@ -61,10 +63,10 @@ export function OrientationMenu({
     };
   }, [open]);
 
-  const choose = (next: DeviceOrientation): void => {
+  const choose = (action: () => void): void => {
     setOpen(false);
     button.current?.focus();
-    onSelect(next);
+    action();
   };
 
   const onMenuKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
@@ -97,34 +99,35 @@ export function OrientationMenu({
     }
   };
 
-  const item = (value: DeviceOrientation) => (
+  const item = (key: string, label: string, checked: boolean, action: () => void, disabled = false) => (
     <button
-      key={value}
+      key={key}
       type="button"
       role="menuitemradio"
-      aria-checked={orientation === value}
+      aria-checked={checked}
+      disabled={disabled}
       className="orientation-item"
-      onClick={() => choose(value)}
+      onClick={() => choose(action)}
     >
       <span className="orientation-check" aria-hidden="true">
-        {orientation === value ? <Icon name="check" size="xs" /> : null}
+        {checked ? <Icon name="check" size="xs" /> : null}
       </span>
-      <span>{ORIENTATION_LABELS[value]}</span>
+      <span>{label}</span>
     </button>
   );
+  const phoneLabel = phone === undefined ? "" : ` Phone: ${orientationLabel(phone.orientation)}.`;
 
   return (
-    <div className={compact ? "orientation-wrap compact" : "orientation-wrap"} ref={wrap}>
+    <div className="orientation-wrap" ref={wrap}>
       <button
         ref={button}
         type="button"
         className="btn orientation-btn"
-        disabled={disabled || pending}
-        aria-label={`${label}: ${current}. Change orientation`}
+        aria-label={`Rotate. Picture: ${PICTURE_TURNS.find((entry) => entry.turn === turn)?.label ?? ""}.${phoneLabel}`}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
-        title={disabled ? "Open a phone to change its orientation" : `${label}: ${current}`}
+        title="Rotate the picture or the phone"
         onClick={() => setOpen((value) => !value)}
         onKeyDown={(event) => {
           if (event.key === "ArrowDown") {
@@ -134,7 +137,6 @@ export function OrientationMenu({
         }}
       >
         <Icon name="rotate" size="sm" />
-        <span>{compact ? current : `${label}: ${current}`}</span>
       </button>
       {open && (
         <div
@@ -143,14 +145,24 @@ export function OrientationMenu({
           id={menuId}
           className="menu orientation-menu"
           role="menu"
-          aria-label={label}
+          aria-label="Rotate"
           onKeyDown={onMenuKeyDown}
         >
-          {PRIMARY_ORIENTATIONS.map(item)}
-          <div className="menu-sep" role="separator" />
-          <span className="orientation-group-label">Reverse</span>
-          {REVERSE_ORIENTATIONS.map(item)}
-          <p className="menu-hint">Auto follows the phone's sensors. The lock screen always stays upright.</p>
+          <div role="group" aria-label="Picture only">
+            <span className="orientation-group-label">Picture only</span>
+            {PICTURE_TURNS.map((entry) => item(`picture-${entry.turn}`, entry.label, entry.turn === turn, () => onTurn(entry.turn)))}
+            <p className="menu-hint">Turns the video here. The phone stays as it is.</p>
+          </div>
+          {phone !== undefined && (
+            <div role="group" aria-label="Phone itself">
+              <div className="menu-sep" role="separator" />
+              <span className="orientation-group-label">Phone itself</span>
+              {[...PRIMARY_ORIENTATIONS, ...REVERSE_ORIENTATIONS].map((value) =>
+                item(value, ORIENTATION_LABELS[value], phone.orientation === value, () => phone.onSelect(value), phone.pending),
+              )}
+              <p className="menu-hint">Changes Android's rotation. Auto follows the phone's sensors.</p>
+            </div>
+          )}
         </div>
       )}
     </div>

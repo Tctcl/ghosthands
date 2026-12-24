@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
 import type { Size } from "../../shared/geometry.js";
-import { toVideoNormalized, type QuarterTurn } from "../../shared/screen.js";
+import { toVideoNormalized, toVideoVector, type QuarterTurn } from "../../shared/screen.js";
 import {
   accumulateMouseLook,
   activationActive,
@@ -301,17 +301,24 @@ function PlayLayer({
   box,
   serial,
   controls,
+  rotation,
   canvasRef,
   phoneRef,
 }: {
   box: Box;
   serial: string;
   controls: readonly GameControl[];
+  rotation: QuarterTurn;
   canvasRef: RefObject<HTMLCanvasElement | null>;
   phoneRef: RefObject<HTMLDivElement | null>;
 }) {
   const [activeIds, setActiveIds] = useState<ReadonlySet<string>>(new Set());
   const [locked, setLocked] = useState(false);
+  // A ref, so turning the picture never lifts fingers that are down.
+  const turnRef = useRef(rotation);
+  useEffect(() => {
+    turnRef.current = rotation;
+  }, [rotation]);
 
   useEffect(() => {
     const phone = phoneRef.current;
@@ -433,9 +440,10 @@ function PlayLayer({
       const size = videoSize();
       if (item === undefined || !item.touchActive || size === undefined) return;
       const maxRadius = lookControl.maxRadius * Math.min(size.width, size.height);
+      const move = toVideoVector({ x: event.movementX, y: event.movementY }, turnRef.current);
       const step = accumulateMouseLook(
         { offsetX: item.lookOffsetX, offsetY: item.lookOffsetY },
-        { dx: event.movementX, dy: event.movementY },
+        { dx: move.x, dy: move.y },
         { sensitivity: lookControl.sensitivity, maxRadius },
       );
       item.lookOffsetX = step.state.offsetX;
@@ -535,7 +543,7 @@ function PlayLayer({
         for (const control of controls) {
           if (control.kind === "mouse_look") continue;
           if (control.kind === "joystick") {
-            const vector = joystickVectorFromBindings(control.bindings, keys, gamepad);
+            const vector = toVideoVector(joystickVectorFromBindings(control.bindings, keys, gamepad), turnRef.current);
             const pressed = Math.hypot(vector.x, vector.y) > control.deadZone;
             const item = held.get(control.id);
             if (pressed) {
@@ -747,6 +755,7 @@ export function GameOverlay({
       box={box}
       serial={serial}
       controls={game.profile.controls}
+      rotation={rotation}
       canvasRef={canvasRef}
       phoneRef={phoneRef}
     />

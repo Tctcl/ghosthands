@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type WheelEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type WheelEvent } from "react";
 import { fitContain, type Size } from "../../shared/geometry.js";
 import {
   macroKeyFromCode,
@@ -11,6 +11,7 @@ import {
   AndroidKey,
   MAIN_DISPLAY,
   toVideoPosition,
+  toVideoVector,
   type BroadcastInput,
   type QuarterTurn,
   type ScreenInput,
@@ -92,7 +93,7 @@ export function ScreenView({
   game,
   broadcast,
   uhidKeyboard = false,
-  rotated = false,
+  turn = 0,
   onUserInput,
   keepSessionOnUnmount = false,
 }: {
@@ -105,8 +106,8 @@ export function ScreenView({
   broadcast?: ScreenBroadcastControl;
   /** Sends keys through scrcpy's UHID keyboard, which also works on the lock screen and with Alt shortcuts. */
   uhidKeyboard?: boolean;
-  /** Rotates the view with the phone and re-fits the video. */
-  rotated?: boolean;
+  /** Turns only the picture in the window; the phone stays as it is. */
+  turn?: QuarterTurn;
   /** Called whenever the user touches, scrolls or types on this screen. */
   onUserInput?: () => void;
   /** For a pop-out window: closing it leaves the main window's session running. */
@@ -126,7 +127,7 @@ export function ScreenView({
         setAttempt((n) => n + 1);
       }}
       uhidKeyboard={uhidKeyboard}
-      rotated={rotated}
+      turn={turn}
       keepSessionOnUnmount={keepSessionOnUnmount}
       {...(record === undefined ? {} : { record })}
       {...(onStatus === undefined ? {} : { onStatus })}
@@ -147,7 +148,7 @@ function LiveScreen({
   game,
   broadcast,
   uhidKeyboard,
-  rotated,
+  turn,
   onUserInput,
   keepSessionOnUnmount,
 }: {
@@ -160,7 +161,7 @@ function LiveScreen({
   game?: ScreenGameProps;
   broadcast?: ScreenBroadcastControl;
   uhidKeyboard: boolean;
-  rotated: boolean;
+  turn: QuarterTurn;
   onUserInput?: () => void;
   keepSessionOnUnmount: boolean;
 }) {
@@ -172,22 +173,26 @@ function LiveScreen({
   const [status, setStatus] = useState<ScreenStatus>({ state: "starting" });
   const [videoSize, setVideoSize] = useState<Size>();
   const [fitSize, setFitSize] = useState<Size>({ width: 0, height: 0 });
-  const rotation: QuarterTurn = rotated ? 90 : 0;
   // A phone whose screen is off sends no video, so the last picture would look frozen.
   const [phoneOff, setPhoneOff] = useState(false);
+  // Messages in place of the picture stay upright.
+  const rotation: QuarterTurn = status.state === "running" && !phoneOff ? turn : 0;
+  const sideways = rotation === 90 || rotation === 270;
 
   const fallbackVideo: Size = { width: 1080, height: 2400 };
   const content = videoSize ?? fallbackVideo;
-  const available = rotated ? { width: fitSize.height, height: fitSize.width } : fitSize;
+  const available = sideways ? { width: fitSize.height, height: fitSize.width } : fitSize;
   const fitted = fitContain(content, available);
-  const phoneStyle = { width: `${fitted.width}px`, height: `${fitted.height}px` };
+  const phoneStyle: CSSProperties & { "--turn-back"?: string } = { width: `${fitted.width}px`, height: `${fitted.height}px`, ...(rotation === 0 ? {} : { rotate: `${rotation}deg`, "--turn-back": `${0 - rotation}deg` }) };
 
   useLayoutEffect(() => {
     const element = fitRef.current;
     if (element === null) return;
     const measure = (): void => {
-      const width = element.clientWidth;
-      const height = element.clientHeight;
+      // clientWidth and clientHeight include the padding, which panels keep free for the phone buttons.
+      const style = getComputedStyle(element);
+      const width = Math.max(0, element.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight));
+      const height = Math.max(0, element.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom));
       setFitSize((previous) => (previous.width === width && previous.height === height ? previous : { width, height }));
     };
     measure();
@@ -338,8 +343,9 @@ function LiveScreen({
     const at = position(event);
     if (at === undefined) return;
     onUserInput?.();
-    const dx = scrollSteps(event.deltaX);
-    const dy = scrollSteps(event.deltaY);
+    const wheel = toVideoVector({ x: event.deltaX, y: event.deltaY }, rotation);
+    const dx = scrollSteps(wheel.x);
+    const dy = scrollSteps(wheel.y);
     if (activeBroadcast !== undefined) {
       const video = videoSize;
       if (video === undefined) return;

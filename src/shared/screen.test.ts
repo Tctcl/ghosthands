@@ -10,6 +10,8 @@ import {
   screenId,
   toVideoNormalized,
   toVideoPosition,
+  toVideoVector,
+  toViewNormalized,
 } from "./screen.js";
 
 describe("screen ids", () => {
@@ -129,5 +131,28 @@ describe("toVideoPosition", () => {
     expect(toVideoNormalized(55, 70, { left: 5, top: 10, width: 100, height: 200 })).toEqual({ x: 0.5, y: 0.3 });
     expect(toVideoNormalized(-10, 999, { left: 0, top: 0, width: 100, height: 100 })).toEqual({ x: 0, y: 1 });
     expect(toVideoNormalized(50, 50, { left: 0, top: 0, width: 0, height: 100 })).toEqual({ x: 0, y: 0 });
+  });
+});
+
+describe("a turned picture", () => {
+  const rect = { left: 0, top: 0, width: 1, height: 1 };
+
+  it("shows a point of the video where a click on it maps back", () => {
+    for (const turn of [0, 90, 180, 270] as const) {
+      const view = toViewNormalized({ x: 0.25, y: 0.75 }, turn);
+      const back = toVideoNormalized(view.x, view.y, rect, turn);
+      expect(back.x).toBeCloseTo(0.25);
+      expect(back.y).toBeCloseTo(0.75);
+    }
+  });
+
+  it("turns movements like the positions they connect", () => {
+    for (const turn of [0, 90, 180, 270] as const) {
+      const from = toVideoNormalized(0.4, 0.4, rect, turn);
+      const to = toVideoNormalized(0.6, 0.5, rect, turn);
+      const vector = toVideoVector({ x: 0.2, y: 0.1 }, turn);
+      expect(vector.x).toBeCloseTo(to.x - from.x);
+      expect(vector.y).toBeCloseTo(to.y - from.y);
+    }
   });
 });

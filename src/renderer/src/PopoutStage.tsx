@@ -4,6 +4,7 @@ import { MAIN_DISPLAY } from "../../shared/screen.js";
 import { Icon } from "./Icons";
 import { ScreenView } from "./ScreenView";
 import { useGames } from "./useGames";
+import { usePictureTurn } from "./usePictureTurn";
 
 /** The small pop-out window: one device screen, readable on its own, with agent cursors. */
 export function PopoutStage({ serial, display }: { serial: string; display: string }) {
@@ -11,6 +12,7 @@ export function PopoutStage({ serial, display }: { serial: string; display: stri
   const [alwaysOnTop, setAlwaysOnTop] = useState(false);
   const [error, setError] = useState<string>();
   const [playing, setPlaying] = useState(false);
+  const [turn] = usePictureTurn(serial, display);
   const canPlay = display === MAIN_DISPLAY;
   const games = useGames(serial, playing && canPlay, (orientation) => {
     void window.ghosthands.setOrientation({ serial, orientation }).catch(() => undefined);
@@ -102,6 +104,7 @@ export function PopoutStage({ serial, display }: { serial: string; display: stri
           serial={serial}
           display={display}
           name={name}
+          turn={turn}
           keepSessionOnUnmount
           {...(profile === undefined
             ? {}

@@ -135,7 +135,7 @@ button { font: inherit; color: inherit; }
 .dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); margin-top: var(--space-2); }
 .snippet { margin: 0; padding: var(--space-3); background: var(--ground); border: 1px solid var(--line); border-radius: var(--radius-sm); white-space: pre-wrap; word-break: break-all; }
 
-.agent-cursor { position: absolute; z-index: 2; display: flex; align-items: flex-start; gap: var(--space-1); pointer-events: none; transform: translate(-7px, -2px); }
+.agent-cursor { position: absolute; z-index: 2; display: flex; align-items: flex-start; gap: var(--space-1); pointer-events: none; transform: translate(-7px, -2px); transform-origin: 7px 2px; rotate: var(--turn-back, 0deg); }
 .agent-mark { width: 20px; height: 27px; overflow: visible; filter: drop-shadow(0 0 6px rgba(15, 17, 21, 0.5)); }
 .agent-mark .outline { fill: var(--on-agent); stroke: var(--on-agent); stroke-width: 7; stroke-linejoin: round; }
 .agent-mark .eyes { fill: var(--on-agent); }

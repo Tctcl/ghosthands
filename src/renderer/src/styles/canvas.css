@@ -619,8 +619,9 @@ button.pop-row:hover {
 .panel-body .screen .nav-keys {
   display: none;
 }
+/* Room for the focus outline (2px, 4px away) and, below it, the phone buttons. */
 .panel-body .screen-fit {
-  padding-bottom: 30px;
+  padding: 6px 6px 42px;
 }
 .panel-body .screen-status {
   width: auto;

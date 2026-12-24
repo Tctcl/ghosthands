@@ -270,6 +270,44 @@ export const AndroidKey = {
 /** Clockwise rotation of the displayed video in degrees. */
 export type QuarterTurn = 0 | 90 | 180 | 270;
 
+export function isQuarterTurn(value: number): value is QuarterTurn {
+  return value === 0 || value === 90 || value === 180 || value === 270;
+}
+
+/** A movement on the turned picture, as the same movement on the phone's own picture. */
+export function toVideoVector(
+  vector: { readonly x: number; readonly y: number },
+  rotation: QuarterTurn,
+): { readonly x: number; readonly y: number } {
+  switch (rotation) {
+    case 0:
+      return vector;
+    case 90:
+      return { x: vector.y, y: 0 - vector.x };
+    case 180:
+      return { x: 0 - vector.x, y: 0 - vector.y };
+    case 270:
+      return { x: 0 - vector.y, y: vector.x };
+  }
+}
+
+/** Where a point of the video (fractions, 0..1) shows on the turned picture. */
+export function toViewNormalized(
+  point: { readonly x: number; readonly y: number },
+  rotation: QuarterTurn,
+): { readonly x: number; readonly y: number } {
+  switch (rotation) {
+    case 0:
+      return point;
+    case 90:
+      return { x: 1 - point.y, y: point.x };
+    case 180:
+      return { x: 1 - point.x, y: 1 - point.y };
+    case 270:
+      return { x: point.y, y: 1 - point.x };
+  }
+}
+
 function clamp(value: number, max: number): number {
   return Math.min(Math.max(value, 0), max - 1);
 }

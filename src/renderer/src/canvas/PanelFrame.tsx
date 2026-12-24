@@ -43,6 +43,7 @@ import {
   panelAudioState,
   type AudioRoutingState,
 } from "./useAudioRouting";
+import { usePictureTurn } from "../usePictureTurn";
 import type { AgentPoint } from "./useAgentPoints";
 
 export interface PanelPrompt {
@@ -151,6 +152,7 @@ export function PanelFrame({
   const deviceKey = screen.deviceKey;
   const ready = device !== undefined && isReady(device);
   const mainScreen = isMainScreenRef(screen);
+  const [pictureTurn, setPictureTurn] = usePictureTurn(deviceKey, display ?? MAIN_DISPLAY);
 
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
@@ -683,6 +685,7 @@ export function PanelFrame({
               serial={deviceKey}
               display={display ?? MAIN_DISPLAY}
               name={deviceName}
+              turn={pictureTurn}
               onUserInput={() => onUserInput(deviceKey)}
               {...(game === undefined ? {} : { game })}
               {...(many?.onBroadcast === undefined ? {} : { broadcast: { active: true, onInput: many.onBroadcast } })}
@@ -696,6 +699,8 @@ export function PanelFrame({
             display={display ?? MAIN_DISPLAY}
             onUserInput={() => onUserInput(deviceKey)}
             onBroadcast={many?.onBroadcast}
+            turn={pictureTurn}
+            onTurn={setPictureTurn}
           />
         )}
 
@@ -705,6 +710,7 @@ export function PanelFrame({
             prompt={entry.prompt}
             point={entry.point}
             bodyRef={bodyRef}
+            turn={pictureTurn}
             stackIndex={index}
             onAnswer={onAnswerPrompt}
           />

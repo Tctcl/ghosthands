@@ -40,6 +40,7 @@ A tool opens where you already are and closes without leaving anything running.
 
 - **Game controls.** From a phone panel's menu or the command bar. Plays on the selected phone's main screen: profile per app, control placement on the picture, key, mouse and gamepad bindings, an input test, saved versions. Closing it stops the mapping.
 - **Many phones.** From the button on the canvas once there are two phones or screens, or the command bar. Tick screens, then run a macro on them or send your input to all of them. Linking is off until you switch it on, and off again when the tool closes.
+- **Rotate.** Under every phone screen. Picture only turns the video in the window, and touch, scrolling and game controls turn with it; the choice is kept per screen. Phone itself changes Android's rotation.
 - **Share.** A menu on every screen and camera panel: use as webcam (cameras), copy the address for OBS, add to the combined camera. The panel says when OBS shows it or it is the webcam.
 - **Combined camera.** Tick sources, pick side by side, grid or corner, then start it. It goes on when the tool closes, and the top bar shows it.
 - **Camera options.** In a camera panel's menu: lens, resolution, frame rate, sound, live numbers. A running camera restarts with the new choice.

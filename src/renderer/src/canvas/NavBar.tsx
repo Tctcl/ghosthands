@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { AndroidKey, MAIN_DISPLAY, type BroadcastInput } from "../../../shared/screen.js";
+import { AndroidKey, MAIN_DISPLAY, type BroadcastInput, type QuarterTurn } from "../../../shared/screen.js";
 import { useFloating } from "../floating";
 import { Icon } from "../Icons";
 import { OrientationMenu } from "../OrientationMenu";
@@ -17,12 +17,17 @@ export function CanvasNavBar({
   display,
   onUserInput,
   onBroadcast,
+  turn,
+  onTurn,
 }: {
   readonly serial: string;
   readonly display: string;
   readonly onUserInput?: (() => void) | undefined;
   /** Set while the user's input goes to several screens. */
   readonly onBroadcast?: ((input: BroadcastInput) => void) | undefined;
+  /** How far the picture is turned in the window. */
+  readonly turn: QuarterTurn;
+  readonly onTurn: (turn: QuarterTurn) => void;
 }) {
   const orientation = useOrientation(serial);
   const [volumeOpen, setVolumeOpen] = useState(false);
@@ -74,15 +79,19 @@ export function CanvasNavBar({
       <button type="button" className="canvas-nav-btn" title="Power" aria-label="Power" onClick={() => press(KEY_POWER)}>
         <Icon name="wake" size="sm" />
       </button>
-      {display === MAIN_DISPLAY && (
-        <OrientationMenu
-          orientation={orientation.orientation}
-          pending={orientation.pending}
-          label="Rotate phone"
-          compact
-          onSelect={(next) => void orientation.setOrientation(next)}
-        />
-      )}
+      <OrientationMenu
+        turn={turn}
+        onTurn={onTurn}
+        {...(display === MAIN_DISPLAY
+          ? {
+              phone: {
+                orientation: orientation.orientation,
+                pending: orientation.pending,
+                onSelect: (next) => void orientation.setOrientation(next),
+              },
+            }
+          : {})}
+      />
       <div className="canvas-volume-wrap" ref={volumeRef}>
         <button
           type="button"
