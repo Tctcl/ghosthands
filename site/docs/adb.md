@@ -57,7 +57,7 @@ random service name and password for `WIFI:T:ADB;S:<name>;P:<password>;;`, watch
   `adb tcpip 5555`, read the phone's Wi-Fi address and connect on port 5555. Ghosthands remembers the phone and
   reconnects it when it drops.
 - **Remembered Wi-Fi devices.** Paired and switched phones appear in the list with a reconnect toggle and a Forget
-  button. Ghosthands also remembers the same devices under **Check connection**.
+  button.
 - **Advanced options.** Show the adb path, platform and version, connect to a manual `ip:port`, and read the raw adb
   output from the last pairing or connection attempt.
 

@@ -16,7 +16,7 @@ Status: **Built, not yet tested on hardware.**
 ## Address and token
 
 The base URL is `http://127.0.0.1:47110/api/v1`. Set `GHOSTHANDS_MCP_PORT` before starting Ghosthands to use another
-port. Use the shared token from the Agents card (see [Connect an agent](../agents/)), or a named token created there,
+port. Use the shared token from the agent settings (see [Connect an agent](../agents/)), or a named token created there,
 as `Authorization: Bearer <token>`.
 
 As with MCP, the request must go to `127.0.0.1` or `localhost`, and it must not carry an `Origin` header. Web pages
@@ -31,7 +31,7 @@ A named token replaces the header: its fixed name and colour identify the caller
 the token cannot be renamed. Each caller name is an agent identity. It gets its own colour, cursor, permission prompts,
 activity entries and action log lines, and it appears in the Agents list while Ghosthands runs. Its permissions are
 remembered per name and device until the app quits, or across restarts when you choose **Always allow for this device**
-on a prompt; you can revoke saved permissions in the Agents card. That lets you pre-authorize a headless script with a
+on a prompt; you can revoke saved permissions in the agent settings. That lets you pre-authorize a headless script with a
 named token. Its latest `ui-tree` is used by `tap-element` on later requests. The pause button and Ctrl+Alt+P stop
 script calls too, including remembered permissions.
 
@@ -81,6 +81,10 @@ Send JSON with `POST`. The body fields match the MCP tool arguments.
 | `POST /clipboard`      | `text`, optional `serial`. Sets the phone's clipboard without pasting. Needs the clipboard permission. |
 | `POST /start-camera`   | Optional `serial`, `camera` (`front` or `back`), `audio_only`, `audio_source` (`mic`, `output` or `none`), `width`, `height`, `fps`, `sample_rate`, `channels` and `buffer_ms`. Needs camera or audio permission. |
 | `POST /stop-camera`    | Optional `serial`. Stops the running camera or audio-only session.                     |
+| `GET /camera-picture` | Optional `serial` and `camera`. One JPEG picture from a running camera. |
+| `POST /listen` | Optional `serial`, `source` (`mic` or `output`) and `seconds` (1 to 30). Returns a WAV file. Needs audio permission. |
+| `GET /game-profiles` | The game controls set up on this PC. |
+| `POST /play-game` | `moves` with a `control` and optional `direction`, `hold_ms` and `start_ms`. Needs control permission. |
 | `POST /start-screen` / `POST /stop-screen` | `serial` and optional `display`. Opens or closes a screen in Ghosthands. |
 | `POST /screen-quality` | `serial`, optional `display`, and `quality` (`full` or `grid`).                         |
 | `POST /broadcast-input` | `targets` (each `serial` and optional `display`) and one `input` tap, swipe, scroll, key or text. |

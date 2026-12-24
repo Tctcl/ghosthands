@@ -1,6 +1,6 @@
 ---
 title: Camera, mic and speaker
-description: "Camera and audio mode for Ghosthands on Windows 10, Windows 11 and Linux: phone cameras as a virtual camera, the phone mic as a PC microphone, and audio routing."
+description: "Camera and sound in Ghosthands on Windows 10, Windows 11 and Linux: phone cameras as a virtual camera, the phone mic as a PC microphone, and audio routing."
 sidebar:
   order: 5
   label: Camera, mic and speaker
@@ -9,14 +9,19 @@ sidebar:
 :::caution
 Status: **Built, not yet tested on hardware.** The camera core and both virtual camera backends are built. Front and
 back camera live at the same time are tested on a Pixel 7 Pro and a Nothing Phone (A059). The Windows virtual camera
-works in OBS on Windows 11, with one phone camera at a time. Other programs and Windows 10 have not been tried. Sound has not been tested on real hardware. If the helper, DLL or registration
+works in OBS on Windows 11, with one phone camera at a time. Other programs and Windows 10 have not been tried. If the helper, DLL or registration
 is missing, the **Virtual camera** card says so and links to this page.
+:::
+
+:::caution
+Sound has not been tested on a real phone. Sound from the phone to the PC, such as the phone mic, needs 0.1.0-alpha.5 or
+newer. It never worked before that.
 :::
 
 ## What it does
 
-- Shows a live preview of your phone's front or back camera in the Camera and audio mode. Pick the phone, camera,
-  resolution, frame rate, microphone and phone speaker options.
+- Shows a live preview of your phone's front or back camera as a panel. Click the phone in the left rail and pick a camera.
+  Lens, resolution, frame rate and sound are in the panel's settings menu. A running camera restarts with the new choice.
 - Has an audio-only mode that uses the phone as a microphone or phone audio source without starting the camera.
   Microphone and phone audio are chosen as one audio source, because scrcpy has one audio stream per session.
 - Uses the phone's microphone as a virtual microphone, and can route the phone speaker to the PC.
@@ -28,21 +33,44 @@ is missing, the **Virtual camera** card says so and links to this page.
 - Shows a driver checklist for the current platform and selected phone, with copyable commands and links. Ghosthands
   never runs those commands for you.
 
-The mode always shows two status cards: **Virtual camera** and **Virtual mic**. Each says whether the backend is
-available, why it is unavailable when it is not, and links to this guide.
+To use the camera as a webcam, start it, press **Share** on its panel and choose **Use as webcam**. Sound is on its own
+page: press **Audio routing** in the top bar.
+
+## Screens and cameras in OBS
+
+Every phone screen and camera can be its own source in OBS, several phones at once and without a driver.
+
+1. Press **Share** on the panel and choose **Copy address for OBS**.
+2. In OBS, add a **Browser** source and paste the address as the URL.
+
+The panel says **In OBS** while OBS shows it. The address only works on this PC, and anyone on this PC who has it can watch
+while the screen or camera runs. **Renew addresses** on the Audio routing page makes all old ones stop working. The source
+carries video only, no sound.
+
+Tested in OBS on Windows 11 with the Android emulator (2026-12-24), not yet with a real phone.
+
+## Combined camera
+
+The combined camera puts several screens and cameras in one picture. Press **Share** on a panel and choose **Add to combined
+camera**, or find it in the command bar (Ctrl+K). Tick what belongs in the picture, choose **Side by side**, **Grid** or
+**Corner**, and press **Start combined camera**.
+
+Then copy its address for OBS, or turn on **Use as webcam** for other programs. The webcam part has not been tried yet.
 
 ## Agents and scripts
 
-Agents get three MCP tools and the script API has matching endpoints:
+Agents get five MCP tools and the script API has matching endpoints:
 
 | MCP tool         | Script API endpoint        | What it does                                                        |
 | ---------------- | -------------------------- | ------------------------------------------------------------------- |
 | `camera_status`  | `GET /api/v1/camera-status`  | Reports the running camera or audio-only session and backend availability. |
 | `start_camera`   | `POST /api/v1/start-camera`  | Starts the camera, audio-only mode or both, with resolution, fps and audio options. |
 | `stop_camera`    | `POST /api/v1/stop-camera`   | Stops the running camera or audio-only session.                     |
+| `camera_picture` | `GET /api/v1/camera-picture` | Returns one picture from a running camera. |
+| `listen` | `POST /api/v1/listen` | Records 1 to 30 seconds of the microphone or phone audio. |
 
-Camera and audio each ask for permission first: front camera, back camera, microphone or device audio. The live badge
-on the tile and in this mode names the caller that started the session. These tools and endpoints are built, not yet
+Camera and audio each ask for permission first: front camera, back camera, microphone or device audio. The panel
+shows a live sign while a camera is on. These tools and endpoints are built, not yet
 tested on hardware.
 
 ## Platforms and backends

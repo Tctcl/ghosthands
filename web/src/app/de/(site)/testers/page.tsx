@@ -18,7 +18,9 @@ const wanted = [
   { title: 'Windows 10', text: 'Dort hat es noch niemand installiert. Schon ob der Installer startet, ist einen Bericht wert.' },
   { title: 'Linux', text: 'AppImage, deb und rpm hat noch niemand ausprobiert. Schreib auch deine Distribution dazu.' },
   { title: 'Ton', text: 'Das Handy als Mikrofon oder PC-Ton auf dem Handy. Für das Mikrofon brauchst du unter Windows VB-Cable, das du selbst installierst.' },
+  { title: 'Die Agenten-Seitenleiste', text: 'Wähle in den Einstellungen OpenCode, Claude Code, Gemini oder Codex, klick auf Agent und bitte um etwas Harmloses. Kommt eine Antwort an?' },
   { title: 'Spiele', text: 'Leg Tasten oder ein Gamepad auf ein Offline-Spiel. Bitte nicht in Online-Spielen testen, dafür kannst du gesperrt werden.' },
+  { title: 'Eigene Tastenkürzel', text: 'Leg unter Settings, Shortcuts eins an, das ein Makro startet oder einen Text tippt.' },
 ];
 
 export default function TestersPageDe() {

@@ -29,7 +29,7 @@ pip install ./packages/sdk-python
 ## Token und Name des Aufrufers
 
 Das SDK kann das Token nicht aus dem verschlüsselten Speicher von Ghosthands lesen. Kopiere das gemeinsame Token oder
-ein benanntes Token aus der Karte **Agents** in der App und übergib es an den Client, oder setze die Umgebungsvariable
+ein benanntes Token unter **Settings**, **Agents and permissions** und übergib es an den Client, oder setze die Umgebungsvariable
 `GHOSTHANDS_TOKEN`. Ein benanntes Token legt den Namen und die Farbe des Aufrufers fest und erscheint als verified; die
 Option `agent` wird dafür ignoriert.
 
@@ -74,7 +74,7 @@ ghosthands-run --macro "Order coffee" --serial SERIAL1 --junit reports/ghosthand
 ghosthands-run nightly.json tests/login-flow.mjs
 ```
 
-Es braucht die laufende App und ein Token aus der Agents-Karte oder `GHOSTHANDS_TOKEN`. Testdateien exportieren eine
+Es braucht die laufende App und ein Token aus den Agenten-Einstellungen oder `GHOSTHANDS_TOKEN`. Testdateien exportieren eine
 Standardfunktion `(gh, context)` oder ein Array aus `{ name, run }`-Fällen. Optionen sind `--macro` (mehrfach
 möglich), `--serial`, `--junit`, `--token`, `--base-url`, `--agent`, `--timeout-ms` und `--help`. JSON-Dateien
 können ein exportiertes Makro, eine Liste von Makronamen oder `{ "macros": [...] }` enthalten. Der Testläufer ist
@@ -122,7 +122,7 @@ Beide Clients lösen `GhosthandsError` mit einem `code`, dem HTTP-`status`, fall
 Nachricht aus, die sagt, was als Nächstes zu tun ist. Die häufigen Fälle:
 
 - **Ghosthands läuft nicht:** Code `unreachable`. Starte die App und prüfe den Port.
-- **Falsches oder fehlendes Token:** Code `unauthorized`. Kopiere das Token erneut aus der Agents-Karte.
+- **Falsches oder fehlendes Token:** Code `unauthorized`. Kopiere das Token erneut aus den Agenten-Einstellungen.
 - **Rechte-Abfrage noch offen:** Code `permission_pending`. Beantworte die Abfrage in Ghosthands und versuche es dann
   erneut.
 - **Pausiert, abgelehnt, gehalten oder wartend auf einen Klick:** Codes `paused`, `denied`, `held_by_user` und

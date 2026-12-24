@@ -46,8 +46,8 @@ by hand.
 
 ## Recording in the app
 
-1. Open **Use** mode and pick a device.
-2. In the **Macros** panel, press **Record**.
+1. Open **Macros** in the left rail and press **Record a macro**.
+2. Pick a phone and press **Start recording**.
 3. Use the phone screen as usual. Taps, swipes, typing and navigation keys become steps. For each tap or swipe,
    Ghosthands also captures the element under the touch as the step's target.
 4. Press **Stop recording**, then edit the steps: move them up or down, delete one, change a wait time, set retries
@@ -61,7 +61,7 @@ match the schema is refused with a message.
 
 ## Schedules
 
-The **Schedules** section in the Macros panel runs a saved macro on one or more chosen devices, either daily at a
+**Schedule** on the Macros page runs a saved macro on one or more chosen devices, either daily at a
 time or every N minutes (1 to 1440). Turn a schedule on or off or delete it from the list. Schedules run only while
 Ghosthands is open, go through the same hub lock, cursor and action log as a manual run, and pause when all agents
 are paused.

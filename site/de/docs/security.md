@@ -11,8 +11,8 @@ Schutzmaßnahmen, die heute in der App stecken, und was sie noch nicht abdecken.
 
 ## Token-Speicherung
 
-Ghosthands erzeugt beim ersten Start ein Token und legt es in der Datei `token` im Datenordner der App ab. In der
-Karte **Agents** siehst du es mit **Show** und **Copy**, und mit **Regenerate** ersetzt du es. Das alte Token
+Ghosthands erzeugt beim ersten Start ein Token und legt es in der Datei `token` im Datenordner der App ab. Unter
+**Settings**, **Agents and permissions** siehst du es mit **Show** und **Copy**, und mit **Regenerate** ersetzt du es. Das alte Token
 funktioniert danach sofort nicht mehr.
 
 Wenn Electrons `safeStorage` verfügbar ist, wird das Token im Ruhezustand mit dem sicheren Speicher des
@@ -20,7 +20,7 @@ Betriebssystems verschlüsselt. Unter Windows ist das DPAPI. Unter Linux nutzt `
 Desktops über libsecret oder KWallet, je nach Desktop und installiertem Secret Service.
 
 Ist der sichere Speicher nicht verfügbar, speichert Ghosthands das Token als einfache Datei, die nur dein Benutzer
-lesen kann (Modus `0600`). Die Karte **Agents** zeigt dann eine Warnung:
+lesen kann (Modus `0600`). Dieselbe Seite zeigt dann eine Warnung:
 
 > Secure storage isn't available on this computer, so the token is saved in a plain file that only your user can read.
 
@@ -87,7 +87,7 @@ Steuerungs-Berechtigung des Aufrufers auf diesem Gerät.
 Beim ersten Mal, wenn ein Agent eine Fähigkeit anfragt, zeigt Ghosthands einen Dialog im Fenster. Er hat die Buttons
 **Deny** und **Allow** sowie **Always allow for this device** für gemerkte Freigaben. **Deny** hat den Fokus, damit
 Enter nicht versehentlich zustimmt. **Allow** gilt bis zum Beenden von Ghosthands. **Always allow for this device**
-wird über Neustarts hinweg gespeichert und lässt sich in der Agents-Karte unter **Saved permissions** widerrufen.
+wird über Neustarts hinweg gespeichert und lässt sich unter **Settings**, **Agents and permissions** zurücknehmen.
 
 Ein Aufruf wartet etwa 50 Sekunden auf deine Antwort. Hast du dann noch nicht geantwortet, gibt der Aufruf an den
 Agenten zurück, dass die Abfrage noch offen ist und er warten und es erneut versuchen soll. Die Abfrage bleibt
@@ -158,12 +158,13 @@ Native Crash-Dumps bleiben auf diesem PC und werden nie hochgeladen.
 **Strg+Alt+P** unter Windows und Linux (`CommandOrControl+Alt+P`, unter macOS also Cmd+Alt+P) pausiert alle Agenten,
 Skripte und Makros auf einmal. Der Kurzbefehl ist systemweit registriert, solange Ghosthands läuft, funktioniert also
 auch, wenn die App nicht im Fokus ist, und wird beim Beenden freigegeben. Der Button **Pause** im Fenster macht
-dasselbe.
+dasselbe. Gibst du der Pause unter **Settings**, **Shortcuts** andere Tasten, gelten sie, solange das Fenster aktiv ist;
+Strg+Alt+P funktioniert weiter überall.
 
 Solange pausiert ist, können Agenten und Skripte keine Aktion starten. Ein Aufruf während der Pause wird abgelehnt
 und der Agent erfährt, dass du alle Agenten pausiert hast und warten soll. Ein laufendes Makro hält an der nächsten
-Schrittgrenze an. Drück den Kurzbefehl oder den Button erneut, um fortzusetzen. Ein Moduswechsel pausiert keinen
-Agenten, stoppt kein Makro und erteilt kein Recht.
+Schrittgrenze an. Drück den Kurzbefehl oder den Button erneut, um fortzusetzen. Blendest du die Agenten-Seitenleiste
+aus, pausiert das keinen Agenten.
 
 ## Einzelne Agenten steuern
 
@@ -199,7 +200,7 @@ jede IPC-Nachricht mit zod.
 
 ## Die PC-Zwischenablage wird nie offengelegt
 
-Der Zugriff auf die Zwischenablage ist in beide Richtungen ausdrücklich. Im Nutzungsmodus liest Strg+V die
+Der Zugriff auf die Zwischenablage ist in beide Richtungen ausdrücklich. Auf dem Live-Bildschirm liest Strg+V die
 PC-Zwischenablage im Hauptprozess und fügt sie auf dem Handy ein. Strg+C und Strg+X kopieren oder schneiden die
 Auswahl des Handys in die PC-Zwischenablage. Das Fenster bekommt den Inhalt der PC-Zwischenablage nie zu sehen.
 Die Zwischenablagen von Handy und PC werden nicht automatisch synchronisiert; nichts bewegt sich, solange du

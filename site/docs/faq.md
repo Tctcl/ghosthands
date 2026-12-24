@@ -45,9 +45,9 @@ Yes, as long as adb on your PC can reach the phone. Pair and connect with adb fi
 - On older phones, connect by USB once and run `adb tcpip 5555`, then `adb connect <phone-ip>:5555`.
 
 Ghosthands lists the phone with a **Wi-Fi** chip and starts its screen like a USB device. The same Wi-Fi network is
-needed for both devices. Rescue mode has **Pair over Wi-Fi**, which runs `adb pair` and `adb connect` for you. Wi-Fi
+needed for both devices. The **Connect** window pairs over Wi-Fi with a QR code or a pairing code, so you don't have to type the commands. Wi-Fi
 devices are built but untested on hardware. Ghosthands remembers each Wi-Fi device it connects and reconnects it
-automatically when the connection drops; open **Check connection** to turn reconnect off or on or to forget a
+automatically when the connection drops; open the **Connect** window to turn reconnect off or on or to forget a
 device. If the connection still fails, run `adb connect` again. Remembered Wi-Fi devices are built, not yet tested on
 hardware.
 
@@ -77,16 +77,16 @@ never bundles or installs a driver. See [Camera, mic and speaker](../camera-and-
 
 ## How is Ghosthands different from scrcpy?
 
-Ghosthands uses scrcpy's server on the phone. scrcpy is lighter and has more video options. Ghosthands adds Use
-mode, agents over MCP with permissions, cursors, pause and the action log, macros, Games mode, rooms and the
-multi-phone grid, the camera core, Rescue mode, and the script API and SDKs. Game tools for agents and live camera
-streams for agents are planned; camera and audio control tools are built, not yet tested on hardware. Alpha
+Ghosthands uses scrcpy's server on the phone. scrcpy is lighter and has more video options. Ghosthands adds a
+canvas for several phones, agents over MCP with permissions, cursors, pause and the action log, macros, rooms, camera and
+sound, game controls,
+rescue, and the script API and SDKs. Most of it is built, not yet tested on hardware. Alpha
 installers are on GitHub Releases; packages come with 1.0. The full
 comparison is on [Compared with scrcpy](../compared-with-scrcpy/).
 
 ## How do I keep agents from acting unseen?
 
-Every agent action draws a cursor in the agent's colour, and presence badges show which agents are active. The first
+Every agent action draws a cursor in the agent's colour, and the activity list shows what each agent did. The first
 time an agent looks at or controls a device, Ghosthands asks you. Ctrl+Alt+P or the Pause button stops every agent at
 once. Every call is written to the action log, typed text is never logged, and agents get no shell tool and no PC
 clipboard access. See [Security](../security/) for the details.

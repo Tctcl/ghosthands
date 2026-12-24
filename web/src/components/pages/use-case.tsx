@@ -8,8 +8,8 @@ import { useCasesIn, useCaseTitle } from '@/data/local';
 import { alternates, localPath, type Language } from '@/lib/language';
 
 const texts = {
-  en: { how: 'How it goes', know: 'Good to know', docs: 'Docs', next: 'Next' },
-  de: { how: 'So geht\'s', know: 'Gut zu wissen', docs: 'Doku', next: 'Weiter' },
+  en: { how: 'How it goes', plan: 'How it should go', know: 'Good to know', docs: 'Docs', next: 'Next' },
+  de: { how: 'So geht\'s', plan: 'So soll es gehen', know: 'Gut zu wissen', docs: 'Doku', next: 'Weiter' },
 };
 
 function find(language: Language, slug: string) {
@@ -52,7 +52,7 @@ export function UseCaseContent({ language, slug }: { language: Language; slug: s
 
       <div className="split">
         <section>
-          <h2>{text.how}</h2>
+          <h2>{item.status === 'planned' ? text.plan : text.how}</h2>
           <ol className="steps">{item.steps.map((step) => <li key={step}>{step}</li>)}</ol>
         </section>
         <section>

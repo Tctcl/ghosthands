@@ -60,7 +60,7 @@ führt `adb pair` mit dem QR-Passwort aus, sucht danach den `_adb-tls-connect`-D
   Knopf `adb tcpip 5555`, liest die WLAN-Adresse des Handys und verbindet sich auf Port 5555. Ghosthands merkt sich das
   Handy und verbindet es nach einem Abbruch automatisch neu.
 - **Gemerkte WLAN-Geräte.** Gekoppelte und umgeschaltete Handys stehen in der Liste mit Schalter für die automatische
-  Wiederverbindung und **Forget**. Dieselben Geräte stehen auch unter **Check connection**.
+  Wiederverbindung und **Forget**.
 - **Advanced options.** Zeigt adb-Pfad, Plattform und Version, verbindet mit einer manuellen `ip:port`-Adresse und zeigt
   die rohe adb-Ausgabe des letzten Kopplungs- oder Verbindungsversuchs.
 

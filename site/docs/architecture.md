@@ -64,7 +64,7 @@ is named by the client: an agent starts with the client's name and can change it
 the server checks the token, the Host header and that no browser Origin sent it.
 
 The hub handles the rest around those sessions: permissions per agent and device (view and control), Ctrl+Alt+P pause,
-agent cursors and presence badges in the window, and the action log at `logs/actions.jsonl` in the app data folder. A
+agent cursors and the activity list in the window, and the action log at `logs/actions.jsonl` in the app data folder. A
 per-device action lock makes sure only one agent action runs on a device at a time.
 
 Screenshots come from the window's decoded video, not from adb: the window keeps decoding while it is minimised, and
@@ -82,20 +82,22 @@ tools and the setup.
 - Macros: record, edit and replay steps, with MCP tools and script API endpoints for agents and scripts, including
   retries, step timeouts, `wait_for_element` and `assert` steps, JSON export and import, and daily or interval
   schedules on chosen devices while the app is open.
-- Modes: Agents, Grid, Use, Camera and audio, and Games are built. Games mode, rooms and the multi-phone grid, and
-  the camera core (live preview, audio-only mode, device names, sample rate, channel and buffer options, the driver
-  checklist, Linux virtual camera, VB-Cable/PipeWire audio) are built, not yet tested on hardware. The Windows
-  virtual camera works in OBS on Windows 11; Windows 10 and other programs have not been tried yet.
-- Grid view: bulk macro runs and broadcast input that sends your taps, keys and text to every selected screen, each
-  through its own lock, cursor and action log line. The Grid also shows per-device health warnings for low battery
-  or high temperature.
-- Connection check and health: connection diagnostics with next steps, per-device health (connection, screen
-  wakefulness and battery), and remembered Wi-Fi devices with automatic reconnect that can be turned off or
-  forgotten. Built, not yet tested on hardware.
+- The canvas: screens, extra screens and cameras of several phones side by side, saved as rooms. The camera core (live
+  preview, audio-only mode, device names, sample rate, channel and buffer options, Linux virtual camera,
+  VB-Cable/PipeWire audio) is built, not yet tested on hardware. The Windows virtual camera works in OBS on Windows 11;
+  Windows 10 and other programs have not been tried yet.
+- Many phones: one macro or the user's input on several screens, each through its own lock, cursor and action log line.
+- Game controls: key, mouse and gamepad mapping per app, also for agents and as macro steps. Tested on the Android
+  emulator (2026-12-24).
+- Video for OBS: a local page per screen or camera behind a secret address, and a combined camera. Video only. Tested in
+  OBS on Windows 11 with the Android emulator (2026-12-24).
+- Camera pictures and short sound clips for agents, and read-only phones, which agents and scripts can only look at.
+- Device page: Doctor checks with fixes, health (connection, screen and battery), files and Rescue. Remembered Wi-Fi
+  devices are in the Connect window. Built, not yet tested on hardware.
 - Camera and audio control for agents and scripts: check status, start a camera or audio-only session, and stop it,
-  with permission prompts and a live badge naming the caller. Built, not yet tested on hardware.
-- Rescue mode: pair and connect over Wi-Fi, identify a phone in fastboot, rehearse the dead-screen route on an
-  emulator twin with speech, and copy files off. Built, not yet tested on hardware.
+  with permission prompts. Built, not yet tested on hardware.
+- Rescue: seven guided steps with fastboot identify, an emulator twin, speech, pairing and file copy, plus unlock and
+  backup on the phone's page. Built, not yet tested on hardware.
 - Named tokens, always-allow permissions, QA tools, agent clipboard access and the stdio bridge are built, not yet
   tested on hardware.
 - One-click adb download on Windows is built, not yet tested on hardware.
@@ -103,8 +105,6 @@ tools and the setup.
 ## Planned
 
 - Packages for winget, Scoop and AUR with 1.0.
-- Game macros and MCP tools for game-playing agents.
-- Live camera, microphone and device audio streams for agents.
-- OBS browser source output, sending files in Use mode, and per-device read-only mode.
+- Sound for OBS sources, and dropping files on the live screen.
 
 The full design is in the [design document](https://github.com/Tctcl/ghosthands/blob/main/docs/architecture.md).

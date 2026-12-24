@@ -62,18 +62,18 @@ Tested on a Pixel 7 Pro and a Nothing Phone (A059). See the [device support matr
 | **Tested** | Agents: reading and waiting for notifications, reading and copying files, pausing one agent, limiting it to chosen phones and disconnecting it | Pixel 7 Pro, 2026-12-23 |
 | **Tested** | App log, recovery after a window crash, and a problem report you can read before sharing it | Windows 11, 2026-12-23 |
 | **Tested** | MCP agent connection, permission prompt and pending flow | Android emulator, 2026-12-21 |
-| **Built, not yet tested on hardware** | Use mode: one large screen and the Back, Home and Recents buttons | |
-| **Built, not yet tested on hardware** | Agents: screenshots, UI tree, input tools, QA tools, install and clear, logcat, phone clipboard behind its own permission, named tokens, always-allow permissions, cursors, presence badges, pause, action log and stdio bridge | |
+| **Built, not yet tested on hardware** | The Back, Home and Recents buttons | |
+| **Built, not yet tested on hardware** | Agents: screenshots, UI tree, input tools, QA tools, install and clear, logcat, phone clipboard behind its own permission, named tokens, always-allow permissions, cursors, activity list, the chat sidebar, pause, action log and stdio bridge | |
 | **Built, not yet tested on hardware** | Script API, typed TypeScript and Python SDKs in the repository (not published), and the SDK test runner with JUnit output | |
 | **Built, not yet tested on hardware** | Macros: record, edit, replay, parameters, agent-saved macros, retries, asserts, wait_for_element, export and import, and schedules | |
-| **Built, not yet tested on hardware** | Rooms, many-phone grid, bulk macro runs and broadcast input | |
+| **Built, not yet tested on hardware** | Several phones on one canvas, saved rooms, virtual displays for agents, own shortcuts, and one macro or your input on several screens | |
 | **Built, not yet tested on hardware** | Connection check with next steps, per-device health (connection, screen and battery), and remembered Wi-Fi devices with automatic reconnect | |
 | **Built, not yet tested on hardware** | One-click adb download (Windows) | |
 | **Built, not yet tested on hardware** | Camera and audio mode: live preview, audio-only mode, device names, sample rate, channel and buffer options, driver checklist, Linux virtual camera, and VB-Cable or PipeWire audio | |
 | **Built, not yet tested on hardware** | Camera and audio control for agents and scripts: status, start and stop, including audio-only mode | |
 | **Built, partly tested** | Windows virtual camera (works in OBS on Windows 11; Windows 10 and other programs not tried yet) | |
-| **Built, not yet tested on hardware** | Games mode: key, mouse and gamepad mapping with profiles per app | |
-| **Built, not yet tested on hardware** | Rescue: Wi-Fi pairing and devices, fastboot identify, emulator twin, rehearsal with speech and file copy | |
+| **Built, not yet tested on hardware** | Games: key, mouse and gamepad mapping with profiles per app (tested on the Android emulator) | |
+| **Built, not yet tested on hardware** | Rescue: Wi-Fi pairing, fastboot identify, emulator twin, rehearsal with speech, unlock with a saved PIN and file copy | |
 | **Built, partly tested** | Alpha installers: the Windows installer works on Windows 11. Windows 10 and the Linux AppImage, deb and rpm have not been tried yet. Packages for winget, Scoop and AUR come with 1.0. | |
 | **Built, not yet tested on hardware** | Video for OBS: every phone screen and camera as its own browser source (tested in OBS on Windows 11 with the Android emulator) | |
 | **Built, not yet tested on hardware** | Combined camera: several screens and cameras in one picture, for OBS or as the webcam | |
@@ -99,22 +99,23 @@ Windows and Linux (x64) are on GitHub Releases; package manager packages come wi
 ## What is built
 
 <details>
-<summary>The modes in detail</summary>
+<summary>The features in detail</summary>
 
-- **Agents mode.** See every open device's screen, each agent's cursor, presence badges, the activity list and permission prompts. Agents connect over MCP on `127.0.0.1` with one token, and Ctrl+Alt+P pauses them. Tested: the MCP connection, permission prompt and pending flow on the Android emulator (2026-12-21). Built, not yet tested on hardware: agent tools, cursors and the rest of the flow.
-- **Use mode.** One large screen for using the phone yourself, with touch, scroll, keyboard, clipboard and Back, Home and Recents. Agent cursors and presence badges still show when an agent acts. Tested: live screen, touch, scroll, typing and clipboard on a Pixel 7 Pro and the Android emulator (2026-12-21). Built, not yet tested on hardware: the one-screen layout and the Back, Home and Recents buttons.
+- **Agents.** Press **Agent** to chat with an agent installed on your PC, or connect one from outside over MCP on `127.0.0.1` with a token. Each agent has its own cursor on the phone's screen, an activity list shows what it did, and Ctrl+Alt+P pauses them all. Tested: the MCP connection, permission prompt and pending flow on the Android emulator (2026-12-21). Built, not yet tested on hardware: the chat sidebar and cursors.
+- **The canvas.** Put screens, extra screens and cameras of several phones side by side. Rooms save the layouts. Live screen, touch, scroll, typing and clipboard are tested on a Pixel 7 Pro and the Android emulator (2026-12-21). When the phone's screen turns off, Ghosthands says so and brings the picture back; tested on a Pixel 7 Pro.
 - **Screens and input.** Live tiles, device list and status, with screens starting only when you pick a device or an agent needs one. Live screen, touch, scroll and typing are tested on a Pixel 7 Pro and the Android emulator (2026-12-21).
 - **Macros.** Record, edit and replay steps in the app, including retries, step timeouts, `wait_for_element` and `assert` checks. Agents and scripts can list, run and save macros, with the same permissions, cursor, pause and action log. Macros can be exported to and imported from JSON files, and scheduled daily or every set number of minutes on chosen devices while the app is open. Built, not yet tested on hardware.
 - **Script API and SDKs.** A local HTTP API next to MCP for scripts, plus typed TypeScript and Python clients in `packages/sdk-ts` and `packages/sdk-python`. The TypeScript package includes `ghosthands-run`, a test runner for saved macros and SDK test files that writes JUnit XML for CI. Built, not yet tested on hardware. The SDKs are not published to npm or PyPI.
-- **Connection check and health.** The connection check shows common connection problems with next steps, the health of each device (connection, screen wakefulness and battery) and the Wi-Fi devices Ghosthands remembers. Wi-Fi devices paired in Rescue mode reconnect automatically by default and can be turned off or forgotten. Built, not yet tested on hardware.
+- **Device page.** Doctor checks the connection and the phone's settings and offers fixes. Overview shows the connection, screen and battery. Remembered Wi-Fi phones are in the Connect window and reconnect by themselves unless you turn that off. Built, not yet tested on hardware.
 - **One-click adb.** If Ghosthands finds no adb, it can download Google's platform-tools into its app data folder after showing Google's terms. Built, not yet tested on hardware.
+- **Shortcuts.** Change or remove them in the settings, or add your own to run a macro, type a text or ask the agent. Built, not yet tested on hardware.
 - **Game controls.** Map keys, mouse and a gamepad to touches on the phone screen with per-app profiles, from a phone panel's menu or in the pop-out window. Agents can use the same controls by name, several at once, and save them as macro steps. Tested on the Android emulator (2026-12-24), not yet on a real phone.
-- **Rooms and the many-phone grid.** Open a virtual display for an agent with main-screen fallback, see open screens in Grid view, run one macro on several selected screens at once, and turn on broadcast input to send your taps, keys and text to every selected screen. Built, not yet tested on hardware.
+- **Many phones.** Tick several screens to run one macro on all of them, or to send your taps, keys and text to each. Agents can get a virtual display of their own, with the main screen as fallback. Built, not yet tested on hardware.
 - **Camera and audio mode.** Preview the phone's camera or use audio-only mode, with device names in the virtual camera and microphone names, sample rate, channel and buffer options, and a driver checklist for the current platform. The camera core includes the Linux virtual camera (v4l2loopback with ffmpeg) and VB-Cable or PipeWire audio. Built, not yet tested on hardware. The Windows virtual camera works in OBS on Windows 11.
 - **Camera control for agents and scripts.** Agents and scripts can check camera status, start a camera or audio-only session and stop it. They can take a picture from a running camera and record up to 30 seconds of the microphone or the phone's sound. Each capability asks for permission first, and the top bar names the caller and what it uses. Tested on the Android emulator (2026-12-24), not yet on a real phone.
 - **Video for OBS and the combined camera.** A panel's Share menu copies an address for its screen or camera, which OBS adds as a browser source. Several phones work at once, without a driver. The combined camera puts several of them in one picture, side by side, as a grid or with one in the corner, for OBS or as the webcam in other programs. Video only. Tested in OBS on Windows 11 with the Android emulator (2026-12-24); the combined camera as a webcam has not been tried yet.
 - **Read-only phones.** Mark a phone read-only in the control menu, and agents and scripts can look at its screen but not touch it, use its camera or microphone, or change its clipboard and files.
-- **Rescue and Wi-Fi.** Pair and connect over Wi-Fi, identify a phone in fastboot, rehearse the dead-screen route on an emulator twin with speech, and copy files off the phone. Named tokens, always-allow permissions, QA tools and the stdio bridge are built, not yet tested on hardware.
+- **Rescue and Wi-Fi.** Pair and connect over Wi-Fi, identify a phone in fastboot, rehearse the dead-screen route on an emulator twin with speech, unlock with a saved PIN, and copy files off the phone. Named tokens, always-allow permissions, QA tools and the stdio bridge are built, not yet tested on hardware.
 
 </details>
 

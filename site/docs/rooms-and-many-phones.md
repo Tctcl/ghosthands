@@ -1,25 +1,24 @@
 ---
 title: Rooms and many phones
-description: Open virtual displays for agents, watch phones and rooms in a grid, and run one macro on several screens at once.
+description: Put several phones side by side, save layouts as rooms, open virtual displays for agents and use one macro on several phones.
 sidebar:
   order: 11
   label: Rooms and many phones
 ---
 
 Ghosthands can run several scrcpy sessions on one phone and on many phones at the same time. A room is a virtual
-display with an app launched into it, so an agent can work there without touching the phone's main screen. The Grid
-view shows every open phone screen and room as a smaller tile, and bulk actions run one macro on selected tiles in
-parallel.
+display with an app launched into it, so an agent can work there without touching the phone's main screen.
+
+The room menu in the top bar is something else: those rooms are saved layouts of your panels.
 
 :::note
 Status: **Built, not yet tested on hardware.**
 :::
 
-## Rooms
+## Rooms for agents
 
 A room is a scrcpy virtual display created with `new_display=WIDTHxHEIGHT/DPI`. Ghosthands starts the app inside it
-with scrcpy's `start_app` control message. The room appears in the window as its own live tile, with the agent cursor
-and status on that tile.
+with scrcpy's `start_app` control message. The room can be shown as its own panel, with the agent cursor on it.
 
 | MCP tool         | Script API endpoint       | What it does                                                    |
 | ---------------- | ------------------------- | --------------------------------------------------------------- |
@@ -43,7 +42,7 @@ Ghosthands falls back to the main screen:
 
 - The app opens on the phone's main screen instead, and the main screen tile opens if it was not already.
 - The room is still listed, with `fallback: true`, `display: "main"` and a plain `message` explaining what happened.
-- `open_room` returns that message to the agent, and the window shows it in the Rooms list and in Grid view.
+- `open_room` returns that message to the agent, and it stays in the room list.
 
 Use the room id as `display` as usual; Ghosthands maps a fallback room to the main screen.
 
@@ -53,53 +52,38 @@ Actions are serialized per device and per display. Actions on the main screen of
 another phone run in parallel. Two actions on the same room, or two actions on the main screen, still wait for each
 other so touches never interleave. A fallback room uses the main screen's lock.
 
-## The Grid view
+## Several phones side by side
 
-Pick **Grid** in the top bar to see every open screen (phones and rooms) as reduced-size tiles:
+Click a phone in the left rail and pick a screen. It opens as a panel on the canvas. Do the same with the next phone,
+then drag the panels where you want them and pull a corner to resize them.
 
-- Each tile asks scrcpy for a lower `max_size` and `max_fps` while it is a grid tile.
-- Click a tile to focus it at full size. The focused tile asks for the full stream again; **Back to grid** returns to
-  the reduced layout.
-- Every tile shows its status: **Running**, **Connecting**, **Reconnecting**, **Offline**, **Paused** or an error.
-  Agent cursors and presence badges are still drawn on the tiles.
-- The header shows how many phones are offline. Open screens whose phone disappeared also count as offline.
-- A tile warns when the battery is at or below 20% or the battery temperature is at or above 40 °C. **Check
-  connection** opens connection diagnostics, per-device health and remembered Wi-Fi devices.
-- When a phone drops, its sessions reconnect on their own with the existing watchdog (after 1, 3 and 10 seconds). If
-  the phone stays away, the tile reports offline until it returns.
+The room menu in the top bar saves layouts. **New room** adds one, and each room keeps its own screens and layout. The
+cross deletes a room and its layout; the last one always stays.
 
-## Bulk actions
+Each phone's page shows its connection, whether the screen is on, and its battery.
 
-In Grid view, select several tiles with their checkboxes (or **Select all**), pick a saved macro, and press **Run on
-selected**. Each selected screen runs the macro in parallel, and each run goes through the hub as its own call:
+## Do one thing on several phones
 
-- Its own permission checks apply when an agent or script starts the run; the window's own bulk run counts as you.
-- Each screen takes its own device+display lock, draws its own cursor labelled with the macro's name, and writes its
-  own action log line.
-- Pause (Ctrl+Alt+P) stops the macro steps on every screen.
-- Results stay per screen. A failure on one tile does not stop the others, and the bar reports how many screens ran
-  and which step failed where.
+Press **Many phones** above the canvas and tick the screens, or pick them by connection: All, USB, Wi-Fi or Emulator.
+A button there opens the phones that aren't on the canvas yet.
 
-## Broadcast input
+- **Same input.** Turn on **Send my input to all ticked**. What you tap, scroll or type on one goes to the others. Taps use
+  the relative position on each screen.
+- **Same macro.** Pick a macro and press **Run**. Every phone has its own lock, so the runs don't wait for each other.
 
-Press **Send input to selected** with tiles selected to send your taps, swipes, scrolls, keys and text to every
-selected screen at once. A banner says how many screens receive the input. Taps and swipes are mapped by relative
-position on each screen, and each screen goes through its own device+display lock, cursor and action log line. Press
-the button again to stop broadcasting.
+Phones that are warm or low on battery are listed at the bottom. Pause (Ctrl+Alt+P) stops the macro steps on every screen.
 
-Broadcast input, bulk macro runs and the Grid health warnings are built, not yet tested on hardware.
+To run a macro at set times, open **Schedule** on the **Macros** page and tick the phones. Scripts and agents can send the
+same input with `broadcast_input`.
+
+Everything on this page is built, not yet tested on hardware.
 
 Macros themselves are described in [Macros](../macros/). The HTTP API is described in [Script API](../script-api/),
 including the room endpoints.
-
-Macros themselves are described in [Macros](../macros/). The HTTP API is described in [Script API](../script-api/),
-including the new room endpoints.
 
 ## Limits
 
 - Virtual displays need Android 10 or later. Older devices fall back to the main screen.
 - Some apps refuse to run on virtual displays; Ghosthands falls back to the main screen with a message instead.
-- A bulk run uses the selected macro on each selected screen; it does not reorder steps between screens or wait for
-  one screen to finish before starting the next.
 
 Next: [Architecture](../architecture/).

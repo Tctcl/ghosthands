@@ -29,7 +29,7 @@ pip install ./packages/sdk-python
 ## Token and caller name
 
 The SDK cannot read the token from Ghosthands' encrypted store. Copy the shared token or a named token from the
-**Agents** card in the app and pass it to the client, or set the `GHOSTHANDS_TOKEN` environment variable. A named token
+**Settings**, **Agents and permissions**, and pass it to the client, or set the `GHOSTHANDS_TOKEN` environment variable. A named token
 fixes the caller name and colour and shows as verified; the `agent` option is ignored for it.
 
 Set the caller name for a shared token with the `agent` option (TypeScript) or `agent` argument (Python). The client
@@ -72,7 +72,7 @@ ghosthands-run --macro "Order coffee" --serial SERIAL1 --junit reports/ghosthand
 ghosthands-run nightly.json tests/login-flow.mjs
 ```
 
-It needs the app open and a token from the Agents card or `GHOSTHANDS_TOKEN`. Test files export a default function
+It needs the app open and a token from the agent settings or `GHOSTHANDS_TOKEN`. Test files export a default function
 `(gh, context)` or an array of `{ name, run }` cases. Options include `--macro` (repeatable), `--serial`, `--junit`,
 `--token`, `--base-url`, `--agent`, `--timeout-ms` and `--help`. JSON files can hold one exported macro, a list of
 macro names, or `{ "macros": [...] }`. The runner is built, not yet tested on hardware.
@@ -119,7 +119,7 @@ Both clients raise `GhosthandsError` with a `code`, the HTTP `status` when there
 says what to do next. The common cases:
 
 - **Ghosthands is not running:** code `unreachable`. Start the app and check the port.
-- **Wrong or missing token:** code `unauthorized`. Copy the token from the Agents card again.
+- **Wrong or missing token:** code `unauthorized`. Copy the token from the agent settings again.
 - **Permission prompt still open:** code `permission_pending`. Answer the prompt in Ghosthands, then retry.
 - **Paused, denied, held or waiting for a click:** codes `paused`, `denied`, `held_by_user` and `needs_user`.
   `held_by_user` means the user is using the device; retry after two seconds. `needs_user` means the action needs a

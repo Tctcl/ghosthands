@@ -40,11 +40,7 @@ Beim ersten Start führt dich Ghosthands durch eine kurze Einrichtung. Sie sucht
 und fragt, ob du teilen willst, wie du die App nutzt. Fehlt adb unter Windows, kannst du es dort mit einem Klick von
 Google laden, nachdem du die Bedingungen gesehen hast.
 
-Danach zeigt eine Schritt-für-Schritt-Hilfe die obere Leiste, den Modus-Wechsler, die Steuerung, Pause, die Werkzeuge
-rund um den Bildschirm, das rechte Panel, den Aktivitätsverlauf und die Einstellungen. Weiter geht es mit **Next**,
-**Back** oder **Skip**, oder mit den Pfeiltasten und Esc. Beim ersten Öffnen eines Modus erscheint eine kurze Tour für diesen Modus, etwa
-Tastenbelegung und Vollbild oder Agenten-Rechte und Pause. Du startest die Hilfe erneut unter **Settings**,
-**General**, **Show the guide again** oder über den Hilfe-Button in der oberen Leiste.
+Du öffnest die Einrichtung erneut unter **Settings**, **General**, **Show setup again**.
 
 :::note
 Getestet auf einem Pixel 7 Pro und dem Android-Emulator (2026-12-21): Live-Bildschirm, Tippen, Scrollen,
@@ -54,7 +50,7 @@ mit automatischer Wiederverbindung, sind gebaut, aber noch nicht auf echten Ger�
 
 ## 3. Bildschirm öffnen
 
-Klick auf ein Gerät. Ghosthands kopiert den Server von scrcpy aufs Handy, startet ihn und zeigt den Bildschirm.
+Klick links auf das Handy und wähle einen Bildschirm. Ghosthands kopiert den Server von scrcpy aufs Handy, startet ihn und zeigt den Bildschirm.
 Auf einem echten Handy dauert das einen Moment, auf einem Emulator kann das erste Bild bis zu etwa 20 Sekunden
 brauchen.
 
@@ -78,26 +74,46 @@ Klick einmal auf den Bildschirm, damit er die Tastatur bekommt. Dann gilt:
 
 Die Zwischenablagen werden nie von selbst abgeglichen. Text wandert nur, wenn du Strg+V, Strg+C oder Strg+X drückst.
 
-Der Handy-Bildschirm passt sich dem Fenster an und behält dabei sein Seitenverhältnis.
+Der Handy-Bildschirm passt sich seinem Panel an und behält sein Seitenverhältnis. An der Ecke änderst du die Größe des
+Panels.
 
-- **Rotate** dreht das Handy: automatisch, Hochformat, Querformat oder jeweils auf den Kopf gestellt.
-- **Fullscreen** zeigt nur den Handy-Bildschirm und eine kleine Leiste zum Beenden, Drehen und Pausieren. Mit **Esc**
-  oder **F11** kommst du zurück.
-- **Pop out** öffnet das Handy in einem eigenen kleinen Fenster, das auf Wunsch immer im Vordergrund bleibt. Schließt
-  du es, erscheint das Handy wieder im Hauptfenster.
+- Das Dreh-Menü unter dem Bildschirm stellt das Handy auf automatisch, Hochformat, Querformat oder auf den Kopf.
+- **F11** schaltet das Vollbild ein und aus.
+- **Pop out window** in den Einstellungen des Panels holt das Handy in ein eigenes kleines Fenster, das auf Wunsch immer
+  im Vordergrund bleibt.
+
+Geht der Handy-Bildschirm aus, sagt Ghosthands das und bietet **Turn on screen** an. Das Bild kommt von selbst zurück.
+Das ist auf einem Pixel 7 Pro getestet, ab 0.1.0-alpha.4.
+
+### Tastenkürzel
+
+| Tasten     | Was passiert                                                      |
+| ---------- | ----------------------------------------------------------------- |
+| Strg+K     | Öffnet die Befehlsleiste, die jede Aktion findet                  |
+| Strg+Alt+A | Zeigt oder versteckt die Agenten-Seitenleiste                     |
+| Strg+Alt+P | Pausiert Agenten, Makros und Skripte oder lässt sie weitermachen  |
+| Strg+Alt+T | Übernimmt das gewählte Handy oder gibt es frei                    |
+| Strg+Alt+N | Verbindet ein Handy                                               |
+| Strg+,     | Öffnet die Einstellungen                                          |
+| F11        | Schaltet das Vollbild ein oder aus                                |
+
+Unter **Settings**, **Shortcuts** kannst du sie ändern oder entfernen. Nur die Pause behält immer eine Taste. Du kannst
+auch eigene anlegen, die ein Makro starten, einen Text tippen oder den Agenten fragen. Texte liegen unverschlüsselt auf
+deinem PC, nimm sie also nicht für Passwörter. Eigene Tastenkürzel sind gebaut, aber noch nicht auf echten Geräten
+getestet.
 
 ## 5. Wenn etwas schiefgeht
 
 Bricht die Verbindung ab, siehst du, was passiert ist, und kannst mit **Try again** neu verbinden. Beim Schließen
 stoppt Ghosthands den Server auf dem Handy und entfernt die adb-Portweiterleitung, die es angelegt hat.
 
-Klick in der Seitenleiste oder in der Raster-Ansicht auf **Check connection**. Dort findest du:
+Klick links auf das Handy und öffne seine **Device page**:
 
-- häufige Verbindungsprobleme und was du dagegen tun kannst,
-- den Zustand jedes Geräts: Verbindung, Akku und ob der Bildschirm an ist,
-- gemerkte WLAN-Geräte. Die automatische Verbindung kannst du abschalten, und du kannst Geräte entfernen.
+- **Doctor** prüft die Verbindung und die Einstellungen des Handys und schlägt Lösungen vor.
+- **Overview** zeigt Verbindung, Bildschirm und Akku.
 
-Die Verbindungsprüfung ist gebaut, aber noch nicht auf echten Geräten getestet.
+Gemerkte WLAN-Handys stehen im Fenster **Connect**. Dort kannst du die automatische Verbindung abschalten oder ein Handy
+vergessen.
 
 Bleibt ein Bildschirm schwarz, blockiert die App möglicherweise Screenshots mit `FLAG_SECURE`. Das ist bei
 Banking-Apps und manchen DRM-Videos normal. Unter [Geschützte Bildschirme](../secure-screens/) steht, was möglich ist
@@ -109,8 +125,8 @@ Deutsch.
 
 ## 6. Agent verbinden
 
-Wenn ein MCP-Client das Handy nutzen soll, öffne in Ghosthands **Agents**, kopiere URL und Token und nutze
-**Configure agents** oder trag den Client von Hand ein. Auf der Seite [Agent verbinden](../agents/) stehen
+Klick links auf **Agent**, um mit einem Agenten zu chatten, der auf diesem PC installiert ist. Soll ein anderer
+MCP-Client das Handy nutzen, öffne **Settings**, **Agents and permissions**. Auf der Seite [Agent verbinden](../agents/) stehen
 Einrichtung, Rechte und die Tools, die der Agent bekommt.
 
 Weiter mit: [Agent verbinden](../agents/).

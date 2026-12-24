@@ -15,9 +15,20 @@ Cursor, Aktionsprotokoll, benannte Tokens, dauerhafte Freigaben, QA-Tools, Zwisc
 Stdio-Bridge sind gebaut, aber noch nicht auf echten Geräten getestet.
 :::
 
-## Die Agents-Karte
+## Chatten in der Seitenleiste
 
-Öffne in Ghosthands **Agents**. Die Infokarte zeigt, was ein Client braucht:
+Klick links auf **Agent** oder drück Strg+Alt+A. Rechts öffnet sich ein Chat, neben dem, was du gerade offen hast. Bitte
+um etwas, und der Agent arbeitet auf deinen verbundenen Handys. Blendest du die Seitenleiste aus, arbeitet er weiter.
+
+Wer antwortet, wählst du einmal unter **Settings**, **Agents and permissions**, im Bereich **Agent in the sidebar**:
+OpenCode, Claude Code, Gemini oder Codex. Der Agent muss auf diesem PC installiert sein und nutzt sein eigenes Konto und
+Modell.
+
+Die Seitenleiste ist neu in 0.1.0-alpha.4. Eine vollständige Antwort darin ist noch nicht getestet.
+
+## Einen Agenten von außen verbinden
+
+Läuft der Agent in seinem eigenen Fenster, öffne **Settings**, **Agents and permissions**. Dort findest du:
 
 - **MCP-URL:** `http://127.0.0.1:47110/mcp`. Setze `GHOSTHANDS_MCP_PORT` vor dem Start von Ghosthands, um einen
   anderen Port zu nutzen.
@@ -25,17 +36,16 @@ Stdio-Bridge sind gebaut, aber noch nicht auf echten Geräten getestet.
   ersetzt du es. Das alte Token funktioniert danach sofort nicht mehr; benannte Tokens funktionieren weiter.
   Ghosthands bewahrt das Token im Datenordner der App auf, verschlüsselt mit dem sicheren Speicher des
   Betriebssystems, wenn es ihn gibt. Gib es nicht weiter: Wer das Token hat, kann als Agent handeln.
-- **Benannte Tokens:** Lege ein Token mit einem Namen wie `nightly-check` an. Jedes bekommt eine eigene Farbe, ein
-  Erstelldatum und ein eigenes Geheimnis und wird wie das gemeinsame Token gespeichert. Pro Token gibt es **Show**,
-  **Copy** und **Revoke**. Eine Anfrage mit einem benannten Token nutzt diesen festen Namen und diese Farbe statt
-  `X-Ghosthands-Agent` oder `set_nickname` und erscheint in der Agentenliste, in Rechte-Abfragen und in der Aktivität
-  als **verified**.
+- **Benannte Tokens:** Füge einen Agenten von außen mit einem Namen wie `nightly-check` hinzu und klick auf **Create
+  token**. Das Token wird nur einmal angezeigt, kopier es also gleich. Eine Anfrage mit einem benannten Token nutzt
+  diesen festen Namen und seine Farbe statt `X-Ghosthands-Agent` oder `set_nickname` und erscheint in Rechte-Abfragen
+  und in der Aktivität als **verified**.
 
-## Configure agents
+## Einen Client einrichten
 
-Klick auf **Configure agents** und wähle deinen Client: Claude Code, Codex, OpenCode, Cursor, VS Code, Gemini CLI
-oder Claude Desktop. Ghosthands trägt seinen MCP server in die Konfiguration des Clients ein. Bevor es eine
-vorhandene Datei ändert, legt es daneben eine Sicherung als `<file>.ghosthands-backup` an.
+Such auf derselben Seite unter **Supported clients** deinen Client: Claude Code, Codex, OpenCode, Cursor, VS Code,
+Gemini CLI oder Claude Desktop. Ghosthands zeigt, was es in dessen Konfiguration ändern würde. **Write changes**
+speichert es. Bevor es eine vorhandene Datei ändert, legt es daneben eine Sicherung als `<file>.ghosthands-backup` an.
 
 Claude Desktop startet nur lokale Befehle, deshalb schreibt Ghosthands einen Eintrag für die stdio-Brücke, die
 `npx -y ghosthands-mcp` mit `GHOSTHANDS_TOKEN` und `GHOSTHANDS_MCP_URL` startet. Das Brücken-Paket liegt unter
@@ -96,14 +106,16 @@ Setze `GHOSTHANDS_MCP_URL`, wenn Ghosthands einen anderen Port nutzt.
   für Dateien und **notifications** für Benachrichtigungen des Handys. Kamera-Tools fragen
   getrennt nach vorderer Kamera, hinterer Kamera, Mikrofon oder Geräteaudio. Control schließt
   view ein. Beim ersten Mal fragt dich die App. **Allow** gilt, bis die App beendet wird; **Always allow for this
-  device** wird über Neustarts hinweg gespeichert und steht in der Agents-Karte unter **Saved permissions**, wo du es
-  widerrufen kannst. So kannst du ein Skript mit benanntem Token ohne Fenster vorab erlauben. Ein wartender Aufruf
+  device** wird über Neustarts hinweg gespeichert und steht unter **Settings**, **Agents and permissions**, wo
+  du es zurücknehmen kannst. So kannst du ein Skript mit benanntem Token ohne Fenster vorab erlauben. Ein wartender Aufruf
   wartet etwa 50 Sekunden auf deine Antwort, gibt dann zurück und bittet den Agenten, es neu zu versuchen. Die Abfrage
   bleibt offen.
-- **Cursor und Badges.** Während ein Agent arbeitet, zeichnet sein Cursor in seiner Farbe auf der Gerätekachel: ein
-  Ring für einen Tap, eine Spur für einen Wisch. Präsenz-Badges auf der Kachel zeigen, welche Agenten in den letzten
-  zwei Minuten aktiv waren.
+- **Cursor.** Während ein Agent arbeitet, erscheint sein Cursor in seiner Farbe auf dem Panel des Handys: ein Ring beim
+  Tippen, eine Spur beim Wischen. Die Aktivitätsliste zeigt, was jeder Agent getan hat.
 - **Steuerungsmodi.** Jedes Gerät hat einen Steuerungsmodus: **Shared** (Standard, du und berechtigte Agenten dürfen handeln), **You** (nur du: Agenten werden mit `held by user` abgelehnt, bis du freigibst) und **Agent** (Agenten dürfen handeln). Wenn du auf einem Gerät tippst, schreibst, wischst oder einfügst, warten Agenten auf diesem Gerät zwei Sekunden nach deiner letzten Eingabe; Lesen wie Screenshots und `ui_tree` läuft weiter. Ein abgelehnter Aufruf meldet `held by user` und bittet den Agenten, es erneut zu versuchen. Den Modus änderst du im Fenster oder per IPC `control:set`; `control:state` liefert `{ serial, mode, holding }`.
+- **Handys nur ansehen.** Öffne oben das Steuerungsmenü und schalte **Read-only for agents** ein. Agenten und Skripte
+  sehen dann den Bildschirm dieses Handys, können es aber nicht bedienen, Kamera und Mikrofon nicht nutzen und
+  Zwischenablage und Dateien nicht ändern. Das bleibt so, bis du es ausschaltest.
 - **Aktionen, die deinen Klick brauchen.** Ein neues Handy per WLAN koppeln, einen ganzen Handy-Ordner auf den PC kopieren, aus Fastboot neu starten sowie Tokens oder Rechte ändern brauchen jedes Mal einen Klick von dir. Agenten und Skripte sehen diese Aktionen in MCP, Script-API und SDKs, aber ein Aufruf liefert `needs_user` und öffnet eine Abfrage in Ghosthands. Für diese Aktionen gibt es nie **Always allow**.
 - **Pause.** Drück **Strg+Alt+P** oder den Pause-Button, um alle Agenten auf einmal zu pausieren, auch gespeicherte
   Rechte. Aufrufe werden abgelehnt, bis du fortsetzt. Unter **Settings**, **Agents and permissions** kannst du auch
@@ -147,11 +159,14 @@ abgelehnt.
 | `clear_app_data` | Löscht die Daten einer App mit `pm clear`. Braucht control und wird protokolliert.          |
 | `logcat`        | Gibt einmalig die letzten N Logcat-Zeilen zurück, optional gefiltert nach Tag oder App-Paket. Braucht view und streamt nie endlos. |
 | `get_clipboard` / `set_clipboard` | Liest oder setzt die Zwischenablage des Handys, hinter der clipboard-Berechtigung. Die PC-Zwischenablage wird nie gelesen oder geändert. |
-| `start_camera`  | Startet die Handy-Kamera oder den Nur-Ton-Modus, mit Kameraausrichtung, Auflösung, Bildrate und Audiooptionen. Fragt nach Kamera- oder Audio-Berechtigung und zeigt ein Live-Badge mit dem Namen des Aufrufers. |
+| `start_camera`  | Startet die Handy-Kamera oder den Nur-Ton-Modus, mit Kameraausrichtung, Auflösung, Bildrate und Audiooptionen. Fragt nach Kamera- oder Audio-Berechtigung. |
 | `stop_camera`   | Stoppt die laufende Kamera- oder Nur-Ton-Sitzung. Braucht Kamera-Berechtigung und wird protokolliert. |
+| `camera_picture` | Liefert ein Bild von einer laufenden Handy-Kamera. Braucht die Berechtigung für diese Kamera. |
+| `listen` | Nimmt 1 bis 30 Sekunden vom Mikrofon oder vom Ton des Handys auf und liefert eine WAV-Datei. Braucht Audio-Berechtigung, und du siehst es, solange es läuft. |
+| `list_game_profiles` / `play_game` | Listet deine Spielsteuerung auf und nutzt sie mit Namen, auch mehrere Elemente zugleich. Zum Spielen braucht es das Recht zu steuern. |
 | `set_nickname`  | Legt den Namen fest, der in Abfragen, Aktivitätsliste und am Cursor erscheint (nur mit gemeinsamem Token). |
 | `device_health` | Liest Verbindung, Bildschirm- und Akkuzustand für ein Gerät oder alle Geräte, ohne einen Bildschirm zu öffnen. |
-| `start_screen` / `stop_screen` / `set_screen_quality` | Öffnet oder schließt einen Gerätebildschirm im Fenster oder fragt scrcpy nach geringerer Qualität für Grid-Kacheln. |
+| `start_screen` / `stop_screen` / `set_screen_quality` | Öffnet oder schließt einen Gerätebildschirm im Fenster oder fragt scrcpy nach geringerer Bildqualität. |
 | `broadcast_input` | Sendet einen Tap, Wisch, Scroll, eine Taste oder Text an mehrere ausgewählte Bildschirme zugleich. |
 | `update_macro` / `delete_macro` / `export_macro` / `import_macro` | Bearbeitet, löscht, exportiert und importiert gespeicherte Makros. |
 | `list_named_tokens` / `create_named_token` / `revoke_named_token` / `regenerate_token` / `get_token` / `revoke_permission` | Admin-Tools für benannte Tokens, das gemeinsame Token und gespeicherte Rechte. Jeder Aufruf braucht einen Klick von dir. |

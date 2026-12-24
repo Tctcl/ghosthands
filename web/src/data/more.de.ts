@@ -3,9 +3,10 @@ export const moreDe = [
   {
     title: 'Deine Arbeitsfläche',
     items: [
-      { name: 'Alles nebeneinander', text: 'Leg Bildschirme, zusätzliche Bildschirme und Kameras nebeneinander. Jeder Raum behält sein Layout.' },
+      { name: 'Alles nebeneinander', text: 'Leg Bildschirme, zusätzliche Bildschirme und Kameras nebeneinander. Leg so viele Räume an, wie du brauchst, jeder behält sein Layout.' },
       { name: 'Eigenes Fenster und Vollbild', text: 'Hol ein Handy in ein eigenes Fenster.' },
       { name: 'Befehlsleiste', text: 'Strg+K findet jede Aktion.' },
+      { name: 'Eigene Tastenkürzel', text: 'Ändere die Tasten, oder leg ein Kürzel an, das ein Makro startet, einen Text tippt oder den Agenten fragt.' },
       { name: 'Geräte, die du erkennst', text: 'Gib jedem einen Namen, ein Symbol und eine Farbe. Sie bleiben beim Gerät.' },
       { name: 'Dateivorschau', text: 'Sieh dir ein Bild oder eine Textdatei an, bevor du sie kopierst.' },
     ],
@@ -25,7 +26,7 @@ export const moreDe = [
     items: [
       { name: 'Sie fragen, wenn sie festhängen', text: 'Ein Login-Code, eine Auswahl, ein Passwort. Geheime Antworten bekommt nur dieser Agent, und sie werden nie protokolliert.' },
       { name: 'Sehen, was er sah', text: 'Öffne den Screenshot hinter jedem Schritt. Er bleibt nur im Arbeitsspeicher.' },
-      { name: 'Agenten direkt in der App', text: 'OpenCode, Claude Code, Gemini und Codex.' },
+      { name: 'Chatten neben dem Handy', text: 'Wähle einmal OpenCode, Claude Code, Gemini oder Codex und frag dann in der Seitenleiste.' },
       { name: 'Du, beide oder der Agent', text: 'Leg für jedes Gerät fest, wer es bedienen darf.' },
       { name: 'Sie melden sich', text: 'Eine Mitteilung und ein Symbol in der Taskleiste, wenn ein Agent dich braucht.' },
     ],

@@ -48,8 +48,8 @@ Starter nicht auch von Hand dürfte.
 
 ## Aufnehmen in der App
 
-1. Öffne den Modus **Use** und wähle ein Gerät.
-2. Drücke im Panel **Macros** auf **Record**.
+1. Öffne links **Macros** und klick auf **Record a macro**.
+2. Wähle ein Handy und klick auf **Start recording**.
 3. Bediene den Bildschirm des Handys wie gewohnt. Taps, Wische, Tippen und Navigationstasten werden zu
    Schritten. Bei jedem Tap und Wisch merkt sich Ghosthands zusätzlich das Element unter dem Finger als Ziel.
 4. Drücke **Stop recording** und bearbeite die Schritte: nach oben oder unten verschieben, löschen, eine Pause
@@ -63,7 +63,7 @@ von Hand geänderte oder importierte Datei, die nicht zum Schema passt, wird mit
 
 ## Zeitpläne
 
-Der Bereich **Schedules** im Makro-Panel startet ein gespeichertes Makro auf einem oder mehreren gewählten Geräten,
+Der Bereich **Schedule** auf der Seite Macros startet ein gespeichertes Makro auf einem oder mehreren gewählten Geräten,
 entweder täglich zu einer Uhrzeit oder alle N Minuten (1 bis 1440). Schalte einen Zeitplan in der Liste ein oder aus
 oder lösche ihn. Zeitpläne laufen nur, solange Ghosthands offen ist, gehen durch dieselbe Hub-Sperre, denselben
 Cursor und dasselbe Aktionsprotokoll wie ein manueller Lauf und pausieren, wenn alle Agenten pausiert sind.

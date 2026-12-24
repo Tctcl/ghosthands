@@ -6,12 +6,13 @@ sidebar:
   label: Spiele
 ---
 
-Der Modus Games macht aus den Bedienelementen eines Handy-Spiels Tasten und ein Gamepad am PC. Lege Bedienelemente
+Mit der Spielsteuerung spielst du Handy-Spiele am PC mit Tasten, Maus oder Gamepad. Lege Bedienelemente
 über den Handy-Bildschirm, belege jedes mit einer Taste oder einem Gamepad-Button oder einer Achse und spiele im
-Fenster. Die Eingabe geht direkt an den Touchscreen des Handys; sie ist deine eigene Eingabe, keine Agenten-Aktion.
+Fenster. Die Eingabe geht direkt an den Touchscreen des Handys.
 
 :::note
-Status: **Gebaut, noch nicht auf echten Geräten getestet.**
+Status: **Gebaut.** Auf dem Android-Emulator getestet (2026-12-24), noch nicht auf einem echten Handy. Braucht
+0.1.0-alpha.5 oder neuer.
 :::
 
 ## Bedienelemente
@@ -35,52 +36,51 @@ Software.
 
 ## Ein Profil bearbeiten
 
-1. Öffne **Games** und wähle links ein Gerät. Das Panel zeigt das aktuelle App-Paket, das vom Handy gelesen wird.
+1. Öffne das Spiel im Panel des Handys und wähle im Einstellungsmenü des Panels **Game controls**. Du findest sie auch in
+   der Befehlsleiste (Strg+K). Die Seitenleiste zeigt, welche App auf dem Handy offen ist.
 2. Drück **New profile** und gib das Paket der App (zum Beispiel `com.example.game`) und einen Namen ein. Du kannst
    auch ein vorhandenes Profil aus der Liste wählen.
-3. Wechsle zu **Edit controls** und füge Tap points, Joysticks, Swipes, Mouse look oder Repeat taps hinzu.
+3. Wechsle zu **Mapping** und füge Tap points, Joysticks, Swipes, Mouse look oder Repeat taps hinzu.
 4. Zieh ein Bedienelement auf dem Handy-Bildschirm, um es zu verschieben. Zieh den Kreis am Ende eines Swipes, um
    seinen Endpunkt zu verschieben. Wähle ein Element aus, um es umzubenennen, Tasten oder Gamepad-Eingaben zu binden und
    Radius, Totzone, Zeit, Empfindlichkeit oder Abstand zu ändern.
 5. Wähle optional eine **Preferred orientation** für das Profil: Auto, Portrait, Landscape, Reverse portrait oder
-   Reverse landscape. Sie wird auf das Handy angewendet, sobald das Profil im Modus Games genutzt wird.
+   Reverse landscape. So dreht sich das Handy, während du spielst.
 6. Drück **Save profile**. Das Profil wird als JSON-Datei mit dem Paketnamen im Ordner `games` im Datenordner von
    Ghosthands gespeichert.
 
-**Import profile** öffnet eine JSON-Datei, prüft sie gegen das Profil-Schema und speichert sie. **Export profile**
+**Import** öffnet eine JSON-Datei, prüft sie gegen das Profil-Schema und speichert sie. **Export**
 schreibt das gewählte Profil in eine JSON-Datei deiner Wahl. Beides nutzt Dateien auf deinem PC, ohne Netzwerk.
 
 ## Spielen
 
-Wechsle zu **Play**. Die Bedienelemente werden blass über dem Handy-Bildschirm gezeichnet, damit du sie siehst,
+Geh zurück zum Tab **Profile**. Die Bedienelemente werden blass über dem Handy-Bildschirm gezeichnet, damit du sie siehst,
 ohne das Spiel zu verdecken. Drück die belegten Tasten oder nutze das Gamepad; aktive Elemente werden hervorgehoben.
 Hat das Profil ein Mouse-look-Element, klick auf den Bildschirm, um die Maus zu sperren. **Esc** oder die belegte Taste
 des Mouse-look-Elements gibt die Maussperre wieder frei.
 
-Das Handy wird immer im eigenen Seitenverhältnis in die Bühne eingepasst, sodass das Video nie Panels,
-Seitenleiste oder Timeline verdeckt. Die Schaltfläche **Rotate** auf der Bühne und im Games-Panel stellt das
-Handy auf Auto, Portrait oder Landscape, die umgekehrten Varianten stehen im selben kleinen Menü. Sie nutzt die
-Rotationseinstellungen von Android über adb.
+**Input test** zeigt, welche Tasten, Knöpfe und Achsen ankommen. Unter **Versions** im Tab Profile holst du einen
+früheren Stand zurück.
 
-Für Spiele füllt **Fullscreen** den Bildschirm nur mit der Bühne. Beweg die Maus, um die kleine Leiste zum Beenden,
-Drehen und Pausieren einzublenden; Präsenz-Badges von Agenten bleiben sichtbar. **Esc** oder **F11** beendet den
-Vollbildmodus. Ist im Modus Games die Maus gesperrt, gibt das erste **Esc** den Mauszeiger frei und ein zweites **Esc**
-beendet den Vollbildmodus. Mit **Pop out** öffnet sich das Handy in einem eigenen kleinen Fenster; beim Größe
-ändern bleibt das Seitenverhältnis erhalten, eine Option hält das Fenster über anderen Fenstern, und beim Schließen
-kehrt die Bühne ins Hauptfenster zurück. Tasten, Gamepad-Eingabe und Agenten-Cursor funktionieren dort weiter.
+**F11** füllt den Bildschirm. Ist die Maus gesperrt, gibt **Esc** sie zuerst frei. **Pop out window** holt das Handy in ein
+eigenes kleines Fenster, und deine Spielsteuerung funktioniert auch dort.
 
-Agenten werden im Modus Games nicht versteckt. Ihre Cursor, Präsenz-Badges und Rechte-Abfragen erscheinen wie gewohnt
-über dem Bildschirm, und **Pause agents** (oder Strg+Alt+P) stoppt weiterhin alle Agenten. Deine eigene Spieleingabe
-ist von den Agenten getrennt und funktioniert weiter, während Agenten pausiert sind.
+Deine eigene Eingabe ist von den Agenten getrennt und läuft weiter, während Agenten pausiert sind.
+
+## Agenten, die spielen
+
+Ein Agent kann die Bedienelemente nutzen, die du angelegt hast, und zwar mit ihrem Namen. `list_game_profiles` listet
+sie auf, und `play_game` drückt mehrere zugleich, etwa den Joystick halten und dabei springen, bis zu 30 Sekunden pro
+Aufruf. Dafür braucht er das Recht, das Handy zu steuern. Dieselben Züge können auch ein Schritt in einem
+[Makro](../macros/) sein. Das ist bisher nur auf dem Android-Emulator getestet.
 
 ## Grenzen
 
-- Makros für Spielelemente und MCP-Tools für spielende Agenten gibt es noch nicht. Der Modus Games verarbeitet derzeit
-  deine eigene Eingabe über Tastatur, Maus und Gamepad.
+- Manche Online-Spiele verbieten Tastenbelegungen. Sieh vorher in die Regeln des Spiels.
 - Profile gehören zum App-Paket, nicht zum Gerät. Dasselbe Paket auf zwei Handys teilt sich also ein Layout.
 - Ein Profil mit einem Bedienelement ohne Bindung lässt sich nicht speichern. Füge zuerst eine Taste oder
   Gamepad-Bindung hinzu.
 - Mouse look braucht einen Klick auf den Handy-Bildschirm, um die Maus zu sperren. Ein Browser kann die Anfrage
   ablehnen, wenn das Fenster nicht fokussiert ist.
 
-Weiter mit: [Architektur](../architecture/).
+Weiter mit: [Räume und viele Handys](../rooms-and-many-phones/).

@@ -8,11 +8,10 @@ sidebar:
 
 This guide is for a phone whose screen and touch are broken and whose USB debugging was never turned on. The route is keyboard-first: plug in an OTG keyboard, get past the lock screen blind, use voice and TalkBack to reach Developer options, turn on Wireless debugging, pair over Wi-Fi, and copy files off from the PC. No step needs you to see the phone screen.
 
-Ghosthands helps with pairing, identifying the phone in fastboot, rehearsing the key sequence on an emulator twin and copying files off. It does not bypass the lock screen, remove a Google account or decrypt a phone without its PIN, pattern or password.
+Ghosthands leads you through it in seven steps: it identifies the phone in fastboot, lets you rehearse the keys on an emulator twin, pairs over Wi-Fi and copies the files. It does not bypass the lock screen, remove a Google account or decrypt a phone without its PIN, pattern or password.
 
 :::note
-Status: the Rescue tools are **Built, not yet tested on hardware**. The seven-step Rescue panel and QR pairing in the
-Connect wizard are built, not yet tested on hardware.
+Status: **Built, not yet tested on hardware.** Nobody has rescued a real broken phone with it so far.
 :::
 
 ## What you need
@@ -56,7 +55,7 @@ TalkBack supports an external keyboard on Android 12 and later. The common keys 
 | Alt+Enter                | Activate the focused item                          |
 | Alt+Backspace or Escape  | Go back                                            |
 
-Shortcuts vary by Android version, phone maker and TalkBack version. Check TalkBack's own Keyboard shortcuts page in its settings when a key does nothing. In Ghosthands Rescue mode the rehearsal screen sends keys through scrcpy's UHID keyboard, so Alt shortcuts work without changing the PC keyboard layout.
+Shortcuts vary by Android version, phone maker and TalkBack version. Check TalkBack's own Keyboard shortcuts page in its settings when a key does nothing.
 
 ### Voice commands and Gemini caveats
 
@@ -68,23 +67,33 @@ Voice can open apps and start settings pages, but it is not a reliable screen re
 - If the phone's microphone is broken, PC text-to-speech in Ghosthands can speak voice steps through the PC speaker near the phone. PC speech is optional and detected only when Windows PowerShell or Linux espeak-ng or spd-say is present.
 - Voice is a helper, not a guarantee. Keyboard navigation with TalkBack is the part you can record and repeat.
 
-## The Rescue panel
+## Seven guided steps
 
-Rescue mode is a seven-step panel beside the centre stage. One step shows at a time, with its checkpoint text, **Back**
-and **Next** buttons and a progress bar. Click any step in the list to jump to it.
+Open the **Connect** window and press **Broken screen or touch**. It is also in the command bar (Ctrl+K). One step shows
+at a time, with a checkpoint, **Back** and **Next**. Click any step in the list to jump to it.
 
 1. **What is wrong.** Check that the phone charges, wakes on a key and still responds. Pattern locks and encrypted phones
    still need the phone's PIN or password.
 2. **Identify via fastboot.** Power the phone off, hold Power and Volume down, connect it by USB and click **Identify**.
 3. **Build the twin.** Create the Android emulator twin from the SDK and Play Store image that matches the phone.
-4. **Rehearse.** Record keys and checkpoints on the twin's screen on the centre stage.
+4. **Rehearse.** Record keys and checkpoints on the twin's screen.
 5. **Type it on your phone.** Pick the phone to work on, run the saved macro and export printable instructions.
 6. **Pair over Wi-Fi.** Pair with the phone's IP address, pairing port, 6-digit code and connect port.
 7. **Copy files.** Pick folders under `/sdcard`, choose a PC folder and copy with progress.
 
-The centre stage shows the twin's screen during rehearsal and the real phone once it is ready. With no screen yet, it
-shows a phone outline with the current step. The Rescue panel reuses the same main-process pairing, fastboot, emulator,
-speech and file-copy code as before.
+The large picture shows the twin while you rehearse, and the real phone once it is connected.
+
+## Rescue on the phone's page
+
+Click the phone in the left rail, open its **Device page** and choose **Rescue**. It works once the phone is connected
+with debugging allowed. The page has four steps:
+
+1. **Unlock with saved PIN.** Types the PIN for you, if you saved it in Ghosthands before.
+2. **Mirror screen.** Opens the phone's screen on your PC.
+3. **Back up photos.** The photo, camera and video folders are selected for you.
+4. **Pull files.** Choose any folders under `/sdcard`.
+
+A phone that can't be reached, or has no usable screen, opens on this page by itself.
 
 ## Pair over Wi-Fi in Ghosthands
 
@@ -93,16 +102,16 @@ pairing. On Android 11 or later, open Wireless debugging, choose **Pair device w
 the phone. Ghosthands watches `adb mdns services` for the `_adb-tls-pairing` service that matches the QR name, pairs with
 the QR password, then connects through `_adb-tls-connect`.
 
-You can also pair with a code from either the Connect wizard or Rescue step 6:
+You can also pair with a code:
 
-1. Open the **Connect** wizard's **Wireless** tab, or **Rescue** mode in Ghosthands.
-2. Click **Pair over Wi-Fi** in Rescue, or open **Use a pairing code instead** in the Connect wizard.
+1. Open the **Connect** window's **Wireless** tab.
+2. Open **Use a pairing code instead**.
 3. Enter the IP address shown on the phone, the pairing port and the 6-digit pairing code from Pair with code.
 4. Enter the connect port from the main Wireless debugging screen. Android usually shows a different port from the pairing port.
 5. Click **Pair and connect**. Ghosthands runs `adb pair` with an argument array and a timeout, then `adb connect` on the connect port. On success the phone appears in the device list as a Wi-Fi device.
 
 Ghosthands remembers each Wi-Fi device it connects and reconnects it automatically when the connection drops. Open
-**Check connection** in the sidebar or Grid view, or the Remembered Wi-Fi devices list in the Connect wizard, to turn
+the Remembered Wi-Fi devices list in the **Connect** window to turn
 reconnect off or on, forget a device, or see its last connection time and last error. Remembered Wi-Fi devices and
 automatic reconnect are built, not yet tested on hardware.
 
@@ -121,8 +130,8 @@ You can read the model, codename, bootloader version and slot without the screen
 
 1. Power the phone off.
 2. Hold Power and Volume down together until the bootloader screen appears. Android may show a small menu or a logo.
-3. Connect the phone to the PC by USB and click **Identify** in Rescue mode. Ghosthands runs `fastboot devices` and `fastboot getvar all` with the fastboot binary that sits next to adb in the same platform-tools folder.
-4. The Rescue panel shows the model for common Pixel codenames, the bootloader version and the current slot.
+3. Connect the phone to the PC by USB and click **Identify** in step 2. Ghosthands runs `fastboot devices` and `fastboot getvar all` with the fastboot binary that sits next to adb in the same platform-tools folder.
+4. Ghosthands shows the model for common Pixel codenames, the bootloader version and the current slot.
 
 To leave the bootloader and start Android again, run `fastboot reboot` or click **Reboot phone**. If fastboot is not next to adb, install the full Android SDK Platform-Tools package, or set `ADB_PATH` to platform-tools' adb so fastboot is found in the same folder.
 
@@ -131,14 +140,14 @@ To leave the bootloader and start Android again, run `fastboot reboot` or click 
 Trying the route on the dead phone by memory is slow. Ghosthands can create an Android emulator matching the phone's Android version and Pixel hardware profile:
 
 1. Identify the phone in fastboot so Ghosthands knows the codename, or skip this and use the generic Pixel profile.
-2. Install the matching Play Store system image. If it is missing, Rescue mode shows the exact command, for example:
+2. Install the matching Play Store system image. If it is missing, step 3 shows the exact command, for example:
 
    ```sh
    sdkmanager "system-images;android-33;google_apis_playstore;x86_64"
    ```
 
 3. Click **Create and start twin**. Ghosthands finds the Android SDK from `ANDROID_HOME`, `ANDROID_SDK_ROOT`, `%LOCALAPPDATA%\Android\Sdk` on Windows or `~/Android/Sdk` on Linux, runs `avdmanager create avd` with the Pixel profile and the `google_apis_playstore` image, and starts the emulator with the emulator binary.
-4. In **Rehearse**, press **Record** and use the twin's screen on the centre stage with the keyboard. The keys go through scrcpy's UHID keyboard, which also works on the lock screen. Press **Add checkpoint** to record the text you expect to see or hear, such as `Developer options`, and **Add voice step** for a command such as `Hey Google, open developer options`.
+4. In **Rehearse**, press **Record** and use the twin's screen with the keyboard. The keys go through scrcpy's UHID keyboard, which also works on the lock screen. Press **Add checkpoint** to record the text you expect to see or hear, such as `Developer options`, and **Add voice step** for a command such as `Hey Google, open developer options`.
 5. Save the macro, then in **Type it on your phone** click **Export instructions** to get printable Markdown or HTML. Take that printout to the dead phone and type the same keys.
 
 Checkpoints are checked against the screen's accessibility tree when a macro runs. If the expected text is not visible, the macro stops and reports which step failed. Voice steps are spoken on the PC when text-to-speech is available; otherwise the exported instructions tell you what to say.
@@ -147,10 +156,11 @@ Checkpoints are checked against the screen's accessibility tree when a macro run
 
 Once the phone is connected over USB or Wi-Fi with debugging authorized:
 
-1. In Rescue step 7, **Copy files**, use the phone picked in **Type it on your phone**.
+1. Go to step 7, **Copy files**, or open **Rescue** on the phone's page.
 2. Select folders such as DCIM, Pictures, Download, Documents or WhatsApp media under `/sdcard`.
 3. Click **Choose PC folder** and pick where the copy should go.
-4. Click **Copy files off**. Ghosthands runs `adb pull` for each selected folder, shows progress folder by folder and finishes with a summary of pulled files and any failures.
+4. Start the copy. Ghosthands runs `adb pull` for each selected folder and finishes with a
+   summary of pulled files and any failures.
 
 Nothing is deleted or changed on the phone. Ghosthands never runs a delete command. If a folder is large, the copy can take a long time; keep the phone connected and awake and keep the PC on the same network.
 
@@ -163,7 +173,7 @@ Nothing is deleted or changed on the phone. Ghosthands never runs a delete comma
 - **Wireless debugging needs Android 11 or later.** On older Android, enable USB debugging instead and use a USB cable; that also needs the screen or TalkBack to accept the prompt.
 - **Some makers restrict OTG on the lock screen or hide Developer options.** Results vary by phone and Android build. A Google Pixel has the most predictable route.
 - **Voice assistants change.** Assistant and Gemini screens, wording and restrictions differ by region, language, account and update. Treat voice commands as optional help.
-- **Fastboot is read-only here.** Rescue mode identifies the phone and can reboot it. It does not flash images, change slots, wipe data or bypass a locked bootloader.
+- **Fastboot is read-only here.** Ghosthands identifies the phone and can reboot it. It does not flash images, change slots, wipe data or bypass a locked bootloader.
 - **A dead screen still needs charging and a working port.** If the USB port is also broken, a wireless charger powers the phone but OTG and adb need a working USB connection.
 
 Next: [adb and platform-tools](../adb/).

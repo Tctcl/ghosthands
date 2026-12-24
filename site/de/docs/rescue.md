@@ -8,11 +8,11 @@ sidebar:
 
 Diese Anleitung ist für ein Handy, dessen Bildschirm und Touch nicht mehr funktionieren und bei dem USB-Debugging nie eingeschaltet war. Der Weg führt über die Tastatur: OTG-Tastatur anstecken, blind über den Sperrbildschirm kommen, mit Sprache und TalkBack zu den Entwickleroptionen gelangen, Wireless Debugging einschalten, über WLAN koppeln und die Dateien vom PC herunterkopieren. Kein Schritt braucht den Handybildschirm.
 
-Ghosthands hilft beim Koppeln, beim Erkennen des Handys im Fastboot-Modus, beim Üben der Tastenfolge auf einem Emulator-Zwilling und beim Herunterkopieren der Dateien. Ghosthands umgeht keinen Sperrbildschirm, entfernt kein Google-Konto und entschlüsselt kein Handy ohne PIN, Muster oder Passwort.
+Ghosthands führt dich in sieben Schritten hindurch: Es erkennt das Handy im Fastboot, lässt dich die Tasten auf einem Emulator-Zwilling üben, koppelt über WLAN und kopiert die Dateien. Ghosthands umgeht keinen Sperrbildschirm, entfernt kein Google-Konto und entschlüsselt kein Handy ohne PIN, Muster oder Passwort.
 
 :::note
-Status: Die Rettungswerkzeuge sind **Gebaut, noch nicht auf echten Geräten getestet**. Das siebenstufige Rescue-Panel und das
-QR-Koppeln im Connect-Assistenten sind gebaut, aber noch nicht auf echten Geräten getestet.
+Status: **Gebaut, noch nicht auf echten Geräten getestet.** Ein wirklich kaputtes Handy hat damit bisher
+niemand gerettet.
 :::
 
 ## Was du brauchst
@@ -29,7 +29,7 @@ QR-Koppeln im Connect-Assistenten sind gebaut, aber noch nicht auf echten Gerät
 1. Lade das Handy eine Weile und prüfe, ob es beim Start noch vibriert oder ein Geräusch macht.
 2. Stecke die Tastatur mit dem OTG-Adapter ans Handy. Viele Handys wachen auf, wenn du eine Taste drückst. Hat die Tastatur eine Caps-Lock- oder Num-Lock-Leuchte, prüfe, ob sie angeht. Dann hat die Tastatur Strom.
 3. Unter Android wecken Leertaste oder Eingabetaste das Handy oft, und die PIN mit Eingabetaste kann den Sperrbildschirm öffnen. Achte auf Vibration oder einen Bestätigungston. Viele Handys nehmen Tastatureingaben auf dem Sperrbildschirm erst an, nachdem das Handy geweckt wurde. Drück notfalls zuerst die Power-Taste.
-4. Ein Mustersperre lässt sich in der Regel nicht mit der Tastatur eingeben. Nutzt das Handy ein Muster ohne PIN-Ausweichlösung, endet der Tastaturweg hier.
+4. Eine Mustersperre lässt sich in der Regel nicht mit der Tastatur eingeben. Nutzt das Handy ein Muster ohne PIN-Ausweichlösung, endet der Tastaturweg hier.
 
 ## Der Weg mit der OTG-Tastatur
 
@@ -56,7 +56,7 @@ TalkBack unterstützt ab Android 12 eine externe Tastatur. Die üblichen Tasten 
 | Alt+Eingabe                | Das fokussierte Element aktivieren                 |
 | Alt+Rücktaste oder Escape  | Zurück                                             |
 
-Die Kürzel unterscheiden sich je nach Android-Version, Hersteller und TalkBack-Version. Prüfe in den Einstellungen von TalkBack die Seite zu den Tastenkürzeln, wenn eine Taste nichts tut. Im Übungsbildschirm des Rescue-Modus sendet Ghosthands die Tasten über die UHID-Tastatur von scrcpy, deshalb funktionieren Alt-Kürzel unabhängig vom Tastaturlayout des PCs.
+Die Kürzel unterscheiden sich je nach Android-Version, Hersteller und TalkBack-Version. Prüfe in den Einstellungen von TalkBack die Seite zu den Tastenkürzeln, wenn eine Taste nichts tut.
 
 ### Sprachbefehle und Gemini-Hinweise
 
@@ -68,25 +68,35 @@ Sprache kann Apps öffnen und Einstellungsseiten starten, ist aber kein zuverlä
 - Ist das Mikrofon des Handys kaputt, kann die Sprachausgabe des PCs in Ghosthands Sprachschritte über den PC-Lautsprecher in der Nähe des Handys sprechen. Die PC-Sprachausgabe ist optional und wird nur erkannt, wenn Windows PowerShell oder unter Linux espeak-ng oder spd-say vorhanden ist.
 - Sprache ist eine Hilfe, keine Garantie. Die Tastaturnavigation mit TalkBack ist der Teil, den du aufnehmen und wiederholen kannst.
 
-## Das Rescue-Panel
+## Sieben geführte Schritte
 
-Der Rescue-Modus ist ein Panel mit sieben Schritten neben der Bühne in der Mitte. Es ist immer ein Schritt sichtbar, mit
-seinem Prüftext, **Back** und **Next** sowie einem Fortschrittsbalken. Klick in der Liste auf einen Schritt, um direkt
-dorthin zu springen.
+Öffne das Fenster **Connect** und klick auf **Broken screen or touch**. Du findest es auch in der Befehlsleiste (Strg+K).
+Es ist immer ein Schritt sichtbar, mit einem Prüfpunkt, **Back** und **Next**. Klick in der Liste auf einen Schritt, um
+direkt dorthin zu springen.
 
 1. **What is wrong.** Prüfe, ob das Handy lädt, auf eine Taste aufwacht und noch reagiert. Mustersperren und
    verschlüsselte Handys brauchen weiterhin die PIN oder das Passwort des Handys.
 2. **Identify via fastboot.** Schalte das Handy aus, halte Power und Lautstärke runter, verbinde es per USB und klick
    auf **Identify**.
 3. **Build the twin.** Erstelle den Android-Emulator-Zwilling aus dem SDK und dem Play-Store-Abbild, das zum Handy passt.
-4. **Rehearse.** Nimm Tasten und Prüfpunkte auf dem Bildschirm des Zwillings in der Mitte auf.
+4. **Rehearse.** Nimm Tasten und Prüfpunkte auf dem Bildschirm des Zwillings auf.
 5. **Type it on your phone.** Wähle das Handy, führe das gespeicherte Makro aus und exportiere druckbare Anweisungen.
 6. **Pair over Wi-Fi.** Koppel mit IP-Adresse, Kopplungsport, 6-stelligem Code und Verbindungsport.
 7. **Copy files.** Wähle Ordner unter `/sdcard`, wähle einen PC-Ordner und kopiere mit Fortschrittsanzeige.
 
-Die Bühne in der Mitte zeigt beim Üben den Bildschirm des Zwillings und nach dem Verbinden das echte Handy. Ohne
-Bildschirm zeigt sie eine Handy-Skizze mit dem aktuellen Schritt. Das Rescue-Panel nutzt denselben Code im
-Hauptprozess für Koppeln, Fastboot, Emulator, Sprache und Dateikopieren wie vorher.
+Das große Bild zeigt beim Üben den Zwilling und nach dem Verbinden das echte Handy.
+
+## Rescue auf der Seite des Handys
+
+Klick links auf das Handy, öffne seine **Device page** und wähle **Rescue**. Das klappt, sobald das Handy verbunden und
+das Debugging erlaubt ist. Die Seite hat vier Schritte:
+
+1. **Unlock with saved PIN.** Tippt die PIN für dich ein, wenn du sie vorher in Ghosthands gespeichert hast.
+2. **Mirror screen.** Öffnet den Handy-Bildschirm am PC.
+3. **Back up photos.** Die Ordner für Fotos, Kamera und Videos sind schon ausgewählt.
+4. **Pull files.** Wähle beliebige Ordner unter `/sdcard`.
+
+Ist ein Handy nicht erreichbar oder hat es keinen nutzbaren Bildschirm, öffnet sich diese Seite von selbst.
 
 ## Über WLAN in Ghosthands koppeln
 
@@ -95,17 +105,16 @@ von Android. Öffne ab Android 11 Wireless Debugging, wähle **Pair device with 
 dem Handy. Ghosthands beobachtet `adb mdns services` nach dem `_adb-tls-pairing`-Dienst mit dem QR-Namen, koppelt mit
 dem QR-Passwort und verbindet sich danach über `_adb-tls-connect`.
 
-Mit Code geht es im Connect-Assistenten oder in Rescue Schritt 6:
+Mit einem Code geht es auch:
 
-1. Öffne in Ghosthands den Tab **Wireless** im **Connect**-Assistenten oder den Modus **Rescue**.
-2. Klick in Rescue auf **Pair over Wi-Fi** oder im Connect-Assistenten auf **Use a pairing code instead**.
+1. Öffne im Fenster **Connect** den Tab **Wireless**.
+2. Klick auf **Use a pairing code instead**.
 3. Gib die IP-Adresse vom Handy, den Kopplungsport und den 6-stelligen Kopplungscode aus Pair with code ein.
 4. Gib den Verbindungsport vom Hauptbildschirm von Wireless Debugging ein. Android zeigt dort meist einen anderen Port als beim Koppeln.
 5. Klick auf **Pair and connect**. Ghosthands führt `adb pair` mit einem Argument-Array und einer Zeitgrenze aus und danach `adb connect` auf dem Verbindungsport. Nach Erfolg erscheint das Handy als WLAN-Gerät in der Geräteliste.
 
 Ghosthands merkt sich jedes WLAN-Gerät, mit dem es sich verbindet, und verbindet es bei einem Abbruch automatisch neu.
-Öffne **Check connection** in der Seitenleiste oder Raster-Ansicht oder die Liste der gemerkten WLAN-Geräte im
-Connect-Assistenten, um die Wiederverbindung aus- oder einzuschalten, ein Gerät zu vergessen oder die letzte
+Öffne die Liste der gemerkten WLAN-Geräte im Fenster **Connect**, um die Wiederverbindung aus- oder einzuschalten, ein Gerät zu vergessen oder die letzte
 Verbindungszeit und den letzten Fehler zu sehen. Gemerkte WLAN-Geräte und die automatische Wiederverbindung sind
 gebaut, aber noch nicht auf echten Geräten getestet.
 
@@ -124,8 +133,8 @@ Modell, Codename, Bootloader-Version und Slot lassen sich ohne Bildschirm ausles
 
 1. Schalte das Handy aus.
 2. Halte Power und Lautstärke runter zusammen gedrückt, bis der Bootloader-Bildschirm erscheint. Android zeigt oft ein kleines Menü oder ein Logo.
-3. Verbinde das Handy per USB mit dem PC und klick im Rescue-Modus auf **Identify**. Ghosthands führt `fastboot devices` und `fastboot getvar all` mit der fastboot-Datei aus, die neben adb im selben platform-tools-Ordner liegt.
-4. Das Rescue-Panel zeigt das Modell für gängige Pixel-Codenamen, die Bootloader-Version und den aktuellen Slot.
+3. Verbinde das Handy per USB mit dem PC und klick in Schritt 2 auf **Identify**. Ghosthands führt `fastboot devices` und `fastboot getvar all` mit der fastboot-Datei aus, die neben adb im selben platform-tools-Ordner liegt.
+4. Ghosthands zeigt das Modell für gängige Pixel-Codenamen, die Bootloader-Version und den aktuellen Slot.
 
 Um den Bootloader zu verlassen und Android zu starten, führ `fastboot reboot` aus oder klick auf **Reboot phone**. Liegt fastboot nicht neben adb, installiere das vollständige Android SDK Platform-Tools-Paket oder setze `ADB_PATH` auf die adb aus platform-tools, damit fastboot im selben Ordner gefunden wird.
 
@@ -134,14 +143,14 @@ Um den Bootloader zu verlassen und Android zu starten, führ `fastboot reboot` a
 Den Weg am defekten Handy aus dem Kopf zu tippen ist mühsam. Ghosthands kann einen Android-Emulator anlegen, der zur Android-Version und zum Pixel-Hardwareprofil des Handys passt:
 
 1. Erkenne das Handy im Fastboot-Modus, damit Ghosthands den Codenamen kennt. Du kannst diesen Schritt auch überspringen und das allgemeine Pixel-Profil nutzen.
-2. Installiere das passende Play-Store-Systemabbild. Fehlt es, zeigt der Rescue-Modus den genauen Befehl, zum Beispiel:
+2. Installiere das passende Play-Store-Systemabbild. Fehlt es, zeigt Schritt 3 den genauen Befehl, zum Beispiel:
 
    ```sh
    sdkmanager "system-images;android-33;google_apis_playstore;x86_64"
    ```
 
 3. Klick auf **Create and start twin**. Ghosthands findet das Android-SDK über `ANDROID_HOME`, `ANDROID_SDK_ROOT`, `%LOCALAPPDATA%\Android\Sdk` unter Windows oder `~/Android/Sdk` unter Linux, führt `avdmanager create avd` mit dem Pixel-Profil und dem Abbild `google_apis_playstore` aus und startet den Emulator mit der Emulator-Datei.
-4. Klick in **Rehearse** auf **Record** und nutze den Bildschirm des Zwillings in der Mitte mit der Tastatur. Die Tasten gehen über die UHID-Tastatur von scrcpy, die auch auf dem Sperrbildschirm funktioniert. Mit **Add checkpoint** hältst du den Text fest, den du sehen oder hören erwartest, etwa `Developer options`, und mit **Add voice step** einen Befehl wie `Hey Google, open developer options`.
+4. Klick in **Rehearse** auf **Record** und nutze den Bildschirm des Zwillings mit der Tastatur. Die Tasten gehen über die UHID-Tastatur von scrcpy, die auch auf dem Sperrbildschirm funktioniert. Mit **Add checkpoint** hältst du den Text fest, den du sehen oder hören erwartest, etwa `Developer options`, und mit **Add voice step** einen Befehl wie `Hey Google, open developer options`.
 5. Speichere das Makro und klick in **Type it on your phone** auf **Export instructions**, um druckbare Markdown- oder HTML-Anweisungen zu erhalten. Nimm den Ausdruck mit zum defekten Handy und tippe dieselben Tasten.
 
 Checkpoints werden beim Ausführen eines Makros gegen den Bedienbaum des Bildschirms geprüft. Ist der erwartete Text nicht sichtbar, stoppt das Makro und meldet, welcher Schritt gescheitert ist. Sprachschritte werden auf dem PC über die Sprachausgabe gesprochen, wenn sie vorhanden ist. Sonst sagen dir die exportierten Anweisungen, was du sprechen sollst.
@@ -150,10 +159,11 @@ Checkpoints werden beim Ausführen eines Makros gegen den Bedienbaum des Bildsch
 
 Sobald das Handy per USB oder WLAN verbunden und Debugging erlaubt ist:
 
-1. In Rescue Schritt 7, **Copy files**, nutzt du das Handy, das du in **Type it on your phone** gewählt hast.
+1. Geh zu Schritt 7, **Copy files**, oder öffne **Rescue** auf der Seite des Handys.
 2. Wähle Ordner wie DCIM, Pictures, Download, Documents oder WhatsApp-Medien unter `/sdcard` aus.
 3. Klick auf **Choose PC folder** und wähle, wohin die Kopie soll.
-4. Klick auf **Copy files off**. Ghosthands führt `adb pull` für jeden gewählten Ordner aus, zeigt den Fortschritt Ordner für Ordner und fasst am Ende die kopierten Dateien und Fehler zusammen.
+4. Starte das Kopieren. Ghosthands führt für jeden gewählten Ordner `adb pull` aus und fasst
+   am Ende die kopierten Dateien und Fehler zusammen.
 
 Auf dem Handy wird nichts gelöscht und nichts geändert. Ghosthands führt keinen Löschbefehl aus. Große Ordner können lange brauchen. Lass das Handy verbunden und wach und den PC im selben Netz.
 
@@ -166,7 +176,7 @@ Auf dem Handy wird nichts gelöscht und nichts geändert. Ghosthands führt kein
 - **Wireless Debugging braucht Android 11 oder neuer.** Auf älterem Android aktiviere stattdessen USB-Debugging und nutze ein USB-Kabel. Auch dafür brauchst du den Bildschirm oder TalkBack, um die Abfrage zu bestätigen.
 - **Manche Hersteller beschränken OTG auf dem Sperrbildschirm oder verstecken die Entwickleroptionen.** Das Ergebnis hängt vom Handy und Android-Stand ab. Ein Google Pixel hat den vorhersehbarsten Weg.
 - **Sprachassistenten ändern sich.** Oberfläche, Formulierungen und Einschränkungen von Assistant und Gemini unterscheiden sich je nach Region, Sprache, Konto und Update. Behandle Sprachbefehle als optionale Hilfe.
-- **Fastboot ist hier nur lesend.** Der Rescue-Modus erkennt das Handy und kann es neu starten. Er installiert keine Images, wechselt keine Slots, löscht keine Daten und umgeht keinen gesperrten Bootloader.
+- **Fastboot ist hier nur lesend.** Ghosthands erkennt das Handy und kann es neu starten. Es installiert keine Images, wechselt keine Slots, löscht keine Daten und umgeht keinen gesperrten Bootloader.
 - **Ein defekter Bildschirm braucht trotzdem Strom und einen funktionierenden Anschluss.** Ist auch der USB-Anschluss kaputt, lädt eine kabellose Ladestation das Handy, aber OTG und adb brauchen eine funktionierende USB-Verbindung.
 
 Weiter mit: [adb und Platform-Tools](../adb/).

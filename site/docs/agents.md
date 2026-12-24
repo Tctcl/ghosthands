@@ -15,25 +15,34 @@ cursors, the action log, named tokens, always-allow permissions, QA tools, agent
 built, not yet tested on hardware.
 :::
 
-## The Agents card
+## Chat in the sidebar
 
-Open **Agents** in Ghosthands. The info card shows what a client needs:
+Press **Agent** in the left rail, or Ctrl+Alt+A. A chat opens on the right, next to whatever you have open. Ask for
+something, and the agent works on your connected phones. Hiding the sidebar doesn't stop it.
+
+Choose who answers once, in **Settings**, **Agents and permissions**, under **Agent in the sidebar**: OpenCode, Claude
+Code, Gemini or Codex. The agent has to be installed on this PC and uses its own account and model.
+
+The sidebar is new in 0.1.0-alpha.4. A complete answer in it has not been tested yet.
+
+## Connect an agent from outside
+
+For an agent that runs in its own window, open **Settings**, **Agents and permissions**. The page shows:
 
 - **MCP URL:** `http://127.0.0.1:47110/mcp`. Set `GHOSTHANDS_MCP_PORT` before starting Ghosthands to use another port.
 - **Shared token:** one token for every agent. Use **Show** and **Copy** to read it, and **Regenerate** to replace it. The
   old token stops working right away; named tokens keep working. Ghosthands keeps the token in its app data folder,
   encrypted with the operating system's secure storage when available. Keep it private: anyone with the token can act as
   an agent.
-- **Named tokens:** create a token with a name, such as `nightly-check`. Each gets its own colour, creation date and
-  secret, and is stored like the shared token. Use **Show**, **Copy** and **Revoke** on each one. A request with a named
-  token uses that fixed name and colour instead of `X-Ghosthands-Agent` or `set_nickname`, and the agent shows as
-  **verified** in the Agents list, permission prompts and activity.
+- **Named tokens:** add an outside agent with a name, such as `nightly-check`, and press **Create token**. The token is
+  shown once, so copy it right away. A request with a named token uses that fixed name and colour instead of
+  `X-Ghosthands-Agent` or `set_nickname`, and the agent shows as **verified** in permission prompts and activity.
 
-## Configure agents
+## Set up a client
 
-Click **Configure agents** and pick your client: Claude Code, Codex, OpenCode, Cursor, VS Code, Gemini CLI or Claude
-Desktop. Ghosthands adds its MCP server to that client's configuration. Before it changes an existing file, it saves a
-backup next to it as `<file>.ghosthands-backup`.
+On the same page, find your client under **Supported clients**: Claude Code, Codex, OpenCode, Cursor, VS Code, Gemini CLI
+or Claude Desktop. Ghosthands shows what it would change in that client's configuration. **Write changes** saves it.
+Before it changes an existing file, it saves a backup next to it as `<file>.ghosthands-backup`.
 
 Claude Desktop only starts local commands, so Ghosthands writes a stdio bridge entry that runs `npx -y ghosthands-mcp`
 with `GHOSTHANDS_TOKEN` and `GHOSTHANDS_MCP_URL`. The bridge package lives in `packages/mcp-bridge` and is not published
@@ -91,12 +100,15 @@ Set `GHOSTHANDS_MCP_URL` when Ghosthands uses another port.
   reading and copying files on the phone, and **notifications** covers reading its notifications. Camera tools ask separately for
   front camera, back camera, microphone or device audio permission. Control includes view. The first time
   an agent uses one, the app asks you. **Allow** lasts until the app quits; **Always allow for this device** is remembered
-  across restarts and appears in the Agents card under **Saved permissions**, where you can revoke it. You can use this to
+  across restarts and listed in **Settings**, **Agents and permissions**, where you can take it back. You can use this to
   pre-authorize a script running headless with a named token. A pending call waits about 50 seconds for your answer, then
   returns and asks the agent to retry. The prompt stays open.
-- **Cursors and badges.** While an agent works, its cursor draws on the device tile in its colour: a ripple for a tap,
-  a trail for a swipe. Presence badges on the tile show which agents were active in the last two minutes.
+- **Cursors.** While an agent works, its cursor draws on the phone's panel in its colour: a ripple for a tap, a trail for
+  a swipe. The activity list shows what each agent did.
 - **Control modes.** Each device has a control mode: **Shared** (the default, where you and permitted agents can act), **You** (user only: agents are refused with `held by user` until you release it) and **Agent** (agents may act). When you tap, type, swipe or paste on a device, agents on that device wait for two seconds after your last input; reads such as screenshots and `ui_tree` continue. A refused call says `held by user` and asks the agent to try again. You can change the mode from the window or the `control:set` IPC message; `control:state` returns `{ serial, mode, holding }`.
+- **Read-only phones.** Open the control menu in the top bar and turn on **Read-only for agents**. Agents and scripts can then
+  look at that phone's screen, but not touch it, use its camera or microphone, or change its clipboard and files. It
+  stays on until you turn it off.
 - **Actions that need your click.** Pairing a new phone over Wi-Fi, copying a whole phone folder to the PC, rebooting out of fastboot and token or permission changes always need a click from you every time. Agents and scripts see these actions in MCP, the script API and the SDKs, but a call returns `needs_user` and opens a prompt in Ghosthands. These actions never get **Always allow**.
 - **Pause.** Press **Ctrl+Alt+P** or the Pause button to pause every agent at once, including remembered permissions.
   Calls are refused until you resume. Under **Settings**, **Agents and permissions** you can also pause one agent, limit
@@ -138,11 +150,14 @@ points back to the screen. Points outside the screenshot are refused.
 | `clear_app_data` | Clears an app's data with `pm clear`. Needs control permission and is logged.            |
 | `logcat`        | Returns the last N logcat lines once, optionally filtered by tag or app package. Needs view permission and never streams forever. |
 | `get_clipboard` / `set_clipboard` | Reads or sets the phone's clipboard, behind the clipboard permission. The PC clipboard is never read or changed. |
-| `start_camera`  | Starts the phone camera or audio-only mode, with camera facing, resolution, fps and audio options. Asks for camera or audio permission and shows a live badge naming the caller. |
+| `start_camera`  | Starts the phone camera or audio-only mode, with camera facing, resolution, fps and audio options. Asks for camera or audio permission. |
 | `stop_camera`   | Stops the running camera or audio-only session. Needs camera permission and is logged.    |
+| `camera_picture` | Returns one picture from a phone camera that is running. Needs permission for that camera. |
+| `listen` | Records 1 to 30 seconds of the phone's microphone or its sound and returns a WAV file. Needs audio permission, and you see it while it runs. |
+| `list_game_profiles` / `play_game` | Lists the game controls you set up, and uses them by name, several at once. Playing needs control permission. |
 | `set_nickname`  | Sets the name shown in prompts, the activity list and on the cursor (shared token only).  |
 | `device_health` | Reads connection, screen and battery health for one device or all devices without opening a screen. |
-| `start_screen` / `stop_screen` / `set_screen_quality` | Opens or closes a device screen in the window, or asks scrcpy for lower grid-tile quality. |
+| `start_screen` / `stop_screen` / `set_screen_quality` | Opens or closes a device screen in the window, or asks scrcpy for lower picture quality. |
 | `broadcast_input` | Sends one tap, swipe, scroll, key or text to several selected screens at once. |
 | `update_macro` / `delete_macro` / `export_macro` / `import_macro` | Edits, removes, exports and imports saved macros. |
 | `list_named_tokens` / `create_named_token` / `revoke_named_token` / `regenerate_token` / `get_token` / `revoke_permission` | Admin tools for named tokens, the shared token and saved permissions. Every call needs a click from you. |

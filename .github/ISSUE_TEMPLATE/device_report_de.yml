@@ -61,6 +61,8 @@ body:
         - label: Handy als Webcam in einem anderen Programm (schreib unten, in welchem)
         - label: Handy als Mikrofon
         - label: PC-Ton auf dem Handy
+        - label: Agenten-Seitenleiste
+        - label: Eigene Tastenkürzel
         - label: Spielsteuerung
   - type: textarea
     id: broken
@@ -71,7 +73,7 @@ body:
     id: version
     attributes:
       label: Ghosthands-Version
-      description: Zum Beispiel 0.1.0-alpha.3. Sie steht in der App unter Settings, About.
+      description: Zum Beispiel 0.1.0-alpha.5. Sie steht in der App unter Settings, About.
     validations:
       required: true
   - type: dropdown

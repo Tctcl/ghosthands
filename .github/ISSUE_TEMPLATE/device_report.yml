@@ -61,6 +61,8 @@ body:
         - label: Phone as a webcam in another program (say which one below)
         - label: Phone as a microphone
         - label: PC sound on the phone
+        - label: Agent sidebar
+        - label: Own shortcuts
         - label: Game controls
   - type: textarea
     id: broken

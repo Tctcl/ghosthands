@@ -67,7 +67,7 @@ wird vom Client benannt: Ein Agent startet mit dem Namen des Clients und kann ih
 jeder Anfrage prüft der Server das Token, den Host-Header und dass kein Browser-Origin sie geschickt hat.
 
 Die Zentrale kümmert sich um den Rest rund um diese Sessions: Rechte pro Agent und Gerät (view und control),
-Strg+Alt+P zum Pausieren, Agenten-Cursor und Präsenz-Badges im Fenster sowie das Aktionsprotokoll unter
+Strg+Alt+P zum Pausieren, Agenten-Cursor und die Aktivitätsliste im Fenster sowie das Aktionsprotokoll unter
 `logs/actions.jsonl` im Datenordner der App. Eine Sperre pro Gerät sorgt dafür, dass immer nur eine Agenten-Aktion
 gleichzeitig auf einem Gerät läuft.
 
@@ -87,21 +87,24 @@ die Einrichtung stehen unter [Agent verbinden](../agents/).
 - Makros: Schritte aufzeichnen, bearbeiten und abspielen, mit MCP-Tools und Script-API-Endpunkten für Agenten und
   Skripte, dazu Wiederholungen, Zeitlimits pro Schritt, `wait_for_element`- und `assert`-Schritte, JSON-Export und
   -Import sowie tägliche oder Intervall-Zeitpläne auf gewählten Geräten, solange die App offen ist.
-- Modi: Agents, Grid, Use, Camera and audio und Games sind gebaut. Spiele-Modus, Räume und das Raster für viele Handys
-  sowie der Kamera-Kern (Live-Vorschau, Nur-Ton-Modus, Gerätenamen, Optionen für Abtastrate, Kanäle und Puffer,
-  die Treiber-Checkliste, virtuelle Linux-Kamera, VB-Cable-/PipeWire-Audio) sind gebaut, aber auf echter Hardware noch
-  ungetestet. Die virtuelle Kamera funktioniert unter Windows 11 in OBS; Windows 10 und andere Programme sind noch nicht ausprobiert.
-- Raster-Ansicht: Makro-Läufe auf mehreren Geräten und Broadcast-Eingabe, die deine Taps, Tasten und deinen Text an
-  jeden ausgewählten Bildschirm schickt, jeweils über eigene Sperre, eigenen Cursor und eigene Aktionsprotokoll-Zeile.
-  Das Raster zeigt außerdem Zustandswarnungen pro Gerät bei niedrigem Akku oder hoher Temperatur.
-- Verbindungsprüfung und Zustand: Verbindungsdiagnose mit nächsten Schritten, Gerätezustand pro Gerät (Verbindung,
-  Bildschirm-Aufwachzustand und Akku) und gemerkte WLAN-Geräte mit automatischer Wiederverbindung, die sich abschalten
-  oder vergessen lassen. Gebaut, auf Hardware noch ungetestet.
+- Die Arbeitsfläche: Bildschirme, zusätzliche Bildschirme und Kameras mehrerer Handys nebeneinander, gespeichert als
+  Räume. Der Kamera-Kern (Live-Vorschau, Nur-Ton-Modus, Gerätenamen, Optionen für Abtastrate, Kanäle und Puffer,
+  virtuelle Linux-Kamera, VB-Cable-/PipeWire-Audio) ist gebaut, aber noch nicht auf echten Geräten getestet. Die
+  virtuelle Kamera funktioniert unter Windows 11 in OBS; Windows 10 und andere Programme sind noch nicht ausprobiert.
+- Viele Handys: ein Makro oder die Eingabe des Nutzers auf mehreren Bildschirmen, jeweils mit eigener Sperre, eigenem
+  Cursor und eigener Zeile im Aktionsprotokoll.
+- Spielsteuerung: Tasten, Maus und Gamepad pro App, auch für Agenten und als Makroschritt. Auf dem Android-Emulator
+  getestet (2026-12-24).
+- Video für OBS: eine lokale Seite pro Bildschirm oder Kamera hinter einer geheimen Adresse und eine kombinierte Kamera.
+  Nur Bild. In OBS unter Windows 11 mit dem Android-Emulator getestet (2026-12-24).
+- Kamerabilder und kurze Tonaufnahmen für Agenten sowie Handys, die Agenten und Skripte nur ansehen dürfen.
+- Geräteseite: Doctor mit Prüfungen und Lösungen, Zustand (Verbindung, Bildschirm und Akku), Dateien und Rescue.
+  Gemerkte WLAN-Geräte stehen im Fenster Connect. Gebaut, noch nicht auf echten Geräten getestet.
 - Kamera- und Audio-Steuerung für Agenten und Skripte: Status abfragen, eine Kamera- oder Nur-Ton-Sitzung starten
-  und stoppen, mit Rechte-Abfragen und einem Live-Badge mit dem Namen des Aufrufers. Gebaut, auf Hardware noch
+  und stoppen, mit Rechte-Abfragen. Gebaut, auf Hardware noch
   ungetestet.
-- Rescue-Modus: über WLAN koppeln und verbinden, ein Handy im Fastboot erkennen, den Weg bei defektem Bildschirm
-  auf einem Emulator-Zwilling mit Sprache üben und Dateien herunterkopieren. Gebaut, auf Hardware noch ungetestet.
+- Rettung: sieben geführte Schritte mit Fastboot-Erkennung, Emulator-Zwilling, Sprache, Kopplung und Dateikopie, dazu
+  Entsperren und Sichern auf der Seite des Handys. Gebaut, noch nicht auf echten Geräten getestet.
 - Benannte Tokens, dauerhafte Freigaben, QA-Tools, Zwischenablage für Agenten und die Stdio-Bridge sind gebaut, auf
   Hardware noch ungetestet.
 - Der adb-Download mit einem Klick unter Windows ist gebaut, auf Hardware noch ungetestet.
@@ -109,9 +112,7 @@ die Einrichtung stehen unter [Agent verbinden](../agents/).
 ## Geplant
 
 - Pakete für winget, Scoop und AUR mit 1.0.
-- Spiel-Makros und MCP-Tools für spielende Agenten.
-- Live-Kamera-, Mikrofon- und Geräte-Audio-Streams für Agenten.
-- OBS-Browser-Quelle, Dateien im Nutzungsmodus senden und ein schreibgeschützter Modus pro Gerät.
+- Ton für OBS-Quellen und Dateien auf den Live-Bildschirm ziehen.
 
 Das komplette Design steht im
 [Design-Dokument](https://github.com/Tctcl/ghosthands/blob/main/docs/architecture.md) (auf Englisch).

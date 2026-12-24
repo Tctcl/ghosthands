@@ -35,14 +35,10 @@ The list refreshes every 2 seconds. If adb isn't found, the sidebar says so: see
 Ghosthands looks for it, or set `ADB_PATH`.
 
 On first launch Ghosthands opens a short setup flow. It checks for adb (and offers the one-click download of Google's
-platform-tools after showing Google's terms), opens the Connect wizard, and asks what you want to do first. Ghosthands
-turns on the matching modes.
+platform-tools after showing Google's terms), helps you connect the phone and asks whether you want to share how you use
+the app.
 
-After setup, a step-by-step guide points out the top bar, mode switcher, control switch, pause, stage controls, right
-panel, activity timeline and settings. Use **Next**, **Back** or **Skip**; the arrow keys and Esc also work. Opening a
-mode for the first time shows a short tour for that mode, such as game mappings and fullscreen or agent permissions and
-pause. Run the guide again from **Settings**, **General**, **Show the guide again**, or from the help button in the top
-bar.
+Open the setup again from **Settings**, **General**, **Show setup again**.
 
 :::note
 Tested on a Pixel 7 Pro and the Android emulator (2026-12-21): live screen, touch, scroll, typing and clipboard.
@@ -52,7 +48,7 @@ are built, not yet tested on hardware.
 
 ## 3. Open the screen
 
-Click a device. Ghosthands copies scrcpy's server to the phone, starts it and shows the screen. On a real phone that
+Click the phone in the left rail and pick a screen. Ghosthands copies scrcpy's server to the phone, starts it and shows the screen. On a real phone that
 takes a moment. On an emulator the first frame can take up to about 20 seconds.
 
 Nothing starts until you click: plugging in a phone only lists it.
@@ -75,20 +71,39 @@ Click the screen once so it has keyboard focus. Then:
 
 The clipboards are never synced on their own. Text only moves when you press Ctrl+V, Ctrl+C or Ctrl+X.
 
-The phone is always fitted inside the stage, keeping its aspect ratio when you resize the window or collapse the
-sidebar, mode panel or timeline. The **Rotate** control on the stage sets the phone to Auto, Portrait or Landscape,
-with reverse portrait and reverse landscape in the same small menu. **Fullscreen** shows only the stage, with a small
-overlay for exit, rotate and pause; **Esc** or **F11** leaves it. **Pop out** opens the phone in its own small window
-with an optional keep-on-top toggle, and closing that window returns the stage to the main window.
+The phone's screen fits itself to its panel and keeps its aspect ratio. Drag a corner to resize the panel.
+
+- The rotate menu under the screen sets the phone to Auto, Portrait or Landscape, or upside down.
+- **F11** turns fullscreen on and off.
+- **Pop out window**, in the panel's settings, moves the phone into its own small window that can stay on top.
+
+When the phone's screen turns off, Ghosthands says so and offers **Turn on screen**. The picture comes back by itself.
+That is tested on a Pixel 7 Pro, from 0.1.0-alpha.4.
+
+### Shortcuts
+
+| Keys       | What happens                                                      |
+| ---------- | ----------------------------------------------------------------- |
+| Ctrl+K     | Opens the command bar, which finds any action                     |
+| Ctrl+Alt+A | Shows or hides the agent sidebar                                  |
+| Ctrl+Alt+P | Pauses or resumes agents, macros and scripts                      |
+| Ctrl+Alt+T | Takes over the selected phone, or releases it                     |
+| Ctrl+Alt+N | Connects a phone                                                  |
+| Ctrl+,     | Opens the settings                                                |
+| F11        | Turns fullscreen on or off                                        |
+
+Change or remove them in **Settings**, **Shortcuts**. Only pausing always keeps a key. You can also add your own to run a
+macro, type a text or ask the agent. Texts are saved on your PC as they are, so don't use them for passwords. Your own
+shortcuts are built, not yet tested on hardware.
 
 ## 5. When something goes wrong
 
 If the connection drops, the screen shows what happened and a **Try again** button. When you close Ghosthands, it
 stops the server on the phone and removes the adb port forward it made.
 
-Click **Check connection** in the sidebar or Grid view for common connection problems with next steps, the health of
-each device (connection, screen wakefulness and battery), and remembered Wi-Fi devices with automatic reconnect that
-you can turn off or forget. The connection check and device health are built, not yet tested on hardware.
+Click the phone in the left rail and open its **Device page**. **Doctor** checks the connection and the phone's settings
+and offers fixes, and **Overview** shows the connection, screen and battery. Remembered Wi-Fi phones are in the
+**Connect** window, where you can turn automatic reconnect off or forget a phone.
 
 If a screen stays black, the app may block screenshots with `FLAG_SECURE`. That is normal for banking apps and some
 DRM video. See [Secure screens](../secure-screens/) for what is and is not possible.
@@ -98,8 +113,8 @@ the phone model and the steps to reproduce.
 
 ## 6. Connect an agent
 
-To let an MCP client use the phone, open **Agents** in Ghosthands, copy the URL and token, and use **Configure
-agents** or add the client by hand. The [Connect an agent](../agents/) page covers setup, permissions and the tools
+Press **Agent** in the left rail to chat with an agent installed on this PC. To let another MCP client use the phone,
+open **Settings**, **Agents and permissions**. The [Connect an agent](../agents/) page covers setup, permissions and the tools
 the agent gets.
 
 Next: [Connect an agent](../agents/).

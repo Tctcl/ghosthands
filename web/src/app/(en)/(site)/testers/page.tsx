@@ -18,7 +18,9 @@ const wanted = [
   { title: 'Windows 10', text: 'Nobody has installed it there yet. Whether the installer runs at all is already worth a report.' },
   { title: 'Linux', text: 'The AppImage, deb and rpm have never been opened outside our build. Tell us your distribution too.' },
   { title: 'Sound', text: 'Phone as a microphone, or PC sound on the phone. The microphone needs VB-Cable on Windows, which you install yourself.' },
+  { title: 'The agent sidebar', text: 'Pick OpenCode, Claude Code, Gemini or Codex in the settings, press Agent and ask for something harmless. Does an answer arrive?' },
   { title: 'Games', text: 'Map keys or a gamepad to an offline game. Online games may ban you for this, so please don\'t test there.' },
+  { title: 'Your own shortcuts', text: 'Add one that runs a macro or types a text, under Settings, Shortcuts.' },
 ];
 
 export default function TestersPage() {

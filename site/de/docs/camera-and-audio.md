@@ -1,6 +1,6 @@
 ---
 title: Kamera, Mikrofon und Lautsprecher
-description: "Kamera- und Audio-Modus für Ghosthands unter Windows 10, Windows 11 und Linux: Handy-Kameras als virtuelle Kamera, das Handy-Mikrofon als PC-Mikrofon und Audio-Routing."
+description: "Kamera und Ton in Ghosthands unter Windows 10, Windows 11 und Linux: Handy-Kameras als virtuelle Kamera, das Handy-Mikrofon als PC-Mikrofon und Audio-Routing."
 sidebar:
   order: 5
   label: Kamera, Mikrofon und Lautsprecher
@@ -10,14 +10,20 @@ sidebar:
 Status: **Gebaut, noch nicht auf echten Geräten getestet.** Der Kamera-Kern und beide Backends der virtuellen Kamera sind gebaut.
 Front- und Rückkamera gleichzeitig anzuzeigen, ist auf einem Pixel 7 Pro und einem Nothing Phone (A059) getestet. Die
 virtuelle Kamera unter Windows funktioniert in OBS unter Windows 11, mit einer Handy-Kamera zur Zeit. Andere
-Programme und Windows 10 wurden noch nicht ausprobiert. Ton wurde noch nicht auf echter Hardware getestet. Fehlt der Helfer, die DLL oder die Registrierung, nennt die Karte **Virtuelle Kamera** dies
+Programme und Windows 10 wurden noch nicht ausprobiert. Fehlt der Helfer, die DLL oder die Registrierung, nennt die Karte **Virtuelle Kamera** dies
 und verlinkt diese Seite.
 :::
 
-## Was der Modus tut
+:::caution
+Ton ist noch nicht auf einem echten Handy getestet. Für Ton vom Handy zum PC, etwa vom Handy-Mikrofon, brauchst du
+0.1.0-alpha.5 oder neuer. Davor hat er nie funktioniert.
+:::
 
-- Zeigt im Modus Kamera und Audio eine Live-Vorschau der vorderen oder hinteren Handy-Kamera. Wähle Handy,
-  Kamera, Auflösung, Bildrate, Mikrofon und die Option für den Handy-Lautsprecher.
+## Was es kann
+
+- Zeigt die vordere oder hintere Handy-Kamera live als Panel. Klick links auf das Handy und wähle eine Kamera.
+  Objektiv, Auflösung, Bildrate und Ton stehen im Einstellungsmenü des Panels. Eine laufende Kamera startet mit der neuen
+  Auswahl neu.
 - Hat einen Nur-Ton-Modus, der das Handy als Mikrofon oder Audioquelle nutzt, ohne die Kamera zu starten.
   Mikrofon und Handy-Audio werden als eine Audioquelle gewählt, weil scrcpy einen Audiostream pro Sitzung hat.
 - Nutzt das Mikrofon des Handys als virtuelles Mikrofon und kann den Handy-Lautsprecher an den PC leiten.
@@ -30,22 +36,46 @@ und verlinkt diese Seite.
 - Zeigt eine Treiber-Checkliste für die aktuelle Plattform und das gewählte Handy, mit kopierbaren Befehlen und
   Links. Ghosthands führt diese Befehle nie selbst aus.
 
-Der Modus zeigt immer zwei Statuskarten: **Virtuelle Kamera** und **Virtuelles Mikrofon**. Jede sagt, ob das Backend
-verfügbar ist, warum nicht, wenn es fehlt, und verlinkt diese Anleitung.
+Soll die Kamera deine Webcam sein, starte sie, klick an ihrem Panel auf **Share** und wähle **Use as webcam**. Ton hat
+eine eigene Seite: Klick oben auf **Audio routing**.
+
+## Bildschirme und Kameras in OBS
+
+Jeder Handy-Bildschirm und jede Kamera kann eine eigene Quelle in OBS sein, auch von mehreren Handys zugleich und ohne
+Treiber.
+
+1. Klick am Panel auf **Share** und wähle **Copy address for OBS**.
+2. Füge in OBS eine **Browser**-Quelle hinzu und setz die Adresse als URL ein.
+
+Solange OBS das Bild zeigt, steht **In OBS** am Panel. Die Adresse funktioniert nur auf diesem PC, und wer sie dort kennt,
+kann zusehen, solange Bildschirm oder Kamera läuft. **Renew addresses** auf der Seite Audio routing macht alle alten
+ungültig. Die Quelle überträgt nur das Bild, keinen Ton.
+
+Getestet in OBS unter Windows 11 mit dem Android-Emulator (2026-12-24), noch nicht mit einem echten Handy.
+
+## Kombinierte Kamera
+
+Die kombinierte Kamera zeigt mehrere Bildschirme und Kameras in einem Bild. Klick an einem Panel auf **Share** und wähle
+**Add to combined camera**, oder such sie in der Befehlsleiste (Strg+K). Hak an, was ins Bild soll, wähle **Side by
+side**, **Grid** oder **Corner** und klick auf **Start combined camera**.
+
+Danach kopierst du ihre Adresse für OBS oder schaltest für andere Programme **Use as webcam** ein. Als Webcam hat sie noch
+niemand ausprobiert.
 
 ## Agenten und Skripte
 
-Agenten haben drei MCP-Tools, und die Script-API hat passende Endpunkte:
+Agenten haben fünf MCP-Tools, und die Script-API hat passende Endpunkte:
 
 | MCP-Tool         | Script-API-Endpunkt          | Was er tut                                                       |
 | ---------------- | ---------------------------- | ---------------------------------------------------------------- |
 | `camera_status`  | `GET /api/v1/camera-status`  | Meldet die laufende Kamera- oder Nur-Ton-Sitzung und die Backends. |
 | `start_camera`   | `POST /api/v1/start-camera`  | Startet Kamera, Nur-Ton-Modus oder beides, mit Auflösung, Bildrate und Audiooptionen. |
 | `stop_camera`    | `POST /api/v1/stop-camera`   | Stoppt die laufende Kamera- oder Nur-Ton-Sitzung.             |
+| `camera_picture` | `GET /api/v1/camera-picture` | Liefert ein Bild von einer laufenden Kamera. |
+| `listen` | `POST /api/v1/listen` | Nimmt 1 bis 30 Sekunden vom Mikrofon oder vom Handy-Ton auf. |
 
 Kamera und Audio fragen jeweils zuerst nach Berechtigung: vordere Kamera, hintere Kamera, Mikrofon oder Geräteaudio.
-Das Live-Badge auf der Kachel und in diesem Modus nennt den Aufrufer, der die Sitzung gestartet hat. Diese Tools und
-Endpunkte sind gebaut, aber noch nicht auf echten Geräten getestet.
+Solange eine Kamera läuft, zeigt das Panel ein Live-Zeichen. Diese Tools und Endpunkte sind gebaut, aber noch nicht auf echten Geräten getestet.
 
 ## Plattformen und Backends
 

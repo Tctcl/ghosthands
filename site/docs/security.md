@@ -12,7 +12,7 @@ app today and what they do not cover yet.
 ## Token storage
 
 Ghosthands creates one token on first start and keeps it in the `token` file in its app data folder. The token is
-shown in the **Agents** card with **Show** and **Copy**, and **Regenerate** replaces it. The old token stops working
+shown in **Settings**, **Agents and permissions** with **Show** and **Copy**, and **Regenerate** replaces it. The old token stops working
 right away.
 
 When Electron's `safeStorage` is available, the token is encrypted at rest with the operating system's secure
@@ -20,7 +20,7 @@ storage. On Windows that is DPAPI. On Linux, `safeStorage` uses the desktop keyr
 depending on the desktop and the installed secret service.
 
 If secure storage is not available, Ghosthands saves the token as a plain file that only your user can read (mode
-`0600`). The **Agents** card shows a warning when this happens:
+`0600`). The same page shows a warning when this happens:
 
 > Secure storage isn't available on this computer, so the token is saved in a plain file that only your user can read.
 
@@ -83,7 +83,7 @@ permission on that device.
 The first time an agent asks for a capability, Ghosthands shows a dialog in the window. It has **Deny** and **Allow**
 buttons, plus **Always allow for this device** for remembered grants. **Deny** has focus, so pressing Enter does not
 grant access by accident. **Allow** lasts until Ghosthands quits. **Always allow for this device** is remembered
-across restarts and can be revoked in the Agents card under **Saved permissions**.
+across restarts and can be taken back in **Settings**, **Agents and permissions**.
 
 A call may wait up to about 50 seconds for your answer. If you have not answered by then, the call returns to the
 agent, which is told that the prompt is still pending and to wait and try again. The prompt stays open. When you
@@ -145,11 +145,13 @@ with **Report a problem** and **Dismiss**. Native crash dumps are kept on this P
 
 **Ctrl+Alt+P** on Windows and Linux (`CommandOrControl+Alt+P`, so Cmd+Alt+P on macOS) pauses every agent, script and
 macro at once. The shortcut is registered system-wide while Ghosthands runs, so it works when the app is not
-focused, and it is released when the app quits. The **Pause** button in the window does the same thing.
+focused, and it is released when the app quits. The **Pause** button in the window does the same thing. If you
+give pausing other keys in **Settings**, **Shortcuts**, those work while the window is active; Ctrl+Alt+P keeps working
+everywhere.
 
 While paused, agents and scripts cannot start an action. A call made during a pause is refused and the agent is told
 that you paused all agents and to wait until you resume. A running macro stops at the next step boundary. Press the
-shortcut again or the button to resume. Changing modes does not pause an agent, stop a macro or grant a permission.
+shortcut again or the button to resume. Hiding the agent sidebar does not pause an agent.
 
 ## Controls for one agent
 
@@ -182,7 +184,7 @@ isolation, no Node access and a strict content security policy. It reaches the m
 
 ## The PC clipboard is never exposed
 
-Clipboard access is explicit in both directions. In Use mode, Ctrl+V reads the PC clipboard in the main process and
+Clipboard access is explicit in both directions. On the live screen, Ctrl+V reads the PC clipboard in the main process and
 pastes it on the phone. Ctrl+C and Ctrl+X copy or cut the phone's selection to the PC clipboard. The window never
 receives the PC clipboard content. The phone and PC clipboards are not synced automatically, so nothing moves
 unless you press those keys.
