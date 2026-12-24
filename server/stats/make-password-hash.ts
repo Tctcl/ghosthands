@@ -1,8 +1,14 @@
-// Reads one password from stdin and prints its scrypt hash for DASHBOARD_PASSWORD_HASH.
+// Asks for a password and prints its scrypt hash for DASHBOARD_PASSWORD_HASH.
 // The password is never echoed or written anywhere else.
+//
+//   node server/stats/make-password-hash.ts
+//
+// Or from a pipe:
 //
 //   printf '%s' 'your password' | node server/stats/make-password-hash.ts
 import { registerHooks } from "node:module";
+import { createInterface } from "node:readline";
+import { Writable } from "node:stream";
 import { resolveTs } from "./resolve-ts.mjs";
 
 registerHooks({ resolve: resolveTs });
@@ -17,12 +23,27 @@ async function readAll(): Promise<string> {
   return Buffer.concat(chunks).toString("utf8");
 }
 
-if (process.stdin.isTTY) {
-  process.stderr.write("Type the password, then press Ctrl+D (Linux or macOS) or Ctrl+Z and Enter (Windows).\n");
+/** One line from the terminal, ended by Enter. Nothing typed or pasted is shown. */
+function askHidden(): Promise<string> {
+  const silent = new Writable({ write: (_chunk, _encoding, done) => done() });
+  const lines = createInterface({ input: process.stdin, output: silent, terminal: true });
+  process.stderr.write("Paste or type the password, then press Enter. It stays hidden: ");
+  return new Promise((resolve) => {
+    let answer = "";
+    lines.once("line", (line) => {
+      answer = line;
+      lines.close();
+    });
+    lines.once("close", () => {
+      process.stderr.write("\n");
+      resolve(answer);
+    });
+  });
 }
-const password = (await readAll()).replace(/\r?\n$/, "");
+
+const password = process.stdin.isTTY ? await askHidden() : (await readAll()).replace(/\r?\n$/, "");
 if (password.length === 0) {
-  process.stderr.write("No password was read from stdin.\n");
+  process.stderr.write("No password was entered.\n");
   process.exitCode = 1;
 } else {
   try {

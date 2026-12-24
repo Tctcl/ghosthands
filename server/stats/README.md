@@ -62,10 +62,10 @@ Runs are shown by the day they were first received.
 | `KEEP_DAYS` | `90` | Days runs and timelines are kept, from 1 to 3650. |
 | `TRUST_PROXY` | off | Set to `1` only behind a proxy that sets `X-Forwarded-For`. The address is used for rate limits only, never stored. |
 
-Make the password hash. The password is read from stdin and never written anywhere:
+Make the password hash. Paste the password and press Enter. It is never shown or written anywhere:
 
 ```sh
-printf '%s' 'your long password' | node server/stats/make-password-hash.ts
+node server/stats/make-password-hash.ts
 ```
 
 Keep the hash in an environment file that is not committed.
