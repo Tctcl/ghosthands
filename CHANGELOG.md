@@ -1,5 +1,31 @@
 # Changelog
 
+## [0.1.0-alpha.3](https://github.com/Tctcl/ghosthands/compare/v0.1.0-alpha.2...v0.1.0-alpha.3) (2026-12-24)
+
+
+### Features
+
+* **stats:** add the usage stats server and dashboard ([b9ca321](https://github.com/Tctcl/ghosthands/commit/b9ca321dc55165aa334fe297a0a639fee720bfec))
+* **ui:** add the sharing setup step and settings page ([0b586f2](https://github.com/Tctcl/ghosthands/commit/0b586f21aa6f79024dfefec0577ada32f7d955fc))
+* **ui:** ask about sharing once after an update ([8440d80](https://github.com/Tctcl/ghosthands/commit/8440d80e4bb501fb212df3442c2f0eacb9e3b438))
+* **usage:** add the report format and sharing settings ([6ac9885](https://github.com/Tctcl/ghosthands/commit/6ac9885303d274a085e95e4cf0786b906b85c56b))
+* **usage:** ask people whether to share how they use the app ([27f4acb](https://github.com/Tctcl/ghosthands/commit/27f4acb672adbbeb84f425002cf6b2ae18c27621))
+* **usage:** record and send what the user chose to share ([1d04ce1](https://github.com/Tctcl/ghosthands/commit/1d04ce1042123d68a42f4fd999e664ebce5e6777))
+* **web:** compare page and comparison table with Escrcpy, QtScrcpy and Pinky ([cdfd0f9](https://github.com/Tctcl/ghosthands/commit/cdfd0f94419a00a0644ad94dd28c9ca507c2ff63))
+* **web:** direct downloads for the first alpha ([8fd003c](https://github.com/Tctcl/ghosthands/commit/8fd003c160abbc1baae0db9eff7616d421069a3c))
+* **web:** offer the second alpha ([d009e3b](https://github.com/Tctcl/ghosthands/commit/d009e3b41b05080c0c810d2e617fb50f0a366a9b))
+* **web:** page titles people search for, German pages marked as German ([2829b01](https://github.com/Tctcl/ghosthands/commit/2829b01f35c91b94079a9d6e7a22fec9b1e8d6e8))
+* **web:** testers page, and a README that starts with what the app does ([a5a1ea7](https://github.com/Tctcl/ghosthands/commit/a5a1ea743a7a0a4a237a5d72952c441befd0b561))
+
+
+### Bug Fixes
+
+* **installer:** remove downloaded installers on uninstall ([fe07e95](https://github.com/Tctcl/ghosthands/commit/fe07e955eff2c667d7f848a2711a0e6d2a818646))
+* **stats:** finish the password prompt with enter ([f834539](https://github.com/Tctcl/ghosthands/commit/f8345398d48ed8c1c9aec9d2830e54d6a193fb0d))
+* **stats:** make the runs table easier to read ([e1803ef](https://github.com/Tctcl/ghosthands/commit/e1803efd51ddeafbdfbfce7aa9af726e24b339ce))
+* **ui:** show the update description once ([d2be296](https://github.com/Tctcl/ghosthands/commit/d2be296c9ff56859424dd2cba2b1da186454ad86))
+* **updates:** grey out the stable channel until 1.0 ([117a8e5](https://github.com/Tctcl/ghosthands/commit/117a8e51e7e541a5c21d6e3a9dfe3d20648ceb51))
+
 ## [0.1.0-alpha.2](https://github.com/Tctcl/ghosthands/compare/v0.1.0-alpha.1...v0.1.0-alpha.2) (2026-12-23)
 
 
