@@ -38,8 +38,8 @@ export const SETUP_FLOW_STEP_INFO: Readonly<Record<SetupFlowStepId, SetupFlowSte
   welcome: {
     id: "welcome",
     label: "Welcome",
-    title: "Welcome",
-    subtitle: "First run setup takes about two minutes.",
+    title: "One canvas for all your phones",
+    subtitle: "See every screen, send taps and keys, and let agents help only where you can watch.",
     optional: false,
   },
   sharing: {

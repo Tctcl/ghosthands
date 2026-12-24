@@ -69,6 +69,7 @@ export interface CommandCatalogInput {
   readonly onOpenSettings: (section: string) => void;
   readonly onOpenAudio: () => void;
   readonly onOpenMacros: () => void;
+  readonly onOpenAgent: () => void;
   readonly onOpenSetup: () => void;
   readonly onOpenConnect: () => void;
   readonly onOpenReport?: (() => void) | undefined;
@@ -163,13 +164,23 @@ export function buildCommandCatalog(input: CommandCatalogInput): CommandItem[] {
       run: input.onOpenAudio,
     },
     {
+      id: "action:agent",
+      group: "action",
+      title: "Ask an agent",
+      subtitle: "Open the agent sidebar",
+      icon: "chat",
+      keywords: ["agent", "ask", "chat", "ai", "assistant"],
+      hint: "Open agent",
+      run: input.onOpenAgent,
+    },
+    {
       id: "action:macros",
       group: "action",
-      title: "Macros and agents",
-      subtitle: "Recorded steps and connected agents",
-      icon: "play",
-      keywords: ["macro", "automation", "agent", "run macro"],
-      hint: "Open macros and agents",
+      title: "Macros",
+      subtitle: "Record, edit and schedule steps",
+      icon: "macro",
+      keywords: ["macro", "automation", "schedule", "run macro"],
+      hint: "Open macros",
       run: input.onOpenMacros,
     },
     {

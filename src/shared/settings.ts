@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { acpAgentIdSchema, type AcpAgentId } from "./acp.js";
 import {
   AUDIO_BUFFER_SIZES,
   AUDIO_SAMPLE_RATES,
@@ -9,8 +10,14 @@ import {
   type AudioBufferSize,
   type AudioSampleRate,
 } from "./camera.js";
+import {
+  DEFAULT_SHORTCUT_SETTINGS,
+  parseStoredShortcuts,
+  shortcutSettingsSchema,
+  type ShortcutSettings,
+} from "./shortcuts.js";
 
-/** Video and audio defaults saved in the app's data folder. */
+/** Defaults, shortcuts and the sidebar's agent, saved in the app's data folder. */
 
 export const VIDEO_MAX_SIZE_OPTIONS = [
   { value: 0, label: "Device size" },
@@ -61,6 +68,9 @@ export interface AppSettings {
   readonly video: VideoDefaults;
   readonly audio: AudioDefaults;
   readonly evidence: EvidenceDefaults;
+  readonly shortcuts: ShortcutSettings;
+  /** The agent that answers in the sidebar. Null uses the first one installed. */
+  readonly chatAgent: AcpAgentId | null;
 }
 
 export const DEFAULT_APP_SETTINGS: AppSettings = {
@@ -80,6 +90,8 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   evidence: {
     keep: true,
   },
+  shortcuts: DEFAULT_SHORTCUT_SETTINGS,
+  chatAgent: null,
 };
 
 const deviceBaseNameSchema = z
@@ -122,6 +134,8 @@ export const appSettingsSchema: z.ZodType<AppSettings> = z
       })
       .strict(),
     evidence: z.object({ keep: z.boolean() }).strict(),
+    shortcuts: shortcutSettingsSchema,
+    chatAgent: acpAgentIdSchema.nullable(),
   })
   .strict();
 
@@ -171,6 +185,8 @@ export function parseStoredAppSettings(raw: unknown): AppSettings {
       micName,
     },
     evidence: { keep },
+    shortcuts: parseStoredShortcuts(record["shortcuts"]),
+    chatAgent: acpAgentIdSchema.nullable().catch(null).parse(record["chatAgent"] ?? null),
   };
 }
 

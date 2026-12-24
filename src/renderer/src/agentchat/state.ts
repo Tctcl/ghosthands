@@ -1,6 +1,21 @@
-import type { AcpEvent, AcpPermissionRequest, AcpSessionSnapshot } from "../../../shared/acp.js";
+import type { AcpEvent, AcpPermissionRequest, AcpSessionSnapshot, AcpSessionStatus } from "../../../shared/acp.js";
+
+/** One earlier request in the sidebar's conversation. */
+export interface AcpChatTurn {
+  readonly key: string;
+  readonly agentName: string;
+  readonly request: string;
+  readonly message: string;
+  readonly status: AcpSessionStatus;
+  readonly error?: string;
+  /** True when the agent was started again after this, so it no longer remembers it. */
+  readonly forgotten: boolean;
+}
+
+const MAX_HISTORY = 50;
 
 export interface AcpChatState {
+  readonly history: readonly AcpChatTurn[];
   readonly session: AcpSessionSnapshot | undefined;
   readonly message: string;
   readonly thought: string;
@@ -8,11 +23,27 @@ export interface AcpChatState {
 }
 
 export const INITIAL_ACP_CHAT_STATE: AcpChatState = {
+  history: [],
   session: undefined,
   message: "",
   thought: "",
   permissions: [],
 };
+
+function pastTurn(state: AcpChatState): AcpChatTurn | undefined {
+  const { session } = state;
+  if (session === undefined || session.request.trim() === "") return undefined;
+  return {
+    key: `${session.sessionId}:${session.turn}`,
+    agentName: session.agentName,
+    request: session.request,
+    message: state.message,
+    // Only a finished turn is followed by another one.
+    status: session.status === "running" || session.status === "cancelling" ? "cancelled" : session.status,
+    ...(session.error === undefined ? {} : { error: session.error }),
+    forgotten: false,
+  };
+}
 
 /** Applies one main-process ACP event to the window's session view. */
 export function applyAcpEvent(state: AcpChatState, event: AcpEvent): AcpChatState {
@@ -23,7 +54,11 @@ export function applyAcpEvent(state: AcpChatState, event: AcpEvent): AcpChatStat
       const newSession = previous === undefined || previous.sessionId !== session.sessionId;
       const newTurn = previous === undefined || previous.turn !== session.turn;
       const ended = session.status === "stopped" || session.status === "error";
+      const past = newSession || newTurn ? pastTurn(state) : undefined;
+      const kept = past === undefined ? state.history : [...state.history, past].slice(-MAX_HISTORY);
       return {
+        history:
+          newSession && previous !== undefined ? kept.map((turn) => (turn.forgotten ? turn : { ...turn, forgotten: true })) : kept,
         session,
         message: newSession || newTurn ? "" : state.message,
         thought: newSession || newTurn ? "" : state.thought,

@@ -2,9 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { ActivityEntry } from "../../../shared/agents.js";
 import type { Device } from "../../../shared/devices.js";
 import type { Schedule } from "../../../shared/schedules.js";
-import { PRESENCE_MS } from "../presence";
 import {
-  agentTaskStatus,
   describeLastRun,
   lastMacroRun,
   macroDeviceInfo,
@@ -119,41 +117,5 @@ describe("lastMacroRun", () => {
     expect(describeLastRun({ time: new Date(NOW - 3 * 86400_000).toISOString(), ok: true }, NOW)).toBe(
       "3 d ago · ok",
     );
-  });
-});
-
-describe("agentTaskStatus", () => {
-  it("is running with the latest task inside the presence window", () => {
-    const activity = [
-      entry("opencode", "tap", "collected daily rewards", 15),
-      entry("opencode", "screenshot", "took a screenshot", 300),
-    ];
-    expect(agentTaskStatus("opencode", activity, NOW)).toEqual({
-      running: true,
-      status: "Running",
-      task: "Collected daily rewards on Pixel 7 Pro",
-    });
-  });
-
-  it("is idle with no task when the agent has no recent activity", () => {
-    const activity = [entry("opencode", "tap", "collected rewards", PRESENCE_MS / 1000 + 5)];
-    expect(agentTaskStatus("opencode", activity, NOW)).toEqual({
-      running: false,
-      status: "Idle",
-      task: "No task running",
-    });
-    expect(agentTaskStatus("claude-code", [], NOW)).toEqual({
-      running: false,
-      status: "Idle",
-      task: "No task running",
-    });
-  });
-
-  it("ignores the user's own activity and other agents", () => {
-    const activity = [
-      entry("you", "tap", "pressed Home", 5),
-      entry("claude-code", "tap", "pressed Back", 5),
-    ];
-    expect(agentTaskStatus("opencode", activity, NOW).running).toBe(false);
   });
 });

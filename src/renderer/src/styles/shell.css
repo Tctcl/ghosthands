@@ -2487,27 +2487,6 @@ kbd {
 .settings-links a {
   text-decoration: none;
 }
-.shortcut-table {
-  border-collapse: collapse;
-  width: 100%;
-  font-size: 12px;
-}
-.shortcut-table th,
-.shortcut-table td {
-  padding: 5px 6px;
-  text-align: left;
-  vertical-align: top;
-  border-top: 1px solid var(--line-soft);
-}
-.shortcut-table tr:first-child th,
-.shortcut-table tr:first-child td {
-  border-top: 0;
-}
-.shortcut-table th {
-  width: 180px;
-  font-weight: 500;
-  white-space: nowrap;
-}
 .dialog.embedded {
   width: auto;
   max-height: none;
@@ -3155,7 +3134,7 @@ kbd {
 
 /* ---- New canvas shell (design frames 01-25) ---- */
 .shell {
-  grid-template-columns: var(--sidebar-rail-w) minmax(0, 1fr);
+  grid-template-columns: var(--sidebar-rail-w) minmax(0, 1fr) auto;
   grid-template-rows: var(--topbar-h) minmax(0, 1fr) auto;
 }
 /* Top bar */
@@ -3241,7 +3220,23 @@ kbd {
   color: var(--muted);
 }
 .room-menu {
-  width: 210px;
+  width: 240px;
+}
+.room-row,
+.room-new {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.room-row .menu-item {
+  flex: 1;
+  min-width: 0;
+}
+.room-new {
+  padding: 4px;
+}
+.room-menu .menu-hint.is-error {
+  color: var(--live);
 }
 .room-menu .menu-check {
   margin-left: auto;
@@ -3436,13 +3431,6 @@ kbd {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.rail-macros {
-  color: var(--ecto);
-}
-.rail-agents-icon {
-  color: var(--agent-4);
-}
-
 /* What pops out when a device in the rail is clicked */
 .device-flyout {
   width: 232px;
@@ -3715,45 +3703,6 @@ kbd {
   color: var(--ink);
   box-shadow: var(--shadow-pop), var(--shadow-tile);
 }
-.cmd-head {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 10px;
-  border-bottom: 1px solid var(--line-soft);
-}
-.cmd-modes {
-  display: inline-flex;
-  gap: 2px;
-  padding: 2px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
-  background: var(--ground);
-}
-.cmd-mode {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 26px;
-  padding: 0 8px;
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--muted);
-  font-size: 11px;
-  font-weight: 600;
-  cursor: pointer;
-  white-space: nowrap;
-}
-.cmd-mode[aria-selected="true"] {
-  background: var(--raised);
-  color: var(--ink);
-  box-shadow: inset 0 0 0 1px var(--line);
-}
-.cmd-head > kbd {
-  margin-left: auto;
-}
 .cmd-search-row,
 .cmd-prompt-row {
   display: flex;
@@ -3894,14 +3843,6 @@ kbd {
   font-size: 12px;
   font-weight: 600;
 }
-.cmd-ask {
-  min-height: 240px;
-  overflow-y: auto;
-}
-.cmd-ask .cmd-empty {
-  padding: 24px 16px;
-}
-
 @media (max-width: 1180px) {
   .top-search {
     width: 210px;

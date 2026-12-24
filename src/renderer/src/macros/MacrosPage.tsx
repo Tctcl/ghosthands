@@ -8,7 +8,9 @@ import {
   type NormalizedPoint,
 } from "../../../shared/macros.js";
 import { describeSchedule, type ScheduleInput } from "../../../shared/schedules.js";
+import type { DeviceLook } from "../../../shared/looks.js";
 import { Icon } from "../Icons";
+import { onePerPhone } from "../lookUtils";
 import { ScreenView } from "../ScreenView";
 import { StepEditor } from "../workspace/StepEditor";
 import { useAgents } from "../useAgents";
@@ -16,7 +18,6 @@ import { useDevices } from "../useDevices";
 import { useMacros } from "../useMacros";
 import { useSchedules } from "../useSchedules";
 import {
-  agentTaskStatus,
   describeLastRun,
   lastMacroRun,
   macroDeviceInfo,
@@ -60,11 +61,17 @@ function runText(
   return "Last run: not yet";
 }
 
-export function MacrosAgentsView({ onBack }: { readonly onBack: () => void }) {
+export function MacrosPage({
+  looks,
+  onBack,
+}: {
+  readonly looks: Readonly<Record<string, DeviceLook>>;
+  readonly onBack: () => void;
+}) {
   const macros = useMacros();
   const schedules = useSchedules();
   const devicesResult = useDevices();
-  const devices: readonly Device[] = devicesResult?.ok === true ? devicesResult.devices : [];
+  const devices: readonly Device[] = devicesResult?.ok === true ? onePerPhone(devicesResult.devices, looks) : [];
   const readyDevices = devices.filter(isReady);
   const agents = useAgents(noopOpenScreen, noopCloseScreen, noopAction);
   const now = useNow();
@@ -273,8 +280,6 @@ export function MacrosAgentsView({ onBack }: { readonly onBack: () => void }) {
     selectedMacro !== undefined &&
     stepEdits[selectedMacro.id] !== undefined &&
     JSON.stringify(editSteps) !== JSON.stringify(selectedMacro.steps);
-  const paused = agents.state?.paused === true;
-  const connected = agents.state?.connected ?? [];
   const recorderDevice =
     readyDevices.find((device) => device.serial === recorderSerial) ?? readyDevices[0];
 
@@ -319,12 +324,12 @@ export function MacrosAgentsView({ onBack }: { readonly onBack: () => void }) {
       : schedules.schedules.filter((schedule) => schedule.macroId === selectedMacro.id);
 
   return (
-    <section className="ma-root" aria-label="Macros and agents">
+    <section className="ma-root" aria-label="Macros">
       <div className="ma-page">
         <header className="ma-head">
           <div>
-            <h1>Macros and agents</h1>
-            <p>Recorded steps on your devices, and agents connected to Ghosthands.</p>
+            <h1>Macros</h1>
+            <p>Record steps once, then run them on any phone or on a schedule.</p>
           </div>
           <button type="button" className="btn sm" onClick={onBack}>
             <Icon name="back" size="sm" />
@@ -666,58 +671,6 @@ export function MacrosAgentsView({ onBack }: { readonly onBack: () => void }) {
               </div>
             )}
 
-            <section className="ma-card" aria-labelledby="ma-agents-title">
-              <div className="ma-section-head">
-                <h2 id="ma-agents-title" className="ma-label ma-section-title">
-                  Connected agents
-                </h2>
-                {paused && <span className="ma-chip paused">Paused</span>}
-              </div>
-              {agents.state === undefined ? (
-                <p className="ma-hint">Reading connected agents.</p>
-              ) : connected.length === 0 ? (
-                <p className="ma-hint">
-                  No agents connected. Add an agent token in Settings, Agents and permissions, then connect your client.
-                </p>
-              ) : (
-                <ul className="ma-agent-list" aria-label="Connected agents">
-                  {connected.map((agent) => {
-                    const task = agentTaskStatus(agent.nickname, agents.activity, now);
-                    const running = task.running && !paused;
-                    return (
-                      <li key={`${agent.nickname}-${agent.slot}`} className="ma-agent-card">
-                        <span
-                          className="ma-swatch"
-                          style={{ background: `var(--agent-${agent.slot})` }}
-                          aria-hidden="true"
-                        />
-                        <div className="ma-agent-copy">
-                          <div className="ma-agent-line">
-                            <span className="ma-agent-name">{agent.nickname}</span>
-                            <span className={`ma-chip ${paused ? "paused" : task.running ? "running" : ""}`}>
-                              {paused ? "Paused" : task.status}
-                            </span>
-                            {agent.verified === true && <span className="ma-chip">verified</span>}
-                          </div>
-                          <span className="ma-agent-task">{task.task}</span>
-                        </div>
-                        {running && (
-                          <button
-                            type="button"
-                            className="btn sm"
-                            title="Pauses all agents and macros until you resume."
-                            onClick={() => void window.ghosthands.setPaused(true)}
-                          >
-                            <Icon name="pause" size="sm" />
-                            Pause
-                          </button>
-                        )}
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-            </section>
           </div>
         </div>
       </div>

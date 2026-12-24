@@ -294,16 +294,13 @@
   padding: 0;
   list-style: none;
 }
-.audio-target-list li {
-  margin: 0;
-  padding: 0;
-}
 .audio-target-row {
   display: flex;
   align-items: center;
   gap: var(--space-3);
   min-height: 48px;
-  padding: 0 var(--space-3);
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
   border: 1px solid var(--line);
   border-radius: var(--radius-md);
   background: var(--surface);
@@ -321,8 +318,8 @@
   overflow: hidden;
   font-size: 13px;
   font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: 18px;
+  overflow-wrap: anywhere;
 }
 .audio-chip {
   display: inline-flex;

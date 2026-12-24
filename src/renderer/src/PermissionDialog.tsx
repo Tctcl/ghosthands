@@ -81,23 +81,23 @@ function promptCopy(prompt: PermissionPrompt): { readonly title: string; readonl
     case "control":
       return {
         title: `${prompt.agentName} wants to control ${prompt.deviceName}`,
-        body: "It can tap, swipe, type and open apps. Allow lasts until Ghosthands quits. You'll see its cursor the whole time, and Ctrl+Alt+P pauses every agent.",
+        body: "It can tap, swipe, type and open apps. Allow lasts until Ghosthands quits. You'll see its cursor the whole time, and the Pause button stops every agent.",
       };
     case "front_camera":
     case "back_camera":
       return {
         title: `${prompt.agentName} wants to use the ${prompt.capability === "front_camera" ? "front" : "back"} camera of ${prompt.deviceName}`,
-        body: "It can start a camera stream from the phone. Allow lasts until Ghosthands quits. You'll see a live badge while the camera is in use, and Ctrl+Alt+P pauses every agent.",
+        body: "It can start a camera stream from the phone. Allow lasts until Ghosthands quits. You'll see a live badge while the camera is in use, and the Pause button stops every agent.",
       };
     case "mic":
       return {
         title: `${prompt.agentName} wants to use the microphone of ${prompt.deviceName}`,
-        body: "It can record audio from the phone's microphone. Allow lasts until Ghosthands quits. You'll see a live badge while the microphone is in use, and Ctrl+Alt+P pauses every agent.",
+        body: "It can record audio from the phone's microphone. Allow lasts until Ghosthands quits. You'll see a live badge while the microphone is in use, and the Pause button stops every agent.",
       };
     case "device_audio":
       return {
         title: `${prompt.agentName} wants to listen to audio from ${prompt.deviceName}`,
-        body: "It can record the phone's audio. Allow lasts until Ghosthands quits. You'll see a live badge while audio is in use, and Ctrl+Alt+P pauses every agent.",
+        body: "It can record the phone's audio. Allow lasts until Ghosthands quits. You'll see a live badge while audio is in use, and the Pause button stops every agent.",
       };
     case "clipboard":
       return {

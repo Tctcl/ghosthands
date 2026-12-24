@@ -41,7 +41,10 @@ export type IconName =
   | "layers"
   | "timeline"
   | "pin"
-  | "shield";
+  | "shield"
+  | "chat"
+  | "macro"
+  | "plus";
 
 function iconContent(name: IconName): ReactNode {
   switch (name) {
@@ -229,6 +232,12 @@ function iconContent(name: IconName): ReactNode {
       return <path d="M4 6h16M4 12h10M4 18h13" />;
     case "pin":
       return <path d="M9 3h6l-1 6 4 3v2h-5v7l-1 1-1-1v-7H6v-2l4-3z" />;
+    case "chat":
+      return <path d="M4 5.5h16v11H10l-4.5 3.5v-3.5H4zM8.5 9.5h7M8.5 12.5h4" />;
+    case "macro":
+      return <path d="M4 6h15M4 11.5h6M4 17h6M14 11l6 4-6 4z" />;
+    case "plus":
+      return <path d="M12 5v14M5 12h14" />;
     case "shield":
       return <path d="M12 3l8 3v5.5c0 4.7-3.2 8.4-8 9.5-4.8-1.1-8-4.8-8-9.5V6zM9 12l2 2 4-4" />;
   }

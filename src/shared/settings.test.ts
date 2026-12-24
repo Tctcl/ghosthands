@@ -18,6 +18,8 @@ describe("app settings", () => {
         micName: "Ghosthands Microphone",
       },
       evidence: { keep: true },
+      shortcuts: { changed: {}, custom: [] },
+      chatAgent: null,
     });
   });
 

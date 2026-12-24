@@ -4,6 +4,7 @@ import {
   loadRoomLayout,
   movePanel as movePanelInLayout,
   removePanel as removePanelFromLayout,
+  roomStorageKey,
   resizePanel as resizePanelInLayout,
   saveRoomLayout,
   selectPanel as selectPanelInLayout,
@@ -11,7 +12,6 @@ import {
   setPanelRect as setPanelRectInLayout,
   setPanelScreen as setPanelScreenInLayout,
   type CanvasPanel,
-  type CanvasStorage,
   type CellRect,
   type GridSize,
   type RoomLayout,
@@ -46,7 +46,7 @@ interface RoomStore {
 
 const stores = new Map<string, RoomStore>();
 
-function browserStorage(): CanvasStorage | undefined {
+export function browserStorage(): Storage | undefined {
   try {
     if (typeof window === "undefined") return undefined;
     return window.localStorage;
@@ -102,6 +102,16 @@ function storeFor(roomId: string): RoomStore {
   const created = createStore(roomId);
   stores.set(roomId, created);
   return created;
+}
+
+/** Deletes a room's saved layout. */
+export function forgetRoom(roomId: string): void {
+  stores.delete(roomId);
+  try {
+    browserStorage()?.removeItem(roomStorageKey(roomId));
+  } catch {
+    // Storage can be unavailable; the room is gone for this window.
+  }
 }
 
 /**

@@ -1,9 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { AcpAgentId, AcpPermissionRequest, AcpSessionSnapshot } from "../../../shared/acp.js";
-import { applyAcpEvent, INITIAL_ACP_CHAT_STATE, type AcpChatState } from "./state";
+import { applyAcpEvent, INITIAL_ACP_CHAT_STATE, type AcpChatState, type AcpChatTurn } from "./state";
 import { isActiveStatus } from "./task";
 
+/** An agent that hasn't stopped its request by then is ended. */
+const CANCEL_GRACE_MS = 3_000;
+
 export interface AcpSessionView {
+  /** Earlier requests of this conversation, oldest first. */
+  readonly history: readonly AcpChatTurn[];
   readonly session: AcpSessionSnapshot | undefined;
   readonly message: string;
   readonly thought: string;
@@ -12,7 +17,10 @@ export interface AcpSessionView {
   readonly error: string | undefined;
   /** Starts (or reuses) an agent session and sends one request. Resolves when the turn ends. */
   readonly run: (agentId: AcpAgentId, text: string) => Promise<void>;
+  /** Stops the current request. The agent keeps the conversation unless it doesn't react. */
   readonly stop: () => Promise<void>;
+  /** Ends the agent and empties the conversation. */
+  readonly reset: () => Promise<void>;
   readonly togglePause: () => Promise<void>;
   readonly respondPermission: (requestId: string, optionId?: string) => void;
 }
@@ -105,15 +113,39 @@ export function useAcpSession(): AcpSessionView {
     }
   }, []);
 
-  const stop = useCallback(async () => {
-    const current = stateRef.current.session;
-    if (current === undefined) return;
+  const end = useCallback(async (sessionId: string) => {
     try {
-      await window.ghosthands.acp.stop(current.sessionId);
+      await window.ghosthands.acp.stop(sessionId);
     } catch {
       if (mounted.current) setError("Could not stop the agent. Try again.");
     }
   }, []);
+
+  const stop = useCallback(async () => {
+    const current = stateRef.current.session;
+    if (current === undefined) return;
+    // Starting can't be cancelled, and a second press means the first one didn't help.
+    if (current.status !== "running") return end(current.sessionId);
+    try {
+      await window.ghosthands.acp.cancel(current.sessionId);
+    } catch {
+      return end(current.sessionId);
+    }
+    setTimeout(() => {
+      const later = stateRef.current.session;
+      if (later?.sessionId === current.sessionId && later.turn === current.turn && isActiveStatus(later.status)) {
+        void end(current.sessionId);
+      }
+    }, CANCEL_GRACE_MS);
+  }, [end]);
+
+  const reset = useCallback(async () => {
+    const current = stateRef.current.session;
+    if (current !== undefined) await end(current.sessionId);
+    if (!mounted.current) return;
+    setError(undefined);
+    setState(INITIAL_ACP_CHAT_STATE);
+  }, [end]);
 
   const togglePause = useCallback(async () => {
     try {
@@ -131,6 +163,7 @@ export function useAcpSession(): AcpSessionView {
   }, []);
 
   return {
+    history: state.history,
     session: state.session,
     message: state.message,
     thought: state.thought,
@@ -139,6 +172,7 @@ export function useAcpSession(): AcpSessionView {
     error,
     run,
     stop,
+    reset,
     togglePause,
     respondPermission,
   };

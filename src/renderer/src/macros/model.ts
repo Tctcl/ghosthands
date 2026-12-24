@@ -2,7 +2,6 @@ import type { ActivityEntry } from "../../../shared/agents.js";
 import { displayName, isReady, type Device } from "../../../shared/devices.js";
 import type { Macro } from "../../../shared/macros.js";
 import { describeSchedule, type Schedule } from "../../../shared/schedules.js";
-import { PRESENCE_MS } from "../presence";
 
 function schedulesFor(macroId: string, schedules: readonly Schedule[]): Schedule[] {
   return schedules.filter((schedule) => schedule.macroId === macroId);
@@ -70,38 +69,4 @@ export function describeLastRun(entry: Pick<ActivityEntry, "time" | "ok">, now: 
   const hours = Math.floor(minutes / 60);
   if (hours < 24) return `${hours} h ago · ${result}`;
   return `${Math.floor(hours / 24)} d ago · ${result}`;
-}
-
-export interface AgentTaskStatus {
-  readonly running: boolean;
-  readonly status: "Running" | "Idle";
-  readonly task: string;
-}
-
-function capitalizeFirst(text: string): string {
-  if (text === "") return text;
-  return `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
-}
-
-/** Whether a connected agent acted in the presence window, and the plain words of its latest task. */
-export function agentTaskStatus(
-  agentName: string,
-  activity: readonly ActivityEntry[],
-  now: number,
-): AgentTaskStatus {
-  const recent = activity.find(
-    (entry) =>
-      entry.agentName === agentName &&
-      entry.actor !== "you" &&
-      now - Date.parse(entry.time) <= PRESENCE_MS,
-  );
-  if (recent === undefined) {
-    return { running: false, status: "Idle", task: "No task running" };
-  }
-  const summary = recent.summary.trim();
-  const task =
-    summary === ""
-      ? `Active on ${recent.deviceName}`
-      : `${capitalizeFirst(summary)} on ${recent.deviceName}`;
-  return { running: true, status: "Running", task };
 }

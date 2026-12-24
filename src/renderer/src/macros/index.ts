@@ -1,6 +1,5 @@
-export { MacrosAgentsView } from "./MacrosAgentsView";
+export { MacrosPage } from "./MacrosPage";
 export {
-  agentTaskStatus,
   describeLastRun,
   lastMacroRun,
   macroDeviceInfo,

@@ -9,7 +9,9 @@ import {
 } from "react";
 import type { AudioSetupPlan, PhoneAudioRoute } from "../../../shared/audio.js";
 import { isReady, type Device } from "../../../shared/devices.js";
+import type { DeviceLook } from "../../../shared/looks.js";
 import { Icon } from "../Icons";
+import { onePerPhone } from "../lookUtils";
 import { useCamera } from "../useCamera";
 import { useDevices } from "../useDevices";
 import { AudioIcon } from "./icons";
@@ -17,6 +19,7 @@ import { LevelMeter } from "./LevelMeter";
 import {
   addStandaloneVirtualTarget,
   addVirtualTargetAndLink,
+  androidDeviceKey,
   buildDeviceGroups,
   filterDeviceGroups,
   groupMatchesKey,
@@ -56,6 +59,7 @@ interface LinkLine {
 
 export interface AudioRoutingViewProps {
   readonly filterDeviceKey?: string | undefined;
+  readonly looks: Readonly<Record<string, DeviceLook>>;
   readonly onBack: () => void;
   /** Connected Switches, when the shell knows their addresses. */
   readonly switches?: readonly SwitchAudioDevice[] | undefined;
@@ -66,6 +70,7 @@ export interface AudioRoutingViewProps {
 /** Audio routing page: device ports on the left, PC targets on the right, links drawn as arrows. */
 export function AudioRoutingView({
   filterDeviceKey,
+  looks,
   onBack,
   switches,
   streamUrl,
@@ -99,9 +104,17 @@ export function AudioRoutingView({
   const syncQueue = useRef<Promise<void>>(Promise.resolve());
   const didInitialSync = useRef(false);
 
+  // A phone with two connections shows once, as the connection that already has links.
+  const linkedDeviceKeys = useMemo(
+    () => new Set(routingState.links.map((link) => link.portId.slice(0, link.portId.lastIndexOf(":")))),
+    [routingState.links],
+  );
   const readyDevices = useMemo<readonly Device[]>(
-    () => (result?.ok === true ? result.devices.filter(isReady) : []),
-    [result],
+    () =>
+      result?.ok === true
+        ? onePerPhone(result.devices.filter(isReady), looks, (serial) => linkedDeviceKeys.has(androidDeviceKey(serial)))
+        : [],
+    [result, looks, linkedDeviceKeys],
   );
   const serialKey = readyDevices.map((device) => device.serial).join("|");
   const serials = useMemo(() => (serialKey === "" ? [] : serialKey.split("|")), [serialKey]);
@@ -538,7 +551,7 @@ export function AudioRoutingView({
                     className={`audio-jack tone-${tone}${link !== undefined ? " linked" : ""}${muted ? " muted" : ""}`}
                     aria-hidden="true"
                   />
-                  <span className="audio-target-name">{target.name}</span>
+                  <span className="audio-target-name" title={target.name}>{target.name}</span>
                   <span className="audio-chip label">{targetKindLabel(target.kind)}</span>
                   <LevelMeter active={active} muted={muted} label={target.name} />
                   <button

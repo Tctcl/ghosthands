@@ -69,8 +69,6 @@ Errors use plain words and a next step.
 | --- | --- |
 | Ctrl+Alt+P | Pause or resume agents, macros, scripts. |
 | Ctrl+Alt+T | Take over selected device, or release it. |
-| Ctrl+1 to Ctrl+6 | Switch mode in tab order. |
-| Ctrl+B | Collapse or expand sidebar. |
 | Ctrl+, | Open settings menu. |
 | Ctrl+Alt+N | Open Connect wizard. |
 | Esc | Close a menu or dialog; otherwise goes to the phone. |

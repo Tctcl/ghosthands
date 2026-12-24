@@ -30,6 +30,8 @@ describe("SettingsStore app settings", () => {
       video: { maxSize: 1080, maxFps: 30, bitRate: 4_000_000, codec: "h264" },
       audio: { forwarding: true, sampleRate: 44_100, bufferMs: 160, cameraName: "My Phone", micName: "My Mic" },
       evidence: { keep: false },
+      shortcuts: { changed: { macros: null }, custom: [] },
+      chatAgent: "opencode",
     });
     expect(saved.video.maxSize).toBe(1080);
     expect(saved.evidence.keep).toBe(false);

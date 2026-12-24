@@ -6,6 +6,7 @@ import type { DeviceLook } from "../../shared/looks.js";
 import { deviceColorValue } from "../../shared/looks.js";
 import type { Room } from "../../shared/rooms.js";
 import { MAIN_DISPLAY } from "../../shared/screen.js";
+import type { ShortcutActionId } from "../../shared/shortcuts.js";
 import { SWITCH_ENABLED } from "../../shared/features.js";
 import { connectionLabel } from "./DeviceRow";
 import { useFloating } from "./floating";
@@ -145,7 +146,12 @@ function DeviceFlyout({
   );
 }
 
-/** The left rail: click a device and its screens pop out next to it. Macros and agents sit below. */
+/** A tooltip with its shortcut, when it has one. */
+export function withKeys(text: string, keys: string): string {
+  return keys === "" ? text : `${text} (${keys})`;
+}
+
+/** The left rail: click a device and its screens pop out next to it. Macros, the agent and settings sit below. */
 export function Sidebar({
   result,
   devices,
@@ -155,8 +161,13 @@ export function Sidebar({
   selectedSerial,
   onOpenWorkspace,
   onOpenScreen,
+  currentPage,
+  agentOpen,
+  agentState,
+  keysFor,
   onOpenMacros,
-  onOpenAgents,
+  onToggleAgent,
+  onOpenSettings,
   onOpenConnect,
   onOpenDevicesSettings,
 }: {
@@ -169,8 +180,14 @@ export function Sidebar({
   readonly onOpenWorkspace: (serial: string, section?: string) => void;
   /** Puts a screen on the canvas. Resolves to an error message when it could not start. */
   readonly onOpenScreen: (screen: DeviceScreenOption) => Promise<string | undefined>;
+  readonly currentPage: string;
+  readonly agentOpen: boolean;
+  /** The sidebar's agent is working, or waits for an answer. Shown even while its sidebar is closed. */
+  readonly agentState: "idle" | "working" | "waiting";
+  readonly keysFor: (id: ShortcutActionId) => string;
   readonly onOpenMacros: () => void;
-  readonly onOpenAgents: () => void;
+  readonly onToggleAgent: () => void;
+  readonly onOpenSettings: () => void;
   readonly onOpenConnect: () => void;
   readonly onOpenDevicesSettings: () => void;
 }) {
@@ -253,18 +270,42 @@ export function Sidebar({
             )
           )}
         </div>
-        <div className="rail-devices rail-end" role="group" aria-label="Macros and agents">
-          <button type="button" className="rail-btn" title="Macros" onClick={onOpenMacros}>
-            <span className="rail-icon-wrap rail-macros">
-              <Icon name="play" />
+        <div className="rail-devices rail-end" role="group" aria-label="Pages">
+          <button
+            type="button"
+            className={currentPage === "macros" ? "rail-btn is-current" : "rail-btn"}
+            title={withKeys("Macros", keysFor("macros"))}
+            onClick={onOpenMacros}
+          >
+            <span className="rail-icon-wrap">
+              <Icon name="macro" />
             </span>
             <span className="rail-label">Macros</span>
           </button>
-          <button type="button" className="rail-btn" title="Agents" onClick={onOpenAgents}>
-            <span className="rail-icon-wrap rail-agents-icon">
-              <Icon name="terminal" />
+          <button
+            type="button"
+            className={agentOpen ? "rail-btn is-current" : "rail-btn"}
+            aria-pressed={agentOpen}
+            aria-label={agentState === "idle" ? "Agent" : `Agent, ${agentState === "working" ? "working" : "waiting for your answer"}`}
+            title={withKeys("Ask the agent", keysFor("agent-sidebar"))}
+            onClick={onToggleAgent}
+          >
+            <span className="rail-icon-wrap">
+              <Icon name="chat" />
+              {agentState !== "idle" && <span className={agentState === "working" ? "rail-state" : "rail-state warn"} />}
             </span>
-            <span className="rail-label">Agents</span>
+            <span className="rail-label">{agentState === "working" ? "Working" : "Agent"}</span>
+          </button>
+          <button
+            type="button"
+            className={currentPage === "settings" ? "rail-btn is-current" : "rail-btn"}
+            title={withKeys("Settings", keysFor("settings"))}
+            onClick={onOpenSettings}
+          >
+            <span className="rail-icon-wrap">
+              <Icon name="sliders" />
+            </span>
+            <span className="rail-label">Settings</span>
           </button>
         </div>
       </div>

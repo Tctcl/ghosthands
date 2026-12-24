@@ -3,6 +3,9 @@ import mark from "./assets/mark.svg";
 import type { ControlMode } from "../../shared/control";
 import { CONTROL_MODE_LABELS, CONTROL_MODES } from "../../shared/control";
 import type { IconName } from "./Icons";
+import type { ShortcutActionId } from "../../shared/shortcuts.js";
+import { MAX_ROOM_NAME } from "./canvas/rooms";
+import { withKeys } from "./Sidebar";
 import { Icon } from "./Icons";
 import { UpdateBanner } from "./updates/UpdateBanner";
 import {
@@ -80,8 +83,8 @@ function Breadcrumb({
       crumbs = ["Audio routing"];
       break;
     case "macros":
-      icon = "play";
-      crumbs = ["Macros and agents"];
+      icon = "macro";
+      crumbs = ["Macros"];
       break;
     case "settings":
       icon = "sliders";
@@ -120,6 +123,9 @@ export function TopBar({
   roomName,
   rooms,
   onRoomChange,
+  onAddRoom,
+  onDeleteRoom,
+  keysFor,
   onBack,
   onOpenCommandBar,
   onOpenAudio,
@@ -140,6 +146,10 @@ export function TopBar({
   readonly roomName: string;
   readonly rooms: readonly string[];
   readonly onRoomChange: (room: string) => void;
+  /** Adds a room and opens it. Returns why it could not. */
+  readonly onAddRoom: (name: string) => string | undefined;
+  readonly onDeleteRoom: (name: string) => void;
+  readonly keysFor: (id: ShortcutActionId) => string;
   readonly onBack: () => void;
   readonly onOpenCommandBar: () => void;
   readonly onOpenAudio: () => void;
@@ -160,6 +170,17 @@ export function TopBar({
   const roomMenu = useRef<HTMLDivElement>(null);
   const controlMenu = useRef<HTMLDivElement>(null);
   const subPage = view.kind !== "canvas";
+  const searchKeys = keysFor("command-bar");
+  const searchLabel = withKeys("Search or run a command", searchKeys);
+  const [newRoom, setNewRoom] = useState<string>();
+  const [roomProblem, setRoomProblem] = useState<string>();
+  const [deletingRoom, setDeletingRoom] = useState<string>();
+
+  const addRoom = (): void => {
+    const problem = onAddRoom(newRoom ?? "");
+    setRoomProblem(problem);
+    if (problem === undefined) closeMenu(true);
+  };
 
   const closeMenu = (restoreFocus: boolean): void => {
     const previous = openMenu;
@@ -175,6 +196,9 @@ export function TopBar({
       return;
     }
     setOpenMenu(menu);
+    setNewRoom(undefined);
+    setRoomProblem(undefined);
+    setDeletingRoom(undefined);
     requestAnimationFrame(() => {
       const container = menu === "room" ? roomMenu.current : controlMenu.current;
       menuItems(container)[0]?.focus();
@@ -241,36 +265,90 @@ export function TopBar({
                   <span className="label">Rooms</span>
                 </div>
                 {rooms.map((room) => (
-                  <button
-                    key={room}
-                    type="button"
-                    className="menu-item"
-                    role="menuitemradio"
-                    aria-checked={room === roomName}
-                    onClick={() => {
-                      onRoomChange(room);
-                      closeMenu(true);
+                  <div key={room} className="room-row" role="none">
+                    <button
+                      type="button"
+                      className="menu-item"
+                      role="menuitemradio"
+                      aria-checked={room === roomName}
+                      onClick={() => {
+                        onRoomChange(room);
+                        closeMenu(true);
+                      }}
+                    >
+                      <Icon name="layers" size="sm" />
+                      {room}
+                      {room === roomName && <Icon name="check" size="xs" className="menu-check" />}
+                    </button>
+                    {rooms.length > 1 &&
+                      (deletingRoom === room ? (
+                        <button type="button" className="btn sm" onClick={() => onDeleteRoom(room)}>
+                          Delete
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          className="icon-btn sm"
+                          aria-label={`Delete room ${room}`}
+                          title="Delete room and its layout"
+                          onClick={() => setDeletingRoom(room)}
+                        >
+                          <Icon name="x" size="xs" />
+                        </button>
+                      ))}
+                  </div>
+                ))}
+                {newRoom === undefined ? (
+                  <button type="button" className="menu-item" role="menuitem" onClick={() => setNewRoom("")}>
+                    <Icon name="plus" size="sm" />
+                    New room
+                  </button>
+                ) : (
+                  <form
+                    className="room-new"
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      addRoom();
                     }}
                   >
-                    <Icon name="layers" size="sm" />
-                    {room}
-                    {room === roomName && <Icon name="check" size="xs" className="menu-check" />}
-                  </button>
-                ))}
-                <p className="menu-hint">Each room keeps its own panel layout.</p>
+                    <input
+                      className="input"
+                      type="text"
+                      maxLength={MAX_ROOM_NAME}
+                      aria-label="Room name"
+                      placeholder="Room name"
+                      autoFocus
+                      value={newRoom}
+                      onChange={(event) => {
+                        setNewRoom(event.target.value);
+                        setRoomProblem(undefined);
+                      }}
+                      onKeyDown={(event) => {
+                        // Home and End move in the name, not in the menu.
+                        if (event.key !== "Escape") event.stopPropagation();
+                      }}
+                    />
+                    <button type="submit" className="btn sm primary">
+                      Add
+                    </button>
+                  </form>
+                )}
+                <p className={roomProblem === undefined ? "menu-hint" : "menu-hint is-error"} role="status">
+                  {roomProblem ?? "Each room keeps its own screens and layout."}
+                </p>
               </div>
             )}
           </div>
           <button
             type="button"
             className="top-search"
-            aria-label="Search or run a command (Ctrl+K)"
-            title="Search or run a command (Ctrl+K)"
+            aria-label={searchLabel}
+            title={searchLabel}
             onClick={onOpenCommandBar}
           >
             <Icon name="search" size="sm" />
             <span className="top-search-text">Search or run a command</span>
-            <kbd>Ctrl K</kbd>
+            {searchKeys !== "" && <kbd>{searchKeys}</kbd>}
           </button>
         </>
       )}
@@ -279,13 +357,13 @@ export function TopBar({
         <button
           type="button"
           className="top-search top-search-sub"
-          aria-label="Search or run a command (Ctrl+K)"
-          title="Search or run a command (Ctrl+K)"
+          aria-label={searchLabel}
+          title={searchLabel}
           onClick={onOpenCommandBar}
         >
           <Icon name="search" size="sm" />
           <span className="top-search-text">Search or run a command</span>
-          <kbd>Ctrl K</kbd>
+          {searchKeys !== "" && <kbd>{searchKeys}</kbd>}
         </button>
       )}
 
@@ -377,7 +455,7 @@ export function TopBar({
           type="button"
           className={paused ? "btn pause-btn active" : "btn pause-btn"}
           aria-pressed={paused}
-          title={paused ? "Resume agents, macros and scripts (Ctrl+Alt+P)" : "Pause all agents, macros and scripts (Ctrl+Alt+P)"}
+          title={paused ? withKeys("Resume agents, macros and scripts", keysFor("pause")) : withKeys("Pause all agents, macros and scripts", keysFor("pause"))}
           onClick={onTogglePause}
           data-tour="pause"
         >
@@ -388,7 +466,7 @@ export function TopBar({
         <button
           type="button"
           className="btn primary connect-btn"
-          title="Connect a phone (Ctrl+Alt+N)"
+          title={withKeys("Connect a phone", keysFor("connect"))}
           data-usage="connect-open"
           onClick={onOpenConnect}
         >

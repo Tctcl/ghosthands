@@ -1,9 +1,7 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { Icon } from "../Icons";
 import type { CommandGroup, CommandItem } from "./catalog";
 import { rankByQuery } from "./search";
-
-type CommandMode = "commands" | "ask";
 
 const GROUP_LABELS: Readonly<Record<CommandGroup, string>> = {
   panel: "Selected panel",
@@ -22,21 +20,18 @@ function groupHeading(item: CommandItem, contextLabel: string | undefined): stri
   return GROUP_LABELS[item.group];
 }
 
-/** The Ctrl+K command bar: fuzzy command search, quick actions on the selected panel, and an Ask an agent slot. */
+/** The command bar: fuzzy command search and quick actions on the selected panel. */
 export function CommandBar({
   open,
   onClose,
   items,
-  askAgent,
   contextLabel,
 }: {
   readonly open: boolean;
   readonly onClose: () => void;
   readonly items: readonly CommandItem[];
   readonly contextLabel?: string | undefined;
-  readonly askAgent?: ReactNode;
 }) {
-  const [mode, setMode] = useState<CommandMode>("commands");
   const [query, setQuery] = useState("");
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [promptItem, setPromptItem] = useState<CommandItem>();
@@ -44,7 +39,7 @@ export function CommandBar({
   const inputRef = useRef<HTMLInputElement>(null);
   const promptRef = useRef<HTMLInputElement>(null);
 
-  const results = useMemo(() => rankByQuery(mode === "commands" ? query : "", items), [items, mode, query]);
+  const results = useMemo(() => rankByQuery(query, items), [items, query]);
 
   useEffect(() => {
     if (open) requestAnimationFrame(() => inputRef.current?.focus());
@@ -82,13 +77,6 @@ export function CommandBar({
     }
     item.run();
     onClose();
-  };
-
-  const goToMode = (next: CommandMode): void => {
-    setMode(next);
-    setSelectedIndex(0);
-    setPromptItem(undefined);
-    if (next === "commands") requestAnimationFrame(() => inputRef.current?.focus());
   };
 
   const onInputKeyDown = (event: KeyboardEvent<HTMLInputElement>): void => {
@@ -141,44 +129,7 @@ export function CommandBar({
       }}
     >
       <div className="command-bar" role="dialog" aria-modal="true" aria-label="Command bar">
-        <div className="cmd-head">
-          <div className="cmd-modes" role="tablist" aria-label="Command bar mode">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={mode === "commands"}
-              className={mode === "commands" ? "cmd-mode active" : "cmd-mode"}
-              onClick={() => goToMode("commands")}
-            >
-              <Icon name="search" size="sm" />
-              Commands
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={mode === "ask"}
-              className={mode === "ask" ? "cmd-mode active" : "cmd-mode"}
-              onClick={() => goToMode("ask")}
-            >
-              <Icon name="terminal" size="sm" />
-              Ask an agent
-            </button>
-          </div>
-          <kbd>Ctrl K</kbd>
-          <button type="button" className="icon-btn sm" aria-label="Close command bar" onClick={onClose}>
-            <Icon name="x" size="sm" />
-          </button>
-        </div>
-
-        {mode === "ask" ? (
-          <div className="cmd-ask">
-            {askAgent ?? (
-              <p className="cmd-empty">
-                Ask an agent is not connected in this build. Use the Agents entry in the sidebar to configure one.
-              </p>
-            )}
-          </div>
-        ) : promptItem?.prompt !== undefined ? (
+        {promptItem?.prompt !== undefined ? (
           <div className="cmd-prompt">
             <div className="cmd-prompt-head">
               <button
@@ -236,6 +187,9 @@ export function CommandBar({
                 }}
                 onKeyDown={onInputKeyDown}
               />
+              <button type="button" className="icon-btn sm" aria-label="Close command bar" title="Close" onClick={onClose}>
+                <Icon name="x" size="sm" />
+              </button>
             </div>
             <div id="cmd-results" className="cmd-list" role="listbox" aria-label="Commands">
               {visibleResults.length === 0 ? (

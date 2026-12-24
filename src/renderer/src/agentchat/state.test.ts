@@ -58,6 +58,30 @@ describe("applyAcpEvent", () => {
     expect(state.message).toBe("");
   });
 
+  it("keeps earlier requests, and marks the ones a restarted agent has forgotten", () => {
+    let state = applyAcpEvent(INITIAL_ACP_CHAT_STATE, {
+      kind: "session",
+      session: snapshot({ turn: 0, status: "ready", request: "" }),
+    });
+    state = applyAcpEvent(state, { kind: "session", session: snapshot({ request: "Open settings" }) });
+    expect(state.history).toEqual([]);
+    state = applyAcpEvent(state, { kind: "message", sessionId: "s1", turn: 1, text: "Opened." });
+    state = applyAcpEvent(state, { kind: "session", session: snapshot({ request: "Open settings", status: "done" }) });
+    state = applyAcpEvent(state, { kind: "session", session: snapshot({ turn: 2, request: "Go back" }) });
+    expect(state.history).toMatchObject([
+      { request: "Open settings", message: "Opened.", status: "done", forgotten: false },
+    ]);
+    state = applyAcpEvent(state, { kind: "session", session: snapshot({ turn: 2, request: "Go back", status: "stopped" }) });
+    state = applyAcpEvent(state, {
+      kind: "session",
+      session: snapshot({ sessionId: "s2", turn: 0, status: "ready", request: "" }),
+    });
+    expect(state.history).toMatchObject([
+      { request: "Open settings", forgotten: true },
+      { request: "Go back", status: "stopped", forgotten: true },
+    ]);
+  });
+
   it("adds and clears permission prompts, clearing them when the session ends", () => {
     let state = applyAcpEvent(INITIAL_ACP_CHAT_STATE, { kind: "session", session: snapshot() });
     state = applyAcpEvent(state, { kind: "permission", request: permission("p1") });

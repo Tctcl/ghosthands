@@ -413,7 +413,9 @@ never pauses, stops or grants anything. The full UI model lives in
 - **Top bar (56 px).** Wordmark; visible mode tabs; Modes control; device
   picker; per-device control switch (You only, Shared, Agents); request chip;
   global Pause; Connect; settings menu.
-- **Left rail (72 px).** One button per device, then Macros and Agents.
+- **Left rail (72 px).** One button per device, then Macros,
+  Agent and Settings. Agent shows or hides the chat sidebar on the right; which
+  agent answers there is chosen once in Settings, Agents and permissions.
   Clicking a device pops out its screens (main, virtual, cameras), each one
   click from the canvas, and links to its files and device page.
 - **Centre stage.** Main screen, agent grid, camera preview, Rescue slot or
@@ -470,19 +472,24 @@ and adb, Appearance and About (version, licences, data folder and shortcuts).
 
 Settings is a menu that opens a dialog with those six pages. Configure agents
 and Check connection use the existing dialogs embedded in their pages, and
-Devices and adb includes the platform-tools setup. About lists the shortcuts:
+Devices and adb includes the platform-tools setup. Every
+shortcut can be changed or removed in Settings, Shortcuts, except that pausing
+always keeps a key. People can add their own to run a macro, type a text or
+ask the agent. The defaults:
 
 | Keys | Action |
 | --- | --- |
+| Ctrl+K | Open the command bar. |
+| Ctrl+Alt+A | Show or hide the agent sidebar. |
 | Ctrl+Alt+P | Pause or resume agents, macros, scripts. |
 | Ctrl+Alt+T | Take over the selected device, or release it. |
-| Ctrl+1 to Ctrl+6 | Switch mode in tab order. |
 | Ctrl+, | Open settings. |
 | Ctrl+Alt+N | Open Connect. |
+| F11 | Enter or leave fullscreen. |
 | Esc | Close a menu or dialog; otherwise goes to the phone. |
 
-Arrow keys move within tabs, filters, menus and steps. Pause and Take over
-work while typing; other shortcuts wait for focus to leave the field.
+Arrow keys move within tabs, filters, menus and steps. Shortcuts
+work from anywhere in the window, also while typing or using a phone.
 
 **Rule for every mode:** the "agent is never hidden" guarantees don't depend
 on the mode. An agent acting while you're in Use or Games still shows its

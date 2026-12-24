@@ -8,7 +8,6 @@ import {
   AudioVideoSettings,
   GeneralSettings,
   PrivacySettings,
-  ShortcutsSettings,
 } from "../SettingsPanels";
 import { settingsPageLabel, settingsPagesFor, type SettingsPageId } from "../settingsPages";
 import { useUsage } from "../usage/useUsage";
@@ -16,6 +15,9 @@ import { SharingSettings } from "../usage/SharingPage";
 import { UpdatesSection } from "../updates/UpdatesSection";
 import type { AgentsView } from "../useAgents";
 import { AgentsPermissionsSettings } from "./AgentsPermissionsSettings";
+import { ShortcutsSettings } from "../shortcuts/ShortcutsSettings";
+import { ChatAgentSettings } from "../agentchat/ChatAgentSettings";
+import type { Macro } from "../../../shared/macros.js";
 import { DevicesSettings } from "./DevicesSettings";
 import type { DeviceLooksView } from "./useDeviceLooks";
 import "./settings.css";
@@ -25,7 +27,7 @@ const SECTION_INTRO: Readonly<Record<SettingsPageId, string>> = {
   devices: "Remembered by hardware id, so each device comes back with its look.",
   av: "Default video for phone screens, audio forwarding and virtual device names.",
   agents: "Control what each agent can see and do. Risky actions always ask.",
-  shortcuts: "Keys that work anywhere in Ghosthands.",
+  shortcuts: "Change the keys, or add your own for macros, texts and requests.",
   updates: "Ghosthands checks GitHub Releases, downloads updates in the background and restarts only when you click.",
   sharing: "What Ghosthands sends its maker about how the app is used. Nothing is sent unless you choose it.",
   about: "Version, licences and links.",
@@ -41,6 +43,7 @@ export interface SettingsPageProps {
   readonly onLayoutAction: (action: LayoutAction) => void;
   readonly appSettings: AppSettings;
   readonly onSaveSettings: (settings: AppSettings) => Promise<SettingsUpdateResult>;
+  readonly macros: readonly Macro[];
   readonly adbError: string | undefined;
   readonly onShowSetup: () => void;
 }
@@ -56,6 +59,7 @@ export function SettingsPage({
   onLayoutAction,
   appSettings,
   onSaveSettings,
+  macros,
   adbError,
   onShowSetup,
 }: SettingsPageProps) {
@@ -132,8 +136,18 @@ export function SettingsPage({
         )}
         {current === "devices" && <DevicesSettings looks={looks} now={now} adbError={adbError} />}
         {current === "av" && <AudioVideoSettings appSettings={appSettings} onSaveSettings={onSaveSettings} />}
-        {current === "agents" && <AgentsPermissionsSettings agents={agents} now={now} looks={looks} />}
-        {current === "shortcuts" && <ShortcutsSettings />}
+        {current === "agents" && (
+          <>
+            <ChatAgentSettings
+              chosen={appSettings.chatAgent}
+              onChoose={(chatAgent) => void onSaveSettings({ ...appSettings, chatAgent })}
+            />
+            <AgentsPermissionsSettings agents={agents} now={now} looks={looks} />
+          </>
+        )}
+        {current === "shortcuts" && (
+          <ShortcutsSettings appSettings={appSettings} macros={macros} onSaveSettings={onSaveSettings} />
+        )}
         {current === "updates" && <UpdatesSection />}
         {current === "sharing" && <SharingSettings usage={sharing} />}
         {current === "about" && <AboutSettings />}

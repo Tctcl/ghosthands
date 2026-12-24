@@ -7,6 +7,7 @@ import type { Device } from "../../shared/devices.js";
 import { displayName, isReady } from "../../shared/devices.js";
 import { defaultDeviceLook } from "../../shared/looks.js";
 import { AndroidKey, MAIN_DISPLAY } from "../../shared/screen.js";
+import { bindingFor, bindingText, type CustomShortcut, type ShortcutActionId } from "../../shared/shortcuts.js";
 import {
   completeSetup,
   dismissSetup,
@@ -33,7 +34,7 @@ import {
   type LayoutAction,
   type LayoutState,
 } from "./layout";
-import { lookIcon, resolveDeviceLook } from "./lookUtils";
+import { lookIcon, onePerPhone, resolveDeviceLook } from "./lookUtils";
 import { MainArea } from "./MainArea";
 import { SetupFlow, type SetupFlowProps } from "./onboarding/SetupFlow";
 import { useOnboarding } from "./onboarding/useOnboarding";
@@ -51,7 +52,9 @@ import { useMacros } from "./useMacros";
 import { useDevices } from "./useDevices";
 import { useDualCamera } from "./useDualCamera";
 import { AgentPermissionPrompt } from "./agentchat/AgentPermissionPrompt";
-import { AskAgentPanel } from "./agentchat/AskAgentPanel";
+import { AgentSidebar, type AskRequest } from "./agentchat/AgentSidebar";
+import { isActiveStatus } from "./agentchat/task";
+import { useAcpSession } from "./agentchat/useAcpSession";
 import { useAcpPermissions } from "./agentchat/useAcpPermissions";
 import { useDetectedAgents } from "./agentchat/useDetectedAgents";
 import { AudioRoutingView } from "./audio/AudioRoutingView";
@@ -63,8 +66,10 @@ import {
   switchScreenRef,
   type ScreenRef,
 } from "./canvas/screens";
-import { useCanvasRoom } from "./canvas/useCanvasRoom";
-import { MacrosAgentsView } from "./macros/MacrosAgentsView";
+import { loadRooms, roomNameProblem, saveRooms } from "./canvas/rooms";
+import { browserStorage, forgetRoom, useCanvasRoom } from "./canvas/useCanvasRoom";
+import { MacrosPage } from "./macros/MacrosPage";
+import { useShortcuts } from "./shortcuts/useShortcuts";
 import { SettingsPage } from "./settings/SettingsPage";
 import { useDeviceLooks } from "./settings/useDeviceLooks";
 import { SETTINGS_PAGES, type SettingsPageId } from "./settingsPages";
@@ -95,18 +100,11 @@ function initialLayout(): LayoutState {
   }
 }
 
-function isTypingTarget(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false;
-  const tag = target.tagName;
-  return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target.isContentEditable;
-}
-
 function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
 const NO_DEVICES: readonly Device[] = [];
-const ROOMS = ["Studio"] as const;
 
 /** The canvas screen behind one entry in a device's menu. A new virtual screen has none yet. */
 function screenRefFor(option: DeviceScreenOption, name: string): ScreenRef | undefined {
@@ -157,7 +155,9 @@ export function App() {
   const [layout, setLayout] = useState<LayoutState>(initialLayout);
   const [route, dispatchRoute] = useReducer(routeReducer, INITIAL_VIEW);
   useUsageEvents(route);
-  const [roomName, setRoomName] = useState("Studio");
+  const [rooms, setRooms] = useState(() => loadRooms(browserStorage()));
+  const [chosenRoom, setRoomName] = useState<string>();
+  const roomName = chosenRoom ?? rooms[0] ?? "Studio";
   const { progress, update: updateOnboarding } = useOnboarding();
   const [connectOpen, setConnectOpen] = useState(false);
   const [commandOpen, setCommandOpen] = useState(false);
@@ -174,17 +174,11 @@ export function App() {
   const deviceLooks = useDeviceLooks();
   const looks = deviceLooks.looks;
   const refreshLooks = deviceLooks.refresh;
-  // One row per physical device: the same phone over USB and Wi-Fi shares a hardware id, so it
-  // is listed once (preferring a ready connection) instead of twice.
-  const visibleDevices = useMemo(() => {
-    const byIdentity = new Map<string, Device>();
-    for (const device of devices) {
-      const identity = looks[device.serial]?.hardwareId ?? device.serial;
-      const existing = byIdentity.get(identity);
-      if (existing === undefined || (!isReady(existing) && isReady(device))) byIdentity.set(identity, device);
-    }
-    return [...byIdentity.values()];
-  }, [devices, looks]);
+  const panels = room.panels;
+  const visibleDevices = useMemo(
+    () => onePerPhone(devices, looks, (serial) => panels.some((panel) => panel.screen.deviceKey === serial)),
+    [devices, looks, panels],
+  );
   const serialKey = devices.map((device) => `${device.serial}:${device.state}`).join(" ");
   useEffect(() => {
     void refreshLooks();
@@ -310,7 +304,46 @@ export function App() {
 
   const openMacros = useCallback(() => dispatchRoute({ type: "open-macros" }), []);
   const openAudio = useCallback((filter = "all") => dispatchRoute({ type: "open-audio", filter }), []);
-  const openAgents = useCallback(() => dispatchRoute({ type: "open-settings", section: "agents" }), []);
+  const openAgentSettings = useCallback(() => dispatchRoute({ type: "open-settings", section: "agents" }), []);
+
+  const addRoom = useCallback(
+    (name: string): string | undefined => {
+      const problem = roomNameProblem(rooms, name);
+      if (problem !== undefined) return problem;
+      const next = [...rooms, name.trim()];
+      saveRooms(browserStorage(), next);
+      setRooms(next);
+      setRoomName(name.trim());
+      return undefined;
+    },
+    [rooms],
+  );
+  const deleteRoom = useCallback(
+    (name: string): void => {
+      const next = rooms.filter((item) => item !== name);
+      if (next.length === 0) return;
+      saveRooms(browserStorage(), next);
+      setRooms(next);
+      if (roomName === name) setRoomName(next[0]);
+      forgetRoom(name);
+    },
+    [rooms, roomName],
+  );
+
+  // The agent sidebar. Closing it only hides it, so its session lives here.
+  const chat = useAcpSession();
+  const [agentOpen, setAgentOpen] = useState(false);
+  const [ask, setAsk] = useState<AskRequest>();
+  const agentInput = useRef<HTMLTextAreaElement>(null);
+  const openAgent = useCallback(() => {
+    setAgentOpen(true);
+    requestAnimationFrame(() => agentInput.current?.focus());
+  }, []);
+  const toggleAgent = useCallback(() => {
+    if (agentOpen) setAgentOpen(false);
+    else openAgent();
+  }, [agentOpen, openAgent]);
+  const clearAsk = useCallback(() => setAsk(undefined), []);
   const openConnect = useCallback(() => setConnectOpen(true), []);
   const openSetupAgain = useCallback(() => {
     if (progress !== undefined) updateOnboarding(restartSetup(progress));
@@ -496,18 +529,6 @@ export function App() {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
-      const typing = isTypingTarget(event.target);
-      const ctrl = event.ctrlKey || event.metaKey;
-      if (ctrl && !event.altKey && event.code === "KeyK") {
-        event.preventDefault();
-        setCommandOpen((open) => !open);
-        return;
-      }
-      if (!ctrl && event.key === "F11") {
-        event.preventDefault();
-        toggleFullscreen();
-        return;
-      }
       if (
         event.key === "Escape" &&
         fullscreen &&
@@ -520,28 +541,6 @@ export function App() {
         toggleFullscreen();
         return;
       }
-      if (ctrl && event.altKey && event.code === "KeyT") {
-        if (controlSerial === undefined) return;
-        event.preventDefault();
-        control.setMode(controlSerial, controlMode === "you" ? "shared" : "you");
-        return;
-      }
-      if (ctrl && event.altKey && event.code === "KeyP") {
-        event.preventDefault();
-        togglePause();
-        return;
-      }
-      if (typing) return;
-      if (ctrl && event.altKey && event.code === "KeyN") {
-        event.preventDefault();
-        setConnectOpen(true);
-        return;
-      }
-      if (ctrl && event.key === ",") {
-        event.preventDefault();
-        dispatchRoute({ type: "open-settings", section: "general" });
-        return;
-      }
       if (event.key === "Escape" && route.kind === "canvas" && !connectOpen && !commandOpen) {
         const phone = document.querySelector<HTMLElement>(".phone");
         if (phone !== null && phone.contains(document.activeElement)) phone.blur();
@@ -550,16 +549,90 @@ export function App() {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [
-    controlSerial,
-    controlMode,
-    control,
     route.kind,
     connectOpen,
     commandOpen,
     fullscreen,
     toggleFullscreen,
-    togglePause,
   ]);
+
+  const macroSerial =
+    controlSerial !== undefined && devices.some((device) => device.serial === controlSerial && isReady(device))
+      ? controlSerial
+      : visibleDevices.find((device) => isReady(device))?.serial;
+
+  const runShortcut = (id: ShortcutActionId): void => {
+    switch (id) {
+      case "command-bar":
+        setCommandOpen((open) => !open);
+        return;
+      case "agent-sidebar":
+        toggleAgent();
+        return;
+      case "pause":
+        togglePause();
+        return;
+      case "take-over":
+        if (controlSerial !== undefined) control.setMode(controlSerial, controlMode === "you" ? "shared" : "you");
+        return;
+      case "macros":
+        openMacros();
+        return;
+      case "connect":
+        setConnectOpen(true);
+        return;
+      case "settings":
+        openSettings("general");
+        return;
+      case "fullscreen":
+        toggleFullscreen();
+        return;
+      case "phone-back":
+        pressKey(AndroidKey.back, "Back");
+        return;
+      case "phone-home":
+        pressKey(AndroidKey.home, "Home");
+        return;
+      case "phone-recents":
+        pressKey(AndroidKey.appSwitch, "Recents");
+        return;
+      case "phone-wake":
+        pressKey(AndroidKey.wakeUp, "Wake");
+        return;
+      case "phone-unlock":
+        unlockDevice();
+        return;
+      case "phone-volume-up":
+        pressKey(AndroidKey.volumeUp, "Volume up");
+        return;
+      case "phone-volume-down":
+        pressKey(AndroidKey.volumeDown, "Volume down");
+        return;
+      case "phone-screenshot":
+        takeScreenshot();
+        return;
+    }
+  };
+
+  const runCustomShortcut = ({ run }: CustomShortcut): void => {
+    if (run.kind === "text") {
+      typeText(run.text);
+    } else if (run.kind === "ask") {
+      openAgent();
+      setAsk((current) => ({ id: (current?.id ?? Date.now()) + 1, text: run.text }));
+    } else if (macroSerial === undefined) {
+      addUserAction("could not run a macro: connect a phone first", "macro", false);
+    } else {
+      void macros.run(macroSerial, run.macroId).then(
+        (outcome) => {
+          if (!outcome.ok) addUserAction(`could not run a macro: ${outcome.message}`, "macro", false);
+        },
+        (error: unknown) => addUserAction(`could not run a macro: ${errorText(error)}`, "macro", false),
+      );
+    }
+  };
+  useShortcuts(appSettings.shortcuts, runShortcut, runCustomShortcut);
+  const keysFor = (id: ShortcutActionId): string => bindingText(bindingFor(appSettings.shortcuts, id));
 
   const showingSetup = route.kind === "setup";
   const canvasHost = canvasHostState(route);
@@ -579,9 +652,9 @@ export function App() {
           { id: "back", title: "Back", group: "panel", icon: "back", registryActionId: "key", extraKeywords: ["back button"], run: () => pressKey(AndroidKey.back, "Back") },
           { id: "home", title: "Home", group: "panel", icon: "home", registryActionId: "key", extraKeywords: ["home button"], run: () => pressKey(AndroidKey.home, "Home") },
           { id: "recents", title: "Recents", group: "panel", icon: "recents", registryActionId: "key", extraKeywords: ["app switcher", "recent apps"], run: () => pressKey(AndroidKey.appSwitch, "Recents") },
-          { id: "wake", title: "Wake screen", group: "panel", icon: "wake", registryActionId: "key", extraKeywords: ["wake", "power button"], run: () => pressKey(224, "Wake") },
-          { id: "volume-up", title: "Volume up", group: "panel", icon: "volume", registryActionId: "key", extraKeywords: ["volume"], run: () => pressKey(24, "Volume up") },
-          { id: "volume-down", title: "Volume down", group: "panel", icon: "volume", registryActionId: "key", extraKeywords: ["volume"], run: () => pressKey(25, "Volume down") },
+          { id: "wake", title: "Wake screen", group: "panel", icon: "wake", registryActionId: "key", extraKeywords: ["wake", "power button"], run: () => pressKey(AndroidKey.wakeUp, "Wake") },
+          { id: "volume-up", title: "Volume up", group: "panel", icon: "volume", registryActionId: "key", extraKeywords: ["volume"], run: () => pressKey(AndroidKey.volumeUp, "Volume up") },
+          { id: "volume-down", title: "Volume down", group: "panel", icon: "volume", registryActionId: "key", extraKeywords: ["volume"], run: () => pressKey(AndroidKey.volumeDown, "Volume down") },
           { id: "screenshot", title: "Take a screenshot", group: "panel", icon: "camera", registryActionId: "screenshot", run: takeScreenshot },
           {
             id: "type-text",
@@ -643,24 +716,21 @@ export function App() {
           }));
         }),
         macros: macros.macros.map((macro) => {
-          const preferred =
-            controlSerial !== undefined && devices.some((device) => device.serial === controlSerial && isReady(device))
-              ? controlSerial
-              : devices.find((device) => isReady(device))?.serial;
           return {
             id: macro.id,
             name: macro.name,
-            subtitle: preferred === undefined ? "Connect a device to run" : "Run on the selected device",
-            disabled: preferred === undefined,
+            subtitle: macroSerial === undefined ? "Connect a device to run" : "Run on the selected device",
+            disabled: macroSerial === undefined,
             run: () => {
-              if (preferred === undefined) return;
-              void macros.run(preferred, macro.id).catch(() => undefined);
+              if (macroSerial === undefined) return;
+              void macros.run(macroSerial, macro.id).catch(() => undefined);
             },
           };
         }),
         onOpenSettings: openSettings,
         onOpenAudio: () => openAudio("all"),
         onOpenMacros: openMacros,
+        onOpenAgent: openAgent,
         onOpenSetup: openSetupAgain,
         onOpenConnect: openConnect,
         onOpenReport: () => openProblemReport(),
@@ -692,8 +762,11 @@ export function App() {
           workspaceLabel={workspaceLook?.nickname}
           workspaceIcon={workspaceLook === undefined ? "phone" : lookIcon(workspaceLook.icon)}
           roomName={roomName}
-          rooms={ROOMS}
+          rooms={rooms}
           onRoomChange={setRoomName}
+          onAddRoom={addRoom}
+          onDeleteRoom={deleteRoom}
+          keysFor={keysFor}
           onBack={() => dispatchRoute({ type: "back" })}
           onOpenCommandBar={() => setCommandOpen(true)}
           onOpenAudio={() => openAudio("all")}
@@ -701,7 +774,11 @@ export function App() {
           onTogglePause={togglePause}
           paused={paused}
           requestCount={agents.prompts.length + acp.permissions.length + questions.questions.length}
-          onOpenRequests={openAgents}
+          onOpenRequests={() => {
+            // Device permissions are asked in a dialog off the canvas; the sidebar's agent asks in its chat.
+            if (agents.prompts.length > 0) openAgentSettings();
+            else if (acp.permissions.length > 0) openAgent();
+          }}
           controlMode={controlMode}
           controlDisabled={controlSerial === undefined}
           onControlModeChange={(next) => {
@@ -723,7 +800,18 @@ export function App() {
           onOpenWorkspace={openDeviceWorkspace}
           onOpenScreen={openDeviceScreen}
           onOpenMacros={openMacros}
-          onOpenAgents={openAgents}
+          currentPage={route.kind}
+          agentOpen={agentOpen}
+          agentState={
+            acp.permissions.length > 0
+              ? "waiting"
+              : chat.session !== undefined && isActiveStatus(chat.session.status)
+                ? "working"
+                : "idle"
+          }
+          keysFor={keysFor}
+          onToggleAgent={toggleAgent}
+          onOpenSettings={() => openSettings()}
           onOpenConnect={openConnect}
           onOpenDevicesSettings={() => openSettings("devices")}
         />
@@ -759,6 +847,7 @@ export function App() {
         {route.kind === "audio" && (
           <ErrorBoundary scope="page" label="audio routing">
             <AudioRoutingView
+              looks={looks}
               {...(route.filter === "all" ? {} : { filterDeviceKey: route.filter })}
               onBack={() => dispatchRoute({ type: "back" })}
             />
@@ -766,7 +855,7 @@ export function App() {
         )}
         {route.kind === "macros" && (
           <ErrorBoundary scope="page" label="macros">
-            <MacrosAgentsView onBack={() => dispatchRoute({ type: "back" })} />
+            <MacrosPage looks={looks} onBack={() => dispatchRoute({ type: "back" })} />
           </ErrorBoundary>
         )}
         {route.kind === "settings" && (
@@ -781,12 +870,28 @@ export function App() {
               onLayoutAction={onLayoutAction}
               appSettings={appSettings}
               onSaveSettings={saveAppSettings}
+              macros={macros.macros}
               adbError={result?.ok === false ? result.error : undefined}
               onShowSetup={openSetupAgain}
             />
           </ErrorBoundary>
         )}
       </main>
+
+      <ErrorBoundary scope="panel" label="agent chat">
+        <AgentSidebar
+          hidden={!agentOpen}
+          chat={chat}
+          permissions={acp}
+          chosenAgent={appSettings.chatAgent}
+          ask={ask}
+          onAskTaken={clearAsk}
+          pauseKeys={keysFor("pause")}
+          inputRef={agentInput}
+          onOpenSettings={openAgentSettings}
+          onClose={() => setAgentOpen(false)}
+        />
+      </ErrorBoundary>
 
       {route.kind === "canvas" && (
         <ErrorBoundary scope="panel" label="activity">
@@ -811,12 +916,11 @@ export function App() {
             onClose={() => setCommandOpen(false)}
             items={commandItems}
             contextLabel={deviceLabel}
-            askAgent={<AskAgentPanel onClose={() => setCommandOpen(false)} />}
           />
         </ErrorBoundary>
       )}
 
-      {acp.permissions.length > 0 && (
+      {acp.permissions.length > 0 && !(agentOpen && !fullscreen) && (
         <div className="acp-prompts">
           {acp.permissions.map((request) => (
             <AgentPermissionPrompt key={request.requestId} request={request} onRespond={acp.respondPermission} />

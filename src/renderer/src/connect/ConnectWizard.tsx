@@ -1,3 +1,4 @@
+import { Icon } from "../Icons";
 import {
   useCallback,
   useEffect,
@@ -523,8 +524,8 @@ export function ConnectWizard({
             </p>
           </div>
           {!embedded && (
-            <button type="button" className="button compact" onClick={onClose} aria-label="Close Connect wizard">
-              Close
+            <button type="button" className="icon-btn" onClick={onClose} aria-label="Close" title="Close">
+              <Icon name="x" />
             </button>
           )}
         </header>
@@ -991,11 +992,6 @@ export function ConnectWizard({
 
         <footer className="connect-foot">
           <span className="small muted">Both tabs use adb on this computer. Nothing connects without your click.</span>
-          {!embedded && (
-            <button type="button" className="button compact" onClick={onClose}>
-              Close
-            </button>
-          )}
         </footer>
       </div>
   );

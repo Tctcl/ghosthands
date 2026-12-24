@@ -65,8 +65,8 @@ export function AgentsStep({ detectedAgents }: { readonly detectedAgents?: reado
     <div className="setup-agents-grid">
       <section className="setup-card setup-agent-card" aria-label="In-app agent">
         <span className="setup-card-kicker">In-app agent</span>
-        <h2 className="setup-agent-heading">Ask from the command bar</h2>
-        <p className="setup-card-text">Open with Ctrl+K, then choose Ask an agent.</p>
+        <h2 className="setup-agent-heading">Ask in the agent sidebar</h2>
+        <p className="setup-card-text">Click Agent on the left. Pick which agent answers in Settings, Agents and permissions.</p>
         {agents.length > 0 && (
           <ul className="setup-agent-list">
             {agents.map((agent) => (

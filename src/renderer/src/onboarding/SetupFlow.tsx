@@ -225,7 +225,7 @@ function SetupFlowBody({
                 <p className="setup-page-sub">{info.subtitle}</p>
               </header>
 
-              {step === "welcome" && <WelcomeStep onConnect={goNext} />}
+              {step === "welcome" && <WelcomeStep />}
               {step === "sharing" && <SharingStep usage={usage} onChosen={goNext} />}
               {step === "adb" && <AdbStep />}
               {step === "phone" && <PhoneStep />}
@@ -256,7 +256,7 @@ function SetupFlowBody({
             <span className="setup-spacer" />
             {step !== "sharing" && (
               <button type="button" className="btn primary" onClick={goNext}>
-                Continue
+                {step === "welcome" ? "Get started" : "Continue"}
               </button>
             )}
           </footer>
