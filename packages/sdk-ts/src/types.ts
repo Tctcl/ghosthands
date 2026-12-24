@@ -688,6 +688,20 @@ export interface AdapterReading {
   }[];
 }
 
+export interface GoToRequest {
+  readonly serial?: string;
+  /** The entry or heading as shown on the phone. */
+  readonly destination: string;
+  /** Opens this app first. */
+  readonly package?: string;
+}
+
+export interface GoToResponse {
+  readonly device: Device;
+  readonly steps: number;
+  readonly text: string;
+}
+
 export interface ListAdaptersQuery {
   readonly package?: string;
   readonly guide?: boolean;
@@ -695,6 +709,8 @@ export interface ListAdaptersQuery {
 
 export interface ListAdaptersResponse {
   readonly adapters: readonly AdapterSummary[];
+  /** Normal apps goTo knows its way around in. */
+  readonly maps: readonly { readonly package: string; readonly screens: number; readonly ways: number }[];
   readonly guide?: string;
 }
 

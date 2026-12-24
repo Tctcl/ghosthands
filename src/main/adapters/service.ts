@@ -1,8 +1,9 @@
 import { parseExpression, type AdapterValue } from "../../shared/adapters/expression.js";
 import { learnShapes, pictureCells, sameLook, type Crop } from "../../shared/adapters/readers.js";
-import { cropSize, parseCall, type ActionCall, type Adapter, type AdapterRule, type AdapterStep, type Area } from "../../shared/adapters/schema.js";
+import { cropSize, fillIn, parseCall, type ActionCall, type Adapter, type AdapterElement, type AdapterRule, type AdapterStep, type Area } from "../../shared/adapters/schema.js";
 import type { AdapterMoveResult, AdapterReading, AdapterSummary, AdapterWatch } from "../../shared/adapters/state.js";
 import type { Size } from "../../shared/geometry.js";
+import { elementPlace, findElement, type ScreenElements } from "./elements.js";
 import type { AdapterStore } from "./store.js";
 import { AdapterWatcher, holds, readCondition, scopeOf, type AdapterChange, type LookArea } from "./watcher.js";
 
@@ -11,6 +12,8 @@ const MAX_EXAMPLES = 8;
 const EXPECT_MS = 2000;
 /** After an action without its own check, watch this long for what it changed. */
 const EFFECT_MS = 500;
+/** A routine in a normal app waits this long for the next element to appear. */
+const APPEAR_MS = 4000;
 
 export interface AdapterHost {
   readonly store: AdapterStore;
@@ -20,6 +23,7 @@ export interface AdapterHost {
   /** Boxes of the live picture, or of a kept screenshot. */
   look(serial: string, display: string, areas: readonly LookArea[], still?: string): Promise<readonly Crop[]>;
   size(serial: string, display: string): Size | undefined;
+  elements(serial: string, display: string): Promise<ScreenElements | undefined>;
   /** Draws the watched boxes, or takes them away when there are none. */
   show(watch: AdapterWatch): void;
 }
@@ -33,6 +37,9 @@ export interface AdapterHands {
   tap(point: readonly [number, number], label: string): Promise<void>;
   hold(point: readonly [number, number], ms: number, label: string): Promise<void>;
   swipe(from: readonly [number, number], to: readonly [number, number], ms: number, label: string): Promise<void>;
+  type(text: string, label: string): Promise<void>;
+  key(key: "back" | "enter", label: string): Promise<void>;
+  goTo(destination: string): Promise<void>;
 }
 
 export interface AdapterMove {
@@ -54,7 +61,7 @@ export interface TeachRequest {
 }
 
 export function describeAction(name: string, action: Adapter["screens"][string]["actions"][string]): string {
-  return [name, ...action.params.map((param) => `${param.name}(${param.values.join("|")})`)].join(" ");
+  return [name, ...action.params.map((param) => param.values === undefined ? `"${param.name}"` : `${param.name}(${param.values.join("|")})`)].join(" ");
 }
 
 export function summarizeAdapter(adapter: Adapter): AdapterSummary {
@@ -217,7 +224,6 @@ export class AdapterService {
     const adapter = await this.find(serial, display);
     // Everything is checked before the first touch, so a typo in the last move doesn't leave a game half played.
     const planned = moves.map((move) => ({
-      text: move.do,
       call: parseCall(adapter, move.do),
       when: move.when === undefined ? undefined : readCondition(adapter, move.when),
     }));
@@ -226,7 +232,7 @@ export class AdapterService {
     const started = this.host.now();
     const results: AdapterMoveResult[] = [];
     try {
-      for (const { text, call, when } of planned) {
+      for (const { call, when } of planned) {
         const left = Math.max(0, timeoutMs - (this.host.now() - started));
         const ready = await watcher.until(
           (state) =>
@@ -236,10 +242,10 @@ export class AdapterService {
         );
         if (!ready || watcher.state().stop) {
           const problem = this.blocked(watcher, call) ?? "Its condition didn't become true in time.";
-          results.push({ do: text, ok: false, problem, changed: [] });
+          results.push({ do: call.shown, ok: false, problem, changed: [] });
           break;
         }
-        results.push(await this.perform(watcher, call, text, hands));
+        results.push(await this.perform(watcher, call, hands, { serial, display }));
         if (results.at(-1)?.ok === false) break;
       }
       return { moves: results, state: this.reading(watcher, 0) };
@@ -298,7 +304,7 @@ export class AdapterService {
       if (next === undefined) return;
       busy = true;
       next.last = now;
-      this.perform(watcher, next.call, next.rule.do, hands)
+      this.perform(watcher, next.call, hands, { serial, display })
         .then(on.acted, () => undefined)
         .finally(() => {
           busy = false;
@@ -322,8 +328,14 @@ export class AdapterService {
     return undefined;
   }
 
-  private async perform(watcher: AdapterWatcher, call: ActionCall, text: string, hands: AdapterHands): Promise<AdapterMoveResult> {
+  private async perform(
+    watcher: AdapterWatcher,
+    call: ActionCall,
+    hands: AdapterHands,
+    where: { readonly serial: string; readonly display: string },
+  ): Promise<AdapterMoveResult> {
     const { adapter } = watcher;
+    const text = call.shown;
     const started = this.host.now();
     const label = `${adapter.name}: ${text}`;
     const place = (at: string | readonly [number, number]): readonly [number, number] => {
@@ -335,7 +347,16 @@ export class AdapterService {
     };
     const step = async (one: AdapterStep): Promise<void> => {
       hands.check();
-      if ("tap" in one) await hands.tap(place(one.tap), label);
+      if ("tap" in one) {
+        const target = one.tap;
+        const spot =
+          typeof target === "object" && "element" in target
+            ? await this.waitForElement(where, target.element, call.params, () => hands.check())
+            : place(target);
+        await hands.tap(spot, label);
+      } else if ("type" in one) await hands.type(fillIn(one.type, call.params), label);
+      else if ("key" in one) await hands.key(one.key, label);
+      else if ("goTo" in one) await hands.goTo(fillIn(one.goTo, call.params));
       else if ("hold" in one) await hands.hold(place(one.hold), one.ms, label);
       else if ("swipe" in one) await hands.swipe(place(one.swipe.from), place(one.swipe.to), one.swipe.ms, label);
       else await this.host.sleep(one.wait);
@@ -345,7 +366,16 @@ export class AdapterService {
       const late = this.blocked(watcher, call);
       if (late !== undefined) return late;
       const screen = watcher.state().screen;
-      for (const one of (screen === undefined ? undefined : adapter.screens[screen]?.actions[call.action]?.do) ?? []) await step(one);
+      const steps = (screen === undefined ? undefined : adapter.screens[screen]?.actions[call.action]?.do) ?? [];
+      for (const [index, one] of steps.entries()) {
+        try {
+          await step(one);
+        } catch (error) {
+          hands.check();
+          // The agent only has to solve this one step, and can then correct the adapter.
+          return `Step ${index + 1} of ${steps.length} (${JSON.stringify(one)}) didn't work: ${error instanceof Error ? error.message : String(error)}`;
+        }
+      }
       return undefined;
     });
     if (problem !== undefined) return { do: text, ok: false, problem, changed: [] };
@@ -362,6 +392,24 @@ export class AdapterService {
       ...(ok ? {} : { problem: `It was done, but ${expect} wasn't seen afterwards.` }),
       changed: describeChanges(watcher.history(this.host.now() - started)),
     };
+  }
+
+  private async waitForElement(
+    where: { readonly serial: string; readonly display: string },
+    element: AdapterElement,
+    params: Readonly<Record<string, string>>,
+    check: () => void,
+  ): Promise<readonly [number, number]> {
+    const wanted = Object.fromEntries(Object.entries(element).map(([key, value]) => [key, value === undefined ? undefined : fillIn(value, params)]));
+    const started = this.host.now();
+    for (;;) {
+      check();
+      const screen = await this.host.elements(where.serial, where.display);
+      const found = screen === undefined ? undefined : findElement(screen.nodes, wanted);
+      if (screen !== undefined && found !== undefined) return elementPlace(found, screen.size);
+      if (this.host.now() - started >= APPEAR_MS) throw new Error("That element isn't on the screen.");
+      await this.host.sleep(150);
+    }
   }
 
   private reading(watcher: AdapterWatcher, historyMs: number): AdapterReading {
@@ -408,6 +456,7 @@ export class AdapterService {
         foreground: () => this.host.foreground(serial, display),
         look: (areas) => this.host.look(serial, display, areas),
         size: () => this.host.size(serial, display),
+        elements: () => this.host.elements(serial, display),
       },
       this.host.now,
       this.host.sleep,
@@ -418,7 +467,7 @@ export class AdapterService {
           serial,
           display,
           name: watcher.adapter.name,
-          boxes: Object.entries(values ?? {}).map(([name, { area }]) => ({ name, area })),
+          boxes: Object.entries(values ?? {}).flatMap(([name, reader]) => (reader.read === "element" ? [] : [{ name, area: reader.area }])),
         });
       },
     );

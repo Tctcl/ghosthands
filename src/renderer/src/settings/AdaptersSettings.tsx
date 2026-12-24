@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import type { AdapterSummary } from "../../../shared/adapters/state.js";
+import type { AdapterSummary, MapSummary } from "../../../shared/adapters/state.js";
 
 const NEW_ADAPTER = `{
   "package": "com.example.app",
@@ -50,6 +50,7 @@ function AdapterDetails({ adapter }: { adapter: AdapterSummary }) {
 /** The adapters agents wrote or the user imported: what each one reads and does, and a plain text editor. */
 export function AdaptersSettings() {
   const [adapters, setAdapters] = useState<readonly AdapterSummary[]>();
+  const [maps, setMaps] = useState<readonly MapSummary[]>([]);
   const [editing, setEditing] = useState<string>();
   const [removing, setRemoving] = useState<string>();
   const [error, setError] = useState<string>();
@@ -58,15 +59,18 @@ export function AdaptersSettings() {
   const load = useCallback(async (): Promise<void> => {
     try {
       setAdapters(await window.ghosthands.listAdapters());
+      setMaps(await window.ghosthands.listMaps());
     } catch (cause) {
       setError(errorText(cause));
     }
   }, []);
   useEffect(() => {
     let active = true;
-    window.ghosthands.listAdapters().then(
-      (list) => {
-        if (active) setAdapters(list);
+    Promise.all([window.ghosthands.listAdapters(), window.ghosthands.listMaps()]).then(
+      ([list, known]) => {
+        if (!active) return;
+        setAdapters(list);
+        setMaps(known);
       },
       (cause: unknown) => {
         if (active) setError(errorText(cause));
@@ -219,6 +223,29 @@ export function AdaptersSettings() {
           </div>
         </article>
       ))}
+
+      <div className="settings-card">
+        <h3 className="label">Ways in normal apps</h3>
+        <p className="small muted">
+          While agents use an app, Ghosthands remembers which tap leads to which screen, so they can go there again in one step. It
+          keeps fingerprints only, never names, messages or other text from the screen.
+        </p>
+        {maps.length === 0 && <p className="small muted">Nothing learned yet.</p>}
+        {maps.map((map) => (
+          <div key={map.package} className="settings-card-head">
+            <span className="small">
+              <span className="code">{map.package}</span>: {map.screens} screens, {map.ways} ways
+            </span>
+            <button
+              type="button"
+              className="btn"
+              onClick={() => void run(() => window.ghosthands.forgetMap(map.package), `Forgot the ways in ${map.package}.`)}
+            >
+              Forget
+            </button>
+          </div>
+        ))}
+      </div>
     </section>
   );
 }

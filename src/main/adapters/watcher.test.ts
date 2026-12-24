@@ -30,6 +30,7 @@ function setup() {
     {
       foreground: async () => phone.app,
       size: () => ({ width: 1000, height: 2000 }),
+      elements: async () => undefined,
       look: async (areas: readonly LookArea[]) => {
         if (phone.broken) throw new Error("The window is closed.");
         return areas.map(({ area, width, height }): Crop => {

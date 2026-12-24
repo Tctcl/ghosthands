@@ -29,6 +29,10 @@ export const ADAPTER_GUIDE = `An adapter teaches Ghosthands one app, so you read
 4. read_state shows what Ghosthands sees. A clock such as 2:45 is given in seconds: 165. null means it isn't certain: teach another example or move the box.
 
 when: a screen is recognised if all its marks are there. Pick small parts that never move or change.
-Steps in do: tap, hold (with ms), swipe, wait. expect: a condition that shows it worked.
+Normal apps need no boxes and no teaching. Use the elements ui_tree shows, by text, id or description:
+"when": [{ "element": { "id": "note_list" } }], a value { "read": "element", "element": { "id": "count" } }, and routines with parameters:
+"add_note": { "params": [{ "name": "title" }], "do": [{ "tap": { "element": { "description": "New note" } } }, { "type": "$title" }, { "key": "back" }], "expect": "..." }
+A parameter without values takes any text: do_actions with add_note "Buy milk". When a step fails you are told which one: do it yourself, then save the corrected adapter.
+Steps in do: tap, hold (with ms), swipe, wait, type, key (back, enter), goTo (a screen go_to knows). expect: a condition that shows it worked.
 Conditions: == != < <= > >= and or not + - and table[value]. Something unread is never true.
 Mark screens with "stop": true for purchases, sign-in and matches against real people. Nothing is done there.`;

@@ -1,4 +1,4 @@
-import type { AdapterFileResult, AdapterSummary } from "./adapters/state.js";
+import type { AdapterFileResult, AdapterSummary, MapSummary } from "./adapters/state.js";
 import type {
   AgentsEvent,
   AgentsState,
@@ -558,6 +558,8 @@ export interface GhosthandsApi {
   onUpdateState(listener: (state: UpdateState) => void): () => void;
 
   listAdapters(): Promise<readonly AdapterSummary[]>;
+  listMaps(): Promise<readonly MapSummary[]>;
+  forgetMap(packageName: string): Promise<AdapterFileResult>;
   /** An adapter as JSON to edit, without what it learned. */
   adapterText(packageName: string): Promise<string | undefined>;
   saveAdapter(text: string): Promise<AdapterFileResult>;
@@ -795,6 +797,8 @@ export const IPC = {
   updatesRestart: "updates:restart",
   updatesEvent: "updates:event",
   adaptersList: "adapters:list",
+  adaptersMaps: "adapters:maps",
+  adaptersForgetMap: "adapters:forget-map",
   adaptersText: "adapters:text",
   adaptersSave: "adapters:save",
   adaptersDelete: "adapters:delete",

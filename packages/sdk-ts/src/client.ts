@@ -65,6 +65,8 @@ import type {
   GameProfilesResponse,
   ListenRequest,
   PlayGameRequest,
+  GoToRequest,
+  GoToResponse,
   AdapterReading,
   DoActionsRequest,
   DoActionsResponse,
@@ -328,6 +330,11 @@ export class Ghosthands {
 
   listGameProfiles(): Promise<GameProfilesResponse> {
     return this.getJson<GameProfilesResponse>("/api/v1/game-profiles");
+  }
+
+  /** Walks to a screen an agent has been to before. */
+  goTo(request: GoToRequest): Promise<GoToResponse> {
+    return this.postJson<GoToResponse>("/api/v1/go-to", request);
   }
 
   /** The apps Ghosthands can read by itself. */

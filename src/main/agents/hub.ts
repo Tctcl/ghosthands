@@ -144,10 +144,22 @@ import type { MacroStore } from "../macros/store.js";
 import { clipPeak, encodeClip, soundBytes } from "../media/sound.js";
 import type { Crop } from "../../shared/adapters/readers.js";
 import type { AdapterRule } from "../../shared/adapters/schema.js";
-import type { AdapterMoveResult, AdapterReading, AdapterSummary, RunningRules } from "../../shared/adapters/state.js";
+import type { AdapterMoveResult, AdapterReading, AdapterSummary, MapSummary, RunningRules } from "../../shared/adapters/state.js";
 import { AdapterService, type AdapterHands, type AdapterMove, type TeachRequest } from "../adapters/service.js";
 import type { AdapterStore } from "../adapters/store.js";
 import type { LookArea } from "../adapters/watcher.js";
+import {
+  MapRecorder,
+  findTarget,
+  frontPackage,
+  placesFor,
+  printOf,
+  recognise,
+  route,
+  toDevicePoint,
+  type MapStore,
+  type MapWay,
+} from "../adapters/maps.js";
 import type { ScreenReader, SettleOptions } from "../reader/screen-reader.js";
 import { deviceSizeOf, extractDumpXml, formatUiTreeListing, isInteresting, parseUiDump, type UiNode } from "../ui-tree.js";
 import { uriSchema, type SettingsPage } from "../validate.js";
@@ -372,7 +384,7 @@ export interface HubDeps {
   readonly screens: ScreenControl;
   readonly runAdb: AdbRunner;
   /** Reads the elements on screen in milliseconds. Without it, uiautomator is used. */
-  readonly reader?: Pick<ScreenReader, "read" | "stop"> | undefined;
+  readonly reader?: Pick<ScreenReader, "read" | "stop"> & Partial<Pick<ScreenReader, "running">> | undefined;
   readonly port: number;
   /** How the single MCP token is stored at rest. */
   readonly tokenStored?: () => TokenStorage;
@@ -391,6 +403,8 @@ export interface HubDeps {
   readonly games?: { list(): GameProfile[]; get(packageName: string): GameProfile | undefined } | undefined;
   /** App adapters, one JSON file per app. */
   readonly adapters?: AdapterStore | undefined;
+  /** Maps of normal apps, drawn while agents work. */
+  readonly maps?: MapStore | undefined;
   /** Persistent "always allow" grants, stored in the app data folder. */
   readonly permissionStore?: PermissionStore;
   /** Per-agent pause and phone controls kept across reconnects and restarts. */
@@ -719,6 +733,8 @@ export function summarize(tool: string, args: Readonly<Record<string, unknown>>)
       return "took a camera picture";
     case "listen":
       return `listened to ${args["source"] === "output" ? "the phone's sound" : "the microphone"} for ${String(args["seconds"])} seconds`;
+    case "go_to":
+      return `walked to ${String(args["destination"])}`;
     case "teach_adapter":
       return `taught the adapter for ${String(args["package"])}: ${String(args["set"])}`;
     case "read_state":
@@ -892,6 +908,21 @@ interface PendingConfirmation {
   readonly agentName: string;
 }
 
+/** Tools that tell the map what they do themselves. Every other one makes the last tap's result unclear. */
+const MAPPED_TOOLS: ReadonlySet<string> = new Set(["tap", "tap_element", "key", "go_to"]);
+const MAX_WALK = 12;
+
+interface ScreenNodes {
+  readonly nodes: readonly UiNode[];
+  readonly size: Size | undefined;
+  readonly events: number | undefined;
+}
+
+/** What a list shows, to notice when scrolling reached its end. */
+function screenTexts(nodes: readonly UiNode[]): string {
+  return nodes.map((node) => `${node.text}|${node.bounds.top}`).join("\n");
+}
+
 interface PendingSignatureCapture {
   readonly resolve: (result: CaptureResult) => void;
   readonly agentName: string | undefined;
@@ -933,6 +964,7 @@ export class AgentHub {
   /** Virtual displays started as extra screens, keyed by Ghosthands display id. */
   private readonly virtualDisplays = new Map<string, ScreenInfo>();
   private readonly adapters: AdapterService | undefined;
+  private readonly mapRecorder: MapRecorder | undefined;
   /** Each agent's last screenshot of a screen, by nickname, serial and display. */
   private readonly lastShots = new Map<string, string>();
   /** Rules acting on their own, by serial and display. */
@@ -947,6 +979,7 @@ export class AgentHub {
     this.now = deps.now ?? (() => new Date());
     this.control = deps.control ?? new ControlManager(() => undefined, () => this.now().getTime());
     this.userClickWaitMs = deps.userClickWaitMs ?? 50_000;
+    this.mapRecorder = deps.maps === undefined ? undefined : new MapRecorder(deps.maps, () => this.now().getTime());
     this.adapters =
       deps.adapters === undefined
         ? undefined
@@ -959,6 +992,10 @@ export class AgentHub {
               display === MAIN_DISPLAY ? parseForegroundApp(await this.dumpSystem(serial, "window"))?.app : undefined,
             look: (serial, display, areas, still) => this.look(serial, display, areas, still),
             size: (serial, display) => this.sizeOf(serial, display),
+            elements: async (serial, display) => {
+              const read = display === MAIN_DISPLAY ? await this.readScreen(serial) : undefined;
+              return read?.size === undefined ? undefined : { nodes: read.nodes, size: read.size };
+            },
             show: (watch) => this.deps.send({ kind: "watch", watch }),
           });
     this.health = new DeviceHealthMonitor(deps.runAdb);
@@ -1727,6 +1764,136 @@ export class AgentHub {
     }
   }
 
+  // ---- Maps of normal apps ----
+
+  listMaps(): MapSummary[] {
+    return this.deps.maps?.list() ?? [];
+  }
+
+  forgetMap(packageName: string): boolean {
+    return this.deps.maps?.delete(packageName) ?? false;
+  }
+
+  /** Walks to a screen an agent has been to before, checking every step. */
+  async goTo(
+    agent: AgentSession,
+    serial: string | undefined,
+    destination: string,
+    packageName?: string,
+  ): Promise<{ readonly device: Device; readonly steps: number; readonly text: string }> {
+    return this.act(agent, serial, "control", "go_to", { destination }, async (device, display) => ({
+      device,
+      ...(await this.walkTo(agent, device, display, destination, packageName)),
+    }));
+  }
+
+  private async walkTo(
+    agent: AgentSession,
+    device: Device,
+    display: string,
+    destination: string,
+    packageName?: string,
+  ): Promise<{ readonly steps: number; readonly text: string }> {
+    const maps = this.deps.maps;
+    if (maps === undefined) throw new AgentError("Maps aren't available in this Ghosthands build.");
+    const size = await this.ensureShotSize(device.serial, display);
+    let read = await this.settledScreen(device.serial, 0);
+    if (packageName !== undefined && frontPackage(read.nodes) !== packageName) {
+      this.cursor(agent, device, display, "launch", [], 0, packageName);
+      this.startAppOn(device.serial, display, packageName);
+      for (let tries = 0; tries < 8 && frontPackage(read.nodes) !== packageName; tries++) {
+        await this.sleep(400);
+        this.assertGestureAllowed(agent, device);
+        read = await this.settledScreen(device.serial, read.events);
+      }
+    }
+    const app = frontPackage(read.nodes);
+    const map = app === undefined ? undefined : maps.get(app);
+    const places = map === undefined ? new Set<number>() : placesFor(map, destination);
+    if (map === undefined || places.size === 0) {
+      throw new AgentError(
+        `No agent has been to "${destination}" in ${app ?? "this app"} yet. Walk there once with ui_tree and tap_element, then go_to knows the way.`,
+      );
+    }
+    const where = (nodes: readonly UiNode[]): number | undefined => {
+      const seen = printOf(nodes, map.salt);
+      return seen === undefined ? undefined : recognise(map, seen)?.id;
+    };
+    let steps = 0;
+    for (let at = where(read.nodes); at === undefined || !places.has(at); at = where(read.nodes)) {
+      const way = at === undefined ? undefined : route(map, at, places)?.[0];
+      if (way === undefined) {
+        throw new AgentError(
+          `There is no known way to "${destination}" from this screen, after ${steps} ${steps === 1 ? "step" : "steps"}. Open the app's first screen with launch_app and try again, or go on with ui_tree.`,
+        );
+      }
+      if (steps >= MAX_WALK) throw new AgentError(`Stopped after ${steps} steps without reaching "${destination}". Go on with ui_tree.`);
+      steps++;
+      read = await this.walk(agent, device, display, read, way, map.salt, destination);
+      // Slow screens arrive late. A wrong one is recognised as itself, and the loop plans anew from there.
+      for (let tries = 0; tries < 5 && where(read.nodes) !== way.to && (where(read.nodes) ?? at) === at; tries++) {
+        await this.sleep(300);
+        read = await this.settledScreen(device.serial, read.events);
+      }
+      if (where(read.nodes) === at) throw new AgentError(`Step ${steps} on the way to "${destination}" had no effect. Go on with ui_tree.`);
+    }
+    const deviceSize = read.size ?? size;
+    const listing = formatUiTreeListing(read.nodes, deviceSize, size);
+    this.uiElements.set(elementKey(agent.nickname, device.serial, display), listing.centres);
+    return { steps, text: listing.text };
+  }
+
+  /** One step of a walk: finds the entry, scrolling down if needed, and taps it. */
+  private async walk(
+    agent: AgentSession,
+    device: Device,
+    display: string,
+    from: ScreenNodes,
+    way: MapWay,
+    salt: string,
+    destination: string,
+  ): Promise<ScreenNodes> {
+    const label = `go to ${destination}`;
+    if (way.by === "back") {
+      this.assertGestureAllowed(agent, device);
+      this.cursor(agent, device, display, "key", [], 0, label);
+      this.sendInput(device.serial, display, { kind: "key", keycode: AGENT_KEYS.back, ctrl: false });
+      return this.settledScreen(device.serial, from.events);
+    }
+    let read = from;
+    let point = findTarget(read.nodes, way.by, salt);
+    for (let page = 0; point === undefined && page < 8; page++) {
+      const before = screenTexts(read.nodes);
+      const a = this.normalizedToVideo(device.serial, display, { x: 0.5, y: 0.75 });
+      const b = this.normalizedToVideo(device.serial, display, { x: 0.5, y: 0.35 });
+      this.cursor(agent, device, display, "swipe", [a, b], 300, label);
+      await this.swipeOnScreen(agent, device, display, a, b, 300);
+      read = await this.settledScreen(device.serial, read.events);
+      point = findTarget(read.nodes, way.by, salt);
+      if (screenTexts(read.nodes) === before) break;
+    }
+    const video = this.sizeOf(device.serial, display);
+    if (point === undefined || video === undefined || read.size === undefined) {
+      throw new AgentError(`The entry that led to "${destination}" isn't on this screen any more. Go on with ui_tree, and the new way is learned.`);
+    }
+    const p = toDevicePoint(point, read.size, video);
+    this.mapRecorder?.before(device.serial, read.nodes, point);
+    this.cursor(agent, device, display, "tap", [p], 0, label);
+    await this.tapOnScreen(agent, device, display, p);
+    return this.settledScreen(device.serial, read.events);
+  }
+
+  /** The screen after it changed and calmed down. */
+  private async settledScreen(serial: string, events: number | undefined): Promise<ScreenNodes> {
+    if (events === undefined) await this.sleep(700);
+    const read = await this.readScreen(
+      serial,
+      events === undefined || events === 0 ? undefined : { after: events, firstMs: 1200, quietMs: 200, maxMs: 2500 },
+    );
+    if (read === undefined) throw new AgentError("The screen's elements couldn't be read. Use a screenshot instead.");
+    return read;
+  }
+
   // ---- App adapters ----
 
   private adapterService(): AdapterService {
@@ -1832,7 +1999,8 @@ export class AgentHub {
       serial,
       "control",
       "do_actions",
-      { moves: moves.map((move) => move.do).join(", ") },
+      // Only the names: a parameter can be text to type, and that never goes into the list or the log.
+      { moves: moves.map((move) => move.do.trim().split(/[\s(]/)[0]).join(", ") },
       async (device, activeDisplay) => {
         await this.ensureShotSize(device.serial, activeDisplay);
         const played = await this.withAdapters((adapters) =>
@@ -1840,7 +2008,10 @@ export class AgentHub {
         );
         return { device, ...played };
       },
-      { ok: (result) => result.moves.every((move) => move.ok), locksItself: true, ...(display === undefined ? {} : { display }) },
+      {
+        ok: (result) => result.moves.every((move) => move.ok),
+        summary: (result) => `did ${result.moves.map((move) => move.do).join(", ")}`,
+        locksItself: true, ...(display === undefined ? {} : { display }) },
     );
   }
 
@@ -1966,6 +2137,19 @@ export class AgentHub {
         const [a, b] = [at(from), at(to)];
         this.cursor(agent, device, display, "swipe", [a, b], ms, label);
         await this.swipeOnScreen(agent, device, display, a, b, ms);
+      },
+      type: async (text, label) => {
+        this.assertGestureAllowed(agent, device);
+        this.cursor(agent, device, display, "text", [], 0, label);
+        this.sendTypedText(device.serial, display, text);
+      },
+      key: async (key, label) => {
+        this.assertGestureAllowed(agent, device);
+        this.cursor(agent, device, display, "key", [], 0, label);
+        this.sendInput(device.serial, display, { kind: "key", keycode: AGENT_KEYS[key], ctrl: false });
+      },
+      goTo: async (destination) => {
+        await this.walkTo(agent, device, display, destination);
       },
     };
   }
@@ -4505,6 +4689,7 @@ export class AgentHub {
 
   private async tapPoint(agent: AgentSession, device: Device, display: string, at: Point): Promise<void> {
     const p = this.toVideo(device.serial, display, at);
+    await this.noteForMap(device.serial, display, p);
     this.cursor(agent, device, display, "tap", [p], 0);
     await this.tapOnScreen(agent, device, display, p);
   }
@@ -4759,6 +4944,8 @@ export class AgentHub {
       "key",
       { key },
       async (device, activeDisplay) => {
+        if (key === "back") await this.noteForMap(device.serial, activeDisplay, "back");
+        else this.mapRecorder?.interrupt(device.serial);
         this.cursor(agent, device, activeDisplay, "key", [], 0, key);
         this.sendInput(device.serial, activeDisplay, { kind: "key", keycode: AGENT_KEYS[key], ctrl: false });
         return device;
@@ -5114,6 +5301,7 @@ export class AgentHub {
     const device = await this.resolveDevice(serial, agent);
     const display = this.resolveDisplay(device.serial, options?.display);
     if (capability === "control") this.assertControlAvailable(agent, device);
+    if (capability === "control" && !MAPPED_TOOLS.has(tool)) this.mapRecorder?.interrupt(device.serial);
     let ok = false;
     let summary = summarize(tool, args);
     let picture: Uint8Array | undefined;
@@ -5262,6 +5450,21 @@ export class AgentHub {
   }
 
   /** The elements on screen: through the running helper, or the slower uiautomator when that isn't possible. */
+  /**
+   * Remembers what the next tap or Back starts from, so the map can learn where it leads. Only
+   * while the helper runs anyway: without it a read takes seconds, and that's not worth it.
+   */
+  private async noteForMap(serial: string, display: string, action: Point | "back"): Promise<void> {
+    if (this.mapRecorder === undefined || display !== MAIN_DISPLAY || this.deps.reader?.running?.(serial) !== true) {
+      this.mapRecorder?.interrupt(serial);
+      return;
+    }
+    const read = await this.readScreen(serial);
+    const video = this.sizeOf(serial, display);
+    if (read?.size === undefined || video === undefined) this.mapRecorder.interrupt(serial);
+    else this.mapRecorder.before(serial, read.nodes, action === "back" ? action : toDevicePoint(action, video, read.size));
+  }
+
   private async readScreen(
     serial: string,
     settle?: SettleOptions,
@@ -5269,7 +5472,10 @@ export class AgentHub {
     const read = await this.deps.reader?.read(serial, settle);
     if (read !== undefined) {
       const nodes = parseUiDump(read.xml);
-      if (nodes.length > 0) return { nodes, size: read.size ?? deviceSizeOf(nodes), events: read.events };
+      if (nodes.length > 0) {
+        this.mapRecorder?.saw(serial, nodes);
+        return { nodes, size: read.size ?? deviceSizeOf(nodes), events: read.events };
+      }
       // Android allows one reader at a time, so the helper has to go before uiautomator can look.
       await this.deps.reader?.stop(serial);
     }

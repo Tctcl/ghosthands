@@ -130,7 +130,8 @@ import { bringMainWindowForward } from "./single-instance.js";
 import { resolveTrayIconPath } from "./presence/model.js";
 import { PresenceService } from "./presence/service.js";
 import { isAppPageUrl, type AppPageOptions } from "./window-guard.js";
-import type { AdapterFileResult, AdapterSummary } from "../shared/adapters/state.js";
+import type { AdapterFileResult, AdapterSummary, MapSummary } from "../shared/adapters/state.js";
+import { MapStore } from "./adapters/maps.js";
 import { AdapterStore } from "./adapters/store.js";
 import { ScreenReader } from "./reader/screen-reader.js";
 import { createAdbRunner, createAdbSpawner, createAdbTalker, listDevices, type AdbRunner, type AdbSpawner } from "./adb.js";
@@ -354,6 +355,7 @@ let hub: AgentHub;
 const macroStore = new MacroStore(nodeMacroFiles(join(dataDir, "macros")));
 const scheduleStore = new ScheduleStore(nodeScheduleFile(join(dataDir, "schedules.json")));
 const gameStore = new GameProfileStore(nodeGameProfileFiles(join(dataDir, "games")));
+const mapStore = new MapStore(nodeGameProfileFiles(join(dataDir, "maps")));
 const adapterStore = new AdapterStore(nodeGameProfileFiles(join(dataDir, "adapters")));
 const adbLookup = { platform: process.platform, homeDir: homedir(), exists: existsSync, userDataDir: dataDir };
 let adbPath = resolveAdbPath(config, adbLookup);
@@ -1640,6 +1642,7 @@ hub = new AgentHub({
   runAdb,
   reader: screenReader,
   adapters: adapterStore,
+  maps: mapStore,
   port: config.mcpPort,
   tokenStored: tokenStorage,
   send: sendAgentsEvent,
@@ -2939,6 +2942,18 @@ const adapterFilters = [{ name: "App adapter", extensions: ["json"] }];
 const MAX_ADAPTER_TEXT = 4_000_000;
 
 ipcMain.handle(IPC.adaptersList, (event): readonly AdapterSummary[] => (isTrusted(event) ? hub.listAdapters() : []));
+
+ipcMain.handle(IPC.adaptersMaps, (event): readonly MapSummary[] => (isTrusted(event) ? hub.listMaps() : []));
+
+ipcMain.handle(IPC.adaptersForgetMap, (event, raw: unknown): AdapterFileResult => {
+  const parsed = gamePackageSchema.safeParse(raw);
+  if (!isTrusted(event) || !parsed.success) return { ok: false, error: "Not allowed." };
+  try {
+    return hub.forgetMap(parsed.data) ? { ok: true } : { ok: false, error: "That map is already gone." };
+  } catch (error) {
+    return { ok: false, error: errorText(error) };
+  }
+});
 
 ipcMain.handle(IPC.adaptersText, (event, raw: unknown): string | undefined => {
   const parsed = gamePackageSchema.safeParse(raw);

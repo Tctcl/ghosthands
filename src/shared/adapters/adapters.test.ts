@@ -149,6 +149,7 @@ describe("adapters", () => {
       action: "play",
       params: { slot: "card1", place: "left" },
       screens: ["fight"],
+      shown: "play card1 left",
     });
     expect(() => parseCall(adapter, "play card1 right")).toThrow(/place can be left, not right/);
     expect(() => parseCall(adapter, "attack")).toThrow(/Use one of: play/);

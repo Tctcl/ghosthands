@@ -46,7 +46,7 @@ import type {
   SwitchTransferResult,
   SwitchUpdateCheck,
 } from "../../shared/switch.js";
-import type { AdapterMoveResult, AdapterReading, AdapterSummary } from "../../shared/adapters/state.js";
+import type { AdapterMoveResult, AdapterReading, AdapterSummary, MapSummary } from "../../shared/adapters/state.js";
 import type { DoctorCheck, DoctorFixOutcome } from "../../shared/devices.js";
 import { orientationLabel, type DeviceOrientation } from "../../shared/orientation.js";
 import { assertDeviceKindOffered, executeAction } from "../actions/execute.js";
@@ -509,13 +509,22 @@ async function formatResult(
           .join("\n"),
       );
     }
+    case "go_to": {
+      const walked = result as { readonly steps: number; readonly text: string };
+      return text(`${walked.steps === 0 ? "Already there." : `There after ${walked.steps} ${walked.steps === 1 ? "step" : "steps"}.`}\n${walked.text}`);
+    }
     case "list_adapters": {
-      const { adapters, guide } = result as { readonly adapters: readonly AdapterSummary[]; readonly guide?: string };
+      const { adapters, maps, guide } = result as {
+        readonly adapters: readonly AdapterSummary[];
+        readonly maps: readonly MapSummary[];
+        readonly guide?: string;
+      };
+      const ways = maps.map((map) => `go_to knows ${map.screens} screens of ${map.package}.`).join("\n");
       const known =
         adapters.length === 0
           ? "No adapters yet. Call list_adapters with guide true to learn how to write one."
           : adapters.map(adapterText).join("\n\n");
-      return text(guide === undefined ? known : `${known}\n\n${guide}`);
+      return text([known, ways, guide ?? ""].filter((part) => part !== "").join("\n\n"));
     }
     case "save_adapter":
       return text(`Saved.\n${adapterText((result as { readonly adapter: AdapterSummary }).adapter)}`);

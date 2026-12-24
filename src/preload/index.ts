@@ -1,4 +1,4 @@
-import type { AdapterFileResult, AdapterSummary } from "../shared/adapters/state.js";
+import type { AdapterFileResult, AdapterSummary, MapSummary } from "../shared/adapters/state.js";
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron";
 import type {
   AgentsEvent,
@@ -393,6 +393,8 @@ const api: GhosthandsApi = {
   onUpdateState: (listener) => subscribe<UpdateState>(IPC.updatesEvent, listener),
 
   listAdapters: async () => (await ipcRenderer.invoke(IPC.adaptersList)) as readonly AdapterSummary[],
+  listMaps: async () => (await ipcRenderer.invoke(IPC.adaptersMaps)) as readonly MapSummary[],
+  forgetMap: async (packageName) => (await ipcRenderer.invoke(IPC.adaptersForgetMap, packageName)) as AdapterFileResult,
   adapterText: async (packageName) => (await ipcRenderer.invoke(IPC.adaptersText, packageName)) as string | undefined,
   saveAdapter: async (text) => (await ipcRenderer.invoke(IPC.adaptersSave, text)) as AdapterFileResult,
   deleteAdapter: async (packageName) => (await ipcRenderer.invoke(IPC.adaptersDelete, packageName)) as AdapterFileResult,

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Crop } from "../../shared/adapters/readers.js";
 import type { AdapterMoveResult } from "../../shared/adapters/state.js";
 import type { GameProfileFiles } from "../games/store.js";
+import type { UiNode } from "../ui-tree.js";
 import { AdapterService, type AdapterHands } from "./service.js";
 import { AdapterStore } from "./store.js";
 import type { LookArea } from "./watcher.js";
@@ -39,7 +40,7 @@ const ADAPTER = {
 /** A game where power grows with time and every card costs 30. */
 function setup() {
   let now = 0;
-  const game = { mark: RED, power: 20, grows: 0.01, allowed: true, touches: [] as string[], app: PACKAGE };
+  const game = { mark: RED, power: 20, grows: 0.01, allowed: true, touches: [] as string[], app: PACKAGE, nodes: [] as UiNode[], afterTap: undefined as UiNode[] | undefined };
   const files = new Map<string, string>();
   const shown: number[] = [];
   const sleep = async (ms: number): Promise<void> => {
@@ -58,6 +59,7 @@ function setup() {
     sleep,
     foreground: async () => game.app,
     size: () => ({ width: 1000, height: 2000 }),
+    elements: async () => ({ nodes: game.nodes, size: { width: 1000, height: 2000 } }),
     show: (watch) => void shown.push(watch.boxes.length),
     look: async (_serial, _display, areas: readonly LookArea[]) =>
       areas.map(({ area, width, height }): Crop => {
@@ -74,8 +76,14 @@ function setup() {
       if (!game.allowed) throw new Error("Paused.");
     },
     exclusive: (work) => work(),
-    tap: async () => undefined,
+    tap: async (at) => {
+      game.touches.push(`tap ${at.join()}`);
+      if (game.afterTap !== undefined) game.nodes = game.afterTap;
+    },
     hold: async () => undefined,
+    type: async (text, label) => void game.touches.push(`type ${text} (${label})`),
+    key: async (key) => void game.touches.push(`key ${key}`),
+    goTo: async (destination) => void game.touches.push(`go to ${destination}`),
     swipe: async (from, to, _ms, label) => {
       game.touches.push(`${from.join()} ${to.join()} ${label}`);
       game.power -= 30;
@@ -155,6 +163,65 @@ describe("AdapterService", () => {
     await expect(service.teach("S", "main", { package: PACKAGE, set: "marks", area: [0, 0, 0.1, 0.1], text: "4" })).rejects.toThrow(
       /holds pictures/,
     );
+  });
+
+  describe("in a normal app", () => {
+    const element = (id: string, text: string, top: number): UiNode => ({
+      text,
+      description: "",
+      resourceId: `${PACKAGE}:id/${id}`,
+      className: "android.widget.TextView",
+      packageName: PACKAGE,
+      clickable: true,
+      scrollable: false,
+      focused: false,
+      checked: undefined,
+      enabled: true,
+      visibleToUser: true,
+      bounds: { left: 400, top, right: 600, bottom: top + 200 },
+    });
+    const NOTES = {
+      package: PACKAGE,
+      name: "Notes",
+      screens: {
+        list: {
+          when: [{ element: { id: "count" } }],
+          values: { count: { read: "element", element: { id: "count" } } },
+          actions: {
+            add: {
+              params: [{ name: "title" }],
+              do: [{ tap: { element: { text: "New note" } } }, { tap: { element: { id: "title" } } }, { type: "$title" }, { key: "back" }],
+            },
+          },
+        },
+      },
+    };
+
+    it("reads elements and replays a routine with free text, which stays out of what is shown", async () => {
+      const { game, service, hands } = setup();
+      service.save(NOTES);
+      game.nodes = [element("count", "12", 0), element("fab", "New note", 1800)];
+      game.afterTap = [element("count", "12", 0), element("title", "", 400)];
+      const played = await service.play("S", "main", [{ do: 'add "Call Anna, \\"soon\\""' }], 5000, hands);
+      expect(game.touches).toEqual(["tap 0.5,0.95", "tap 0.5,0.25", 'type Call Anna, "soon" (Notes: add (title))', "key back"]);
+      expect(played.moves).toMatchObject([{ do: "add (title)", ok: true }]);
+      expect(played.state.values).toEqual({ count: 12 });
+    });
+
+    it("asks only about the step that no longer fits", async () => {
+      const { game, service, hands } = setup();
+      service.save(NOTES);
+      game.nodes = [element("count", "12", 0), element("fab", "New note", 1800)];
+      const played = await service.play("S", "main", [{ do: "add milk" }], 5000, hands);
+      expect(played.moves[0]?.problem).toMatch(/^Step 2 of 4 .*isn't on the screen/);
+      expect(game.touches).toEqual(["tap 0.5,0.95"]);
+    });
+
+    it("finds a parameter that doesn't exist when saving", () => {
+      const wrong = structuredClone(NOTES);
+      wrong.screens.list.actions.add.do = [{ type: "$name" } as never];
+      expect(() => setup().service.save(wrong)).toThrow(/\$name is not a parameter of add/);
+    });
   });
 
   it("refuses to learn one look under two names, unless told to replace the old one", async () => {

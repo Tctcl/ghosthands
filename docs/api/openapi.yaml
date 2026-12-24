@@ -2495,6 +2495,58 @@ paths:
           "$ref": "#/components/responses/Conflict"
         '500':
           "$ref": "#/components/responses/ServerError"
+  /api/v1/go-to:
+    post:
+      operationId: goTo
+      summary: "Go to a known screen"
+      description: "Walks to a screen in a normal app that an agent has been to before, in one call and without looking in between. destination is the entry or heading as shown on the phone, such as \"Internet\". package opens that app first. Ghosthands learns the ways by itself while you use ui_tree and tap_element. Returns the elements of the screen it reached."
+      tags: [control]
+      parameters:
+        - "$ref": "#/components/parameters/AgentHeader"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: object
+              properties:
+                serial:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                  pattern: "^[A-Za-z0-9._:-]+$"
+                device:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                  pattern: "^[A-Za-z0-9._:-]+$"
+                destination:
+                  type: string
+                  minLength: 1
+                  maxLength: 120
+                package:
+                  type: string
+                  pattern: "^[A-Za-z][\\w]*(\\.[A-Za-z][\\w]*)+$"
+              required: [destination]
+              additionalProperties: false
+      responses:
+        '200':
+          description: "{ device: Device, steps: number, text: string }"
+          content:
+            "application/json":
+              schema:
+                type: object
+                description: "{ device: Device, steps: number, text: string }"
+        '400':
+          "$ref": "#/components/responses/BadRequest"
+        '401':
+          "$ref": "#/components/responses/Unauthorized"
+        '403':
+          "$ref": "#/components/responses/Forbidden"
+        '409':
+          "$ref": "#/components/responses/Conflict"
+        '500':
+          "$ref": "#/components/responses/ServerError"
   /api/v1/adapters:
     get:
       operationId: listAdapters
@@ -2516,12 +2568,12 @@ paths:
             type: boolean
       responses:
         '200':
-          description: "{ adapters: AdapterSummary[], guide?: string }"
+          description: "{ adapters: AdapterSummary[], maps: MapSummary[], guide?: string }"
           content:
             "application/json":
               schema:
                 type: object
-                description: "{ adapters: AdapterSummary[], guide?: string }"
+                description: "{ adapters: AdapterSummary[], maps: MapSummary[], guide?: string }"
         '400':
           "$ref": "#/components/responses/BadRequest"
         '401':

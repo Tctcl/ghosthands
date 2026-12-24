@@ -1,7 +1,8 @@
 import { evaluate, parseExpression, type AdapterValue, type Expression, type ExpressionScope } from "../../shared/adapters/expression.js";
 import { readBar, readColor, readPicture, readShapes, type Crop, type KnownPicture, type KnownShape } from "../../shared/adapters/readers.js";
-import { cropSize, type Adapter, type AdapterMark, type AdapterReader, type Area } from "../../shared/adapters/schema.js";
+import { cropSize, type Adapter, type AdapterMark, type Area, type BoxReader } from "../../shared/adapters/schema.js";
 import type { Size } from "../../shared/geometry.js";
+import { findElement, type ScreenElements } from "./elements.js";
 
 /** Ten looks a second. */
 export const WATCH_INTERVAL_MS = 100;
@@ -32,6 +33,8 @@ export interface WatchedScreen {
   /** Cuts boxes out of the live picture. */
   look(areas: readonly LookArea[]): Promise<readonly Crop[]>;
   size(): Size | undefined;
+  /** The elements of a normal app. Only asked for when the adapter uses them. */
+  elements(): Promise<ScreenElements | undefined>;
 }
 
 export interface AdapterChange {
@@ -63,7 +66,7 @@ function known(adapter: Adapter, name: string, kind: "shapes" | "pictures"): rea
 }
 
 /** Reads one value from its box. undefined means not certain. */
-export function readValue(adapter: Adapter, reader: AdapterReader, crop: Crop): AdapterValue | undefined {
+export function readValue(adapter: Adapter, reader: BoxReader, crop: Crop): AdapterValue | undefined {
   switch (reader.read) {
     case "shapes": {
       const text = readShapes(crop, known(adapter, reader.set, "shapes"), reader.ink);
@@ -83,7 +86,7 @@ export function readValue(adapter: Adapter, reader: AdapterReader, crop: Crop): 
   }
 }
 
-function markSeen(adapter: Adapter, mark: AdapterMark, crop: Crop): boolean {
+function markSeen(adapter: Adapter, mark: Exclude<AdapterMark, { readonly element: unknown }>, crop: Crop): boolean {
   if ("color" in mark) return readColor(crop, mark.color, mark.tolerance);
   return readPicture(crop, known(adapter, mark.set, "pictures")) === mark.label;
 }
@@ -221,20 +224,27 @@ export class AdapterWatcher {
     if (video === undefined) throw new Error("The screen is not running. Open it and try again.");
     const { adapter } = this;
     const areas: LookArea[] = [];
-    const add = (kind: AdapterReader["read"], area: Area): number =>
+    const add = (kind: BoxReader["read"], area: Area): number =>
       areas.push({ area, ...cropSize(kind, area, video) }) - 1;
     const screens = Object.entries(adapter.screens).map(([name, screen]) => ({
       name,
-      marks: screen.when.map((mark) => ({ mark, at: add("color" in mark ? "color" : "picture", mark.area) })),
+      marks: screen.when.map((mark) => ({
+        mark,
+        at: "element" in mark ? -1 : add("color" in mark ? "color" : "picture", mark.area),
+      })),
     }));
     const before = this.current.screen;
     const readers = Object.entries(before === undefined ? {} : (adapter.screens[before]?.values ?? {})).map(
-      ([name, reader]) => ({ name, reader, at: add(reader.read, reader.area) }),
+      ([name, reader]) => ({ name, reader, at: reader.read === "element" ? -1 : add(reader.read, reader.area) }),
     );
-    if (areas.length === 0) return;
-    const crops = await this.target.look(areas);
+    const needsElements =
+      readers.some(({ reader }) => reader.read === "element") || screens.some(({ marks }) => marks.some(({ mark }) => "element" in mark));
+    if (areas.length === 0 && !needsElements) return;
+    const crops = areas.length === 0 ? [] : await this.target.look(areas);
+    const nodes = needsElements ? ((await this.target.elements())?.nodes ?? []) : [];
     const seen = screens.find(({ marks }) =>
       marks.every(({ mark, at }) => {
+        if ("element" in mark) return findElement(nodes, mark.element) !== undefined;
         const crop = crops[at];
         return crop !== undefined && markSeen(adapter, mark, crop);
       }),
@@ -249,6 +259,12 @@ export class AdapterWatcher {
     }
     this.screenCandidate = seen;
     for (const { name, reader, at } of readers) {
+      if (reader.read === "element") {
+        const found = findElement(nodes, reader.element);
+        const text = found === undefined ? "" : (found.text === "" ? found.description : found.text).trim();
+        this.track(name, text === "" ? undefined : /^\d{1,15}$/.test(text) ? Number(text) : text, 0);
+        continue;
+      }
       const crop = crops[at];
       if (crop !== undefined) this.track(name, readValue(adapter, reader, crop), reader.read === "bar" ? BAR_STEP : 0);
     }

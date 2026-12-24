@@ -512,6 +512,15 @@ const onScreen = {
   room: roomIdSchema.optional(),
 };
 
+export const goToInputSchema = z
+  .object({
+    serial: serialSchema.optional(),
+    device: serialSchema.optional(),
+    destination: z.string().trim().min(1).max(120),
+    package: gamePackageSchema.optional(),
+  })
+  .strict();
+
 export const listAdaptersInputSchema = z
   .object({
     package: gamePackageSchema.optional(),

@@ -1053,6 +1053,14 @@ class Ghosthands:
         response = self._request("GET", "/api/v1/game-profiles")
         return self._parse(response, _parse_object)
 
+    def go_to(
+        self, destination: str, *, package: str | None = None, serial: str | None = None
+    ) -> dict[str, object]:
+        """Walks to a screen an agent has been to before. package opens that app first."""
+        body = _compact({"destination": destination, "package": package, "serial": serial})
+        response = self._request("POST", "/api/v1/go-to", body=body)
+        return self._parse(response, _parse_object)
+
     def list_adapters(self, *, package: str | None = None, guide: bool = False) -> dict[str, object]:
         """The apps Ghosthands can read by itself. guide also explains how to write an adapter."""
         query = _compact({"package": package, "guide": "true" if guide else None})

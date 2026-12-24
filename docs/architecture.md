@@ -205,6 +205,12 @@ Then the agent works on the **main screen** instead, and the UI says so.
   be read for certain is unknown, which never makes a condition true. Rules act
   by themselves, so they show a badge with a Stop button, end on pause,
   disconnect or after their time, and never act on a screen marked `stop`.
+- **Maps of normal apps** (`src/main/adapters/maps.ts`): while agents use
+  `ui_tree` and tap, Ghosthands notes which tap leads to which screen, and
+  `go_to` walks there again, checking every step. Maps hold ids, element kinds
+  and salted fingerprints, never text from the screen. Entries that send,
+  delete, buy or answer a question are never learned. They stay on this PC and
+  can be forgotten under Settings, App adapters.
 - **Reading elements:** a small helper (`native/screen-reader`, started through
   adb like scrcpy-server, nothing installed) stays running while it is needed
   and answers in milliseconds. It ends after 45 s without a read, because

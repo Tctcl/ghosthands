@@ -38,7 +38,20 @@ export const conditionSchema = z
     }
   });
 
+/** An element of a normal app, as ui_tree shows it. In actions, $name stands for a parameter. */
+const elementSchema = z
+  .object({
+    text: z.string().min(1).max(200).optional(),
+    id: z.string().min(1).max(200).optional(),
+    description: z.string().min(1).max(200).optional(),
+  })
+  .strict()
+  .refine((element) => Object.keys(element).length > 0, "an element with at least one of text, id and description");
+export type AdapterElement = z.infer<typeof elementSchema>;
+
 const readerSchema = z.discriminatedUnion("read", [
+  /** The text of an element, for normal apps. */
+  z.object({ read: z.literal("element"), element: elementSchema }).strict(),
   z
     .object({
       read: z.literal("shapes"),
@@ -54,10 +67,13 @@ const readerSchema = z.discriminatedUnion("read", [
   z.object({ read: z.literal("bar"), area: areaSchema, color: rgb, tolerance, upright: z.boolean().default(false) }).strict(),
 ]);
 export type AdapterReader = z.infer<typeof readerSchema>;
+/** Readers that look at a box of the picture. */
+export type BoxReader = Exclude<AdapterReader, { readonly read: "element" }>;
 
 const markSchema = z.union([
   z.object({ area: areaSchema, set: adapterNameSchema, label: z.string().min(1).max(40) }).strict(),
   z.object({ area: areaSchema, color: rgb, tolerance }).strict(),
+  z.object({ element: elementSchema }).strict(),
 ]);
 export type AdapterMark = z.infer<typeof markSchema>;
 
@@ -65,18 +81,25 @@ export type AdapterMark = z.infer<typeof markSchema>;
 const placeSchema = z.union([pointSchema, z.string().regex(/^\$?[A-Za-z]\w{0,39}$/, "a point's name, $parameter or [x, y]")]);
 
 const stepSchema = z.union([
-  z.object({ tap: placeSchema }).strict(),
+  z.object({ tap: z.union([placeSchema, z.object({ element: elementSchema }).strict()]) }).strict(),
   z.object({ hold: placeSchema, ms: z.number().int().min(100).max(10_000) }).strict(),
   z.object({ swipe: z.object({ from: placeSchema, to: placeSchema, ms: z.number().int().min(20).max(5000).default(300) }).strict() }).strict(),
   z.object({ wait: z.number().int().min(10).max(5000) }).strict(),
+  z.object({ type: z.string().min(1).max(1000) }).strict(),
+  z.object({ key: z.enum(["back", "enter"]) }).strict(),
+  /** Walks to a screen of a normal app that is on its map. */
+  z.object({ goTo: z.string().min(1).max(120) }).strict(),
 ]);
 export type AdapterStep = z.infer<typeof stepSchema>;
 
 const actionSchema = z
   .object({
     about: z.string().max(200).optional(),
-    /** Parameters in order, each with the values it can have. */
-    params: z.array(z.object({ name: adapterNameSchema, values: z.array(adapterNameSchema).min(1).max(40) }).strict()).max(6).default([]),
+    /** Parameters in order, each with the values it can have. Without values, it takes any text. */
+    params: z
+      .array(z.object({ name: adapterNameSchema, values: z.array(adapterNameSchema).min(1).max(40).optional() }).strict())
+      .max(6)
+      .default([]),
     /** Must be true before the action starts. */
     needs: conditionSchema.optional(),
     do: z.array(stepSchema).min(1).max(20),
@@ -152,10 +175,13 @@ export const adapterSchema = z
         const params = new Map(action.params.map((param) => [param.name, param.values]));
         for (const step of action.do) {
           const places = "tap" in step ? [step.tap] : "hold" in step ? [step.hold] : "swipe" in step ? [step.swipe.from, step.swipe.to] : [];
+          for (const name of textsOf(step).flatMap((text) => [...text.matchAll(PARAMETER)].map((match) => match[1] ?? ""))) {
+            if (!params.has(name)) problem([...at, "do"], `$${name} is not a parameter of ${actionName}`);
+          }
           for (const place of places) {
             if (typeof place !== "string") continue;
             const names = place.startsWith("$") ? params.get(place.slice(1)) : [place];
-            if (names === undefined) problem([...at, "do"], `${place} is not a parameter of ${actionName}`);
+            if (names === undefined) problem([...at, "do"], `${place} is not a parameter of ${actionName} with fixed values`);
             for (const name of names ?? []) {
               if (adapter.points[name] === undefined) problem([...at, "do"], `there is no point named ${name}`);
             }
@@ -181,6 +207,21 @@ export const adapterSchema = z
   });
 export type Adapter = z.infer<typeof adapterSchema>;
 
+/** $name in a text that is typed or looked for. */
+const PARAMETER = /\$([A-Za-z]\w{0,39})/g;
+
+/** The texts of a step that may hold parameters. */
+function textsOf(step: AdapterStep): string[] {
+  if ("type" in step) return [step.type];
+  if ("goTo" in step) return [step.goTo];
+  if ("tap" in step && typeof step.tap === "object" && "element" in step.tap) return Object.values(step.tap.element).filter((text) => text !== undefined);
+  return [];
+}
+
+export function fillIn(text: string, params: Readonly<Record<string, string>>): string {
+  return text.replaceAll(PARAMETER, (whole, name: string) => params[name] ?? whole);
+}
+
 function conditionNames(source: string | undefined): ReadonlySet<string> {
   if (source === undefined) return new Set();
   try {
@@ -196,13 +237,17 @@ export interface ActionCall {
   readonly params: Readonly<Record<string, string>>;
   /** The screens that have this action. */
   readonly screens: readonly string[];
+  /** The call for people to read. Free text is left out, because it can be private. */
+  readonly shown: string;
 }
 
 type CallableAdapter = { readonly screens: Readonly<Record<string, Pick<AdapterScreen, "actions">>> };
 
-/** Reads "play card1 left" and checks the action and its parameters. */
+/** Reads "play card1 left" or 'write "hello there"' and checks the action and its parameters. */
 export function parseCall(adapter: CallableAdapter, call: string): ActionCall {
-  const [name = "", ...given] = call.trim().split(/[\s,()]+/).filter((part) => part !== "");
+  const [name = "", ...given] = [...call.matchAll(/"((?:[^"\\]|\\.)*)"|([^\s,()"]+)/g)].map(
+    (match) => match[1]?.replaceAll(/\\(.)/g, "$1") ?? match[2] ?? "",
+  );
   const owners = Object.entries(adapter.screens).filter(([, screen]) => Object.hasOwn(screen.actions, name));
   const action = owners[0]?.[1].actions[name];
   if (action === undefined) {
@@ -215,14 +260,15 @@ export function parseCall(adapter: CallableAdapter, call: string): ActionCall {
   const params: Record<string, string> = {};
   action.params.forEach((param, index) => {
     const value = given[index] ?? "";
-    if (!param.values.includes(value)) throw new Error(`${param.name} can be ${param.values.join(", ")}, not ${value}.`);
+    if (param.values !== undefined && !param.values.includes(value)) throw new Error(`${param.name} can be ${param.values.join(", ")}, not ${value}.`);
     params[param.name] = value;
   });
-  return { action: name, params, screens: owners.map(([screen]) => screen) };
+  const shown = [name, ...action.params.map((param) => (param.values === undefined ? `(${param.name})` : params[param.name]))].join(" ");
+  return { action: name, params, screens: owners.map(([screen]) => screen), shown };
 }
 
 /** The size a box is cut out at, so main receives few pixels and every phone gives the same shapes. */
-export function cropSize(kind: AdapterReader["read"], area: Area, video: { readonly width: number; readonly height: number }): { width: number; height: number } {
+export function cropSize(kind: BoxReader["read"], area: Area, video: { readonly width: number; readonly height: number }): { width: number; height: number } {
   if (kind === "picture") return { width: PICTURE_SIDE * 2, height: PICTURE_SIDE * 2 };
   if (kind === "color") return { width: 6, height: 6 };
   const ratio = (area[2] * video.width) / Math.max(1, area[3] * video.height);

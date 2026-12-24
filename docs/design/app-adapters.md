@@ -1,6 +1,19 @@
 # Apps as tools
 
-Status: core agreed 2026-12-24, nothing built yet.
+Status: core agreed 2026-12-24. Built since: the screen helper, adapters with
+values, conditions, actions, routines and rules, maps with `go_to`, and the
+page under Settings. The format agents see is in `src/shared/adapters/guide.ts`
+and replaces the template below where they differ.
+
+Decided while building:
+
+- An app's actions are called through `do_actions` instead of appearing as
+  tools of their own. Many agents read the tool list only once.
+- Maps are stored apart from adapters, so sharing an adapter never shares a map.
+- A routine is an adapter action with parameters. When a step fails, the agent
+  is told which one, does it, and saves the corrected adapter.
+- Teaching uses the agent's last screenshot. On a live screen a number can
+  change between looking and teaching, which stored a 0 as a 9 in the first try.
 
 The first time, an AI uses the app. After that, the app has an API.
 

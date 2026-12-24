@@ -63,6 +63,13 @@ export interface RunningRules {
   readonly until: string;
 }
 
+/** What agents learned about getting around in a normal app. */
+export interface MapSummary {
+  readonly package: string;
+  readonly screens: number;
+  readonly ways: number;
+}
+
 export type AdapterFileResult =
   | { readonly ok: true }
   | { readonly ok: false; readonly error: string; readonly cancelled?: boolean };

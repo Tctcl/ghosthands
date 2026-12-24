@@ -84,6 +84,8 @@ export type {
   GameProfilesResponse,
   ListenRequest,
   PlayGameRequest,
+  GoToRequest,
+  GoToResponse,
   AdapterReading,
   AdapterSummary,
   AdapterValue,

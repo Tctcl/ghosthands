@@ -14,6 +14,7 @@ import {
   createNamedTokenInputSchema,
   deleteMacroInputSchema,
   doActionsInputSchema,
+  goToInputSchema,
   listAdaptersInputSchema,
   readStateInputSchema,
   saveAdapterInputSchema,
@@ -690,12 +691,24 @@ export const ALL_ACTIONS = [
     http: { method: "POST", path: "/api/v1/play-game" },
   }),
   action({
+    id: "go_to",
+    title: "Go to a known screen",
+    description:
+      'Walks to a screen in a normal app that an agent has been to before, in one call and without looking in between. destination is the entry or heading as shown on the phone, such as "Internet". package opens that app first. Ghosthands learns the ways by itself while you use ui_tree and tap_element. Returns the elements of the screen it reached.',
+    input: goToInputSchema,
+    output: "{ device: Device, steps: number, text: string }",
+    permission: "control",
+    modes: ["agents"],
+    needsUserClick: false,
+    http: { method: "POST", path: "/api/v1/go-to" },
+  }),
+  action({
     id: "list_adapters",
     title: "List app adapters",
     description:
       "Lists the apps Ghosthands can read by itself: their screens, values, named actions and notes. With one of these, use read_state, wait_state and do_actions instead of screenshots and taps. guide true also explains how to write an adapter for another app or game, which pays off when you will repeat something in it.",
     input: listAdaptersInputSchema,
-    output: "{ adapters: AdapterSummary[], guide?: string }",
+    output: "{ adapters: AdapterSummary[], maps: MapSummary[], guide?: string }",
     permission: "view",
     modes: ["games", "agents"],
     needsUserClick: false,

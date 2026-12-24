@@ -194,6 +194,11 @@ export class ScreenReader {
     return undefined;
   }
 
+  /** True while the helper runs, so a read costs milliseconds. */
+  running(serial: string): boolean {
+    return this.sessions.has(serial);
+  }
+
   /** Ends the helper on a phone. Android allows only one reader at a time, and uiautomator is another one. */
   async stop(serial: string): Promise<void> {
     const session = this.sessions.get(serial);

@@ -18,6 +18,7 @@ import {
   createNamedTokenInputSchema,
   deleteMacroInputSchema,
   doActionsInputSchema,
+  goToInputSchema,
   listAdaptersInputSchema,
   readStateInputSchema,
   saveAdapterInputSchema,
@@ -478,10 +479,15 @@ export async function executeAction(ctx: ActionContext, id: string, rawInput: un
     case "list_game_profiles":
       getTokenInputSchema.parse(input);
       return { profiles: hub.listGameProfiles() };
+    case "go_to": {
+      const data = goToInputSchema.parse(input);
+      return hub.goTo(agent, serialOf(data), data.destination, data.package);
+    }
     case "list_adapters": {
       const data = listAdaptersInputSchema.parse(input);
       const adapters = hub.listAdapters().filter((adapter) => data.package === undefined || adapter.package === data.package);
-      return { adapters, ...(data.guide === true ? { guide: ADAPTER_GUIDE } : {}) };
+      const maps = hub.listMaps().filter((map) => data.package === undefined || map.package === data.package);
+      return { adapters, maps, ...(data.guide === true ? { guide: ADAPTER_GUIDE } : {}) };
     }
     case "save_adapter":
       return { adapter: hub.saveAdapter(agent, saveAdapterInputSchema.parse(input).adapter) };
