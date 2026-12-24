@@ -8,7 +8,8 @@ import {
 import type { PermissionAnswer, PermissionPrompt } from "../../../shared/agents.js";
 import type { CameraFacing } from "../../../shared/camera.js";
 import { isReady, type Device } from "../../../shared/devices.js";
-import { MAIN_DISPLAY } from "../../../shared/screen.js";
+import { MAIN_DISPLAY, type BroadcastInput } from "../../../shared/screen.js";
+import type { AppSettings } from "../../../shared/settings.js";
 import { deviceColorValue, type DeviceLook } from "../../../shared/looks.js";
 import { PanelAudioButton } from "../audio/PanelAudioButton";
 import { switchDeviceKey } from "../audio/routing";
@@ -20,6 +21,8 @@ import { ScreenView } from "../ScreenView";
 import type { CameraView } from "../useCamera";
 import type { DualCameraView } from "../useDualCamera";
 import type { ControlView } from "../useControl";
+import type { ScreenGameProps } from "../GameOverlay";
+import { CameraOptions } from "./CameraOptions";
 import { CanvasCameraView } from "./CameraView";
 import { DualCanvasCameraView } from "./DualCameraView";
 import { SpeakerIcon, WarningIcon, DisplayIcon } from "./CanvasIcons";
@@ -43,6 +46,14 @@ import type { AgentPoint } from "./useAgentPoints";
 export interface PanelPrompt {
   readonly prompt: PermissionPrompt;
   readonly point: AgentPoint;
+}
+
+/** This panel's part in "Many phones". Set while that tool is open, for screens that take input. */
+export interface PanelMany {
+  readonly picked: boolean;
+  readonly onToggle: () => void;
+  /** Set while input on this panel goes to every ticked screen. */
+  readonly onBroadcast: ((input: BroadcastInput) => void) | undefined;
 }
 
 export type PanelSourceTarget = "screen" | "front" | "back";
@@ -71,6 +82,11 @@ export function PanelFrame({
   dualCamera,
   audio,
   control,
+  audioDefaults,
+  cameraProblem,
+  game,
+  many,
+  onOpenGames,
   inlinePrompts,
   dragging,
   style,
@@ -99,6 +115,12 @@ export function PanelFrame({
   readonly dualCamera: DualCameraView;
   readonly audio: AudioRoutingState;
   readonly control: ControlView;
+  readonly audioDefaults: AppSettings["audio"];
+  readonly cameraProblem: string | undefined;
+  /** Game controls on this phone's main screen, while they are in use. */
+  readonly game: ScreenGameProps | undefined;
+  readonly many: PanelMany | undefined;
+  readonly onOpenGames: (panelId: string) => void;
   readonly inlinePrompts: readonly PanelPrompt[];
   readonly dragging: boolean;
   readonly style: CSSProperties;
@@ -227,6 +249,7 @@ export function PanelFrame({
     selected ? "is-selected" : "",
     isSmall ? "is-small" : "",
     dragging ? "is-dragging" : "",
+    many?.onBroadcast !== undefined || game !== undefined ? "takes-input" : "",
   ]
     .filter((part) => part !== "")
     .join(" ");
@@ -245,6 +268,15 @@ export function PanelFrame({
 
       <header className="panel-head">
         <div className="panel-grab" onPointerDown={startMove} title="Drag to move this panel">
+          {many !== undefined && (
+            <input
+              type="checkbox"
+              className="panel-tick"
+              aria-label={`Tick ${deviceName} for many phones`}
+              checked={many.picked}
+              onChange={many.onToggle}
+            />
+          )}
           <span className="panel-device-icon" aria-hidden="true">
             {look !== undefined && !isCamera ? (
               <span style={{ color: deviceColorValue(look.color) }}>
@@ -269,6 +301,18 @@ export function PanelFrame({
               <WarningIcon size={11} />
               {doctorWarnings} warning{doctorWarnings === 1 ? "" : "s"}
             </button>
+          )}
+          {many?.onBroadcast !== undefined && (
+            <span className="panel-share-chip" title="What you do here goes to every ticked screen">
+              <span className="dot live" aria-hidden="true" />
+              Linked
+            </span>
+          )}
+          {game !== undefined && (
+            <span className="panel-share-chip" title="Keys, mouse and gamepad play on this phone">
+              <Icon name="gamepad" size="xs" />
+              {game.editing ? "Placing" : "Playing"}
+            </span>
           )}
           {sharedWebcam && (
             <span className="panel-share-chip" title="This camera is shared as a webcam">
@@ -461,6 +505,23 @@ export function PanelFrame({
                       <span className="pop-meta">{webcamActive ? "Webcam on" : "Webcam"}</span>
                     </button>
                   )}
+                  {display === MAIN_DISPLAY && (
+                    <button
+                      type="button"
+                      className="pop-row"
+                      data-usage="games-open"
+                      onClick={() => {
+                        setSettingsOpen(false);
+                        onOpenGames(panel.id);
+                      }}
+                    >
+                      <span className="pop-row-main">
+                        <Icon name="gamepad" size="sm" />
+                        <span>Game controls</span>
+                      </span>
+                      <span className="pop-meta">{game === undefined ? "" : "On"}</span>
+                    </button>
+                  )}
                   {isDisplay && (
                     <button
                       type="button"
@@ -476,7 +537,18 @@ export function PanelFrame({
                       </span>
                     </button>
                   )}
-                  <p className="pop-foot">Applies to this panel only.</p>
+                  {facing !== undefined && !isDualCameraScreenRef(screen) && (
+                    <CameraOptions
+                      key={screen.id}
+                      serial={deviceKey}
+                      facing={facing}
+                      audio={audioDefaults}
+                      live={webcamActive}
+                      stream={camera.stream}
+                      onRestart={() => onStartCamera(deviceKey, facing)}
+                    />
+                  )}
+                  <p className="pop-foot">{isCamera ? "Used by every phone camera on this PC." : "Applies to this panel only."}</p>
                 </div>
               )}
             </div>
@@ -529,6 +601,7 @@ export function PanelFrame({
             camera={camera}
             deviceName={deviceName}
             ready={ready}
+            problem={cameraProblem}
             onStart={onStartCamera}
             onStop={onStopCamera}
           />
@@ -553,6 +626,8 @@ export function PanelFrame({
               display={display ?? MAIN_DISPLAY}
               name={deviceName}
               onUserInput={() => onUserInput(deviceKey)}
+              {...(game === undefined ? {} : { game })}
+              {...(many?.onBroadcast === undefined ? {} : { broadcast: { active: true, onInput: many.onBroadcast } })}
             />
           )
         ) : null}
@@ -562,6 +637,7 @@ export function PanelFrame({
             serial={deviceKey}
             display={display ?? MAIN_DISPLAY}
             onUserInput={() => onUserInput(deviceKey)}
+            onBroadcast={many?.onBroadcast}
           />
         )}
 

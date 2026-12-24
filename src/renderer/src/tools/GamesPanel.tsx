@@ -17,9 +17,8 @@ import {
 import { GameControlEditor } from "../GameControlEditor";
 import { formatVersionTime, loadProfileVersions, type GameProfileVersion } from "../gameVersions";
 import { Icon } from "../Icons";
-import { OrientationMenu } from "../OrientationMenu";
 import type { GamesView } from "../useGames";
-import type { OrientationView } from "../useOrientation";
+import { ToolSidebar } from "../tools/ToolSidebar";
 
 function readVersions(packageName: string | undefined): GameProfileVersion[] {
   if (packageName === undefined) return [];
@@ -102,7 +101,7 @@ function InputTester({ profile }: { profile: GameProfile | undefined }) {
   return (
     <div className="panel-content-inner input-tester" role="tabpanel" aria-label="Input tester">
       <p className="hint">
-        Press keys or move a gamepad. The tester shows raw input and which controls in the active profile respond.
+        Press keys or move a gamepad to see what arrives. Mapped keys also reach the phone.
       </p>
       <div className="card mini-rows">
         <div className="mini-row">
@@ -145,9 +144,18 @@ function InputTester({ profile }: { profile: GameProfile | undefined }) {
   );
 }
 
-/** The Games mode right panel: profiles, mapping editor, input tester and profile versions. */
-export function GamesPanel({ games, orientation }: { games: GamesView; orientation: OrientationView }) {
-  const [tab, setTab] = useState<"profile" | "edit" | "test">("profile");
+/** Game profiles, the mapping editor, the input tester and saved versions, for one phone's main screen. */
+export function GamesPanel({
+  games,
+  phoneName,
+  onClose,
+}: {
+  readonly games: GamesView;
+  /** The phone being played, or undefined when no main screen is selected. */
+  readonly phoneName: string | undefined;
+  readonly onClose: () => void;
+}) {
+  const [tab, setTab] = useState<"profile" | "edit" | "test">(games.editing ? "edit" : "profile");
   const [showNew, setShowNew] = useState(false);
   const [newPackage, setNewPackage] = useState("");
   const [newName, setNewName] = useState("");
@@ -186,23 +194,12 @@ export function GamesPanel({ games, orientation }: { games: GamesView; orientati
   };
 
   return (
-    <div className="panel-stack games-panel-shell">
-      <header className="panel-head">
-        <div className="games-panel-head">
-          <div>
-            <h2>Games</h2>
-            <p>Play with a keyboard, mouse or gamepad.</p>
-          </div>
-          <OrientationMenu
-            orientation={orientation.orientation}
-            disabled={orientation.pending}
-            pending={orientation.pending}
-            label="Rotate"
-            compact
-            onSelect={(next) => void orientation.setOrientation(next)}
-          />
-        </div>
-      </header>
+    <ToolSidebar
+      title="Game controls"
+      note="Play with a keyboard, mouse or gamepad."
+      closeLabel="Stop game controls"
+      onClose={onClose}
+    >
       <div className="panel-tabs" role="tablist" aria-label="Games sections">
         <button type="button" role="tab" aria-selected={tab === "profile"} onClick={() => switchTab("profile")}>
           Profile
@@ -214,6 +211,16 @@ export function GamesPanel({ games, orientation }: { games: GamesView; orientati
           Input test
         </button>
       </div>
+
+      <p className="small muted" role="status">
+        {phoneName === undefined
+          ? "Click a phone's main screen to play on it."
+          : active === undefined
+            ? `Choose a profile below to play on ${phoneName}.`
+            : tab === "edit"
+              ? `Drag the controls on ${phoneName} to place them.`
+              : `Playing ${active.name} on ${phoneName}.`}
+      </p>
 
       {games.error !== undefined && (
         <p className="small error-text" role="alert">
@@ -355,7 +362,7 @@ export function GamesPanel({ games, orientation }: { games: GamesView; orientati
                   ))}
                 </select>
               </label>
-              <p className="hint">Applied when this profile is used in Games mode.</p>
+              <p className="hint">The phone turns this way while you play.</p>
               <div className="games-actions">
                 <button
                   type="button"
@@ -492,12 +499,6 @@ export function GamesPanel({ games, orientation }: { games: GamesView; orientati
       )}
 
       {tab === "test" && <InputTester profile={active} />}
-
-      <div className="panel-foot">
-        <p className="hint foot-note">
-          Game macros and agent game tools are planned. Agents can watch this screen but cannot play yet.
-        </p>
-      </div>
-    </div>
+    </ToolSidebar>
   );
 }

@@ -95,8 +95,8 @@ download. Still open: see [QUESTIONS.md](../QUESTIONS.md).
   connection (USB, Wi-Fi, emulator).
 - The UI lists every device. Ready devices get a live tile. Unauthorized or
   offline devices say what to do next.
-- Wireless pairing (`adb pair` / `adb connect`) is built in Rescue mode as a
-  small dialog, along with Wi-Fi serials in the device list. Untested on
+- Wireless pairing (`adb pair` / `adb connect`) is built in Connect and
+  on the rescue page, along with Wi-Fi serials in the device list. Untested on
   hardware.
 
 ---
@@ -175,7 +175,7 @@ Then the agent works on the **main screen** instead, and the UI says so.
 - **Tokens:** "Add an agent" creates `gh_` + 32 random bytes, shows it once
   with a ready Claude Code command and JSON, and stores only its SHA-256 in
   `agents.json` in the app's data folder.
-- **Named tokens:** the Agents card can create named tokens with their own
+- **Named tokens:** Settings, Agents and permissions can create named tokens with their own
   colour and creation date, stored encrypted with safeStorage like the shared
   token. Requests with a named token use that fixed name and are shown as
   verified. They can be revoked at any time.
@@ -213,7 +213,7 @@ Then the agent works on the **main screen** instead, and the UI says so.
   (input, launch_app, install_apk, clear_app_data), *clipboard* (phone
   clipboard only), plus camera and audio. Control implies view. Answers last
   until the app quits, or can be remembered for a device with "Always allow
-  for this device" and revoked in the Agents card. A call waits up to 50 s
+  for this device" and revoked in Settings, Agents and permissions. A call waits up to 50 s
   for the prompt, then tells the agent to retry; the prompt stays open.
   Ctrl+Alt+P (or the Pause button) pauses all agents, including remembered
   permissions. The action log
@@ -363,7 +363,7 @@ with the macro list.
 | 5     | Rooms (virtual displays) with main-screen fallback, auto-opening tiles                  | built, untested on real hardware |
 | 6     | Cameras, mic, device audio for agents; presence badges                                  | camera and audio mode built, untested on real hardware; Windows virtual camera built, tested with OBS on Windows 11 |
 | 7     | Installers and releases (unsigned); OBS output                                          | first alpha released; OBS planned |
-| later | Script API and typed SDKs (unpublished), Use mode, Games mode                           | built; Games mode untested on real hardware |
+| later | Script API and typed SDKs (unpublished), game controls                           | built; game controls untested on real hardware |
 | later | Multi-phone grid and bulk macro runs                                                     | built, untested on real hardware |
 | later | Rescue: Wi-Fi pairing and devices, fastboot identify, emulator twin, rehearsal with speech, file rescue | built, untested on hardware |
 | later | Named tokens, always-allow permissions, QA tools, agent clipboard, stdio bridge         | built, untested on hardware |
@@ -400,42 +400,29 @@ with the macro list.
 
 ---
 
-## 14. Unified app shell and modes
+## 14. App shell
 
-The window is one shell for every mode. Modes change the centre stage and the
-right panel; sessions, permissions, holds and pause stay. Agent cursors,
-presence and permission prompts remain visible in every mode, and switching
-never pauses, stops or grants anything. The full UI model lives in
-[docs/design/ui-model.md](design/ui-model.md).
+The window is one canvas of live panels, with tools and pages around it. Agent
+cursors, presence and permission prompts stay visible everywhere, and opening
+a tool or page never pauses, stops or grants anything. The full UI model lives
+in [docs/design/ui-model.md](design/ui-model.md).
 
 ### Shell
 
-- **Top bar (56 px).** Wordmark; visible mode tabs; Modes control; device
-  picker; per-device control switch (You only, Shared, Agents); request chip;
-  global Pause; Connect; settings menu.
-- **Left rail (72 px).** One button per device, then Macros,
-  Agent and Settings. Agent shows or hides the chat sidebar on the right; which
-  agent answers there is chosen once in Settings, Agents and permissions.
-  Clicking a device pops out its screens (main, virtual, cameras), each one
-  click from the canvas, and links to its files and device page.
-- **Centre stage.** Main screen, agent grid, camera preview, Rescue slot or
-  Many phones grid. The header names the mode and device and holds Take over,
-  pause state, fit to window, fullscreen, pop-out window, rotate and panel
-  visibility. Pop-out opens a small validated main-process window that shows
-  the selected screen and leaves the main window's session running.
-- **Right mode panel (332 px).** Fits without inner scrolling at 1280 x 800:
-  Use, Agents, Camera and audio, Games, Rescue and Many phones. Extra detail
-  uses tabs or disclosures, with the primary action at the bottom.
-- **Activity timeline (148 px, collapses to one line).** One newest-first list
-  for you, agents and scripts. Rows use plain readable steps, filters run
-  across All, You, Agents and Scripts, and held or paused rows say so.
-
-### Progressive disclosure
-
-Use is the default view and always visible. The Modes control shows or hides
-Agents, Camera and audio, Games, Rescue and Many phones, and remembers the
-choice. A first-run notice says plainly that Ghosthands is free, open source
-and needs no account.
+- **Top bar (56 px).** Wordmark; room picker; command bar; audio routing;
+  per-device control switch (You only, Shared, Agents); request chip; global
+  Pause; Connect; theme.
+- **Left rail (72 px).** One button per device, then Macros, Agent and
+  Settings. Clicking a device pops out its screens (main, virtual, cameras),
+  each one click from the canvas, and links to its files and device page.
+- **Canvas.** A grid of panels per room (`src/renderer/src/canvas/`). A panel
+  shows a phone screen, a virtual screen or a camera, can be moved and resized,
+  and has its own menu. A saved panel waits for a click before it starts.
+- **Right sidebar (360 px).** One at a time: the agent chat, Game controls or
+  Many phones (`src/renderer/src/tools/`).
+- **Activity (collapses to one line).** One newest-first list for you, agents
+  and scripts. Filters run across All, You, Agents and Scripts, and held or
+  paused rows say so.
 
 ### Control, takeover and pause
 
@@ -452,27 +439,24 @@ and needs no account.
   schemas in `src/shared/control.ts`. The Shared hold is a pure reducer tested
   without a device.
 
-### Modes
+### Tools and pages
 
-| Mode | Centre stage | Right panel |
+| Tool or page | What it holds | Opened from |
 | --- | --- | --- |
-| **Use** | One large phone screen for mouse, keyboard and clipboard; agent cursors drawn. | Quick actions (Back, Home, Recents, Wake, Rotate view, volume, Screenshot), typing, clipboard, and Macros with the recorder and step editor. |
-| **Agents** | Open screens and rooms with agent cursors, presence badges and waiting requests. | Connected agents, pending and saved permissions including always-allow, named tokens and the shared token card. |
-| **Camera and audio** | Live camera preview or audio-only state with Live badge and stream health. | Camera and audio-only settings, per-phone virtual device names, backend status, driver checklist and performance. |
-| **Games** | Main screen with mapped control circles and agent cursors. | Profiles per app, mapping editor, input tester and version history. Game macros and agent game tools are planned. |
-| **Rescue** | Slot for `RescuePanel` in `src/renderer/src/rescue/`. | Slot for `RescuePanel`; placeholder until that module lands. Rehearsal twin and file copy stay in the existing Rescue tools until then. |
-| **Many phones** | Grid of open screens filtered by group, with per-tile Stop, selection and broadcast input. | Selection, group filter, macro runner on selected screens, warnings for warm phones and low batteries, and the broadcast toggle. |
+| **Game controls** | Profiles per app, mapping editor, input tester and saved versions. Plays on the selected phone's main screen, with the mapped controls drawn on it. Game tools for agents are planned. | A panel's menu, command bar |
+| **Many phones** | Tick screens by hand or by connection, run a macro on them, send your input to all of them; warnings for warm phones and low batteries. From four screens the picture gets lighter while it is open. | Button on the canvas, command bar |
+| **Camera options** | Lens, resolution, frame rate, sound and live numbers, kept for the next start. | A camera panel's menu |
+| **Broken screen or touch** | Seven rescue steps: check, fastboot identify, emulator twin, rehearse, run on the phone, pair, copy files (`src/renderer/src/rescue/`). | Connect, a device's Rescue page, command bar |
+| **Device page** | Overview, doctor, files, mods, backups, rescue. | Left rail |
+| **Macros** | Record, edit, run and schedule. | Left rail |
+| **Audio routing** | Links between phones and this PC's audio devices. | Top bar, a panel's menu |
 
-The Connect wizard is a slot for `ConnectWizard` in
-`src/renderer/src/connect/`, with a plain placeholder until it lands.
-Settings holds Agents and MCP, Configure agents, Script API and SDKs, Devices
-and adb, Appearance and About (version, licences, data folder and shortcuts).
+While input is linked to several phones or mapped to a game, that panel has a
+dashed border and says so.
 
 ### Settings and shortcuts
 
-Settings is a menu that opens a dialog with those six pages. Configure agents
-and Check connection use the existing dialogs embedded in their pages, and
-Devices and adb includes the platform-tools setup. Every
+Settings is a page with its own sections. Every
 shortcut can be changed or removed in Settings, Shortcuts, except that pausing
 always keeps a key. People can add their own to run a macro, type a text or
 ask the agent. The defaults:
@@ -491,10 +475,9 @@ ask the agent. The defaults:
 Arrow keys move within tabs, filters, menus and steps. Shortcuts
 work from anywhere in the window, also while typing or using a phone.
 
-**Rule for every mode:** the "agent is never hidden" guarantees don't depend
-on the mode. An agent acting while you're in Use or Games still shows its
-cursor, its presence badge and its permission prompts, and Ctrl+Alt+P still
-pauses it. Switching modes never pauses, stops or grants anything by itself.
+**Rule for every tool and page:** the "agent is never hidden" guarantees always
+hold. An agent acting while you play or use many phones still shows its cursor,
+its presence badge and its permission prompts, and Ctrl+Alt+P still pauses it.
 
 **Platform rule:** full feature parity on Windows 10, Windows 11 and Linux
 (x64). Windows 10 is not limited to a notice in camera mode: its virtual

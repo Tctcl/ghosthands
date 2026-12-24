@@ -8,6 +8,7 @@ export function CanvasCameraView({
   camera,
   deviceName,
   ready,
+  problem,
   onStart,
   onStop,
 }: {
@@ -16,6 +17,8 @@ export function CanvasCameraView({
   readonly camera: CameraView;
   readonly deviceName: string;
   readonly ready: boolean;
+  /** Why this camera could not start. */
+  readonly problem: string | undefined;
   readonly onStart: (serial: string, facing: CameraFacing) => void;
   readonly onStop: () => void;
 }) {
@@ -71,6 +74,11 @@ export function CanvasCameraView({
       <p className="small">
         Start it to see {deviceName} here. When the virtual camera is available, it can also be used as a webcam.
       </p>
+      {problem !== undefined && (
+        <p className="small error-text" role="alert">
+          {problem}
+        </p>
+      )}
       <button type="button" className="btn sm primary" onClick={() => onStart(serial, facing)}>
         Start {label.toLowerCase()}
       </button>

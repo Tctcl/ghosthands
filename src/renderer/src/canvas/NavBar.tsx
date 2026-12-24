@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { AndroidKey, MAIN_DISPLAY } from "../../../shared/screen.js";
+import { AndroidKey, MAIN_DISPLAY, type BroadcastInput } from "../../../shared/screen.js";
 import { useFloating } from "../floating";
 import { Icon } from "../Icons";
 import { OrientationMenu } from "../OrientationMenu";
@@ -16,10 +16,13 @@ export function CanvasNavBar({
   serial,
   display,
   onUserInput,
+  onBroadcast,
 }: {
   readonly serial: string;
   readonly display: string;
   readonly onUserInput?: (() => void) | undefined;
+  /** Set while the user's input goes to several screens. */
+  readonly onBroadcast?: ((input: BroadcastInput) => void) | undefined;
 }) {
   const orientation = useOrientation(serial);
   const [volumeOpen, setVolumeOpen] = useState(false);
@@ -45,6 +48,10 @@ export function CanvasNavBar({
 
   const press = (keycode: number): void => {
     onUserInput?.();
+    if (onBroadcast !== undefined) {
+      onBroadcast({ kind: "key", keycode, ctrl: false });
+      return;
+    }
     window.ghosthands.sendInput(serial, { kind: "key", keycode, ctrl: false }, display);
   };
 

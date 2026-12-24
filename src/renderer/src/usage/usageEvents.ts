@@ -16,6 +16,7 @@ export function usagePageForView(view: AppView): UsagePage {
     case "canvas":
       return "canvas";
     case "workspace":
+    case "rescue":
       return "device";
     case "audio":
       return "audio";
@@ -31,7 +32,7 @@ export function usagePageForView(view: AppView): UsagePage {
 /** A feature only where its own page or panel is the view: macros, rescue tools and the agents settings. */
 export function usageFeatureForView(view: AppView): UsageFeature | undefined {
   if (view.kind === "macros") return "macros";
-  if (view.kind === "workspace" && view.section === "rescue") return "rescue";
+  if (view.kind === "rescue" || (view.kind === "workspace" && view.section === "rescue")) return "rescue";
   if (view.kind === "settings" && view.section === "agents") return "agents";
   return undefined;
 }

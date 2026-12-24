@@ -86,6 +86,10 @@ function Breadcrumb({
       icon = "macro";
       crumbs = ["Macros"];
       break;
+    case "rescue":
+      icon = "plug";
+      crumbs = ["Broken screen or touch"];
+      break;
     case "settings":
       icon = "sliders";
       crumbs = ["Settings", settingsSectionLabel(view.section)];

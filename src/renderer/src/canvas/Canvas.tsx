@@ -7,10 +7,13 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import type { PermissionPrompt } from "../../../shared/agents.js";
-import { DEFAULT_CAMERA_SETTINGS, type CameraFacing } from "../../../shared/camera.js";
+import type { CameraFacing } from "../../../shared/camera.js";
 import type { DoctorTarget } from "../../../shared/devices.js";
 import { displayName, isReady } from "../../../shared/devices.js";
-import { MAIN_DISPLAY } from "../../../shared/screen.js";
+import { MAIN_DISPLAY, type BroadcastInput } from "../../../shared/screen.js";
+import type { AppSettings } from "../../../shared/settings.js";
+import { cameraSettingsFor, loadCameraPrefs } from "../cameraPrefs";
+import type { ScreenGameProps } from "../GameOverlay";
 import { Icon } from "../Icons";
 import { PermissionDialog } from "../PermissionDialog";
 import type { AgentsView } from "../useAgents";
@@ -35,15 +38,25 @@ import {
   cameraScreenRef,
   displayForScreenRef,
   displayScreenRef,
+  facingForScreenRef,
   isDualCameraScreenRef,
 } from "./screens";
 import { agentPointKey, useAgentPoints } from "./useAgentPoints";
 import { useAudioRouting } from "./useAudioRouting";
-import { useCanvasRoom } from "./useCanvasRoom";
+import { browserStorage, useCanvasRoom } from "./useCanvasRoom";
 import { doctorTargetKey, useDoctorWarnings } from "./useDoctorWarnings";
 import { useDevicePins } from "../workspace/useDevicePins";
 import type { DeviceLook } from "../../../shared/looks.js";
 import "../styles/canvas.css";
+
+/** "Many phones" as the canvas shows it. */
+export interface CanvasMany {
+  /** Screen ids of the ticked panels. */
+  readonly picked: ReadonlySet<string>;
+  readonly onToggle: (screenId: string) => void;
+  /** Set while the user's input goes to every ticked screen. */
+  readonly onBroadcast: ((input: BroadcastInput) => void) | undefined;
+}
 
 export interface CanvasProps {
   readonly roomId: string;
@@ -51,6 +64,13 @@ export interface CanvasProps {
   /** Remembered looks keyed by device serial. */
   readonly looks: Readonly<Record<string, DeviceLook>>;
   readonly dualCamera: DualCameraView;
+  readonly audioDefaults: AppSettings["audio"];
+  readonly game: { readonly panelId: string; readonly controls: ScreenGameProps } | undefined;
+  readonly many: CanvasMany | undefined;
+  /** Shown once there are several phones to use together. */
+  readonly canOpenMany: boolean;
+  readonly onOpenGames: (panelId: string) => void;
+  readonly onToggleMany: () => void;
   readonly onOpenAudio: (deviceKey?: string) => void;
   readonly onOpenWorkspace: (deviceKey: string) => void;
   /** False while the canvas is hidden behind another page; keyboard shortcuts must not run. */
@@ -109,7 +129,21 @@ function isTypingTarget(target: EventTarget | null): boolean {
 }
 
 /** The main canvas for one room: a grid of live panels, drag to move, resize, select and zoom out. */
-export function Canvas({ roomId, agents, looks, dualCamera, onOpenAudio, onOpenWorkspace, active = true }: CanvasProps) {
+export function Canvas({
+  roomId,
+  agents,
+  looks,
+  dualCamera,
+  audioDefaults,
+  game,
+  many,
+  canOpenMany,
+  onOpenGames,
+  onToggleMany,
+  onOpenAudio,
+  onOpenWorkspace,
+  active = true,
+}: CanvasProps) {
   const room = useCanvasRoom(roomId);
   const result = useDevices();
   const devices = result?.ok === true ? result.devices : NO_DEVICES;
@@ -147,6 +181,11 @@ export function Canvas({ roomId, agents, looks, dualCamera, onOpenAudio, onOpenW
   const [dragPreview, setDragPreview] = useState<DragPreview>();
   const dragRef = useRef<DragState | undefined>(undefined);
   const previewRef = useRef<DragPreview | undefined>(undefined);
+  const [cameraProblem, setCameraProblem] = useState<{
+    readonly serial: string;
+    readonly facing: CameraFacing;
+    readonly text: string;
+  }>();
   const [gridOpen, setGridOpen] = useState(false);
   const gridButtonRef = useRef<HTMLButtonElement>(null);
   const gridPopoverRef = useRef<HTMLDivElement>(null);
@@ -302,15 +341,16 @@ export function Canvas({ roomId, agents, looks, dualCamera, onOpenAudio, onOpenW
 
   const startCamera = useCallback((serial: string, facing: CameraFacing) => {
     const current = cameraRef.current;
-    void current
-      .start({
-        ...DEFAULT_CAMERA_SETTINGS,
-        serial,
-        audioOnly: false,
-        camera: { kind: "facing", facing },
-      })
-      .catch(() => undefined);
-  }, []);
+    setCameraProblem(undefined);
+    void current.start(cameraSettingsFor(serial, facing, loadCameraPrefs(browserStorage()), audioDefaults)).then(
+      (outcome) => {
+        if (!outcome.ok) setCameraProblem({ serial, facing, text: outcome.error });
+      },
+      (error: unknown) => {
+        setCameraProblem({ serial, facing, text: error instanceof Error ? error.message : String(error) });
+      },
+    );
+  }, [audioDefaults]);
   const stopCamera = useCallback(() => {
     void cameraRef.current.stop().catch(() => undefined);
   }, []);
@@ -470,6 +510,23 @@ export function Canvas({ roomId, agents, looks, dualCamera, onOpenAudio, onOpenW
               camera={camera}
               dualCamera={dualCamera}
               audio={audio}
+              audioDefaults={audioDefaults}
+              cameraProblem={
+                cameraProblem?.serial === screen.deviceKey && cameraProblem.facing === facingForScreenRef(screen)
+                  ? cameraProblem.text
+                  : undefined
+              }
+              game={game?.panelId === panel.id ? game.controls : undefined}
+              many={
+                many === undefined || displayForScreenRef(screen) === undefined
+                  ? undefined
+                  : {
+                      picked: many.picked.has(screen.id),
+                      onToggle: () => many.onToggle(screen.id),
+                      onBroadcast: many.picked.has(screen.id) ? many.onBroadcast : undefined,
+                    }
+              }
+              onOpenGames={onOpenGames}
               control={control}
               inlinePrompts={pendingByPanel.get(panel.id) ?? []}
               dragging={dragPreview?.panelId === panel.id}
@@ -507,12 +564,23 @@ export function Canvas({ roomId, agents, looks, dualCamera, onOpenAudio, onOpenW
       </div>
 
       <div className="canvas-grid-chip-wrap">
+        {(canOpenMany || many !== undefined) && (
+          <button
+            type="button"
+            className="canvas-grid-chip"
+            data-usage="grid-open"
+            aria-pressed={many !== undefined}
+            onClick={onToggleMany}
+          >
+            <Icon name="layers" size="sm" />
+            <span>Many phones</span>
+          </button>
+        )}
         <button
           ref={gridButtonRef}
           type="button"
           className="canvas-grid-chip"
           aria-haspopup="dialog"
-          data-usage="grid-open"
           aria-expanded={gridOpen}
           onClick={() => setGridOpen((open) => !open)}
         >

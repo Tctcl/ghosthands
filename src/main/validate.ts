@@ -289,7 +289,7 @@ export const connectSerialSchema = z
 
 export const cameraSourceSchema: z.ZodType<CameraSource> = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("facing"), facing: z.enum(["front", "back"]) }).strict(),
-  z.object({ kind: z.literal("id"), id: z.string().max(64).regex(/^\d+(,\d+)*$/, "a camera id such as 0") }).strict(),
+  z.object({ kind: z.literal("id"), id: z.string().max(64).regex(/^\d+(,\d+)*$/, "a camera id such as 0"), facing: z.enum(["front", "back"]).optional() }).strict(),
 ]);
 
 export const cameraSettingsSchema: z.ZodType<CameraSettings> = z

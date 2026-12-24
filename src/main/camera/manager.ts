@@ -98,7 +98,7 @@ export class CameraManager {
       phoneSpeaker: settings?.phoneSpeaker ?? false,
       ...(settings?.audioOnly === true ? { audioOnly: true } : {}),
       ...(this.startedBy === undefined ? {} : { startedBy: this.startedBy }),
-      ...(settings === undefined ? {} : { cameraFacing: settings.camera.kind === "facing" ? settings.camera.facing : "back" }),
+      ...(settings === undefined ? {} : { cameraFacing: settings.camera.facing ?? "back" }),
       ...(this.deviceName === undefined ? {} : { deviceName: this.deviceName }),
     };
   }

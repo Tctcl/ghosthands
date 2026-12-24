@@ -1,16 +1,16 @@
-# Unified UI model
+# UI model
 
-Ghosthands is one shell for every mode. Modes change the centre stage and right panel; sessions, permissions, holds and pauses stay. Agent cursors, presence and permission prompts remain visible in every mode, and switching never pauses, stops or grants anything.
+Ghosthands is one canvas of live panels with tools and pages around it. Sessions, permissions, holds and pauses stay when you open or close something. Agent cursors, presence and permission prompts remain visible everywhere.
 
 ## Shell
 
 At 1440 × 900 the window has five regions.
 
-- **Top bar (56 px).** Wordmark; mode tabs Use, Agents, Camera and audio, Games, Rescue, Many phones; device picker; control pill (You, Shared or Agent); Pause; request chip; Connect; settings.
-- **Left sidebar (226 px, collapses to 56 px).** Devices and live stats only: fps, latency, battery, temperature for the selected device. Collapsed, it shows device icons and state dots; the stage widens.
-- **Centre stage.** Main screen, tile grid, camera preview or Rescue twin; agent cursors always draw here. The header names the mode and device and holds Take over.
-- **Right mode panel (332 px).** Mode controls on one screen, no inner scrolling. Extra detail uses tabs, disclosures or the stage; primary action at bottom.
-- **Activity timeline (148 px).** One newest-first list for you, agents, scripts. Rows show time, actor, action, device and result. Filters: All, You, Agents, Scripts. Held and paused rows say so.
+- **Top bar (56 px).** Wordmark; room picker; command bar; audio routing; control switch (You only, Shared, Agents); request chip; Pause; Connect; theme.
+- **Left rail (72 px).** One button per device with its state, then Macros, Agent and Settings. A device button opens its screens, files and page.
+- **Canvas.** Panels on a grid, saved per room. Each shows a phone screen, a virtual screen or a camera. Drag to move, pull an edge to resize.
+- **Right sidebar (360 px).** The agent chat, Game controls or Many phones, one at a time. Closed by default.
+- **Activity.** One newest-first list for you, agents and scripts. Rows show time, actor, action, device and result. Filters: All, You, Agents, Scripts. Held and paused rows say so.
 
 ## Control, takeover and pause
 
@@ -24,7 +24,7 @@ User input wins. A tap, key, swipe, typed text or paste on a device moves it to 
 
 Take over does this without touching the phone: it sets You and offers Release and Let `<agent>` continue. Release returns to Shared; letting an agent continue sets Agent. Clicking the phone also takes over.
 
-Global pause is separate. Pause or Ctrl+Alt+P stops all agent, macro and script input on every device, even with remembered permissions. New calls return paused. You can still use every device. Paused lasts until resumed; mode switches, release or reconnects do not clear it. Hold and pause use text, not colour alone.
+Global pause is separate. Pause or Ctrl+Alt+P stops all agent, macro and script input on every device, even with remembered permissions. New calls return paused. You can still use every device. Paused lasts until resumed; opening a tool, release or reconnects do not clear it. Hold and pause use text, not colour alone.
 
 ## Shared action registry and parity
 
@@ -34,16 +34,16 @@ Generators produce UI commands (menus, quick actions, shortcuts), MCP tools, Scr
 
 A parity test fails if an action is missing from a surface or differs in id, schema, capability, actor policy or result shape. It calls each action through all four surfaces and compares results and audit rows. Actions needing a person stay listed everywhere, but agent or script calls return `needs_user` and open the prompt: new pairing, copy destination, flashing, unlock, wipe. They never get always-allow.
 
-## Modes
+## Tools
 
-| Mode | Centre stage | Right panel |
-| --- | --- | --- |
-| **Use** | Main screen at full size for mouse, keyboard and clipboard; agent cursors drawn. | Quick actions (Back, Home, Recents, Wake, Rotate, volume, clipboard), text field, clipboard state, hints. |
-| **Agents** | Main screen and open rooms, cursors, presence badges, waiting permission summary. | Agent list with presence and devices; permissions (Allow once, Allow for this session, Deny, revocable saved answers); token card with MCP endpoint, Show, Copy, Add agent. |
-| **Camera and audio** | Camera preview or audio-only view with Live badge, source, mic level. | Camera source, resolution, frame rate, virtual camera; phone mic, device audio, speaker, level; backend status. Windows 10 uses DirectShow; Linux uses v4l2loopback and PipeWire. Missing backend shows a notice and guide. |
-| **Games** | Main screen with mapped control circles for keys, mouse or gamepad, plus agent cursors. | Per-app profile, input device, bindings, edit, reset, overlay switches. Game macros and agent game tools: planned. |
-| **Rescue** | Real phone and emulator twin side by side. The twin shows the expected screen; the real phone takes keyboard steps. File copy progress appears here. | Seven steps: Identify the phone, Prepare a keyboard, Set up the twin, Rehearse the keys, Run on the phone, Save and print, Copy files. Current step shows its checkpoint, Back and Next; pairing and copy details fit in the card or a disclosure. Pairing needs a click; copies go only to a folder you pick. |
-| **Many phones** | Six-tile grid of open screens and rooms; each tile shows battery, temperature, presence, selection. | Selection count, macro picker with Run on selected, parameter field, bulk quick actions; warnings for warm phones and low batteries. |
+A tool opens where you already are and closes without leaving anything running.
+
+- **Game controls.** From a phone panel's menu or the command bar. Plays on the selected phone's main screen: profile per app, control placement on the picture, key, mouse and gamepad bindings, an input test, saved versions. Closing it stops the mapping.
+- **Many phones.** From the button on the canvas once there are two phones or screens, or the command bar. Tick screens, then run a macro on them or send your input to all of them. Linking is off until you switch it on, and off again when the tool closes.
+- **Camera options.** In a camera panel's menu: lens, resolution, frame rate, sound, live numbers. A running camera restarts with the new choice.
+- **Broken screen or touch.** Its own page, from Connect, a device's Rescue page or the command bar. Seven steps beside the phone or its practice twin: What is wrong, Identify via fastboot, Build the twin, Rehearse, Type it on your phone, Pair over Wi-Fi, Copy files. Each step has a checkpoint. No screen starts until you click Show screen, and copies go only to a folder you pick.
+
+A panel that takes linked or mapped input has a dashed border and a label.
 
 ## Connect wizard
 
@@ -54,39 +54,28 @@ Connect opens one wizard with two tabs.
 
 Errors use plain words and a next step.
 
-## Settings menu
+## Settings
 
-- **Agents and MCP:** endpoint, port, shared token, connected agents.
-- **Configure agents:** client setup and stdio bridge.
-- **Script API and SDKs:** API switch, tokens, examples.
-- **Devices and adb:** adb path, platform-tools download, remembered Wi-Fi devices.
-- **Appearance:** theme, reduced motion.
-- **About:** version, licences, data folder, docs.
+A page with sections; the list lives in `src/renderer/src/settingsPages.ts`.
 
 ## Shortcuts
 
-| Keys | Action |
-| --- | --- |
-| Ctrl+Alt+P | Pause or resume agents, macros, scripts. |
-| Ctrl+Alt+T | Take over selected device, or release it. |
-| Ctrl+, | Open settings menu. |
-| Ctrl+Alt+N | Open Connect wizard. |
-| Esc | Close a menu or dialog; otherwise goes to the phone. |
+The defaults are listed in [docs/architecture.md](../architecture.md#settings-and-shortcuts). They can be changed in Settings, and pausing always keeps a key. They work from anywhere in the window, also while typing or using a phone.
 
-Arrow keys move within tabs, filters, menus and steps. Pause and Take over work while typing; other shortcuts wait for focus to leave the field.
+Arrow keys move the selected panel on the canvas and move within tabs, filters, menus and steps.
 
 ## Empty states
 
-- **No device or not ready.** Stage shows Connect or the next step; panels disable actions with reasons; stats show dashes.
-- **No agents or requests.** List says none connected and points to the token card; permissions say none waiting or saved.
-- **No camera or microphone.** Preview names the failed source and reason; its settings are disabled; a missing backend links to the guide.
-- **No game profile or mapping.** Offer Create profile, Use default layout, Add binding or Reset defaults.
-- **No twin, files or failed step.** The step links to setup; keyboard steps work without one. No copy reads No files copied; a failed step keeps its message and Back.
-- **Fewer than six phones.** Tiles fill the grid; a note gives the missing count. No selection disables Run (Select at least one screen). No macros points to recording one.
+- **No panels.** The canvas says to pick a screen on the left. A panel whose phone is gone or not ready says what to do.
+- **No agent.** The chat names the reason and links to its settings.
+- **Camera off or failed.** The panel offers to start it and shows why the last try failed.
+- **No game profile.** Create one for the app on the phone, or import one.
+- **No twin.** The step says which SDK image is missing; steps can still be added by hand.
+- **Many phones.** Nothing ticked disables Run and linking. No macros points to the Macros page.
 - **Empty timeline filter.** Rows say what is missing, such as No script actions yet.
 
 ## Accessibility
 
-Landmarks: top bar, device sidebar, stage, mode panel, timeline. Mode tabs use the tab pattern (arrow keys, `aria-selected`, labelled panel). Dialogs trap focus. Menus cycle with arrow keys, close on Tab or Esc and return focus to their button.
+Landmarks: top bar, device rail, main area, right sidebar, activity. Dialogs trap focus. Menus cycle with arrow keys, close on Tab or Esc and return focus to their button.
 
-Every action has a keyboard path and visible focus ring; icon buttons have names. Agent identity and state use text and shape, not colour alone: named cursors, labelled presence, Live in words. Contrast meets WCAG 2.2 AA. Takeover, holds, pause and permission results are announced politely; reduced motion removes non-essential animation. At 200% text size, stage and panel stack and the page scrolls; the panel never scrolls alone.
+Every action has a keyboard path and visible focus ring; icon buttons have names. Agent identity and state use text and shape, not colour alone: named cursors, labelled presence, Live in words. Contrast meets WCAG 2.2 AA. Takeover, holds, pause and permission results are announced politely; reduced motion removes non-essential animation. Sidebars scroll on their own when their content is longer.

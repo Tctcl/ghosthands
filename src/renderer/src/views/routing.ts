@@ -24,6 +24,7 @@ export type AppView =
   | { readonly kind: "workspace"; readonly deviceKey: string; readonly section: string }
   | { readonly kind: "audio"; readonly filter: string }
   | { readonly kind: "macros" }
+  | { readonly kind: "rescue" }
   | { readonly kind: "settings"; readonly section: string }
   | { readonly kind: "setup" };
 
@@ -34,6 +35,7 @@ export type RouteAction =
   | { readonly type: "open-workspace"; readonly deviceKey: string; readonly section?: string | undefined }
   | { readonly type: "open-audio"; readonly filter?: string | undefined }
   | { readonly type: "open-macros" }
+  | { readonly type: "open-rescue" }
   | { readonly type: "open-settings"; readonly section?: string | undefined }
   | { readonly type: "open-setup" }
   | { readonly type: "back" };
@@ -72,6 +74,8 @@ export function routeReducer(view: AppView, action: RouteAction): AppView {
       return { kind: "audio", filter: sectionOrDefault(action.filter, DEFAULT_AUDIO_FILTER) };
     case "open-macros":
       return { kind: "macros" };
+    case "open-rescue":
+      return { kind: "rescue" };
     case "open-settings":
       return { kind: "settings", section: sectionOrDefault(action.section, DEFAULT_SETTINGS_SECTION) };
     case "open-setup":

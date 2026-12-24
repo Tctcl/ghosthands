@@ -54,10 +54,12 @@ function CheckMark() {
 export function ConnectWizard({
   onClose,
   onOpenAdbSettings,
+  onOpenRescue,
   embedded = false,
 }: {
   readonly onClose: () => void;
   readonly onOpenAdbSettings?: () => void;
+  readonly onOpenRescue?: () => void;
   readonly embedded?: boolean;
 }) {
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -992,6 +994,11 @@ export function ConnectWizard({
 
         <footer className="connect-foot">
           <span className="small muted">Both tabs use adb on this computer. Nothing connects without your click.</span>
+          {onOpenRescue !== undefined && (
+            <button type="button" className="btn sm" data-usage="rescue-open" onClick={onOpenRescue}>
+              Broken screen or touch
+            </button>
+          )}
         </footer>
       </div>
   );

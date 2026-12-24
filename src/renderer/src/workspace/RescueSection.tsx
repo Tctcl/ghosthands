@@ -23,6 +23,7 @@ export function RescueSection({
   switchFolder,
   onSwitchFolderChosen,
   onDeviceRefresh,
+  onOpenRescue,
 }: {
   readonly serial: string;
   readonly name: string;
@@ -38,6 +39,7 @@ export function RescueSection({
   readonly switchFolder: string | undefined;
   readonly onSwitchFolderChosen: (path: string) => void;
   readonly onDeviceRefresh: () => void;
+  readonly onOpenRescue: () => void;
 }) {
   const [unlocking, setUnlocking] = useState(false);
   const [unlockMessage, setUnlockMessage] = useState<{ readonly ok: boolean; readonly text: string }>();
@@ -112,6 +114,11 @@ export function RescueSection({
           <p className="dw-page-sub">{description}</p>
         </div>
         <div className="dw-actions">
+          {!isSwitch && (
+            <button type="button" className="btn sm" data-usage="rescue-open" onClick={onOpenRescue}>
+              Broken screen or touch
+            </button>
+          )}
           <button type="button" className="btn sm" onClick={onDeviceRefresh}>
             Check again
           </button>

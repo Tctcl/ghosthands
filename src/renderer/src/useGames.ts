@@ -54,7 +54,7 @@ function cloneProfile(profile: GameProfile): GameProfile {
   return gameProfileSchema.parse(profile);
 }
 
-/** The saved game profiles and the profile the Games mode is editing or playing. */
+/** The saved game profiles and the one being edited or played. */
 export function useGames(
   serial: string | undefined,
   enabled: boolean,
@@ -63,7 +63,7 @@ export function useGames(
   const [profiles, setProfiles] = useState<readonly GameProfile[]>([]);
   const [active, setActive] = useState<GameProfile>();
   const [baseline, setBaseline] = useState("");
-  const [editing, setEditing] = useState(true);
+  const [editing, setEditing] = useState(false);
   const [selectedControlId, setSelectedControlId] = useState<string>();
   const [foregroundPackage, setForegroundPackage] = useState<string>();
   const [error, setError] = useState<string>();
@@ -132,7 +132,7 @@ export function useGames(
     };
   }, [enabled, serial, profiles, dirty]);
 
-  // A profile's preferred orientation is applied whenever the profile becomes active in Games mode.
+  // A profile's preferred orientation is applied whenever the profile becomes active.
   const activePackage = active?.package;
   const activeOrientation = active?.orientation;
   useEffect(() => {
@@ -227,7 +227,6 @@ export function useGames(
     setProfiles((previous) => sorted([...previous.filter((profile) => profile.package !== imported.package), imported]));
     setActive(imported);
     setBaseline(JSON.stringify(imported));
-    setEditing(true);
     setSelectedControlId(undefined);
     lastAutoPackage.current = imported.package;
     setError(undefined);
@@ -287,7 +286,6 @@ export function useGames(
     const clone = cloneProfile(profile);
     setActive(clone);
     setBaseline(JSON.stringify(clone));
-    setEditing(true);
     setSelectedControlId(undefined);
     setError(undefined);
     setNotice(`Restored the version from ${savedAt}.`);

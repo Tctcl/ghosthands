@@ -987,8 +987,10 @@ button.pop-row:hover {
   bottom: 18px;
   z-index: 30;
   display: flex;
-  flex-direction: column;
-  align-items: flex-end;
+  gap: var(--space-2);
+}
+.canvas-grid-chip[aria-pressed="true"] {
+  border-color: var(--ecto);
 }
 .canvas-grid-chip {
   display: inline-flex;
@@ -1118,4 +1120,49 @@ button.pop-row:hover {
 }
 [data-motion="reduced"] .audio-meter.is-active i {
   animation: none !important;
+}
+
+/* ---- Camera choices and many phones in panels ---- */
+.pop-fields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-2) 12px;
+}
+.pop-field {
+  display: grid;
+  grid-template-columns: 82px 130px;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: 12px;
+}
+.pop-field .input {
+  width: 100%;
+  height: 28px;
+  padding: 0 6px;
+  font-size: 12px;
+}
+.pop-live {
+  margin: 0;
+  color: var(--muted);
+  font-size: 11px;
+}
+.panel-tick {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--ecto);
+}
+/* A narrow panel has no room for the source buttons; the device menu on the left has the same choices. */
+.canvas-panel.is-small .panel-source-toggles {
+  display: none;
+}
+/* The user's input is linked or mapped here. The chip says which; small panels keep the border. */
+.canvas-panel.takes-input {
+  border-color: var(--ecto);
+  border-style: dashed;
+}
+.panel-settings-popover .pop-foot {
+  padding-inline: 12px;
 }

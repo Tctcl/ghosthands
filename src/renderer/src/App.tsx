@@ -1,12 +1,11 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import type { ActivityEntry } from "../../shared/agents.js";
 import type { SettingsUpdateResult } from "../../shared/api.js";
-import { DEFAULT_CAMERA_SETTINGS } from "../../shared/camera.js";
 import { DEFAULT_APP_SETTINGS, type AppSettings } from "../../shared/settings.js";
 import type { Device } from "../../shared/devices.js";
 import { displayName, isReady } from "../../shared/devices.js";
 import { defaultDeviceLook } from "../../shared/looks.js";
-import { AndroidKey, MAIN_DISPLAY } from "../../shared/screen.js";
+import { AndroidKey, MAIN_DISPLAY, type BroadcastInput } from "../../shared/screen.js";
 import { bindingFor, bindingText, type CustomShortcut, type ShortcutActionId } from "../../shared/shortcuts.js";
 import {
   completeSetup,
@@ -23,6 +22,7 @@ import { CommandBar } from "./command/CommandBar";
 import { ConnectWizard } from "./connect/ConnectWizard";
 import { ErrorBoundary } from "./diagnostics/ErrorBoundary";
 import { openProblemReport } from "./diagnostics/report";
+import { cameraSettingsFor, loadCameraPrefs } from "./cameraPrefs";
 import { captureScreenshot } from "./capture";
 import { connectionLabel } from "./DeviceRow";
 import { Icon } from "./Icons";
@@ -68,7 +68,13 @@ import {
 } from "./canvas/screens";
 import { loadRooms, roomNameProblem, saveRooms } from "./canvas/rooms";
 import { browserStorage, forgetRoom, useCanvasRoom } from "./canvas/useCanvasRoom";
+import { broadcastProblem, phoneScreens, screensInGroup } from "./canvas/many";
+import { useGridQuality } from "./canvas/useGridQuality";
 import { MacrosPage } from "./macros/MacrosPage";
+import { RescuePage } from "./rescue/RescuePage";
+import { GamesPanel } from "./tools/GamesPanel";
+import { ManyPhones } from "./tools/ManyPhones";
+import { useGames } from "./useGames";
 import { useShortcuts } from "./shortcuts/useShortcuts";
 import { SettingsPage } from "./settings/SettingsPage";
 import { useDeviceLooks } from "./settings/useDeviceLooks";
@@ -127,14 +133,15 @@ function screenRefFor(option: DeviceScreenOption, name: string): ScreenRef | und
 }
 
 /** Starts a camera the user picked, unless it is already live. Returns what went wrong, if anything. */
-async function startCamera(serial: string, facing: "front" | "back"): Promise<string | undefined> {
+async function startCamera(
+  serial: string,
+  facing: "front" | "back",
+  audio: AppSettings["audio"],
+): Promise<string | undefined> {
   const state = await window.ghosthands.cameraState();
   if (state.running && state.serial === serial && state.cameraFacing === facing && state.audioOnly !== true) return undefined;
-  const result = await window.ghosthands.startCamera({
-    ...DEFAULT_CAMERA_SETTINGS,
-    serial,
-    camera: { kind: "facing", facing },
-  });
+  const prefs = loadCameraPrefs(browserStorage());
+  const result = await window.ghosthands.startCamera(cameraSettingsFor(serial, facing, prefs, audio));
   return result.ok ? undefined : result.error;
 }
 
@@ -163,6 +170,9 @@ export function App() {
   const [commandOpen, setCommandOpen] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
   const [userActivity, setUserActivity] = useState<readonly ActivityEntry[]>([]);
+
+  const [appSettings, setAppSettings] = useState<AppSettings>(DEFAULT_APP_SETTINGS);
+  const audioDefaults = appSettings.audio;
 
   const room = useCanvasRoom(roomName);
   const roomRef = useRef(room);
@@ -216,13 +226,13 @@ export function App() {
         const started = await window.ghosthands.startVirtualDisplay({ serial: option.serial });
         return started.ok ? undefined : started.error;
       }
-      if (option.kind === "camera-front") return await startCamera(option.serial, "front");
-      if (option.kind === "camera-back") return await startCamera(option.serial, "back");
+      if (option.kind === "camera-front") return await startCamera(option.serial, "front", audioDefaults);
+      if (option.kind === "camera-back") return await startCamera(option.serial, "back", audioDefaults);
       return undefined;
     } catch (error) {
       return errorText(error);
     }
-  }, [startDualCamera]);
+  }, [startDualCamera, audioDefaults]);
   const closeScreen = useCallback((serial: string, display: string) => {
     const panel = panelFor(serial, display);
     if (panel !== undefined) roomRef.current.removePanel(panel.id);
@@ -335,7 +345,10 @@ export function App() {
   const [agentOpen, setAgentOpen] = useState(false);
   const [ask, setAsk] = useState<AskRequest>();
   const agentInput = useRef<HTMLTextAreaElement>(null);
+  // Game controls and many phones use the same place as the agent chat, one at a time.
+  const [openedTool, setTool] = useState<"games" | "many">();
   const openAgent = useCallback(() => {
+    setTool(undefined);
     setAgentOpen(true);
     requestAnimationFrame(() => agentInput.current?.focus());
   }, []);
@@ -343,6 +356,64 @@ export function App() {
     if (agentOpen) setAgentOpen(false);
     else openAgent();
   }, [agentOpen, openAgent]);
+  const openTool = useCallback((next: "games" | "many") => {
+    setAgentOpen(false);
+    setTool(next);
+    dispatchRoute({ type: "open-canvas" });
+  }, []);
+  const closeTool = useCallback(() => setTool(undefined), []);
+  const activeTool = route.kind === "canvas" ? openedTool : undefined;
+  // The Macros page keeps its own list, so pick up its changes wherever macros are offered next.
+  const refreshMacros = macros.refresh;
+  const macrosOffered = commandOpen || activeTool === "many" || route.kind === "rescue";
+  useEffect(() => {
+    if (macrosOffered) refreshMacros();
+  }, [macrosOffered, refreshMacros]);
+
+  const gameSerial = selectedScreen?.display === MAIN_DISPLAY ? selectedScreen.serial : undefined;
+  const games = useGames(gameSerial, activeTool === "games", (orientation) => {
+    if (gameSerial !== undefined) void window.ghosthands.setOrientation({ serial: gameSerial, orientation }).catch(() => undefined);
+  });
+
+  const [pickedScreens, setPickedScreens] = useState<ReadonlySet<string>>(new Set());
+  const [broadcastOn, setBroadcastOn] = useState(false);
+  const [broadcastMessage, setBroadcastMessage] = useState<string>();
+  const openPhones = useMemo(() => phoneScreens(panels), [panels]);
+  const pickedPhones = openPhones.filter((screen) => pickedScreens.has(screen.id));
+  const missingPhones = visibleDevices.filter(
+    (device) =>
+      isReady(device) &&
+      !openPhones.some((screen) => screen.serial === device.serial && screen.display === MAIN_DISPLAY),
+  );
+  const broadcasting = activeTool === "many" && broadcastOn && pickedPhones.length > 0;
+  useGridQuality(openPhones, activeTool === "many");
+  const phoneName = (serial: string): string => {
+    const device = devices.find((item) => item.serial === serial);
+    return device === undefined ? serial : resolveDeviceLook(device, looks).nickname;
+  };
+  const pickScreens = (ids: Iterable<string>): void => {
+    const next = new Set(ids);
+    setPickedScreens(next);
+    // Ticking a phone later must not start sending to it on its own.
+    if (next.size === 0) setBroadcastOn(false);
+  };
+  const broadcast = (input: BroadcastInput): void => {
+    void window.ghosthands
+      .broadcastInput(pickedPhones.map(({ serial, display }) => ({ serial, display })), input)
+      .then(
+        (outcome) => setBroadcastMessage(broadcastProblem(outcome, phoneName)),
+        (error: unknown) => setBroadcastMessage(errorText(error)),
+      );
+  };
+  const toggleMany = (): void => {
+    setBroadcastOn(false);
+    if (activeTool === "many") closeTool();
+    else openTool("many");
+  };
+  const openRescue = useCallback(() => {
+    setConnectOpen(false);
+    dispatchRoute({ type: "open-rescue" });
+  }, []);
   const clearAsk = useCallback(() => setAsk(undefined), []);
   const openConnect = useCallback(() => setConnectOpen(true), []);
   const openSetupAgain = useCallback(() => {
@@ -497,7 +568,6 @@ export function App() {
   );
 
   const acp = useAcpPermissions();
-  const [appSettings, setAppSettings] = useState<AppSettings>(DEFAULT_APP_SETTINGS);
   useEffect(() => {
     void window.ghosthands.settingsGet().then(
       (next) => setAppSettings(next),
@@ -733,6 +803,11 @@ export function App() {
         onOpenAgent: openAgent,
         onOpenSetup: openSetupAgain,
         onOpenConnect: openConnect,
+        onOpenGames: () => openTool("games"),
+        onOpenMany: () => {
+          if (activeTool !== "many") toggleMany();
+        },
+        onOpenRescue: openRescue,
         onOpenReport: () => openProblemReport(),
       })
     : [];
@@ -825,6 +900,39 @@ export function App() {
             agents={agents}
             looks={looks}
             dualCamera={dualCamera}
+            audioDefaults={audioDefaults}
+            game={
+              activeTool === "games" && gameSerial !== undefined && selectedScreen !== undefined && games.active !== undefined
+                ? {
+                    panelId: selectedScreen.panelId,
+                    controls: {
+                      profile: games.active,
+                      editing: games.editing,
+                      selectedControlId: games.selectedControlId,
+                      onSelectControl: games.selectControl,
+                      onUpdateControl: games.updateControl,
+                    },
+                  }
+                : undefined
+            }
+            many={
+              activeTool === "many"
+                ? {
+                    picked: pickedScreens,
+                    onToggle: (id) =>
+                      pickScreens(
+                        pickedScreens.has(id) ? [...pickedScreens].filter((item) => item !== id) : [...pickedScreens, id],
+                      ),
+                    onBroadcast: broadcasting ? broadcast : undefined,
+                  }
+                : undefined
+            }
+            canOpenMany={openPhones.length > 1 || visibleDevices.filter(isReady).length > 1}
+            onOpenGames={(panelId) => {
+              room.select(panelId);
+              openTool("games");
+            }}
+            onToggleMany={toggleMany}
             hidden={canvasHost.hidden}
             inert={canvasHost.inert}
             active={canvasHost.active}
@@ -841,6 +949,7 @@ export function App() {
               {...(isWorkspaceSection(route.section) ? { section: route.section } : {})}
               onSection={(section) => dispatchRoute({ type: "open-workspace", deviceKey: route.deviceKey, section })}
               onBack={() => dispatchRoute({ type: "back" })}
+              onOpenRescue={openRescue}
             />
           </ErrorBoundary>
         )}
@@ -856,6 +965,13 @@ export function App() {
         {route.kind === "macros" && (
           <ErrorBoundary scope="page" label="macros">
             <MacrosPage looks={looks} onBack={() => dispatchRoute({ type: "back" })} />
+          </ErrorBoundary>
+        )}
+        {route.kind === "rescue" && (
+          <ErrorBoundary scope="page" label="rescue">
+            <div className="rescue-page">
+              <RescuePage devices={visibleDevices} result={result} macros={macros} onUserInput={noteUserInput} />
+            </div>
           </ErrorBoundary>
         )}
         {route.kind === "settings" && (
@@ -877,6 +993,41 @@ export function App() {
           </ErrorBoundary>
         )}
       </main>
+
+      {activeTool === "games" && (
+        <ErrorBoundary scope="panel" label="game controls">
+          <GamesPanel
+            games={games}
+            phoneName={gameSerial === undefined ? undefined : phoneName(gameSerial)}
+            onClose={closeTool}
+          />
+        </ErrorBoundary>
+      )}
+      {activeTool === "many" && (
+        <ErrorBoundary scope="panel" label="many phones">
+          <ManyPhones
+            picked={pickedPhones}
+            screenCount={openPhones.length}
+            missingPhones={missingPhones.length}
+            onShowAll={() => {
+              for (const device of missingPhones) {
+                room.addPanel(displayScreenRef(device.serial, MAIN_DISPLAY, displayName(device)));
+              }
+            }}
+            onPickGroup={(group) => pickScreens(screensInGroup(openPhones, devices, group).map((screen) => screen.id))}
+            onPickNone={() => pickScreens([])}
+            macros={macros}
+            broadcasting={broadcasting}
+            onBroadcastChange={(on) => {
+              setBroadcastMessage(undefined);
+              setBroadcastOn(on);
+            }}
+            broadcastMessage={broadcastMessage}
+            nameFor={phoneName}
+            onClose={toggleMany}
+          />
+        </ErrorBoundary>
+      )}
 
       <ErrorBoundary scope="panel" label="agent chat">
         <AgentSidebar
@@ -938,6 +1089,7 @@ export function App() {
         <ErrorBoundary scope="panel" label="connect">
           <ConnectWizard
             onClose={() => setConnectOpen(false)}
+            onOpenRescue={openRescue}
             onOpenAdbSettings={() => {
               setConnectOpen(false);
               dispatchRoute({ type: "open-settings", section: "devices" });

@@ -7,7 +7,7 @@ export type CameraFacing = "front" | "back";
 /** A camera can be chosen by facing, or by a specific camera id reported by the phone. */
 export type CameraSource =
   | { readonly kind: "facing"; readonly facing: CameraFacing }
-  | { readonly kind: "id"; readonly id: string };
+  | { readonly kind: "id"; readonly id: string; /** The side this lens is on, when known. */ readonly facing?: CameraFacing | undefined };
 
 export interface CameraInfo {
   readonly id: string;

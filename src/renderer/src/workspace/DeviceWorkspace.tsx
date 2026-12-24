@@ -43,6 +43,7 @@ export function DeviceWorkspace({
   section,
   onSection,
   onBack,
+  onOpenRescue,
 }: {
   readonly deviceKey: string;
   /** The name the user gave this device, if any. */
@@ -50,6 +51,7 @@ export function DeviceWorkspace({
   readonly section?: WorkspaceSection | undefined;
   readonly onSection?: ((section: WorkspaceSection) => void) | undefined;
   readonly onBack: () => void;
+  readonly onOpenRescue: () => void;
 }) {
   const key = deviceKey.trim();
   const isSwitch = isSwitchDeviceKey(key);
@@ -289,6 +291,7 @@ export function DeviceWorkspace({
             switchFolder={switchFolder}
             onSwitchFolderChosen={onSwitchFolderChosen}
             onDeviceRefresh={refreshDevice}
+            onOpenRescue={onOpenRescue}
           />
         )}
       </div>

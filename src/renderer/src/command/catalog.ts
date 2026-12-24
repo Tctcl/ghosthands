@@ -72,6 +72,9 @@ export interface CommandCatalogInput {
   readonly onOpenAgent: () => void;
   readonly onOpenSetup: () => void;
   readonly onOpenConnect: () => void;
+  readonly onOpenGames: () => void;
+  readonly onOpenMany: () => void;
+  readonly onOpenRescue: () => void;
   readonly onOpenReport?: (() => void) | undefined;
 }
 
@@ -182,6 +185,36 @@ export function buildCommandCatalog(input: CommandCatalogInput): CommandItem[] {
       keywords: ["macro", "automation", "schedule", "run macro"],
       hint: "Open macros",
       run: input.onOpenMacros,
+    },
+    {
+      id: "action:games",
+      group: "action",
+      title: "Game controls",
+      subtitle: "Play on the selected phone with a keyboard, mouse or gamepad",
+      icon: "gamepad",
+      keywords: ["games", "gamepad", "controller", "key mapping", "profile", "play"],
+      hint: "Open game controls",
+      run: input.onOpenGames,
+    },
+    {
+      id: "action:many",
+      group: "action",
+      title: "Many phones",
+      subtitle: "Run a macro or send your input to several phones",
+      icon: "layers",
+      keywords: ["many phones", "grid", "broadcast", "bulk", "all phones", "several"],
+      hint: "Open many phones",
+      run: input.onOpenMany,
+    },
+    {
+      id: "action:rescue",
+      group: "action",
+      title: "Broken screen or touch",
+      subtitle: "Rescue a phone you can't see or tap",
+      icon: "plug",
+      keywords: ["rescue", "broken", "dead screen", "fastboot", "emulator", "twin", "black screen"],
+      hint: "Open rescue",
+      run: input.onOpenRescue,
     },
     {
       id: "action:connect",
