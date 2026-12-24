@@ -1,5 +1,9 @@
 import { useEffect, useState } from "react";
-import type { DoctorTarget } from "../../../shared/devices.js";
+import type { DoctorCheck, DoctorTarget } from "../../../shared/devices.js";
+import { onDoctorChecks, publishDoctorChecks } from "../workspace/doctorUpdates";
+
+/** Settings can change on the phone itself, so the chip is checked again this often while it shows. */
+const RECHECK_MS = 10_000;
 
 export type DoctorWarningCounts = Readonly<Record<string, number>>;
 
@@ -18,41 +22,61 @@ function parseDoctorTargetKey(key: string): DoctorTarget | undefined {
   return undefined;
 }
 
+function warningCount(checks: readonly DoctorCheck[]): number {
+  return checks.filter((check) => check.status !== "ok").length;
+}
+
 /**
  * Warning and failure counts from the existing device doctor IPC, keyed by doctorTargetKey.
- * Used for the warning chip on each device's main screen.
+ * Used for the warning chip on each device's main screen. Checks only while `active`.
  */
-export function useDoctorWarnings(targets: readonly DoctorTarget[]): DoctorWarningCounts {
+export function useDoctorWarnings(targets: readonly DoctorTarget[], active: boolean): DoctorWarningCounts {
   const [counts, setCounts] = useState<DoctorWarningCounts>({});
   const targetsKey = targets.map(doctorTargetKey).join("|");
 
+  useEffect(
+    () =>
+      onDoctorChecks((target, checks) => {
+        const key = doctorTargetKey(target);
+        const count = warningCount(checks);
+        setCounts((previous) => (previous[key] === count ? previous : { ...previous, [key]: count }));
+      }),
+    [],
+  );
+
   useEffect(() => {
+    if (!active) return;
     let cancelled = false;
+    let loading = false;
     const list = targetsKey === "" ? [] : targetsKey.split("|");
     const load = async (): Promise<void> => {
-      for (const entry of list) {
-        if (cancelled) return;
-        const target = parseDoctorTargetKey(entry);
-        if (target === undefined) continue;
-        try {
-          const result = await window.ghosthands.doctorList(target);
-          if (cancelled) return;
-          const count = result.checks.filter((check) => check.status !== "ok").length;
-          const key = doctorTargetKey(target);
-          setCounts((previous) => (previous[key] === count ? previous : { ...previous, [key]: count }));
-        } catch {
-          // Keep the last known count when the doctor cannot run right now.
-        }
-      }
+      if (loading || document.hidden) return;
+      loading = true;
+      await Promise.all(
+        list.map(async (entry) => {
+          const target = parseDoctorTargetKey(entry);
+          if (target === undefined) return;
+          try {
+            const result = await window.ghosthands.doctorList(target);
+            if (!cancelled) publishDoctorChecks(target, result.checks);
+          } catch {
+            // Keep the last known count when the doctor cannot run right now.
+          }
+        }),
+      );
+      loading = false;
     };
     if (list.length === 0) return;
     void load();
-    const timer = setInterval(() => void load(), 60_000);
+    const timer = setInterval(() => void load(), RECHECK_MS);
+    const onFocus = (): void => void load();
+    window.addEventListener("focus", onFocus);
     return () => {
       cancelled = true;
       clearInterval(timer);
+      window.removeEventListener("focus", onFocus);
     };
-  }, [targetsKey]);
+  }, [targetsKey, active]);
 
   return counts;
 }

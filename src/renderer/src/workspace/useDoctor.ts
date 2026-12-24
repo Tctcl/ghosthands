@@ -1,5 +1,9 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { DeviceKind, DoctorCheck, DoctorTarget } from "../../../shared/devices.js";
+import { publishDoctorChecks } from "./doctorUpdates";
+
+/** How soon a setting changed on the phone itself shows on its page. */
+const RECHECK_MS = 5_000;
 
 export interface DoctorView {
   readonly checks: readonly DoctorCheck[];
@@ -24,13 +28,31 @@ function targetFor(kind: DeviceKind, id: string): DoctorTarget {
 
 /** Runs the device doctor checks for one Android serial or Switch IP and applies fixes on click. */
 export function useDoctor(kind: DeviceKind, id: string): DoctorView {
-  const [checks, setChecks] = useState<readonly DoctorCheck[]>([]);
+  const [checks, setCheckList] = useState<readonly DoctorCheck[]>([]);
+  // Counts what the user started, so a background check that began earlier can't undo its result.
+  const started = useRef(0);
+  const running = useRef(0);
   const [loadedKey, setLoadedKey] = useState<string>();
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
   const [message, setMessage] = useState<{ readonly ok: boolean; readonly text: string }>();
   const currentKey = `${kind}:${id}`;
+
+  const setChecks = useCallback(
+    (next: readonly DoctorCheck[]) => {
+      setCheckList(next);
+      publishDoctorChecks(targetFor(kind, id), next);
+    },
+    [kind, id],
+  );
+  const begin = useCallback(() => {
+    started.current += 1;
+    running.current += 1;
+  }, []);
+  const end = useCallback(() => {
+    running.current -= 1;
+  }, []);
 
   const setBusyFlag = useCallback((key: string, on: boolean) => {
     setBusy((current) => {
@@ -42,6 +64,7 @@ export function useDoctor(kind: DeviceKind, id: string): DoctorView {
   }, []);
 
   const fetchChecks = useCallback(async (): Promise<void> => {
+    begin();
     try {
       const result = await window.ghosthands.doctorList(targetFor(kind, id));
       setChecks(result.checks);
@@ -50,9 +73,10 @@ export function useDoctor(kind: DeviceKind, id: string): DoctorView {
       setError(errorText(cause));
     } finally {
       setLoadedKey(`${kind}:${id}`);
+      end();
       setRefreshing(false);
     }
-  }, [kind, id]);
+  }, [kind, id, setChecks, begin, end]);
 
   useEffect(() => {
     let cancelled = false;
@@ -69,10 +93,32 @@ export function useDoctor(kind: DeviceKind, id: string): DoctorView {
         setLoadedKey(`${kind}:${id}`);
       },
     );
+    let checking = false;
+    const recheck = async (): Promise<void> => {
+      if (checking || document.hidden || running.current > 0) return;
+      checking = true;
+      const before = started.current;
+      try {
+        const result = await window.ghosthands.doctorList(targetFor(kind, id));
+        if (!cancelled && before === started.current) {
+          setChecks(result.checks);
+          setError(undefined);
+        }
+      } catch {
+        // Keep the last result; Check again shows what is wrong.
+      } finally {
+        checking = false;
+      }
+    };
+    const timer = setInterval(() => void recheck(), RECHECK_MS);
+    const onFocus = (): void => void recheck();
+    window.addEventListener("focus", onFocus);
     return () => {
       cancelled = true;
+      clearInterval(timer);
+      window.removeEventListener("focus", onFocus);
     };
-  }, [kind, id]);
+  }, [kind, id, setChecks]);
 
   const reload = useCallback(() => {
     setRefreshing(true);
@@ -84,24 +130,27 @@ export function useDoctor(kind: DeviceKind, id: string): DoctorView {
     async (checkId: string): Promise<void> => {
       setBusyFlag(checkId, true);
       setMessage(undefined);
+      begin();
       try {
         const result = await window.ghosthands.doctorCheck(targetFor(kind, id), checkId);
-        setChecks((current) =>
+        setCheckList((current) =>
           current.map((check) => (check.id === checkId ? result.check : check)),
         );
       } catch (cause) {
         setMessage({ ok: false, text: errorText(cause) });
       } finally {
+        end();
         setBusyFlag(checkId, false);
       }
     },
-    [kind, id, setBusyFlag],
+    [kind, id, setBusyFlag, begin, end],
   );
 
   const fixOne = useCallback(
     async (checkId: string, fixId: string): Promise<boolean> => {
       setBusyFlag(checkId, true);
       setMessage(undefined);
+      begin();
       try {
         const outcome = await window.ghosthands.doctorFix(targetFor(kind, id), fixId);
         if (outcome.checks !== undefined) setChecks(outcome.checks);
@@ -115,10 +164,11 @@ export function useDoctor(kind: DeviceKind, id: string): DoctorView {
         setMessage({ ok: false, text: errorText(cause) });
         return false;
       } finally {
+        end();
         setBusyFlag(checkId, false);
       }
     },
-    [kind, id, setBusyFlag],
+    [kind, id, setBusyFlag, setChecks, begin, end],
   );
 
   const fixAll = useCallback(async (): Promise<void> => {
@@ -129,6 +179,7 @@ export function useDoctor(kind: DeviceKind, id: string): DoctorView {
     const keys = fixable.map((check) => check.id);
     setBusy((current) => new Set([...current, ...keys]));
     setMessage(undefined);
+    begin();
     const notes: string[] = [];
     let allOk = true;
     for (const check of fixable) {
@@ -151,13 +202,14 @@ export function useDoctor(kind: DeviceKind, id: string): DoctorView {
       allOk = false;
       notes.push(errorText(cause));
     }
+    end();
     setBusy((current) => {
       const next = new Set(current);
       for (const key of keys) next.delete(key);
       return next;
     });
     setMessage({ ok: allOk, text: notes.join(" ") });
-  }, [checks, kind, id]);
+  }, [checks, kind, id, setChecks, begin, end]);
 
   const loading = loadedKey !== currentKey || refreshing;
   const visibleChecks = loadedKey === currentKey ? checks : [];

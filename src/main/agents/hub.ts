@@ -1733,7 +1733,13 @@ export class AgentHub {
     tool: string,
     args: Readonly<Record<string, unknown>>,
     work: () => Promise<T>,
-    options: { readonly permit?: boolean; readonly serial?: string; readonly ok?: (result: T) => boolean } = {},
+    options: {
+      readonly permit?: boolean;
+      readonly serial?: string;
+      readonly ok?: (result: T) => boolean;
+      /** False for reads the window repeats by itself, which are nobody's action. */
+      readonly log?: boolean;
+    } = {},
   ): Promise<T> {
     this.assertNotPaused(agent);
     if (options.serial !== undefined) this.assertAgentPhoneAllowed(agent, options.serial);
@@ -1747,7 +1753,7 @@ export class AgentHub {
       ok = options.ok === undefined ? true : options.ok(result);
       return result;
     } finally {
-      this.record(agent, device, tool, summarize(tool, args), ok);
+      if (options.log !== false) this.record(agent, device, tool, summarize(tool, args), ok);
     }
   }
 
@@ -2380,7 +2386,7 @@ export class AgentHub {
             : await this.androidDoctor.checks(resolved);
         return { checks };
       },
-      { serial: resolved.id },
+      { serial: resolved.id, log: agent.id !== "user" },
     );
   }
 

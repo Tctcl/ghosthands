@@ -163,7 +163,7 @@ export function Canvas({ roomId, agents, looks, dualCamera, onOpenAudio, onOpenW
     }
     return targets;
   }, [devices, room.panels]);
-  const doctorWarnings = useDoctorWarnings(doctorTargets);
+  const doctorWarnings = useDoctorWarnings(doctorTargets, active);
 
   const deviceByKey = useMemo(() => new Map(devices.map((device) => [device.serial, device] as const)), [devices]);
 
