@@ -346,6 +346,9 @@ const SCREENSHOT_MAX_SIDE = 1280;
 /** Pauses and resumes every agent, from anywhere. */
 const PAUSE_SHORTCUT = "CommandOrControl+Alt+P";
 
+// The same id as in electron-builder.yml, which the installer gives the shortcuts. Windows takes the name and
+// logo of notifications from it, and keeps the window and a pinned shortcut together in the taskbar.
+if (app.isPackaged) app.setAppUserModelId("top.ghosthands.app");
 const hasSingleInstanceLock = app.requestSingleInstanceLock();
 if (!hasSingleInstanceLock) {
   app.quit();
