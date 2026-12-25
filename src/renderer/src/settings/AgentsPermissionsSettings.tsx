@@ -1,3 +1,4 @@
+import { usageText } from "../../../shared/tokens.js";
 import { useCallback, useEffect, useState } from "react";
 import type {
   AgentCapability,
@@ -545,6 +546,7 @@ export function AgentsPermissionsSettings({
                 <span className="agent-tag">Outside MCP</span>
                 {liveAgent?.paused === true && <span className="chip ac-paused-chip">Paused</span>}
                 <span className="agent-card-status">{status}</span>
+                {liveAgent?.usage !== undefined && <span className="agent-card-status" title="Estimated. The agent's own thinking isn't in it.">{usageText(liveAgent.usage)}</span>}
                 <button
                   type="button"
                   className="btn link-muted"
@@ -639,6 +641,7 @@ export function AgentsPermissionsSettings({
               <span className="agent-tag">Connected MCP</span>
               {agent.paused === true && <span className="chip ac-paused-chip">Paused</span>}
               <span className="agent-card-status">{presenceText(agent.nickname, agents.activity, now)}</span>
+              {agent.usage !== undefined && <span className="agent-card-status" title="Estimated. The agent's own thinking isn't in it.">{usageText(agent.usage)}</span>}
             </div>
             {state !== undefined && (
               <div className="ac-agent-card-controls">

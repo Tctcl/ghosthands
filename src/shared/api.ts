@@ -101,6 +101,7 @@ import type { AppSettings } from "./settings.js";
 import type { RecordingLayer, RecordingResult, RecordingStart, RecordingStartResult } from "./recordings.js";
 import type { EvidencePictureResult, EvidenceSaveResult } from "./evidence.js";
 import type { OnboardingProgress } from "./onboarding.js";
+import type { AppNames } from "./app-names.js";
 import type {
   UsageDeleteResult,
   UsageSettings,
@@ -579,6 +580,8 @@ export interface GhosthandsApi {
   saveKnowledge(file: string, text: string): Promise<KnowledgeResult>;
   deleteKnowledge(file: string): Promise<KnowledgeResult>;
   openKnowledgeFolder(): Promise<void>;
+  /** What apps are called. Asks connected phones when one of these packages has no name yet. */
+  appNames(packages?: readonly string[]): Promise<AppNames>;
   listAdapters(): Promise<readonly AdapterSummary[]>;
   listMaps(): Promise<readonly MapSummary[]>;
   forgetMap(packageName: string): Promise<AdapterFileResult>;
@@ -833,6 +836,7 @@ export const IPC = {
   knowledgeSave: "knowledge:save",
   knowledgeDelete: "knowledge:delete",
   knowledgeFolder: "knowledge:folder",
+  appNames: "apps:names",
   adaptersList: "adapters:list",
   adaptersMaps: "adapters:maps",
   adaptersForgetMap: "adapters:forget-map",

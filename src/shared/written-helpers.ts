@@ -96,7 +96,7 @@ export const helperChoiceSchema = z.object({ package: gamePackageSchema, hash: z
 export type HelperChoice = z.infer<typeof helperChoiceSchema>;
 export type HelperChoiceResult = { readonly ok: true } | { readonly ok: false; readonly error: string };
 
-export const HELPER_GUIDE = `Helpers: save_helper stores a little JavaScript for one app when an adapter isn't enough, for example to read a whole board. It runs after the user allowed exactly this code in Settings, Helpers. Then read_state, wait_state and do_actions use it. A changed version needs a new OK, and the old one works until then.
+export const HELPER_GUIDE = `Helpers: save_helper stores a little JavaScript for one app when an adapter isn't enough, for example to read a whole board. It runs after the user allowed exactly this code in Settings, Apps. Then read_state, wait_state and do_actions use it. A changed version needs a new OK, and the old one works until then.
 It runs in a locked-down place: plain JavaScript with no network, files, timers or DOM. Every call starts fresh and has one second. Only what you return as memory (under 20,000 characters of JSON) comes back as input.memory while the helper runs.
 input: { elements, pictures, size, memory }
   elements: what this app shows: { text, description, id, type, clickable, enabled, checked, focused, box: [left, top, width, height], center: [x, y] }. All positions are fractions of the screen from 0 to 1.

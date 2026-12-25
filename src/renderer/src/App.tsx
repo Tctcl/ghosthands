@@ -39,6 +39,9 @@ import { lookIcon, onePerPhone, resolveDeviceLook } from "./lookUtils";
 import { MainArea } from "./MainArea";
 import { SetupFlow, type SetupFlowProps } from "./onboarding/SetupFlow";
 import { useOnboarding } from "./onboarding/useOnboarding";
+import { WHATS_NEW } from "../../shared/whats-new.js";
+import { WhatsNewDialog } from "./updates/WhatsNew";
+import { useAppNames } from "./useAppNames";
 import { PermissionDialog } from "./PermissionDialog";
 import { SharingDialog } from "./usage/SharingDialog";
 import { useUsageEvents } from "./usage/useUsageEvents";
@@ -172,6 +175,8 @@ export function App() {
   const [chosenRoom, setRoomName] = useState<string>();
   const roomName = chosenRoom ?? rooms[0] ?? "Studio";
   const { progress, update: updateOnboarding } = useOnboarding();
+  const showNews = progress !== undefined && (progress.setupCompleted || progress.setupDismissed) && progress.seenNews !== WHATS_NEW.id;
+  const appNames = useAppNames();
   const [connectOpen, setConnectOpen] = useState(false);
   const [commandOpen, setCommandOpen] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
@@ -927,7 +932,7 @@ export function App() {
           }
           keysFor={keysFor}
           onToggleAgent={toggleAgent}
-          onOpenSettings={() => openSettings(helpersWaiting > 0 ? "helpers" : undefined)}
+          onOpenSettings={() => openSettings(helpersWaiting > 0 ? "apps" : undefined)}
           onOpenConnect={openConnect}
           onOpenDevicesSettings={() => openSettings("devices")}
         />
@@ -1099,6 +1104,7 @@ export function App() {
           <ActivityTimeline
             activity={timelineEntries}
             helpers={helperCards}
+            appNames={appNames}
             view={layout.activityView}
             onView={(view) => onLayoutAction({ type: "set-activity", view })}
             lookFor={(serial, fallbackName) => {
@@ -1134,7 +1140,11 @@ export function App() {
         <PermissionDialog prompt={pendingPrompt} onAnswer={(answer) => agents.answer(pendingPrompt.id, answer)} />
       )}
 
-      {progress !== undefined && <SharingDialog setupDone={progress.setupCompleted || progress.setupDismissed} />}
+      {progress !== undefined && (
+        <SharingDialog setupDone={progress.setupCompleted || progress.setupDismissed}>
+          {showNews && <WhatsNewDialog onClose={() => updateOnboarding({ ...progress, seenNews: WHATS_NEW.id })} />}
+        </SharingDialog>
+      )}
 
       {connectOpen && (
         <ErrorBoundary scope="panel" label="connect">
@@ -1150,10 +1160,18 @@ export function App() {
       )}
 
       {route.kind === "canvas" && fullscreen && (
-        <button type="button" className="fs-exit" onClick={toggleFullscreen}>
-          <Icon name="x" size="sm" />
-          Exit fullscreen
-        </button>
+        <div className="fs-bar">
+          {layout.activityView === "hidden" && (
+            <button type="button" className="fs-exit" onClick={() => onLayoutAction({ type: "set-activity", view: "full" })}>
+              <Icon name="timeline" size="sm" />
+              Show activity
+            </button>
+          )}
+          <button type="button" className="fs-exit" onClick={toggleFullscreen}>
+            <Icon name="x" size="sm" />
+            Exit fullscreen
+          </button>
+        </div>
       )}
       </div>
 

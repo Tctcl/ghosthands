@@ -91,6 +91,7 @@ import type { RecordingResult, RecordingStartResult } from "../shared/recordings
 import type { EvidencePictureResult, EvidenceSaveResult } from "../shared/evidence.js";
 import type { LooksResult } from "../shared/looks.js";
 import type { OnboardingProgress } from "../shared/onboarding.js";
+import type { AppNames } from "../shared/app-names.js";
 import type {
   DiagnosticsEvent,
   DiagnosticsStartup,
@@ -402,6 +403,7 @@ const api: GhosthandsApi = {
   restartToUpdate: async () => (await ipcRenderer.invoke(IPC.updatesRestart)) as UpdateActionResult,
   onUpdateState: (listener) => subscribe<UpdateState>(IPC.updatesEvent, listener),
 
+  appNames: async (packages = []) => (await ipcRenderer.invoke(IPC.appNames, packages)) as AppNames,
   listAdapters: async () => (await ipcRenderer.invoke(IPC.adaptersList)) as readonly AdapterSummary[],
   listMaps: async () => (await ipcRenderer.invoke(IPC.adaptersMaps)) as readonly MapSummary[],
   forgetMap: async (packageName) => (await ipcRenderer.invoke(IPC.adaptersForgetMap, packageName)) as AdapterFileResult,

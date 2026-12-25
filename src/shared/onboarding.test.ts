@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { WHATS_NEW } from "./whats-new.js";
 import {
   completeSetup,
   completeTour,
@@ -80,6 +81,10 @@ describe("onboarding progress", () => {
     expect(firstIncompleteSetupStep(completeSetup(progress))).toBe("choice");
     expect(completeSetup(progress).setupCompleted).toBe(true);
     expect(dismissSetup(progress).setupDismissed).toBe(true);
+    // Only people who update see what's new, not those who just started.
+    expect(completeSetup(progress).seenNews).toBe(WHATS_NEW.id);
+    expect(normalizeOnboardingProgress({ setupCompleted: true }).seenNews).toBeUndefined();
+    expect(normalizeOnboardingProgress(completeSetup(progress)).seenNews).toBe(WHATS_NEW.id);
     const restarted = restartSetup({ ...progress, setupCompleted: true, setupDismissed: true });
     expect(restarted.setupCompleted).toBe(false);
     expect(restarted.setupDismissed).toBe(false);

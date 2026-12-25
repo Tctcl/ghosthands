@@ -73,7 +73,7 @@ export class HelperManager {
         madeBy: (allowed ?? waiting)?.madeBy ?? "an agent",
         notes: [
           (allowed ?? waiting)?.about ?? "",
-          allowed === undefined ? "Doesn't run yet: the user has to allow it in Settings, Helpers." : "Use read_state to see its values and actions.",
+          allowed === undefined ? "Doesn't run yet: the user has to allow it in Settings, Apps." : "Use read_state to see its values and actions.",
           allowed !== undefined && waiting !== undefined ? "A changed version waits for the user's OK." : "",
         ]
           .filter((part) => part !== "")

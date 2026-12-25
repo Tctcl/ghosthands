@@ -569,7 +569,7 @@ async function formatResult(
       return text(
         saved.allowed
           ? `The user already allowed this version of ${saved.name}. Use read_state.`
-          : `Saved ${saved.name}. It doesn't run yet. Ask the user to look at it and allow it in Settings, Helpers. Until then an earlier version keeps working, if there is one.`,
+          : `Saved ${saved.name}. It doesn't run yet. Ask the user to look at it and allow it in Settings, Apps. Until then an earlier version keeps working, if there is one.`,
       );
     }
     case "read_knowledge":

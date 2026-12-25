@@ -1,3 +1,4 @@
+import type { AppNames } from "./app-names.js";
 import type { HelperCard } from "./helpers.js";
 import type { AgentUsage } from "./tokens.js";
 import type { AdapterWatch, RunningRules } from "./adapters/state.js";
@@ -232,6 +233,7 @@ export type AgentsEvent =
       readonly areas: readonly { readonly area: Area; readonly width: number; readonly height: number; readonly smooth?: boolean }[];
     }
   | { readonly kind: "watch"; readonly watch: AdapterWatch }
+  | { readonly kind: "appNames"; readonly names: AppNames }
   | { readonly kind: "helpers"; readonly cards: readonly HelperCard[]; readonly waiting: number }
   | {
       readonly kind: "signature";

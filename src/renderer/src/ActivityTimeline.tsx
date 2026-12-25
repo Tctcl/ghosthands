@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { ActivityEntry } from "../../shared/agents.js";
+import { appName, withAppNames, type AppNames } from "../../shared/app-names.js";
 import type { HelperCard } from "../../shared/helpers.js";
 import type { DeviceLook } from "../../shared/looks.js";
 import { defaultDeviceLook, deviceColorValue } from "../../shared/looks.js";
@@ -34,6 +35,7 @@ function resultLabel(entry: ActivityEntry): string {
 export function ActivityTimeline({
   activity,
   helpers,
+  appNames,
   view,
   onView,
   lookFor,
@@ -41,6 +43,7 @@ export function ActivityTimeline({
   readonly activity: readonly ActivityEntry[];
   /** Helpers running for agents. They get a column of their own while there are any. */
   readonly helpers: readonly HelperCard[];
+  readonly appNames: AppNames;
   readonly view: ActivityView;
   readonly onView: (view: ActivityView) => void;
   readonly lookFor?: ((serial: string, deviceName: string) => DeviceLook) | undefined;
@@ -96,7 +99,7 @@ export function ActivityTimeline({
         })}
         <div className="tl-min-list" role="log" aria-label="Recent actions">
           {activity.slice(0, 40).map((entry, index) => {
-            const text = `${timelineActorLabel(entry)}: ${readableAction(entry)}${entry.ok ? "" : ` (${resultLabel(entry).toLowerCase()})`}`;
+            const text = `${timelineActorLabel(entry)}: ${withAppNames(readableAction(entry), appNames)}${entry.ok ? "" : ` (${resultLabel(entry).toLowerCase()})`}`;
             return (
               <button key={`${entry.time}-${index}`} type="button" className="tl-min-row" aria-label={text} title={text} onClick={() => onView("full")}>
                 <span className={entry.ok ? "tl-min-dot ok" : "tl-min-dot"} style={{ color: actorColor(entry) }} />
@@ -112,7 +115,7 @@ export function ActivityTimeline({
 
   return (
     <aside className="shell-timeline" data-view="full" data-helpers={helpers.length > 0} data-tour="timeline" aria-label="Activity">
-      {helpers.length > 0 && <HelperColumn cards={helpers} />}
+      {helpers.length > 0 && <HelperColumn cards={helpers.map((card) => ({ ...card, app: appName(card.app, appNames) }))} />}
       <header className="timeline-head">
         <h2 className="timeline-title">Activity</h2>
         <button type="button" className="icon-btn sm" aria-label="Shrink the activity list" title="Shrink" onClick={() => onView("minimal")}>
@@ -145,7 +148,7 @@ export function ActivityTimeline({
             return (
               <div key={`${entry.time}-${entry.agentName}-${index}`} className="tl-row">
                 <span className="tl-action">
-                  {readableAction(entry)}
+                  {withAppNames(readableAction(entry), appNames)}
                   {entry.display !== undefined && entry.display !== "main" && entry.display !== "switch-screen" && (
                     <span className="tl-display"> · {entry.display}</span>
                   )}

@@ -103,7 +103,7 @@ number of model calls per job, and how often a picture was still needed.
 
 Built, for helpers written by the user's own agents:
 
-- An agent sends code for one app with `save_helper`. It waits in Settings, Helpers, where the user
+- An agent sends code for one app with `save_helper`. It waits in Settings, Apps, where the user
   reads all of it and allows or declines it. The OK belongs to a checksum over the code, the text and
   the picture areas. A file that was edited by hand no longer fits and doesn't run.
 - The locked-down place is a process of its own in Chromium's sandbox, without Node, a visible page or

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { WHATS_NEW } from "./whats-new.js";
 
 /** Steps of the first-launch setup flow, in order. The last one, camera and audio, is optional. */
 export const SETUP_STEP_IDS = ["welcome", "adb", "connect", "choice", "media"] as const;
@@ -37,6 +38,8 @@ export interface OnboardingProgress {
   readonly tourDismissed: boolean;
   readonly tourSteps: readonly TourStepId[];
   readonly seenModeTours: readonly TourMode[];
+  /** The last "What's new" the user has seen. */
+  readonly seenNews?: string | undefined;
 }
 
 export const DEFAULT_ONBOARDING_PROGRESS: OnboardingProgress = {
@@ -58,6 +61,7 @@ export const onboardingProgressSchema: z.ZodType<OnboardingProgress> = z
     tourDismissed: z.boolean(),
     tourSteps: z.array(tourStepIdSchema).max(TOUR_STEP_IDS.length),
     seenModeTours: z.array(tourModeSchema).max(TOUR_MODES.length),
+    seenNews: z.string().max(40).optional(),
   })
   .strict();
 
@@ -94,6 +98,7 @@ export function normalizeOnboardingProgress(value: unknown): OnboardingProgress 
     tourDismissed: value["tourDismissed"] === true,
     tourSteps: uniqueKnown(stringList(value["tourSteps"]), TOUR_STEP_IDS),
     seenModeTours: uniqueKnown(stringList(value["seenModeTours"]), TOUR_MODES),
+    ...(typeof value["seenNews"] === "string" ? { seenNews: value["seenNews"].slice(0, 40) } : {}),
   };
 }
 
@@ -140,11 +145,13 @@ export function completeSetup(progress: OnboardingProgress): OnboardingProgress 
     setupCompleted: true,
     setupDismissed: false,
     setupSteps: [...SETUP_STEP_IDS],
+    // Nothing is new to someone who just started.
+    seenNews: WHATS_NEW.id,
   };
 }
 
 export function dismissSetup(progress: OnboardingProgress): OnboardingProgress {
-  return { ...progress, setupDismissed: true };
+  return { ...progress, setupDismissed: true, seenNews: WHATS_NEW.id };
 }
 
 export function restartSetup(progress: OnboardingProgress): OnboardingProgress {

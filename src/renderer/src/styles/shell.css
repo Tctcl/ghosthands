@@ -2903,8 +2903,7 @@ kbd {
 }
 .shell[data-fullscreen="true"] .shell-topbar,
 .shell[data-fullscreen="true"] .shell-sidebar,
-.shell[data-fullscreen="true"] .shell-mode-panel,
-.shell[data-fullscreen="true"] .shell-timeline {
+.shell[data-fullscreen="true"] .shell-mode-panel {
   display: none;
 }
 .shell[data-fullscreen="true"] .shell-workspace {
@@ -3576,12 +3575,11 @@ kbd {
 
 /* Fullscreen stage inside the new shell */
 .shell[data-fullscreen="true"] {
-  grid-template-columns: minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) auto;
   grid-template-rows: minmax(0, 1fr);
 }
 .shell[data-fullscreen="true"] .shell-topbar,
-.shell[data-fullscreen="true"] .shell-sidebar,
-.shell[data-fullscreen="true"] .shell-timeline {
+.shell[data-fullscreen="true"] .shell-sidebar {
   display: none;
 }
 .shell[data-fullscreen="true"] .shell-main {
@@ -3594,11 +3592,21 @@ kbd {
 .shell[data-fullscreen="true"] .main-area .stage-head {
   display: none;
 }
-.fs-exit {
-  position: fixed;
-  top: 12px;
-  right: 12px;
+.shell[data-fullscreen="true"] .shell-timeline {
+  grid-column: 2;
+  grid-row: 1;
+}
+/* Over the stage, so it never covers the activity list. */
+.fs-bar {
+  grid-column: 1;
+  grid-row: 1;
+  place-self: start end;
   z-index: 70;
+  display: flex;
+  gap: var(--space-2);
+  margin: var(--space-3);
+}
+.fs-exit {
   display: inline-flex;
   align-items: center;
   gap: 6px;

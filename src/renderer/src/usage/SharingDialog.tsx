@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { SharingStep } from "../onboarding/SharingStep";
 import { useUsage } from "./useUsage";
 
 /** Asks people who finished setup before sharing existed, once. "Ask me later" asks again at the next start. */
-export function SharingDialog({ setupDone }: { readonly setupDone: boolean }) {
+export function SharingDialog({ setupDone, children }: { readonly setupDone: boolean; /** Shown once this question is out of the way. */ readonly children?: ReactNode }) {
   const usage = useUsage();
   // Only what was true at launch counts: new users are asked in setup instead.
   const [closed, setClosed] = useState(!setupDone);
@@ -18,7 +18,7 @@ export function SharingDialog({ setupDone }: { readonly setupDone: boolean }) {
     titleRef.current?.focus();
   }, [open]);
 
-  if (!open) return null;
+  if (!open) return usage.state === undefined ? null : children;
   const close = (): void => setClosed(true);
   return (
     <dialog ref={dialogRef} className="dialog usage-dialog" aria-labelledby="usage-dialog-title" onClose={close}>

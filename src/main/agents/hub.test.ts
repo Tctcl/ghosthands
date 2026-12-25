@@ -3,7 +3,7 @@ import type { AgentsEvent, PermissionAnswer } from "../../shared/agents.js";
 import type { CameraModeInfo, CameraModeState, CameraSettings } from "../../shared/camera.js";
 import type { ScreenInput } from "../../shared/screen.js";
 import type { AdbRunner } from "../adb.js";
-import { AgentHub, AsyncMutex, isAsleepFromPowerDump, parseWakefulness, summarize, type CameraControl, type ScreenControl } from "./hub.js";
+import { AgentHub, AsyncMutex, isAsleepFromPowerDump, parseWakefulness, describeMoves, summarize, type CameraControl, type ScreenControl } from "./hub.js";
 import { createSession } from "./identity.js";
 import { PermissionStore } from "./permission-store.js";
 
@@ -157,6 +157,9 @@ describe("AsyncMutex", () => {
 describe("summarize", () => {
   it("describes actions without typed text", () => {
     expect(summarize("tap", { x: 1, y: 2 })).toBe("tapped at (1, 2)");
+    expect(describeMoves([{ do: "play Nf3" }, { do: "play e4 anyway" }], "org.lichess.mobileV2")).toBe("played Nf3, e4");
+    // What is typed never gets into the list.
+    expect(describeMoves([{ do: "press 1" }, { do: "press 2" }, { do: "write(my secret)" }], "com.example")).toBe('used "press" 2 times, "write" in com.example');
     expect(summarize("type_text", { text: "secret password" })).toBe("typed 15 characters");
     expect(summarize("type_text", { text: "a" })).toBe("typed 1 character");
     expect(summarize("key", { key: "back" })).toBe("pressed back");

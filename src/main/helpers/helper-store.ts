@@ -56,7 +56,7 @@ export class HelperStore {
       throw new Error(`The code has a mistake${line === undefined ? "" : ` in line ${line}`}: ${error instanceof Error ? error.message : String(error)}`);
     }
     const known = this.load(source.package);
-    if (known === undefined && this.files.list().length >= MAX_APPS) throw new Error("There are already 100 helpers. Ask the user to remove some in Settings, Helpers.");
+    if (known === undefined && this.files.list().length >= MAX_APPS) throw new Error("There are already 100 helpers. Ask the user to remove some in Settings, Apps.");
     const helper: HelperVersion = { ...source, hash: helperHash(source), madeBy, date };
     if (known?.allowed?.hash === helper.hash) return { helper: known.allowed, allowed: true };
     this.write({ package: source.package, ...(known?.allowed === undefined ? {} : { allowed: known.allowed }), waiting: helper });

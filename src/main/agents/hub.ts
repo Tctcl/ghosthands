@@ -710,6 +710,23 @@ function askUserSummary(result: AskUserResult, secret: boolean): string {
 }
 
 /** Plain-words summary of a tool call for the activity list and log. Typed text is never included. */
+/**
+ * Named actions in plain words, such as "played Nf3" or 'used "press" 7 times in com.example.app'. Only the
+ * names: a parameter can be text to type, and that never goes into the list or the log. Chess moves are safe.
+ */
+export function describeMoves(moves: readonly { readonly do: string }[], packageName?: string): string {
+  if (moves.length > 0 && moves.every((move) => CHESS_MOVE.test(move.do))) {
+    return `played ${moves.map((move) => move.do.replace(/^play /, "").replace(/ anyway$/, "")).join(", ")}`;
+  }
+  const times = new Map<string, number>();
+  for (const move of moves) {
+    const name = move.do.trim().split(/[\s(]/)[0] ?? "";
+    times.set(name, (times.get(name) ?? 0) + 1);
+  }
+  const used = [...times].map(([name, count]) => (count === 1 ? `"${name}"` : `"${name}" ${count} times`)).join(", ");
+  return `used ${used}${packageName === undefined ? "" : ` in ${packageName}`}`;
+}
+
 export function summarize(tool: string, args: Readonly<Record<string, unknown>>): string {
   switch (tool) {
     case "screenshot":
@@ -830,7 +847,7 @@ export function summarize(tool: string, args: Readonly<Record<string, unknown>>)
     case "wait_state":
       return `waited for ${String(args["condition"])}`;
     case "do_actions":
-      return `did ${String(args["moves"])}`;
+      return String(args["moves"]);
     case "set_rules":
       return args["on"] === true ? "turned rules on" : "turned rules off";
     case "play_game":
@@ -2171,7 +2188,7 @@ export class AgentHub {
     if (front === undefined) return undefined;
     if (!this.helpers.has(front)) {
       if (this.deps.writtenHelpers?.store.waitsFor(front) === true && !adapters.list().some((adapter) => adapter.package === front)) {
-        throw new AgentError("The helper for this app waits for the user's OK. Ask them to look at it in Settings, Helpers.");
+        throw new AgentError("The helper for this app waits for the user's OK. Ask them to look at it in Settings, Apps.");
       }
       return undefined;
     }
@@ -2387,8 +2404,7 @@ export class AgentHub {
       serial,
       "control",
       "do_actions",
-      // Only the names: a parameter can be text to type, and that never goes into the list or the log. Chess moves are safe.
-      { moves: moves.map((move) => (CHESS_MOVE.test(move.do) ? move.do : move.do.trim().split(/[\s(]/)[0])).join(", ") },
+      { moves: describeMoves(moves) },
       async (device, activeDisplay) => {
         await this.ensureShotSize(device.serial, activeDisplay);
         const hands = this.adapterHands(agent, device, activeDisplay);
@@ -2402,7 +2418,7 @@ export class AgentHub {
       },
       {
         ok: (result) => result.moves.every((move) => move.ok),
-        summary: (result) => `did ${result.moves.map((move) => move.do).join(", ")}`,
+        summary: (result) => describeMoves(result.moves, result.state.package),
         locksItself: true, ...(display === undefined ? {} : { display }) },
     );
   }

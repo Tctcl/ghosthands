@@ -118,7 +118,7 @@ import {
   type SwitchUpdateCheck,
 } from "../shared/switch.js";
 import type { DoctorCheck, DoctorFixOutcome, DoctorTarget } from "../shared/devices.js";
-import { displayName } from "../shared/devices.js";
+import { isReady, displayName } from "../shared/devices.js";
 import { SwitchService } from "./devices/switch/service.js";
 import { FilesService } from "./files/service.js";
 import type { DeviceFileListResult, FilePreviewResult, FileTransferResult, LocalListResult } from "../shared/files.js";
@@ -230,6 +230,9 @@ import {
 } from "./clients/configure.js";
 import { forwardFile, ForwardStore } from "./forwards.js";
 import { GameProfileStore, nodeGameProfileFiles } from "./games/store.js";
+import { parseAppList, type AppNames } from "../shared/app-names.js";
+import { AppNameStore } from "./app-names.js";
+import { appListShellArgs, DEVICE_SERVER_PATH } from "./scrcpy/server.js";
 import { MacroStore, nodeMacroFiles } from "./macros/store.js";
 import { nodeScheduleFile, ScheduleStore } from "./macros/schedule-store.js";
 import { MacroScheduler } from "./macros/scheduler.js";
@@ -1420,7 +1423,22 @@ app.on("window-all-closed", () => {
 
 // ---- Agents ----
 
+const NAMES_AN_APP: ReadonlySet<string> = new Set(["launch_app", "open_room", "do_actions", "clear_app_data", "save_helper", "teach_adapter"]);
+const appNames = new AppNameStore(
+  nodeGameProfileFiles(join(dataDir, "app-names")),
+  async (serial) => {
+    await runAdb(["-s", serial, "push", serverPath, DEVICE_SERVER_PATH], { timeoutMs: 30_000 });
+    return parseAppList((await runAdb(["-s", serial, "shell", ...appListShellArgs(scrcpyServer.version)], { timeoutMs: 30_000 })).toString("utf8"));
+  },
+  (names) => sendAgentsEvent({ kind: "appNames", names }),
+  (line) => logAdaptive("adb", line),
+);
+
 function sendAgentsEvent(event: AgentsEvent): void {
+  // The first app an agent opens on a phone is the moment its name is needed.
+  if (event.kind === "activity" && event.entry.ok && NAMES_AN_APP.has(event.entry.tool)) {
+    void appNames.want(event.entry.summary.match(/[\w.]*\.[\w.]+/g) ?? [], [event.entry.serial]);
+  }
   presence?.handleAgentsEvent(event);
   for (const window of BrowserWindow.getAllWindows()) {
     if (!window.isDestroyed()) window.webContents.send(IPC.agentsEvent, event);
@@ -3100,6 +3118,18 @@ ipcMain.handle(IPC.knowledgeFolder, async (event): Promise<void> => {
 
 const adapterFilters = [{ name: "App adapter", extensions: ["json"] }];
 const MAX_ADAPTER_TEXT = 4_000_000;
+
+ipcMain.handle(IPC.appNames, (event, raw: unknown): AppNames => {
+  if (!isTrusted(event)) return {};
+  const packages = z.array(gamePackageSchema).max(500).safeParse(raw);
+  if (packages.success && packages.data.length > 0) {
+    void listDevices(runAdb).then(
+      (devices) => appNames.want(packages.data, devices.filter(isReady).map((device) => device.serial)),
+      () => undefined,
+    );
+  }
+  return appNames.names();
+});
 
 ipcMain.handle(IPC.adaptersList, (event): readonly AdapterSummary[] => (isTrusted(event) ? hub.listAdapters() : []));
 

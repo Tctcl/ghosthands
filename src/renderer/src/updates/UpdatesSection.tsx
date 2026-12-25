@@ -9,7 +9,9 @@ import {
   type UpdateSettings,
   type UpdateState,
 } from "../../../shared/updates.js";
+import { WHATS_NEW } from "../../../shared/whats-new.js";
 import { useUpdateState } from "./useUpdateState";
+import { WhatsNewList } from "./WhatsNew";
 
 const MANAGER_LABELS: Readonly<Record<PackageManagerId, string>> = {
   winget: "winget",
@@ -194,6 +196,11 @@ export function UpdatesSection() {
             : "Preview gets every alpha and beta. Stable opens with version 1.0."}
         </p>
       </div>
+
+      <details className="settings-card">
+        <summary className="label">{WHATS_NEW.title}</summary>
+        <WhatsNewList />
+      </details>
 
       <p className="small muted">
         Installed with winget, Scoop, AUR, deb or rpm? Ghosthands shows the package manager's update command instead of

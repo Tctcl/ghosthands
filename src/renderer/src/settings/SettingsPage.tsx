@@ -14,10 +14,8 @@ import { useUsage } from "../usage/useUsage";
 import { SharingSettings } from "../usage/SharingPage";
 import { UpdatesSection } from "../updates/UpdatesSection";
 import type { AgentsView } from "../useAgents";
-import { AdaptersSettings } from "./AdaptersSettings";
+import { AppsSettings } from "./apps/AppsSettings";
 import { AgentsPermissionsSettings } from "./AgentsPermissionsSettings";
-import { HelpersSettings } from "./HelpersSettings";
-import { KnowledgeSettings } from "./KnowledgeSettings";
 import { ShortcutsSettings } from "../shortcuts/ShortcutsSettings";
 import { ChatAgentSettings } from "../agentchat/ChatAgentSettings";
 import type { Macro } from "../../../shared/macros.js";
@@ -30,9 +28,7 @@ const SECTION_INTRO: Readonly<Record<SettingsPageId, string>> = {
   devices: "Remembered by hardware id, so each device comes back with its look.",
   av: "Default video for phone screens, audio forwarding and virtual device names.",
   agents: "Control what each agent can see and do. Risky actions always ask.",
-  adapters: "What Ghosthands can read and do in each app by itself.",
-  helpers: "Small programs agents wrote for your apps. Nothing runs before you allow it.",
-  knowledge: "What agents learned about your apps, and what you want them to know.",
+  apps: "What Ghosthands can read in each app, what agents learned about it, and the helpers you allow.",
   shortcuts: "Change the keys, or add your own for macros, texts and requests.",
   updates: "Ghosthands checks GitHub Releases, downloads updates in the background and restarts only when you click.",
   sharing: "What Ghosthands sends its maker about how the app is used. Nothing is sent unless you choose it.",
@@ -151,9 +147,7 @@ export function SettingsPage({
             <AgentsPermissionsSettings agents={agents} now={now} looks={looks} />
           </>
         )}
-        {current === "adapters" && <AdaptersSettings />}
-        {current === "helpers" && <HelpersSettings />}
-        {current === "knowledge" && <KnowledgeSettings />}
+        {current === "apps" && <AppsSettings />}
         {current === "shortcuts" && (
           <ShortcutsSettings appSettings={appSettings} macros={macros} onSaveSettings={onSaveSettings} />
         )}

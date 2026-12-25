@@ -90,6 +90,11 @@ export function serverShellArgs(
   ];
 }
 
+/** Arguments after `adb -s <serial> shell` that print the names of the phone's apps. No screen, sound or control. */
+export function appListShellArgs(version: string): string[] {
+  return [`CLASSPATH=${DEVICE_SERVER_PATH}`, "app_process", "/", "com.genymobile.scrcpy.Server", version, "log_level=info", "list_apps=true", "cleanup=false"];
+}
+
 export interface CameraServerOptions {
   /** Camera facing when no explicit id is given. */
   readonly cameraFacing?: "front" | "back";
