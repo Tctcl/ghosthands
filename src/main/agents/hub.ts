@@ -3749,6 +3749,19 @@ export class AgentHub {
     return devices.filter((device) => this.phoneAllowed(agent, device.serial));
   }
 
+  /** Why an agent sees no phone although it isn't as simple as nothing being plugged in. */
+  private whyNoPhone(agent: AgentSession, devices: readonly Device[]): string | undefined {
+    if (devices.some((device) => this.phoneAllowed(agent, device.serial))) return undefined;
+    if (this.hasOwnPhone(agent)) return "Your own phone isn't connected right now. Ask the user to connect it.";
+    if (devices.length === 0) return undefined;
+    return "Phones are connected, but none that you may use. Ask the user to let you use one in Ghosthands, under Agents and permissions.";
+  }
+
+  /** What to tell an agent whose device list is empty. */
+  async emptyDeviceList(agent: AgentSession): Promise<string> {
+    return this.whyNoPhone(agent, await this.listDevices()) ?? "No devices are connected.";
+  }
+
   // ---- Health and connection checks ----
 
   /** Records the last error seen for a device, shown in the health view and diagnostics. */
@@ -5953,10 +5966,9 @@ export class AgentHub {
       return device;
     }
     const [only, ...others] = ready;
-    if (only === undefined && agent !== undefined && this.hasOwnPhone(agent)) {
-      throw new AgentError("Your own phone isn't connected right now. Ask the user to connect it.");
+    if (only === undefined) {
+      throw new AgentError((agent === undefined ? undefined : this.whyNoPhone(agent, devices)) ?? "No ready Android device is connected.");
     }
-    if (only === undefined) throw new AgentError("No ready Android device is connected.");
     if (others.length > 0) {
       throw new AgentError(`Several devices are connected (${ready.map((d) => d.serial).join(", ")}). Pass a serial.`);
     }

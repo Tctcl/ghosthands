@@ -1,8 +1,8 @@
 # A phone of its own for every agent
 
 Status: direction agreed 2026-12-25 for alpha 7. Built so far: giving a phone,
-a token for each agent, and the checks under "Safer taps". Tried in the app without a phone; not
-yet with a real one.
+a token for each agent, and the checks under "Safer taps". Tried on a
+Pixel 7 Pro with a scripted agent; not yet with one of the four agents below.
 
 An agent gets a phone the way a new colleague does: it is theirs to use, and everyone can see
 what they do with it. Your own phone stays yours.
@@ -48,11 +48,30 @@ with a short list and doesn't promise to catch everything.
   result is unknown and to look first. Built.
 - Taps by position are not checked, because games need them fast.
 
+## Without the full app
+
+Planned: an agent can use Ghosthands without the user opening the app first. When the agent needs
+a phone, Ghosthands starts in the tray and shows a small **live view** instead of the full window.
+
+The live view is for watching, not for working. It has:
+
+- the phone's screen with the agent's cursor,
+- what the agent is doing now,
+- **Pause**, and a button that opens the full app.
+
+It has no settings, tools or canvas, and that stays so. Permission questions are answered in
+Ghosthands' own window, where an agent can't press the button.
+
+The same view is meant to be the maximised MCP App card inside an agent's chat, so there is one
+view to look after. Two things to find out first: which agent apps show such cards, and whether
+the card can play the live video smoothly. If it can't, the card shows the status and a button
+that opens Ghosthands, and no choppy video.
+
 ## Watching from elsewhere
 
 The server stays on `127.0.0.1`. An agent program with its own remote access can show the helper
-card and a pause button in its window. To try: the card as an MCP App, a small page that travels
-with a tool's answer. It must never carry a phone's picture without a separate yes.
+card and a pause button in its window. That window is the live view below, as an MCP App. It must
+never carry a phone's picture without a separate yes.
 
 ## Later
 

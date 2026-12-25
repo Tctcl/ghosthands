@@ -217,12 +217,12 @@ async function formatResult(
     }
     case "list_devices": {
       const devices = (result as { devices: readonly Device[] }).devices;
-      if (devices.length === 0) return text("No devices are connected.");
+      if (devices.length === 0) return text(await hub.emptyDeviceList(agent));
       return text(devices.map((d) => `${d.serial}: ${displayName(d)}, ${isReady(d) ? "ready" : d.state}`).join("\n"));
     }
     case "device_health": {
       const devices = (result as { devices: readonly DeviceHealth[] }).devices;
-      if (devices.length === 0) return text("No devices are connected.");
+      if (devices.length === 0) return text(await hub.emptyDeviceList(agent));
       return text(
         devices
           .map((d) => {

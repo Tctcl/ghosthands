@@ -479,6 +479,16 @@ describe("a phone of its own", () => {
     expect(asked).toHaveLength(1);
   });
 
+  it("tells another agent that phones are there, but not for it", async () => {
+    const { hub } = prepare();
+    hub.givePhone("SERIAL1", "codex");
+    hub.givePhone("SERIAL2", "codex");
+    const other = named(hub, "a", "claude-code");
+    expect(await hub.listDevicesForAgent(other)).toEqual([]);
+    expect(await hub.emptyDeviceList(other)).toMatch(/none that you may use/);
+    await expect(hub.tap(other, undefined, { x: 5, y: 5 })).rejects.toThrow(/none that you may use/);
+  });
+
   it("can only go to an agent with a token of its own", () => {
     const { hub, given } = prepare();
     hub.givePhone("SERIAL2", "somebody");
