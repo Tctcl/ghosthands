@@ -1,16 +1,20 @@
+import { basename } from "node:path";
+import { searchTexts } from "../../src/shared/knowledge-search.ts";
+import { loadModel } from "./model.ts";
+
 export interface Note {
   readonly id: string;
   readonly page: string;
   readonly text: string;
 }
-type Find = (query: string, notes: readonly Note[]) => readonly Note[];
+type Find = (query: string, notes: readonly Note[], limit?: number) => readonly Note[];
 
 const TOP = 5;
 const words = (text: string): string[] => text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
-const best = (notes: readonly Note[], score: (note: Note) => number, least = 0): Note[] =>
-  notes.map((note) => ({ note, score: score(note) })).filter((item) => item.score > least).toSorted((a, b) => b.score - a.score).slice(0, TOP).map(({ note }) => note);
+const best = (notes: readonly Note[], score: (note: Note) => number, least = 0, limit = TOP): Note[] =>
+  notes.map((note) => ({ note, score: score(note) })).filter((item) => item.score > least).toSorted((a, b) => b.score - a.score).slice(0, limit).map(({ note }) => note);
 
-/** What the app does today: counts words that start the same. */
+/** What the app did first: counts words that start the same. */
 const wordCount: Find = (query, notes) => {
   const wanted = [...new Set(words(query))];
   return best(notes, (note) => {
@@ -43,7 +47,7 @@ const alike = (a: string, b: string): number => {
 };
 
 /** BM25: rare words count more, long notes less. Fuzzy also accepts words that look alike. */
-const bm25 = (fuzzy: boolean, least = 0): Find => (query, notes) => {
+const bm25 = (fuzzy: boolean, least = 0): Find => (query, notes, limit) => {
   const wanted = [...new Set(terms(query))];
   const documents = notes.map((note) => terms(`${note.text} ${note.page.replaceAll(".", " ")}`));
   const average = documents.reduce((sum, document) => sum + document.length, 0) / Math.max(1, documents.length);
@@ -61,7 +65,7 @@ const bm25 = (fuzzy: boolean, least = 0): Find => (query, notes) => {
     const length = 0.75 + 0.25 * ((documents[at]?.length ?? 0) / average);
     const score = table.reduce((sum, row, word) => sum + (weights[word] ?? 0) * (((row[at] ?? 0) * 2.2) / ((row[at] ?? 0) + 1.2 * length)), 0);
     return possible === 0 ? 0 : score / possible;
-  }, least);
+  }, least, limit);
 };
 
 /** Shared groups of three letters across the whole text, without knowing words. */
@@ -82,14 +86,43 @@ const letters: Find = (query, notes) => {
 const everything: Find = (_query, notes) => notes;
 
 export const METHODS: Record<string, Find> = {
-  "word count (today)": wordCount,
+  "word count (before)": wordCount,
   BM25: bm25(false),
   "BM25 and alike words": bm25(true),
+  "in the app now": (query, notes, limit = TOP) => searchTexts(notes, (note) => `${note.text} ${note.page.replaceAll(".", " ")}`, query, limit),
   "groups of letters": letters,
   "no search, give all": everything,
 };
 
-/** Methods that need a model add themselves here. */
-export async function prepare(_notes: readonly Note[], _questions: readonly string[], model: string | undefined): Promise<void> {
-  if (model !== undefined) throw new Error("No model is set up yet.");
+/** Mixes rankings by place, not by score: being near the top of several lists counts most. */
+const mix = (...finds: readonly Find[]): Find => (query, notes) => {
+  const scores = new Map<Note, number>();
+  for (const find of finds) {
+    find(query, notes, 20).forEach((note, place) => scores.set(note, (scores.get(note) ?? 0) + 1 / (60 + place)));
+  }
+  return best(notes, (note) => scores.get(note) ?? 0);
+};
+
+/** Adds search by meaning for every model folder, alone and mixed with word search. */
+export async function prepare(notes: readonly Note[], questions: readonly string[], folders: readonly string[]): Promise<void> {
+  for (const folder of folders) {
+    const name = basename(folder);
+    const started = performance.now();
+    const embed = await loadModel(folder);
+    const loaded = performance.now();
+    const numbers = new Map<string, Float32Array>();
+    for (const { text } of notes) numbers.set(`note ${text}`, await embed(text, "note"));
+    const noted = performance.now();
+    for (const text of questions) numbers.set(`question ${text}`, await embed(text, "question"));
+    const asked = performance.now();
+    console.log(
+      `${name}: loaded in ${Math.round(loaded - started)} ms, ${((noted - loaded) / notes.length).toFixed(1)} ms per note, ${((asked - noted) / questions.length).toFixed(1)} ms per question, ${Math.round(process.memoryUsage.rss() / 1e6)} MB memory`,
+    );
+    const meaning: Find = (query, among, limit) => {
+      const wanted = numbers.get(`question ${query}`);
+      return best(among, (note) => numbers.get(`note ${note.text}`)?.reduce((sum, value, at) => sum + value * (wanted?.[at] ?? 0), 0) ?? 0, -1, limit);
+    };
+    METHODS[`meaning, ${name}`] = meaning;
+    METHODS[`mix, ${name}`] = mix(bm25(true), meaning);
+  }
 }

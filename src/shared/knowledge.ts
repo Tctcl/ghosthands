@@ -1,4 +1,5 @@
 import { gamePackageSchema } from "./games.js";
+import { searchTexts } from "./knowledge-search.js";
 
 /** Where a piece of knowledge applies, from narrow to wide. */
 export const KNOWLEDGE_SCOPES = ["app", "kind", "company", "maker", "everything"] as const;
@@ -214,27 +215,14 @@ export function applicable<T extends KnowledgePage>(pages: readonly T[], package
   ].filter((page) => page.entries.length > 0);
 }
 
-const words = (text: string): string[] => text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
-
-/** Entries with the most of the searched words. A word also counts when a longer one starts with it. */
+/** Entries that fit the search best. The page's name, kinds and companies count too. */
 export function searchPages<T extends KnowledgePage>(pages: readonly T[], query: string, limit = 20): { readonly page: T; readonly entry: KnowledgeEntry }[] {
-  const wanted = [...new Set(words(query))];
-  return pages
-    .flatMap((page) => {
-      const title = words(`${page.name} ${page.kinds.join(" ")} ${page.companies.join(" ")}`);
-      return page.entries.map((entry) => {
-        const inText = words(entry.text);
-        const score = wanted.reduce(
-          (sum, word) => sum + (inText.some((item) => item.startsWith(word)) ? 1 : title.some((item) => item.startsWith(word)) ? 0.5 : 0),
-          0,
-        );
-        return { page, entry, score };
-      });
-    })
-    .filter(({ score }) => score > 0)
-    .toSorted((a, b) => b.score - a.score)
-    .slice(0, limit)
-    .map(({ page, entry }) => ({ page, entry }));
+  return searchTexts(
+    pages.flatMap((page) => page.entries.map((entry) => ({ page, entry }))),
+    ({ page, entry }) => `${entry.text} ${page.name} ${page.kinds.join(" ")} ${page.companies.join(" ")}`,
+    query,
+    limit,
+  );
 }
 
 export function entryText(entry: KnowledgeEntry): string {

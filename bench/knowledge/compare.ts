@@ -1,5 +1,5 @@
 /**
- * Compares ways to find the right knowledge. Run: node bench/knowledge/compare.ts
+ * Compares ways to find the right knowledge. Run: node bench/knowledge/compare.ts [model folders]
  * Shows how often an answer is among the first five results, how much text an agent has to read
  * for it, and what comes back when no note fits.
  */
@@ -26,8 +26,7 @@ const fits = (app: string) => ({ page }: Note): boolean =>
 
 const TYPES = ["same", "other", "german", "typo"];
 const percent = (part: number, whole: number): string => `${Math.round((100 * part) / Math.max(1, whole))}%`.padStart(5);
-const model = process.argv[2];
-await prepare(notes, questions.map(({ text }) => text), model);
+await prepare(notes, questions.map(({ text }) => text), process.argv.slice(2));
 
 for (const scope of ["all notes", "notes for the app"] as const) {
   console.log(`\nSearching ${scope}`);

@@ -71,6 +71,12 @@ help. To compare on real jobs: success, time, and how much text the agent has to
 
 A new library or model is only added after it won such a comparison.
 
+The first comparison is in [bench/knowledge](../../bench/knowledge/README.md), on made-up notes. When
+the app is known, its notes are short enough to read whole. Across a large collection, search by
+meaning with a 23 MB model found 76% of the answers, the best word search 55% and the app's first
+search 40%. The app now uses the best word search. The model is worth adding with the shared
+collection, once it can also say that nothing fits. Real jobs are still to be compared.
+
 Help is only for games and modes that allow it. Many games forbid it against other people,
 Lichess among them. Then helpers and notes on play stay off, and the agent says why.
 
@@ -159,6 +165,6 @@ only notes and adapters are shared.
 1. The folder with notes and lessons, on the PC only. Built.
 2. Chess as the example: state and `play`, read from the app, checked against the picture. Built.
 3. Helpers others can write, in a locked-down place, shown on the same cards.
-4. The comparison of ways to find knowledge.
+4. The comparison of ways to find knowledge. Done on made-up notes, open on real jobs.
 5. What is private to one phone.
 6. Proposals and tests between a few friends.

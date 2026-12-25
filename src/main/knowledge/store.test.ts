@@ -77,7 +77,8 @@ describe("reading knowledge", () => {
     knowledge.add({ about: "app", name: LICHESS }, entry("The new game button is in the menu"));
     const found = (query: string) => searchPages(knowledge.list(), query).map((hit) => hit.entry.text);
     expect(found("start a new game")).toEqual(["The new game button is in the menu"]);
-    expect(found("chess")).toEqual(["Castle early"]);
+    // Lichess looks like chess, so its page comes second.
+    expect(found("chess")).toEqual(["Castle early", "The new game button is in the menu"]);
     expect(found("poker")).toEqual([]);
   });
 
