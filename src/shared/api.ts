@@ -96,6 +96,7 @@ import type { DeviceOrientation } from "./orientation.js";
 import type { DeviceLook, LooksResult } from "./looks.js";
 import type { WifiDevice } from "./wifi.js";
 import type { AppSettings } from "./settings.js";
+import type { RecordingLayer, RecordingResult, RecordingStart, RecordingStartResult } from "./recordings.js";
 import type { EvidencePictureResult, EvidenceSaveResult } from "./evidence.js";
 import type { OnboardingProgress } from "./onboarding.js";
 import type {
@@ -435,6 +436,14 @@ export interface GhosthandsApi {
   saveEvidencePicture(id: string): Promise<EvidenceSaveResult>;
   /** Drops every kept screenshot picture from memory. */
   clearEvidencePictures(): Promise<void>;
+  /** Creates the files of a new recording in the user's Videos folder. */
+  recordingStart(request: RecordingStart): Promise<RecordingStartResult>;
+  /** Adds the next piece of video to one of its files. */
+  recordingChunk(chunk: { readonly id: string; readonly layer: RecordingLayer; readonly data: Uint8Array }): Promise<RecordingResult>;
+  /** Waits until everything is written. */
+  recordingStop(id: string): Promise<RecordingResult>;
+  /** Opens the folder of the last recording. */
+  recordingShow(): Promise<void>;
   /** Remembered device looks by hardware id, mapped to connection serials. */
   looks: {
     list(): Promise<LooksResult>;
@@ -736,6 +745,10 @@ export const IPC = {
   evidencePicture: "evidence:picture",
   evidenceSave: "evidence:save",
   evidenceClear: "evidence:clear",
+  recordingStart: "recording:start",
+  recordingChunk: "recording:chunk",
+  recordingStop: "recording:stop",
+  recordingShow: "recording:show",
   looksList: "looks:list",
   looksSet: "looks:set",
   looksForget: "looks:forget",

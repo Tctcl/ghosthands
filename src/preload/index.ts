@@ -85,6 +85,7 @@ import type {
 import type { BroadcastInput, BroadcastOutcome, BroadcastTarget, ScreenEvent, ScreenQuality } from "../shared/screen.js";
 import type { WifiDevice } from "../shared/wifi.js";
 import type { AppSettings } from "../shared/settings.js";
+import type { RecordingResult, RecordingStartResult } from "../shared/recordings.js";
 import type { EvidencePictureResult, EvidenceSaveResult } from "../shared/evidence.js";
 import type { LooksResult } from "../shared/looks.js";
 import type { OnboardingProgress } from "../shared/onboarding.js";
@@ -284,6 +285,12 @@ const api: GhosthandsApi = {
     (await ipcRenderer.invoke(IPC.evidencePicture, id)) as EvidencePictureResult,
   saveEvidencePicture: async (id: string) =>
     (await ipcRenderer.invoke(IPC.evidenceSave, id)) as EvidenceSaveResult,
+  recordingStart: async (request) => (await ipcRenderer.invoke(IPC.recordingStart, request)) as RecordingStartResult,
+  recordingChunk: async (chunk) => (await ipcRenderer.invoke(IPC.recordingChunk, chunk)) as RecordingResult,
+  recordingStop: async (id: string) => (await ipcRenderer.invoke(IPC.recordingStop, id)) as RecordingResult,
+  recordingShow: async () => {
+    await ipcRenderer.invoke(IPC.recordingShow);
+  },
   clearEvidencePictures: async () => {
     await ipcRenderer.invoke(IPC.evidenceClear);
   },

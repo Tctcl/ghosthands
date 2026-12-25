@@ -1,4 +1,5 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { appendFile } from "node:fs/promises";
 import { createConnection } from "node:net";
 import { randomBytes } from "node:crypto";
 import { homedir, release } from "node:os";
@@ -238,6 +239,14 @@ import { buildMcpServer } from "./mcp/tools.js";
 import { installPlatformTools } from "./platform-tools/install.js";
 import { downloadedAdbPath } from "./platform-tools/paths.js";
 import { hasAcceptedTerms, rememberTermsAcceptance } from "./platform-tools/terms.js";
+import {
+  recordingChunkSchema,
+  recordingIdSchema,
+  recordingStartSchema,
+  type RecordingResult,
+  type RecordingStartResult,
+} from "../shared/recordings.js";
+import { Recordings } from "./recordings.js";
 import { ScreenManager } from "./screens.js";
 import { POWER_READING_COMMAND, POWER_TICK_MS, ScreenPowerWatch, parsePowerReading } from "./screen-power.js";
 import { parseForegroundApp } from "./screen-state.js";
@@ -920,6 +929,12 @@ function createWindow(query?: Record<string, string>): BrowserWindow {
     sendMediaEvent({ kind: "obs", sources: mediaRelay.obsSources() });
   });
 
+  // Recording "the whole window" gets this window's own page and nothing else on the PC.
+  window.webContents.session.setDisplayMediaRequestHandler((request, callback) => {
+    if (request.frame !== null && request.frame === mainWindow?.webContents.mainFrame) callback({ video: request.frame });
+    else callback({});
+  });
+
   loadRenderer(window, query);
   return window;
 }
@@ -1464,6 +1479,48 @@ ipcMain.handle(IPC.evidenceSave, async (event, raw: unknown): Promise<EvidenceSa
 ipcMain.handle(IPC.evidenceClear, (event): void => {
   if (!isTrusted(event)) return;
   evidenceStore.clear();
+});
+
+const recordings = new Recordings(join(app.getPath("videos"), "Ghosthands"), {
+  exists: existsSync,
+  createFolder: (path) => void mkdirSync(path, { recursive: true }),
+  create: (path) => writeFileSync(path, "", { flag: "wx" }),
+  append: (path, data) => appendFile(path, data),
+});
+
+ipcMain.handle(IPC.recordingStart, (event, raw: unknown): RecordingStartResult => {
+  const request = recordingStartSchema.safeParse(raw);
+  if (!isTrusted(event) || !request.success) return { ok: false, error: "Not allowed." };
+  try {
+    return { ok: true, id: recordings.start(request.data) };
+  } catch (error) {
+    logError("app", "Could not create the recording's files:", error);
+    return { ok: false, error: "Ghosthands can't write to your Videos folder. Check that it exists and has space, then try again." };
+  }
+});
+
+ipcMain.handle(IPC.recordingChunk, async (event, raw: unknown): Promise<RecordingResult> => {
+  const chunk = recordingChunkSchema.safeParse(raw);
+  if (!isTrusted(event) || !chunk.success) return { ok: false, error: "Not allowed." };
+  try {
+    await recordings.append(chunk.data.id, chunk.data.layer, chunk.data.data);
+    return { ok: true };
+  } catch (error) {
+    logError("app", "Could not write a piece of the recording:", error);
+    return { ok: false, error: "Part of the video could not be saved. Check that the disk has space." };
+  }
+});
+
+ipcMain.handle(IPC.recordingStop, async (event, raw: unknown): Promise<RecordingResult> => {
+  const id = recordingIdSchema.safeParse(raw);
+  if (!isTrusted(event) || !id.success) return { ok: false, error: "Not allowed." };
+  await recordings.stop(id.data);
+  return { ok: true };
+});
+
+ipcMain.handle(IPC.recordingShow, async (event): Promise<void> => {
+  const folder = recordings.newestFolder();
+  if (isTrusted(event) && folder !== undefined) await shell.openPath(folder);
 });
 
 ipcMain.handle(IPC.logsInfo, (event): ActionLogInfo | undefined => {

@@ -17,6 +17,7 @@ import { switchDeviceKey } from "../audio/routing";
 import { useFloating } from "../floating";
 import { Icon } from "../Icons";
 import { DeviceIconGlyph } from "../settings/DeviceIcon";
+import { RecordMenu } from "../recording/RecordMenu";
 import { startedScreens } from "./started";
 import { ScreenView } from "../ScreenView";
 import { copyObsAddress, useInObs } from "../media/obsUse";
@@ -486,6 +487,8 @@ export function PanelFrame({
                 )}
               </div>
             )}
+
+            {isDisplay && started && <RecordMenu serial={deviceKey} display={display} name={deviceName} />}
 
             {mainScreen && onUnlock !== undefined && (
               <button

@@ -1,0 +1,36 @@
+.record-dot {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: var(--live);
+}
+.record-stop {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: 26px;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--live);
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--live);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.record-stop:hover {
+  background: var(--wash-2);
+}
+.record-square {
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+  background: var(--live);
+}
+.record-actions {
+  display: flex;
+  gap: var(--space-2);
+  padding: var(--space-2);
+}

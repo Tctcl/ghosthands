@@ -4,13 +4,23 @@ import { SIGNATURE_HEIGHT, SIGNATURE_LENGTH, SIGNATURE_WIDTH } from "../../share
 /** Canvases that have drawn at least one frame, by device serial and display. Agents' screenshots come from here. */
 const canvases = new Map<string, HTMLCanvasElement>();
 
+/** How many frames each canvas has drawn, so a recording only copies new ones. */
+const frames = new WeakMap<HTMLCanvasElement, number>();
+export const framesDrawn = (canvas: HTMLCanvasElement): number => frames.get(canvas) ?? 0;
+
 export function markDrawn(serial: string, canvas: HTMLCanvasElement, display: string = MAIN_DISPLAY): void {
   canvases.set(screenKey(serial, display), canvas);
+  frames.set(canvas, framesDrawn(canvas) + 1);
 }
 
 export function forget(serial: string, canvas: HTMLCanvasElement | null, display: string = MAIN_DISPLAY): void {
   const key = screenKey(serial, display);
   if (canvases.get(key) === canvas) canvases.delete(key);
+}
+
+/** The canvas a screen draws on right now, for recording it. */
+export function drawnCanvas(serial: string, display: string = MAIN_DISPLAY): HTMLCanvasElement | undefined {
+  return canvases.get(screenKey(serial, display));
 }
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
