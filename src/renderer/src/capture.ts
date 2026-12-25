@@ -26,6 +26,7 @@ export async function captureJpeg(
   display: string = MAIN_DISPLAY,
   waitMs = 15_000,
   id?: string,
+  area: readonly [number, number, number, number] = [0, 0, 1, 1],
 ): Promise<Uint8Array> {
   const deadline = Date.now() + waitMs;
   const key = screenKey(serial, display);
@@ -39,7 +40,8 @@ export async function captureJpeg(
   const context = target.getContext("2d");
   if (context === null) throw new Error("Could not draw the screenshot.");
   if (id !== undefined) await keepStill(id, canvas);
-  context.drawImage(canvas, 0, 0, width, height);
+  const [left, top, across, down] = area;
+  context.drawImage(canvas, left * canvas.width, top * canvas.height, across * canvas.width, down * canvas.height, 0, 0, width, height);
   const blob = await target.convertToBlob({ type: "image/jpeg", quality: 0.8 });
   return new Uint8Array(await blob.arrayBuffer());
 }

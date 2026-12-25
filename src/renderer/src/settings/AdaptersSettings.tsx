@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { RecognitionCard } from "./RecognitionCard";
 import type { AdapterSummary, MapSummary } from "../../../shared/adapters/state.js";
 
 const NEW_ADAPTER = `{
@@ -223,6 +224,8 @@ export function AdaptersSettings() {
           </div>
         </article>
       ))}
+
+      <RecognitionCard />
 
       <div className="settings-card">
         <h3 className="label">Ways in normal apps</h3>

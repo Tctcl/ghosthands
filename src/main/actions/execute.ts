@@ -68,6 +68,9 @@ import {
   speechInfoInputSchema,
   cameraPictureInputSchema,
   listenInputSchema,
+  readTextInputSchema,
+  screenshotInputSchema,
+  transcribeInputSchema,
   playGameInputSchema,
   startCameraInputSchema,
   startScreenInputSchema,
@@ -235,9 +238,8 @@ export async function executeAction(ctx: ActionContext, id: string, rawInput: un
       return { ok: true as const, room };
     }
     case "screenshot": {
-      const data = tapInputSchema.pick({ serial: true, device: true, display: true, room: true }).parse(input);
-      const shot = await hub.screenshot(agent, serialOf(data), displayOf(data));
-      return shot;
+      const data = screenshotInputSchema.parse(input);
+      return hub.screenshot(agent, serialOf(data), displayOf(data), data.area);
     }
     case "screen_state": {
       const data = tapInputSchema.pick({ serial: true, device: true, display: true, room: true }).parse(input);
@@ -475,6 +477,18 @@ export async function executeAction(ctx: ActionContext, id: string, rawInput: un
         ...(data.source === undefined ? {} : { source: data.source }),
         ...(data.seconds === undefined ? {} : { seconds: data.seconds }),
       });
+    }
+    case "transcribe": {
+      const data = transcribeInputSchema.parse(input);
+      return hub.transcribe(agent, data.serial, {
+        ...(data.source === undefined ? {} : { source: data.source }),
+        ...(data.seconds === undefined ? {} : { seconds: data.seconds }),
+        ...(data.language === undefined ? {} : { language: data.language }),
+      });
+    }
+    case "read_text": {
+      const data = readTextInputSchema.parse(input);
+      return hub.readText(agent, serialOf(data), data.area, displayOf(data));
     }
     case "list_game_profiles":
       getTokenInputSchema.parse(input);

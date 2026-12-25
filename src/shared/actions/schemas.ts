@@ -505,12 +505,23 @@ export const listenInputSchema = z
   })
   .strict();
 
+export const transcribeInputSchema = listenInputSchema.extend({
+  /** Two letters, such as de. Found out by itself when left out, which takes about twice as long. */
+  language: z.string().regex(/^[a-z]{2}$/, "a two-letter language code such as en or de").optional(),
+});
+
 const onScreen = {
   serial: serialSchema.optional(),
   device: serialSchema.optional(),
   display: roomIdSchema.optional(),
   room: roomIdSchema.optional(),
 };
+
+export const readTextInputSchema = z.object({ ...onScreen, area: areaSchema.optional() }).strict();
+
+/** The script API passes the box as "left,top,width,height". */
+const queryAreaSchema = z.preprocess((value) => (typeof value === "string" ? value.split(",").map(Number) : value), areaSchema);
+export const screenshotInputSchema = z.object({ ...onScreen, area: queryAreaSchema.optional() }).strict();
 
 export const goToInputSchema = z
   .object({

@@ -23,6 +23,8 @@ export interface AdapterHost {
   /** Boxes of the live picture, or of a kept screenshot. */
   look(serial: string, display: string, areas: readonly LookArea[], still?: string): Promise<readonly Crop[]>;
   size(serial: string, display: string): Size | undefined;
+  /** The line of text in a box. */
+  text?(crop: Crop): Promise<{ readonly text: string; readonly certainty: number } | undefined>;
   elements(serial: string, display: string): Promise<ScreenElements | undefined>;
   /** Draws the watched boxes, or takes them away when there are none. */
   show(watch: AdapterWatch): void;
@@ -465,6 +467,10 @@ export class AdapterService {
         foreground: () => this.host.foreground(serial, display),
         look: (areas) => this.host.look(serial, display, areas),
         size: () => this.host.size(serial, display),
+        text: async (crop) => {
+          if (this.host.text === undefined) throw new Error("Reading text isn't available in this Ghosthands build.");
+          return this.host.text(crop);
+        },
         elements: () => this.host.elements(serial, display),
       },
       this.host.now,

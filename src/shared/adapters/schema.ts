@@ -52,6 +52,8 @@ export type AdapterElement = z.infer<typeof elementSchema>;
 const readerSchema = z.discriminatedUnion("read", [
   /** The text of an element, for normal apps. */
   z.object({ read: z.literal("element"), element: elementSchema }).strict(),
+  /** One line of any text, read by a small text model. Nothing to teach. */
+  z.object({ read: z.literal("text"), area: areaSchema, range: z.tuple([z.number(), z.number()]).optional() }).strict(),
   z
     .object({
       read: z.literal("shapes"),
@@ -273,5 +275,5 @@ export function cropSize(kind: BoxReader["read"], area: Area, video: { readonly 
   if (kind === "color") return { width: 6, height: 6 };
   const ratio = (area[2] * video.width) / Math.max(1, area[3] * video.height);
   if (kind === "bar") return ratio >= 1 ? { width: 100, height: 5 } : { width: 5, height: 100 };
-  return { width: Math.max(8, Math.min(640, Math.round(TEXT_CROP_HEIGHT * ratio))), height: TEXT_CROP_HEIGHT };
+  return { width: Math.max(8, Math.min(kind === "text" ? 1600 : 640, Math.round(TEXT_CROP_HEIGHT * ratio))), height: TEXT_CROP_HEIGHT };
 }

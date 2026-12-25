@@ -24,6 +24,7 @@ export type AppLogArea =
   | "window"
   | "agents"
   | "macros"
+  | "recognition"
   | "rescue"
   | "switch"
   | "files"

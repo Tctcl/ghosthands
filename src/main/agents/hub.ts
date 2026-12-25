@@ -141,12 +141,15 @@ import {
 import { targetAt } from "../macros/match.js";
 import { MacroRunner, type MacroHost, type MacroUiSnapshot } from "../macros/runner.js";
 import type { MacroStore } from "../macros/store.js";
+import type { Recognition } from "../recognition/service.js";
+import type { ScreenLine, Transcript } from "../../shared/recognition.js";
 import { clipPeak, encodeClip, soundBytes } from "../media/sound.js";
 import type { Crop } from "../../shared/adapters/readers.js";
 import type { AdapterRule } from "../../shared/adapters/schema.js";
 import type { AdapterMoveResult, AdapterReading, AdapterSummary, MapSummary, RunningRules } from "../../shared/adapters/state.js";
 import { AdapterService, type AdapterHands, type AdapterMove, type TeachRequest } from "../adapters/service.js";
 import type { AdapterStore } from "../adapters/store.js";
+import type { Area } from "../../shared/adapters/schema.js";
 import type { LookArea } from "../adapters/watcher.js";
 import {
   MapRecorder,
@@ -222,6 +225,26 @@ import {
 
 /** File tools that leave the phone unchanged. */
 const READ_ONLY_FILE_TOOLS: ReadonlySet<string> = new Set(["list_files", "read_file", "copy_file_to_pc"]);
+
+/** Below this, a recording is silent. */
+const SILENT_PEAK = 0.005;
+/** Icons are often taken for a letter. Those are far less certain than real text. */
+const MIN_LINE_CERTAINTY = 0.5;
+/** About a full phone screen, and within what the window may send back. */
+const MAX_READ_PIXELS = 2_500_000;
+
+export interface ListenOptions {
+  readonly source?: "mic" | "output";
+  readonly seconds?: number;
+}
+
+export interface SoundClip {
+  readonly device: Device;
+  readonly source: "mic" | "output";
+  readonly wav: Uint8Array;
+  readonly seconds: number;
+  readonly peak: number;
+}
 
 /** An error whose message is meant for the agent. */
 export class AgentError extends Error {
@@ -405,6 +428,8 @@ export interface HubDeps {
   readonly adapters?: AdapterStore | undefined;
   /** Maps of normal apps, drawn while agents work. */
   readonly maps?: MapStore | undefined;
+  /** Reads text from the picture and writes down speech, on this PC. */
+  readonly recognition?: Pick<Recognition, "lines" | "line" | "prepareSpeech" | "transcribe"> | undefined;
   /** Persistent "always allow" grants, stored in the app data folder. */
   readonly permissionStore?: PermissionStore;
   /** Per-agent pause and phone controls kept across reconnects and restarts. */
@@ -733,6 +758,10 @@ export function summarize(tool: string, args: Readonly<Record<string, unknown>>)
       return "took a camera picture";
     case "listen":
       return `listened to ${args["source"] === "output" ? "the phone's sound" : "the microphone"} for ${String(args["seconds"])} seconds`;
+    case "transcribe":
+      return `listened to ${args["source"] === "output" ? "the phone's sound" : "the microphone"} for ${String(args["seconds"])} seconds and wrote down the words`;
+    case "read_text":
+      return args["part"] === true ? "read the text in a part of the screen" : "read the text on the screen";
     case "go_to":
       return `walked to ${String(args["destination"])}`;
     case "teach_adapter":
@@ -992,6 +1021,7 @@ export class AgentHub {
               display === MAIN_DISPLAY ? parseForegroundApp(await this.dumpSystem(serial, "window"))?.app : undefined,
             look: (serial, display, areas, still) => this.look(serial, display, areas, still),
             size: (serial, display) => this.sizeOf(serial, display),
+            text: async (crop) => this.recognition().line(crop),
             elements: async (serial, display) => {
               const read = display === MAIN_DISPLAY ? await this.readScreen(serial) : undefined;
               return read?.size === undefined ? undefined : { nodes: read.nodes, size: read.size };
@@ -1686,17 +1716,88 @@ export class AgentHub {
   }
 
   /** Records a few seconds of the phone's microphone or sound, starting audio-only mode when nothing runs. */
-  async listen(
+  async listen(agent: AgentSession, serial: string | undefined, options: ListenOptions = {}): Promise<SoundClip> {
+    return this.hear(agent, serial, options, "listen");
+  }
+
+  /** Listens like listen and writes down what was said, on this PC. */
+  async transcribe(
     agent: AgentSession,
     serial: string | undefined,
-    options: { readonly source?: "mic" | "output"; readonly seconds?: number } = {},
-  ): Promise<{
-    readonly device: Device;
-    readonly source: "mic" | "output";
-    readonly wav: Uint8Array;
-    readonly seconds: number;
-    readonly peak: number;
-  }> {
+    options: ListenOptions & { readonly language?: string } = {},
+  ): Promise<Omit<SoundClip, "wav" | "peak"> & Transcript & { readonly silent: boolean }> {
+    const recognition = this.recognition();
+    const { wav, peak, ...clip } = await this.hear(agent, serial, options, "transcribe", () => recognition.prepareSpeech());
+    // Whisper hears words even in silence.
+    if (peak < SILENT_PEAK) return { ...clip, text: "", unsure: false, silent: true };
+    const words = await this.plainly(() => recognition.transcribe(wav, clip.seconds, options.language));
+    this.assertNotPaused(agent);
+    return { ...clip, ...words, silent: false };
+  }
+
+  private recognition(): NonNullable<HubDeps["recognition"]> {
+    const { recognition } = this.deps;
+    if (recognition === undefined) throw new AgentError("Text and speech recognition isn't available in this Ghosthands build.");
+    return recognition;
+  }
+
+  /** Passes the message of any error on to the agent. */
+  private async plainly<T>(work: () => Promise<T>): Promise<T> {
+    try {
+      return await work();
+    } catch (error) {
+      throw error instanceof AgentError ? error : new AgentError(error instanceof Error ? error.message : String(error));
+    }
+  }
+
+  /** Every line of text in the picture, or in one part of it. */
+  async readText(
+    agent: AgentSession,
+    serial: string | undefined,
+    area?: Area,
+    display?: string,
+  ): Promise<{ readonly device: Device; readonly lines: readonly ScreenLine[] }> {
+    return this.act(
+      agent,
+      serial,
+      "view",
+      "read_text",
+      { part: area !== undefined },
+      async (device, activeDisplay) => {
+        const shot = await this.ensureShotSize(device.serial, activeDisplay);
+        const video = this.sizeOf(device.serial, activeDisplay);
+        if (video === undefined) throw new AgentError("The screen is not running. Open it and try again.");
+        const [left, top, across, down] = area ?? [0, 0, 1, 1];
+        const scale = Math.min(1, Math.sqrt(MAX_READ_PIXELS / (video.width * across * video.height * down)));
+        const width = Math.max(8, Math.floor(video.width * across * scale));
+        const height = Math.max(8, Math.floor(video.height * down * scale));
+        const [picture] = await this.look(device.serial, activeDisplay, [{ area: [left, top, across, down], width, height }]);
+        if (picture === undefined) throw new AgentError("The window returned no picture. Try again.");
+        const found = await this.plainly(() => this.recognition().lines(picture));
+        this.assertNotPaused(agent);
+        return {
+          device,
+          lines: found
+            .filter((line) => line.text !== "" && line.certainty >= MIN_LINE_CERTAINTY)
+            .map((line) => ({
+              text: line.text,
+              x: Math.round((left + ((line.left + line.width / 2) / width) * across) * shot.width),
+              y: Math.round((top + ((line.top + line.height / 2) / height) * down) * shot.height),
+              certainty: Math.round(line.certainty * 100) / 100,
+            })),
+        };
+      },
+      display === undefined ? undefined : { display },
+    );
+  }
+
+  private async hear(
+    agent: AgentSession,
+    serial: string | undefined,
+    options: ListenOptions,
+    tool: "listen" | "transcribe",
+    prepare?: () => Promise<void>,
+  ): Promise<SoundClip> {
     this.assertNotPaused(agent);
     if (serial !== undefined) this.assertAgentPhoneAllowed(agent, serial);
     const camera = this.deps.camera;
@@ -1713,6 +1814,10 @@ export class AgentHub {
     try {
       await this.requireCameraAccess(agent, device.serial, source === "mic" ? "mic" : "device_audio");
       this.assertNotPaused(agent);
+      if (prepare !== undefined) {
+        await this.plainly(prepare);
+        this.assertNotPaused(agent);
+      }
       if (state.running && !hasSound) {
         throw new AgentError(
           `The camera of ${displayName(device)} runs without ${source === "mic" ? "its microphone" : "the phone's sound"}. Stop it, or start it again with audio_source ${source}.`,
@@ -1760,7 +1865,7 @@ export class AgentHub {
       stopListening?.();
       if (this.soundUses.delete(use)) this.pushState();
       if (startedHere) camera.stop(device.serial);
-      this.record(agent, device, "listen", summarize("listen", { source, seconds }), ok);
+      this.record(agent, device, tool, summarize(tool, { source, seconds }), ok);
     }
   }
 
@@ -3934,7 +4039,8 @@ export class AgentHub {
     agent: AgentSession,
     serial: string | undefined,
     display?: string,
-  ): Promise<{ device: Device; jpeg: Uint8Array; size: Size; warning?: string }> {
+    area?: Area,
+  ): Promise<{ device: Device; jpeg: Uint8Array; size: Size; warning?: string; part?: true }> {
     return this.act(
       agent,
       serial,
@@ -3942,16 +4048,26 @@ export class AgentHub {
       "screenshot",
       {},
       async (device, activeDisplay) => {
-        const size = await this.ensureShotSize(device.serial, activeDisplay);
-        const result = await this.capture(device.serial, activeDisplay, size, (id) =>
-          this.lastShots.set(`${agent.nickname}\u0000${device.serial}\u0000${activeDisplay}`, id),
+        const whole = await this.ensureShotSize(device.serial, activeDisplay);
+        const video = area === undefined ? undefined : this.sizeOf(device.serial, activeDisplay);
+        // A part comes in the video's own sharpness, so small things can be seen.
+        const size =
+          area === undefined || video === undefined
+            ? whole
+            : shotSize({ width: Math.max(1, Math.round(video.width * area[2])), height: Math.max(1, Math.round(video.height * area[3])) }, this.deps.screenshotMaxSide);
+        const result = await this.capture(
+          device.serial,
+          activeDisplay,
+          size,
+          area === undefined ? (id) => this.lastShots.set(`${agent.nickname}\u0000${device.serial}\u0000${activeDisplay}`, id) : undefined,
+          area,
         );
         const windowOutput = await this.readWindowDump(device.serial);
         const warning =
           windowOutput !== undefined && parseFocusedWindowSecure(windowOutput) === true
             ? "The app blocks screenshots, so the image is black. Use ui_tree to read the screen instead."
             : undefined;
-        return { device, jpeg: result, size, ...(warning === undefined ? {} : { warning }) };
+        return { device, jpeg: result, size, ...(warning === undefined ? {} : { warning }), ...(area === undefined ? {} : { part: true as const }) };
       },
       {
         ...(display === undefined ? {} : { display }),
@@ -5597,10 +5713,10 @@ export class AgentHub {
     });
   }
 
-  private capture(serial: string, display: string, size: Size, named?: (id: string) => void): Promise<Uint8Array> {
+  private capture(serial: string, display: string, size: Size, named?: (id: string) => void, area?: Area): Promise<Uint8Array> {
     return this.requestCapture((id) => {
       named?.(id);
-      return { kind: "capture", id, serial, display, width: size.width, height: size.height };
+      return { kind: "capture", id, serial, display, width: size.width, height: size.height, ...(area === undefined ? {} : { area }) };
     });
   }
 

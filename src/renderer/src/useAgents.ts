@@ -59,7 +59,7 @@ export function useAgents(
           closeScreen(event.serial, event.display);
           break;
         case "capture":
-          captureJpeg(event.serial, event.width, event.height, event.display, undefined, event.id).then(
+          captureJpeg(event.serial, event.width, event.height, event.display, undefined, event.area === undefined ? event.id : undefined, event.area).then(
             (data) => window.ghosthands.sendCapture({ id: event.id, ok: true, data }),
             (error: unknown) =>
               window.ghosthands.sendCapture({

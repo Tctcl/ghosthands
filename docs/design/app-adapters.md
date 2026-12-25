@@ -27,8 +27,31 @@ an emulator, with digits taught from the second fight:
 
 A recording can't react, so this shows reading and timing, not better play.
 
-Not built: general text recognition, speech, handing an agent a part of the
-picture, and testing an adapter on a recording from inside the app.
+Text and speech, compared on 2026-12-25 on a Ryzen 7 1700X:
+
+| Test                                                          | Result                                     |
+| ------------------------------------------------------------- | ------------------------------------------ |
+| PaddleOCR, numbers of the third training fight, nothing taught | 158 of 162; the other 4 were a 0 read as o |
+| PaddleOCR, texts of 10 Settings screens, English and German   | 149 of 166 exactly the same                |
+| Time for one number, and for a whole screen                   | 10 to 17 ms, and about 1.3 s               |
+| Whisper base (57 MB), 4 English sentences, with and without noise | same words as small (181 MB), 3 s each |
+| Whisper small                                                 | 11 s each                                  |
+
+- The fight recording played again on an emulator with nothing taught: 181 of
+  188 readings right, 5 at the moment of a change, 2 within half a second of
+  one, none unsure.
+- Where a number is expected, o counts as 0. So `text` is now the first choice
+  for numbers too, and `shapes` is for fonts it misreads.
+- Of the 17 texts that differed, 9 differ only in the kind of dash or dots. The
+  rest have a wrong letter or are missing.
+- With a fixed language, Whisper invents a sentence from pure noise. Its own
+  certainty was lower then, so such words are marked as not certain.
+- The sentences were spoken by the voices built into Windows. German and real
+  recordings are not tested yet.
+
+Also built: `screenshot` with `area` hands an agent one part of the picture.
+
+Not built: testing an adapter on a recording from inside the app.
 
 The first time, an AI uses the app. After that, the app has an API.
 
@@ -143,7 +166,7 @@ From cheapest to most expensive. An adapter names one for each value.
 | `bar`      | How full a health or loading bar is         | nothing new        |
 | `shapes`   | Digits and words in a game's own font       | nothing new        |
 | `picture`  | Which of these known pictures is it (cards) | nothing new        |
-| `text`     | Any other text                              | an OCR engine      |
+| `text`     | Any other text, and numbers                 | PaddleOCR          |
 | `crop`     | Hand the agent just this part of the picture | nothing new       |
 
 A reader may say `unsure`. It never guesses, and the agent sees `unsure` too.

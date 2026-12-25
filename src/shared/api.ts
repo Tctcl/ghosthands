@@ -1,3 +1,4 @@
+import type { RecognitionPart, RecognitionState } from "./recognition.js";
 import type { AdapterFileResult, AdapterSummary, MapSummary } from "./adapters/state.js";
 import type {
   AgentsEvent,
@@ -560,6 +561,10 @@ export interface GhosthandsApi {
   listAdapters(): Promise<readonly AdapterSummary[]>;
   listMaps(): Promise<readonly MapSummary[]>;
   forgetMap(packageName: string): Promise<AdapterFileResult>;
+  /** What reads text and speech on this PC, and whether it is downloaded. */
+  recognitionStates(): Promise<readonly RecognitionState[]>;
+  getRecognition(part: RecognitionPart): Promise<AdapterFileResult>;
+  removeRecognition(part: RecognitionPart): Promise<AdapterFileResult>;
   /** An adapter as JSON to edit, without what it learned. */
   adapterText(packageName: string): Promise<string | undefined>;
   saveAdapter(text: string): Promise<AdapterFileResult>;
@@ -799,6 +804,9 @@ export const IPC = {
   adaptersList: "adapters:list",
   adaptersMaps: "adapters:maps",
   adaptersForgetMap: "adapters:forget-map",
+  recognitionList: "recognition:list",
+  recognitionGet: "recognition:get",
+  recognitionRemove: "recognition:remove",
   adaptersText: "adapters:text",
   adaptersSave: "adapters:save",
   adaptersDelete: "adapters:delete",

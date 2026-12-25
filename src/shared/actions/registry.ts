@@ -63,6 +63,9 @@ import {
   speechInfoInputSchema,
   cameraPictureInputSchema,
   listenInputSchema,
+  readTextInputSchema,
+  screenshotInputSchema,
+  transcribeInputSchema,
   playGameInputSchema,
   startCameraInputSchema,
   startScreenInputSchema,
@@ -219,8 +222,8 @@ export const ALL_ACTIONS = [
     id: "screenshot",
     title: "Take a screenshot",
     description:
-      "Captures the device's screen as a JPEG. Coordinates are pixels of the latest screenshot, with (0, 0) at the top left. Opens the screen in Ghosthands if it isn't open. Use wait_for_change or wait_for_idle instead of taking repeated screenshots.",
-    input: tapInputSchema.pick({ serial: true, device: true, display: true, room: true }).strict(),
+      "Captures the device's screen as a JPEG. Coordinates are pixels of the latest screenshot, with (0, 0) at the top left. Opens the screen in Ghosthands if it isn't open. Use wait_for_change or wait_for_idle instead of taking repeated screenshots. area, [left, top, width, height] as fractions of the screen, returns only that part, sharper and cheaper; its pixels are not tap coordinates.",
+    input: screenshotInputSchema,
     output: "image/jpeg with X-Screen-Width, X-Screen-Height and optional X-Ghosthands-Warning headers",
     permission: "view",
     modes: ALL_MODES,
@@ -662,6 +665,34 @@ export const ALL_ACTIONS = [
     modes: ["camera", "agents"],
     needsUserClick: false,
     http: { method: "POST", path: "/api/v1/listen" },
+  }),
+  action({
+    id: "transcribe",
+    title: "Write down speech",
+    description:
+      "Listens like listen and returns the words instead of the sound, written down on this PC. Works without audio support in your model. " +
+      "source is mic (default) or output for the sound the phone plays, seconds is 1 to 30. Give language, such as de, when you know it: that is faster. " +
+      "Downloads its model once, the first time. Needs microphone or device audio permission, and the user sees it while it runs.",
+    input: transcribeInputSchema,
+    output: "{ device: Device, source: string, seconds: number, text: string, language?: string, unsure: boolean, silent: boolean }",
+    permission: "audio",
+    modes: ["camera", "agents"],
+    needsUserClick: false,
+    http: { method: "POST", path: "/api/v1/transcribe" },
+  }),
+  action({
+    id: "read_text",
+    title: "Read text in the picture",
+    description:
+      "Reads all text in the picture of the screen, with the place of each line for tap. For games, videos, maps and pictures, where ui_tree shows no text; in normal apps ui_tree is faster and exact. " +
+      "area, [left, top, width, height] as fractions of the screen, reads only that part. Latin letters and digits. Downloads its model once, the first time.",
+    input: readTextInputSchema,
+    output: "{ device: Device, lines: { text: string, x: number, y: number, certainty: number }[] }",
+    permission: "view",
+    modes: ["games", "agents"],
+    needsUserClick: false,
+    http: { method: "POST", path: "/api/v1/read-text" },
+    readOnly: true,
   }),
   action({
     id: "list_game_profiles",

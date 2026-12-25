@@ -631,6 +631,40 @@ export interface ListenRequest {
   readonly seconds?: number;
 }
 
+export interface TranscribeRequest extends ListenRequest {
+  /** Two letters, such as "de". Faster than finding it out. */
+  readonly language?: string;
+}
+
+export interface TranscribeResponse {
+  readonly device: Device;
+  readonly source: "mic" | "output";
+  readonly seconds: number;
+  /** Empty when nobody spoke. */
+  readonly text: string;
+  readonly language?: string;
+  /** The words could be noise or music. */
+  readonly unsure: boolean;
+  readonly silent: boolean;
+}
+
+export interface ReadTextRequest {
+  readonly serial?: string;
+  readonly display?: string;
+  /** Left, top, width and height as fractions of the screen. */
+  readonly area?: readonly [number, number, number, number];
+}
+
+export interface ReadTextResponse {
+  readonly device: Device;
+  readonly lines: readonly { readonly text: string; readonly x: number; readonly y: number; readonly certainty: number }[];
+}
+
+export interface ScreenshotQuery extends SerialQuery {
+  /** Only this part: left, top, width and height as fractions of the screen. */
+  readonly area?: readonly [number, number, number, number];
+}
+
 export type GameMoveDirection =
   | "up"
   | "down"

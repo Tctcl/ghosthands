@@ -1,3 +1,4 @@
+import type { RecognitionState } from "../shared/recognition.js";
 import type { AdapterFileResult, AdapterSummary, MapSummary } from "../shared/adapters/state.js";
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron";
 import type {
@@ -395,6 +396,9 @@ const api: GhosthandsApi = {
   listAdapters: async () => (await ipcRenderer.invoke(IPC.adaptersList)) as readonly AdapterSummary[],
   listMaps: async () => (await ipcRenderer.invoke(IPC.adaptersMaps)) as readonly MapSummary[],
   forgetMap: async (packageName) => (await ipcRenderer.invoke(IPC.adaptersForgetMap, packageName)) as AdapterFileResult,
+  recognitionStates: async () => (await ipcRenderer.invoke(IPC.recognitionList)) as readonly RecognitionState[],
+  getRecognition: async (part) => (await ipcRenderer.invoke(IPC.recognitionGet, part)) as AdapterFileResult,
+  removeRecognition: async (part) => (await ipcRenderer.invoke(IPC.recognitionRemove, part)) as AdapterFileResult,
   adapterText: async (packageName) => (await ipcRenderer.invoke(IPC.adaptersText, packageName)) as string | undefined,
   saveAdapter: async (text) => (await ipcRenderer.invoke(IPC.adaptersSave, text)) as AdapterFileResult,
   deleteAdapter: async (packageName) => (await ipcRenderer.invoke(IPC.adaptersDelete, packageName)) as AdapterFileResult,

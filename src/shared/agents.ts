@@ -205,6 +205,8 @@ export type AgentsEvent =
       readonly id: string;
       readonly serial: string;
       readonly display: string;
+      /** Only this part of the screen. */
+      readonly area?: Area;
       readonly width: number;
       readonly height: number;
     }

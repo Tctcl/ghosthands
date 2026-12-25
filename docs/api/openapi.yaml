@@ -246,7 +246,7 @@ paths:
     get:
       operationId: screenshot
       summary: "Take a screenshot"
-      description: "Captures the device's screen as a JPEG. Coordinates are pixels of the latest screenshot, with (0, 0) at the top left. Opens the screen in Ghosthands if it isn't open. Use wait_for_change or wait_for_idle instead of taking repeated screenshots."
+      description: "Captures the device's screen as a JPEG. Coordinates are pixels of the latest screenshot, with (0, 0) at the top left. Opens the screen in Ghosthands if it isn't open. Use wait_for_change or wait_for_idle instead of taking repeated screenshots. area, [left, top, width, height] as fractions of the screen, returns only that part, sharper and cheaper; its pixels are not tap coordinates."
       tags: [view]
       parameters:
         - "$ref": "#/components/parameters/AgentHeader"
@@ -282,6 +282,27 @@ paths:
             minLength: 1
             maxLength: 64
             pattern: "^[A-Za-z0-9._:-]+$"
+        - name: area
+          in: query
+          required: false
+          schema:
+            type: array
+            prefixItems:
+              - type: number
+                minimum: 0
+                maximum: 1
+              - type: number
+                minimum: 0
+                maximum: 1
+              - type: number
+                exclusiveMinimum: 0
+                maximum: 1
+              - type: number
+                exclusiveMinimum: 0
+                maximum: 1
+            items: false
+            minItems: 4
+            maxItems: 4
       responses:
         '200':
           description: "The screenshot image."
@@ -2364,6 +2385,127 @@ paths:
               schema:
                 type: string
                 format: binary
+        '400':
+          "$ref": "#/components/responses/BadRequest"
+        '401':
+          "$ref": "#/components/responses/Unauthorized"
+        '403':
+          "$ref": "#/components/responses/Forbidden"
+        '409':
+          "$ref": "#/components/responses/Conflict"
+        '500':
+          "$ref": "#/components/responses/ServerError"
+  /api/v1/transcribe:
+    post:
+      operationId: transcribe
+      summary: "Write down speech"
+      description: "Listens like listen and returns the words instead of the sound, written down on this PC. Works without audio support in your model. source is mic (default) or output for the sound the phone plays, seconds is 1 to 30. Give language, such as de, when you know it: that is faster. Downloads its model once, the first time. Needs microphone or device audio permission, and the user sees it while it runs."
+      tags: [audio]
+      parameters:
+        - "$ref": "#/components/parameters/AgentHeader"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: object
+              properties:
+                serial:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                  pattern: "^[A-Za-z0-9._:-]+$"
+                source:
+                  type: string
+                  enum: [mic, output]
+                seconds:
+                  type: number
+                  minimum: 1
+                  maximum: 30
+                language:
+                  type: string
+                  pattern: "^[a-z]{2}$"
+              additionalProperties: false
+      responses:
+        '200':
+          description: "{ device: Device, source: string, seconds: number, text: string, language?: string, unsure: boolean, silent: boolean }"
+          content:
+            "application/json":
+              schema:
+                type: object
+                description: "{ device: Device, source: string, seconds: number, text: string, language?: string, unsure: boolean, silent: boolean }"
+        '400':
+          "$ref": "#/components/responses/BadRequest"
+        '401':
+          "$ref": "#/components/responses/Unauthorized"
+        '403':
+          "$ref": "#/components/responses/Forbidden"
+        '409':
+          "$ref": "#/components/responses/Conflict"
+        '500':
+          "$ref": "#/components/responses/ServerError"
+  /api/v1/read-text:
+    post:
+      operationId: readText
+      summary: "Read text in the picture"
+      description: "Reads all text in the picture of the screen, with the place of each line for tap. For games, videos, maps and pictures, where ui_tree shows no text; in normal apps ui_tree is faster and exact. area, [left, top, width, height] as fractions of the screen, reads only that part. Latin letters and digits. Downloads its model once, the first time."
+      tags: [view]
+      parameters:
+        - "$ref": "#/components/parameters/AgentHeader"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: object
+              properties:
+                serial:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                  pattern: "^[A-Za-z0-9._:-]+$"
+                device:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                  pattern: "^[A-Za-z0-9._:-]+$"
+                display:
+                  type: string
+                  minLength: 1
+                  maxLength: 64
+                  pattern: "^[A-Za-z0-9._:-]+$"
+                room:
+                  type: string
+                  minLength: 1
+                  maxLength: 64
+                  pattern: "^[A-Za-z0-9._:-]+$"
+                area:
+                  type: array
+                  prefixItems:
+                    - type: number
+                      minimum: 0
+                      maximum: 1
+                    - type: number
+                      minimum: 0
+                      maximum: 1
+                    - type: number
+                      exclusiveMinimum: 0
+                      maximum: 1
+                    - type: number
+                      exclusiveMinimum: 0
+                      maximum: 1
+                  items: false
+                  minItems: 4
+                  maxItems: 4
+              additionalProperties: false
+      responses:
+        '200':
+          description: "{ device: Device, lines: { text: string, x: number, y: number, certainty: number }[] }"
+          content:
+            "application/json":
+              schema:
+                type: object
+                description: "{ device: Device, lines: { text: string, x: number, y: number, certainty: number }[] }"
         '400':
           "$ref": "#/components/responses/BadRequest"
         '401':

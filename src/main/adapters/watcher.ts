@@ -1,5 +1,5 @@
 import { evaluate, parseExpression, type AdapterValue, type Expression, type ExpressionScope } from "../../shared/adapters/expression.js";
-import { readBar, readColor, readPicture, readShapes, type Crop, type KnownPicture, type KnownShape } from "../../shared/adapters/readers.js";
+import { readBar, readColor, readPicture, readShapes, sameCrop, textValue, type Crop, type KnownPicture, type KnownShape } from "../../shared/adapters/readers.js";
 import { cropSize, type Adapter, type AdapterMark, type Area, type BoxReader } from "../../shared/adapters/schema.js";
 import type { Size } from "../../shared/geometry.js";
 import { findElement, type ScreenElements } from "./elements.js";
@@ -11,10 +11,12 @@ const HISTORY_MS = 60_000;
 const MAX_HISTORY = 300;
 /** A value counts after two equal readings, and is unknown again after this many failed ones. */
 const FORGET_AFTER = 5;
-/** Checks which app is in front this often. It costs an adb call. */
 /** After this many looks in a row, what is still unknown is not on the screen. */
 export const SETTLED_LOOKS = 4;
+/** Checks which app is in front this often. It costs an adb call. */
 const FOREGROUND_MS = 2000;
+/** Below this, a letter in a text could be another one. */
+const TEXT_CERTAINTY = 0.6;
 
 /** A bar that keeps moving never reads the same twice, so readings this close agree. In percent. */
 const BAR_STEP = 6;
@@ -35,6 +37,8 @@ export interface WatchedScreen {
   /** Cuts boxes out of the live picture. */
   look(areas: readonly LookArea[]): Promise<readonly Crop[]>;
   size(): Size | undefined;
+  /** The line of text in a box. */
+  text?(crop: Crop): Promise<{ readonly text: string; readonly certainty: number } | undefined>;
   /** The elements of a normal app. Only asked for when the adapter uses them. */
   elements(): Promise<ScreenElements | undefined>;
 }
@@ -68,16 +72,12 @@ function known(adapter: Adapter, name: string, kind: "shapes" | "pictures"): rea
 }
 
 /** Reads one value from its box. undefined means not certain. */
-export function readValue(adapter: Adapter, reader: BoxReader, crop: Crop): AdapterValue | undefined {
+export function readValue(adapter: Adapter, reader: Exclude<BoxReader, { readonly read: "text" }>, crop: Crop): AdapterValue | undefined {
   switch (reader.read) {
     case "shapes": {
       const text = readShapes(crop, known(adapter, reader.set, "shapes"), reader.ink);
       if (text === undefined || text === "") return undefined;
-      if (!/^\d+(:\d\d){0,2}$/.test(text)) return reader.range === undefined ? text : undefined;
-      // A clock such as 2:45 counts in seconds, so conditions can compare it.
-      const number = text.split(":").reduce((sum, part) => sum * 60 + Number(part), 0);
-      if (reader.range !== undefined && (number < reader.range[0] || number > reader.range[1])) return undefined;
-      return number;
+      return textValue(text, reader.range);
     }
     case "picture":
       return readPicture(crop, known(adapter, reader.set, "pictures"));
@@ -119,6 +119,8 @@ export class AdapterWatcher {
   private current: AdapterState = { screen: undefined, stop: false, values: {} };
   private readonly tracked = new Map<string, Tracked>();
   private readonly changes: AdapterChange[] = [];
+  /** The last box and text of each text value. A box that didn't change isn't read again. */
+  private readonly texts = new Map<string, { readonly crop: Crop; readonly value: AdapterValue | undefined }>();
   private screenCandidate: string | undefined;
   private frontCheckedAt = -Infinity;
   private inFront = true;
@@ -285,9 +287,21 @@ export class AdapterWatcher {
         continue;
       }
       const crop = crops[at];
-      if (crop !== undefined) this.track(name, readValue(adapter, reader, crop), reader.read === "bar" ? BAR_STEP : 0);
+      if (crop === undefined) continue;
+      if (reader.read === "text") this.track(name, await this.readText(name, crop, reader.range), 0);
+      else this.track(name, readValue(adapter, reader, crop), reader.read === "bar" ? BAR_STEP : 0);
     }
     this.publish();
+  }
+
+  private async readText(name: string, crop: Crop, range: readonly [number, number] | undefined): Promise<AdapterValue | undefined> {
+    if (this.target.text === undefined) throw new Error("Reading text isn't available in this Ghosthands build.");
+    const before = this.texts.get(name);
+    if (before !== undefined && sameCrop(before.crop, crop)) return before.value;
+    const line = await this.target.text(crop);
+    const value = line === undefined || line.certainty < TEXT_CERTAINTY ? undefined : textValue(line.text, range);
+    this.texts.set(name, { crop, value });
+    return value;
   }
 
   private track(name: string, reading: AdapterValue | undefined, slack: number): void {
@@ -317,6 +331,7 @@ export class AdapterWatcher {
   private enter(screen: string | undefined): void {
     this.note("screen", this.current.screen, screen);
     this.tracked.clear();
+    this.texts.clear();
     const definition = screen === undefined ? undefined : this.adapter.screens[screen];
     for (const name of Object.keys(definition?.values ?? {})) {
       this.tracked.set(name, { value: undefined, candidate: undefined, misses: 0 });

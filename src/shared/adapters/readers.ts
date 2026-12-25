@@ -203,6 +203,34 @@ export function learnShapes(crop: Crop, text: string, ink: Ink = "light"): Known
   return shapes.map((shape, index) => toKnownShape(letters[index] ?? "", shape));
 }
 
+/**
+ * What a text means as a value. Whole numbers and clocks such as 2:45 (in seconds) become numbers, so
+ * conditions can compare them. With a range, only a number inside it counts, and letters that look like
+ * digits are read as digits.
+ */
+export function textValue(text: string, range?: readonly [number, number]): string | number | undefined {
+  const plain = range === undefined ? text : text.replaceAll(/\s/g, "").replaceAll(/[oO]/g, "0").replaceAll(/[lI|]/g, "1");
+  if (/^\d{1,15}(:\d\d){0,2}$/.test(plain)) {
+    const number = plain.split(":").reduce((sum, part) => sum * 60 + Number(part), 0);
+    return range !== undefined && (number < range[0] || number > range[1]) ? undefined : number;
+  }
+  return range === undefined && text !== "" ? text : undefined;
+}
+
+/** True when nothing worth reading again changed. Video of a still screen flickers a little. */
+export function sameCrop(a: Crop, b: Crop): boolean {
+  if (a.width !== b.width || a.height !== b.height) return false;
+  let changed = 0;
+  for (let i = 0; i < a.data.length; i += 4) {
+    const apart =
+      Math.abs((a.data[i] ?? 0) - (b.data[i] ?? 0)) +
+      Math.abs((a.data[i + 1] ?? 0) - (b.data[i + 1] ?? 0)) +
+      Math.abs((a.data[i + 2] ?? 0) - (b.data[i + 2] ?? 0));
+    if (apart > 60 && ++changed > 3) return false;
+  }
+  return true;
+}
+
 /** A box scaled down to 16 x 16 as hex colours, for comparing pictures. */
 export function pictureCells(crop: Crop): string {
   let cells = "";

@@ -4,3 +4,5 @@ packages:
 allowBuilds:
   electron-winstaller: false
   esbuild: false
+  # Its script only downloads GPU files on Linux, which Ghosthands doesn't use.
+  onnxruntime-node: false

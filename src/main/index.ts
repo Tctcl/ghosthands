@@ -11,7 +11,7 @@ import { installTypeFrom, languageOf, osFamily } from "./usage/mapping.js";
 import type { UsageEnvironment } from "./usage/recorder.js";
 import { USAGE_ENDPOINT } from "../shared/usage/index.js";
 import { basename, join } from "node:path";
-import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, safeStorage, shell, type IpcMainEvent, type IpcMainInvokeEvent, type WebContents } from "electron";
+import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, safeStorage, shell, utilityProcess, type IpcMainEvent, type IpcMainInvokeEvent, type WebContents } from "electron";
 import electronUpdater from "electron-updater";
 const { autoUpdater } = electronUpdater;
 import { z } from "zod";
@@ -131,6 +131,11 @@ import { resolveTrayIconPath } from "./presence/model.js";
 import { PresenceService } from "./presence/service.js";
 import { isAppPageUrl, type AppPageOptions } from "./window-guard.js";
 import type { AdapterFileResult, AdapterSummary, MapSummary } from "../shared/adapters/state.js";
+import type { RecognitionState } from "../shared/recognition.js";
+// electron-vite builds the worker and gives its path.
+// oxlint-disable-next-line import/default
+import textWorkerPath from "./recognition/worker?modulePath";
+import { createRecognition } from "./recognition/create.js";
 import { MapStore } from "./adapters/maps.js";
 import { AdapterStore } from "./adapters/store.js";
 import { ScreenReader } from "./reader/screen-reader.js";
@@ -144,7 +149,7 @@ import {
   resolveSdkTools,
 } from "./emulator.js";
 import { RescueService } from "./rescue/service.js";
-import { detectSpeech, speakText } from "./speech.js";
+import { detectSpeech, findOnPath, speakText } from "./speech.js";
 import { WifiReconnector } from "./wifi-reconnect.js";
 import { nodeWifiDeviceFile, WifiDeviceStore } from "./wifi-store.js";
 import { listMdnsServices } from "./connect/mdns.js";
@@ -357,6 +362,15 @@ const scheduleStore = new ScheduleStore(nodeScheduleFile(join(dataDir, "schedule
 const gameStore = new GameProfileStore(nodeGameProfileFiles(join(dataDir, "games")));
 const mapStore = new MapStore(nodeGameProfileFiles(join(dataDir, "maps")));
 const adapterStore = new AdapterStore(nodeGameProfileFiles(join(dataDir, "adapters")));
+const recognition = createRecognition({
+  dir: join(dataDir, "recognition"),
+  tempDir: app.getPath("temp"),
+  platform: process.platform,
+  arch: process.arch,
+  whisperOnPath: findOnPath("whisper-cli", process.platform, readPathEnv(), existsSync),
+  startReader: (folder) => utilityProcess.fork(textWorkerPath, [folder], { serviceName: "Ghosthands text reader", stdio: "ignore" }),
+  log: (line) => logAdaptive("recognition", line),
+});
 const adbLookup = { platform: process.platform, homeDir: homedir(), exists: existsSync, userDataDir: dataDir };
 let adbPath = resolveAdbPath(config, adbLookup);
 let directRunAdb = createAdbRunner(adbPath);
@@ -1643,6 +1657,7 @@ hub = new AgentHub({
   reader: screenReader,
   adapters: adapterStore,
   maps: mapStore,
+  recognition,
   port: config.mcpPort,
   tokenStored: tokenStorage,
   send: sendAgentsEvent,
@@ -2945,6 +2960,26 @@ ipcMain.handle(IPC.adaptersList, (event): readonly AdapterSummary[] => (isTruste
 
 ipcMain.handle(IPC.adaptersMaps, (event): readonly MapSummary[] => (isTrusted(event) ? hub.listMaps() : []));
 
+ipcMain.handle(IPC.recognitionList, (event): readonly RecognitionState[] => (isTrusted(event) ? recognition.states() : []));
+
+const recognitionPartSchema = z.enum(["text", "speech"]);
+
+for (const [channel, work] of [
+  [IPC.recognitionGet, (part: "text" | "speech") => recognition.get(part)],
+  [IPC.recognitionRemove, (part: "text" | "speech") => recognition.remove(part)],
+] as const) {
+  ipcMain.handle(channel, async (event, raw: unknown): Promise<AdapterFileResult> => {
+    const parsed = recognitionPartSchema.safeParse(raw);
+    if (!isTrusted(event) || !parsed.success) return { ok: false, error: "Not allowed." };
+    try {
+      await work(parsed.data);
+      return { ok: true };
+    } catch (error) {
+      return { ok: false, error: errorText(error) };
+    }
+  });
+}
+
 ipcMain.handle(IPC.adaptersForgetMap, (event, raw: unknown): AdapterFileResult => {
   const parsed = gamePackageSchema.safeParse(raw);
   if (!isTrusted(event) || !parsed.success) return { ok: false, error: "Not allowed." };
@@ -3286,6 +3321,7 @@ void app.whenReady().then(async () => {
 
 app.on("will-quit", () => {
   globalShortcut.unregisterAll();
+  recognition.stop();
   rescueService.stop();
   acp.stopAll();
 });

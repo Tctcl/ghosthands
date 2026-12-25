@@ -64,6 +64,11 @@ import type {
   CameraPictureQuery,
   GameProfilesResponse,
   ListenRequest,
+  ReadTextRequest,
+  ReadTextResponse,
+  ScreenshotQuery,
+  TranscribeRequest,
+  TranscribeResponse,
   PlayGameRequest,
   GoToRequest,
   GoToResponse,
@@ -326,6 +331,16 @@ export class Ghosthands {
     const response = await this.send("POST", "/api/v1/listen", { query: "", body: request, accept: "audio/wav" });
     await this.check(response);
     return new Uint8Array(await response.arrayBuffer());
+  }
+
+  /** The words in a few seconds of the phone's microphone or sound, written down on this PC. */
+  transcribe(request: TranscribeRequest = {}): Promise<TranscribeResponse> {
+    return this.postJson<TranscribeResponse>("/api/v1/transcribe", request);
+  }
+
+  /** All text in the picture of the screen, with the place of each line. */
+  readText(request: ReadTextRequest = {}): Promise<ReadTextResponse> {
+    return this.postJson<ReadTextResponse>("/api/v1/read-text", request);
   }
 
   listGameProfiles(): Promise<GameProfilesResponse> {
@@ -697,9 +712,9 @@ export class Ghosthands {
     return this.postJson<JsonObject>("/api/v1/doctor/fix", request);
   }
 
-  async screenshot(options: SerialQuery = {}): Promise<Screenshot> {
+  async screenshot(options: ScreenshotQuery = {}): Promise<Screenshot> {
     const response = await this.send("GET", "/api/v1/screenshot", {
-      query: queryString({ serial: options.serial }),
+      query: queryString({ serial: options.serial, area: options.area?.join(",") }),
       accept: "image/jpeg",
     });
     await this.check(response);

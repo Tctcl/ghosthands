@@ -82,3 +82,28 @@ This product includes or will include third-party software:
   Licensed under the ISC License.
   hbmenu.nro is downloaded from the official GitHub releases at the user's
   request and is not bundled.
+
+- ONNX Runtime (https://github.com/microsoft/onnxruntime)
+  Copyright (c) Microsoft Corporation.
+  Licensed under the MIT License.
+  Bundled in the app through onnxruntime-node to run the text reading models.
+
+- PaddleOCR models PP-OCRv5_mobile_det and latin_PP-OCRv5_mobile_rec
+  (https://github.com/PaddlePaddle/PaddleOCR, https://huggingface.co/PaddlePaddle)
+  Copyright PaddlePaddle Authors.
+  Licensed under the Apache License, Version 2.0.
+  Downloaded from Hugging Face when text is first read, and not bundled. The
+  list of characters in src/main/recognition/lines.ts and the steps before and
+  after the models follow their published configuration.
+
+- whisper.cpp and ggml (https://github.com/ggml-org/whisper.cpp)
+  Copyright (c) 2023-2026 The ggml authors.
+  Licensed under the MIT License.
+  The Windows program is downloaded from the official GitHub releases when
+  speech is first written down, and is not bundled.
+
+- Whisper base model (https://github.com/openai/whisper), converted by the
+  whisper.cpp project (https://huggingface.co/ggerganov/whisper.cpp)
+  Copyright (c) 2022 OpenAI.
+  Licensed under the MIT License.
+  Downloaded from Hugging Face when speech is first written down, and not bundled.

@@ -6,7 +6,7 @@ import type { ScreenInput } from "../../shared/screen.js";
 import type { AdbRunner } from "../adb.js";
 import { MacroStore } from "../macros/store.js";
 import { soundBytes } from "../media/sound.js";
-import { AgentHub, type CameraControl, type ScreenControl } from "./hub.js";
+import { AgentHub, type CameraControl, type HubDeps, type ScreenControl } from "./hub.js";
 import { createSession } from "./identity.js";
 
 const GAME = gameProfileSchema.parse({
@@ -18,7 +18,7 @@ const GAME = gameProfileSchema.parse({
   ],
 });
 
-function setup(options: { allow?: boolean; open?: string; camera?: CameraControl; onSleep?: (hub: AgentHub) => void } = {}) {
+function setup(options: { allow?: boolean; open?: string; camera?: CameraControl; recognition?: HubDeps["recognition"]; onSleep?: (hub: AgentHub) => void } = {}) {
   const events: AgentsEvent[] = [];
   const inputs: ScreenInput[] = [];
   const files = new Map<string, string>();
@@ -47,6 +47,10 @@ function setup(options: { allow?: boolean; open?: string; camera?: CameraControl
     send: (event) => {
       events.push(event);
       if (event.kind === "permission") hub.answerPermission(event.prompt.id, options.allow ?? true);
+      if (event.kind === "look") {
+        const pixels = event.areas.reduce((sum, { width, height }) => sum + width * height, 0);
+        hub.captureResult({ id: event.id, ok: true, data: new Uint8Array(pixels * 4) });
+      }
       if (event.kind === "capture") hub.captureResult({ id: event.id, ok: true, data: new Uint8Array([0xff, 0xd8]) });
     },
     appendLog: () => undefined,
@@ -61,6 +65,7 @@ function setup(options: { allow?: boolean; open?: string; camera?: CameraControl
     }),
     games: { list: () => [GAME], get: (name) => (name === GAME.package ? GAME : undefined) },
     camera: options.camera,
+    recognition: options.recognition,
   });
   const agent = hub.openSession(createSession("session-1"), "claude-code");
   const touches = () => inputs.filter((input) => input.kind === "touch");
@@ -207,5 +212,64 @@ describe("camera pictures and sound for agents", () => {
     const second = setup({ camera: denied.camera, allow: false });
     await expect(second.hub.listen(second.agent, undefined)).rejects.toThrow(/did not allow/);
     expect(denied.started).toEqual([]);
+  });
+});
+
+describe("text and speech for agents", () => {
+  type Reader = NonNullable<HubDeps["recognition"]>;
+  const recognition = (): Reader => ({
+    lines: vi.fn<Reader["lines"]>(async () => [
+      { text: "Victory", certainty: 0.98, left: 100, top: 50, width: 200, height: 40 },
+      { text: "O", certainty: 0.3, left: 0, top: 0, width: 10, height: 10 },
+    ]),
+    line: vi.fn<Reader["line"]>(async () => undefined),
+    prepareSpeech: vi.fn<Reader["prepareSpeech"]>(async () => undefined),
+    transcribe: vi.fn<Reader["transcribe"]>(async () => ({ text: "Hallo", language: "de", unsure: false })),
+  });
+
+  it("gives the place of each line in screenshot pixels and leaves out guesses", async () => {
+    const reader = recognition();
+    const { hub, agent, events } = setup({ recognition: reader });
+    const { lines } = await hub.readText(agent, undefined, [0.5, 0.25, 0.5, 0.25]);
+    expect(lines).toEqual([{ text: "Victory", x: 700, y: 570, certainty: 0.98 }]);
+    expect(reader.lines).toHaveBeenCalledWith(expect.objectContaining({ width: 500, height: 500 }));
+    expect(events.some((event) => event.kind === "activity" && event.entry.tool === "read_text")).toBe(true);
+  });
+
+  it("never writes what it read or heard to the activity list", async () => {
+    const fake = fakeCamera();
+    const { hub, agent, events } = setup({ camera: fake.camera, recognition: recognition(), onSleep: () => fake.sound("SERIAL1", 1) });
+    await hub.readText(agent, undefined);
+    await expect(hub.transcribe(agent, undefined, { seconds: 2, language: "de" })).resolves.toMatchObject({ text: "Hallo", silent: false });
+    const list = JSON.stringify(events.filter((event) => event.kind === "activity"));
+    expect(list).toContain("wrote down the words");
+    expect(list).not.toMatch(/Hallo|Victory/);
+    expect(fake.running()).toBe(false);
+  });
+
+  it("asks before it downloads or records anything", async () => {
+    const fake = fakeCamera();
+    const reader = recognition();
+    const { hub, agent } = setup({ camera: fake.camera, recognition: reader, allow: false });
+    await expect(hub.transcribe(agent, undefined)).rejects.toThrow(/did not allow/);
+    await expect(hub.readText(agent, undefined)).rejects.toThrow(/did not allow/);
+    expect(reader.prepareSpeech).not.toHaveBeenCalled();
+    expect(reader.lines).not.toHaveBeenCalled();
+    expect(fake.started).toEqual([]);
+  });
+
+  it("records nothing while the model is still downloading", async () => {
+    const fake = fakeCamera();
+    const reader = { ...recognition(), prepareSpeech: () => Promise.reject(new Error("Ghosthands is downloading its speech recognition.")) };
+    const { hub, agent } = setup({ camera: fake.camera, recognition: reader });
+    await expect(hub.transcribe(agent, undefined)).rejects.toThrow(/is downloading/);
+    expect(fake.started).toEqual([]);
+  });
+
+  it("returns a part of the screen without making it the picture to teach from", async () => {
+    const { hub, agent, events } = setup();
+    const shot = await hub.screenshot(agent, undefined, undefined, [0, 0, 0.5, 0.1]);
+    expect(shot).toMatchObject({ part: true, size: { width: 500, height: 200 } });
+    expect(events.find((event) => event.kind === "capture")).toMatchObject({ area: [0, 0, 0.5, 0.1], width: 500, height: 200 });
   });
 });

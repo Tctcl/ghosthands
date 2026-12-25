@@ -46,6 +46,7 @@ import type {
   SwitchTransferResult,
   SwitchUpdateCheck,
 } from "../../shared/switch.js";
+import type { ScreenLine, Transcript } from "../../shared/recognition.js";
 import type { AdapterMoveResult, AdapterReading, AdapterSummary, MapSummary } from "../../shared/adapters/state.js";
 import type { DoctorCheck, DoctorFixOutcome } from "../../shared/devices.js";
 import { orientationLabel, type DeviceOrientation } from "../../shared/orientation.js";
@@ -247,8 +248,11 @@ async function formatResult(
         readonly jpeg: Uint8Array;
         readonly size: { readonly width: number; readonly height: number };
         readonly warning?: string;
+        readonly part?: true;
       };
-      const summary = `Screen of ${displayName(shot.device)} (${shot.device.serial}), ${shot.size.width}x${shot.size.height} pixels.`;
+      const summary = shot.part === true
+        ? `A part of the screen of ${displayName(shot.device)}. Its pixels are not tap coordinates.`
+        : `Screen of ${displayName(shot.device)} (${shot.device.serial}), ${shot.size.width}x${shot.size.height} pixels.`;
       return {
         content: [
           { type: "image", data: Buffer.from(shot.jpeg).toString("base64"), mimeType: "image/jpeg" },
@@ -494,6 +498,18 @@ async function formatResult(
           },
         ],
       };
+    }
+    case "transcribe": {
+      const heard = result as Transcript & { readonly device: Device; readonly seconds: number; readonly silent: boolean };
+      const from = `${heard.seconds.toFixed(1)} seconds of ${displayName(heard.device)}`;
+      if (heard.silent) return text(`${from}: it was silent.`);
+      if (heard.text === "") return text(`${from}: there was sound, but no words.`);
+      return text(`${from}${heard.language === undefined ? "" : ` (${heard.language})`}: "${heard.text}"${heard.unsure ? " Not certain: this could be noise or music taken for words." : ""}`);
+    }
+    case "read_text": {
+      const { lines } = result as { readonly lines: readonly ScreenLine[] };
+      if (lines.length === 0) return text("No text found in the picture. If the app blocks screenshots, try ui_tree.");
+      return text(lines.map((line) => `(${line.x}, ${line.y}) ${line.text}${line.certainty < 0.7 ? " (not certain)" : ""}`).join("\n"));
     }
     case "list_game_profiles": {
       const profiles = (result as { readonly profiles: readonly GameProfileSummary[] }).profiles;
@@ -945,7 +961,8 @@ export function buildMcpServer(agent: AgentSession, hub: AgentHub): McpServer {
         "unlock wakes the phone and enters the PIN the user saved for it; you never see the PIN and need control permission. " +
         "Macros replay saved sequences of steps: list_macros, then run_macro instead of repeating every tap. " +
         "Games: list_game_profiles shows the controls the user placed for each game, play_game uses them, several at once if needed. " +
-        "Camera and sound: start_camera, then camera_picture to see through it; listen records a few seconds of sound. " +
+        "Camera and sound: start_camera, then camera_picture to see through it; listen records a few seconds of sound, transcribe returns the words in it. " +
+        "read_text reads text in games, videos and pictures, where ui_tree shows none. " +
         "find_element and wait_for_element find UI elements by text, resource id, content description or class, with bounds; " +
         "tap_element can tap an element by number or by those fields. " +
         "install_apk, clear_app_data and logcat help with QA; logcat returns a bounded snapshot, never a stream. " +

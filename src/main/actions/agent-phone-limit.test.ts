@@ -94,6 +94,8 @@ const SERIAL_ACTIONS: Readonly<Record<string, Record<string, unknown>>> = {
   stop_camera: { serial: "SERIAL2" },
   camera_picture: { serial: "SERIAL2" },
   listen: { serial: "SERIAL2" },
+  transcribe: { serial: "SERIAL2" },
+  read_text: { serial: "SERIAL2" },
   play_game: { serial: "SERIAL2", moves: [{ control: "Jump" }] },
   audio_status: { serial: "SERIAL2" },
   audio_route: { serial: "SERIAL2" },

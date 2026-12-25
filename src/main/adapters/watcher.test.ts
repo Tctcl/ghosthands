@@ -137,6 +137,53 @@ describe("readValue", () => {
   });
 });
 
+describe("text values", () => {
+  it("reads a box again only when it changed, and doubts uncertain letters", async () => {
+    const phone = { shade: 0, text: "1o", certainty: 0.9 };
+    let reads = 0;
+    let now = 0;
+    const watcher = new AdapterWatcher(
+      adapterSchema.parse({
+        package: "com.example.game",
+        name: "Example",
+        screens: {
+          fight: {
+            when: [{ area: [0, 0, 0.1, 0.1], color: RED }],
+            values: { elixir: { read: "text", area: [0.5, 0, 0.1, 0.1], range: [0, 10] } },
+          },
+        },
+      }),
+      {
+        foreground: async () => "com.example.game",
+        size: () => ({ width: 1000, height: 2000 }),
+        elements: async () => undefined,
+        look: async (areas) =>
+          areas.map(({ area, width, height }): Crop => {
+            const data = new Uint8Array(width * height * 4);
+            for (let i = 0; i < width * height; i++) data.set(area[0] === 0.5 ? [phone.shade, 0, 0, 255] : [...RED, 255], i * 4);
+            return { width, height, data };
+          }),
+        text: async () => {
+          reads++;
+          return { text: phone.text, certainty: phone.certainty };
+        },
+      },
+      () => now,
+      async (ms) => void (now += ms),
+    );
+    const look = async (times: number) => {
+      for (let i = 0; i < times; i++) await watcher.lookOnce();
+    };
+    await look(6);
+    expect(watcher.state().values["elixir"]).toBe(10);
+    expect(reads).toBe(1);
+    Object.assign(phone, { shade: 200, text: "7", certainty: 0.4 });
+    await look(5);
+    expect(reads).toBe(2);
+    expect(watcher.state().values["elixir"]).toBeUndefined();
+  });
+});
+
 describe("readCondition", () => {
   it("names what the adapter can read when a value doesn't exist", () => {
     expect(() => readCondition(adapter, "mana > 3")).toThrow(/no value named mana. It can read: screen, health, ready/);

@@ -211,6 +211,15 @@ Then the agent works on the **main screen** instead, and the UI says so.
   and salted fingerprints, never text from the screen. Entries that send,
   delete, buy or answer a question are never learned. They stay on this PC and
   can be forgotten under Settings, App adapters.
+- **Text and speech** (`src/main/recognition`): `read_text` and the adapter
+  reader `text` use two PaddleOCR models through onnxruntime-node, in a utility
+  process of its own that ends after a minute without work. `transcribe`
+  records like `listen` and runs whisper.cpp once per recording. The
+  recording is a temporary file and is deleted right after. Models (13 MB for text,
+  69 MB for speech on Windows) are downloaded when an agent first needs them,
+  from fixed versions with a checksum. Settings, App adapters shows, downloads
+  and removes them. What was read or said is never logged. On Linux,
+  `transcribe` uses an installed `whisper-cli`.
 - **Reading elements:** a small helper (`native/screen-reader`, started through
   adb like scrcpy-server, nothing installed) stays running while it is needed
   and answers in milliseconds. It ends after 45 s without a read, because

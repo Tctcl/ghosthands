@@ -527,8 +527,10 @@ class Ghosthands:
         response = self._request("GET", "/api/v1/devices")
         return self._parse(response, _parse_devices_response)
 
-    def screenshot(self, serial: str | None = None) -> Screenshot:
-        response = self._request("GET", "/api/v1/screenshot", query={"serial": serial}, accept="image/jpeg")
+    def screenshot(self, serial: str | None = None, *, area: Sequence[float] | None = None) -> Screenshot:
+        """The screen, or only a box of it: left, top, width, height as fractions."""
+        query = {"serial": serial, "area": None if area is None else ",".join(str(part) for part in area)}
+        response = self._request("GET", "/api/v1/screenshot", query=query, accept="image/jpeg")
         width = self._int_header(response, "x-screen-width")
         height = self._int_header(response, "x-screen-height")
         return Screenshot(
@@ -1048,6 +1050,27 @@ class Ghosthands:
             accept="audio/wav",
         )
         return response.body
+
+    def transcribe(
+        self,
+        *,
+        serial: str | None = None,
+        source: str | None = None,
+        seconds: float | None = None,
+        language: str | None = None,
+    ) -> dict[str, object]:
+        """The words in a few seconds of the phone's microphone or sound, written down on this PC."""
+        body = _compact({"serial": serial, "source": source, "seconds": seconds, "language": language})
+        response = self._request("POST", "/api/v1/transcribe", body=body)
+        return self._parse(response, _parse_object)
+
+    def read_text(
+        self, *, area: Sequence[float] | None = None, serial: str | None = None, display: str | None = None
+    ) -> dict[str, object]:
+        """All text in the picture of the screen, or in a box: left, top, width, height as fractions."""
+        body = _compact({"area": None if area is None else list(area), "serial": serial, "display": display})
+        response = self._request("POST", "/api/v1/read-text", body=body)
+        return self._parse(response, _parse_object)
 
     def list_game_profiles(self) -> dict[str, object]:
         response = self._request("GET", "/api/v1/game-profiles")

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { evaluate, parseExpression, type AdapterValue } from "./expression.js";
-import { learnShapes, pictureCells, readBar, readColor, readPicture, readShapes, type Crop, sameLook } from "./readers.js";
+import { learnShapes, pictureCells, readBar, readColor, readPicture, readShapes, sameCrop, textValue, type Crop, sameLook } from "./readers.js";
 import { adapterSchema, cropSize, parseCall } from "./schema.js";
 
 const values: Record<string, AdapterValue | undefined> = { elixir: 5, card1: "giant", tower: undefined, ready: true };
@@ -9,6 +9,30 @@ const scope = {
   table: (name: string, key: string) => (name === "cost" ? { giant: 5, archers: 3 }[key] : undefined),
 };
 const run = (source: string) => evaluate(parseExpression(source), scope);
+
+describe("textValue", () => {
+  it("turns numbers and clocks into numbers and keeps other text", () => {
+    expect([textValue("560"), textValue("2:45"), textValue("Level 3"), textValue("")]).toEqual([560, 165, "Level 3", undefined]);
+  });
+
+  it("with a range, reads letters that look like digits and refuses the rest", () => {
+    const range = [0, 10] as const;
+    expect([textValue("o", range), textValue("lO", range), textValue("11", range), textValue("Max", range)]).toEqual([0, 10, undefined, undefined]);
+  });
+});
+
+describe("sameCrop", () => {
+  it("ignores the flicker of video but sees a small change", () => {
+    const crop = (change: (data: Uint8Array) => void): Crop => {
+      const data = new Uint8Array(400).fill(100);
+      change(data);
+      return { width: 10, height: 10, data };
+    };
+    const still = crop(() => undefined);
+    expect(sameCrop(still, crop((data) => data.fill(108)))).toBe(true);
+    expect(sameCrop(still, crop((data) => data.fill(255, 0, 20)))).toBe(false);
+  });
+});
 
 describe("conditions", () => {
   it("compares, adds and looks things up", () => {

@@ -7,6 +7,11 @@ directories:
 files:
   - out/**/*
   - package.json
+  # Only what the text reader needs: no other systems and no graphics card files.
+  - "!node_modules/onnxruntime-node/bin/napi-v6/darwin"
+  - "!node_modules/onnxruntime-node/bin/napi-v6/*/arm64"
+  - "!node_modules/onnxruntime-node/bin/napi-v6/win32/x64/DirectML.dll"
+  - "!node_modules/onnxruntime-node/bin/napi-v6/win32/x64/dxcompiler.dll"
 extraResources:
   - from: resources/scrcpy-server
     to: scrcpy-server
@@ -23,6 +28,8 @@ publish:
   owner: Tctcl
   repo: ghosthands
 win:
+  files:
+    - "!node_modules/onnxruntime-node/bin/napi-v6/linux"
   icon: build/icon.ico
   extraResources:
     - from: native/camera-helper/target/release/ghosthands-camera-helper.exe
@@ -57,6 +64,8 @@ nsis:
   installerIcon: nsis/installerIcon.ico
   uninstallerIcon: nsis/uninstallerIcon.ico
 linux:
+  files:
+    - "!node_modules/onnxruntime-node/bin/napi-v6/win32"
   icon: build/icons
   category: Utility
   synopsis: Use, automate and play your Android phone from your PC
