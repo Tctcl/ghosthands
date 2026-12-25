@@ -1,0 +1,30 @@
+name: publish-mcp
+
+# Publishes packages/mcp-bridge to npm as ghosthands-mcp. Started by hand, after its version was raised.
+# npm trusts this file by name (trusted publishing), so no token is stored anywhere. It only submits the
+# version: it goes public once the owner approves it on npmjs.com or with `npm stage approve`.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency: publish-mcp
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4 # version comes from "packageManager" in package.json
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .node-version
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec vitest run packages/mcp-bridge
+      - run: pnpm --filter ghosthands-mcp build
+      # npm refuses to run inside this repo, which is pnpm only.
+      - run: npm stage publish "$GITHUB_WORKSPACE/packages/mcp-bridge" --access public
+        working-directory: ${{ runner.temp }}
