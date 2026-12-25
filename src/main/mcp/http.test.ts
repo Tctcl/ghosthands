@@ -75,7 +75,7 @@ describe("MCP HTTP sessions", () => {
 
     const result = await client.callTool({ name: "set_nickname", arguments: { nickname: "My Navigator" } });
     expect(result.content).toEqual([{ type: "text", text: "Your nickname is now my-navigator." }]);
-    expect(hub.state().connected).toEqual([{ nickname: "my-navigator", slot: 1 }]);
+    expect(hub.state().connected).toMatchObject([{ nickname: "my-navigator", slot: 1, usage: { calls: 1 } }]);
 
     await transport.terminateSession();
     await client.close();
@@ -147,7 +147,7 @@ describe("MCP HTTP sessions", () => {
     const rename = await client.callTool({ name: "set_nickname", arguments: { nickname: "other" } });
     expect(rename.isError).toBe(true);
     expect(JSON.stringify(rename.content)).toContain("Agents and permissions");
-    expect(hub.state().connected).toEqual([{ nickname: "nightly-check", slot: 3, verified: true }]);
+    expect(hub.state().connected).toMatchObject([{ nickname: "nightly-check", slot: 3, verified: true }]);
 
     const devices = await client.callTool({ name: "list_devices", arguments: {} });
     expect(devices.isError).toBeUndefined();

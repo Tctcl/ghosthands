@@ -76,10 +76,23 @@ describe("shared action registry parity", () => {
       requestInit: { headers: { Authorization: "Bearer test" } },
     });
     await client.connect(transport);
-    const tools = await client.listTools();
-    const mcpIds = tools.tools.map((tool) => tool.name).toSorted();
+    const listed = (await client.listTools()).tools;
     const registryIds = ACTIONS.map((action) => action.id).toSorted();
-    expect(mcpIds).toEqual(registryIds);
+    // Every tool is either described up front or named by more_tools. Agents pay for this list, so it stays small.
+    const more = await client.callTool({ name: "more_tools", arguments: {} });
+    const names = [...listed.map((tool) => tool.name), ...JSON.stringify(more.content).split(/[^a-z_]+/)];
+    expect(registryIds.filter((id) => !names.includes(id))).toEqual([]);
+    expect(JSON.stringify(listed).length).toBeLessThan(16_000);
+    expect(JSON.stringify(more.content).length).toBeLessThan(3_000);
+
+    const all = new Client({ name: "parity-test-all", version: "1.0.0" });
+    const allTransport = new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${port}/mcp?tools=all`), {
+      requestInit: { headers: { Authorization: "Bearer test" } },
+    });
+    await all.connect(allTransport);
+    expect((await all.listTools()).tools.map((tool) => tool.name).toSorted()).toEqual(registryIds);
+    await allTransport.terminateSession();
+    await all.close();
     expect([...UI_ACTION_IDS].toSorted()).toEqual(registryIds);
 
     const apiOperations = API_ROUTES.map((route) => `${route.method} ${route.path}`).toSorted();

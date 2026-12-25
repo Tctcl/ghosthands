@@ -25,9 +25,9 @@ describe("formatUiTree", () => {
     const nodes = parseUiDump(dump);
     const text = formatUiTree(nodes, { width: 1080, height: 2400 }, { width: 540, height: 1200 });
     expect(text.split("\n")).toEqual([
-      '1. Button "Sign in" id=login at (270, 600) [clickable]',
-      '2. ImageButton desc="Settings & privacy" at (505, 65) [clickable]',
-      '3. CheckBox "Remember me" at (175, 720) [clickable, checked, disabled]',
+      '1 "Sign in" 270,600',
+      '2 (Settings & privacy) 505,65',
+      '3 CheckBox "Remember me" 175,720 checked disabled',
     ]);
   });
 
@@ -47,8 +47,8 @@ describe("formatUiTree", () => {
     const listing = formatUiTreeListing(nodes, { width: 1080, height: 2400 }, { width: 540, height: 1200 }, 2);
     expect(listing.centres).toHaveLength(2);
     expect(listing.text.split("\n")).toEqual([
-      '1. Button "Sign in" id=login at (270, 600) [clickable]',
-      '2. ImageButton desc="Settings & privacy" at (505, 65) [clickable]',
+      '1 "Sign in" 270,600',
+      '2 (Settings & privacy) 505,65',
       "(cut at 2 elements)",
     ]);
   });
@@ -74,7 +74,7 @@ describe("formatUiTree", () => {
     expect(offLeft !== undefined && isInteresting(offLeft, { width: 1080, height: 2400 })).toBe(false);
     expect(offBottom !== undefined && isInteresting(offBottom, { width: 1080, height: 2400 })).toBe(false);
     const text = formatUiTree(nodes, { width: 1080, height: 2400 }, { width: 540, height: 1200 });
-    expect(text.split("\n")).toEqual(['1. TextView "Visible" at (125, 75)']);
+    expect(text.split("\n")).toEqual(['1 "Visible" 125,75']);
   });
 });
 

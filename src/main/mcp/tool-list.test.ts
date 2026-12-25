@@ -1,0 +1,24 @@
+import { describe, expect, it } from "vitest";
+import { usageText } from "../../shared/tokens.js";
+import { listedTools, moreToolsText, resultTokens } from "./tool-list.js";
+
+describe("the tools agents see", () => {
+  it("explains single tools on request", () => {
+    const answer = moreToolsText(["list_macros", "nonsense"]);
+    expect(answer).toContain("list_macros: ");
+    expect(answer).toContain("nonsense: there is no such tool.");
+  });
+
+  it("keeps what an agent needs to fill in a call", () => {
+    const tap = listedTools(false).find(({ name }) => name === "tap");
+    expect(tap?.inputSchema.required).toEqual(expect.arrayContaining(["x", "y"]));
+    expect(JSON.stringify(tap)).not.toContain("$schema");
+  });
+
+  it("estimates text and pictures", () => {
+    const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 4, 0, 0, 0xff, 0xc0, 0, 17, 8, 0x05, 0x00, 0x02, 0x4f, 3, 0, 0, 0]);
+    expect(resultTokens({ content: [{ type: "text", text: "12345678" }] })).toBe(2);
+    expect(resultTokens({ content: [{ type: "image", mimeType: "image/jpeg", data: jpeg.toString("base64") }] })).toBe(Math.ceil((591 * 1280) / 750));
+    expect(usageText({ calls: 1, tokens: 1234 })).toBe("1 call, about 1,200 tokens");
+  });
+});

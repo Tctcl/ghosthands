@@ -88,8 +88,8 @@ export interface UiTreeListing {
 }
 
 /**
- * A compact, one-line-per-element listing for agents, with each element's centre in
- * screenshot coordinates, so it can be tapped directly. `centres[i]` is element `i + 1`.
+ * A compact, one-line-per-element listing for agents: number, text, (description), centre and state.
+ * Agents pay for every character. The centre is in screenshot coordinates, so it can be tapped directly. `centres[i]` is element `i + 1`.
  */
 export function formatUiTreeListing(nodes: readonly UiNode[], device: Size, shot: Size, maxLines = 250): UiTreeListing {
   const lines: string[] = [];
@@ -100,20 +100,23 @@ export function formatUiTreeListing(nodes: readonly UiNode[], device: Size, shot
       device,
       shot,
     );
-    const parts = [node.className.split(".").at(-1) ?? "View"];
+    const kind = node.className.split(".").at(-1) ?? "View";
+    const named = node.text !== "" || node.description !== "";
+    const parts: string[] = [];
+    // The kind matters for fields and switches, and where nothing else says what it is.
+    if (!named || /Edit|Switch|Check|Radio|Spinner|Seek/.test(kind)) parts.push(kind);
     if (node.text !== "") parts.push(JSON.stringify(truncate(node.text, 80)));
-    if (node.description !== "" && node.description !== node.text) parts.push(`desc=${JSON.stringify(truncate(node.description, 80))}`);
-    if (node.resourceId !== "") parts.push(`id=${node.resourceId.replace(/^[\w.]+:id\//, "")}`);
-    parts.push(`at (${centre.x}, ${centre.y})`);
+    if (node.description !== "" && node.description !== node.text) parts.push(`(${truncate(node.description, 80)})`);
+    if (!named && node.resourceId !== "") parts.push(`id=${node.resourceId.replace(/^[\w.]+:id\//, "")}`);
+    parts.push(`${centre.x},${centre.y}`);
     const flags = [
-      node.clickable ? "clickable" : "",
       node.scrollable ? "scrollable" : "",
       node.focused ? "focused" : "",
       node.checked === true ? "checked" : node.checked === false ? "unchecked" : "",
       node.enabled ? "" : "disabled",
     ].filter((f) => f !== "");
-    if (flags.length > 0) parts.push(`[${flags.join(", ")}]`);
-    lines.push(`${lines.length + 1}. ${parts.join(" ")}`);
+    if (flags.length > 0) parts.push(`${flags.join(" ")}`);
+    lines.push(`${lines.length + 1} ${parts.join(" ")}`);
     centres.push(centre);
     if (lines.length >= maxLines) {
       lines.push(`(cut at ${maxLines} elements)`);

@@ -1,4 +1,5 @@
 import type { HelperCard } from "./helpers.js";
+import type { AgentUsage } from "./tokens.js";
 import type { AdapterWatch, RunningRules } from "./adapters/state.js";
 import type { Area } from "./adapters/schema.js";
 import type { ControlState } from "./control.js";
@@ -18,6 +19,8 @@ export interface ConnectedAgent {
   readonly slot: number;
   /** The hat and face the agent picked for its cursor. */
   readonly look?: CursorLook;
+  /** Calls and estimated tokens exchanged with Ghosthands since it connected. */
+  readonly usage?: AgentUsage;
   /** True when a named token identifies this agent rather than a self-chosen nickname. */
   readonly verified?: boolean;
   /** True when the user paused this agent in the window. */

@@ -1,7 +1,9 @@
 import { entryText, pagesText } from "../../shared/knowledge.js";
 import type { KnowledgeAnswer } from "../agents/hub.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import { ListToolsRequestSchema, type CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import { textTokens } from "../../shared/tokens.js";
+import { listedTools, MORE_TOOLS, moreToolsSchema, moreToolsText, resultTokens, USE_TOOL, useToolSchema } from "./tool-list.js";
 import { ACTIONS } from "../../shared/actions/registry.js";
 import type {
   AudioSetupPlan,
@@ -984,48 +986,43 @@ export function buildMcpServer(agent: AgentSession, hub: AgentHub): McpServer {
     { name: "ghosthands", version: SERVER_VERSION },
     {
       instructions:
-        "Ghosthands lets you see and use Android devices. The user watches everything you do on screen and may pause you or take over a device. " +
-        "Start with list_devices, then screenshot or ui_tree, then act. " +
-        "ui_tree numbers the elements on screen; tap_element taps one by its number. " +
-        "Rooms are virtual displays for one agent: open_room starts an app in one, list_rooms shows them, close_room closes one. " +
-        "list_displays lists physical displays and open screens; start_virtual_display starts an extra virtual display with its own display id and stop_screen closes it. " +
-        "Every action tool accepts an optional display set to the room id, virtual display id or display-<n> to act on that screen instead of the main screen. " +
-        "unlock wakes the phone and enters the PIN the user saved for it; you never see the PIN and need control permission. " +
-        "read_knowledge returns what earlier agents and the user learned about an app. When something surprised you, failed or worked well, save it with save_knowledge, without anything private. " +
-        "Macros replay saved sequences of steps: list_macros, then run_macro instead of repeating every tap. " +
-        "Games: list_game_profiles shows the controls the user placed for each game, play_game uses them, several at once if needed. " +
-        "Camera and sound: start_camera, then camera_picture to see through it; listen records a few seconds of sound, transcribe returns the words in it. " +
-        "read_text reads text in games, videos and pictures, where ui_tree shows none. " +
-        "find_element and wait_for_element find UI elements by text, resource id, content description or class, with bounds; " +
-        "tap_element can tap an element by number or by those fields. " +
-        "install_apk, clear_app_data and logcat help with QA; logcat returns a bounded snapshot, never a stream. " +
-        "Clipboard tools read and set the phone's clipboard only, behind a separate permission. " +
-        "File tools list, read and copy files in the phone's shared storage, behind a separate files permission; PC copies stay in the Ghosthands folder in Downloads. " +
-        "Rescue tools pair over Wi-Fi, identify a phone in fastboot, create an emulator twin, rehearse and export steps, and copy files to a folder the user picked; pairing and copies need a click from the user every time. " +
-        "Use set_nickname to choose the name the user sees for you, and set_cursor to give your cursor a colour, hat and face of your own. " +
-        "The first time you look at or control a device, the user is asked to allow it; the call waits for the answer. " +
-        "Coordinates are pixels of the latest screenshot (the same numbers ui_tree shows), with (0, 0) at the top left.",
+        "See and use Android devices. The user watches everything and may pause you or take over. " +
+        "Look the cheapest way that works: read_state where it exists, then ui_tree, and a screenshot only for games, video or pictures. " +
+        "Do several steps in one call where you can, and wait with a wait tool instead of looking again. then_ui_tree on an action returns the new screen with it. " +
+        "The first look at or control of a device asks the user, and the call waits for them. serial is only needed with several devices, display only for rooms and extra screens. " +
+        "When something surprised you, failed or worked well, save it with save_knowledge. more_tools lists everything else, such as macros, files, camera and set_nickname.",
     },
   );
 
+  const use = (id: string, args: unknown): Promise<CallToolResult> =>
+    run(async () => {
+      const input = inputRecord(args);
+      assertDeviceKindOffered(args);
+      const result = await executeAction({ hub, agent }, id, args);
+      return formatResult(id, result, input, agent, hub);
+    });
+  const counted = async (args: unknown, work: () => Promise<CallToolResult>): Promise<CallToolResult> => {
+    const result = await work();
+    hub.countUsage(agent, textTokens(JSON.stringify(args ?? {}).length) + resultTokens(result), 1);
+    return result;
+  };
+
   for (const action of ACTIONS) {
-    server.registerTool(
-      action.id,
-      {
-        title: action.title,
-        description: action.description,
-        inputSchema: action.input,
-        ...(action.readOnly === true ? { annotations: { readOnlyHint: true } } : {}),
-      },
-      (args: unknown) =>
-        run(async () => {
-          const input = inputRecord(args);
-          assertDeviceKindOffered(args);
-          const result = await executeAction({ hub, agent }, action.id, args);
-          return formatResult(action.id, result, input, agent, hub);
-        }),
-    );
+    server.registerTool(action.id, { description: action.description, inputSchema: action.input }, (args: unknown) => counted(args, () => use(action.id, args)));
   }
+  server.registerTool(MORE_TOOLS.name, { inputSchema: moreToolsSchema }, (args) => counted(args, () => run(async () => text(moreToolsText(args.names)))));
+  server.registerTool(USE_TOOL.name, { inputSchema: useToolSchema }, (args) =>
+    counted(args, () => {
+      if (!ACTIONS.some((action) => action.id === args.name)) return run(() => Promise.reject(new Error(`There is no tool ${args.name}. more_tools lists them.`)));
+      return use(args.name, args.input);
+    }),
+  );
+  // Every tool can be called by its name, but only a short list is described up front.
+  server.server.setRequestHandler(ListToolsRequestSchema, () => {
+    const tools = listedTools(agent.allTools === true);
+    hub.countUsage(agent, textTokens(JSON.stringify(tools).length), 0);
+    return { tools };
+  });
 
   return server;
 }

@@ -1053,6 +1053,7 @@ export class AgentHub {
   private readonly virtualDisplays = new Map<string, ScreenInfo>();
   private readonly adapters: AdapterService | undefined;
   private readonly helpers: HelperManager;
+  private usageTimer: ReturnType<typeof setTimeout> | undefined;
   /** The maker of each phone. It never changes, so it is asked once. */
   private readonly makers = new Map<string, string>();
   private readonly mapRecorder: MapRecorder | undefined;
@@ -1204,6 +1205,17 @@ export class AgentHub {
   }
 
   /** Pushes a fresh state event after named tokens or permissions change. */
+  /** Adds to what an agent has used. The window hears about it at most once a second. */
+  countUsage(agent: AgentSession, tokens: number, calls: number): void {
+    agent.usage = { calls: (agent.usage?.calls ?? 0) + calls, tokens: (agent.usage?.tokens ?? 0) + tokens };
+    if (this.usageTimer !== undefined) return;
+    this.usageTimer = setTimeout(() => {
+      this.usageTimer = undefined;
+      this.pushState();
+    }, 1000);
+    this.usageTimer.unref();
+  }
+
   notifyState(): void {
     this.pushState();
   }

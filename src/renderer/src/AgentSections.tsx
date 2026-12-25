@@ -1,3 +1,4 @@
+import { usageText } from "../../shared/tokens.js";
 import { useState } from "react";
 import type {
   ActivityEntry,
@@ -112,6 +113,7 @@ export function ConnectedAgentsSection({
               <span className="agent-copy">
                 <span className="agent-name code">{agent.nickname}</span>
                 <span className="small muted">{presenceText(agent.nickname, activity, now)}</span>
+                {agent.usage !== undefined && <span className="small muted">{usageText(agent.usage)}</span>}
               </span>
               {agent.paused === true && <span className="chip ac-paused-chip">Paused</span>}
               {agent.verified === true && <span className="chip">verified</span>}

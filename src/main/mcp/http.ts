@@ -271,6 +271,8 @@ export function startMcpHttp(options: McpHttpOptions): Promise<Server> {
       let current: SessionEntry | undefined;
       try {
         const session = createSession(randomUUID(), identity);
+        // For clients that search tools themselves: every tool described from the start.
+        if (url.searchParams.get("tools") === "all") session.allTools = true;
         const mcp = options.buildServer(session);
         let entry: SessionEntry | undefined;
         const transport = new StreamableHTTPServerTransport({

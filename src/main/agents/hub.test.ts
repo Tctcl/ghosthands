@@ -547,7 +547,7 @@ describe("AgentHub", () => {
     const { hub, agent, inputs, events, log } = setup({ adb: dumpReply });
     await expect(hub.tapElement(agent, undefined, 1)).rejects.toThrow(/Call ui_tree first/);
     const tree = await hub.uiTree(agent, undefined);
-    expect(tree.text).toContain('1. Button "Sign in"');
+    expect(tree.text).toContain('1 "Sign in"');
     inputs.length = 0;
     log.length = 0;
     await hub.tapElement(agent, undefined, 1);
@@ -601,7 +601,7 @@ describe("AgentHub", () => {
     sleeps.length = 0;
     const text = await hub.settleUiTree(agent, device);
     expect(sleeps).toEqual([400]);
-    expect(text).toContain('2. Button "Help"');
+    expect(text).toContain('2 "Help"');
     await hub.tapElement(agent, undefined, 2);
   });
 

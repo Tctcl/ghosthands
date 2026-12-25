@@ -1,5 +1,6 @@
 import type { ConnectedAgent } from "../../shared/agents.js";
 import type { CursorLook } from "../../shared/cursors.js";
+import type { AgentUsage } from "../../shared/tokens.js";
 
 /** What the bearer token of a request identifies. Named tokens fix the name and colour. */
 export type TokenIdentity =
@@ -18,6 +19,10 @@ export interface AgentSession {
   verified?: boolean;
   /** True when set_nickname must not rename this session. */
   nameLocked?: boolean;
+  /** The client asked for every tool up front instead of the short list. */
+  allTools?: boolean;
+  /** What it exchanged with Ghosthands so far. */
+  usage?: AgentUsage;
   /** True after the user disconnects this session in the window. */
   ended?: boolean;
 }
@@ -73,5 +78,6 @@ export function connectedAgents(sessions: Iterable<AgentSession>): ConnectedAgen
     slot: session.slot,
     ...(session.look === undefined ? {} : { look: session.look }),
     ...(session.verified === true ? { verified: true } : {}),
+    ...(session.usage === undefined ? {} : { usage: session.usage }),
   }));
 }

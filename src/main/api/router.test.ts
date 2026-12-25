@@ -317,7 +317,7 @@ describe("script API action endpoints", () => {
     expect(response.status).toBe(200);
     const body = (await response.json()) as { device: { serial: string }; ui_tree: string };
     expect(body.device.serial).toBe("SERIAL1");
-    expect(body.ui_tree).toContain('1. Button "Sign in"');
+    expect(body.ui_tree).toContain('1 "Sign in"');
     expect(fixture.sleeps).toContain(400);
   });
 
