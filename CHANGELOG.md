@@ -1,5 +1,34 @@
 # Changelog
 
+## [0.1.0-alpha.6](https://github.com/Tctcl/ghosthands/compare/v0.1.0-alpha.5...v0.1.0-alpha.6) (2026-12-25)
+
+
+### Features
+
+* **agents:** find saved knowledge despite typos and other word forms ([4e6c506](https://github.com/Tctcl/ghosthands/commit/4e6c506651f8b873ceded286e82c7feb61d0ccab))
+* **agents:** learn ways through apps and replay routines ([be37573](https://github.com/Tctcl/ghosthands/commit/be375734bd79e941a7ad1bd881491349be04f812))
+* **agents:** let agents write helpers that run locked away ([9b15f2f](https://github.com/Tctcl/ghosthands/commit/9b15f2fee712be7b91e715fd9ff80323a01d48af))
+* **agents:** read chess boards and play moves in lichess ([b57e3f0](https://github.com/Tctcl/ghosthands/commit/b57e3f0764444ce3c67b2801a15e3ebbade7f999))
+* **agents:** read text in pictures and write down speech ([457c3e2](https://github.com/Tctcl/ghosthands/commit/457c3e2e76cd20c48376c78f080b4c3f45d1e2d8))
+* **agents:** read the screen in milliseconds ([e247bb0](https://github.com/Tctcl/ghosthands/commit/e247bb0eeac107f648c2edff29be8ce33c935bd5))
+* **agents:** read values and act through app adapters ([cee1a32](https://github.com/Tctcl/ghosthands/commit/cee1a324f1c15db7eb5d5029fb5bdaf6afbb85a7))
+* **agents:** remember what was learned about each app ([532e1f5](https://github.com/Tctcl/ghosthands/commit/532e1f51cfaec0749d5a2c7448f1486037eec141))
+* **agents:** style cursors and never act on a hidden screen ([95d55a1](https://github.com/Tctcl/ghosthands/commit/95d55a1c1a47c7f713b40d08c0845205bb0c8c74))
+* **agents:** use far fewer tokens and show what each agent used ([10b6933](https://github.com/Tctcl/ghosthands/commit/10b6933311787eba073d6a56bf6e8562fc6071ce))
+* **helpers:** show what runs in the background on each helper card ([526268a](https://github.com/Tctcl/ghosthands/commit/526268a6377b376dac2e2939d49958a09f17c014))
+* **ui:** fold repeated actions into one activity row ([ad13256](https://github.com/Tctcl/ghosthands/commit/ad1325641fd9ce76d6d5fd1eae803c1eed9e8a87))
+* **ui:** move activity to a sidebar and keep panels on their phone ([2bf0de5](https://github.com/Tctcl/ghosthands/commit/2bf0de5073bc50331d25714cc667d5d4abe2615e))
+* **ui:** record videos in the app ([bb1ea16](https://github.com/Tctcl/ghosthands/commit/bb1ea16eb265244ee4a6060d0b35dd7c58eb8f71))
+* **ui:** show everything about an app on one page ([0484095](https://github.com/Tctcl/ghosthands/commit/04840954c31b00879e9a00394aa788da9c299b24))
+* **ui:** turn the picture without turning the phone ([dedff16](https://github.com/Tctcl/ghosthands/commit/dedff16fbb1609780563aebe1c673ea2c8255fc9))
+
+
+### Bug Fixes
+
+* **agents:** answer from running watches and refuse look-alike lessons ([8bda870](https://github.com/Tctcl/ghosthands/commit/8bda870c2763ce3175c2b6b00003b7bc70585035))
+* **agents:** send idle cursors away and keep to the wait limit ([df4741e](https://github.com/Tctcl/ghosthands/commit/df4741eed5a60f0e412a50813700a9be29d4f1c0))
+* **ui:** always show the screen an agent opens ([8aa4ec6](https://github.com/Tctcl/ghosthands/commit/8aa4ec67472250757eb512d06aeb37c3cb59addf))
+
 ## [0.1.0-alpha.5](https://github.com/Tctcl/ghosthands/compare/v0.1.0-alpha.4...v0.1.0-alpha.5) (2026-12-24)
 
 
