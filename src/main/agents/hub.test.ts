@@ -572,6 +572,41 @@ describe("AgentHub", () => {
     await hub.tapElement(agent, undefined, 1);
   });
 
+  it("taps nothing when the screen changed since the agent's list, and shows the new one", async () => {
+    let xml = ONE_BUTTON_DUMP;
+    const { hub, agent, inputs } = setup({ adb: (args) => (args.includes("uiautomator") ? xml : undefined) });
+    await hub.uiTree(agent, undefined);
+    xml = ONE_BUTTON_DUMP.replace('text="Sign in"', 'text="Delete account"');
+    await expect(hub.tapElement(agent, undefined, 1)).rejects.toThrow(/nothing was tapped[^]*1 "Delete account"/);
+    expect(inputs).toEqual([]);
+    // The agent has seen the new list now, so its numbers count.
+    await hub.tapElement(agent, undefined, 1);
+    expect(inputs).toHaveLength(2);
+  });
+
+  it("keeps the agent's numbers when it taps by name in between", async () => {
+    let xml = ONE_BUTTON_DUMP;
+    const { hub, agent, inputs } = setup({ adb: (args) => (args.includes("uiautomator") ? xml : undefined) });
+    await hub.uiTree(agent, undefined);
+    xml = ONE_BUTTON_DUMP.replace(
+      '<node index="0" text="Sign in"',
+      '<node index="1" text="Help" resource-id="" class="android.widget.Button" package="com.example" content-desc="" clickable="true" enabled="true" focused="false" scrollable="false" bounds="[100,100][980,300]" /><node index="0" text="Sign in"',
+    );
+    await hub.tapElementBySelector(agent, undefined, { text: "Help" });
+    inputs.length = 0;
+    await hub.tapElement(agent, undefined, 1);
+    expect(inputs[0]).toMatchObject({ action: "down", y: 1200 });
+  });
+
+  it("says the result is unknown when the connection drops during a tap", async () => {
+    const { hub, agent, screens, log } = setup();
+    screens.input = () => {
+      screens.isRunning = () => false;
+    };
+    await expect(hub.tap(agent, undefined, { x: 10, y: 10 })).rejects.toThrow(/may or may not have worked/);
+    expect(JSON.parse(log.at(-1) ?? "{}")).toMatchObject({ tool: "tap", ok: false });
+  });
+
   it("scrolls the screen in the opposite finger direction", async () => {
     const { hub, agent, inputs, log } = setup();
     await hub.scroll(agent, undefined, "down", "page");

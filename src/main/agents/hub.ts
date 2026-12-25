@@ -8,6 +8,7 @@ import {
   type CursorHat,
   type CursorLook,
 } from "../../shared/cursors.js";
+import { findAgain, type ListedElement } from "./listed.js";
 import { randomUUID } from "node:crypto";
 import type {
   ActivityEntry,
@@ -1014,6 +1015,16 @@ interface PendingConfirmation {
 }
 
 /** Tools that tell the map what they do themselves. Every other one makes the last tap's result unclear. */
+/** Input that can get lost halfway when the connection to the phone drops. */
+const INPUT_TOOLS: ReadonlySet<string> = new Set(["tap", "tap_element", "long_press", "swipe", "scroll", "type_text", "clear_text", "key"]);
+
+/** Repeating blindly could send a message or buy something twice. */
+function lostScreen(device: Device): AgentError {
+  return new AgentError(
+    `The connection to the screen of ${displayName(device)} dropped during this, so it may or may not have worked. Look at the screen with ui_tree before you do it again.`,
+  );
+}
+
 const MAPPED_TOOLS: ReadonlySet<string> = new Set(["tap", "tap_element", "key", "go_to"]);
 const MAX_WALK = 12;
 
@@ -1063,7 +1074,7 @@ export class AgentHub {
   /** Last wakefulness check by serial, kept briefly so control actions stay cheap. */
   private readonly wakeCache = new Map<string, { readonly asleep: boolean; readonly at: number }>();
   /** Elements from each agent's latest ui_tree call, keyed by nickname, serial and display. */
-  private readonly uiElements = new Map<string, readonly Point[]>();
+  private readonly uiElements = new Map<string, readonly ListedElement[]>();
   /** Open rooms by room id. A fallback room's effective display is the main screen. */
   private readonly rooms = new Map<string, Room>();
   /** Virtual displays started as extra screens, keyed by Ghosthands display id. */
@@ -2076,7 +2087,7 @@ export class AgentHub {
     }
     const deviceSize = read.size ?? size;
     const listing = formatUiTreeListing(read.nodes, deviceSize, size);
-    this.uiElements.set(elementKey(agent.nickname, device.serial, display), listing.centres);
+    this.uiElements.set(elementKey(agent.nickname, device.serial, display), uiTreeElementsFrom(read.nodes, deviceSize, listing.centres));
     return { steps, text: listing.text };
   }
 
@@ -4502,7 +4513,7 @@ export class AgentHub {
       "find_element",
       { ...selector },
       async (device, activeDisplay) => {
-        const snapshot = await this.readUiSnapshot(agent, device, activeDisplay);
+        const snapshot = await this.readUiSnapshot(device, activeDisplay);
         const elements = findElementsInNodes(snapshot.nodes, selector, snapshot.deviceSize, snapshot.size);
         return { device, size: snapshot.size, found: elements.length > 0, elements };
       },
@@ -4533,7 +4544,7 @@ export class AgentHub {
         let slept = 0;
         for (;;) {
           this.assertNotPaused(agent);
-          const snapshot = await this.readUiSnapshot(agent, device, activeDisplay);
+          const snapshot = await this.readUiSnapshot(device, activeDisplay);
           const elements = findElementsInNodes(snapshot.nodes, selector, snapshot.deviceSize, snapshot.size);
           if (elements.length > 0) {
             return { device, size: snapshot.size, found: true, elements };
@@ -4649,12 +4660,13 @@ export class AgentHub {
     device: Device,
     display: string = MAIN_DISPLAY,
   ): Promise<{ text: string; size: Size; elements: readonly UiTreeElement[] }> {
-    const snapshot = await this.readUiSnapshot(agent, device, display);
+    const snapshot = await this.readUiSnapshot(device, display);
+    // Only a list the agent gets to see may change what its numbers mean.
+    this.uiElements.set(elementKey(agent.nickname, device.serial, display), snapshot.elements);
     return { text: snapshot.text, size: snapshot.size, elements: snapshot.elements };
   }
 
   private async readUiSnapshot(
-    agent: AgentSession,
     device: Device,
     display: string = MAIN_DISPLAY,
   ): Promise<{
@@ -4672,7 +4684,6 @@ export class AgentHub {
     const { nodes, size: deviceSize } = read;
     if (deviceSize === undefined) throw new AgentError("The UI tree was empty. Use a screenshot instead.");
     const listing = formatUiTreeListing(nodes, deviceSize, size);
-    this.uiElements.set(elementKey(agent.nickname, device.serial, display), listing.centres);
     return {
       size,
       deviceSize,
@@ -4735,15 +4746,21 @@ export class AgentHub {
         if (elements === undefined) {
           throw new AgentError("There is no ui_tree for this device yet. Call ui_tree first, then pass an element number to tap_element.");
         }
-        const at = elements[index - 1];
-        if (at === undefined) {
+        if (elements[index - 1] === undefined) {
           throw new AgentError(
             elements.length === 0
               ? "The latest ui_tree found no elements on this device. Call ui_tree again, or use a screenshot."
               : `Element ${index} is not in the latest ui_tree for ${displayName(device)}, which has ${elements.length} element${elements.length === 1 ? "" : "s"}. Call ui_tree again and use a number from the new list.`,
           );
         }
-        await this.tapPoint(agent, device, activeDisplay, at);
+        // The screen may have changed since the agent looked: a popup, a toast, or the user.
+        const now = await this.readUiSnapshot(device, activeDisplay);
+        const found = findAgain(elements, index, now.elements);
+        if (found === undefined) {
+          this.uiElements.set(elementKey(agent.nickname, device.serial, activeDisplay), now.elements);
+          throw new AgentError(`The screen changed since your last ui_tree, so nothing was tapped. This is on it now:\n${now.text}`);
+        }
+        await this.tapPoint(agent, device, activeDisplay, found);
         return device;
       },
       display === undefined ? undefined : { display },
@@ -4767,7 +4784,7 @@ export class AgentHub {
       "tap_element",
       { ...selector },
       async (device, activeDisplay) => {
-        const snapshot = await this.readUiSnapshot(agent, device, activeDisplay);
+        const snapshot = await this.readUiSnapshot(device, activeDisplay);
         const found = findElementsInNodes(snapshot.nodes, selector, snapshot.deviceSize, snapshot.size);
         const first = found[0];
         if (first === undefined) {
@@ -5758,6 +5775,8 @@ export class AgentHub {
     if (capability === "control" && (tool === "scroll" || tool === "swipe")) this.mapRecorder?.scrolled(device.serial);
     else if (capability === "control" && !MAPPED_TOOLS.has(tool)) this.mapRecorder?.interrupt(device.serial);
     let ok = false;
+    // Set once input is about to go out to a running screen.
+    let sending = false;
     let summary = summarize(tool, args);
     let picture: Uint8Array | undefined;
     try {
@@ -5771,13 +5790,18 @@ export class AgentHub {
             // A screen can run on without a picture, for example after the window reloaded. Show it again first.
             if (capability === "control" && this.isRunning(device.serial, display)) await this.openIfNotVisible(device.serial, display);
             if (capability === "control" && options?.wake !== false) await this.wakeIfAsleep(device.serial, display);
+            sending = INPUT_TOOLS.has(tool) && this.isRunning(device.serial, display);
             return work(device, display);
           })
         : await work(device, display);
+      if (sending && !this.isRunning(device.serial, display)) throw lostScreen(device);
       ok = options?.ok === undefined ? true : options.ok(result);
       if (options?.summary !== undefined) summary = options.summary(result);
       if (ok && options?.picture !== undefined) picture = options.picture(result);
       return result;
+    } catch (error) {
+      if (sending && !this.isRunning(device.serial, display)) throw lostScreen(device);
+      throw error;
     } finally {
       this.record(agent, device, tool, summary, ok, display, picture);
     }

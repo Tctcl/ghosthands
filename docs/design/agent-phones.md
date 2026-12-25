@@ -1,0 +1,54 @@
+# A phone of its own for every agent
+
+Status: direction agreed 2026-12-25 for alpha 7. The checks under "Safer taps" are built, the
+rest is not.
+
+An agent gets a phone the way a new colleague does: it is theirs to use, and everyone can see
+what they do with it. Your own phone stays yours.
+
+This works for any agent that speaks MCP. Nothing is made for one agent only. The ones to make
+really nice are Claude Code, Codex, OpenCode and Gemini CLI.
+
+## Giving an agent a phone
+
+- Pick a spare phone or an emulator and choose **Give to an agent**. That agent may then look at
+  and control it without asking each time, and it can't use any other phone.
+- Camera, microphone, notifications, files and clipboard stay separate switches, off at first.
+- Things that always need a click, such as pairing a phone, still need one.
+- You can take the phone back at any time. That stops the agent at its next step.
+- Other agents don't get to use the phone while it is given away, unless you allow it.
+- An agent without a serial in its call gets its own phone, so it never has to choose.
+
+A phone can only be given to an agent that Ghosthands recognises again. Today most agents share
+one token and are told apart by a name they choose themselves, which another agent could copy.
+So adding Ghosthands to an agent from the app should create a token for that agent alone.
+
+## Easy for common agents
+
+- One click adds Ghosthands to Claude Code, Codex, OpenCode, Gemini CLI, Cursor and VS Code. This
+  exists. New: each gets its own token, name and colour, and the same window offers a phone.
+- A check after adding: did the agent connect, and does it see the tools?
+- Each of the four is tested with the same small job, and the guide says what was tested.
+
+## Safer taps
+
+- **Numbers from an old list.** `tap_element` with a number looks at the screen again. If it is
+  another screen, or it isn't certain which element was meant, nothing is tapped and the agent
+  gets the new list. The app does this, so agents spend no tokens on it. Built.
+- **Lost connection.** If the screen's connection drops during a tap, the agent is told that the
+  result is unknown and to look first. Built.
+- Taps by position are not checked, because games need them fast.
+
+## Watching from elsewhere
+
+The server stays on `127.0.0.1`. An agent program with its own remote access can show the helper
+card and a pause button in its window. To try: the card as an MCP App, a small page that travels
+with a tool's answer. It must never carry a phone's picture without a separate yes.
+
+## Later
+
+- Running without a desktop window, on a small home server. The rule that nothing happens unseen
+  needs a new answer first: who sees it when there is no window?
+- Emulators on a server: some apps refuse them, and the licence for Google Play services there is
+  unclear. A cheap real phone is the better start.
+- Shared knowledge between people moves to alpha 8.
