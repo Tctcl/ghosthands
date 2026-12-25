@@ -162,6 +162,8 @@ export function Sidebar({
   onOpenWorkspace,
   onOpenScreen,
   currentPage,
+  activityOpen,
+  onToggleActivity,
   agentOpen,
   agentState,
   keysFor,
@@ -181,6 +183,8 @@ export function Sidebar({
   /** Puts a screen on the canvas. Resolves to an error message when it could not start. */
   readonly onOpenScreen: (screen: DeviceScreenOption) => Promise<string | undefined>;
   readonly currentPage: string;
+  readonly activityOpen: boolean;
+  readonly onToggleActivity: () => void;
   readonly agentOpen: boolean;
   /** The sidebar's agent is working, or waits for an answer. Shown even while its sidebar is closed. */
   readonly agentState: "idle" | "working" | "waiting";
@@ -282,6 +286,20 @@ export function Sidebar({
             </span>
             <span className="rail-label">Macros</span>
           </button>
+          {currentPage === "canvas" && (
+            <button
+              type="button"
+              className={activityOpen ? "rail-btn is-current" : "rail-btn"}
+              aria-pressed={activityOpen}
+              title={activityOpen ? "Hide the activity list" : "Show the activity list"}
+              onClick={onToggleActivity}
+            >
+              <span className="rail-icon-wrap">
+                <Icon name="timeline" />
+              </span>
+              <span className="rail-label">Activity</span>
+            </button>
+          )}
           <button
             type="button"
             className={agentOpen ? "rail-btn is-current" : "rail-btn"}

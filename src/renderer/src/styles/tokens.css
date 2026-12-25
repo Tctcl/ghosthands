@@ -14,6 +14,8 @@
   --agent-2: #ffc65c;
   --agent-3: #ff8fb8;
   --agent-4: #7cc8ff;
+  --agent-5: #c0a8ff;
+  --agent-6: #c5e86c;
   --on-agent: #0f1115;
   --live: #ff6b6b;
   --focus: var(--ecto);
@@ -30,7 +32,8 @@
   --on-lantern: #0f1115;
   --topbar-h: 56px;
   --sidebar-rail-w: 72px;
-  --timeline-h: 148px;
+  --activity-w: 280px;
+  --activity-min-w: 52px;
 }
 [data-theme="light"] {
   color-scheme: light;
@@ -47,6 +50,8 @@
   --agent-2: #8a5a00;
   --agent-3: #9b2f5e;
   --agent-4: #1d5fa0;
+  --agent-5: #5f43ad;
+  --agent-6: #4a6100;
   --on-agent: #ffffff;
   --live: #b3261e;
   --focus: var(--ecto);

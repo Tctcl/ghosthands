@@ -4,6 +4,7 @@ import type { DeviceLook } from "../../shared/looks.js";
 import { defaultDeviceLook, deviceColorValue } from "../../shared/looks.js";
 import { EvidenceViewer } from "./evidence/EvidenceViewer";
 import { Icon } from "./Icons";
+import type { ActivityView } from "./layout";
 import { lookIcon } from "./lookUtils";
 import {
   actorOf,
@@ -24,16 +25,19 @@ function resultLabel(entry: ActivityEntry): string {
   return "ok";
 }
 
-/** The bottom activity strip: newest first, filters by actor, collapses to one line. */
+/**
+ * The activity list at the right edge, newest first. It shrinks to a rail with one mark per action, or
+ * hides. Agents stay visible on the screens either way, through their cursors and badges.
+ */
 export function ActivityTimeline({
   activity,
-  collapsed,
-  onToggleCollapse,
+  view,
+  onView,
   lookFor,
 }: {
   readonly activity: readonly ActivityEntry[];
-  readonly collapsed: boolean;
-  readonly onToggleCollapse: () => void;
+  readonly view: ActivityView;
+  readonly onView: (view: ActivityView) => void;
   readonly lookFor?: ((serial: string, deviceName: string) => DeviceLook) | undefined;
 }) {
   const [filter, setFilter] = useState<TimelineFilter>("all");
@@ -41,7 +45,6 @@ export function ActivityTimeline({
   const [clearing, setClearing] = useState(false);
   const [clearStatus, setClearStatus] = useState<string>();
   const rows = filterTimeline(activity, filter);
-  const latest = activity[0];
   const hasPictures = activity.some((entry) => entry.hasPicture === true);
 
   const clearPictures = (): void => {
@@ -63,124 +66,112 @@ export function ActivityTimeline({
   const deviceLook = (entry: ActivityEntry): DeviceLook =>
     lookFor?.(entry.serial, entry.deviceName) ?? defaultDeviceLook(entry.serial, entry.deviceName, "android");
 
+  const viewer = viewerEntry !== undefined && (
+    <EvidenceViewer entry={viewerEntry} activity={activity} onNavigate={setViewerEntry} onClose={() => setViewerEntry(undefined)} />
+  );
+  const actorColor = (entry: ActivityEntry): string => (actorOf(entry) === "you" ? "var(--ink)" : `var(--agent-${entry.slot})`);
+
+  if (view === "hidden") return <>{viewer}</>;
+
+  if (view === "minimal") {
+    return (
+      <aside className="shell-timeline" data-view="minimal" data-tour="timeline" aria-label="Activity">
+        <div className="tl-min-head">
+          <button type="button" className="icon-btn sm" aria-label="Show the full activity list" title="Show the full activity list" onClick={() => onView("full")}>
+            <Icon name="chevron" size="sm" className="to-left" />
+          </button>
+        </div>
+        <div className="tl-min-list" role="log" aria-label="Recent actions">
+          {activity.slice(0, 40).map((entry, index) => {
+            const text = `${timelineActorLabel(entry)}: ${readableAction(entry)}${entry.ok ? "" : ` (${resultLabel(entry).toLowerCase()})`}`;
+            return (
+              <button key={`${entry.time}-${index}`} type="button" className="tl-min-row" aria-label={text} title={text} onClick={() => onView("full")}>
+                <span className={entry.ok ? "tl-min-dot ok" : "tl-min-dot"} style={{ color: actorColor(entry) }} />
+                {formatTimelineTime(entry.time).slice(0, 5)}
+              </button>
+            );
+          })}
+        </div>
+        {viewer}
+      </aside>
+    );
+  }
+
   return (
-    <footer
-      className="shell-timeline"
-      aria-label="Activity timeline"
-      data-collapsed={collapsed ? "true" : "false"}
-      data-tour="timeline"
-    >
-      <div className="timeline-head">
+    <aside className="shell-timeline" data-view="full" data-tour="timeline" aria-label="Activity">
+      <header className="timeline-head">
+        <h2 className="timeline-title">Activity</h2>
+        <button type="button" className="icon-btn sm" aria-label="Shrink the activity list" title="Shrink" onClick={() => onView("minimal")}>
+          <Icon name="chevron" size="sm" className="to-right" />
+        </button>
         <button
           type="button"
-          className="timeline-toggle"
-          aria-expanded={!collapsed}
-          aria-label={collapsed ? "Expand activity timeline" : "Collapse activity timeline"}
-          title={collapsed ? "Expand activity timeline" : "Collapse activity timeline"}
-          onClick={onToggleCollapse}
+          className="icon-btn sm"
+          aria-label="Hide the activity list"
+          title="Hide. Open it again from the left edge."
+          onClick={() => onView("hidden")}
         >
-          <span className="timeline-title">Activity</span>
-          <Icon name="chevron" size="xs" className={collapsed ? "flip" : undefined} />
+          <Icon name="x" size="sm" />
         </button>
-
-        {collapsed && (
-          <span className="timeline-preview small muted">
-            {latest === undefined
-              ? "No activity yet. Actions from you, agents and scripts appear here."
-              : `${formatTimelineTime(latest.time)} · ${timelineActorLabel(latest)} · ${readableAction(latest)}`}
-          </span>
+      </header>
+      <div className="tl-filters" role="group" aria-label="Filter activity">
+        {TIMELINE_FILTERS.map((item) => (
+          <button key={item} type="button" className="tl-filter" aria-pressed={filter === item} onClick={() => setFilter(item)}>
+            {TIMELINE_FILTER_LABELS[item]}
+          </button>
+        ))}
+      </div>
+      <div className="tl-list" role="log" aria-label="Recent actions" aria-live="polite">
+        {rows.length === 0 ? (
+          <p className="small muted tl-empty">{timelineEmptyMessage(filter)}</p>
+        ) : (
+          rows.slice(0, 60).map((entry, index) => {
+            const look = deviceLook(entry);
+            const waiting = entry.paused === true || entry.held === true;
+            return (
+              <div key={`${entry.time}-${entry.agentName}-${index}`} className="tl-row">
+                <span className="tl-action">
+                  {readableAction(entry)}
+                  {entry.display !== undefined && entry.display !== "main" && entry.display !== "switch-screen" && (
+                    <span className="tl-display"> · {entry.display}</span>
+                  )}
+                </span>
+                <span className="tl-meta">
+                  <span className="tl-time">{formatTimelineTime(entry.time)}</span>
+                  <span className="tl-actor" style={{ color: actorColor(entry) }}>
+                    {timelineActorLabel(entry)}
+                  </span>
+                  <span className="tl-device-icon" style={{ color: deviceColorValue(look.color) }}>
+                    <Icon name={lookIcon(look.icon)} size="xs" />
+                  </span>
+                  <span className="tl-device">{look.nickname === "" ? entry.deviceName : look.nickname}</span>
+                  {(waiting || !entry.ok) && <span className={waiting ? "tl-result held" : "tl-result failed"}>{resultLabel(entry)}</span>}
+                </span>
+                {entry.hasPicture === true && entry.id !== undefined && (
+                  <button type="button" className="btn xs" onClick={() => setViewerEntry(entry)}>
+                    Show what it saw
+                  </button>
+                )}
+              </div>
+            );
+          })
         )}
-
-        {!collapsed && (
-          <div className="tl-filters" role="group" aria-label="Filter activity">
-            {TIMELINE_FILTERS.map((item) => (
-              <button
-                key={item}
-                type="button"
-                className="tl-filter"
-                aria-pressed={filter === item}
-                onClick={() => setFilter(item)}
-              >
-                {TIMELINE_FILTER_LABELS[item]}
-              </button>
-            ))}
-          </div>
-        )}
-
-        <span className="tl-head-actions">
-          {clearStatus !== undefined && (
-            <span className="small muted tl-clear-status" role="status">
-              {clearStatus}
-            </span>
-          )}
+      </div>
+      {(hasPictures || clearStatus !== undefined) && (
+        <footer className="tl-foot">
           {hasPictures && (
-            <button type="button" className="btn xs tl-clear" disabled={clearing} onClick={clearPictures}>
+            <button type="button" className="btn xs" disabled={clearing} onClick={clearPictures}>
               {clearing ? "Clearing" : "Clear pictures"}
             </button>
           )}
-        </span>
-      </div>
-
-      {!collapsed && (
-        <div className="tl-list" role="log" aria-label="Recent actions" aria-live="polite">
-          {rows.length === 0 ? (
-            <p className="small muted tl-empty">{timelineEmptyMessage(filter)}</p>
-          ) : (
-            rows.slice(0, 40).map((entry, index) => {
-              const actor = actorOf(entry);
-              const look = deviceLook(entry);
-              const result = resultLabel(entry);
-              const actorColor = actor === "you" ? "var(--ink)" : `var(--agent-${entry.slot})`;
-              const resultClass =
-                entry.paused === true || entry.held === true
-                  ? "tl-result held"
-                  : entry.ok
-                    ? "tl-result"
-                    : "tl-result failed";
-              return (
-                <div key={`${entry.time}-${entry.agentName}-${index}`} className="tl-row">
-                  <span className="tl-time code">{formatTimelineTime(entry.time)}</span>
-                  <span className="tl-actor" style={{ color: actorColor }}>
-                    {timelineActorLabel(entry)}
-                  </span>
-                  <span className="tl-action">
-                    <span className="tl-action-text">
-                      {readableAction(entry)}
-                      {entry.display !== undefined && entry.display !== "main" && entry.display !== "switch-screen" && (
-                        <span className="tl-display"> · {entry.display}</span>
-                      )}
-                    </span>
-                    {entry.hasPicture === true && entry.id !== undefined && (
-                      <button
-                        type="button"
-                        className="btn xs tl-evidence-btn"
-                        onClick={() => setViewerEntry(entry)}
-                      >
-                        Show what it saw
-                      </button>
-                    )}
-                  </span>
-                  <span className="tl-device">
-                    <span className="tl-device-icon" style={{ color: deviceColorValue(look.color) }}>
-                      <Icon name={lookIcon(look.icon)} size="xs" />
-                    </span>
-                    <span className="tl-device-name">{look.nickname === "" ? entry.deviceName : look.nickname}</span>
-                  </span>
-                  <span className={resultClass}>{result}</span>
-                </div>
-              );
-            })
+          {clearStatus !== undefined && (
+            <span className="small muted" role="status">
+              {clearStatus}
+            </span>
           )}
-        </div>
+        </footer>
       )}
-      {viewerEntry !== undefined && (
-        <EvidenceViewer
-          entry={viewerEntry}
-          activity={activity}
-          onNavigate={setViewerEntry}
-          onClose={() => setViewerEntry(undefined)}
-        />
-      )}
-    </footer>
+      {viewer}
+    </aside>
   );
 }

@@ -3,9 +3,12 @@ import type { ModeStorage } from "./modes";
 export type Theme = "dark" | "light";
 export type MotionPreference = "system" | "reduced";
 
+/** How much of the activity list at the right edge shows. */
+export type ActivityView = "full" | "minimal" | "hidden";
+
 export interface LayoutState {
   readonly panelHidden: boolean;
-  readonly timelineCollapsed: boolean;
+  readonly activityView: ActivityView;
   readonly rotated: boolean;
   readonly theme: Theme;
   readonly motion: MotionPreference;
@@ -15,7 +18,7 @@ export const LAYOUT_STORAGE_KEY = "ghosthands.layout";
 
 export const DEFAULT_LAYOUT: LayoutState = {
   panelHidden: false,
-  timelineCollapsed: false,
+  activityView: "full",
   rotated: false,
   theme: "dark",
   motion: "system",
@@ -24,8 +27,7 @@ export const DEFAULT_LAYOUT: LayoutState = {
 export type LayoutAction =
   | { readonly type: "toggle-panel" }
   | { readonly type: "set-panel"; readonly hidden: boolean }
-  | { readonly type: "toggle-timeline" }
-  | { readonly type: "set-timeline"; readonly collapsed: boolean }
+  | { readonly type: "set-activity"; readonly view: ActivityView }
   | { readonly type: "toggle-rotate" }
   | { readonly type: "reset-stage" }
   | { readonly type: "set-theme"; readonly theme: Theme }
@@ -37,10 +39,8 @@ export function layoutReducer(state: LayoutState, action: LayoutAction): LayoutS
       return { ...state, panelHidden: !state.panelHidden };
     case "set-panel":
       return { ...state, panelHidden: action.hidden };
-    case "toggle-timeline":
-      return { ...state, timelineCollapsed: !state.timelineCollapsed };
-    case "set-timeline":
-      return { ...state, timelineCollapsed: action.collapsed };
+    case "set-activity":
+      return { ...state, activityView: action.view };
     case "toggle-rotate":
       return { ...state, rotated: !state.rotated };
     case "reset-stage":
@@ -56,6 +56,13 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+function parseActivityView(value: Record<string, unknown>): ActivityView {
+  const view = value["activityView"];
+  if (view === "full" || view === "minimal" || view === "hidden") return view;
+  // Saved while the list was a strip at the bottom that could only collapse.
+  return value["timelineCollapsed"] === true ? "minimal" : DEFAULT_LAYOUT.activityView;
+}
+
 /** Reads a saved layout, keeping defaults for any missing or malformed field. */
 export function parseLayout(raw: string | null | undefined): LayoutState {
   if (raw === null || raw === undefined || raw.trim() === "") return DEFAULT_LAYOUT;
@@ -68,8 +75,7 @@ export function parseLayout(raw: string | null | undefined): LayoutState {
   if (!isRecord(value)) return DEFAULT_LAYOUT;
   return {
     panelHidden: typeof value["panelHidden"] === "boolean" ? value["panelHidden"] : DEFAULT_LAYOUT.panelHidden,
-    timelineCollapsed:
-      typeof value["timelineCollapsed"] === "boolean" ? value["timelineCollapsed"] : DEFAULT_LAYOUT.timelineCollapsed,
+    activityView: parseActivityView(value),
     rotated: typeof value["rotated"] === "boolean" ? value["rotated"] : DEFAULT_LAYOUT.rotated,
     theme: value["theme"] === "light" ? "light" : "dark",
     motion: value["motion"] === "reduced" ? "reduced" : "system",

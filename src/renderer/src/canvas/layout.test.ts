@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   addPanel,
   clampGrid,
+  followConnection,
   DEFAULT_GRID,
   DEFAULT_ROOM_LAYOUT,
   loadRoomLayout,
@@ -408,5 +409,24 @@ describe("per-room storage", () => {
     };
     expect(loadRoomLayout(broken, "studio")).toEqual(DEFAULT_ROOM_LAYOUT);
     expect(() => saveRoomLayout(broken, "studio", addPanel(DEFAULT_ROOM_LAYOUT, PIXEL))).not.toThrow();
+  });
+});
+
+describe("followConnection", () => {
+  const usb = displayScreenRef("PIXEL", "main", "Pixel 7 Pro");
+  const wifi = displayScreenRef("adb-PIXEL-x._adb-tls-connect._tcp", "main", "Pixel 7 Pro");
+  const isUsb = (deviceKey: string) => deviceKey === "PIXEL";
+
+  it("keeps the panel's place when the phone comes back over Wi-Fi", () => {
+    const layout: RoomLayout = { grid: DEFAULT_GRID, panels: [panel("a", usb, 0, 0, 3, 3, true)], selectedId: "a" };
+    const moved = followConnection(layout, isUsb, wifi.deviceKey);
+    expect(moved.panels).toEqual([panel("a", wifi, 0, 0, 3, 3, true)]);
+    expect(moved.selectedId).toBe("a");
+  });
+
+  it("drops the old panel when the new connection already has one, and leaves other phones alone", () => {
+    const panels = [panel("a", usb, 0, 0, 3, 3), panel("b", wifi, 3, 0, 1, 2), panel("c", SWITCH, 3, 2, 1, 1)];
+    const moved = followConnection({ grid: DEFAULT_GRID, panels }, isUsb, wifi.deviceKey);
+    expect(moved.panels.map((item) => item.id)).toEqual(["b", "c"]);
   });
 });

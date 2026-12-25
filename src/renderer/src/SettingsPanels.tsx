@@ -683,7 +683,7 @@ export function PrivacySettings({
           <li>Typed text is never written to the log, only its length, such as typed 12 characters.</li>
           <li>Clipboard and notification contents are never written to the log. The PC clipboard is never exposed to agents.</li>
           <li>File contents are never written to the log, only the file name and direction.</li>
-          <li>The Activity timeline in the window shows recent entries from this run; the file on disk stays until cleared.</li>
+          <li>The activity list in the window shows recent entries from this run; the file on disk stays until cleared.</li>
         </ul>
       </div>
       <div className="settings-card">

@@ -435,6 +435,27 @@ export function setGridSize(layout: RoomLayout, cols: number, rows: number): Roo
   };
 }
 
+/**
+ * Moves a phone's panels to the connection it uses now. Switching between USB and Wi-Fi changes the
+ * serial, and the old panel would otherwise stay behind, empty and in the way.
+ */
+export function followConnection(
+  layout: RoomLayout,
+  isOldConnection: (deviceKey: string) => boolean,
+  serial: string,
+): RoomLayout {
+  let next = layout;
+  for (const panel of layout.panels) {
+    const { screen } = panel;
+    if (screen.deviceKey === serial || !screen.id.startsWith(`${screen.deviceKey}#`) || !isOldConnection(screen.deviceKey)) continue;
+    const id = `${serial}${screen.id.slice(screen.deviceKey.length)}`;
+    next = next.panels.some((other) => other.screen.id === id)
+      ? removePanel(next, panel.id)
+      : replacePanel(next, panel.id, { ...panel, screen: { ...screen, id, deviceKey: serial } });
+  }
+  return next;
+}
+
 /** Changes which screen a panel shows, keeping its place and size. */
 export function setPanelScreen(layout: RoomLayout, panelId: string, screen: ScreenRef): RoomLayout {
   const panel = findPanel(layout, panelId);

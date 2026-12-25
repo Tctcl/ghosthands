@@ -198,6 +198,17 @@ export function App() {
   useEffect(() => {
     void refreshLooks();
   }, [serialKey, refreshLooks]);
+  // A phone that comes back over another connection takes over the panels it had.
+  useEffect(() => {
+    for (const device of visibleDevices) {
+      const phone = looks[device.serial]?.hardwareId;
+      if (phone === undefined || !isReady(device)) continue;
+      const isOldConnection = (key: string): boolean =>
+        (key === phone || looks[key]?.hardwareId === phone) &&
+        !devices.some((other) => other.serial === key && isReady(other));
+      roomRef.current.followConnection(isOldConnection, device.serial);
+    }
+  }, [visibleDevices, devices, looks, roomName]);
 
   const panelFor = (serial: string, display: string) =>
     roomRef.current.panels.find(
@@ -900,6 +911,8 @@ export function App() {
           onOpenScreen={openDeviceScreen}
           onOpenMacros={openMacros}
           currentPage={route.kind}
+          activityOpen={layout.activityView !== "hidden"}
+          onToggleActivity={() => onLayoutAction({ type: "set-activity", view: layout.activityView === "hidden" ? "full" : "hidden" })}
           agentOpen={agentOpen}
           agentState={
             acp.permissions.length > 0
@@ -1081,8 +1094,8 @@ export function App() {
         <ErrorBoundary scope="panel" label="activity">
           <ActivityTimeline
             activity={timelineEntries}
-            collapsed={layout.timelineCollapsed}
-            onToggleCollapse={() => onLayoutAction({ type: "toggle-timeline" })}
+            view={layout.activityView}
+            onView={(view) => onLayoutAction({ type: "set-activity", view })}
             lookFor={(serial, fallbackName) => {
               const device = devices.find((item) => item.serial === serial);
               return device === undefined

@@ -1,6 +1,7 @@
 import { useMemo, useSyncExternalStore } from "react";
 import {
   addPanel as addPanelToLayout,
+  followConnection as followConnectionInLayout,
   loadRoomLayout,
   movePanel as movePanelInLayout,
   removePanel as removePanelFromLayout,
@@ -28,6 +29,8 @@ export interface CanvasRoomActions {
   readonly resizePanel: (panelId: string, w: number, h: number) => void;
   readonly setPanelRect: (panelId: string, rect: CellRect) => void;
   readonly setGridSize: (cols: number, rows: number) => void;
+  /** Moves panels of a phone's old connection to its current serial. Starts nothing. */
+  readonly followConnection: (isOldConnection: (deviceKey: string) => boolean, serial: string) => void;
   readonly setPanelScreen: (panelId: string, screen: ScreenRef) => void;
 }
 
@@ -69,8 +72,11 @@ function createStore(roomId: string): RoomStore {
 
   const actions: CanvasRoomActions = {
     addPanel: (screen) => {
+      const wasStarted = startedScreens.has(screen.id);
       startedScreens.add(screen.id);
-      update(addPanelToLayout(layout, screen));
+      const next = addPanelToLayout(layout, screen);
+      // A restored panel that is already selected must still redraw, or it keeps asking to be started.
+      update(next === layout && !wasStarted ? { ...next } : next);
     },
     removePanel: (panelId) => update(removePanelFromLayout(layout, panelId)),
     select: (panelId) => update(selectPanelInLayout(layout, panelId)),
@@ -78,6 +84,7 @@ function createStore(roomId: string): RoomStore {
     resizePanel: (panelId, w, h) => update(resizePanelInLayout(layout, panelId, w, h)),
     setPanelRect: (panelId, rect) => update(setPanelRectInLayout(layout, panelId, rect)),
     setGridSize: (cols, rows) => update(setGridSizeInLayout(layout, cols, rows)),
+    followConnection: (isOldConnection, serial) => update(followConnectionInLayout(layout, isOldConnection, serial)),
     setPanelScreen: (panelId, screen) => {
       startedScreens.add(screen.id);
       update(setPanelScreenInLayout(layout, panelId, screen));
