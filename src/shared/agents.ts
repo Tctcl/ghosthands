@@ -172,6 +172,9 @@ export type AgentCapability =
   | "rescue"
   | "admin";
 
+/** What a tap that asks first would do: spend money, delete an account, or erase the phone's data. */
+export type RiskyKind = "buy" | "delete_account" | "erase";
+
 export interface PermissionPrompt {
   readonly id: string;
   /** The agent's nickname. */
@@ -185,6 +188,14 @@ export interface PermissionPrompt {
   readonly needsUserClick?: boolean;
   /** Plain title of the action when needsUserClick is true. */
   readonly requestTitle?: string;
+  /** Set when the click is for one tap on a risky button. The label is what the phone shows, so it can say anything. */
+  readonly tap?: {
+    readonly kind: RiskyKind;
+    readonly label: string;
+    readonly app: string;
+    /** The button is in the upper half of the screen, so the question belongs in the lower one. */
+    readonly high: boolean;
+  };
 }
 
 /** An agent's input, for drawing its cursor. Points are in video pixels. */

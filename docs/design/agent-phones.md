@@ -1,7 +1,7 @@
 # A phone of its own for every agent
 
 Status: direction agreed 2026-12-25 for alpha 7. Built so far: giving a phone,
-a token for each agent, and the checks under "Safer taps". Tried on a
+a token for each agent, the live view, risky actions, and the checks under "Safer taps". Tried on a
 Pixel 7 Pro with a scripted agent; not yet with one of the four agents below.
 
 An agent gets a phone the way a new colleague does: it is theirs to use, and everyone can see
@@ -35,9 +35,23 @@ shared token; pressing **Update** gives them their own.
 
 ## Risky actions
 
-Planned: before a tap that buys something or deletes an account, the agent's own phone asks you
-about exactly that tap. The hard part is to recognise such a button in any app, so this starts
-with a short list and doesn't promise to catch everything.
+Built, tried with a scripted agent on an emulator: before a tap that spends money, deletes an account
+or erases the phone, Ghosthands asks you about exactly that button. It names the button, the app and
+the phone, and the question leaves the button visible.
+
+- It asks every time, on every phone and for every agent, also on a phone you gave to one.
+- After your yes it looks at the screen again. If the button changed, nothing is tapped.
+- If you answer after the agent stopped waiting, your click still counts for two minutes, once.
+- It covers taps by position, by element and by long press, `go_to`, macros an agent runs, input sent to
+  several phones, and Enter on a button that has the focus.
+
+The check goes by the words on the button, in English, German, French and Spanish. It is a safety net,
+not a guarantee. It doesn't see:
+
+- buttons that are only a picture, or words it doesn't know,
+- swipes such as "slide to pay",
+- taps made by adapters and rules, because games need those fast,
+- phones where the fast screen reader doesn't run, for taps by position.
 
 ## Safer taps
 

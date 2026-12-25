@@ -205,6 +205,9 @@ Then the agent works on the **main screen** instead, and the UI says so.
   Opening the full app replaces it. An agent that was connected can't start an
   app the user closed. An AppImage has no fixed place, so agents there use the
   address and the app must be open.
+- **Risky taps** (`src/main/agents/risky.ts`): before a tap, the words under the
+  finger are compared with a short list for paying, deleting an account and
+  erasing the phone. A match needs a click from the user for that one tap.
 - **App adapters** (`src/shared/adapters`, `src/main/adapters`): one JSON file
   per app that says how to recognise its screens, where its values are and what
   its named actions do. While someone waits or a rule runs, the window cuts

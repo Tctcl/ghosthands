@@ -71,6 +71,25 @@ export function deviceSizeOf(nodes: readonly UiNode[]): Size | undefined {
   return width > 0 && height > 0 ? { width, height } : undefined;
 }
 
+/**
+ * The app of a web page that says nothing yet. Browsers only start listing a page's elements after someone
+ * asked for the first time, a moment later.
+ */
+export function silentWebPage(nodes: readonly UiNode[]): string | undefined {
+  const web = nodes.find((node) => node.visibleToUser && node.className.endsWith("WebView"));
+  if (web === undefined) return undefined;
+  const speaks = nodes.some(
+    (node) =>
+      node !== web &&
+      (node.text !== "" || node.description !== "") &&
+      node.bounds.left >= web.bounds.left &&
+      node.bounds.top >= web.bounds.top &&
+      node.bounds.right <= web.bounds.right &&
+      node.bounds.bottom <= web.bounds.bottom,
+  );
+  return speaks ? undefined : web.packageName;
+}
+
 /** Nodes worth showing an agent: visible on screen and they say something, have an id, or can be acted on. */
 export function isInteresting(node: UiNode, device: Size): boolean {
   if (!node.visibleToUser) return false;

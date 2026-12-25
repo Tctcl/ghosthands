@@ -1,6 +1,8 @@
 import { useId, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import type { PermissionAnswer, PermissionPrompt } from "../../../shared/agents.js";
 import { permissionChoices } from "../permissionChoices";
+import { riskyTapCopy } from "../riskyTap";
+import { useAppNames } from "../useAppNames";
 import { toViewNormalized, type QuarterTurn } from "../../../shared/screen.js";
 import type { AgentPoint } from "./useAgentPoints";
 
@@ -9,6 +11,7 @@ const PROMPT_ESTIMATE_HEIGHT = 156;
 const PROMPT_MARGIN = 8;
 
 function promptTitle(prompt: PermissionPrompt): string {
+  if (prompt.tap !== undefined) return `${prompt.agentName} wants to tap "${prompt.tap.label}".`;
   if (prompt.needsUserClick === true) {
     return `${prompt.agentName} needs your click: ${prompt.requestTitle ?? "an action"}.`;
   }
@@ -56,6 +59,7 @@ export function InlinePermissionPrompt({
   readonly onAnswer: (id: string, answer: PermissionAnswer) => void;
 }) {
   const titleId = useId();
+  const risky = riskyTapCopy(prompt, useAppNames(prompt.tap === undefined ? [] : [prompt.tap.app]));
   const promptRef = useRef<HTMLDivElement>(null);
   const [position, setPosition] = useState<{ readonly left: number; readonly top: number }>();
 
@@ -118,6 +122,7 @@ export function InlinePermissionPrompt({
       <p id={titleId} className="inline-prompt-title">
         {promptTitle(prompt)}
       </p>
+      {risky !== undefined && <p className="inline-prompt-body">{risky.body}</p>}
       <div className="inline-prompt-actions">
         {permissionChoices(prompt).map((choice) => (
           <button

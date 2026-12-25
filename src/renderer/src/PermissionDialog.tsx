@@ -1,6 +1,8 @@
 import { useEffect, useRef } from "react";
 import type { PermissionAnswer, PermissionPrompt } from "../../shared/agents.js";
 import { permissionChoices } from "./permissionChoices";
+import { riskyTapCopy } from "./riskyTap";
+import { useAppNames } from "./useAppNames";
 
 /** Asks the user before an agent sees or controls a device. Deny has focus, so Enter never grants by accident. */
 export function PermissionDialog({
@@ -31,15 +33,17 @@ export function PermissionDialog({
     dialog.addEventListener("keydown", onKeyDown);
     return () => dialog.removeEventListener("keydown", onKeyDown);
   }, []);
+  const names = useAppNames(prompt.tap === undefined ? [] : [prompt.tap.app]);
   const { title, body } =
-    prompt.needsUserClick === true
+    riskyTapCopy(prompt, names) ??
+    (prompt.needsUserClick === true
       ? {
           title: `${prompt.agentName} needs your click: ${prompt.requestTitle ?? "an action"}`,
           body: "This action needs a click from you every time. Ghosthands never remembers it, and the agent waits for your answer.",
         }
-      : promptCopy(prompt);
+      : promptCopy(prompt));
   return (
-    <div className="dialog-backdrop" role="presentation">
+    <div className={prompt.tap === undefined ? "dialog-backdrop" : `dialog-backdrop beside ${prompt.tap.high ? "low" : "high"}`} role="presentation">
       <div ref={dialogRef} className="dialog" role="alertdialog" aria-modal="true" aria-labelledby="permission-title">
         <div className="dialog-agent">
           <span className="swatch" style={{ background: `var(--agent-${prompt.slot})` }} />

@@ -535,3 +535,15 @@ button { font: inherit; color: inherit; }
 .rescue-panel-hint { margin: 0; padding-top: var(--space-2); border-top: 1px solid var(--line); }
 .rescue-result-error { grid-column: 1 / -1; margin: 0; }
 @media (max-width: 1080px) { .rescue-workspace { grid-template-columns: 1fr; overflow-y: auto; } .rescue-stage { min-height: 360px; } }
+
+/* A question about one button on the phone stays off that button, and leaves the screen readable. */
+.dialog-backdrop.beside {
+  padding: var(--space-4) 0;
+  background: color-mix(in srgb, var(--ground) 25%, transparent);
+}
+.dialog-backdrop.beside.low {
+  align-items: end;
+}
+.dialog-backdrop.beside.high {
+  align-items: start;
+}

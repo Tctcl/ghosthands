@@ -10,7 +10,7 @@ export interface PermissionChoice {
 export function permissionChoices(prompt: PermissionPrompt): readonly PermissionChoice[] {
   if (prompt.needsUserClick === true) {
     return [
-      { answer: "allow", label: "Allow this time", primary: true },
+      { answer: "allow", label: prompt.tap === undefined ? "Allow this time" : "Allow this tap", primary: true },
       { answer: "deny", label: "Deny", primary: false },
     ];
   }

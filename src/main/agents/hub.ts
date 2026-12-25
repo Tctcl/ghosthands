@@ -21,6 +21,7 @@ import type {
   NamedTokenInfo,
   NamedTokenResult,
   PermissionAnswer,
+  PermissionPrompt,
   RemoveAgentPermissionRequest,
   TokenStorage,
 } from "../../shared/agents.js";
@@ -181,8 +182,8 @@ import {
   type MapStore,
   type MapWay,
 } from "../adapters/maps.js";
-import type { ScreenReader, SettleOptions } from "../reader/screen-reader.js";
-import { deviceSizeOf, extractDumpXml, formatUiTreeListing, isInteresting, parseUiDump, type UiNode } from "../ui-tree.js";
+import type { ScreenRead, ScreenReader, SettleOptions } from "../reader/screen-reader.js";
+import { deviceSizeOf, extractDumpXml, formatUiTreeListing, isInteresting, parseUiDump, silentWebPage, type UiNode } from "../ui-tree.js";
 import { uriSchema, type SettingsPage } from "../validate.js";
 import {
   buildLogcatArgs,
@@ -212,6 +213,7 @@ import {
   type ScrollDirection,
 } from "./gestures.js";
 import { connectedAgents, nextSlot, slugNickname, uniqueNickname, type AgentSession } from "./identity.js";
+import { riskyFocus, riskyTapAt, type RiskyTap } from "./risky.js";
 import { PermissionBroker, type Answer, type Capability, type PermissionRequest } from "./permissions.js";
 import { waitForScreen } from "./screen-wait.js";
 import { SIGNATURE_LENGTH } from "../../shared/screen-signature.js";
@@ -1007,16 +1009,34 @@ export class AsyncMutex {
   }
 }
 
+/** The elements on a screen, and its size in the same pixels. */
+interface ScreenNow {
+  readonly nodes: readonly UiNode[];
+  readonly size: Size;
+}
+
 interface PendingPrompt {
   readonly resolve: (answer: Answer) => void;
   readonly request: PermissionRequest;
   readonly deviceName: string;
 }
 
+/** One click the agent needs. It stays open when the agent stops waiting, so a late answer still counts. */
 interface PendingConfirmation {
-  readonly resolve: (allow: boolean) => void;
+  readonly id: string;
+  /** The same request asked again joins the open question instead of adding another. */
+  readonly key: string;
+  readonly agentId: string;
   readonly agentName: string;
+  answer?: { readonly allow: boolean; readonly at: number };
+  wake: (() => void) | undefined;
 }
+
+const WEB_PAGE_WAKES_MS = 500;
+const WEB_PAGE_AGAIN_MS = 30_000;
+
+/** How long a click counts for an agent that wasn't waiting any more. */
+const LATE_CLICK_MS = 120_000;
 
 /** Tools that tell the map what they do themselves. Every other one makes the last tap's result unclear. */
 /** Input that can get lost halfway when the connection to the phone drops. */
@@ -1053,6 +1073,8 @@ export class AgentHub {
   private listening = false;
   private error: string | undefined;
   private readonly prompts = new Map<string, PendingPrompt>();
+  /** When a silent web page of an app last got a second look. */
+  private readonly webPagesWoken = new Map<string, number>();
   private readonly confirmations = new Map<string, PendingConfirmation>();
   private readonly captures = new Map<string, (result: CaptureResult) => void>();
   private readonly signatureCaptures = new Map<string, PendingSignatureCapture>();
@@ -1467,8 +1489,7 @@ export class AgentHub {
       }
       for (const [id, entry] of Array.from(this.confirmations.entries())) {
         if (entry.agentName !== nickname) continue;
-        this.confirmations.delete(id);
-        entry.resolve(false);
+        this.dropConfirmation(id);
       }
       this.questions.removeAgent(session.id);
       this.permissions.forgetAgent(session.nickname);
@@ -1612,6 +1633,7 @@ export class AgentHub {
     // Another session of the same named agent keeps what the user allowed.
     if (this.findByNickname(current.nickname) === undefined) this.permissions.forgetAgent(current.nickname);
     this.questions.removeAgent(current.id);
+    for (const [id, entry] of Array.from(this.confirmations.entries())) if (entry.agentId === current.id) this.dropConfirmation(id);
     this.abortFileTransfers(
       current.id,
       new AgentError("The agent disconnected before the file copy finished."),
@@ -1630,9 +1652,10 @@ export class AgentHub {
   answerPermission(id: string, answer: boolean | PermissionAnswer): void {
     const confirmation = this.confirmations.get(id);
     if (confirmation !== undefined) {
-      this.confirmations.delete(id);
-      const allow = typeof answer === "boolean" ? answer : answer !== "deny";
-      confirmation.resolve(allow);
+      if (confirmation.answer !== undefined) return;
+      confirmation.answer = { allow: typeof answer === "boolean" ? answer : answer !== "deny", at: this.now().getTime() };
+      this.deps.send({ kind: "permissionDone", id });
+      confirmation.wake?.();
       return;
     }
     const entry = this.prompts.get(id);
@@ -2161,6 +2184,7 @@ export class AgentHub {
       throw new AgentError(`The entry that led to "${destination}" isn't on this screen any more. Go on with ui_tree, and the new way is learned.`);
     }
     const p = toDevicePoint(point, read.size, video);
+    await this.askBeforeTap(agent, device, display, p, { nodes: read.nodes, size: read.size });
     this.mapRecorder?.before(device.serial, read.nodes, point);
     this.cursor(agent, device, display, "tap", [p], 0, label);
     await this.tapOnScreen(agent, device, display, p);
@@ -2886,39 +2910,16 @@ export class AgentHub {
     title: string,
     capability: Capability,
     serial?: string,
+    /** What exactly is asked for, so a late click can't count for something else. */
+    details = "",
   ): Promise<void> {
     this.assertNotPaused(agent);
     if (serial !== undefined) this.assertPhoneWritable(agent, this.pcDevice(serial), capability, actionId);
-    const promptSerial = serial ?? "pc";
-    const deviceName =
-      serial === undefined ? "this PC" : (this.names.get(serial) ?? serial);
-    const id = randomUUID();
-    const answer = await new Promise<"allow" | "deny" | "pending">((resolve) => {
-      const timer = setTimeout(() => {
-        this.confirmations.delete(id);
-        resolve("pending");
-      }, this.userClickWaitMs);
-      this.confirmations.set(id, {
-        resolve: (allow) => {
-          clearTimeout(timer);
-          resolve(allow ? "allow" : "deny");
-        },
-        agentName: agent.nickname,
-      });
-      this.deps.send({
-        kind: "permission",
-        prompt: {
-          id,
-          agentName: agent.nickname,
-          slot: agent.slot,
-          ...(agent.verified === true ? { verified: true } : {}),
-          serial: promptSerial,
-          deviceName,
-          capability,
-          needsUserClick: true,
-          requestTitle: title,
-        },
-      });
+    const answer = await this.askForClick(agent, JSON.stringify([actionId, serial, details]), {
+      serial: serial ?? "pc",
+      deviceName: serial === undefined ? "this PC" : (this.names.get(serial) ?? serial),
+      capability,
+      requestTitle: title,
     });
     if (answer === "allow") return;
     if (answer === "deny") {
@@ -2927,6 +2928,118 @@ export class AgentHub {
     throw new AgentError(
       `needs_user: ${title} needs a click from the user in Ghosthands (${actionId}). Ask the user to click it, then try again.`,
     );
+  }
+
+  /** Shows a question that is never remembered, and waits a while for the click. */
+  private async askForClick(
+    agent: AgentSession,
+    request: string,
+    prompt: Omit<PermissionPrompt, "id" | "agentName" | "slot" | "verified" | "needsUserClick">,
+  ): Promise<"allow" | "deny" | "pending"> {
+    const key = `${agent.id}\u0000${request}`;
+    let entry = Array.from(this.confirmations.values()).find((open) => open.key === key);
+    if (entry?.answer !== undefined && this.now().getTime() - entry.answer.at > LATE_CLICK_MS) {
+      this.confirmations.delete(entry.id);
+      entry = undefined;
+    }
+    if (entry === undefined) {
+      entry = { id: randomUUID(), key, agentId: agent.id, agentName: agent.nickname, wake: undefined };
+      this.confirmations.set(entry.id, entry);
+      this.deps.send({
+        kind: "permission",
+        prompt: {
+          id: entry.id,
+          agentName: agent.nickname,
+          slot: agent.slot,
+          ...(agent.verified === true ? { verified: true } : {}),
+          ...prompt,
+          needsUserClick: true,
+        },
+      });
+    }
+    const asked = entry;
+    if (asked.answer === undefined) {
+      await new Promise<void>((resolve) => {
+        const before = asked.wake;
+        const timer = setTimeout(resolve, this.userClickWaitMs);
+        asked.wake = () => {
+          clearTimeout(timer);
+          before?.();
+          resolve();
+        };
+      });
+    }
+    if (asked.answer === undefined) return "pending";
+    // One click is for one time, also when the same call waited twice.
+    if (!this.confirmations.delete(asked.id)) return "deny";
+    return asked.answer.allow ? "allow" : "deny";
+  }
+
+  /** Closes a question whose agent is gone. */
+  private dropConfirmation(id: string): void {
+    const entry = this.confirmations.get(id);
+    if (entry === undefined) return;
+    this.confirmations.delete(id);
+    entry.answer ??= { allow: false, at: this.now().getTime() };
+    this.deps.send({ kind: "permissionDone", id });
+    entry.wake?.();
+  }
+
+  /**
+   * Asks before a tap that would buy something, delete an account or erase the phone. After the click the
+   * screen is read again, so the user's yes is only ever used for the button they were asked about.
+   */
+  private async askIfRisky(
+    agent: AgentSession,
+    device: Device,
+    display: string,
+    find: (screen: ScreenNow) => RiskyTap | undefined,
+    screen: ScreenNow | undefined,
+  ): Promise<void> {
+    if (agent.id === "user" || screen === undefined) return;
+    const risky = find(screen);
+    if (risky === undefined) return;
+    const answer = await this.askForClick(agent, JSON.stringify(["tap", device.serial, display, risky.kind, risky.label, risky.app]), {
+      serial: device.serial,
+      deviceName: displayName(device),
+      capability: "control",
+      requestTitle: `tap ${JSON.stringify(risky.label)}`,
+      tap: { kind: risky.kind, label: risky.label, app: risky.app, high: risky.y < screen.size.height / 2 },
+    });
+    const button = `${JSON.stringify(risky.label)} on ${displayName(device)}`;
+    if (answer === "deny") {
+      throw new AgentError(`The user said no to tapping ${button}. Nothing was tapped. Don't look for another way to do it. Ask the user how to go on.`);
+    }
+    if (answer === "pending") {
+      throw new AgentError(`needs_user: tapping ${button} needs a click from the user in Ghosthands. Nothing was tapped. Tell the user, then make the same call again.`);
+    }
+    this.assertGestureAllowed(agent, device);
+    this.assertAgentPhoneAllowed(agent, device.serial);
+    const now = await this.readScreen(device.serial, undefined, display);
+    const still = now?.size === undefined ? undefined : find({ nodes: now.nodes, size: now.size });
+    if (still?.kind !== risky.kind || still.label !== risky.label || still.app !== risky.app) {
+      throw new AgentError(`The user allowed tapping ${button}, but the screen changed before that. Nothing was tapped. Call ui_tree and look first.`);
+    }
+  }
+
+  /** The elements on screen if the fast helper can read them. Never the slow way, so a tap stays a tap. */
+  private async quickScreen(serial: string, display: string): Promise<ScreenNow | undefined> {
+    const androidDisplay = display === MAIN_DISPLAY ? 0 : this.deps.screens.androidDisplayId?.(serial, display);
+    if (androidDisplay === undefined || this.deps.reader === undefined) return undefined;
+    const read = await this.readFast(serial, undefined, androidDisplay);
+    if (read === undefined) return undefined;
+    const nodes = parseUiDump(read.xml);
+    const size = read.size ?? deviceSizeOf(nodes);
+    if (nodes.length === 0 || size === undefined) return undefined;
+    if (display === MAIN_DISPLAY) this.mapRecorder?.saw(serial, nodes);
+    return { nodes, size };
+  }
+
+  /** Asks first when the tap at this point of the video would press a risky button. */
+  private async askBeforeTap(agent: AgentSession, device: Device, display: string, at: Point, screen: ScreenNow | undefined): Promise<void> {
+    const video = this.sizeOf(device.serial, display);
+    if (video === undefined) return;
+    await this.askIfRisky(agent, device, display, (now) => riskyTapAt(now.nodes, toDevicePoint(at, video, now.size)), screen);
   }
 
   private pcDevice(serial?: string): Device {
@@ -3875,6 +3988,7 @@ export class AgentHub {
     switch (input.kind) {
       case "tap": {
         const p = normalizedToPoint(input.point, video());
+        if (user.id !== "user") await this.askBeforeTap(user, device, display, p, await this.quickScreen(serial, display));
         this.cursor(user, device, display, "tap", [p], 0);
         let downAt: Point | undefined;
         try {
@@ -4809,7 +4923,7 @@ export class AgentHub {
           this.uiElements.set(elementKey(agent.id, device.serial, activeDisplay), now.elements);
           throw new AgentError(`The screen changed since your last ui_tree, so nothing was tapped. This is on it now:\n${now.text}`);
         }
-        await this.tapPoint(agent, device, activeDisplay, found);
+        await this.tapPoint(agent, device, activeDisplay, found, { nodes: now.nodes, size: now.deviceSize });
         return device;
       },
       display === undefined ? undefined : { display },
@@ -4841,7 +4955,7 @@ export class AgentHub {
             `No element matching ${describeSelector(selector)} was found on ${displayName(device)}. Take a screenshot or call find_element to see what is on screen.`,
           );
         }
-        await this.tapPoint(agent, device, activeDisplay, first.center);
+        await this.tapPoint(agent, device, activeDisplay, first.center, { nodes: snapshot.nodes, size: snapshot.deviceSize });
         return device;
       },
       display === undefined ? undefined : { display },
@@ -5199,9 +5313,11 @@ export class AgentHub {
     }
   }
 
-  private async tapPoint(agent: AgentSession, device: Device, display: string, at: Point): Promise<void> {
+  private async tapPoint(agent: AgentSession, device: Device, display: string, at: Point, known?: ScreenNow): Promise<void> {
     const p = this.toVideo(device.serial, display, at);
-    await this.noteForMap(device.serial, display, p);
+    const screen = known ?? (await this.quickScreen(device.serial, display));
+    await this.askBeforeTap(agent, device, display, p, screen);
+    this.noteTapForMap(device.serial, display, p, screen);
     this.cursor(agent, device, display, "tap", [p], 0);
     await this.tapOnScreen(agent, device, display, p);
   }
@@ -5221,6 +5337,7 @@ export class AgentHub {
       { ...at },
       async (device, activeDisplay) => {
         const p = this.toVideo(device.serial, activeDisplay, at);
+        await this.askBeforeTap(agent, device, activeDisplay, p, await this.quickScreen(device.serial, activeDisplay));
         this.cursor(agent, device, activeDisplay, "long_press", [p], durationMs);
         await this.longPressOn(agent, device, activeDisplay, p, durationMs);
         return device;
@@ -5459,8 +5576,11 @@ export class AgentHub {
       { key },
       async (device, activeDisplay) => {
         await this.ensureShotSize(device.serial, activeDisplay);
-        if (key === "back") await this.noteForMap(device.serial, activeDisplay, "back");
+        if (key === "back") await this.noteBackForMap(device.serial, activeDisplay);
         else this.mapRecorder?.interrupt(device.serial);
+        if (key === "enter" && this.deps.reader?.running?.(device.serial) === true) {
+          await this.askIfRisky(agent, device, activeDisplay, (now) => riskyFocus(now.nodes), await this.quickScreen(device.serial, activeDisplay));
+        }
         this.cursor(agent, device, activeDisplay, "key", [], 0, key);
         this.sendInput(device.serial, activeDisplay, { kind: "key", keycode: AGENT_KEYS[key], ctrl: false });
         return device;
@@ -5715,6 +5835,7 @@ export class AgentHub {
       },
       tap: async (point) => {
         const p = this.normalizedToVideo(device.serial, display, point);
+        if (agent.id !== "user") await this.askBeforeTap(agent, device, display, p, await this.quickScreen(device.serial, display));
         this.cursor(agent, device, display, "tap", [p], 0, macro.name);
         await this.tapOnScreen(agent, device, display, p);
       },
@@ -5994,15 +6115,31 @@ export class AgentHub {
    * Remembers what the next tap or Back starts from, so the map can learn where it leads. Only
    * while the helper runs anyway: without it a read takes seconds, and that's not worth it.
    */
-  private async noteForMap(serial: string, display: string, action: Point | "back"): Promise<void> {
-    if (this.mapRecorder === undefined || display !== MAIN_DISPLAY || this.deps.reader?.running?.(serial) !== true) {
-      this.mapRecorder?.interrupt(serial);
-      return;
-    }
-    const read = await this.readScreen(serial);
+  private noteTapForMap(serial: string, display: string, at: Point, screen: ScreenNow | undefined): void {
     const video = this.sizeOf(serial, display);
-    if (read?.size === undefined || video === undefined) this.mapRecorder.interrupt(serial);
-    else this.mapRecorder.before(serial, read.nodes, action === "back" ? action : toDevicePoint(action, video, read.size));
+    const learn = display === MAIN_DISPLAY && this.deps.reader?.running?.(serial) === true;
+    if (!learn || screen === undefined || video === undefined) this.mapRecorder?.interrupt(serial);
+    else this.mapRecorder?.before(serial, screen.nodes, toDevicePoint(at, video, screen.size));
+  }
+
+  private async noteBackForMap(serial: string, display: string): Promise<void> {
+    const read = this.mapRecorder !== undefined && display === MAIN_DISPLAY && this.deps.reader?.running?.(serial) === true ? await this.quickScreen(serial, display) : undefined;
+    if (read === undefined) this.mapRecorder?.interrupt(serial);
+    else this.mapRecorder?.before(serial, read.nodes, "back");
+  }
+
+  /** One read by the helper. A web page that is only starting to list its elements gets a second look. */
+  private async readFast(serial: string, settle: SettleOptions | undefined, androidDisplay: number | undefined): Promise<ScreenRead | undefined> {
+    const read = await this.deps.reader?.read(serial, settle, androidDisplay);
+    const app = read?.xml.includes("WebView\"") !== true ? undefined : silentWebPage(parseUiDump(read.xml));
+    if (app === undefined) return read;
+    // Some pages stay silent, such as games. They only cost this wait once in a while.
+    const key = `${serial}\u0000${app}`;
+    const now = this.now().getTime();
+    if (now - (this.webPagesWoken.get(key) ?? 0) < WEB_PAGE_AGAIN_MS) return read;
+    this.webPagesWoken.set(key, now);
+    await this.sleep(WEB_PAGE_WAKES_MS);
+    return (await this.deps.reader?.read(serial, undefined, androidDisplay)) ?? read;
   }
 
   /** The elements on screen: through the running helper, or the slower uiautomator when that isn't possible. */
@@ -6014,7 +6151,7 @@ export class AgentHub {
     const androidDisplay = display === MAIN_DISPLAY ? 0 : this.deps.screens.androidDisplayId?.(serial, display);
     // Better nothing than the elements of another screen.
     if (androidDisplay === undefined && this.deps.screens.androidDisplayId !== undefined) return undefined;
-    const read = await this.deps.reader?.read(serial, settle, androidDisplay);
+    const read = await this.readFast(serial, settle, androidDisplay);
     if (read !== undefined) {
       const nodes = parseUiDump(read.xml);
       if (nodes.length > 0) {

@@ -205,6 +205,7 @@ export async function executeAction(ctx: ActionContext, id: string, rawInput: un
       action.title,
       action.permission === "admin" ? "admin" : "rescue",
       serialFromInput(input),
+      JSON.stringify(input),
     );
   }
   const { hub, agent } = ctx;
