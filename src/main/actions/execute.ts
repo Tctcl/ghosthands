@@ -1,3 +1,4 @@
+import { HELPER_SUMMARIES } from "../helpers/manager.js";
 import { ADAPTER_GUIDE } from "../../shared/adapters/guide.js";
 import { AgentError, type AgentHub } from "../agents/hub.js";
 import type { AgentSession } from "../agents/identity.js";
@@ -508,7 +509,7 @@ export async function executeAction(ctx: ActionContext, id: string, rawInput: un
     }
     case "list_adapters": {
       const data = listAdaptersInputSchema.parse(input);
-      const adapters = hub.listAdapters().filter((adapter) => data.package === undefined || adapter.package === data.package);
+      const adapters = [...HELPER_SUMMARIES, ...hub.listAdapters()].filter((adapter) => data.package === undefined || adapter.package === data.package);
       const maps = hub.listMaps().filter((map) => data.package === undefined || map.package === data.package);
       return { adapters, maps, ...(data.guide === true ? { guide: ADAPTER_GUIDE } : {}) };
     }

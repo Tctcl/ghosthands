@@ -161,6 +161,8 @@ import { AdapterService, type AdapterHands, type AdapterMove, type TeachRequest 
 import type { AdapterStore } from "../adapters/store.js";
 import type { Area } from "../../shared/adapters/schema.js";
 import type { LookArea } from "../adapters/watcher.js";
+import type { ChessHelper } from "../helpers/chess-helper.js";
+import { CHESS_MOVE, HelperManager, type HelperFiles } from "../helpers/manager.js";
 import {
   MapRecorder,
   findTarget,
@@ -448,6 +450,8 @@ export interface HubDeps {
   readonly adapters?: AdapterStore | undefined;
   /** Maps of normal apps, drawn while agents work. */
   readonly maps?: MapStore | undefined;
+  /** What built-in helpers remember, such as how an app draws its chess pieces. */
+  readonly helperFiles?: HelperFiles | undefined;
   /** Reads text from the picture and writes down speech, on this PC. */
   readonly recognition?: Pick<Recognition, "lines" | "line" | "prepareSpeech" | "transcribe"> | undefined;
   /** Persistent "always allow" grants, stored in the app data folder. */
@@ -1018,6 +1022,7 @@ export class AgentHub {
   /** Virtual displays started as extra screens, keyed by Ghosthands display id. */
   private readonly virtualDisplays = new Map<string, ScreenInfo>();
   private readonly adapters: AdapterService | undefined;
+  private readonly helpers: HelperManager;
   private readonly mapRecorder: MapRecorder | undefined;
   /** Each agent's last screenshot of a screen, by nickname, serial and display. */
   private readonly lastShots = new Map<string, string>();
@@ -1053,6 +1058,7 @@ export class AgentHub {
             },
             show: (watch) => this.deps.send({ kind: "watch", watch }),
           });
+    this.helpers = new HelperManager(deps.helperFiles, (cards) => this.deps.send({ kind: "helpers", cards }));
     this.health = new DeviceHealthMonitor(deps.runAdb);
     this.orientations = new OrientationManager(deps.runAdb);
     const rescue = deps.rescue;
@@ -1128,6 +1134,7 @@ export class AgentHub {
       tokenStored: this.deps.tokenStored?.() ?? "plain",
       namedTokens: this.deps.namedTokens?.() ?? [],
       runningRules: [...this.rules.values()].map((entry) => entry.info),
+      helpers: this.helpers.cards(),
       permissions: this.permissionStore.list(),
       agentControls: this.agentControls.list(),
       readOnlyPhones: this.deps.readOnly?.serials() ?? [],
@@ -1184,6 +1191,7 @@ export class AgentHub {
       }
     }
     if (paused) this.endRules();
+    if (paused) this.helpers.stop("Stopped, because agents are paused.");
     if (paused) this.questions.pauseWaiting();
     if (paused) {
       this.abortFileTransfers(
@@ -1320,6 +1328,7 @@ export class AgentHub {
       entry.resolve({ id, ok: false, error: message });
     }
     this.endRules(agent.id);
+    this.helpers.stop("Stopped, because this agent is paused.", agent.id);
     this.questions.pauseAgent(agent.id, message);
     this.abortFileTransfers(agent.id, new AgentError(message));
   }
@@ -1331,6 +1340,7 @@ export class AgentHub {
       this.sessions.delete(session.id);
       session.ended = true;
       this.endRules(session.id);
+      this.helpers.remove(session.id);
       this.abortFileTransfers(session.id, new AgentError(SESSION_ENDED_MESSAGE));
       for (const [id, entry] of Array.from(this.prompts.entries())) {
         if (entry.request.agentId !== nickname) continue;
@@ -1488,6 +1498,7 @@ export class AgentHub {
     if (current === undefined) return;
     this.sessions.delete(session.id);
     this.endRules(current.id);
+    this.helpers.remove(current.id);
     this.permissions.forgetAgent(current.nickname);
     this.questions.removeAgent(current.id);
     this.abortFileTransfers(
@@ -2075,6 +2086,24 @@ export class AgentHub {
     }
   }
 
+  /** The built-in helper for the app in front, if there is one. Helpers work on the main screen only. */
+  private async helperFor(agent: AgentSession, device: Device, display: string, adapters: AdapterService): Promise<ChessHelper | undefined> {
+    if (display !== MAIN_DISPLAY) return undefined;
+    const front = await adapters.front(device.serial, display);
+    if (front === undefined || !this.helpers.has(front)) return undefined;
+    return this.helpers.chess(
+      front,
+      { agentId: agent.id, agentName: agent.nickname, slot: agent.slot, serial: device.serial, deviceName: displayName(device) },
+      {
+        now: () => this.now().getTime(),
+        sleep: this.sleep,
+        nodes: async () => (await this.readScreen(device.serial))?.nodes,
+        look: (areas) => this.look(device.serial, display, areas),
+        size: () => this.sizeOf(device.serial, display),
+      },
+    );
+  }
+
   listAdapters(): AdapterSummary[] {
     return this.adapters?.list() ?? [];
   }
@@ -2120,9 +2149,11 @@ export class AgentHub {
       {},
       async (device, activeDisplay) => {
         await this.ensureShotSize(device.serial, activeDisplay);
-        return this.withAdapters((adapters) =>
-          adapters.read(device.serial, activeDisplay, seconds, () => this.assertWatchAllowed(agent, device)),
-        );
+        const check = (): void => this.assertWatchAllowed(agent, device);
+        return this.withAdapters(async (adapters) => {
+          const helper = await this.helperFor(agent, device, activeDisplay, adapters);
+          return helper === undefined ? adapters.read(device.serial, activeDisplay, seconds, check) : helper.read(check);
+        });
       },
       display === undefined ? undefined : { display },
     );
@@ -2143,9 +2174,13 @@ export class AgentHub {
       { condition },
       async (device, activeDisplay) => {
         await this.ensureShotSize(device.serial, activeDisplay);
-        return this.withAdapters((adapters) =>
-          adapters.wait(device.serial, activeDisplay, condition, timeoutMs, () => this.assertWatchAllowed(agent, device)),
-        );
+        const check = (): void => this.assertWatchAllowed(agent, device);
+        return this.withAdapters(async (adapters) => {
+          const helper = await this.helperFor(agent, device, activeDisplay, adapters);
+          return helper === undefined
+            ? adapters.wait(device.serial, activeDisplay, condition, timeoutMs, check)
+            : helper.wait(condition, timeoutMs, check);
+        });
       },
       display === undefined ? undefined : { display },
     );
@@ -2163,13 +2198,17 @@ export class AgentHub {
       serial,
       "control",
       "do_actions",
-      // Only the names: a parameter can be text to type, and that never goes into the list or the log.
-      { moves: moves.map((move) => move.do.trim().split(/[\s(]/)[0]).join(", ") },
+      // Only the names: a parameter can be text to type, and that never goes into the list or the log. Chess moves are safe.
+      { moves: moves.map((move) => (CHESS_MOVE.test(move.do) ? move.do : move.do.trim().split(/[\s(]/)[0])).join(", ") },
       async (device, activeDisplay) => {
         await this.ensureShotSize(device.serial, activeDisplay);
-        const played = await this.withAdapters((adapters) =>
-          adapters.play(device.serial, activeDisplay, moves, timeoutMs, this.adapterHands(agent, device, activeDisplay)),
-        );
+        const hands = this.adapterHands(agent, device, activeDisplay);
+        const played = await this.withAdapters(async (adapters) => {
+          const helper = await this.helperFor(agent, device, activeDisplay, adapters);
+          return helper === undefined
+            ? adapters.play(device.serial, activeDisplay, moves, timeoutMs, hands)
+            : helper.play(moves, timeoutMs, hands);
+        });
         return { device, ...played };
       },
       {

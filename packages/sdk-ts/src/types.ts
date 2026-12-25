@@ -720,6 +720,8 @@ export interface AdapterReading {
     readonly from: AdapterValue;
     readonly to: AdapterValue;
   }[];
+  /** More to read, such as a whole chess board from a built-in helper. */
+  readonly text?: string;
 }
 
 export interface GoToRequest {

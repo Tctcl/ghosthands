@@ -29,6 +29,8 @@ export interface LookArea {
   readonly area: Area;
   readonly width: number;
   readonly height: number;
+  /** Averages all pixels when shrinking, so thin lines stay. */
+  readonly smooth?: boolean;
 }
 
 export interface WatchedScreen {

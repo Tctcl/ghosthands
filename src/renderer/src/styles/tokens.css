@@ -34,6 +34,14 @@
   --sidebar-rail-w: 72px;
   --activity-w: 280px;
   --activity-min-w: 52px;
+  --helpers-w: 300px;
+  --board-light: #d9e4df;
+  --board-dark: #6f9486;
+  --board-last: #d9c36a;
+  --board-move: #0b6b4f;
+  --board-reply: #b3261e;
+  --piece-white: #ffffff;
+  --piece-black: #15171c;
 }
 [data-theme="light"] {
   color-scheme: light;

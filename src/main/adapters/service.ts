@@ -192,6 +192,12 @@ export class AdapterService {
     return adapter;
   }
 
+  /** The app in front. An adapter that is watching already knows it. */
+  front(serial: string, display: string): Promise<string | undefined> {
+    const running = [...this.watchers].find(([key, item]) => key.startsWith(`${serial}\u0000${display}\u0000`) && item.upToDate())?.[1];
+    return running === undefined ? this.host.foreground(serial, display) : Promise.resolve(running.adapter.package);
+  }
+
   async read(serial: string, display: string, seconds: number, check: () => void): Promise<AdapterReading> {
     check();
     const running = [...this.watchers].find(([key, item]) => key.startsWith(`${serial}\u0000${display}\u0000`) && item.upToDate())?.[1];

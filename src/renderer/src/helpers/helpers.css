@@ -1,0 +1,281 @@
+/* Helpers beside the activity list. Colours, spacing and radii come from tokens.css. */
+.shell-timeline[data-helpers="true"] {
+  position: relative;
+  width: calc(var(--activity-w) + var(--helpers-w));
+  padding-left: var(--helpers-w);
+}
+.helper-column {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: var(--helpers-w);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  overflow-y: auto;
+  border-right: 1px solid var(--line);
+}
+.helper-heading {
+  flex: none;
+  line-height: 28px;
+}
+.helper-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--ground);
+}
+.helper-card[data-status="checking"],
+.helper-card[data-status="playing"] {
+  border-color: var(--ecto);
+}
+.helper-card[data-status="unsure"] {
+  border-color: var(--lantern);
+}
+.helper-title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  font-size: 14px;
+  font-weight: 650;
+}
+.helper-who {
+  margin: 0;
+  color: var(--muted);
+  font-size: 11.5px;
+  overflow-wrap: anywhere;
+}
+.helper-status {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px var(--space-2);
+  min-height: 34px;
+  margin: 0;
+  font-size: 12.5px;
+}
+.helper-message {
+  color: var(--muted);
+}
+.helper-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+[data-status="checking"] > .helper-dot,
+[data-status="playing"] > .helper-dot,
+[data-status="ready"] > .helper-dot {
+  background: var(--ecto);
+}
+[data-status="unsure"] > .helper-dot {
+  background: var(--lantern);
+}
+[data-status="waiting"] > .helper-dot {
+  background: var(--ecto);
+  animation: helper-wait 1.4s ease-in-out infinite;
+}
+.helper-open {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  cursor: zoom-in;
+}
+.helper-board {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: var(--radius-md);
+}
+.hb-light {
+  fill: var(--board-light);
+}
+.hb-dark {
+  fill: var(--board-dark);
+}
+.hb-light.is-last,
+.hb-dark.is-last {
+  fill: var(--board-last);
+}
+.hb-piece {
+  stroke-width: 1.6;
+  stroke-linejoin: round;
+  transition: transform 0.22s ease-out;
+}
+.hb-piece.white {
+  fill: var(--piece-white);
+  stroke: var(--piece-black);
+}
+.hb-piece.black {
+  fill: var(--piece-black);
+  stroke: var(--piece-white);
+  stroke-width: 1;
+}
+.hb-piece .hb-mark {
+  fill: none;
+}
+.hb-arrow line {
+  stroke-width: 0.17;
+  stroke-linecap: round;
+  stroke-dasharray: 1;
+  animation: helper-draw 0.25s ease-out;
+}
+.hb-arrow {
+  opacity: 0.9;
+}
+.hb-arrow.move {
+  stroke: var(--board-move);
+  fill: var(--board-move);
+}
+.hb-arrow.reply {
+  stroke: var(--board-reply);
+  fill: var(--board-reply);
+}
+.hb-arrow polygon {
+  stroke: none;
+}
+.helper-details {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.helper-warning {
+  display: flex;
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-2);
+  border: 1px solid var(--lantern);
+  border-radius: var(--radius-md);
+  color: var(--lantern);
+  font-size: 12.5px;
+  animation: helper-light 0.6s ease-out;
+}
+.helper-facts {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-2);
+  margin: 0;
+}
+.helper-facts dt {
+  color: var(--muted);
+  font-size: 10.5px;
+}
+.helper-facts dd {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.helper-caught h4 {
+  margin: 0 0 var(--space-1);
+  color: var(--muted);
+  font-size: 10.5px;
+  font-weight: 400;
+}
+.helper-caught ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+}
+.helper-caught li + li {
+  margin-top: var(--space-1);
+}
+.helper-backdrop {
+  z-index: 250;
+}
+.helper-large {
+  position: relative;
+  width: min(620px, calc(100vw - 2 * var(--space-8)), calc(100vh - 260px));
+  max-height: calc(100vh - 2 * var(--space-6));
+  overflow-y: auto;
+  gap: var(--space-2);
+}
+.helper-close {
+  position: absolute;
+  top: var(--space-3);
+  right: var(--space-3);
+}
+.helper-large .helper-facts {
+  grid-template-columns: repeat(4, 1fr);
+}
+.tl-min-helper {
+  flex: none;
+  margin-bottom: var(--space-2);
+  color: var(--ecto);
+}
+.rail-count {
+  position: absolute;
+  top: calc(-1 * var(--space-1));
+  right: calc(-1 * var(--space-2));
+  min-width: 15px;
+  padding: 0 3px;
+  border-radius: var(--radius-pill);
+  background: var(--ecto);
+  color: var(--on-ecto);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 15px;
+  text-align: center;
+}
+
+@keyframes helper-wait {
+  50% {
+    opacity: 0.25;
+  }
+}
+@keyframes helper-draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes helper-light {
+  from {
+    background: var(--lantern);
+    color: var(--on-lantern);
+  }
+}
+
+/* In small windows the screens need the width, so helpers sit above the list. */
+@media (max-width: 1280px) {
+  .shell-timeline[data-helpers="true"] {
+    width: var(--activity-w);
+    padding-left: 0;
+  }
+  .helper-column {
+    position: static;
+    flex: none;
+    width: auto;
+    max-height: 62%;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+}
+@media (max-width: 900px) {
+  .shell-timeline[data-helpers="true"] {
+    width: auto;
+    max-height: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hb-piece,
+  .hb-arrow line,
+  .helper-warning,
+  .helper-dot {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+[data-motion="reduced"] :is(.hb-piece, .hb-arrow line, .helper-warning, .helper-dot) {
+  transition: none !important;
+  animation: none !important;
+}

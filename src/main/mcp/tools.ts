@@ -94,6 +94,7 @@ function readingText(reading: AdapterReading): string {
   const lines = [`Screen: ${reading.screen}${reading.stop ? " (stop here and ask the user)" : ""}`];
   if (values.length > 0) lines.push(values.join(", "));
   if (reading.actions.length > 0) lines.push(`Can: ${reading.actions.join("; ")}`);
+  if (reading.text !== undefined) lines.push(reading.text);
   if (reading.changes.length > 0) {
     lines.push(
       "Changes:",

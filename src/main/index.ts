@@ -1736,6 +1736,7 @@ hub = new AgentHub({
   runAdb,
   reader: screenReader,
   adapters: adapterStore,
+  helperFiles: nodeGameProfileFiles(join(dataDir, "helpers")),
   maps: mapStore,
   recognition,
   port: config.mcpPort,

@@ -111,7 +111,7 @@ async function keepStill(id: string, canvas: HTMLCanvasElement): Promise<void> {
  */
 export async function captureAreas(
   serial: string,
-  areas: readonly { readonly area: readonly [number, number, number, number]; readonly width: number; readonly height: number }[],
+  areas: readonly { readonly area: readonly [number, number, number, number]; readonly width: number; readonly height: number; readonly smooth?: boolean }[],
   display: string = MAIN_DISPLAY,
   still?: string,
   waitMs = 2_000,
@@ -133,7 +133,9 @@ export async function captureAreas(
   const context = strip.getContext("2d", { willReadFrequently: true });
   if (context === null) throw new Error("Could not read the screen.");
   let top = 0;
-  for (const { area, width: w, height: h } of areas) {
+  for (const { area, width: w, height: h, smooth } of areas) {
+    // Adapters were taught with quick shrinking, so only those who ask get the smooth one.
+    context.imageSmoothingQuality = smooth === true ? "high" : "low";
     const [x, y, across, down] = area;
     context.drawImage(canvas, x * canvas.width, y * canvas.height, across * canvas.width, down * canvas.height, 0, top, w, h);
     top += h;

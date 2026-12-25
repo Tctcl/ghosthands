@@ -33,6 +33,8 @@ export interface AdapterReading {
     readonly from: AdapterValue | null;
     readonly to: AdapterValue | null;
   }[];
+  /** More for the agent to read, such as a whole chess board from a built-in helper. */
+  readonly text?: string;
 }
 
 export interface AdapterMoveResult {

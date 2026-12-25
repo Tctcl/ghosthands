@@ -1,8 +1,10 @@
 import { useState } from "react";
 import type { ActivityEntry } from "../../shared/agents.js";
+import type { HelperCard } from "../../shared/helpers.js";
 import type { DeviceLook } from "../../shared/looks.js";
 import { defaultDeviceLook, deviceColorValue } from "../../shared/looks.js";
 import { EvidenceViewer } from "./evidence/EvidenceViewer";
+import { HelperColumn } from "./helpers/HelperCards";
 import { Icon } from "./Icons";
 import type { ActivityView } from "./layout";
 import { lookIcon } from "./lookUtils";
@@ -31,11 +33,14 @@ function resultLabel(entry: ActivityEntry): string {
  */
 export function ActivityTimeline({
   activity,
+  helpers,
   view,
   onView,
   lookFor,
 }: {
   readonly activity: readonly ActivityEntry[];
+  /** Helpers running for agents. They get a column of their own while there are any. */
+  readonly helpers: readonly HelperCard[];
   readonly view: ActivityView;
   readonly onView: (view: ActivityView) => void;
   readonly lookFor?: ((serial: string, deviceName: string) => DeviceLook) | undefined;
@@ -81,6 +86,14 @@ export function ActivityTimeline({
             <Icon name="chevron" size="sm" className="to-left" />
           </button>
         </div>
+        {helpers.map((card) => {
+          const text = `${card.title} helper for ${card.agentName}: ${card.message}`;
+          return (
+            <button key={card.id} type="button" className="icon-btn sm tl-min-helper" aria-label={text} title={text} onClick={() => onView("full")}>
+              <Icon name="chess" size="sm" />
+            </button>
+          );
+        })}
         <div className="tl-min-list" role="log" aria-label="Recent actions">
           {activity.slice(0, 40).map((entry, index) => {
             const text = `${timelineActorLabel(entry)}: ${readableAction(entry)}${entry.ok ? "" : ` (${resultLabel(entry).toLowerCase()})`}`;
@@ -98,7 +111,8 @@ export function ActivityTimeline({
   }
 
   return (
-    <aside className="shell-timeline" data-view="full" data-tour="timeline" aria-label="Activity">
+    <aside className="shell-timeline" data-view="full" data-helpers={helpers.length > 0} data-tour="timeline" aria-label="Activity">
+      {helpers.length > 0 && <HelperColumn cards={helpers} />}
       <header className="timeline-head">
         <h2 className="timeline-title">Activity</h2>
         <button type="button" className="icon-btn sm" aria-label="Shrink the activity list" title="Shrink" onClick={() => onView("minimal")}>

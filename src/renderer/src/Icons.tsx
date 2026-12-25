@@ -44,7 +44,8 @@ export type IconName =
   | "shield"
   | "chat"
   | "macro"
-  | "plus";
+  | "plus"
+  | "chess";
 
 function iconContent(name: IconName): ReactNode {
   switch (name) {
@@ -236,6 +237,8 @@ function iconContent(name: IconName): ReactNode {
       return <path d="M4 5.5h16v11H10l-4.5 3.5v-3.5H4zM8.5 9.5h7M8.5 12.5h4" />;
     case "macro":
       return <path d="M4 6h15M4 11.5h6M4 17h6M14 11l6 4-6 4z" />;
+    case "chess":
+      return <path d="M9 19c0-4 2-5 2-8h2c0 3 2 4 2 8zM7 21h10M12 4a3.2 3.2 0 1 1 0 6.4A3.2 3.2 0 0 1 12 4z" />;
     case "plus":
       return <path d="M12 5v14M5 12h14" />;
     case "shield":

@@ -163,6 +163,7 @@ export function Sidebar({
   onOpenScreen,
   currentPage,
   activityOpen,
+  helperCount,
   onToggleActivity,
   agentOpen,
   agentState,
@@ -184,6 +185,8 @@ export function Sidebar({
   readonly onOpenScreen: (screen: DeviceScreenOption) => Promise<string | undefined>;
   readonly currentPage: string;
   readonly activityOpen: boolean;
+  /** Helpers at work, shown on the button while the activity list is hidden. */
+  readonly helperCount: number;
   readonly onToggleActivity: () => void;
   readonly agentOpen: boolean;
   /** The sidebar's agent is working, or waits for an answer. Shown even while its sidebar is closed. */
@@ -296,6 +299,11 @@ export function Sidebar({
             >
               <span className="rail-icon-wrap">
                 <Icon name="timeline" />
+                {!activityOpen && helperCount > 0 && (
+                  <span className="rail-count" aria-label={helperCount === 1 ? "1 helper running" : `${helperCount} helpers running`}>
+                    {helperCount}
+                  </span>
+                )}
               </span>
               <span className="rail-label">Activity</span>
             </button>

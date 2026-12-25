@@ -2905,7 +2905,7 @@ paths:
     get:
       operationId: readState
       summary: "Read an app's state"
-      description: "What the app in front shows right now, read by its adapter: the screen, its values and the actions that work there. Much cheaper than a screenshot. seconds (up to 60) adds what changed in that time, as long as Ghosthands was watching."
+      description: "What the app in front shows right now, read by its adapter: the screen, its values and the actions that work there. Much cheaper than a screenshot. seconds (up to 60) adds what changed in that time, as long as Ghosthands was watching. In a chess game against Lichess's own computer it returns the whole board as text: then play with do_actions and a move, such as \"play Nf3\"."
       tags: [view]
       parameters:
         - "$ref": "#/components/parameters/AgentHeader"

@@ -1,3 +1,4 @@
+import type { HelperCard } from "./helpers.js";
 import type { AdapterWatch, RunningRules } from "./adapters/state.js";
 import type { Area } from "./adapters/schema.js";
 import type { ControlState } from "./control.js";
@@ -106,6 +107,8 @@ export interface AgentsState {
   readonly soundUses?: readonly AgentListening[];
   /** Adapter rules acting on their own right now. */
   readonly runningRules?: readonly RunningRules[];
+  /** Built-in helpers and what each one does right now. */
+  readonly helpers?: readonly HelperCard[];
   /** Session, denied and always permissions for each agent. */
   readonly agentPermissions: readonly AgentPermission[];
   readonly rooms: readonly Room[];
@@ -221,9 +224,10 @@ export type AgentsEvent =
       readonly display: string;
       /** The id of a capture to cut from instead of the live picture. */
       readonly still?: string;
-      readonly areas: readonly { readonly area: Area; readonly width: number; readonly height: number }[];
+      readonly areas: readonly { readonly area: Area; readonly width: number; readonly height: number; readonly smooth?: boolean }[];
     }
   | { readonly kind: "watch"; readonly watch: AdapterWatch }
+  | { readonly kind: "helpers"; readonly cards: readonly HelperCard[] }
   | {
       readonly kind: "signature";
       readonly id: string;

@@ -17,6 +17,7 @@ import {
   type SetupStepId,
 } from "../../shared/onboarding.js";
 import { ActivityTimeline } from "./ActivityTimeline";
+import { useHelperCards } from "./helpers/HelperCards";
 import { buildCommandCatalog, type CommandQuickInput } from "./command/catalog";
 import { CommandBar } from "./command/CommandBar";
 import { ConnectWizard } from "./connect/ConnectWizard";
@@ -259,6 +260,7 @@ export function App() {
   }, []);
 
   const agents = useAgents(openScreen, closeScreen, selectForAgent);
+  const helperCards = useHelperCards();
   const questions = useQuestions();
   const control = useControl();
   const macros = useMacros();
@@ -912,6 +914,7 @@ export function App() {
           onOpenMacros={openMacros}
           currentPage={route.kind}
           activityOpen={layout.activityView !== "hidden"}
+          helperCount={helperCards.length}
           onToggleActivity={() => onLayoutAction({ type: "set-activity", view: layout.activityView === "hidden" ? "full" : "hidden" })}
           agentOpen={agentOpen}
           agentState={
@@ -1094,6 +1097,7 @@ export function App() {
         <ErrorBoundary scope="panel" label="activity">
           <ActivityTimeline
             activity={timelineEntries}
+            helpers={helperCards}
             view={layout.activityView}
             onView={(view) => onLayoutAction({ type: "set-activity", view })}
             lookFor={(serial, fallbackName) => {
