@@ -13,12 +13,19 @@ const storedTokenSchema = z.object({
   slot: z.number().int().min(1).max(4),
   created: z.string().datetime(),
   token: z.string().regex(TOKEN_PATTERN),
+  /** The app this token was made for when Ghosthands was added to it. */
+  client: z.string().min(1).max(64).optional(),
 });
+
+/** A named token as kept on disk. */
+export interface StoredToken extends NamedToken {
+  readonly client?: string;
+}
 
 const storedTokensSchema = z.array(storedTokenSchema);
 
 /** Parses the named-token file. Broken or foreign JSON becomes an empty list. */
-export function parseNamedTokens(text: string): NamedToken[] {
+export function parseNamedTokens(text: string): StoredToken[] {
   let value: unknown;
   try {
     value = JSON.parse(text);
@@ -26,10 +33,11 @@ export function parseNamedTokens(text: string): NamedToken[] {
     return [];
   }
   const parsed = storedTokensSchema.safeParse(value);
-  return parsed.success ? parsed.data : [];
+  if (!parsed.success) return [];
+  return parsed.data.map(({ client, ...token }) => (client === undefined ? token : { ...token, client }));
 }
 
-export function serializeNamedTokens(tokens: readonly NamedToken[]): string {
+export function serializeNamedTokens(tokens: readonly StoredToken[]): string {
   return JSON.stringify(tokens);
 }
 
@@ -66,7 +74,7 @@ function nextTokenSlot(used: readonly number[]): number {
  * otherwise a plain file only the current user can read (mode 0600).
  */
 export class NamedTokenStore {
-  private tokens: NamedToken[];
+  private tokens: StoredToken[];
   private currentStorage: TokenStorage;
 
   constructor(
@@ -102,25 +110,57 @@ export class NamedTokenStore {
   }
 
   /** Creates a token, or throws an Error with a message for the user. */
-  create(rawName: string): NamedToken {
+  create(rawName: string, client?: string): NamedToken {
     const name = normalizeTokenName(
       rawName,
       this.tokens.map((token) => token.name),
     );
-    const token: NamedToken = {
+    const token: StoredToken = {
       id: randomUUID(),
       name,
       slot: nextTokenSlot(this.tokens.map((entry) => entry.slot)),
       created: this.now().toISOString(),
       token: generateToken(),
+      ...(client === undefined ? {} : { client }),
     };
     this.tokens = [...this.tokens, token];
     this.save();
     return { ...token };
   }
 
+  /** The token made for one app, if Ghosthands was added to it. */
+  forClient(client: string): NamedToken | undefined {
+    const token = this.tokens.find((entry) => entry.client === client);
+    return token === undefined ? undefined : { ...token };
+  }
+
+  /** The app's own token, made on first use, so nobody else can pass for that agent. */
+  ensureForClient(client: string): NamedToken {
+    const existing = this.forClient(client);
+    if (existing !== undefined) return existing;
+    const taken = this.tokens.map((token) => token.name);
+    let name = client;
+    for (let n = 2; taken.includes(name); n++) name = `${client}-${n}`;
+    return this.create(name, client);
+  }
+
+  /** A new secret under the same name, colour and app. The old secret stops working. */
+  regenerate(id: string): NamedToken | undefined {
+    const index = this.tokens.findIndex((entry) => entry.id === id);
+    const old = this.tokens[index];
+    if (old === undefined) return undefined;
+    const fresh: StoredToken = { ...old, id: randomUUID(), created: this.now().toISOString(), token: generateToken() };
+    this.tokens = this.tokens.with(index, fresh);
+    this.save();
+    return { ...fresh };
+  }
+
+  isForClient(id: string): boolean {
+    return this.tokens.find((entry) => entry.id === id)?.client !== undefined;
+  }
+
   /** Removes a token by id; the old secret stops working. Returns the removed token. */
-  revoke(id: string): NamedToken | undefined {
+  revoke(id: string): StoredToken | undefined {
     const index = this.tokens.findIndex((entry) => entry.id === id);
     if (index === -1) return undefined;
     const [removed] = this.tokens.splice(index, 1);
@@ -137,7 +177,7 @@ export class NamedTokenStore {
     return match === undefined ? undefined : { ...match };
   }
 
-  private load(): { tokens: NamedToken[]; storage: TokenStorage } | undefined {
+  private load(): { tokens: StoredToken[]; storage: TokenStorage } | undefined {
     const raw = this.file.read();
     if (raw === undefined) return undefined;
     if (this.cipher !== undefined) {
@@ -155,7 +195,7 @@ export class NamedTokenStore {
     return undefined;
   }
 
-  private isValid(tokens: NamedToken[], text: string): boolean {
+  private isValid(tokens: readonly StoredToken[], text: string): boolean {
     if (tokens.length > 0) return true;
     try {
       const value: unknown = JSON.parse(text);

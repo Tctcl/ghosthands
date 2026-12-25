@@ -28,8 +28,8 @@ export interface DetectOptions {
   readonly platform: ClientPlatform;
   readonly env: ClientEnv;
   readonly fs: ConfigureFs;
-  /** Current MCP endpoint and token, to tell whether an existing entry is up to date. */
-  readonly connection?: McpConnection;
+  /** The MCP endpoint and that client's own token, to tell whether an existing entry is up to date. */
+  readonly connection?: (id: ClientId) => McpConnection;
 }
 
 export interface ClientInfo {
@@ -44,7 +44,7 @@ export interface ClientInfo {
 }
 
 export interface ConfigureOptions extends DetectOptions {
-  readonly connection: McpConnection;
+  readonly connection: (id: ClientId) => McpConnection;
 }
 
 export interface ClientResult {
@@ -89,7 +89,7 @@ function summarize(client: ClientDefinition, detected: boolean, options: DetectO
   const configured = client.hasEntry(existing);
   let upToDate = configured;
   if (configured && options.connection !== undefined) {
-    const edit = client.update(existing, options.connection);
+    const edit = client.update(existing, options.connection(client.id));
     upToDate = edit.ok && edit.text === existing;
   }
   const base = {
@@ -155,7 +155,7 @@ function applyEdit(
     return readError(client, file, error);
   }
 
-  const edit = action === "setup" ? client.update(existing, options.connection) : client.remove(existing);
+  const edit = action === "setup" ? client.update(existing, options.connection(client.id)) : client.remove(existing);
   if (!edit.ok) {
     return { id: client.id, ok: false, message: edit.error };
   }
@@ -231,7 +231,7 @@ export function previewClient(
       error: `Could not read ${file}: ${describeError(error)} Check that the file is readable, then try again.`,
     };
   }
-  const edit = action === "setup" ? client.update(existing, options.connection) : client.remove(existing);
+  const edit = action === "setup" ? client.update(existing, options.connection(client.id)) : client.remove(existing);
   if (!edit.ok) return { ok: false, error: edit.error };
   return {
     ok: true,

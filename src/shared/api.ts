@@ -399,6 +399,8 @@ export interface GhosthandsApi {
   namedTokens(): Promise<NamedToken[]>;
   createNamedToken(name: string): Promise<NamedTokenResult>;
   revokeNamedToken(id: string): Promise<void>;
+  /** Replaces the secret of a named token. Its name, colour and phone stay. */
+  regenerateNamedToken(id: string): Promise<NamedTokenResult>;
   /** Removes a remembered "always allow for this device" permission. */
   revokePermission(id: string): Promise<void>;
   setPaused(paused: boolean): Promise<void>;
@@ -408,6 +410,8 @@ export interface GhosthandsApi {
   setAgentPhones(nickname: string, phones: readonly string[] | null): Promise<void>;
   /** Locks a phone so agents and scripts can look but not touch, or lifts that lock. */
   setPhoneReadOnly(serial: string, readOnly: boolean): Promise<void>;
+  /** Gives a phone to one named agent, or takes it back with null. */
+  givePhone(serial: string, agent: string | null): Promise<void>;
   /** Removes one session, denied or always permission answer for an agent. */
   removeAgentPermission(request: RemoveAgentPermissionRequest): Promise<void>;
   /** Ends one agent's session and forgets its session permissions. It can connect again. */
@@ -731,11 +735,13 @@ export const IPC = {
   namedTokens: "agents:named-tokens",
   createNamedToken: "agents:named-token-create",
   revokeNamedToken: "agents:named-token-revoke",
+  regenerateNamedToken: "agents:named-token-regenerate",
   revokePermission: "agents:permission-revoke",
   setPaused: "agents:pause",
   agentPause: "agents:agent-pause",
   agentPhones: "agents:agent-phones",
   phoneReadOnly: "agents:phone-read-only",
+  phoneGive: "agents:phone-give",
   agentPermissionRemove: "agents:agent-permission-remove",
   agentDisconnect: "agents:agent-disconnect",
   answerPermission: "agents:permission",

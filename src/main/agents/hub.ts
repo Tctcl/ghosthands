@@ -8,6 +8,7 @@ import {
   type CursorHat,
   type CursorLook,
 } from "../../shared/cursors.js";
+import type { GivenPhones } from "./given-phones.js";
 import { findAgain, type ListedElement } from "./listed.js";
 import { randomUUID } from "node:crypto";
 import type {
@@ -483,6 +484,8 @@ export interface HubDeps {
   readonly permissionStore?: PermissionStore;
   /** Per-agent pause and phone controls kept across reconnects and restarts. */
   readonly agentControls?: AgentControlStore;
+  /** Phones the user gave to one agent. */
+  readonly givenPhones?: GivenPhones;
   /** Phones the user locked, so agents and scripts can look but not touch. */
   readonly readOnly?: Pick<ReadOnlyPhones, "has" | "set" | "serials"> | undefined;
   /** Ends the agent's transport when the user disconnects it from the window. */
@@ -624,8 +627,9 @@ const WAIT_DEVICE_CHECK_MS = 2_000;
 /** Long presses wait in slices this long so a pause or hold stops them promptly. */
 const LONG_PRESS_SLICE_MS = 100;
 
-function elementKey(nickname: string, serial: string, display: string = MAIN_DISPLAY): string {
-  return `${nickname}\u0000${serial}\u0000${display}`;
+/** By session, because several sessions of one named agent share the nickname. */
+function elementKey(sessionId: string, serial: string, display: string = MAIN_DISPLAY): string {
+  return `${sessionId}\u0000${serial}\u0000${display}`;
 }
 
 function capabilityLabel(capability: Capability): string {
@@ -1163,7 +1167,9 @@ export class AgentHub {
         });
       },
       undefined,
-      (request) => this.permissionStore.allows(request.agentId, request.serial, request.capability),
+      (request) =>
+        this.permissionStore.allows(request.agentId, request.serial, request.capability) ||
+        ((request.capability === "view" || request.capability === "control") && this.ownsPhone(this.findByNickname(request.agentId), request.serial)),
     );
     this.questions = new QuestionBoard({
       show: (question) => this.deps.send({ kind: "question", question }),
@@ -1199,6 +1205,7 @@ export class AgentHub {
       helpersWaiting: this.helpersWaiting(),
       permissions: this.permissionStore.list(),
       agentControls: this.agentControls.list(),
+      givenPhones: this.deps.givenPhones?.list() ?? [],
       readOnlyPhones: this.deps.readOnly?.serials() ?? [],
       soundUses: [...this.soundUses],
       agentPermissions: this.listAgentPermissions(),
@@ -1310,7 +1317,36 @@ export class AgentHub {
 
   private phoneAllowed(agent: AgentSession, serial: string): boolean {
     if (agent.id === "user") return true;
+    if (this.ownsPhone(agent, serial)) return true;
+    // Someone else's phone, or an agent that has its own and stays on it.
+    if (this.deps.givenPhones?.ownerOf(serial) !== undefined || this.hasOwnPhone(agent)) return false;
     return this.agentControls.allowsPhone(agent.nickname, serial);
+  }
+
+  /** Only a named token proves who an agent is. Any other agent could pick the same name. */
+  private ownsPhone(agent: AgentSession | undefined, serial: string): boolean {
+    return agent?.verified === true && this.deps.givenPhones?.ownerOf(serial) === agent.nickname;
+  }
+
+  private hasOwnPhone(agent: AgentSession): boolean {
+    return agent.verified === true && this.deps.givenPhones?.hasPhone(agent.nickname) === true;
+  }
+
+  /** Gives a phone to a named agent, or takes it back with null. The agent stops there at its next step. */
+  givePhone(serial: string, agent: string | null): void {
+    if (agent !== null && !this.tokenNames().includes(agent)) return;
+    this.deps.givenPhones?.give(serial, agent);
+    this.pushState();
+  }
+
+  /** Takes back every phone of an agent the user removes. */
+  takePhones(agent: string): void {
+    this.deps.givenPhones?.takeAll(slugNickname(agent));
+    this.pushState();
+  }
+
+  private tokenNames(): string[] {
+    return (this.deps.namedTokens?.() ?? []).map((token) => token.name);
   }
 
   /** Throws a clear error before any permission prompt when the phone is not chosen for this agent. */
@@ -1318,6 +1354,13 @@ export class AgentHub {
     if (serial === "pc" || this.phoneAllowed(agent, serial)) return;
     const name = this.names.get(serial);
     const target = name === undefined ? serial : `${name} (${serial})`;
+    if (this.hasOwnPhone(agent)) {
+      throw new AgentError(`The user gave ${agent.nickname} a phone of its own, so it can't use ${target}. Leave out the serial to use your own phone.`);
+    }
+    const owner = this.deps.givenPhones?.ownerOf(serial);
+    if (owner !== undefined) {
+      throw new AgentError(`${target} belongs to ${owner}. Use another phone, or ask the user to take it back in Ghosthands.`);
+    }
     throw new AgentError(
       `The user limited ${agent.nickname} to chosen phones, so it can't use ${target}. Ask the user to allow it in Ghosthands.`,
     );
@@ -1343,7 +1386,7 @@ export class AgentHub {
   }
 
   private controlTarget(nickname: string): string {
-    const named = new Set((this.deps.namedTokens?.() ?? []).map((token) => token.name));
+    const named = new Set(this.tokenNames());
     const stored = this.agentControls.list();
     if (named.has(nickname) || stored.some((control) => control.nickname === nickname)) return nickname;
     const known = new Set<string>();
@@ -1435,7 +1478,7 @@ export class AgentHub {
         entry.resolve({ id, ok: false, error: SESSION_ENDED_MESSAGE });
       }
       for (const key of Array.from(this.uiElements.keys())) {
-        if (key.startsWith(`${session.nickname}\u0000`)) this.uiElements.delete(key);
+        if (key.startsWith(`${session.id}\u0000`)) this.uiElements.delete(key);
       }
       this.deps.endSession?.(session);
     }
@@ -1504,7 +1547,8 @@ export class AgentHub {
     }
     session.nickname = uniqueNickname(
       slugNickname(clientName),
-      others.map((s) => s.nickname),
+      // The names of named agents are theirs, even while they are away.
+      [...others.map((s) => s.nickname), ...this.tokenNames()],
     );
     session.slot = nextSlot(others.map((s) => s.slot));
     this.sessions.set(session.id, session);
@@ -1525,17 +1569,10 @@ export class AgentHub {
     const others = [...this.sessions.values()].filter((s) => s.id !== current.id);
     const next = uniqueNickname(
       slugNickname(nickname),
-      others.map((s) => s.nickname),
+      [...others.map((s) => s.nickname), ...this.tokenNames()],
     );
     if (next === current.nickname) return current;
-    const oldName = current.nickname;
-    const prefix = `${oldName}\u0000`;
-    this.permissions.forgetAgent(oldName);
-    const moved = Array.from(this.uiElements.entries()).filter(([key]) => key.startsWith(prefix));
-    for (const [key, elements] of moved) {
-      this.uiElements.delete(key);
-      this.uiElements.set(`${next}\u0000${key.slice(prefix.length)}`, elements);
-    }
+    this.permissions.forgetAgent(current.nickname);
     current.nickname = next;
     current.slot = nextSlot(others.map((s) => s.slot));
     this.pushState();
@@ -1572,14 +1609,15 @@ export class AgentHub {
     this.sessions.delete(session.id);
     this.endRules(current.id);
     this.helpers.remove(current.id);
-    this.permissions.forgetAgent(current.nickname);
+    // Another session of the same named agent keeps what the user allowed.
+    if (this.findByNickname(current.nickname) === undefined) this.permissions.forgetAgent(current.nickname);
     this.questions.removeAgent(current.id);
     this.abortFileTransfers(
       current.id,
       new AgentError("The agent disconnected before the file copy finished."),
     );
     for (const key of Array.from(this.uiElements.keys())) {
-      if (key.startsWith(`${current.nickname}\u0000`)) this.uiElements.delete(key);
+      if (key.startsWith(`${current.id}\u0000`)) this.uiElements.delete(key);
     }
     this.pushState();
   }
@@ -1691,6 +1729,7 @@ export class AgentHub {
     for (const session of currentSessions) {
       if (session.verified === true && session.nickname === normalized) {
         this.sessions.delete(session.id);
+        for (const key of Array.from(this.uiElements.keys())) if (key.startsWith(`${session.id}\u0000`)) this.uiElements.delete(key);
         this.questions.removeAgent(session.id);
         this.abortFileTransfers(
           session.id,
@@ -1700,9 +1739,6 @@ export class AgentHub {
     }
     this.permissions.forgetAgent(normalized);
     this.permissionStore.revokeAgent(normalized);
-    for (const key of Array.from(this.uiElements.keys())) {
-      if (key.startsWith(`${normalized}\u0000`)) this.uiElements.delete(key);
-    }
     this.pushState();
   }
 
@@ -2087,7 +2123,7 @@ export class AgentHub {
     }
     const deviceSize = read.size ?? size;
     const listing = formatUiTreeListing(read.nodes, deviceSize, size);
-    this.uiElements.set(elementKey(agent.nickname, device.serial, display), uiTreeElementsFrom(read.nodes, deviceSize, listing.centres));
+    this.uiElements.set(elementKey(agent.id, device.serial, display), uiTreeElementsFrom(read.nodes, deviceSize, listing.centres));
     return { steps, text: listing.text };
   }
 
@@ -4662,7 +4698,7 @@ export class AgentHub {
   ): Promise<{ text: string; size: Size; elements: readonly UiTreeElement[] }> {
     const snapshot = await this.readUiSnapshot(device, display);
     // Only a list the agent gets to see may change what its numbers mean.
-    this.uiElements.set(elementKey(agent.nickname, device.serial, display), snapshot.elements);
+    this.uiElements.set(elementKey(agent.id, device.serial, display), snapshot.elements);
     return { text: snapshot.text, size: snapshot.size, elements: snapshot.elements };
   }
 
@@ -4742,7 +4778,7 @@ export class AgentHub {
       "tap_element",
       { index },
       async (device, activeDisplay) => {
-        const elements = this.uiElements.get(elementKey(agent.nickname, device.serial, activeDisplay));
+        const elements = this.uiElements.get(elementKey(agent.id, device.serial, activeDisplay));
         if (elements === undefined) {
           throw new AgentError("There is no ui_tree for this device yet. Call ui_tree first, then pass an element number to tap_element.");
         }
@@ -4757,7 +4793,7 @@ export class AgentHub {
         const now = await this.readUiSnapshot(device, activeDisplay);
         const found = findAgain(elements, index, now.elements);
         if (found === undefined) {
-          this.uiElements.set(elementKey(agent.nickname, device.serial, activeDisplay), now.elements);
+          this.uiElements.set(elementKey(agent.id, device.serial, activeDisplay), now.elements);
           throw new AgentError(`The screen changed since your last ui_tree, so nothing was tapped. This is on it now:\n${now.text}`);
         }
         await this.tapPoint(agent, device, activeDisplay, found);
@@ -5917,6 +5953,9 @@ export class AgentHub {
       return device;
     }
     const [only, ...others] = ready;
+    if (only === undefined && agent !== undefined && this.hasOwnPhone(agent)) {
+      throw new AgentError("Your own phone isn't connected right now. Ask the user to connect it.");
+    }
     if (only === undefined) throw new AgentError("No ready Android device is connected.");
     if (others.length > 0) {
       throw new AgentError(`Several devices are connected (${ready.map((d) => d.serial).join(", ")}). Pass a serial.`);

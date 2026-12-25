@@ -143,6 +143,8 @@ export function TopBar({
   controlDisabled,
   onControlModeChange,
   readOnly,
+  givenTo,
+  onTakeBack,
   onReadOnlyChange,
   agentUses,
   onStopAgentUse,
@@ -174,6 +176,9 @@ export function TopBar({
   readonly onControlModeChange: (mode: ControlMode) => void;
   /** Agents and scripts can look at the selected phone, but not touch it. */
   readonly readOnly: boolean;
+  /** The agent this phone was given to. */
+  readonly givenTo: string | undefined;
+  readonly onTakeBack: () => void;
   readonly onReadOnlyChange: (readOnly: boolean) => void;
   /** Cameras and microphones agents use right now. */
   readonly agentUses: readonly AgentUse[];
@@ -445,14 +450,14 @@ export function TopBar({
             aria-haspopup="menu"
             aria-expanded={openMenu === "control"}
             aria-controls="control-menu"
-            aria-label={`Control: ${readOnly ? "Read-only for agents" : CONTROL_MODE_LABELS[controlMode]}`}
+            aria-label={`Control: ${readOnly ? "Read-only for agents" : CONTROL_MODE_LABELS[controlMode]}${givenTo === undefined ? "" : `, belongs to ${givenTo}`}`}
             disabled={controlDisabled}
             title="Who can act on the selected device. Shared holds agents while you use it."
             data-tour="control-switch"
             onClick={() => toggleMenu("control")}
           >
             <span className={`dot ${readOnly || controlMode === "you" ? "warn" : controlMode === "shared" ? "ecto" : "ready"}`} />
-            <span>{readOnly ? "Read-only" : CONTROL_MODE_LABELS[controlMode]}</span>
+            <span>{readOnly ? "Read-only" : givenTo !== undefined && controlMode === "shared" ? `${givenTo}'s phone` : CONTROL_MODE_LABELS[controlMode]}</span>
             <Icon name="chevron" size="xs" />
           </button>
           {openMenu === "control" && (
@@ -504,6 +509,23 @@ export function TopBar({
                   <span className="control-item-note">They can look, but not touch. Stays on until you turn it off</span>
                 </span>
               </button>
+              {givenTo !== undefined && (
+                <button
+                  type="button"
+                  className="menu-item control-item"
+                  role="menuitem"
+                  onClick={() => {
+                    onTakeBack();
+                    closeMenu(true);
+                  }}
+                >
+                  <span className="control-item-check" />
+                  <span className="control-item-copy">
+                    <span className="control-item-label">Take back from {givenTo}</span>
+                    <span className="control-item-note">It is this agent's own phone. Afterwards it has to ask again</span>
+                  </span>
+                </button>
+              )}
               <p className="menu-hint">Pause is separate and stops every agent on every device.</p>
             </div>
           )}

@@ -85,7 +85,7 @@ describe("detectClients", () => {
 describe("configureClients", () => {
   it("creates a new config file when none exists", () => {
     const fs = memoryFs();
-    const results = configureClients(["cursor"], { platform, env, connection, fs });
+    const results = configureClients(["cursor"], { platform, env, connection: () => connection, fs });
     expect(results).toHaveLength(1);
     expect(results[0]?.ok).toBe(true);
     expect(results[0]?.message).toContain(`Created ${cursorFile}`);
@@ -112,7 +112,7 @@ describe("configureClients", () => {
       2,
     )}\n`;
     const fs = memoryFs({ files: { [cursorFile]: original }, dirs: [cursorDir] });
-    const results = configureClients(["cursor"], { platform, env, connection, fs });
+    const results = configureClients(["cursor"], { platform, env, connection: () => connection, fs });
     expect(results[0]?.ok).toBe(true);
     expect(results[0]?.message).toContain(`Updated ${cursorFile}`);
     expect(results[0]?.message).toContain(`${cursorFile}.ghosthands-backup`);
@@ -129,7 +129,7 @@ describe("configureClients", () => {
   it("refuses an invalid JSON config and changes nothing", () => {
     const broken = "{ not json";
     const fs = memoryFs({ files: { [cursorFile]: broken }, dirs: [cursorDir] });
-    const results = configureClients(["cursor"], { platform, env, connection, fs });
+    const results = configureClients(["cursor"], { platform, env, connection: () => connection, fs });
     expect(results[0]?.ok).toBe(false);
     expect(results[0]?.message).toMatch(/not valid JSON/);
     expect(fs.files.get(cursorFile)).toBe(broken);
@@ -139,7 +139,7 @@ describe("configureClients", () => {
 
   it("writes Claude Desktop's stdio bridge config and refuses unknown clients without writing", () => {
     const fs = memoryFs({ dirs: ["/home/ada/.config/Claude"] });
-    const results = configureClients(["claude-desktop", "nope"], { platform, env, connection, fs });
+    const results = configureClients(["claude-desktop", "nope"], { platform, env, connection: () => connection, fs });
     expect(results.map((result) => [result.id, result.ok])).toEqual([
       ["claude-desktop", true],
       ["nope", false],
@@ -160,7 +160,7 @@ describe("configureClients", () => {
     const results = configureClients(["cursor", "claude-desktop", "gemini-cli"], {
       platform,
       env,
-      connection,
+      connection: () => connection,
       fs,
     });
     expect(results.map((result) => [result.id, result.ok])).toEqual([
@@ -179,7 +179,7 @@ describe("configureClients", () => {
     };
     const file = "C:\\Users\\Ada\\AppData\\Roaming\\Code\\User\\mcp.json";
     const fs = memoryFs({ files: { [file]: '{"servers":{}}\n' } });
-    const results = configureClients(["vscode"], { platform: "win32", env: winEnv, connection, fs });
+    const results = configureClients(["vscode"], { platform: "win32", env: winEnv, connection: () => connection, fs });
     expect(results[0]?.ok).toBe(true);
     expect(fs.files.get(`${file}.ghosthands-backup`)).toBe('{"servers":{}}\n');
     expect(parseObject(fileText(fs.files, file))["servers"]).toEqual({
@@ -218,7 +218,7 @@ describe("client list state", () => {
         ].join("\n"),
       },
     });
-    const info = detectClients({ platform, env, fs, connection });
+    const info = detectClients({ platform, env, fs, connection: () => connection });
     const cursor = info.find((client) => client.id === "cursor");
     expect(cursor).toMatchObject({
       detected: true,
@@ -239,7 +239,7 @@ describe("client list state", () => {
 
   it("reports broken config files as not configured without throwing", () => {
     const fs = memoryFs({ files: { [cursorFile]: "{ broken" }, dirs: [cursorDir] });
-    const cursor = detectClients({ platform, env, fs, connection }).find((client) => client.id === "cursor");
+    const cursor = detectClients({ platform, env, fs, connection: () => connection }).find((client) => client.id === "cursor");
     expect(cursor).toMatchObject({ detected: true, configured: false, upToDate: false });
   });
 });
@@ -247,7 +247,7 @@ describe("client list state", () => {
 describe("config preview", () => {
   it("previews a new file, an update and a removal without writing", () => {
     const fs = memoryFs();
-    const created = previewClient("cursor", "setup", { platform, env, connection, fs });
+    const created = previewClient("cursor", "setup", { platform, env, connection: () => connection, fs });
     expect(created.ok).toBe(true);
     if (!created.ok) return;
     expect(created.exists).toBe(false);
@@ -269,7 +269,7 @@ describe("config preview", () => {
       2,
     )}\n`;
     const existingFs = memoryFs({ files: { [cursorFile]: original }, dirs: [cursorDir] });
-    const updated = previewClient("cursor", "setup", { platform, env, connection, fs: existingFs });
+    const updated = previewClient("cursor", "setup", { platform, env, connection: () => connection, fs: existingFs });
     expect(updated.ok).toBe(true);
     if (!updated.ok) return;
     expect(updated.exists).toBe(true);
@@ -278,7 +278,7 @@ describe("config preview", () => {
     expect(updated.after).toContain(connection.url);
     expect(existingFs.writes).toEqual([]);
 
-    const removed = previewClient("cursor", "remove", { platform, env, connection, fs: existingFs });
+    const removed = previewClient("cursor", "remove", { platform, env, connection: () => connection, fs: existingFs });
     expect(removed.ok).toBe(true);
     if (!removed.ok) return;
     expect(removed.before).toBe(original);
@@ -289,10 +289,10 @@ describe("config preview", () => {
 
   it("explains invalid JSON in a preview result", () => {
     const fs = memoryFs({ files: { [cursorFile]: "{ broken" }, dirs: [cursorDir] });
-    const preview = previewClient("cursor", "setup", { platform, env, connection, fs });
+    const preview = previewClient("cursor", "setup", { platform, env, connection: () => connection, fs });
     expect(preview.ok).toBe(false);
     expect(preview.ok ? "" : preview.error).toMatch(/not valid JSON/);
-    const remove = previewClient("cursor", "remove", { platform, env, connection, fs });
+    const remove = previewClient("cursor", "remove", { platform, env, connection: () => connection, fs });
     expect(remove.ok).toBe(false);
   });
 });
@@ -311,7 +311,7 @@ describe("removeClients", () => {
       2,
     )}\n`;
     const fs = memoryFs({ files: { [cursorFile]: original }, dirs: [cursorDir] });
-    const results = removeClients(["cursor"], { platform, env, connection, fs });
+    const results = removeClients(["cursor"], { platform, env, connection: () => connection, fs });
     expect(results[0]?.ok).toBe(true);
     expect(results[0]?.message).toContain(`Removed Ghosthands from ${cursorFile}`);
     expect(fs.writes.map((write) => write.path)).toEqual([`${cursorFile}.ghosthands-backup`, cursorFile]);
@@ -326,14 +326,14 @@ describe("removeClients", () => {
       files: { [cursorFile]: `${JSON.stringify({ mcpServers: { ghosthands: { url: connection.url } } })}\n` },
       dirs: [cursorDir],
     });
-    const results = removeClients(["cursor"], { platform, env, connection, fs });
+    const results = removeClients(["cursor"], { platform, env, connection: () => connection, fs });
     expect(results[0]?.ok).toBe(true);
     expect(parseObject(fileText(fs.files, cursorFile))).toEqual({});
   });
 
   it("refuses when there is nothing to remove", () => {
     const fs = memoryFs({ files: { [cursorFile]: "{}\n" }, dirs: [cursorDir] });
-    const results = removeClients(["cursor"], { platform, env, connection, fs });
+    const results = removeClients(["cursor"], { platform, env, connection: () => connection, fs });
     expect(results[0]?.ok).toBe(false);
     expect(results[0]?.message).toMatch(/not set up/);
     expect(fs.writes).toEqual([]);
@@ -356,12 +356,12 @@ describe("removeClients", () => {
     ].join("\n");
     const codexFile = "/home/ada/.codex/config.toml";
     const fs = memoryFs({ files: { [codexFile]: original }, dirs: ["/home/ada/.codex"] });
-    const preview = previewClient("codex", "remove", { platform, env, connection, fs });
+    const preview = previewClient("codex", "remove", { platform, env, connection: () => connection, fs });
     expect(preview.ok).toBe(true);
     expect(preview.ok ? preview.after : undefined).toBe(
       ['model = "o3"', "", "[mcp_servers.other]", 'command = "other"', "", "[mcp_servers.third]", 'command = "third"', ""].join("\n"),
     );
-    const results = removeClients(["codex"], { platform, env, connection, fs });
+    const results = removeClients(["codex"], { platform, env, connection: () => connection, fs });
     expect(results[0]?.ok).toBe(true);
     expect(fs.files.get(codexFile)).not.toContain("ghosthands");
     expect(fs.files.get(codexFile)).toContain('[mcp_servers.other]\ncommand = "other"');

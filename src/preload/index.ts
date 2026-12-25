@@ -244,6 +244,7 @@ const api: GhosthandsApi = {
   },
   namedTokens: async () => (await ipcRenderer.invoke(IPC.namedTokens)) as NamedToken[],
   createNamedToken: async (name) => (await ipcRenderer.invoke(IPC.createNamedToken, name)) as NamedTokenResult,
+  regenerateNamedToken: async (id) => (await ipcRenderer.invoke(IPC.regenerateNamedToken, id)) as NamedTokenResult,
   revokeNamedToken: async (id) => {
     await ipcRenderer.invoke(IPC.revokeNamedToken, id);
   },
@@ -255,6 +256,9 @@ const api: GhosthandsApi = {
   },
   setAgentPaused: async (nickname: string, paused: boolean) => {
     await ipcRenderer.invoke(IPC.agentPause, { nickname, paused });
+  },
+  givePhone: async (serial: string, agent: string | null) => {
+    await ipcRenderer.invoke(IPC.phoneGive, { serial, agent });
   },
   setPhoneReadOnly: async (serial: string, readOnly: boolean) => {
     await ipcRenderer.invoke(IPC.phoneReadOnly, { serial, readOnly });

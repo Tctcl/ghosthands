@@ -1,7 +1,8 @@
 # A phone of its own for every agent
 
-Status: direction agreed 2026-12-25 for alpha 7. The checks under "Safer taps" are built, the
-rest is not.
+Status: direction agreed 2026-12-25 for alpha 7. Built so far: giving a phone,
+a token for each agent, and the checks under "Safer taps". Tried in the app without a phone; not
+yet with a real one.
 
 An agent gets a phone the way a new colleague does: it is theirs to use, and everyone can see
 what they do with it. Your own phone stays yours.
@@ -13,22 +14,30 @@ really nice are Claude Code, Codex, OpenCode and Gemini CLI.
 
 - Pick a spare phone or an emulator and choose **Give to an agent**. That agent may then look at
   and control it without asking each time, and it can't use any other phone.
-- Camera, microphone, notifications, files and clipboard stay separate switches, off at first.
+- Camera, microphone, notifications, files and clipboard still ask first, as everywhere.
 - Things that always need a click, such as pairing a phone, still need one.
 - You can take the phone back at any time. That stops the agent at its next step.
-- Other agents don't get to use the phone while it is given away, unless you allow it.
+- No other agent or script can use the phone while it is given away.
 - An agent without a serial in its call gets its own phone, so it never has to choose.
 
 A phone can only be given to an agent that Ghosthands recognises again. Today most agents share
 one token and are told apart by a name they choose themselves, which another agent could copy.
-So adding Ghosthands to an agent from the app should create a token for that agent alone.
+So adding Ghosthands to an agent from the app creates a token for that agent alone, and no other
+agent can take the name of one that has its own token. Agents added before keep working with the
+shared token; pressing **Update** gives them their own.
 
 ## Easy for common agents
 
 - One click adds Ghosthands to Claude Code, Codex, OpenCode, Gemini CLI, Cursor and VS Code. This
-  exists. New: each gets its own token, name and colour, and the same window offers a phone.
+  exists, and each gets its own token, name and colour.
 - A check after adding: did the agent connect, and does it see the tools?
 - Each of the four is tested with the same small job, and the guide says what was tested.
+
+## Risky actions
+
+Planned: before a tap that buys something or deletes an account, the agent's own phone asks you
+about exactly that tap. The hard part is to recognise such a button in any app, so this starts
+with a short list and doesn't promise to catch everything.
 
 ## Safer taps
 

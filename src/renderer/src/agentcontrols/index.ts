@@ -1,3 +1,3 @@
 import "./agentcontrols.css";
 
-export { AgentControlDetails, AgentPauseButton, ConnectedAgentControls, StoredAgentControls } from "./AgentControls";
+export { AgentControlDetails, AgentPauseButton, OwnPhoneControl, ConnectedAgentControls, StoredAgentControls } from "./AgentControls";

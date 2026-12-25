@@ -103,3 +103,25 @@ describe("NamedTokenStore", () => {
     expect(parseNamedTokens(serializeNamedTokens([]))).toEqual([]);
   });
 });
+
+describe("tokens for apps", () => {
+  it("makes one token per app and keeps it apart from tokens the user named alike", () => {
+    const file = memoryFile();
+    const store = new NamedTokenStore(file, cipher, now);
+    store.create("codex");
+    const token = store.ensureForClient("codex");
+    expect(token.name).toBe("codex-2");
+    expect(store.ensureForClient("codex").token).toBe(token.token);
+    expect(new NamedTokenStore(file, cipher, now).forClient("codex")?.token).toBe(token.token);
+  });
+
+  it("replaces the secret and keeps the name and the app", () => {
+    const store = new NamedTokenStore(memoryFile(), cipher, now);
+    const old = store.ensureForClient("codex");
+    const fresh = store.regenerate(old.id);
+    expect(fresh?.name).toBe("codex");
+    expect(store.resolve(old.token)).toBeUndefined();
+    expect(store.forClient("codex")?.token).toBe(fresh?.token);
+    expect(store.regenerate("gone")).toBeUndefined();
+  });
+});

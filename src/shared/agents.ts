@@ -76,6 +76,12 @@ export type NamedTokenResult =
   | { readonly ok: true; readonly token: NamedToken }
   | { readonly ok: false; readonly error: string };
 
+/** A phone the user gave to one agent, with every serial it is known by. */
+export interface GivenPhone {
+  readonly agent: string;
+  readonly serials: readonly string[];
+}
+
 /** A permission the user chose to remember for an agent or named script on one device. */
 export interface PersistentPermission {
   readonly id: string;
@@ -105,6 +111,8 @@ export interface AgentsState {
   readonly permissions: readonly PersistentPermission[];
   /** Per-agent pause and phone controls stored by nickname. */
   readonly agentControls: readonly AgentControl[];
+  /** Phones that belong to one agent. */
+  readonly givenPhones?: readonly GivenPhone[];
   /** Serials of phones the user locked: agents and scripts can look, but not touch. */
   readonly readOnlyPhones: readonly string[];
   /** Agents recording sound right now. */

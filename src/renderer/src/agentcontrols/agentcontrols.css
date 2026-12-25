@@ -59,6 +59,10 @@
   gap: var(--space-3);
 }
 
+.ac-own-phone .ac-choice-row {
+  align-items: center;
+}
+
 .ac-choice {
   display: inline-flex;
   align-items: center;

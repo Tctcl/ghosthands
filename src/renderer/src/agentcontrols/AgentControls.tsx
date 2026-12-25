@@ -5,6 +5,7 @@ import type {
   AgentPermission,
   AgentsState,
   ConnectedAgent,
+  GivenPhone,
 } from "../../../shared/agents.js";
 import { displayName, isReady, type Device } from "../../../shared/devices.js";
 import { controlCandidates, inactiveAgentControls, permissionScopeLabel } from "./model";
@@ -105,6 +106,69 @@ function useDevices(open: boolean): {
     };
   }, [open]);
   return { devices, error };
+}
+
+/** Gives one phone to a named agent. It works there without asking and stays off all others. */
+export function OwnPhoneControl({ agent, given }: { agent: string; given: readonly GivenPhone[] }) {
+  const { devices, error: devicesError } = useDevices(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const own = given.filter((phone) => phone.agent === agent);
+  const deviceOf = (phone: GivenPhone): Device | undefined => devices.find((device) => phone.serials.includes(device.serial));
+  const away = own.filter((phone) => deviceOf(phone) === undefined);
+  const free = devices.filter((device) => !given.some((phone) => phone.serials.includes(device.serial)));
+
+  const change = async (serial: string, to: string | null): Promise<void> => {
+    if (busy) return;
+    setBusy(true);
+    setError(undefined);
+    try {
+      await window.ghosthands.givePhone(serial, to);
+    } catch (cause) {
+      setError(errorText(cause));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="agent-field ac-own-phone">
+      <span className="label">Phone of its own</span>
+      {own.map((phone) => {
+        const device = deviceOf(phone);
+        const serial = device?.serial ?? phone.serials[0] ?? "";
+        return (
+          <div key={phone.serials.join()} className="ac-choice-row">
+            <span>{device === undefined ? "Not connected" : displayName(device)}</span>
+            <button type="button" className="btn xs" disabled={busy} onClick={() => void change(serial, null)}>
+              Take back
+            </button>
+          </div>
+        );
+      })}
+      {own.length === 0 && free.length > 0 && (
+        <div className="ac-choice-row">
+          {free.map((device) => (
+            <button key={device.serial} type="button" className="btn xs" disabled={busy} onClick={() => void change(device.serial, agent)}>
+              Give it {displayName(device)}
+            </button>
+          ))}
+        </div>
+      )}
+      <p className="small muted">
+        {own.length === 0
+          ? free.length === 0
+            ? "Connect a spare phone or start an emulator to give this agent one."
+            : "It may then see and control that phone without asking, and use no other. Don't give away a phone with private things on it."
+          : `It sees and controls this phone without asking, and no other. Camera, sound, notifications, files and clipboard still ask.${away.length > 0 ? " It works again once the phone is connected." : ""}`}
+      </p>
+      {(error ?? devicesError) !== undefined && (
+        <p className="small error-text" role="alert">
+          {error ?? devicesError}
+        </p>
+      )}
+    </div>
+  );
 }
 
 function PhoneLimitControl({

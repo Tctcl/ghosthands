@@ -5,6 +5,7 @@ import { SIGNATURE_LENGTH } from "../../shared/screen-signature.js";
 import type { AdbRunner } from "../adb.js";
 import { AgentControlStore, type AgentControlFile } from "./agent-controls.js";
 import { AgentHub, type ScreenControl } from "./hub.js";
+import { GivenPhones } from "./given-phones.js";
 import { createSession } from "./identity.js";
 import { ReadOnlyPhones } from "./read-only.js";
 
@@ -27,6 +28,8 @@ function setup(
     answer?: (id: string) => PermissionAnswer | undefined;
     controls?: AgentControlStore;
     readOnly?: ReadOnlyPhones;
+    given?: GivenPhones;
+    names?: readonly string[];
     pins?: ReadonlyMap<string, string>;
     respondSignature?: boolean;
   } = {},
@@ -62,6 +65,8 @@ function setup(
     screens,
     runAdb,
     port: 47110,
+    ...(options.given === undefined ? {} : { givenPhones: options.given }),
+    namedTokens: () => (options.names ?? []).map((name, i) => ({ id: name, name, slot: i + 1, created: "" })),
     send: (event) => {
       events.push(event);
       if (event.kind === "permission") {
@@ -429,5 +434,60 @@ describe("permissions and disconnect in the hub", () => {
     const stateBefore = JSON.stringify(fixture.hub.state().agentControls);
     expect(() => fixture.hub.setNickname(fixture.agent, "renamed")).toThrow(/limited this agent|paused/);
     expect(JSON.stringify(fixture.hub.state().agentControls)).toBe(stateBefore);
+  });
+});
+
+describe("a phone of its own", () => {
+  const named = (hub: AgentHub, id: string, name: string) => hub.openSession(createSession(id, { kind: "named", id: name, name, slot: 2 }));
+  const prepare = () => {
+    const asked: string[] = [];
+    const given = new GivenPhones(memoryFile(), () => []);
+    const s = setup({ given, names: ["codex", "claude-code"], answer: (id) => (asked.push(id), "deny") });
+    return { ...s, given, asked };
+  };
+
+  it("is used without asking and without a serial", async () => {
+    const { hub, asked, inputs } = prepare();
+    hub.givePhone("SERIAL2", "codex");
+    const codex = named(hub, "a", "codex");
+    expect((await hub.tap(codex, undefined, { x: 5, y: 5 })).serial).toBe("SERIAL2");
+    expect(inputs).toHaveLength(2);
+    expect(asked).toEqual([]);
+    await expect(hub.tap(codex, "SERIAL1", { x: 5, y: 5 })).rejects.toThrow(/phone of its own/);
+  });
+
+  it("is closed to every other agent, also one that picks the same name", async () => {
+    const { hub, inputs } = prepare();
+    hub.givePhone("SERIAL2", "codex");
+    const other = named(hub, "a", "claude-code");
+    await expect(hub.tap(other, "SERIAL2", { x: 5, y: 5 })).rejects.toThrow(/belongs to codex/);
+    const fake = hub.openSession(createSession("b"), "codex");
+    expect(fake.nickname).toBe("codex-2");
+    hub.setNickname(fake, "codex");
+    expect(fake.nickname).toBe("codex-2");
+    await expect(hub.tap(fake, "SERIAL2", { x: 5, y: 5 })).rejects.toThrow(/belongs to codex/);
+    expect(inputs).toEqual([]);
+  });
+
+  it("asks again after it was taken back", async () => {
+    const { hub, asked } = prepare();
+    hub.givePhone("SERIAL2", "codex");
+    const codex = named(hub, "a", "codex");
+    await hub.tap(codex, undefined, { x: 5, y: 5 });
+    hub.givePhone("SERIAL2", null);
+    await expect(hub.tap(codex, "SERIAL2", { x: 5, y: 5 })).rejects.toThrow(/denied|declined|allow/i);
+    expect(asked).toHaveLength(1);
+  });
+
+  it("can only go to an agent with a token of its own", () => {
+    const { hub, given } = prepare();
+    hub.givePhone("SERIAL2", "somebody");
+    expect(given.list()).toEqual([]);
+  });
+
+  it("says so when the phone is away", async () => {
+    const { hub } = prepare();
+    hub.givePhone("SERIAL9", "codex");
+    await expect(hub.tap(named(hub, "a", "codex"), undefined, { x: 5, y: 5 })).rejects.toThrow(/own phone isn't connected/);
   });
 });

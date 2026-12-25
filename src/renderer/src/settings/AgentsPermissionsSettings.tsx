@@ -10,7 +10,7 @@ import type {
 import { deviceColorValue } from "../../../shared/looks.js";
 import { AgentClients } from "../AgentClients";
 import { McpServerSection, capabilityWords, presenceText } from "../AgentSections";
-import { AgentControlDetails, AgentPauseButton, StoredAgentControls } from "../agentcontrols";
+import { AgentControlDetails, OwnPhoneControl, AgentPauseButton, StoredAgentControls } from "../agentcontrols";
 import { Icon } from "../Icons";
 import { ScriptApiSettings } from "../SettingsPanels";
 import type { AgentsView } from "../useAgents";
@@ -303,10 +303,9 @@ export function AgentsPermissionsSettings({
     setActionError(undefined);
     setMessage(undefined);
     try {
-      await window.ghosthands.revokeNamedToken(token.id);
-      const result = await window.ghosthands.createNamedToken(token.name);
+      const result = await window.ghosthands.regenerateNamedToken(token.id);
       if (!result.ok) {
-        setActionError(`Removed the old token, but could not create a new one: ${result.error}`);
+        setActionError(result.error);
         return;
       }
       setSuffixes((current) => ({ ...current, [result.token.id]: tokenSuffix(result.token.token) }));
@@ -606,6 +605,7 @@ export function AgentsPermissionsSettings({
                   </div>
                 ) : null}
               </div>
+              <OwnPhoneControl agent={token.name} given={state?.givenPhones ?? []} />
               {liveAgent !== undefined && state !== undefined && (
                 <div className="ac-agent-card-controls">
                   <AgentPauseButton nickname={liveAgent.nickname} paused={liveAgent.paused === true} />

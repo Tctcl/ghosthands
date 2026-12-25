@@ -219,6 +219,8 @@ import {
   type EvidenceSaveResult,
 } from "../shared/evidence.js";
 import { EvidenceStore } from "./agents/evidence.js";
+import type { NamedTokenResult } from "../shared/agents.js";
+import type { ClientId } from "./clients/clients.js";
 import {
   configureClients,
   detectClients,
@@ -242,6 +244,7 @@ import { createObsHandler } from "./media/obs-http.js";
 import { MediaRelay } from "./media/relay.js";
 import { PictureRequests, WindowViewers } from "./media/window.js";
 import { cameraSource, combinedFrameSchema, mediaSourceIdSchema, parseMediaSource, pictureResultSchema, type CombinedStartResult, type MediaEvent, type ObsAddressResult } from "../shared/media.js";
+import { GivenPhones, givePhoneRequestSchema } from "./agents/given-phones.js";
 import { ReadOnlyPhones, readOnlyRequestSchema } from "./agents/read-only.js";
 import { buildMcpServer } from "./mcp/tools.js";
 import { installPlatformTools } from "./platform-tools/install.js";
@@ -1650,6 +1653,18 @@ const readOnlyPhones = new ReadOnlyPhones(
   () => looksStore.list(),
 );
 
+const givenPhonesFile = join(dataDir, "given-phones.json");
+const givenPhones = new GivenPhones(
+  {
+    read: () => (existsSync(givenPhonesFile) ? readFileSync(givenPhonesFile, "utf8") : undefined),
+    write: (text) => {
+      mkdirSync(dataDir, { recursive: true });
+      writeFileSync(givenPhonesFile, text, { encoding: "utf8", mode: 0o600 });
+    },
+  },
+  () => looksStore.list(),
+);
+
 const agentSessionClosers = new Map<string, () => void>();
 
 const wifiStore = new WifiDeviceStore(nodeWifiDeviceFile(join(dataDir, "wifi-devices.json")));
@@ -1708,7 +1723,9 @@ const adminControl: AdminControl = {
   },
   revokeNamedToken: (id) => {
     const removed = openNamedTokens().revoke(id);
-    if (removed !== undefined) handleTokenRevoked(removed.name);
+    if (removed === undefined) return;
+    hub.takePhones(removed.name);
+    handleTokenRevoked(removed.name);
   },
 };
 
@@ -1786,6 +1803,7 @@ hub = new AgentHub({
   permissionStore,
   agentControls: agentControlStore,
   readOnly: readOnlyPhones,
+  givenPhones,
   endSession: (session) => {
     const close = agentSessionClosers.get(session.id);
     if (close !== undefined) {
@@ -1861,11 +1879,15 @@ const acp = new AcpManager({
   detect: () => detectAcpAgents(acpDetectRuntime),
   spawn: spawnAcpProcess,
   createToken: (name) => {
+    // The same agent as outside the app, so it keeps its phone and permissions.
+    const own = openNamedTokens().forClient(name === "gemini" ? "gemini-cli" : name);
+    if (own !== undefined) return own;
     const token = openNamedTokens().create(name);
     handleTokenCreated();
     return token;
   },
   revokeToken: (tokenId) => {
+    if (openNamedTokens().isForClient(tokenId)) return;
     const removed = openNamedTokens().revoke(tokenId);
     if (removed !== undefined) handleTokenRevoked(removed.name);
   },
@@ -2321,7 +2343,18 @@ ipcMain.handle(IPC.revokeNamedToken, (event, rawId: unknown) => {
   const id = namedTokenIdSchema.safeParse(rawId);
   if (!id.success) return;
   const removed = openNamedTokens().revoke(id.data);
-  if (removed !== undefined) hub.revokeNamedToken(removed.name);
+  if (removed === undefined) return;
+  hub.takePhones(removed.name);
+  hub.revokeNamedToken(removed.name);
+});
+
+ipcMain.handle(IPC.regenerateNamedToken, (event, rawId: unknown): NamedTokenResult => {
+  if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
+  const id = namedTokenIdSchema.safeParse(rawId);
+  const token = id.success ? openNamedTokens().regenerate(id.data) : undefined;
+  if (token === undefined) return { ok: false, error: "That agent was removed already. Add it again." };
+  hub.revokeNamedToken(token.name);
+  return { ok: true, token };
 });
 
 ipcMain.handle(IPC.revokePermission, (event, rawId: unknown) => {
@@ -2350,6 +2383,12 @@ ipcMain.handle(IPC.phoneReadOnly, (event, raw: unknown) => {
   if (!isTrusted(event)) return;
   const parsed = readOnlyRequestSchema.safeParse(raw);
   if (parsed.success) hub.setPhoneReadOnly(parsed.data.serial, parsed.data.readOnly);
+});
+
+ipcMain.handle(IPC.phoneGive, (event, raw: unknown) => {
+  if (!isTrusted(event)) return;
+  const parsed = givePhoneRequestSchema.safeParse(raw);
+  if (parsed.success) hub.givePhone(parsed.data.serial, parsed.data.agent);
 });
 
 ipcMain.handle(IPC.agentPermissionRemove, (event, raw: unknown) => {
@@ -2436,10 +2475,11 @@ ipcMain.handle(IPC.copyText, async (event, raw: unknown) => {
   if (isTrusted(event) && text.success) await clipboard.writeText(text.data);
 });
 
-function mcpConnection(): McpConnection {
+/** Each app gets a token of its own when Ghosthands is added to it. Until then a preview shows a stand-in. */
+function mcpConnection(id: ClientId): McpConnection {
   return {
     url: `http://127.0.0.1:${config.mcpPort}/mcp`,
-    token: openTokens().token,
+    token: openNamedTokens().forClient(id)?.token ?? "gh_a-new-token-just-for-this-app",
   };
 }
 
@@ -2449,7 +2489,7 @@ ipcMain.handle(IPC.clientsList, (event): ClientInfo[] => {
     platform: clientPlatform,
     env: clientEnv,
     fs: nodeConfigureFs,
-    connection: mcpConnection(),
+    connection: mcpConnection,
   });
 });
 
@@ -2457,11 +2497,13 @@ ipcMain.handle(IPC.clientsConfigure, (event, rawIds: unknown): ClientResult[] =>
   if (!isTrusted(event)) return [];
   const ids = configureClientsSchema.safeParse(rawIds);
   if (!ids.success) return [];
+  for (const id of ids.data) openNamedTokens().ensureForClient(id);
+  hub.notifyState();
   return configureClients(ids.data, {
     platform: clientPlatform,
     env: clientEnv,
     fs: nodeConfigureFs,
-    connection: mcpConnection(),
+    connection: mcpConnection,
   });
 });
 
@@ -2469,12 +2511,20 @@ ipcMain.handle(IPC.clientsRemove, (event, rawIds: unknown): ClientResult[] => {
   if (!isTrusted(event)) return [];
   const ids = configureClientsSchema.safeParse(rawIds);
   if (!ids.success) return [];
-  return removeClients(ids.data, {
+  const results = removeClients(ids.data, {
     platform: clientPlatform,
     env: clientEnv,
     fs: nodeConfigureFs,
-    connection: mcpConnection(),
+    connection: mcpConnection,
   });
+  for (const result of results) {
+    const token = result.ok ? openNamedTokens().forClient(result.id) : undefined;
+    if (token === undefined) continue;
+    openNamedTokens().revoke(token.id);
+    hub.takePhones(token.name);
+    hub.revokeNamedToken(token.name);
+  }
+  return results;
 });
 
 ipcMain.handle(IPC.clientsPreview, (event, raw: unknown): ClientConfigPreview => {
@@ -2485,7 +2535,7 @@ ipcMain.handle(IPC.clientsPreview, (event, raw: unknown): ClientConfigPreview =>
     platform: clientPlatform,
     env: clientEnv,
     fs: nodeConfigureFs,
-    connection: mcpConnection(),
+    connection: mcpConnection,
   });
 });
 

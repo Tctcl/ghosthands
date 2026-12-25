@@ -146,7 +146,8 @@ export function AgentClients() {
       </div>
       <p className="small muted">
         Ghosthands edits the config file of the app you pick and keeps a backup of each existing file it changes. You see
-        the exact change before anything is written.
+        the exact change before anything is written. Each app gets a token of its own, so you can give it a phone under
+        Settings, Agents and permissions.
       </p>
       {loadError !== undefined && (
         <p className="small error-text" role="alert">

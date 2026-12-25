@@ -898,6 +898,10 @@ export function App() {
           combinedOn={combined.status !== "off"}
           onOpenCombined={() => openTool("combined")}
           readOnly={controlSerial !== undefined && agents.state?.readOnlyPhones.includes(controlSerial) === true}
+          givenTo={controlSerial === undefined ? undefined : agents.state?.givenPhones?.find((phone) => phone.serials.includes(controlSerial))?.agent}
+          onTakeBack={() => {
+            if (controlSerial !== undefined) void window.ghosthands.givePhone(controlSerial, null).catch(() => undefined);
+          }}
           onReadOnlyChange={(next) => {
             if (controlSerial !== undefined) void window.ghosthands.setPhoneReadOnly(controlSerial, next).catch(() => undefined);
           }}
