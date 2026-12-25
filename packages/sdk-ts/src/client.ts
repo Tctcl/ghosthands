@@ -78,8 +78,12 @@ import type {
   ListAdaptersQuery,
   ListAdaptersResponse,
   ReadStateQuery,
+  ReadKnowledgeQuery,
+  ReadKnowledgeResponse,
   SaveAdapterRequest,
   SaveAdapterResponse,
+  SaveKnowledgeRequest,
+  SaveKnowledgeResponse,
   SetRulesRequest,
   SetRulesResponse,
   TeachAdapterRequest,
@@ -371,6 +375,18 @@ export class Ghosthands {
 
   saveAdapter(request: SaveAdapterRequest): Promise<SaveAdapterResponse> {
     return this.postJson<SaveAdapterResponse>("/api/v1/save-adapter", request);
+  }
+
+  /** What is known about the app in front or a package, or everything that fits a search. */
+  readKnowledge(options: ReadKnowledgeQuery = {}): Promise<ReadKnowledgeResponse> {
+    return this.getJson<ReadKnowledgeResponse>(
+      "/api/v1/knowledge",
+      { serial: options.serial, display: options.display, package: options.package, search: options.search },
+    );
+  }
+
+  saveKnowledge(request: SaveKnowledgeRequest): Promise<SaveKnowledgeResponse> {
+    return this.postJson<SaveKnowledgeResponse>("/api/v1/save-knowledge", request);
   }
 
   teachAdapter(request: TeachAdapterRequest): Promise<TeachAdapterResponse> {

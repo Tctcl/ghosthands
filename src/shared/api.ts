@@ -1,4 +1,5 @@
 import type { RecognitionPart, RecognitionState } from "./recognition.js";
+import type { KnowledgeFile, KnowledgeResult } from "./knowledge.js";
 import type { AdapterFileResult, AdapterSummary, MapSummary } from "./adapters/state.js";
 import type {
   AgentsEvent,
@@ -567,6 +568,11 @@ export interface GhosthandsApi {
   /** Subscribes to update state changes; returns the unsubscribe function. */
   onUpdateState(listener: (state: UpdateState) => void): () => void;
 
+  /** What agents and the user know about apps and phones, one Markdown page each. */
+  listKnowledge(): Promise<readonly KnowledgeFile[]>;
+  saveKnowledge(file: string, text: string): Promise<KnowledgeResult>;
+  deleteKnowledge(file: string): Promise<KnowledgeResult>;
+  openKnowledgeFolder(): Promise<void>;
   listAdapters(): Promise<readonly AdapterSummary[]>;
   listMaps(): Promise<readonly MapSummary[]>;
   forgetMap(packageName: string): Promise<AdapterFileResult>;
@@ -814,6 +820,10 @@ export const IPC = {
   updatesCheck: "updates:check",
   updatesRestart: "updates:restart",
   updatesEvent: "updates:event",
+  knowledgeList: "knowledge:list",
+  knowledgeSave: "knowledge:save",
+  knowledgeDelete: "knowledge:delete",
+  knowledgeFolder: "knowledge:folder",
   adaptersList: "adapters:list",
   adaptersMaps: "adapters:maps",
   adaptersForgetMap: "adapters:forget-map",

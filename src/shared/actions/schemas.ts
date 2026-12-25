@@ -1,3 +1,4 @@
+import { KNOWLEDGE_SCOPES, KNOWLEDGE_TYPES, MAX_ENTRY_LENGTH } from "../knowledge.js";
 import { z } from "zod";
 import { CURSOR_COLORS, CURSOR_FACES, CURSOR_HATS } from "../cursors.js";
 import { gamePlayDirectionSchema, MAX_GAME_MOVES, MAX_GAME_PLAY_MS } from "../game-play.js";
@@ -542,6 +543,29 @@ export const listAdaptersInputSchema = z
   .strict();
 
 export const saveAdapterInputSchema = z.object({ adapter: z.record(z.string(), z.unknown()) }).strict();
+
+export const readKnowledgeInputSchema = z
+  .object({ ...onScreen, package: gamePackageSchema.optional(), search: z.string().trim().min(2).max(200).optional() })
+  .strict();
+
+export const saveKnowledgeInputSchema = z
+  .object({
+    ...onScreen,
+    type: z.enum(KNOWLEDGE_TYPES),
+    text: z.string().trim().min(3).max(MAX_ENTRY_LENGTH),
+    about: z.enum(KNOWLEDGE_SCOPES).default("app"),
+    /** The kind of app, the company or the phone maker. */
+    name: z.string().trim().min(1).max(60).optional(),
+    package: gamePackageSchema.optional(),
+    source: z.url({ protocol: /^https?$/ }).max(300).optional(),
+    replaces: z.string().regex(/^[0-9a-f]{6}$/, "an id from read_knowledge").optional(),
+  })
+  .strict()
+  .refine((value) => value.type !== "research" || value.source !== undefined, { path: ["source"], message: "Research needs the address it comes from." })
+  .refine((value) => (value.about !== "kind" && value.about !== "company") || value.name !== undefined, {
+    path: ["name"],
+    message: "Give the name of the kind of app or the company, such as chess or supercell.",
+  });
 
 export const teachAdapterInputSchema = z
   .object({

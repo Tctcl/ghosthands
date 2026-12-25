@@ -22,7 +22,9 @@ import {
   goToInputSchema,
   listAdaptersInputSchema,
   readStateInputSchema,
+  readKnowledgeInputSchema,
   saveAdapterInputSchema,
+  saveKnowledgeInputSchema,
   setRulesInputSchema,
   teachAdapterInputSchema,
   waitStateInputSchema,
@@ -373,7 +375,11 @@ export async function executeAction(ctx: ActionContext, id: string, rawInput: un
       const data = launchAppInputSchema.parse(input);
       const display = displayOf(data);
       const device = await hub.launchApp(agent, serialOf(data), data.package, display);
-      return deviceResult(hub, agent, device, data.then_ui_tree, display);
+      const [result, knowledge] = await Promise.all([
+        deviceResult(hub, agent, device, data.then_ui_tree, display),
+        hub.knowledgeBrief(device.serial, data.package),
+      ]);
+      return { ...result, ...(knowledge === undefined ? {} : { knowledge }) };
     }
     case "open_uri": {
       const data = openUriInputSchema.parse(input);
@@ -515,6 +521,14 @@ export async function executeAction(ctx: ActionContext, id: string, rawInput: un
     }
     case "save_adapter":
       return { adapter: hub.saveAdapter(agent, saveAdapterInputSchema.parse(input).adapter) };
+    case "read_knowledge": {
+      const data = readKnowledgeInputSchema.parse(input);
+      return hub.readKnowledge(agent, serialOf(data), { package: data.package, search: data.search }, displayOf(data));
+    }
+    case "save_knowledge": {
+      const data = saveKnowledgeInputSchema.parse(input);
+      return hub.saveKnowledge(agent, serialOf(data), data, displayOf(data));
+    }
     case "teach_adapter": {
       const data = teachAdapterInputSchema.parse(input);
       return hub.teachAdapter(

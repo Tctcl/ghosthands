@@ -162,6 +162,8 @@ import type { AdapterStore } from "../adapters/store.js";
 import type { Area } from "../../shared/adapters/schema.js";
 import type { LookArea } from "../adapters/watcher.js";
 import type { ChessHelper } from "../helpers/chess-helper.js";
+import { briefText, pageTitle, searchPages, type KnowledgeEntry, type KnowledgePage, type KnowledgeScope, type KnowledgeType } from "../../shared/knowledge.js";
+import type { KnowledgeStore } from "../knowledge/store.js";
 import { CHESS_MOVE, HelperManager, type HelperFiles } from "../helpers/manager.js";
 import {
   MapRecorder,
@@ -244,6 +246,22 @@ const SILENT_PEAK = 0.005;
 const MIN_LINE_CERTAINTY = 0.5;
 /** About a full phone screen, and within what the window may send back. */
 const MAX_READ_PIXELS = 2_500_000;
+
+export interface KnowledgeAnswer {
+  readonly package?: string;
+  readonly pages: readonly KnowledgePage[];
+  readonly found?: readonly { readonly page: string; readonly entry: KnowledgeEntry }[];
+}
+
+export interface SaveKnowledgeRequest {
+  readonly type: KnowledgeType;
+  readonly text: string;
+  readonly about: KnowledgeScope;
+  readonly name?: string | undefined;
+  readonly package?: string | undefined;
+  readonly source?: string | undefined;
+  readonly replaces?: string | undefined;
+}
 
 export interface ListenOptions {
   readonly source?: "mic" | "output";
@@ -452,6 +470,8 @@ export interface HubDeps {
   readonly maps?: MapStore | undefined;
   /** What built-in helpers remember, such as how an app draws its chess pieces. */
   readonly helperFiles?: HelperFiles | undefined;
+  /** Notes, research and lessons about apps and phones. */
+  readonly knowledge?: KnowledgeStore | undefined;
   /** Reads text from the picture and writes down speech, on this PC. */
   readonly recognition?: Pick<Recognition, "lines" | "line" | "prepareSpeech" | "transcribe"> | undefined;
   /** Persistent "always allow" grants, stored in the app data folder. */
@@ -797,6 +817,10 @@ export function summarize(tool: string, args: Readonly<Record<string, unknown>>)
       return `taught the adapter for ${String(args["package"])}: ${String(args["set"])}`;
     case "read_state":
       return "read the app's state";
+    case "read_knowledge":
+      return args["search"] === true ? "searched what is known" : "read what is known about the app";
+    case "save_knowledge":
+      return `saved a ${String(args["type"])} about ${String(args["about"])}`;
     case "wait_state":
       return `waited for ${String(args["condition"])}`;
     case "do_actions":
@@ -1023,6 +1047,8 @@ export class AgentHub {
   private readonly virtualDisplays = new Map<string, ScreenInfo>();
   private readonly adapters: AdapterService | undefined;
   private readonly helpers: HelperManager;
+  /** The maker of each phone. It never changes, so it is asked once. */
+  private readonly makers = new Map<string, string>();
   private readonly mapRecorder: MapRecorder | undefined;
   /** Each agent's last screenshot of a screen, by nickname, serial and display. */
   private readonly lastShots = new Map<string, string>();
@@ -2106,6 +2132,110 @@ export class AgentHub {
 
   listAdapters(): AdapterSummary[] {
     return this.adapters?.list() ?? [];
+  }
+
+  private knowledgeStore(): KnowledgeStore {
+    if (this.deps.knowledge === undefined) throw new AgentError("Knowledge isn't available in this copy of Ghosthands.");
+    return this.deps.knowledge;
+  }
+
+  private async makerOf(serial: string): Promise<string | undefined> {
+    const known = this.makers.get(serial);
+    if (known !== undefined) return known;
+    try {
+      const output = await this.deps.runAdb(["-s", serial, "shell", "getprop", "ro.product.manufacturer"], { timeoutMs: 3000 });
+      const maker = output.toString("utf8").trim();
+      if (maker === "") return undefined;
+      this.makers.set(serial, maker);
+      return maker;
+    } catch {
+      // Without the maker, everything else still applies.
+      return undefined;
+    }
+  }
+
+  private async frontApp(serial: string, display: string): Promise<string | undefined> {
+    return display === MAIN_DISPLAY ? parseForegroundApp(await this.dumpSystem(serial, "window"))?.app : undefined;
+  }
+
+  /** A few lines for an agent that just opened an app. It never stops the app from opening. */
+  async knowledgeBrief(serial: string, packageName: string): Promise<string | undefined> {
+    if (this.deps.knowledge === undefined) return undefined;
+    try {
+      return briefText(this.deps.knowledge.for(packageName, await this.makerOf(serial)));
+    } catch {
+      return undefined;
+    }
+  }
+
+  async readKnowledge(
+    agent: AgentSession,
+    serial: string | undefined,
+    request: { readonly package?: string | undefined; readonly search?: string | undefined },
+    display?: string,
+  ): Promise<KnowledgeAnswer> {
+    return this.act(
+      agent,
+      serial,
+      "view",
+      "read_knowledge",
+      { search: request.search !== undefined },
+      async (device, activeDisplay) => {
+        const store = this.knowledgeStore();
+        if (request.search !== undefined) {
+          const found = searchPages(store.list(), request.search).map(({ page, entry }) => ({ page: pageTitle(page), entry }));
+          return { pages: [], found };
+        }
+        const packageName = request.package ?? (await this.frontApp(device.serial, activeDisplay));
+        const pages = store.for(packageName, await this.makerOf(device.serial)).map(({ text: _text, ...page }) => page);
+        return { ...(packageName === undefined ? {} : { package: packageName }), pages };
+      },
+      display === undefined ? undefined : { display },
+    );
+  }
+
+  async saveKnowledge(
+    agent: AgentSession,
+    serial: string | undefined,
+    request: SaveKnowledgeRequest,
+    display?: string,
+  ): Promise<{ readonly page: string; readonly id: string }> {
+    const { about, type } = request;
+    return this.act(
+      agent,
+      serial,
+      "view",
+      "save_knowledge",
+      // The text itself is on the knowledge page. The list of actions only says that something was saved.
+      { type, about: { app: "an app", kind: "a kind of app", company: "a company's apps", maker: "a phone maker", everything: "every app" }[about] },
+      async (device, activeDisplay) => {
+        const store = this.knowledgeStore();
+        const name =
+          about === "app"
+            ? (request.package ?? (await this.frontApp(device.serial, activeDisplay)))
+            : about === "maker"
+              ? (request.name ?? (await this.makerOf(device.serial)))
+              : (request.name ?? "");
+        if (name === undefined) throw new AgentError(about === "app" ? "Ghosthands can't tell which app is open. Give its package." : "The phone didn't say who made it. Give a name.");
+        try {
+          const { page, id } = store.add(
+            { about, name, app: request.package },
+            {
+              type,
+              text: request.text,
+              by: agent.id === "user" ? "you" : agent.nickname,
+              date: this.now().toISOString().slice(0, 10),
+              source: request.source,
+              replaces: request.replaces,
+            },
+          );
+          return { page: pageTitle(page), id };
+        } catch (error) {
+          throw new AgentError(error instanceof Error ? error.message : String(error));
+        }
+      },
+      display === undefined ? undefined : { display },
+    );
   }
 
   saveAdapter(agent: AgentSession, adapter: unknown): AdapterSummary {

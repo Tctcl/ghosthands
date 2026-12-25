@@ -139,6 +139,8 @@ import textWorkerPath from "./recognition/worker?modulePath";
 import { createRecognition } from "./recognition/create.js";
 import { MapStore } from "./adapters/maps.js";
 import { AdapterStore } from "./adapters/store.js";
+import { KnowledgeStore, nodeKnowledgeFiles } from "./knowledge/store.js";
+import type { KnowledgeFile, KnowledgeResult } from "../shared/knowledge.js";
 import { ScreenReader } from "./reader/screen-reader.js";
 import { createAdbRunner, createAdbSpawner, createAdbTalker, listDevices, type AdbRunner, type AdbSpawner } from "./adb.js";
 import { loadConfig, readPathEnv, readUsageEndpointOverride } from "./config.js";
@@ -370,6 +372,8 @@ const macroStore = new MacroStore(nodeMacroFiles(join(dataDir, "macros")));
 const scheduleStore = new ScheduleStore(nodeScheduleFile(join(dataDir, "schedules.json")));
 const gameStore = new GameProfileStore(nodeGameProfileFiles(join(dataDir, "games")));
 const mapStore = new MapStore(nodeGameProfileFiles(join(dataDir, "maps")));
+const knowledgeDir = join(dataDir, "knowledge");
+const knowledgeStore = new KnowledgeStore(nodeKnowledgeFiles(knowledgeDir));
 const adapterStore = new AdapterStore(nodeGameProfileFiles(join(dataDir, "adapters")));
 const recognition = createRecognition({
   dir: join(dataDir, "recognition"),
@@ -1736,6 +1740,7 @@ hub = new AgentHub({
   runAdb,
   reader: screenReader,
   adapters: adapterStore,
+  knowledge: knowledgeStore,
   helperFiles: nodeGameProfileFiles(join(dataDir, "helpers")),
   maps: mapStore,
   recognition,
@@ -3030,6 +3035,35 @@ ipcMain.handle(IPC.updatesCheck, async (event, raw: unknown): Promise<UpdateStat
 ipcMain.handle(IPC.updatesRestart, (event, raw: unknown): UpdateActionResult => {
   if (!isTrusted(event) || !noInputSchema.safeParse(raw).success) return { ok: false, error: "Not allowed." };
   return updateService.restartToUpdate();
+});
+
+// ---- Knowledge ----
+
+ipcMain.handle(IPC.knowledgeList, (event): readonly KnowledgeFile[] => (isTrusted(event) ? knowledgeStore.list() : []));
+
+ipcMain.handle(IPC.knowledgeSave, (event, file: unknown, content: unknown): KnowledgeResult => {
+  if (!isTrusted(event) || typeof file !== "string" || typeof content !== "string") return { ok: false, error: "Not allowed." };
+  try {
+    knowledgeStore.save(file, content);
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, error: errorText(error) };
+  }
+});
+
+ipcMain.handle(IPC.knowledgeDelete, (event, file: unknown): KnowledgeResult => {
+  if (!isTrusted(event) || typeof file !== "string") return { ok: false, error: "Not allowed." };
+  try {
+    return knowledgeStore.delete(file) ? { ok: true } : { ok: false, error: "That page is already gone." };
+  } catch (error) {
+    return { ok: false, error: errorText(error) };
+  }
+});
+
+ipcMain.handle(IPC.knowledgeFolder, async (event): Promise<void> => {
+  if (!isTrusted(event)) return;
+  mkdirSync(knowledgeDir, { recursive: true });
+  await shell.openPath(knowledgeDir);
 });
 
 // ---- App adapters ----

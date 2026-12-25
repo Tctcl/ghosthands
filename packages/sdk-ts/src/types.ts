@@ -110,6 +110,8 @@ export interface SetOrientationResponse {
 export interface ActionResult {
   readonly device: Device;
   readonly ui_tree?: string;
+  /** Only from launchApp: what is known about the app from before. */
+  readonly knowledge?: string;
 }
 
 export interface Screenshot {
@@ -756,6 +758,57 @@ export interface SaveAdapterRequest {
 
 export interface SaveAdapterResponse {
   readonly adapter: AdapterSummary;
+}
+
+export interface KnowledgeEntry {
+  readonly id: string;
+  readonly type: "note" | "research" | "lesson";
+  readonly text: string;
+  /** Absent when the user wrote the line by hand. */
+  readonly by?: string;
+  readonly date?: string;
+  readonly source?: string;
+}
+
+export interface KnowledgePage {
+  readonly file: string;
+  readonly about: "app" | "kind" | "company" | "maker" | "everything";
+  readonly name: string;
+  readonly kinds: readonly string[];
+  readonly companies: readonly string[];
+  readonly entries: readonly KnowledgeEntry[];
+}
+
+export interface ReadKnowledgeQuery {
+  readonly serial?: string;
+  readonly display?: string;
+  readonly package?: string;
+  readonly search?: string;
+}
+
+export interface ReadKnowledgeResponse {
+  readonly package?: string;
+  readonly pages: readonly KnowledgePage[];
+  readonly found?: readonly { readonly page: string; readonly entry: KnowledgeEntry }[];
+}
+
+export interface SaveKnowledgeRequest {
+  readonly serial?: string;
+  readonly display?: string;
+  readonly type: KnowledgeEntry["type"];
+  readonly text: string;
+  readonly about?: KnowledgePage["about"];
+  /** The kind of app, the company or the phone maker. */
+  readonly name?: string;
+  readonly package?: string;
+  /** Needed for research. */
+  readonly source?: string;
+  readonly replaces?: string;
+}
+
+export interface SaveKnowledgeResponse {
+  readonly page: string;
+  readonly id: string;
 }
 
 export interface TeachAdapterRequest {

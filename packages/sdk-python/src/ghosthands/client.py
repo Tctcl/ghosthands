@@ -1101,6 +1101,42 @@ class Ghosthands:
         response = self._request("POST", "/api/v1/save-adapter", body={"adapter": dict(adapter)})
         return self._parse(response, _parse_object)
 
+    def read_knowledge(
+        self, *, package: str | None = None, search: str | None = None, serial: str | None = None
+    ) -> dict[str, object]:
+        """What is known about the app in front or a package, or everything that fits a search."""
+        query = _compact({"package": package, "search": search, "serial": serial})
+        response = self._request("GET", "/api/v1/knowledge", query=query)
+        return self._parse(response, _parse_object)
+
+    def save_knowledge(
+        self,
+        type: str,
+        text: str,
+        *,
+        about: str = "app",
+        name: str | None = None,
+        package: str | None = None,
+        source: str | None = None,
+        replaces: str | None = None,
+        serial: str | None = None,
+    ) -> dict[str, object]:
+        """Saves one note, lesson or piece of research. Research needs its source."""
+        body = _compact(
+            {
+                "type": type,
+                "text": text,
+                "about": about,
+                "name": name,
+                "package": package,
+                "source": source,
+                "replaces": replaces,
+                "serial": serial,
+            }
+        )
+        response = self._request("POST", "/api/v1/save-knowledge", body=body)
+        return self._parse(response, _parse_object)
+
     def teach_adapter(
         self,
         package: str,

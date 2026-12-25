@@ -1,6 +1,7 @@
 # Knowledge and helpers for each app
 
-Status: the chess helper for Lichess and its card are built into the app. Everything else is an idea.
+Status: built are the chess helper for Lichess with its card, and pages with notes, research and
+lessons on the PC. Everything else is an idea.
 Builds on [app adapters](app-adapters.md) and
 [shared knowledge](shared-knowledge.md).
 
@@ -42,6 +43,21 @@ updated and removed as one.
 
 Code follows the same rule: the chess rules, the check and the card know nothing about Lichess. Another
 chess app only needs its own reader.
+
+### What is private to one phone
+
+Ghosthands could also get to know one certain phone: which apps are installed, how it is set up, where
+things are in its apps, what is in them. An agent then finds a chat or a setting at once. It is part of
+the same knowledge, looked up and searched the same way, but marked private.
+
+- Off until the user turns it on, for each phone.
+- Kept in its own encrypted store, not in the folder with pages. It is never shared, reported or
+  used in a proposal, and nothing can move from it into a page by itself.
+- Never in it: passwords, codes, payment details, and screens that forbid
+  screenshots.
+- The user can see all of it, delete parts or everything, and export it, for example to the phone.
+- What an agent reads goes to its AI provider. So agents ask for single facts and get only those,
+  each kind of private data needs its own permission, and the activity list shows what was read.
 
 ### Finding the right knowledge
 
@@ -140,8 +156,9 @@ only notes and adapters are shared.
 
 ## Order of work
 
-1. The folder with notes and lessons, on the PC only.
+1. The folder with notes and lessons, on the PC only. Built.
 2. Chess as the example: state and `play`, read from the app, checked against the picture. Built.
 3. Helpers others can write, in a locked-down place, shown on the same cards.
 4. The comparison of ways to find knowledge.
-5. Proposals and tests between a few friends.
+5. What is private to one phone.
+6. Proposals and tests between a few friends.

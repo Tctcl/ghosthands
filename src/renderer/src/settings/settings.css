@@ -712,3 +712,27 @@
   margin: 0;
   overflow-wrap: anywhere;
 }
+
+/* ---- Knowledge ---- */
+.knowledge-new {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-2);
+}
+.knowledge-new label {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+.knowledge-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.knowledge-list li + li {
+  margin-top: var(--space-1);
+}
+.knowledge-list li {
+  overflow-wrap: anywhere;
+}

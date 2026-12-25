@@ -1,3 +1,4 @@
+import type { KnowledgeFile, KnowledgeResult } from "../shared/knowledge.js";
 import type { RecognitionState } from "../shared/recognition.js";
 import type { AdapterFileResult, AdapterSummary, MapSummary } from "../shared/adapters/state.js";
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron";
@@ -406,6 +407,10 @@ const api: GhosthandsApi = {
   recognitionStates: async () => (await ipcRenderer.invoke(IPC.recognitionList)) as readonly RecognitionState[],
   getRecognition: async (part) => (await ipcRenderer.invoke(IPC.recognitionGet, part)) as AdapterFileResult,
   removeRecognition: async (part) => (await ipcRenderer.invoke(IPC.recognitionRemove, part)) as AdapterFileResult,
+  listKnowledge: async () => (await ipcRenderer.invoke(IPC.knowledgeList)) as readonly KnowledgeFile[],
+  saveKnowledge: async (file, text) => (await ipcRenderer.invoke(IPC.knowledgeSave, file, text)) as KnowledgeResult,
+  deleteKnowledge: async (file) => (await ipcRenderer.invoke(IPC.knowledgeDelete, file)) as KnowledgeResult,
+  openKnowledgeFolder: async () => void (await ipcRenderer.invoke(IPC.knowledgeFolder)),
   adapterText: async (packageName) => (await ipcRenderer.invoke(IPC.adaptersText, packageName)) as string | undefined,
   saveAdapter: async (text) => (await ipcRenderer.invoke(IPC.adaptersSave, text)) as AdapterFileResult,
   deleteAdapter: async (packageName) => (await ipcRenderer.invoke(IPC.adaptersDelete, packageName)) as AdapterFileResult,
