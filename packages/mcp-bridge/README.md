@@ -1,20 +1,34 @@
 # ghosthands-mcp
 
-Stdio MCP bridge for [Ghosthands](https://tctcl.de/apps/ghosthands/). Some MCP
-clients, such as Claude Desktop, only start local stdio servers and cannot
-connect to Ghosthands' HTTP endpoint directly. This small package starts a
-stdio MCP server that forwards tool calls to the running Ghosthands app on
-`http://127.0.0.1:47110/mcp`.
+Connects MCP clients that only start local programs, such as Claude Desktop, to
+[Ghosthands](https://ghosthands.top), the desktop app that lets AI agents see
+and control Android devices while you watch.
+
+You need the Ghosthands app, and it has to be open. This package only passes
+messages on to it at `http://127.0.0.1:47110/mcp`. It does nothing without the
+app and sends your token nowhere else.
 
 ## Use
 
-The app has its own relay (`src/main/bridge`) and writes it into the config of the
-agents it sets up, so most people don't need this package. To use it with
-another client, build it with `pnpm --filter ghosthands-mcp build` and start
-`node packages/mcp-bridge/dist/index.js` with `GHOSTHANDS_TOKEN` set to a token
-from the app. Set `GHOSTHANDS_MCP_URL` if Ghosthands uses another port. The
-token is sent only to the local Ghosthands app.
+In Ghosthands, open **Settings**, **Agents and permissions**, copy a token and
+add this to your client's config:
 
-The package is in this repository at `packages/mcp-bridge` and is not published
-to npm. Don't run it with `npx`: a package with this name on npm would not come
-from this project.
+```json
+{
+  "mcpServers": {
+    "ghosthands": {
+      "command": "npx",
+      "args": ["-y", "ghosthands-mcp"],
+      "env": {
+        "GHOSTHANDS_TOKEN": "<your token>"
+      }
+    }
+  }
+}
+```
+
+Set `GHOSTHANDS_MCP_URL` if Ghosthands uses another port. `--token` and `--url`
+work as arguments too.
+
+Newer versions of Ghosthands bring their own program for this and write it into
+the config of the clients they set up, so there you don't need this package.

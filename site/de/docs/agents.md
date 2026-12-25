@@ -47,10 +47,8 @@ Such auf derselben Seite unter **Supported clients** deinen Client: Claude Code,
 Gemini CLI oder Claude Desktop. Ghosthands zeigt, was es in dessen Konfiguration ändern würde. **Write changes**
 speichert es. Bevor es eine vorhandene Datei ändert, legt es daneben eine Sicherung als `<file>.ghosthands-backup` an.
 
-**Claude Desktop funktioniert in 0.1.0-alpha.6 nicht.** Es startet nur lokale Programme, und der Eintrag, den
-Ghosthands dafür schreibt, startet ein npm-Paket, das nie veröffentlicht wurde. Falls du es eingerichtet hast, klick
-neben Claude Desktop auf **Remove**. Führ `npx ghosthands-mcp` nicht aus: Ein Paket mit diesem Namen käme nicht von
-diesem Projekt. Die nächste Version bringt dafür ein eigenes Programm mit.
+Claude Desktop startet nur lokale Programme, deshalb startet sein Eintrag unser kleines npm-Paket `ghosthands-mcp`,
+das alles an die App weitergibt. Dafür brauchst du [Node.js](https://nodejs.org), und Ghosthands muss geöffnet sein.
 
 ## Von Hand einrichten
 
@@ -73,6 +71,24 @@ Form:
 
 Ersetze `<your token>` durch den Wert hinter **Show**. Trag ein echtes Token nicht in eine geteilte Datei, ein Issue
 oder einen Chat ein.
+
+Clients, die nur lokale Programme starten, können dasselbe Paket nutzen:
+
+```json
+{
+  "mcpServers": {
+    "ghosthands": {
+      "command": "npx",
+      "args": ["-y", "ghosthands-mcp"],
+      "env": {
+        "GHOSTHANDS_TOKEN": "<your token>"
+      }
+    }
+  }
+}
+```
+
+Setze `GHOSTHANDS_MCP_URL`, wenn Ghosthands einen anderen Port nutzt.
 
 ## Namen, Rechte und Präsenz
 
