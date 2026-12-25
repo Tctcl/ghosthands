@@ -1101,6 +1101,30 @@ class Ghosthands:
         response = self._request("POST", "/api/v1/save-adapter", body={"adapter": dict(adapter)})
         return self._parse(response, _parse_object)
 
+    def save_helper(
+        self,
+        *,
+        package: str,
+        name: str,
+        about: str,
+        code: str,
+        pictures: Sequence[Mapping[str, object]] | None = None,
+        serial: str | None = None,
+    ) -> dict[str, object]:
+        """Save a helper for one app. It only runs after the user allowed exactly this code."""
+        body = _compact(
+            {
+                "package": package,
+                "name": name,
+                "about": about,
+                "code": code,
+                "pictures": None if pictures is None else [dict(picture) for picture in pictures],
+                "serial": serial,
+            }
+        )
+        response = self._request("POST", "/api/v1/save-helper", body=body)
+        return self._parse(response, _parse_object)
+
     def read_knowledge(
         self, *, package: str | None = None, search: str | None = None, serial: str | None = None
     ) -> dict[str, object]:

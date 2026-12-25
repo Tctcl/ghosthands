@@ -30,6 +30,10 @@ export interface HelperCard {
     readonly turned: boolean;
     readonly arrows: readonly HelperArrow[];
   };
+  /** Rows of short texts, such as a puzzle. */
+  readonly grid?: readonly (readonly string[])[];
+  /** Who wrote it, for helpers that aren't built in. */
+  readonly madeBy?: string;
   readonly facts: readonly { readonly name: string; readonly value: string }[];
   readonly warning?: string;
   /** Warnings before this one, newest first. */

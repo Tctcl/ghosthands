@@ -1,8 +1,12 @@
 import { z } from "zod";
+import type { AdapterSummary } from "../../shared/adapters/state.js";
 import type { HelperCard } from "../../shared/helpers.js";
 import type { PieceLooks } from "./board-picture.js";
 import { ChessHelper, type ChessApp, type ChessHost } from "./chess-helper.js";
+import type { HelperStore } from "./helper-store.js";
 import { LICHESS } from "./lichess.js";
+import type { HelperRoom } from "./locked-room.js";
+import { ScriptHelper, type Helper, type WrittenHelperHost } from "./written-helper.js";
 
 /** Chess apps with a reader. The rules, the checks and the card are the same for all of them. */
 const CHESS_APPS: readonly ChessApp[] = [LICHESS];
@@ -29,47 +33,85 @@ export interface HelperUser {
 }
 
 interface Running {
-  readonly helper: ChessHelper;
+  readonly helper: Helper;
+  readonly package: string;
   readonly user: HelperUser;
   card: HelperCard | undefined;
   idle: ReturnType<typeof setTimeout> | undefined;
 }
 
-/** Runs the helpers built into Ghosthands and keeps the cards that show what each one does. */
+/** What helpers get from the hub. Built-in and written ones each use a part of it. */
+export type HelperHost = Omit<ChessHost, "show" | "looks"> & Omit<WrittenHelperHost, "show">;
+
+/** Runs built-in helpers and the ones the user allowed, and keeps the cards that show what each one does. */
 export class HelperManager {
   private readonly running = new Map<string, Running>();
 
   constructor(
     private readonly files: HelperFiles | undefined,
     private readonly changed: (cards: readonly HelperCard[]) => void,
+    private readonly written?: { readonly store: HelperStore; readonly room: HelperRoom },
   ) {}
 
   has(packageName: string | undefined): boolean {
+    return packageName !== undefined && (this.builtIn(packageName) || this.written?.store.allowed(packageName) !== undefined);
+  }
+
+  builtIn(packageName: string): boolean {
     return CHESS_APPS.some((app) => app.package === packageName);
+  }
+
+  /** What list_adapters says about apps with a helper. */
+  summaries(): AdapterSummary[] {
+    const written = (this.written?.store.list() ?? [])
+      .filter((item) => !this.builtIn(item.package))
+      .map(({ package: packageName, allowed, waiting }) => ({
+        package: packageName,
+        name: `${(allowed ?? waiting)?.name ?? packageName} helper`,
+        madeBy: (allowed ?? waiting)?.madeBy ?? "an agent",
+        notes: [
+          (allowed ?? waiting)?.about ?? "",
+          allowed === undefined ? "Doesn't run yet: the user has to allow it in Settings, Helpers." : "Use read_state to see its values and actions.",
+          allowed !== undefined && waiting !== undefined ? "A changed version waits for the user's OK." : "",
+        ]
+          .filter((part) => part !== "")
+          .join(" "),
+        screens: [],
+        rules: [],
+        learned: {},
+      }));
+    return [...HELPER_SUMMARIES, ...written];
+  }
+
+  /** Ends running copies, for example after the user allowed another version or took it back. */
+  restart(packageName: string): void {
+    for (const [id, entry] of this.running) if (entry.package === packageName) this.drop(id, entry);
   }
 
   cards(): readonly HelperCard[] {
     return [...this.running.values()].flatMap(({ card }) => card ?? []);
   }
 
-  chess(packageName: string, user: HelperUser, host: Omit<ChessHost, "show" | "looks">): ChessHelper {
+  /** The helper for an app, with everything it needs. The same one is used until nobody asks for it any more. */
+  open(packageName: string, user: HelperUser, host: HelperHost): Helper {
     const app = CHESS_APPS.find((item) => item.package === packageName);
-    if (app === undefined) throw new Error("There is no helper for this app.");
-    const id = `${user.agentId} ${user.serial} ${packageName}`;
+    const version = app === undefined ? this.written?.store.allowed(packageName) : undefined;
+    const id = `${user.agentId} ${user.serial} ${packageName} ${version?.hash ?? ""}`;
     const known = this.running.get(id);
     if (known !== undefined) {
       this.keep(id, known);
       return known.helper;
     }
-    const helper = new ChessHelper(app, {
-      ...host,
-      show: (part) => {
+    const show =
+      (title: string, appName: string, madeBy?: string) =>
+      (part: Pick<HelperCard, "status" | "message" | "facts" | "caught">): void => {
         const entry = this.running.get(id);
         if (entry === undefined) return;
         entry.card = {
           id,
-          title: "Chess",
-          app: app.name,
+          title,
+          app: appName,
+          ...(madeBy === undefined ? {} : { madeBy }),
           agentName: user.agentName,
           slot: user.slot,
           serial: user.serial,
@@ -77,10 +119,13 @@ export class HelperManager {
           ...part,
         };
         this.changed(this.cards());
-      },
-      looks: this.looks(`${app.package}.json`),
-    });
-    const entry: Running = { helper, user, card: undefined, idle: undefined };
+      };
+    let helper: Helper;
+    if (app !== undefined) helper = new ChessHelper(app, { ...host, show: show("Chess", app.name), looks: this.looks(`${app.package}.json`) });
+    else if (version !== undefined && this.written !== undefined) {
+      helper = new ScriptHelper(version, this.written.room, { ...host, show: show(version.name, packageName, version.madeBy) });
+    } else throw new Error("There is no helper for this app.");
+    const entry: Running = { helper, package: packageName, user, card: undefined, idle: undefined };
     this.running.set(id, entry);
     this.keep(id, entry);
     return helper;
@@ -136,8 +181,7 @@ export class HelperManager {
   }
 }
 
-/** What list_adapters says about apps with a helper. */
-export const HELPER_SUMMARIES = CHESS_APPS.map((app) => ({
+const HELPER_SUMMARIES: readonly AdapterSummary[] = CHESS_APPS.map((app) => ({
   package: app.package,
   name: `${app.name} chess helper`,
   notes:

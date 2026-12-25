@@ -16,6 +16,7 @@ import { UpdatesSection } from "../updates/UpdatesSection";
 import type { AgentsView } from "../useAgents";
 import { AdaptersSettings } from "./AdaptersSettings";
 import { AgentsPermissionsSettings } from "./AgentsPermissionsSettings";
+import { HelpersSettings } from "./HelpersSettings";
 import { KnowledgeSettings } from "./KnowledgeSettings";
 import { ShortcutsSettings } from "../shortcuts/ShortcutsSettings";
 import { ChatAgentSettings } from "../agentchat/ChatAgentSettings";
@@ -30,6 +31,7 @@ const SECTION_INTRO: Readonly<Record<SettingsPageId, string>> = {
   av: "Default video for phone screens, audio forwarding and virtual device names.",
   agents: "Control what each agent can see and do. Risky actions always ask.",
   adapters: "What Ghosthands can read and do in each app by itself.",
+  helpers: "Small programs agents wrote for your apps. Nothing runs before you allow it.",
   knowledge: "What agents learned about your apps, and what you want them to know.",
   shortcuts: "Change the keys, or add your own for macros, texts and requests.",
   updates: "Ghosthands checks GitHub Releases, downloads updates in the background and restarts only when you click.",
@@ -150,6 +152,7 @@ export function SettingsPage({
           </>
         )}
         {current === "adapters" && <AdaptersSettings />}
+        {current === "helpers" && <HelpersSettings />}
         {current === "knowledge" && <KnowledgeSettings />}
         {current === "shortcuts" && (
           <ShortcutsSettings appSettings={appSettings} macros={macros} onSaveSettings={onSaveSettings} />

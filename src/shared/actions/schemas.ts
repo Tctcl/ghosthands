@@ -19,6 +19,7 @@ import {
   switchRelativePathSchema,
   switchRemotePathSchema,
 } from "../switch.js";
+import { writtenHelperSchema } from "../written-helpers.js";
 import { isWifiAddress } from "../wifi.js";
 import { isSafeAndroidPath } from "../files.js";
 
@@ -543,6 +544,8 @@ export const listAdaptersInputSchema = z
   .strict();
 
 export const saveAdapterInputSchema = z.object({ adapter: z.record(z.string(), z.unknown()) }).strict();
+
+export const saveHelperInputSchema = writtenHelperSchema.extend({ serial: serialSchema.optional() });
 
 export const readKnowledgeInputSchema = z
   .object({ ...onScreen, package: gamePackageSchema.optional(), search: z.string().trim().min(2).max(200).optional() })

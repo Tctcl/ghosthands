@@ -17,7 +17,7 @@ import {
   type SetupStepId,
 } from "../../shared/onboarding.js";
 import { ActivityTimeline } from "./ActivityTimeline";
-import { useHelperCards } from "./helpers/HelperCards";
+import { useHelpers } from "./helpers/HelperCards";
 import { buildCommandCatalog, type CommandQuickInput } from "./command/catalog";
 import { CommandBar } from "./command/CommandBar";
 import { ConnectWizard } from "./connect/ConnectWizard";
@@ -260,7 +260,7 @@ export function App() {
   }, []);
 
   const agents = useAgents(openScreen, closeScreen, selectForAgent);
-  const helperCards = useHelperCards();
+  const { cards: helperCards, waiting: helpersWaiting } = useHelpers();
   const questions = useQuestions();
   const control = useControl();
   const macros = useMacros();
@@ -915,6 +915,7 @@ export function App() {
           currentPage={route.kind}
           activityOpen={layout.activityView !== "hidden"}
           helperCount={helperCards.length}
+          helpersWaiting={helpersWaiting}
           onToggleActivity={() => onLayoutAction({ type: "set-activity", view: layout.activityView === "hidden" ? "full" : "hidden" })}
           agentOpen={agentOpen}
           agentState={
@@ -926,7 +927,7 @@ export function App() {
           }
           keysFor={keysFor}
           onToggleAgent={toggleAgent}
-          onOpenSettings={() => openSettings()}
+          onOpenSettings={() => openSettings(helpersWaiting > 0 ? "helpers" : undefined)}
           onOpenConnect={openConnect}
           onOpenDevicesSettings={() => openSettings("devices")}
         />

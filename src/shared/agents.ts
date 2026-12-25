@@ -109,6 +109,8 @@ export interface AgentsState {
   readonly runningRules?: readonly RunningRules[];
   /** Built-in helpers and what each one does right now. */
   readonly helpers?: readonly HelperCard[];
+  /** Helpers written by agents that wait for the user's OK. */
+  readonly helpersWaiting?: number;
   /** Session, denied and always permissions for each agent. */
   readonly agentPermissions: readonly AgentPermission[];
   readonly rooms: readonly Room[];
@@ -227,7 +229,7 @@ export type AgentsEvent =
       readonly areas: readonly { readonly area: Area; readonly width: number; readonly height: number; readonly smooth?: boolean }[];
     }
   | { readonly kind: "watch"; readonly watch: AdapterWatch }
-  | { readonly kind: "helpers"; readonly cards: readonly HelperCard[] }
+  | { readonly kind: "helpers"; readonly cards: readonly HelperCard[]; readonly waiting: number }
   | {
       readonly kind: "signature";
       readonly id: string;

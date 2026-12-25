@@ -90,7 +90,7 @@ export function ActivityTimeline({
           const text = `${card.title} helper for ${card.agentName}: ${card.message}`;
           return (
             <button key={card.id} type="button" className="icon-btn sm tl-min-helper" aria-label={text} title={text} onClick={() => onView("full")}>
-              <Icon name="chess" size="sm" />
+              <Icon name={card.madeBy === undefined ? "chess" : "layers"} size="sm" />
             </button>
           );
         })}

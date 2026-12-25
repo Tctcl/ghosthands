@@ -6,6 +6,7 @@ export const SETTINGS_PAGES = [
   { id: "av", label: "Audio and video", icon: "volume" },
   { id: "agents", label: "Agents and permissions", icon: "key" },
   { id: "adapters", label: "App adapters", icon: "layers" },
+  { id: "helpers", label: "Helpers", icon: "shield" },
   { id: "knowledge", label: "Knowledge", icon: "files" },
   { id: "shortcuts", label: "Shortcuts", icon: "keyboard" },
   { id: "updates", label: "Updates", icon: "refresh" },

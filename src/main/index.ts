@@ -139,6 +139,9 @@ import textWorkerPath from "./recognition/worker?modulePath";
 import { createRecognition } from "./recognition/create.js";
 import { MapStore } from "./adapters/maps.js";
 import { AdapterStore } from "./adapters/store.js";
+import { HelperStore } from "./helpers/helper-store.js";
+import { LockedRoom } from "./helpers/locked-room.js";
+import { helperChoiceSchema, type HelperChoiceResult, type WrittenHelper } from "../shared/written-helpers.js";
 import { KnowledgeStore, nodeKnowledgeFiles } from "./knowledge/store.js";
 import type { KnowledgeFile, KnowledgeResult } from "../shared/knowledge.js";
 import { ScreenReader } from "./reader/screen-reader.js";
@@ -372,6 +375,9 @@ const macroStore = new MacroStore(nodeMacroFiles(join(dataDir, "macros")));
 const scheduleStore = new ScheduleStore(nodeScheduleFile(join(dataDir, "schedules.json")));
 const gameStore = new GameProfileStore(nodeGameProfileFiles(join(dataDir, "games")));
 const mapStore = new MapStore(nodeGameProfileFiles(join(dataDir, "maps")));
+let handleHelpersChanged: () => void = () => undefined;
+const helperStore = new HelperStore(nodeGameProfileFiles(join(dataDir, "written-helpers")), () => handleHelpersChanged());
+const helperRoom = new LockedRoom();
 const knowledgeDir = join(dataDir, "knowledge");
 const knowledgeStore = new KnowledgeStore(nodeKnowledgeFiles(knowledgeDir));
 const adapterStore = new AdapterStore(nodeGameProfileFiles(join(dataDir, "adapters")));
@@ -1402,6 +1408,7 @@ app.on("will-quit", () => {
   phoneSpeakerService.stopAll();
   screenReader.stopAll();
   screens.stopAll();
+  helperRoom.close();
   evidenceStore.clear();
 });
 
@@ -1742,6 +1749,7 @@ hub = new AgentHub({
   adapters: adapterStore,
   knowledge: knowledgeStore,
   helperFiles: nodeGameProfileFiles(join(dataDir, "helpers")),
+  writtenHelpers: { store: helperStore, room: helperRoom },
   maps: mapStore,
   recognition,
   port: config.mcpPort,
@@ -1801,6 +1809,7 @@ hub = new AgentHub({
 });
 
 handleTokenCreated = () => hub.notifyState();
+handleHelpersChanged = () => hub.helpersChanged();
 handleTokenRevoked = (name) => hub.revokeNamedToken(name);
 
 presence = new PresenceService({
@@ -3036,6 +3045,27 @@ ipcMain.handle(IPC.updatesRestart, (event, raw: unknown): UpdateActionResult => 
   if (!isTrusted(event) || !noInputSchema.safeParse(raw).success) return { ok: false, error: "Not allowed." };
   return updateService.restartToUpdate();
 });
+
+// ---- Helpers written by agents ----
+
+ipcMain.handle(IPC.helpersList, (event): readonly WrittenHelper[] => (isTrusted(event) ? helperStore.list() : []));
+
+for (const [channel, choose] of [
+  [IPC.helpersAllow, (choice) => helperStore.allow(choice)],
+  [IPC.helpersRemove, (choice) => helperStore.remove(choice)],
+] as const satisfies readonly (readonly [string, (choice: { readonly package: string; readonly hash: string }) => void])[]) {
+  ipcMain.handle(channel, (event, raw: unknown): HelperChoiceResult => {
+    const choice = helperChoiceSchema.safeParse(raw);
+    if (!isTrusted(event) || !choice.success) return { ok: false, error: "Not allowed." };
+    try {
+      choose(choice.data);
+      hub.helpersChanged(choice.data.package);
+      return { ok: true };
+    } catch (error) {
+      return { ok: false, error: errorText(error) };
+    }
+  });
+}
 
 // ---- Knowledge ----
 

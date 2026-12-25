@@ -2737,7 +2737,7 @@ paths:
     get:
       operationId: listAdapters
       summary: "List app adapters"
-      description: "Lists the apps Ghosthands can read by itself: their screens, values, named actions and notes. With one of these, use read_state, wait_state and do_actions instead of screenshots and taps. guide true also explains how to write an adapter for another app or game, which pays off when you will repeat something in it."
+      description: "Lists the apps Ghosthands can read by itself: their screens, values, named actions and notes. With one of these, use read_state, wait_state and do_actions instead of screenshots and taps. guide true also explains how to write an adapter or a helper for another app or game, which pays off when you will repeat something in it."
       tags: [view]
       parameters:
         - "$ref": "#/components/parameters/AgentHeader"
@@ -2800,6 +2800,96 @@ paths:
               schema:
                 type: object
                 description: "{ adapter: AdapterSummary }"
+        '400':
+          "$ref": "#/components/responses/BadRequest"
+        '401':
+          "$ref": "#/components/responses/Unauthorized"
+        '403':
+          "$ref": "#/components/responses/Forbidden"
+        '409':
+          "$ref": "#/components/responses/Conflict"
+        '500':
+          "$ref": "#/components/responses/ServerError"
+  /api/v1/save-helper:
+    post:
+      operationId: saveHelper
+      summary: "Write a helper"
+      description: "Saves a small JavaScript helper you wrote for one app, for screens an adapter can't describe, such as a whole board. Call list_adapters with guide true for the format. It never runs before the user allowed exactly this code in Settings, Helpers, so tell them what it does and wait. about says what it does and where it may be used. pictures lists areas of the screen the code needs as pixels."
+      tags: [view]
+      parameters:
+        - "$ref": "#/components/parameters/AgentHeader"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: object
+              properties:
+                package:
+                  type: string
+                  pattern: "^[A-Za-z][\\w]*(\\.[A-Za-z][\\w]*)+$"
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 40
+                about:
+                  type: string
+                  minLength: 10
+                  maxLength: 400
+                pictures:
+                  default: []
+                  maxItems: 4
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      area:
+                        type: array
+                        prefixItems:
+                          - type: number
+                            minimum: 0
+                            maximum: 1
+                          - type: number
+                            minimum: 0
+                            maximum: 1
+                          - type: number
+                            minimum: 0
+                            maximum: 1
+                          - type: number
+                            minimum: 0
+                            maximum: 1
+                        items: false
+                        minItems: 4
+                        maxItems: 4
+                      width:
+                        type: integer
+                        minimum: 1
+                        maximum: 128
+                      height:
+                        type: integer
+                        minimum: 1
+                        maximum: 128
+                    required: [area, width, height]
+                    additionalProperties: false
+                code:
+                  type: string
+                  minLength: 1
+                  maxLength: 60000
+                serial:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                  pattern: "^[A-Za-z0-9._:-]+$"
+              required: [package, name, about, pictures, code]
+              additionalProperties: false
+      responses:
+        '200':
+          description: "{ name: string, allowed: boolean }"
+          content:
+            "application/json":
+              schema:
+                type: object
+                description: "{ name: string, allowed: boolean }"
         '400':
           "$ref": "#/components/responses/BadRequest"
         '401':

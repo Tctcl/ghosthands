@@ -279,3 +279,19 @@
   transition: none !important;
   animation: none !important;
 }
+
+.helper-grid {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 3px;
+  font-size: 13px;
+  font-weight: 650;
+  text-align: center;
+}
+.helper-grid td {
+  height: 30px;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}

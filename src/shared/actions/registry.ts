@@ -19,6 +19,7 @@ import {
   readStateInputSchema,
   readKnowledgeInputSchema,
   saveAdapterInputSchema,
+  saveHelperInputSchema,
   saveKnowledgeInputSchema,
   setRulesInputSchema,
   teachAdapterInputSchema,
@@ -753,7 +754,7 @@ export const ALL_ACTIONS = [
     id: "list_adapters",
     title: "List app adapters",
     description:
-      "Lists the apps Ghosthands can read by itself: their screens, values, named actions and notes. With one of these, use read_state, wait_state and do_actions instead of screenshots and taps. guide true also explains how to write an adapter for another app or game, which pays off when you will repeat something in it.",
+      "Lists the apps Ghosthands can read by itself: their screens, values, named actions and notes. With one of these, use read_state, wait_state and do_actions instead of screenshots and taps. guide true also explains how to write an adapter or a helper for another app or game, which pays off when you will repeat something in it.",
     input: listAdaptersInputSchema,
     output: "{ adapters: AdapterSummary[], maps: MapSummary[], guide?: string }",
     permission: "view",
@@ -772,6 +773,18 @@ export const ALL_ACTIONS = [
     modes: ["games", "agents"],
     needsUserClick: false,
     http: { method: "POST", path: "/api/v1/save-adapter" },
+  }),
+  action({
+    id: "save_helper",
+    title: "Write a helper",
+    description:
+      "Saves a small JavaScript helper you wrote for one app, for screens an adapter can't describe, such as a whole board. Call list_adapters with guide true for the format. It never runs before the user allowed exactly this code in Settings, Helpers, so tell them what it does and wait. about says what it does and where it may be used. pictures lists areas of the screen the code needs as pixels.",
+    input: saveHelperInputSchema,
+    output: "{ name: string, allowed: boolean }",
+    permission: "view",
+    modes: ["games", "agents"],
+    needsUserClick: false,
+    http: { method: "POST", path: "/api/v1/save-helper" },
   }),
   action({
     id: "read_knowledge",

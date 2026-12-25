@@ -1,4 +1,5 @@
 import type { RecognitionPart, RecognitionState } from "./recognition.js";
+import type { HelperChoice, HelperChoiceResult, WrittenHelper } from "./written-helpers.js";
 import type { KnowledgeFile, KnowledgeResult } from "./knowledge.js";
 import type { AdapterFileResult, AdapterSummary, MapSummary } from "./adapters/state.js";
 import type {
@@ -570,6 +571,11 @@ export interface GhosthandsApi {
 
   /** What agents and the user know about apps and phones, one Markdown page each. */
   listKnowledge(): Promise<readonly KnowledgeFile[]>;
+  /** Helpers agents wrote: allowed ones and ones that wait. */
+  listWrittenHelpers(): Promise<readonly WrittenHelper[]>;
+  /** Lets exactly the version with this hash run. */
+  allowHelper(choice: HelperChoice): Promise<HelperChoiceResult>;
+  removeHelper(choice: HelperChoice): Promise<HelperChoiceResult>;
   saveKnowledge(file: string, text: string): Promise<KnowledgeResult>;
   deleteKnowledge(file: string): Promise<KnowledgeResult>;
   openKnowledgeFolder(): Promise<void>;
@@ -820,6 +826,9 @@ export const IPC = {
   updatesCheck: "updates:check",
   updatesRestart: "updates:restart",
   updatesEvent: "updates:event",
+  helpersList: "helpers:list",
+  helpersAllow: "helpers:allow",
+  helpersRemove: "helpers:remove",
   knowledgeList: "knowledge:list",
   knowledgeSave: "knowledge:save",
   knowledgeDelete: "knowledge:delete",

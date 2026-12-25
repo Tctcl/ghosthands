@@ -105,6 +105,8 @@ export type {
   ReadKnowledgeResponse,
   SaveAdapterRequest,
   SaveAdapterResponse,
+  SaveHelperRequest,
+  SaveHelperResponse,
   SaveKnowledgeRequest,
   SaveKnowledgeResponse,
   SetRulesRequest,

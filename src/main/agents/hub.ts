@@ -161,7 +161,9 @@ import { AdapterService, type AdapterHands, type AdapterMove, type TeachRequest 
 import type { AdapterStore } from "../adapters/store.js";
 import type { Area } from "../../shared/adapters/schema.js";
 import type { LookArea } from "../adapters/watcher.js";
-import type { ChessHelper } from "../helpers/chess-helper.js";
+import type { HelperStore } from "../helpers/helper-store.js";
+import type { HelperRoom } from "../helpers/locked-room.js";
+import type { Helper } from "../helpers/written-helper.js";
 import { briefText, pageTitle, searchPages, type KnowledgeEntry, type KnowledgePage, type KnowledgeScope, type KnowledgeType } from "../../shared/knowledge.js";
 import type { KnowledgeStore } from "../knowledge/store.js";
 import { CHESS_MOVE, HelperManager, type HelperFiles } from "../helpers/manager.js";
@@ -470,6 +472,8 @@ export interface HubDeps {
   readonly maps?: MapStore | undefined;
   /** What built-in helpers remember, such as how an app draws its chess pieces. */
   readonly helperFiles?: HelperFiles | undefined;
+  /** Helpers agents wrote, and the locked-down place they run in. */
+  readonly writtenHelpers?: { readonly store: HelperStore; readonly room: HelperRoom } | undefined;
   /** Notes, research and lessons about apps and phones. */
   readonly knowledge?: KnowledgeStore | undefined;
   /** Reads text from the picture and writes down speech, on this PC. */
@@ -819,6 +823,8 @@ export function summarize(tool: string, args: Readonly<Record<string, unknown>>)
       return "read the app's state";
     case "read_knowledge":
       return args["search"] === true ? "searched what is known" : "read what is known about the app";
+    case "save_helper":
+      return `wrote a helper for ${String(args["package"])}`;
     case "save_knowledge":
       return `saved a ${String(args["type"])} about ${String(args["about"])}`;
     case "wait_state":
@@ -1084,7 +1090,7 @@ export class AgentHub {
             },
             show: (watch) => this.deps.send({ kind: "watch", watch }),
           });
-    this.helpers = new HelperManager(deps.helperFiles, (cards) => this.deps.send({ kind: "helpers", cards }));
+    this.helpers = new HelperManager(deps.helperFiles, (cards) => this.deps.send({ kind: "helpers", cards, waiting: this.helpersWaiting() }), deps.writtenHelpers);
     this.health = new DeviceHealthMonitor(deps.runAdb);
     this.orientations = new OrientationManager(deps.runAdb);
     const rescue = deps.rescue;
@@ -1161,6 +1167,7 @@ export class AgentHub {
       namedTokens: this.deps.namedTokens?.() ?? [],
       runningRules: [...this.rules.values()].map((entry) => entry.info),
       helpers: this.helpers.cards(),
+      helpersWaiting: this.helpersWaiting(),
       permissions: this.permissionStore.list(),
       agentControls: this.agentControls.list(),
       readOnlyPhones: this.deps.readOnly?.serials() ?? [],
@@ -2112,18 +2119,58 @@ export class AgentHub {
     }
   }
 
-  /** The built-in helper for the app in front, if there is one. Helpers work on the main screen only. */
-  private async helperFor(agent: AgentSession, device: Device, display: string, adapters: AdapterService): Promise<ChessHelper | undefined> {
+  private helpersWaiting(): number {
+    return this.deps.writtenHelpers?.store.waiting() ?? 0;
+  }
+
+  /** The user allowed or removed a helper. Running copies of the old one end. */
+  helpersChanged(packageName?: string): void {
+    if (packageName !== undefined) this.helpers.restart(packageName);
+    this.deps.send({ kind: "helpers", cards: this.helpers.cards(), waiting: this.helpersWaiting() });
+  }
+
+  helperSummaries(): AdapterSummary[] {
+    return this.helpers.summaries();
+  }
+
+  /** Keeps a helper an agent wrote. It only runs after the user allowed exactly this version. */
+  async saveHelper(
+    agent: AgentSession,
+    serial: string | undefined,
+    helper: { readonly package: string; readonly [key: string]: unknown },
+  ): Promise<{ readonly name: string; readonly allowed: boolean }> {
+    return this.act(agent, serial, "view", "save_helper", { package: helper.package }, async () => {
+      const store = this.deps.writtenHelpers?.store;
+      if (store === undefined) throw new AgentError("Written helpers aren't available in this copy of Ghosthands.");
+      if (this.helpers.builtIn(helper.package)) throw new AgentError("This app already has a built-in helper. Use read_state.");
+      try {
+        const saved = store.propose(helper, agent.id === "user" ? "you" : agent.nickname, this.now().toISOString().slice(0, 10));
+        return { name: saved.helper.name, allowed: saved.allowed };
+      } catch (error) {
+        throw new AgentError(error instanceof Error ? error.message : String(error));
+      }
+    });
+  }
+
+  /** The helper for the app in front, if there is one. Helpers work on the main screen only. */
+  private async helperFor(agent: AgentSession, device: Device, display: string, adapters: AdapterService): Promise<Helper | undefined> {
     if (display !== MAIN_DISPLAY) return undefined;
     const front = await adapters.front(device.serial, display);
-    if (front === undefined || !this.helpers.has(front)) return undefined;
-    return this.helpers.chess(
+    if (front === undefined) return undefined;
+    if (!this.helpers.has(front)) {
+      if (this.deps.writtenHelpers?.store.waitsFor(front) === true && !adapters.list().some((adapter) => adapter.package === front)) {
+        throw new AgentError("The helper for this app waits for the user's OK. Ask them to look at it in Settings, Helpers.");
+      }
+      return undefined;
+    }
+    return this.helpers.open(
       front,
       { agentId: agent.id, agentName: agent.nickname, slot: agent.slot, serial: device.serial, deviceName: displayName(device) },
       {
         now: () => this.now().getTime(),
         sleep: this.sleep,
         nodes: async () => (await this.readScreen(device.serial))?.nodes,
+        screen: () => this.readScreen(device.serial),
         look: (areas) => this.look(device.serial, display, areas),
         size: () => this.sizeOf(device.serial, display),
       },

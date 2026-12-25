@@ -101,6 +101,19 @@ number of model calls per job, and how often a picture was still needed.
   cursor.
 - The user allows each helper once, and again when its code changes.
 
+Built, for helpers written by the user's own agents:
+
+- An agent sends code for one app with `save_helper`. It waits in Settings, Helpers, where the user
+  reads all of it and allows or declines it. The OK belongs to a checksum over the code, the text and
+  the picture areas. A file that was edited by hand no longer fits and doesn't run.
+- The locked-down place is a process of its own in Chromium's sandbox, without Node, a visible page or
+  a network. Each call gets a new worker, one second and about 700 MB. Requests, storage, windows and
+  code made from text are refused twice: by the page's own policy and by its session.
+- It gets the text of its own app and the small pictures the user saw listed. What it returns is
+  checked against a fixed shape, and only taps, swipes, Back, Enter and pauses are possible.
+- `read(input)` returns the state, `act(input, action)` the steps. An agent can't test its code before
+  the OK, only have it checked for mistakes.
+
 ### Seeing helpers work
 
 Nothing works in the background unseen. The activity sidebar gets two columns while helpers run:
@@ -164,7 +177,8 @@ only notes and adapters are shared.
 
 1. The folder with notes and lessons, on the PC only. Built.
 2. Chess as the example: state and `play`, read from the app, checked against the picture. Built.
-3. Helpers others can write, in a locked-down place, shown on the same cards.
+3. Helpers agents can write, in a locked-down place, shown on the same cards. Built. Not yet shared
+   between people.
 4. The comparison of ways to find knowledge. Done on made-up notes, open on real jobs.
 5. What is private to one phone.
 6. Proposals and tests between a few friends.

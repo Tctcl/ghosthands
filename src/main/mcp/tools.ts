@@ -562,6 +562,14 @@ async function formatResult(
     }
     case "save_adapter":
       return text(`Saved.\n${adapterText((result as { readonly adapter: AdapterSummary }).adapter)}`);
+    case "save_helper": {
+      const saved = result as { readonly name: string; readonly allowed: boolean };
+      return text(
+        saved.allowed
+          ? `The user already allowed this version of ${saved.name}. Use read_state.`
+          : `Saved ${saved.name}. It doesn't run yet. Ask the user to look at it and allow it in Settings, Helpers. Until then an earlier version keeps working, if there is one.`,
+      );
+    }
     case "read_knowledge":
       return text(knowledgeText(result as KnowledgeAnswer));
     case "save_knowledge": {

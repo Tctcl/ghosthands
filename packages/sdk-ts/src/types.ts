@@ -760,6 +760,22 @@ export interface SaveAdapterResponse {
   readonly adapter: AdapterSummary;
 }
 
+export interface SaveHelperRequest {
+  readonly package: string;
+  readonly name: string;
+  /** What it does and where it may be used, for the user who allows it. */
+  readonly about: string;
+  readonly code: string;
+  readonly pictures?: readonly { readonly area: readonly [number, number, number, number]; readonly width: number; readonly height: number }[];
+  readonly serial?: string;
+}
+
+export interface SaveHelperResponse {
+  readonly name: string;
+  /** False until the user allowed this version. */
+  readonly allowed: boolean;
+}
+
 export interface KnowledgeEntry {
   readonly id: string;
   readonly type: "note" | "research" | "lesson";

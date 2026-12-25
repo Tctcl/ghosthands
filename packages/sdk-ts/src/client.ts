@@ -82,6 +82,8 @@ import type {
   ReadKnowledgeResponse,
   SaveAdapterRequest,
   SaveAdapterResponse,
+  SaveHelperRequest,
+  SaveHelperResponse,
   SaveKnowledgeRequest,
   SaveKnowledgeResponse,
   SetRulesRequest,
@@ -375,6 +377,11 @@ export class Ghosthands {
 
   saveAdapter(request: SaveAdapterRequest): Promise<SaveAdapterResponse> {
     return this.postJson<SaveAdapterResponse>("/api/v1/save-adapter", request);
+  }
+
+  /** Saves a helper for one app. It only runs after the user allowed exactly this code. */
+  saveHelper(request: SaveHelperRequest): Promise<SaveHelperResponse> {
+    return this.postJson<SaveHelperResponse>("/api/v1/save-helper", request);
   }
 
   /** What is known about the app in front or a package, or everything that fits a search. */

@@ -1,3 +1,4 @@
+import type { HelperChoiceResult, WrittenHelper } from "../shared/written-helpers.js";
 import type { KnowledgeFile, KnowledgeResult } from "../shared/knowledge.js";
 import type { RecognitionState } from "../shared/recognition.js";
 import type { AdapterFileResult, AdapterSummary, MapSummary } from "../shared/adapters/state.js";
@@ -407,6 +408,9 @@ const api: GhosthandsApi = {
   recognitionStates: async () => (await ipcRenderer.invoke(IPC.recognitionList)) as readonly RecognitionState[],
   getRecognition: async (part) => (await ipcRenderer.invoke(IPC.recognitionGet, part)) as AdapterFileResult,
   removeRecognition: async (part) => (await ipcRenderer.invoke(IPC.recognitionRemove, part)) as AdapterFileResult,
+  listWrittenHelpers: async () => (await ipcRenderer.invoke(IPC.helpersList)) as readonly WrittenHelper[],
+  allowHelper: async (choice) => (await ipcRenderer.invoke(IPC.helpersAllow, choice)) as HelperChoiceResult,
+  removeHelper: async (choice) => (await ipcRenderer.invoke(IPC.helpersRemove, choice)) as HelperChoiceResult,
   listKnowledge: async () => (await ipcRenderer.invoke(IPC.knowledgeList)) as readonly KnowledgeFile[],
   saveKnowledge: async (file, text) => (await ipcRenderer.invoke(IPC.knowledgeSave, file, text)) as KnowledgeResult,
   deleteKnowledge: async (file) => (await ipcRenderer.invoke(IPC.knowledgeDelete, file)) as KnowledgeResult,

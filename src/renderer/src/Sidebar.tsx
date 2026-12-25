@@ -164,6 +164,7 @@ export function Sidebar({
   currentPage,
   activityOpen,
   helperCount,
+  helpersWaiting,
   onToggleActivity,
   agentOpen,
   agentState,
@@ -187,6 +188,8 @@ export function Sidebar({
   readonly activityOpen: boolean;
   /** Helpers at work, shown on the button while the activity list is hidden. */
   readonly helperCount: number;
+  /** Helpers agents wrote that wait for the user's OK. */
+  readonly helpersWaiting: number;
   readonly onToggleActivity: () => void;
   readonly agentOpen: boolean;
   /** The sidebar's agent is working, or waits for an answer. Shown even while its sidebar is closed. */
@@ -330,6 +333,11 @@ export function Sidebar({
           >
             <span className="rail-icon-wrap">
               <Icon name="sliders" />
+              {helpersWaiting > 0 && (
+                <span className="rail-count" aria-label={helpersWaiting === 1 ? "1 helper waits for your OK" : `${helpersWaiting} helpers wait for your OK`}>
+                  {helpersWaiting}
+                </span>
+              )}
             </span>
             <span className="rail-label">Settings</span>
           </button>
