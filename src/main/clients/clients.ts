@@ -17,11 +17,20 @@ export interface ClientEnv {
   readonly localAppData?: string | undefined;
 }
 
+/** A program an agent can start to reach Ghosthands. It also starts the app when it is closed. */
+export interface AgentLauncher {
+  readonly command: string;
+  readonly args: readonly string[];
+  readonly env: Readonly<Record<string, string>>;
+}
+
 export interface McpConnection {
   /** The MCP endpoint, for example http://127.0.0.1:47110/mcp. */
   readonly url: string;
   /** The agent's token. It is sent as a Bearer token. */
   readonly token: string;
+  /** Missing where the program has no fixed place, as in an AppImage. Agents then connect by address and the app must be open. */
+  readonly launcher?: AgentLauncher | undefined;
 }
 
 export type ConfigEdit =
@@ -253,12 +262,32 @@ function upsertTomlSection(text: string | undefined, tableLines: readonly string
   return before + tableText + tail + after;
 }
 
+function launcherEnv(connection: McpConnection, launcher: AgentLauncher): Record<string, string> {
+  return { ...launcher.env, GHOSTHANDS_TOKEN: connection.token, GHOSTHANDS_MCP_URL: connection.url };
+}
+
+/** The entry most clients share for a program they start, or the client's own entry for an address. */
+function startOr(extra: Record<string, unknown>, byAddress: (connection: McpConnection) => Record<string, unknown>) {
+  return (connection: McpConnection): Record<string, unknown> => {
+    const { launcher } = connection;
+    if (launcher === undefined) return byAddress(connection);
+    return { ...extra, command: launcher.command, args: [...launcher.args], env: launcherEnv(connection, launcher) };
+  };
+}
+
 function codexUpdate(existing: string | undefined, connection: McpConnection): ConfigEdit {
   const newline = existing !== undefined && existing.includes("\r\n") ? "\r\n" : "\n";
   const table = [
     "[mcp_servers.ghosthands]",
-    `url = ${tomlString(connection.url)}`,
-    `http_headers = { Authorization = ${tomlString(`Bearer ${connection.token}`)} }`,
+    ...(connection.launcher === undefined
+      ? [`url = ${tomlString(connection.url)}`, `http_headers = { Authorization = ${tomlString(`Bearer ${connection.token}`)} }`]
+      : [
+          `command = ${tomlString(connection.launcher.command)}`,
+          `args = [${connection.launcher.args.map(tomlString).join(", ")}]`,
+          `env = { ${Object.entries(launcherEnv(connection, connection.launcher))
+            .map(([key, value]) => `${key} = ${tomlString(value)}`)
+            .join(", ")} }`,
+        ]),
   ];
   return { ok: true, text: upsertTomlSection(existing, table, newline) };
 }
@@ -311,6 +340,10 @@ function claudeDesktopFolder(platform: ClientPlatform, env: ClientEnv): string {
 }
 
 function claudeDesktopUpdate(existing: string | undefined, connection: McpConnection): ConfigEdit {
+  const { launcher } = connection;
+  if (launcher === undefined) {
+    return { ok: false, error: "Claude Desktop needs an installed version of Ghosthands. Use the .deb or .rpm package instead of the AppImage." };
+  }
   const parsed = parseJsonConfig(existing, "Claude Desktop");
   if (!parsed.ok) return parsed;
   const current = parsed.value["mcpServers"];
@@ -322,12 +355,9 @@ function claudeDesktopUpdate(existing: string | undefined, connection: McpConnec
   }
   const container: Record<string, unknown> = current === undefined ? {} : { ...current };
   container["ghosthands"] = {
-    command: "npx",
-    args: ["-y", "ghosthands-mcp"],
-    env: {
-      GHOSTHANDS_TOKEN: connection.token,
-      GHOSTHANDS_MCP_URL: connection.url,
-    },
+    command: launcher.command,
+    args: [...launcher.args],
+    env: launcherEnv(connection, launcher),
   };
   const next: Record<string, unknown> = { ...parsed.value, mcpServers: container };
   return { ok: true, text: `${JSON.stringify(next, null, 2)}\n` };
@@ -349,11 +379,11 @@ export const clients: readonly ClientDefinition[] = [
     configPath: (platform, env) => homeDir(platform, env, ".claude.json"),
     // The file sits directly in the home folder, so look for Claude Code's own folder.
     configFolder: (platform, env) => homeDir(platform, env, ".claude"),
-    update: jsonUpdater("Claude Code", "mcpServers", (connection) => ({
-      type: "http",
-      url: connection.url,
-      headers: bearer(connection),
-    })),
+    update: jsonUpdater(
+      "Claude Code",
+      "mcpServers",
+      startOr({ type: "stdio" }, (connection) => ({ type: "http", url: connection.url, headers: bearer(connection) })),
+    ),
     remove: jsonRemover("Claude Code", "mcpServers"),
     hasEntry: jsonHasEntry("Claude Code", "mcpServers"),
   },
@@ -373,12 +403,16 @@ export const clients: readonly ClientDefinition[] = [
     supported: true,
     configPath: (platform, env) => homeDir(platform, env, ".config", "opencode", "opencode.json"),
     configFolder: (platform, env) => homeDir(platform, env, ".config", "opencode"),
-    update: jsonUpdater("OpenCode", "mcp", (connection) => ({
-      type: "remote",
-      url: connection.url,
-      headers: bearer(connection),
-      enabled: true,
-    })),
+    update: jsonUpdater("OpenCode", "mcp", (connection) =>
+      connection.launcher === undefined
+        ? { type: "remote", url: connection.url, headers: bearer(connection), enabled: true }
+        : {
+            type: "local",
+            command: [connection.launcher.command, ...connection.launcher.args],
+            environment: launcherEnv(connection, connection.launcher),
+            enabled: true,
+          },
+    ),
     remove: jsonRemover("OpenCode", "mcp"),
     hasEntry: jsonHasEntry("OpenCode", "mcp"),
   },
@@ -388,10 +422,7 @@ export const clients: readonly ClientDefinition[] = [
     supported: true,
     configPath: (platform, env) => homeDir(platform, env, ".cursor", "mcp.json"),
     configFolder: (platform, env) => homeDir(platform, env, ".cursor"),
-    update: jsonUpdater("Cursor", "mcpServers", (connection) => ({
-      url: connection.url,
-      headers: bearer(connection),
-    })),
+    update: jsonUpdater("Cursor", "mcpServers", startOr({}, (connection) => ({ url: connection.url, headers: bearer(connection) }))),
     remove: jsonRemover("Cursor", "mcpServers"),
     hasEntry: jsonHasEntry("Cursor", "mcpServers"),
   },
@@ -401,11 +432,11 @@ export const clients: readonly ClientDefinition[] = [
     supported: true,
     configPath: (platform, env) => joinPath(platform, vscodeFolder(platform, env), "mcp.json"),
     configFolder: vscodeFolder,
-    update: jsonUpdater("VS Code", "servers", (connection) => ({
-      type: "http",
-      url: connection.url,
-      headers: bearer(connection),
-    })),
+    update: jsonUpdater(
+      "VS Code",
+      "servers",
+      startOr({ type: "stdio" }, (connection) => ({ type: "http", url: connection.url, headers: bearer(connection) })),
+    ),
     remove: jsonRemover("VS Code", "servers"),
     hasEntry: jsonHasEntry("VS Code", "servers"),
   },
@@ -415,10 +446,7 @@ export const clients: readonly ClientDefinition[] = [
     supported: true,
     configPath: (platform, env) => homeDir(platform, env, ".gemini", "settings.json"),
     configFolder: (platform, env) => homeDir(platform, env, ".gemini"),
-    update: jsonUpdater("Gemini CLI", "mcpServers", (connection) => ({
-      httpUrl: connection.url,
-      headers: bearer(connection),
-    })),
+    update: jsonUpdater("Gemini CLI", "mcpServers", startOr({}, (connection) => ({ httpUrl: connection.url, headers: bearer(connection) }))),
     remove: jsonRemover("Gemini CLI", "mcpServers"),
     hasEntry: jsonHasEntry("Gemini CLI", "mcpServers"),
   },

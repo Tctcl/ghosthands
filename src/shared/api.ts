@@ -410,6 +410,10 @@ export interface GhosthandsApi {
   setAgentPhones(nickname: string, phones: readonly string[] | null): Promise<void>;
   /** Locks a phone so agents and scripts can look but not touch, or lifts that lock. */
   setPhoneReadOnly(serial: string, readOnly: boolean): Promise<void>;
+  /** From the live view: pauses every agent and hides the view. */
+  closeLiveView(): Promise<void>;
+  /** From the live view: opens the full window. */
+  openFullApp(): Promise<void>;
   /** Gives a phone to one named agent, or takes it back with null. */
   givePhone(serial: string, agent: string | null): Promise<void>;
   /** Removes one session, denied or always permission answer for an agent. */
@@ -742,6 +746,8 @@ export const IPC = {
   agentPhones: "agents:agent-phones",
   phoneReadOnly: "agents:phone-read-only",
   phoneGive: "agents:phone-give",
+  openFullApp: "live:open-full-app",
+  closeLiveView: "live:close",
   agentPermissionRemove: "agents:agent-permission-remove",
   agentDisconnect: "agents:agent-disconnect",
   answerPermission: "agents:permission",

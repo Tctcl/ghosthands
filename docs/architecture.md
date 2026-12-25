@@ -157,9 +157,9 @@ Then the agent works on the **main screen** instead, and the UI says so.
 - The hub runs an **MCP server on `127.0.0.1`** (Streamable HTTP). Each agent
   connects with its **own token**, created in the UI ("Add agent"), which
   gives it a name, a colour (`agent-1` … `agent-4`) and permissions.
-- For clients that only start stdio servers, the app ships a **stdio bridge**
-  (`ghosthands mcp --token …`). The client starts it, and it forwards to the
-  running app.
+- Agents the app sets up start a small **relay** (`src/main/bridge`) over stdio.
+  It forwards to the app on `127.0.0.1` and starts the app when it is closed.
+  Other clients connect to the address by hand.
 - **Built in phase 3:** `list_devices`, `screenshot`, `ui_tree`,
   `list_packages`, `tap`, `long_press`, `swipe` (slow swipes drag),
   `type_text`, `key`, `launch_app`. No raw shell tool.
@@ -194,9 +194,17 @@ Then the agent works on the **main screen** instead, and the UI says so.
 - **Never hidden:** an agent can only act on a device whose screen is open in
   the window. When it needs one, the screen opens by itself. Screenshots come
   from that window (it keeps decoding when minimised).
-- **Stdio bridge:** built in `packages/mcp-bridge` as `ghosthands-mcp`. It
-  forwards stdio MCP calls to the running app on `127.0.0.1` with
-  `GHOSTHANDS_TOKEN`, and Configure agents writes it for Claude Desktop.
+- **Relay and live view:** the relay is the app's own program run as plain Node
+  (`ELECTRON_RUN_AS_NODE`), so nothing is downloaded. While the app is closed it
+  answers `initialize` and `tools/list` from `agent-tools.json`, which the app
+  writes at every start. The first tool call starts the app with `--live`: the
+  full window stays hidden and keeps decoding, and a small window
+  (`src/main/live-view.ts`, `LiveView.tsx`) shows the phone, the agent's step,
+  Pause and permission questions. It hides after two quiet minutes, closing it
+  pauses every agent, and the app ends five minutes after the last agent left.
+  Opening the full app replaces it. An agent that was connected can't start an
+  app the user closed. An AppImage has no fixed place, so agents there use the
+  address and the app must be open.
 - **App adapters** (`src/shared/adapters`, `src/main/adapters`): one JSON file
   per app that says how to recognise its screens, where its values are and what
   its named actions do. While someone waits or a rule runs, the window cuts

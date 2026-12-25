@@ -68,6 +68,19 @@ export function parseAndroidSdkConfig(
   };
 }
 
+/** What an agent's config gives the relay it starts (src/main/bridge). */
+export function readBridgeEnv(): { readonly token: string; readonly url: string | undefined } {
+  const token = process.env["GHOSTHANDS_TOKEN"]?.trim() ?? "";
+  if (token === "") throw new Error("No token. Set this agent up again in Ghosthands, under Agents and permissions.");
+  return { token, url: process.env["GHOSTHANDS_MCP_URL"] };
+}
+
+/** The environment for an app the relay starts: a normal app on the same port, without the agent's token. */
+export function bridgeAppEnv(port: number): NodeJS.ProcessEnv {
+  const { ELECTRON_RUN_AS_NODE: _node, GHOSTHANDS_TOKEN: _token, GHOSTHANDS_MCP_URL: _url, ...rest } = process.env;
+  return { ...rest, GHOSTHANDS_MCP_PORT: String(port) };
+}
+
 /** Android SDK environment read by build tools. Keep process.env access here. */
 export function readAndroidSdkConfig(): AndroidSdkConfig {
   return parseAndroidSdkConfig(process.env);

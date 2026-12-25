@@ -48,6 +48,12 @@ function fileText(files: ReadonlyMap<string, string>, path: string): string {
   return text;
 }
 
+/** The program agents start. */
+const launcher = {
+  command: "C:\\Ghosthands\\Ghosthands.exe",
+  args: ["C:\\Ghosthands\\bridge.js", "--tools", "C:\\data\\agent-tools.json"],
+  env: { ELECTRON_RUN_AS_NODE: "1" },
+};
 const connection: McpConnection = {
   url: "http://127.0.0.1:47110/mcp",
   token: "gh_test-token",
@@ -139,7 +145,7 @@ describe("configureClients", () => {
 
   it("writes Claude Desktop's stdio bridge config and refuses unknown clients without writing", () => {
     const fs = memoryFs({ dirs: ["/home/ada/.config/Claude"] });
-    const results = configureClients(["claude-desktop", "nope"], { platform, env, connection: () => connection, fs });
+    const results = configureClients(["claude-desktop", "nope"], { platform, env, connection: () => ({ ...connection, launcher }), fs });
     expect(results.map((result) => [result.id, result.ok])).toEqual([
       ["claude-desktop", true],
       ["nope", false],
@@ -147,9 +153,9 @@ describe("configureClients", () => {
     const file = "/home/ada/.config/Claude/claude_desktop_config.json";
     expect(parseObject(fileText(fs.files, file))["mcpServers"]).toEqual({
       ghosthands: {
-        command: "npx",
-        args: ["-y", "ghosthands-mcp"],
-        env: { GHOSTHANDS_TOKEN: connection.token, GHOSTHANDS_MCP_URL: connection.url },
+        command: launcher.command,
+        args: launcher.args,
+        env: { ...launcher.env, GHOSTHANDS_TOKEN: connection.token, GHOSTHANDS_MCP_URL: connection.url },
       },
     });
     expect(results[1]?.message).toContain("Unknown MCP client");
@@ -160,7 +166,7 @@ describe("configureClients", () => {
     const results = configureClients(["cursor", "claude-desktop", "gemini-cli"], {
       platform,
       env,
-      connection: () => connection,
+      connection: () => ({ ...connection, launcher }),
       fs,
     });
     expect(results.map((result) => [result.id, result.ok])).toEqual([

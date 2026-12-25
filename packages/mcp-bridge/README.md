@@ -8,25 +8,13 @@ stdio MCP server that forwards tool calls to the running Ghosthands app on
 
 ## Use
 
-Start Ghosthands, copy a token from the Agents card, and configure the client:
-
-```json
-{
-  "mcpServers": {
-    "ghosthands": {
-      "command": "npx",
-      "args": ["-y", "ghosthands-mcp"],
-      "env": {
-        "GHOSTHANDS_TOKEN": "<your token>"
-      }
-    }
-  }
-}
-```
-
-Set `GHOSTHANDS_MCP_URL` if Ghosthands uses another port (`GHOSTHANDS_MCP_PORT`
-in the app). The token is sent only to the local Ghosthands app. The bridge
-accepts `--token` and `--url` arguments as well.
+The app has its own relay (`src/main/bridge`) and writes it into the config of the
+agents it sets up, so most people don't need this package. To use it with
+another client, build it with `pnpm --filter ghosthands-mcp build` and start
+`node packages/mcp-bridge/dist/index.js` with `GHOSTHANDS_TOKEN` set to a token
+from the app. Set `GHOSTHANDS_MCP_URL` if Ghosthands uses another port. The
+token is sent only to the local Ghosthands app.
 
 The package is in this repository at `packages/mcp-bridge` and is not published
-to npm yet.
+to npm. Don't run it with `npx`: a package with this name on npm would not come
+from this project.

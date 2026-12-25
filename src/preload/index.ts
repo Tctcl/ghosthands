@@ -257,6 +257,12 @@ const api: GhosthandsApi = {
   setAgentPaused: async (nickname: string, paused: boolean) => {
     await ipcRenderer.invoke(IPC.agentPause, { nickname, paused });
   },
+  closeLiveView: async () => {
+    await ipcRenderer.invoke(IPC.closeLiveView);
+  },
+  openFullApp: async () => {
+    await ipcRenderer.invoke(IPC.openFullApp);
+  },
   givePhone: async (serial: string, agent: string | null) => {
     await ipcRenderer.invoke(IPC.phoneGive, { serial, agent });
   },

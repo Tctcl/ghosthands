@@ -44,10 +44,10 @@ On the same page, find your client under **Supported clients**: Claude Code, Cod
 or Claude Desktop. Ghosthands shows what it would change in that client's configuration. **Write changes** saves it.
 Before it changes an existing file, it saves a backup next to it as `<file>.ghosthands-backup`.
 
-Claude Desktop only starts local commands, so Ghosthands writes a stdio bridge entry that runs `npx -y ghosthands-mcp`
-with `GHOSTHANDS_TOKEN` and `GHOSTHANDS_MCP_URL`. The bridge package lives in `packages/mcp-bridge` and is not published
-to npm yet. Until it is, build it there and point the command at `packages/mcp-bridge/dist/index.js`, or install it with
-`npm install -g ./packages/mcp-bridge`. The bridge forwards to the running app on `127.0.0.1` and needs the app running.
+**Claude Desktop does not work in 0.1.0-alpha.6.** It only starts local programs, and the entry Ghosthands writes for it
+runs an npm package that was never published. If you set it up, press **Remove** next to Claude Desktop. Don't run
+`npx ghosthands-mcp`: a package with that name would not come from this project. The next version brings its own program
+for this.
 
 ## Manual setup
 
@@ -69,24 +69,6 @@ Other clients that speak Streamable HTTP with custom headers can connect by hand
 
 Replace `<your token>` with the value behind **Show**. Don't put a real token in a shared file, an issue or a chat
 message.
-
-Clients that only start stdio servers can use the bridge instead:
-
-```json
-{
-  "mcpServers": {
-    "ghosthands": {
-      "command": "npx",
-      "args": ["-y", "ghosthands-mcp"],
-      "env": {
-        "GHOSTHANDS_TOKEN": "<your token>"
-      }
-    }
-  }
-}
-```
-
-Set `GHOSTHANDS_MCP_URL` when Ghosthands uses another port.
 
 ## Names, permissions and presence
 

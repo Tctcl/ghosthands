@@ -318,7 +318,7 @@ export class AcpSession {
       const bridge = this.options.stdioBridge;
       if (!supportsHttp && bridge === undefined) {
         throw new Error(
-          "This agent cannot reach Ghosthands because it does not support HTTP MCP servers and the stdio bridge is not built. Build the bridge with pnpm --filter ghosthands-mcp build, then try again.",
+          "This agent cannot reach Ghosthands because it does not support HTTP MCP servers and the AppImage can't start it another way. Install the .deb or .rpm package, then try again.",
         );
       }
       const token = this.allocateToken(agent);

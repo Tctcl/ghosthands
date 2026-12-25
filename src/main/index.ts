@@ -12,7 +12,7 @@ import { installTypeFrom, languageOf, osFamily } from "./usage/mapping.js";
 import type { UsageEnvironment } from "./usage/recorder.js";
 import { USAGE_ENDPOINT } from "../shared/usage/index.js";
 import { basename, join } from "node:path";
-import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, safeStorage, shell, utilityProcess, type IpcMainEvent, type IpcMainInvokeEvent, type WebContents } from "electron";
+import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, safeStorage, screen as electronScreen, shell, utilityProcess, type IpcMainEvent, type IpcMainInvokeEvent, type WebContents } from "electron";
 import electronUpdater from "electron-updater";
 const { autoUpdater } = electronUpdater;
 import { z } from "zod";
@@ -146,7 +146,7 @@ import { KnowledgeStore, nodeKnowledgeFiles } from "./knowledge/store.js";
 import type { KnowledgeFile, KnowledgeResult } from "../shared/knowledge.js";
 import { ScreenReader } from "./reader/screen-reader.js";
 import { createAdbRunner, createAdbSpawner, createAdbTalker, listDevices, type AdbRunner, type AdbSpawner } from "./adb.js";
-import { loadConfig, readPathEnv, readUsageEndpointOverride } from "./config.js";
+import { loadConfig, readPathEnv, readUsageEndpointOverride, readAppImageEnv } from "./config.js";
 import { ControlManager } from "./control.js";
 import {
   buildEmulatorInfo,
@@ -221,6 +221,10 @@ import {
 import { EvidenceStore } from "./agents/evidence.js";
 import type { NamedTokenResult } from "../shared/agents.js";
 import type { ClientId } from "./clients/clients.js";
+import { agentLauncher } from "./bridge/options.js";
+import { LIVE_FLAG, LiveView } from "./live-view.js";
+import { describeServer } from "./mcp/describe.js";
+import { createSession } from "./agents/identity.js";
 import {
   configureClients,
   detectClients,
@@ -897,6 +901,81 @@ const trayIconPath = resolveTrayIconPath({
 let mainWindow: BrowserWindow | undefined;
 let presence: PresenceService | undefined;
 
+/** Set while an agent runs the app without its full window (LIVE_FLAG). */
+let liveWindow: BrowserWindow | undefined;
+let liveView: LiveView | undefined;
+let quitting = false;
+app.on("before-quit", () => {
+  quitting = true;
+});
+/** Windows that listen for agents' events, by web contents id. */
+const listeningWindows = new Set<number>();
+
+function showMainWindow(): void {
+  if (!bringMainWindowForward(mainWindow)) createWindow();
+}
+
+/** The small window for watching an agent. It is made at the start and stays hidden until something happens. */
+function createLiveWindow(): void {
+  const area = electronScreen.getPrimaryDisplay().workArea;
+  const width = 320;
+  const height = Math.min(720, area.height - 32);
+  const window = new BrowserWindow({
+    ...windowIcon,
+    width,
+    height,
+    x: area.x + area.width - width - 16,
+    y: area.y + area.height - height - 16,
+    minWidth: 260,
+    minHeight: 360,
+    frame: false,
+    maximizable: false,
+    fullscreenable: false,
+    alwaysOnTop: true,
+    title: "Ghosthands live view",
+    backgroundColor: "#0f1115",
+    show: false,
+    webPreferences: {
+      preload: join(import.meta.dirname, "../preload/index.cjs"),
+      contextIsolation: true,
+      sandbox: true,
+      nodeIntegration: false,
+      backgroundThrottling: false,
+    },
+  });
+  liveWindow = window;
+  attachWindowDiagnostics(window);
+  window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  guardWindowNavigation(window);
+  window.on("close", (event) => {
+    if (quitting) return;
+    event.preventDefault();
+    liveView?.closedByUser();
+  });
+  window.on("closed", () => {
+    if (liveWindow === window) liveWindow = undefined;
+  });
+  liveView = new LiveView({
+    // Never takes the keyboard from what the user is doing.
+    show: () => window.showInactive(),
+    hide: () => window.hide(),
+    destroy: () => window.destroy(),
+    showMain: showMainWindow,
+    setPaused: (paused) => hub.setPaused(paused),
+    mediaInUse: () => camera.state().running || phoneMicService.state().running,
+    quit: () => app.quit(),
+    now: Date.now,
+  });
+  const ticks = setInterval(() => liveView?.tick(), 5000);
+  window.on("closed", () => clearInterval(ticks));
+  loadRenderer(window, { live: "1" });
+}
+
+/** An agent that started the app calls right away, so both windows have to listen first. */
+async function windowsListening(): Promise<void> {
+  for (let i = 0; i < 100 && listeningWindows.size < 2; i++) await new Promise((resolve) => setTimeout(resolve, 100));
+}
+
 function createWindow(query?: Record<string, string>): BrowserWindow {
   const window = new BrowserWindow({
     ...windowIcon,
@@ -920,7 +999,10 @@ function createWindow(query?: Record<string, string>): BrowserWindow {
   mainWindow = window;
   presence?.refreshWindow();
 
-  window.once("ready-to-show", () => window.show());
+  window.once("ready-to-show", () => {
+    if (liveWindow === undefined) window.show();
+  });
+  window.on("show", () => liveView?.mainShown());
   window.on("closed", () => {
     if (mainWindow === window) mainWindow = undefined;
   });
@@ -955,7 +1037,9 @@ function createWindow(query?: Record<string, string>): BrowserWindow {
   return window;
 }
 
-app.on("second-instance", () => {
+app.on("second-instance", (_event, argv) => {
+  // Another agent wanted to start the app, which is running already.
+  if (argv.includes(LIVE_FLAG)) return;
   if (bringMainWindowForward(mainWindow)) return;
   if (app.isReady()) createWindow();
 });
@@ -1392,6 +1476,7 @@ void app.whenReady().then(() => {
   void forwards.cleanup(runAdb).catch((error: unknown) => logError("adb", "Could not clean up adb forwards:", error));
   openTokens();
   scheduler.start();
+  if (process.argv.includes(LIVE_FLAG)) createLiveWindow();
   createWindow();
   presence?.start(hub.state());
   updateService.start();
@@ -1443,6 +1528,7 @@ function sendAgentsEvent(event: AgentsEvent): void {
     void appNames.want(event.entry.summary.match(/[\w.]*\.[\w.]+/g) ?? [], [event.entry.serial]);
   }
   presence?.handleAgentsEvent(event);
+  liveView?.handle(event);
   for (const window of BrowserWindow.getAllWindows()) {
     if (!window.isDestroyed()) window.webContents.send(IPC.agentsEvent, event);
   }
@@ -1859,22 +1945,26 @@ presence = new PresenceService({
   log: (line) => logAdaptive("window", line),
 });
 
-function resolveStdioBridge(): AcpStdioBridge | undefined {
-  const candidates = [
-    join(app.getAppPath(), "packages", "mcp-bridge", "dist", "index.js"),
-    join(process.resourcesPath, "mcp-bridge", "dist", "index.js"),
-  ];
-  const found = candidates.find((path) => existsSync(path));
-  if (found === undefined) return undefined;
-  return {
-    command: process.execPath,
-    args: [found],
-    env: [{ name: "ELECTRON_RUN_AS_NODE", value: "1" }],
-  };
-}
+const agentToolsFile = join(dataDir, "agent-tools.json");
+/** An AppImage unpacks to a new place each time, so nothing outside can start a part of it. */
+const launcher =
+  readAppImageEnv() !== undefined
+    ? undefined
+    : agentLauncher({
+        program: process.execPath,
+        script: join(import.meta.dirname, "bridge.js"),
+        toolsFile: agentToolsFile,
+        launch: [
+          ...(app.isPackaged ? [] : [app.getAppPath()]),
+          ...(app.commandLine.hasSwitch("user-data-dir") ? [`--user-data-dir=${dataDir}`] : []),
+        ],
+      });
 
 const acpDetectRuntime = nodeAcpDetectRuntime(process.platform, readPathEnv());
-const acpStdioBridge = resolveStdioBridge();
+const acpStdioBridge: AcpStdioBridge | undefined =
+  launcher === undefined
+    ? undefined
+    : { command: launcher.command, args: launcher.args, env: Object.entries(launcher.env).map(([name, value]) => ({ name, value })) };
 const acp = new AcpManager({
   detect: () => detectAcpAgents(acpDetectRuntime),
   spawn: spawnAcpProcess,
@@ -2315,7 +2405,19 @@ const scheduler = new MacroScheduler({
   },
 });
 
-ipcMain.handle(IPC.agentsState, (event) => (isTrusted(event) ? hub.state() : undefined));
+ipcMain.handle(IPC.agentsState, (event) => {
+  if (!isTrusted(event)) return undefined;
+  listeningWindows.add(event.sender.id);
+  return hub.state();
+});
+
+ipcMain.handle(IPC.closeLiveView, (event) => {
+  if (isTrusted(event)) liveView?.closedByUser();
+});
+
+ipcMain.handle(IPC.openFullApp, (event) => {
+  if (isTrusted(event)) showMainWindow();
+});
 
 ipcMain.handle(IPC.agentsToken, (event) => (isTrusted(event) ? openTokens().token : undefined));
 
@@ -2480,6 +2582,7 @@ function mcpConnection(id: ClientId): McpConnection {
   return {
     url: `http://127.0.0.1:${config.mcpPort}/mcp`,
     token: openNamedTokens().forClient(id)?.token ?? "gh_a-new-token-just-for-this-app",
+    launcher,
   };
 }
 
@@ -3512,6 +3615,11 @@ void app.whenReady().then(async () => {
   globalShortcut.register(PAUSE_SHORTCUT, () => hub.setPaused(!hub.isPaused()));
   openTokens();
   wifiReconnector.start();
+  void describeServer(buildMcpServer(createSession("description"), hub)).then(
+    (description) => writeFileSync(agentToolsFile, JSON.stringify(description), "utf8"),
+    (error: unknown) => logError("mcp", "Could not save the tool list for agents:", error),
+  );
+  if (liveWindow !== undefined) await windowsListening();
   try {
     await startMcpHttp({
       port: config.mcpPort,

@@ -213,7 +213,7 @@ export function startMcpHttp(options: McpHttpOptions): Promise<Server> {
     }
     const identity = identityFrom(options.checkToken(guard.token));
     if (identity === undefined) {
-      const message = "The token is not valid. Copy the current token from the Agents panel in Ghosthands.";
+      const message = "The token is not valid. Ask the user to set this agent up again in Ghosthands, under Agents and permissions.";
       if (isApi) sendApiError(res, 401, message);
       else reply(res, 401, message);
       return;

@@ -8,6 +8,12 @@ import {
   type McpConnection,
 } from "./clients.js";
 
+/** The program agents start. */
+const launcher = {
+  command: "C:\\Ghosthands\\Ghosthands.exe",
+  args: ["C:\\Ghosthands\\bridge.js", "--tools", "C:\\data\\agent-tools.json"],
+  env: { ELECTRON_RUN_AS_NODE: "1" },
+};
 const connection: McpConnection = {
   url: "http://127.0.0.1:47110/mcp",
   token: "gh_test-token",
@@ -19,8 +25,8 @@ function mustClient(id: string): ClientDefinition {
   return client;
 }
 
-function editedText(client: ClientDefinition, existing: string | undefined): string {
-  const result = client.update(existing, connection);
+function editedText(client: ClientDefinition, existing: string | undefined, to: McpConnection = connection): string {
+  const result = client.update(existing, to);
   if (!result.ok) throw new Error(result.error);
   return result.text;
 }
@@ -275,9 +281,10 @@ describe("Codex TOML editor", () => {
 
 describe("Claude Desktop", () => {
   const desktopEntry = {
-    command: "npx",
-    args: ["-y", "ghosthands-mcp"],
+    command: launcher.command,
+    args: launcher.args,
     env: {
+      ...launcher.env,
       GHOSTHANDS_TOKEN: connection.token,
       GHOSTHANDS_MCP_URL: connection.url,
     },
@@ -285,7 +292,7 @@ describe("Claude Desktop", () => {
 
   it("writes a stdio bridge command and token into its JSON config", () => {
     const desktop = mustClient("claude-desktop");
-    const created = editedText(desktop, undefined);
+    const created = editedText(desktop, undefined, { ...connection, launcher });
     expect(parseObject(created)).toEqual({ mcpServers: { ghosthands: desktopEntry } });
 
     const existing = `${JSON.stringify(
@@ -293,7 +300,7 @@ describe("Claude Desktop", () => {
       null,
       2,
     )}\n`;
-    const updated = parseObject(editedText(desktop, existing));
+    const updated = parseObject(editedText(desktop, existing, { ...connection, launcher }));
     expect(updated["theme"]).toBe("dark");
     expect(updated["mcpServers"]).toEqual({
       other: { command: "other" },
@@ -302,8 +309,42 @@ describe("Claude Desktop", () => {
   });
 
   it("refuses broken JSON", () => {
-    const edit = mustClient("claude-desktop").update("{ broken", connection);
+    const edit = mustClient("claude-desktop").update("{ broken", { ...connection, launcher });
     expect(edit.ok).toBe(false);
     expect(errorOf(edit)).toMatch(/not valid JSON/);
+  });
+});
+
+describe("agents that start Ghosthands themselves", () => {
+  const started = { ...connection, launcher };
+  const entryOf = (id: Parameters<typeof mustClient>[0], ...path: string[]): unknown => {
+    const edit = mustClient(id).update(undefined, started);
+    if (!edit.ok) throw new Error(edit.error);
+    return path.reduce<unknown>((value, key) => (value as Record<string, unknown>)[key], parseObject(edit.text));
+  };
+  const env = { ...launcher.env, GHOSTHANDS_TOKEN: connection.token, GHOSTHANDS_MCP_URL: connection.url };
+  const plain = { command: launcher.command, args: launcher.args, env };
+
+  it("writes each client's own form of a local program", () => {
+    expect(entryOf("claude-code", "mcpServers", "ghosthands")).toEqual({ type: "stdio", ...plain });
+    expect(entryOf("vscode", "servers", "ghosthands")).toEqual({ type: "stdio", ...plain });
+    expect(entryOf("cursor", "mcpServers", "ghosthands")).toEqual(plain);
+    expect(entryOf("gemini-cli", "mcpServers", "ghosthands")).toEqual(plain);
+    expect(entryOf("opencode", "mcp", "ghosthands")).toEqual({
+      type: "local",
+      command: [launcher.command, ...launcher.args],
+      environment: env,
+      enabled: true,
+    });
+  });
+
+  it("writes Codex's table with escaped Windows paths", () => {
+    const edit = mustClient("codex").update(undefined, started);
+    expect(edit.ok && edit.text).toContain('command = "C:\\\\Ghosthands\\\\Ghosthands.exe"');
+    expect(edit.ok && edit.text).toContain('ELECTRON_RUN_AS_NODE = "1", GHOSTHANDS_TOKEN = "gh_test-token"');
+  });
+
+  it("says what Claude Desktop needs when the app has no fixed place", () => {
+    expect(mustClient("claude-desktop").update(undefined, connection)).toMatchObject({ ok: false, error: expect.stringContaining("installed version") });
   });
 });

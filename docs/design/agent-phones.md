@@ -50,7 +50,8 @@ with a short list and doesn't promise to catch everything.
 
 ## Without the full app
 
-Planned: an agent can use Ghosthands without the user opening the app first. When the agent needs
+Built, tried with a scripted agent on an emulator: an agent can use Ghosthands without the user
+opening the app first. When the agent needs
 a phone, Ghosthands starts in the tray and shows a small **live view** instead of the full window.
 
 The live view is for watching, not for working. It has:
@@ -62,7 +63,10 @@ The live view is for watching, not for working. It has:
 It has no settings, tools or canvas, and that stays so. Permission questions are answered in
 Ghosthands' own window, where an agent can't press the button.
 
-The same view is meant to be the maximised MCP App card inside an agent's chat, so there is one
+Closing it pauses every agent, so nothing goes on unseen. If the user quits Ghosthands, a connected
+agent can't start it again.
+
+Planned: the same view is meant to be the maximised MCP App card inside an agent's chat, so there is one
 view to look after. Two things to find out first: which agent apps show such cards, and whether
 the card can play the live video smoothly. If it can't, the card shows the status and a button
 that opens Ghosthands, and no choppy video.

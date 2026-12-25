@@ -9,6 +9,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import { loadLayout, storedTheme } from "./layout";
+import { LiveView } from "./LiveView";
 import { PopoutStage } from "./PopoutStage";
 import { DiagnosticsHost } from "./diagnostics/DiagnosticsHost";
 import { ErrorBoundary } from "./diagnostics/ErrorBoundary";
@@ -16,6 +17,7 @@ import { installGlobalErrorHandlers } from "./diagnostics/report";
 
 const params = new URLSearchParams(window.location.search);
 const popoutSerial = params.get("popout") === "1" ? params.get("serial") : null;
+const live = params.get("live") === "1";
 const popoutDisplay = params.get("display") ?? "main";
 
 try {
@@ -37,12 +39,14 @@ const popout = popoutSerial !== null && popoutSerial !== "";
 createRoot(root).render(
   <StrictMode>
     <ErrorBoundary scope="app">
-      {popoutSerial !== null && popoutSerial !== "" ? (
+      {live ? (
+        <LiveView />
+      ) : popoutSerial !== null && popoutSerial !== "" ? (
         <PopoutStage serial={popoutSerial} display={popoutDisplay} />
       ) : (
         <App />
       )}
     </ErrorBoundary>
-    <DiagnosticsHost showStartupNotice={!popout} />
+    <DiagnosticsHost showStartupNotice={!popout && !live} />
   </StrictMode>,
 );

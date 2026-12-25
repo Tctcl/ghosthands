@@ -47,12 +47,10 @@ Such auf derselben Seite unter **Supported clients** deinen Client: Claude Code,
 Gemini CLI oder Claude Desktop. Ghosthands zeigt, was es in dessen Konfiguration ändern würde. **Write changes**
 speichert es. Bevor es eine vorhandene Datei ändert, legt es daneben eine Sicherung als `<file>.ghosthands-backup` an.
 
-Claude Desktop startet nur lokale Befehle, deshalb schreibt Ghosthands einen Eintrag für die stdio-Brücke, die
-`npx -y ghosthands-mcp` mit `GHOSTHANDS_TOKEN` und `GHOSTHANDS_MCP_URL` startet. Das Brücken-Paket liegt unter
-`packages/mcp-bridge` und ist noch nicht auf npm veröffentlicht. Baue es dort, bis es veröffentlicht ist, und
-verweise den Befehl auf `packages/mcp-bridge/dist/index.js`, oder installiere es mit
-`npm install -g ./packages/mcp-bridge`. Die Brücke leitet an die laufende App auf `127.0.0.1` weiter; die App muss
-also laufen.
+**Claude Desktop funktioniert in 0.1.0-alpha.6 nicht.** Es startet nur lokale Programme, und der Eintrag, den
+Ghosthands dafür schreibt, startet ein npm-Paket, das nie veröffentlicht wurde. Falls du es eingerichtet hast, klick
+neben Claude Desktop auf **Remove**. Führ `npx ghosthands-mcp` nicht aus: Ein Paket mit diesem Namen käme nicht von
+diesem Projekt. Die nächste Version bringt dafür ein eigenes Programm mit.
 
 ## Von Hand einrichten
 
@@ -75,24 +73,6 @@ Form:
 
 Ersetze `<your token>` durch den Wert hinter **Show**. Trag ein echtes Token nicht in eine geteilte Datei, ein Issue
 oder einen Chat ein.
-
-Clients, die nur stdio-Server starten, können die Brücke nutzen:
-
-```json
-{
-  "mcpServers": {
-    "ghosthands": {
-      "command": "npx",
-      "args": ["-y", "ghosthands-mcp"],
-      "env": {
-        "GHOSTHANDS_TOKEN": "<your token>"
-      }
-    }
-  }
-}
-```
-
-Setze `GHOSTHANDS_MCP_URL`, wenn Ghosthands einen anderen Port nutzt.
 
 ## Namen, Rechte und Präsenz
 
