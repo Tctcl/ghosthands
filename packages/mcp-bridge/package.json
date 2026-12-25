@@ -1,6 +1,6 @@
 {
   "name": "ghosthands-mcp",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Stdio MCP bridge that forwards to the running Ghosthands app's local HTTP MCP endpoint.",
   "license": "MIT",
   "author": "Luke Hohlin (tctcl)",

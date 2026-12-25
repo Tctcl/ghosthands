@@ -9,7 +9,7 @@ import {
 } from "@modelcontextprotocol/sdk/types.js";
 
 export const BRIDGE_NAME = "ghosthands-mcp";
-export const BRIDGE_VERSION = "0.1.0";
+export const BRIDGE_VERSION = "0.1.1";
 
 /** The handful of MCP calls the bridge forwards to the running app. */
 export interface RemoteMcp {
