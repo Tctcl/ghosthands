@@ -1,5 +1,29 @@
 import { describe, expect, it } from "vitest";
-import { CLIP_RATE, clipPeak, encodeClip, soundBytes } from "./sound.js";
+import { CLIP_RATE, clipPeak, encodeClip, isSilent, louder, soundBytes } from "./sound.js";
+
+const steady = (value: number): Buffer => {
+  const pcm = Buffer.alloc(soundBytes(0.1));
+  for (let at = 0; at < pcm.length; at += 2) pcm.writeInt16LE(value, at);
+  return pcm;
+};
+
+describe("quiet sound of the phone", () => {
+  it("is made louder, but not beyond what fits", () => {
+    expect(clipPeak(louder(encodeClip([steady(300)])))).toBeCloseTo(0.5, 1);
+    expect(clipPeak(louder(encodeClip([steady(20)])))).toBeCloseTo((20 * 64) / 32_767, 2);
+    const loud = encodeClip([steady(-20_000)]);
+    expect(louder(loud)).toBe(loud);
+  });
+
+  it("stays silence when nothing played", () => {
+    expect(clipPeak(louder(encodeClip([steady(0)])))).toBe(0);
+    expect(isSilent([])).toBe(true);
+    expect(isSilent([steady(0), steady(3)])).toBe(true);
+    expect(isSilent([steady(0), steady(40)])).toBe(false);
+    const quiet = steady(256);
+    expect(isSilent([quiet.subarray(0, 1), quiet.subarray(1)])).toBe(false);
+  });
+});
 
 describe("encodeClip", () => {
   it("makes a 16 kHz mono WAV of the same length, whatever the chunk sizes", () => {

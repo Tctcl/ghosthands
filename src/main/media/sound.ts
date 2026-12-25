@@ -43,3 +43,28 @@ export function clipPeak(wav: Uint8Array): number {
   for (let at = 44; at + 1 < buffer.length; at += 2) peak = Math.max(peak, Math.abs(buffer.readInt16LE(at)));
   return Math.min(1, peak / 32_767);
 }
+
+/** Below this the phone played nothing: a digital copy has no noise of its own. */
+const NOTHING = 0.0005;
+const GOOD_PEAK = 0.5;
+const MAX_GAIN = 64;
+
+/** True when raw phone sound holds nothing at all. */
+export function isSilent(chunks: readonly Uint8Array[]): boolean {
+  const pcm = Buffer.concat(chunks);
+  for (let at = 0; at + 1 < pcm.length; at += 2) if (Math.abs(pcm.readInt16LE(at)) > NOTHING * 32_767) return false;
+  return true;
+}
+
+/**
+ * Makes a quiet clip of the phone's sound louder. Android has a volume of its own for sound sent to a PC,
+ * often a low one that the user never sees, and changing it on the phone could make their headphones loud.
+ */
+export function louder(wav: Uint8Array): Uint8Array {
+  const peak = clipPeak(wav);
+  if (peak < NOTHING || peak >= GOOD_PEAK) return wav;
+  const gain = Math.min(MAX_GAIN, GOOD_PEAK / peak);
+  const clip = Buffer.from(wav);
+  for (let at = 44; at + 1 < clip.length; at += 2) clip.writeInt16LE(Math.round(clip.readInt16LE(at) * gain), at);
+  return clip;
+}

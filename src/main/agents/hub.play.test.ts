@@ -179,6 +179,32 @@ describe("camera pictures and sound for agents", () => {
     await expect(hub.cameraPicture(agent, undefined, "back")).rejects.toThrow(/start_camera first/);
   });
 
+  it("copies the phone's sound, so it keeps playing for the user", async () => {
+    const fake = fakeCamera();
+    const { hub, agent } = setup({ camera: fake.camera, onSleep: () => fake.sound("SERIAL1", 0.5) });
+    const clip = await hub.listen(agent, undefined, { source: "output", seconds: 2 });
+    expect(fake.started).toMatchObject([{ phoneSpeaker: true, copySound: true }]);
+    expect(clip.seconds).toBe(2);
+  });
+
+  it("moves the sound to the PC when the app only gives silence, or the phone can't copy", async () => {
+    const fake = fakeCamera();
+    const send = (): void => {
+      for (const listener of fake.listeners) listener("SERIAL1", new Uint8Array(soundBytes(0.5)).fill(fake.started.at(-1)?.copySound === true ? 0 : 1));
+    };
+    const { hub, agent } = setup({ camera: fake.camera, onSleep: send });
+    const clip = await hub.listen(agent, undefined, { source: "output", seconds: 2 });
+    expect(fake.started.map((settings) => settings.copySound)).toEqual([true, false]);
+    expect(clip.peak).toBeGreaterThan(0);
+    expect(fake.running()).toBe(false);
+
+    const old = fakeCamera();
+    const start = old.camera.start;
+    const camera = { ...old.camera, start: async (...args: Parameters<typeof start>) => (args[0].copySound === true ? Promise.reject(new Error("Android 13")) : start(...args)) };
+    const phone = setup({ camera, onSleep: () => old.sound("SERIAL1", 0.5) });
+    await expect(phone.hub.listen(phone.agent, undefined, { source: "output", seconds: 1 })).resolves.toMatchObject({ seconds: 1 });
+  });
+
   it("starts audio-only mode to listen, and stops it afterwards", async () => {
     const fake = fakeCamera();
     const { hub, agent, actions, events } = setup({ camera: fake.camera, onSleep: () => (fake.sound("OTHER", 1), fake.sound("SERIAL1", 0.5)) });

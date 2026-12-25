@@ -1,5 +1,5 @@
 import type { Duplex } from "node:stream";
-import type { CameraSource, CameraStreamStatus } from "../../shared/camera.js";
+import type { AudioSource, CameraSource, CameraStreamStatus } from "../../shared/camera.js";
 import type { AdbProcess, AdbRunner, AdbSpawner } from "../adb.js";
 import type { ForwardTracker } from "../forwards.js";
 import { AudioStreamParser, CODEC_RAW, isRawAudioCodec } from "./audio.js";
@@ -30,7 +30,7 @@ export interface CameraSessionOptions {
   readonly video?: boolean | undefined;
   /** Use camera_ar instead of camera_size when set. */
   readonly aspectRatio?: string | undefined;
-  readonly audioSource?: "mic" | "output" | undefined;
+  readonly audioSource?: AudioSource | undefined;
   readonly bitRate?: number | undefined;
 }
 

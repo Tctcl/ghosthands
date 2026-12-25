@@ -76,6 +76,8 @@ export interface CameraSettings {
   readonly fps: number;
   readonly mic: boolean;
   readonly phoneSpeaker: boolean;
+  /** Copies the phone's sound while it keeps playing there. Apps can refuse that: then the copy is silent. */
+  readonly copySound?: boolean;
   readonly audioSampleRate: AudioSampleRate;
   readonly audioChannels: AudioChannels;
   readonly audioBufferMs: AudioBufferSize;
@@ -227,10 +229,13 @@ export function buildDriverSetupGuide(platform: string | undefined, deviceName: 
   return { platform: "other", steps: [] };
 }
 
+/** What scrcpy records: the microphone, or the phone's sound moved to the PC (output) or copied (playback). */
+export type AudioSource = "mic" | "output" | "playback";
+
 /** scrcpy has one audio source per session. The microphone wins when both toggles are on. */
-export function resolveAudioSource(settings: Pick<CameraSettings, "mic" | "phoneSpeaker">): "mic" | "output" | undefined {
+export function resolveAudioSource(settings: Pick<CameraSettings, "mic" | "phoneSpeaker" | "copySound">): AudioSource | undefined {
   if (settings.mic) return "mic";
-  if (settings.phoneSpeaker) return "output";
+  if (settings.phoneSpeaker) return settings.copySound === true ? "playback" : "output";
   return undefined;
 }
 

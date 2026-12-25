@@ -97,6 +97,7 @@ describe("server helpers", () => {
     expect(audioOnly).toContain("video=false");
     expect(audioOnly).toContain("audio=true");
     expect(audioOnly).toContain("audio_source=output");
+    expect(audioOnly).not.toContain("audio_dup=true");
     expect(audioOnly).toContain("audio_codec=raw");
     expect(audioOnly).not.toContain("video_source=camera");
     expect(audioOnly).not.toContain("camera_facing=back");

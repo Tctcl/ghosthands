@@ -20,6 +20,7 @@ describe("resolveAudioSource", () => {
 
   it("uses the phone speaker output when only that is on", () => {
     expect(resolveAudioSource({ mic: false, phoneSpeaker: true })).toBe("output");
+    expect(resolveAudioSource({ mic: false, phoneSpeaker: true, copySound: true })).toBe("playback");
   });
 
   it("starts no audio stream when both are off", () => {

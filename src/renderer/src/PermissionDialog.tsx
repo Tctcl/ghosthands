@@ -101,7 +101,7 @@ function promptCopy(prompt: PermissionPrompt): { readonly title: string; readonl
     case "device_audio":
       return {
         title: `${prompt.agentName} wants to listen to audio from ${prompt.deviceName}`,
-        body: "It can record the phone's audio. Allow lasts until Ghosthands quits. You'll see a live badge while audio is in use, and the Pause button stops every agent.",
+        body: "It can record the phone's audio. Apps such as Spotify go quiet on the phone while it listens. Allow lasts until Ghosthands quits. You'll see a live badge while audio is in use, and the Pause button stops every agent.",
       };
     case "clipboard":
       return {

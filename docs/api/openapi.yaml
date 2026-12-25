@@ -2397,7 +2397,7 @@ paths:
     post:
       operationId: listen
       summary: Listen
-      description: "Records 1 to 30 seconds of sound (seconds, 5 by default) and returns it as a WAV file, 16 kHz mono. source is mic for the phone's microphone or output for the sound it plays. Uses running camera or audio mode when it has that sound, otherwise starts audio-only mode and stops it afterwards. Needs microphone or device audio permission, and the user sees it while it runs."
+      description: "Records 1 to 30 seconds of sound (seconds, 5 by default) and returns it as a WAV file, 16 kHz mono. source is mic for the phone's microphone or output for the sound it plays. That goes on playing, unless the app blocks copying: then the phone is quiet meanwhile. Uses running camera or audio mode when it has that sound, otherwise starts audio-only mode and stops it afterwards. Needs microphone or device audio permission, and the user sees it while it runs."
       tags: [audio]
       parameters:
         - "$ref": "#/components/parameters/AgentHeader"

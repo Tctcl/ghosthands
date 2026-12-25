@@ -156,7 +156,7 @@ import { MacroRunner, type MacroHost, type MacroUiSnapshot } from "../macros/run
 import type { MacroStore } from "../macros/store.js";
 import type { Recognition } from "../recognition/service.js";
 import type { ScreenLine, Transcript } from "../../shared/recognition.js";
-import { clipPeak, encodeClip, soundBytes } from "../media/sound.js";
+import { clipPeak, encodeClip, isSilent, louder, soundBytes } from "../media/sound.js";
 import type { Crop } from "../../shared/adapters/readers.js";
 import type { AdapterRule } from "../../shared/adapters/schema.js";
 import type { AdapterMoveResult, AdapterReading, AdapterSummary, MapSummary, RunningRules } from "../../shared/adapters/state.js";
@@ -248,6 +248,8 @@ const READ_ONLY_FILE_TOOLS: ReadonlySet<string> = new Set(["list_files", "read_f
 
 /** Below this, a recording is silent. */
 const SILENT_PEAK = 0.005;
+/** How much of a copy has to arrive before it counts as refused by the app. */
+const COPY_TRY_SECONDS = 0.8;
 /** Icons are often taken for a letter. Those are far less certain than real text. */
 const MIN_LINE_CERTAINTY = 0.5;
 /** About a full phone screen, and within what the window may send back. */
@@ -2027,17 +2029,40 @@ export class AgentHub {
       });
       if (!state.running) {
         startedHere = true;
-        await camera.start(
-          {
-            ...DEFAULT_CAMERA_SETTINGS,
-            serial: device.serial,
-            audioOnly: true,
-            mic: source === "mic",
-            phoneSpeaker: source === "output",
-          },
-          agent.nickname,
-          { toPc: false },
-        );
+        const start = (copySound: boolean): Promise<void> =>
+          camera.start(
+            {
+              ...DEFAULT_CAMERA_SETTINGS,
+              serial: device.serial,
+              audioOnly: true,
+              mic: source === "mic",
+              phoneSpeaker: source === "output",
+              copySound,
+            },
+            agent.nickname,
+            { toPc: false },
+          );
+        if (source === "mic") await start(false);
+        else {
+          // A copy keeps playing for the user. Older phones can't make one, and some apps, such as Spotify, only
+          // give silence. Then the sound moves to the PC for these seconds.
+          const copied = await start(true).then(
+            () => true,
+            () => false,
+          );
+          for (let waited = 0; copied && camera.state(device.serial).running && received < soundBytes(COPY_TRY_SECONDS) && waited < 3000; waited += 100) {
+            await this.sleep(100);
+            this.assertNotPaused(agent);
+            this.assertAgentPhoneAllowed(agent, device.serial);
+          }
+          if (!copied || isSilent(chunks)) {
+            camera.stop(device.serial);
+            this.assertNotPaused(agent);
+            chunks.length = 0;
+            received = 0;
+            await start(false);
+          }
+        }
       }
       // Shown on the screen too, since a session the user started carries no agent name.
       this.cursor(agent, device, MAIN_DISPLAY, "key", [], seconds * 1000, source === "mic" ? "Listening to the microphone" : "Listening to the phone's sound");
@@ -2050,7 +2075,8 @@ export class AgentHub {
         if (!camera.state(device.serial).running) break;
       }
       if (received === 0) throw new AgentError("The phone sent no sound. Check that no other app is using it, then try again.");
-      const wav = encodeClip(chunks);
+      const clip = encodeClip(chunks);
+      const wav = source === "output" ? louder(clip) : clip;
       ok = true;
       return { device, source, wav, seconds: Math.min(received, wanted) / soundBytes(1), peak: clipPeak(wav) };
     } finally {

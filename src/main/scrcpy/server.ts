@@ -1,3 +1,4 @@
+import type { AudioSource } from "../../shared/camera.js";
 import { randomInt } from "node:crypto";
 
 /** Where the server jar is pushed on the device. */
@@ -108,7 +109,7 @@ export interface CameraServerOptions {
   /** False for audio-only mode, which does not start the camera. Defaults to true. */
   readonly video?: boolean;
   readonly audio: boolean;
-  readonly audioSource?: "mic" | "output";
+  readonly audioSource?: AudioSource;
   readonly bitRate?: number;
 }
 
@@ -146,6 +147,7 @@ export function cameraShellArgs(version: string, scid: number, options: CameraSe
   }
   if (options.audio) {
     args.push("audio=true", `audio_source=${options.audioSource ?? "mic"}`, "audio_codec=raw");
+    if (options.audioSource === "playback") args.push("audio_dup=true");
   } else {
     args.push("audio=false");
   }
