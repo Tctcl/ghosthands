@@ -31,7 +31,7 @@
 
 - **Use it.** The live screen in a window, your keyboard, copy and paste, files, extra screens.
 - **Phone as a webcam.** Front or back camera in OBS on Windows 11. Free and without a watermark.
-- **Agents you can watch.** Claude Code, Codex, OpenCode or any other MCP client. Each one asks before it touches a phone, and Ctrl+Alt+P pauses all of them.
+- **Agents you can watch.** Claude Code, Codex, OpenCode or any other MCP client. Each one asks before it touches a phone, and Ctrl+Alt+P pauses all of them. They read apps as text and learn them, so they need fewer screenshots.
 - **Yours.** Free, MIT licence, no account, no cloud. It shares how you use it only if you say yes. Works on Windows 11; the Windows 10 and Linux builds still need testers.
 
 > **Alpha, Android only.** Things break, and the API and app change without
@@ -60,6 +60,8 @@ Tested on a Pixel 7 Pro and a Nothing Phone (A059). See the [device support matr
 | **Tested** | Agents: screenshots, waiting for the screen to change or settle, asking the user, and showing what an agent saw | Pixel 7 Pro, 2026-12-23 |
 | **Tested** | Remembered Wi-Fi phones: found again by serial, listed once | Nothing Phone A059, 2026-12-23 |
 | **Tested** | Agents: reading and waiting for notifications, reading and copying files, pausing one agent, limiting it to chosen phones and disconnecting it | Pixel 7 Pro, 2026-12-23 |
+| **Tested** | Agents: reading the screen as text, named actions through adapters and helpers, saved knowledge, and chess against the computer in Lichess | Pixel 7 Pro, 2026-12-25 |
+| **Tested** | Recording videos: the screen, with cursors, only the cursors, or the whole app | Pixel 7 Pro, 2026-12-25 |
 | **Tested** | App log, recovery after a window crash, and a problem report you can read before sharing it | Windows 11, 2026-12-23 |
 | **Tested** | MCP agent connection, permission prompt and pending flow | Android emulator, 2026-12-21 |
 | **Built, not yet tested on hardware** | The Back, Home and Recents buttons | |
@@ -79,6 +81,8 @@ Tested on a Pixel 7 Pro and a Nothing Phone (A059). See the [device support matr
 | **Built, not yet tested on hardware** | Combined camera: several screens and cameras in one picture, for OBS or as the webcam | |
 | **Built, not yet tested on hardware** | Agents play with your game controls, also as macro steps (tested on the Android emulator) | |
 | **Built, not yet tested on hardware** | Camera pictures and sound clips for agents (tested on the Android emulator) | |
+| **Built, not yet tested on hardware** | Real app names, read from the phone | |
+| **Built, not yet tested on hardware** | Writing down speech from the phone's sound or microphone, on the PC | |
 | **Built, not yet tested on hardware** | Read-only phones: agents can look, not touch | |
 
 Everything under **Built, not yet tested on hardware** exists in the code but has
@@ -102,6 +106,8 @@ Windows and Linux (x64) are on GitHub Releases; package manager packages come wi
 <summary>The features in detail</summary>
 
 - **Agents.** Press **Agent** to chat with an agent installed on your PC, or connect one from outside over MCP on `127.0.0.1` with a token. Each agent has its own cursor on the phone's screen, an activity list shows what it did, and Ctrl+Alt+P pauses them all. Tested: the MCP connection, permission prompt and pending flow on the Android emulator (2026-12-21). Built, not yet tested on hardware: the chat sidebar and cursors.
+- **Apps agents know.** Agents read an app's values and use named actions where an adapter or a helper exists, save what they learned for the next one, and write new adapters and helpers themselves. A helper runs locked away and only after you allowed its code. **Settings**, **Apps** shows all of it, and the sidebar shows what a helper does in the background. Tested on a Pixel 7 Pro (2026-12-25). [How it works](https://ghosthands.top/docs/apps/).
+- **Few tokens.** An agent gets about 20 tools when it connects, about 2,000 tokens, and asks for the rest. All tools at once would be about 25,000. Both are estimates at four characters per token. The Agents page shows what each agent used.
 - **The canvas.** Put screens, extra screens and cameras of several phones side by side. Rooms save the layouts. Live screen, touch, scroll, typing and clipboard are tested on a Pixel 7 Pro and the Android emulator (2026-12-21). When the phone's screen turns off, Ghosthands says so and brings the picture back; tested on a Pixel 7 Pro.
 - **Screens and input.** Live tiles, device list and status, with screens starting only when you pick a device or an agent needs one. Live screen, touch, scroll and typing are tested on a Pixel 7 Pro and the Android emulator (2026-12-21).
 - **Macros.** Record, edit and replay steps in the app, including retries, step timeouts, `wait_for_element` and `assert` checks. Agents and scripts can list, run and save macros, with the same permissions, cursor, pause and action log. Macros can be exported to and imported from JSON files, and scheduled daily or every set number of minutes on chosen devices while the app is open. Built, not yet tested on hardware.

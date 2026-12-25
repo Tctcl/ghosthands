@@ -10,7 +10,7 @@ const site = path.resolve(web, '..', 'site');
 const groups = [
   ['Start', 'Loslegen', ['index', 'install', 'getting-started', 'adb']],
   ['Use', 'Benutzen', ['camera-and-audio', 'games', 'rooms-and-many-phones', 'rescue', 'secure-screens']],
-  ['Automate', 'Automatisieren', ['macros', 'agents', 'script-api', 'sdks']],
+  ['Automate', 'Automatisieren', ['agents', 'apps', 'macros', 'script-api', 'sdks']],
   ['Background', 'Hintergrund', ['security', 'architecture', 'compared-with-scrcpy', 'faq']],
 ];
 

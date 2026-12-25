@@ -32,6 +32,7 @@ Du willst beim Testen helfen? [So geht es, Schritt für Schritt](https://ghostha
 - [Installation](./docs/install/): Downloads, Voraussetzungen und Start aus dem Quellcode.
 - [Erste Schritte](./docs/getting-started/): dein erstes Handy auf dem Bildschirm, Schritt für Schritt.
 - [Agent verbinden](./docs/agents/): einen MCP-Client anbinden, Rechte erteilen und sehen, was er tut.
+- [Wie Agenten deine Apps lernen](./docs/apps/): Adapter, gespeichertes Wissen und Helfer, damit Agenten weniger Screenshots brauchen.
 - [Architektur](./docs/architecture/): die Teile der App und wie sie miteinander reden.
 - [Kamera, Mikrofon und Lautsprecher](./docs/camera-and-audio/): Handy-Kameras als virtuelle Kamera, das Handy-Mikrofon als PC-Mikrofon und Audio-Routing.
 - [Spiele](./docs/games/): Tasten-, Maus- und Gamepad-Zuordnung mit einem Profil pro App.

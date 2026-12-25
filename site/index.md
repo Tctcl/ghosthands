@@ -29,6 +29,7 @@ Alpha, Android only: things break, and the API and app change without notice.
 - [Install](./docs/install/): downloads, requirements and running from source.
 - [Getting started](./docs/getting-started/): your first phone on screen, step by step.
 - [Connect an agent](./docs/agents/): attach an MCP client, grant permissions and follow what it does.
+- [How agents learn your apps](./docs/apps/): adapters, saved knowledge and helpers, so agents need fewer screenshots.
 - [Architecture](./docs/architecture/): the parts of the app and how they talk to each other.
 - [Camera, mic and speaker](./docs/camera-and-audio/): phone cameras as a virtual camera, the phone mic as a PC microphone, and audio routing.
 - [Games](./docs/games/): key, mouse and gamepad mapping with a profile per app.

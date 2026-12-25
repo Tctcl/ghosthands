@@ -134,8 +134,21 @@ abgelehnt.
 
 ## Tools
 
+Beim Verbinden sieht ein Agent etwa 20 Tools, die für die meisten Aufgaben reichen. `more_tools` nennt alle anderen und
+erklärt die, nach denen er fragt, und `use_tool` führt sie aus. So bleibt die Liste bei etwa 2.000 Tokens (geschätzt).
+Jedes Tool lässt sich auch direkt beim Namen aufrufen. Für einen Client, der selbst nach Tools sucht, häng `?tools=all` an
+die Adresse, dann stehen alle in der Liste.
+
+`ui_tree` antwortet in kurzen Zeilen: Nummer, Text oder (Beschreibung) und Mittelpunkt, etwa `3 "Anmelden" 270,600`.
+
 | Tool            | Was es tut                                                                                  |
 | --------------- | ------------------------------------------------------------------------------------------- |
+| `more_tools` / `use_tool` | Listet und erklärt die Tools, die nicht in der kurzen Liste stehen, und führt sie aus. |
+| `read_state` / `do_actions` / `wait_state` | Liest die Werte einer App, führt benannte Aktionen aus und wartet auf einen Wert, wo es einen Adapter oder Helfer gibt. Siehe [Wie Agenten deine Apps lernen](../apps/). |
+| `go_to` | Geht zu einer Seite einer App, die Ghosthands schon kennt. |
+| `read_text` | Liest Text im Bild, für Spiele und Videos. |
+| `read_knowledge` / `save_knowledge` | Liest und speichert, was Agenten über eine App gelernt haben. |
+| `save_adapter` / `teach_adapter` / `list_adapters` / `save_helper` | Schreibt und lehrt Adapter und Helfer. Ein Helfer wartet auf dein OK. |
 | `list_devices`  | Listet die Android-Geräte, die adb erreicht, mit Status, Modell und Verbindung.             |
 | `screenshot`    | Gibt das neueste Bild des Gerätebildschirms als Bild zurück, längste Seite höchstens 1280 px. |
 | `screen_state`  | Meldet Vordergrund-App und Activity, Tastatur, Aufwachzustand, Sperrbildschirm, Ausrichtung und ob Screenshots blockiert sind. |
@@ -199,4 +212,4 @@ Mit der eigenen **files**-Berechtigung arbeiten Agenten mit Dateien unter `/sdca
 
 Die Tools können nichts löschen, verschieben oder umbenennen. Eine gestoppte Kopie lässt nichts zurück, und eine Datei, die ersetzt wird, bleibt erhalten, bis die neue vollständig ist.
 
-Weiter mit: [Architektur](../architecture/).
+Weiter mit: [Wie Agenten deine Apps lernen](../apps/).

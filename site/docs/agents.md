@@ -125,8 +125,20 @@ points back to the screen. Points outside the screenshot are refused.
 
 ## Tools
 
+An agent sees about 20 tools when it connects: the ones most jobs need. `more_tools` names all the others, explains the
+ones it asks for, and `use_tool` runs them. That keeps the list at about 2,000 tokens (estimated). Every tool can also be
+called by its own name. For a client that searches tools by itself, add `?tools=all` to the address to list all of them.
+
+`ui_tree` answers in short lines: number, text or (description), and the centre, such as `3 "Sign in" 270,600`.
+
 | Tool            | What it does                                                                              |
 | --------------- | ----------------------------------------------------------------------------------------- |
+| `more_tools` / `use_tool` | Lists and explains the tools that aren't in the short list, and runs them.      |
+| `read_state` / `do_actions` / `wait_state` | Reads an app's values, does named actions and waits for a value, where an adapter or a helper exists. See [How agents learn your apps](../apps/). |
+| `go_to` | Walks to a page of an app Ghosthands already knows. |
+| `read_text` | Reads text in the picture, for games and videos. |
+| `read_knowledge` / `save_knowledge` | Reads and saves what agents learned about an app. |
+| `save_adapter` / `teach_adapter` / `list_adapters` / `save_helper` | Writes and teaches adapters and helpers. A helper waits for your OK. |
 | `list_devices`  | Lists the Android devices adb can reach, with state, model and connection.                |
 | `screenshot`    | Returns the latest frame of a device's screen as an image, longest side at most 1280 px.  |
 | `screen_state`  | Reports the foreground app and activity, keyboard, wakefulness, lock screen, orientation and whether screenshots are blocked. |
@@ -190,4 +202,4 @@ With the separate **files** permission, agents can work with files in the phone'
 
 Paths on the phone must stay under `/sdcard`. On the PC, only plain file names inside `Ghosthands` are accepted; links that lead out are refused. File tools cannot delete, move or rename files. The activity timeline records the file name and direction, never the file contents. Pause, a disconnect or an adb timeout stops a running copy and removes the half-written file. A file being replaced stays as it was until the new copy is complete.
 
-Next: [Architecture](../architecture/).
+Next: [How agents learn your apps](../apps/).
