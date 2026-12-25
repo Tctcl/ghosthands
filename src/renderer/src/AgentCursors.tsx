@@ -18,7 +18,14 @@ interface CursorState {
   /** Changes on every action, to restart animations. */
   readonly seq: number;
   readonly ripple: boolean;
+  /** When the action is over, for sending an idle cursor away. */
+  readonly until: number;
 }
+
+/** An agent that does nothing for this long takes its cursor off the screen. It returns with the next action. */
+const IDLE_MS = 6000;
+/** How far past the picture's edge a cursor goes when it leaves. */
+const EXIT_PX = 40;
 
 interface Box {
   readonly left: number;
@@ -48,12 +55,17 @@ export function AgentCursors({
   const [cursors, setCursors] = useState<ReadonlyMap<string, CursorState>>(new Map());
   const [pausedAgents, setPausedAgents] = useState<ReadonlySet<string>>(new Set());
   const [styles, setStyles] = useState<ReadonlyMap<string, { readonly slot: number; readonly look: CursorLook }>>(new Map());
+  /** Names connected now, and every name seen connected: the difference has left. */
+  const [present, setPresent] = useState<{ readonly now: ReadonlySet<string>; readonly ever: ReadonlySet<string> }>({ now: new Set(), ever: new Set() });
+  const [time, setTime] = useState(0);
   const [box, setBox] = useState<Box>();
 
   useEffect(() => {
     let active = true;
     const update = (connected: readonly ConnectedAgent[]): void => {
       if (!active) return;
+      const names = connected.map((agent) => agent.nickname);
+      setPresent((known) => ({ now: new Set(names), ever: new Set([...known.ever, ...names]) }));
       // An agent that left keeps its look for as long as its cursor stands there.
       setStyles((known) => {
         const next = new Map(known);
@@ -74,6 +86,13 @@ export function AgentCursors({
       unsubscribe();
     };
   }, []);
+
+  const someone = cursors.size > 0;
+  useEffect(() => {
+    if (!someone) return;
+    const timer = setInterval(() => setTime(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [someone]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -115,6 +134,7 @@ export function AgentCursors({
           label: action.label,
           seq,
           ripple: action.kind === "tap" || action.kind === "long_press",
+          until: Date.now() + action.durationMs,
         });
         return next;
       });
@@ -148,6 +168,8 @@ export function AgentCursors({
           slot={styles.get(cursor.agentName)?.slot ?? cursor.slot}
           look={styles.get(cursor.agentName)?.look ?? DEFAULT_CURSOR_LOOK}
           place={place}
+          exit={cursor.x < box.videoWidth / 2 ? box.left - EXIT_PX : box.left + box.width + EXIT_PX}
+          away={time - cursor.until > IDLE_MS || (present.ever.has(cursor.agentName) && !present.now.has(cursor.agentName))}
           paused={pausedAgents.has(cursor.agentName)}
         />
       ))}
@@ -160,12 +182,17 @@ function Cursor({
   slot,
   look,
   place,
+  exit,
+  away,
   paused,
 }: {
   cursor: CursorState;
   slot: number;
   look: CursorLook;
   place: (x: number, y: number) => { left: number; top: number };
+  /** Where the cursor goes when it leaves, on the nearer side of the screen. */
+  exit: number;
+  away: boolean;
   paused: boolean;
 }) {
   const elementRef = useRef<HTMLDivElement>(null);
@@ -180,7 +207,7 @@ function Cursor({
   // Always moves on from where the cursor is right now, even in the middle of another move.
   useLayoutEffect(() => {
     const element = elementRef.current;
-    if (element === null) return;
+    if (element === null || away) return;
     const first = drawnSeq.current === undefined;
     const isNewAction = drawnSeq.current !== seq;
     drawnSeq.current = seq;
@@ -190,6 +217,7 @@ function Cursor({
     const now = first ? (swipe?.from ?? to) : (parseTranslate(getComputedStyle(element).translate) ?? to);
     if (isNewAction || reducedMotion()) for (const animation of element.getAnimations()) animation.cancel();
     element.style.translate = `${left}px ${top}px`;
+    element.style.opacity = "1";
     if (!isNewAction || reducedMotion()) return;
     const move = planMove(now, to, swipe);
     if (move !== undefined) {
@@ -200,11 +228,28 @@ function Cursor({
     }
     if (first) bodyRef.current?.animate([{ scale: 0.4, opacity: 0 }, { scale: 1, opacity: 1 }], { duration: 180, easing: "ease-out" });
     else if (ripple) bodyRef.current?.animate([{ scale: 1 }, { scale: 0.82 }, { scale: 1 }], { duration: 260, easing: "ease-in-out" });
-  }, [seq, left, top, startLeft, startTop, durationMs, ripple]);
+  }, [seq, left, top, startLeft, startTop, durationMs, ripple, away]);
+
+  useLayoutEffect(() => {
+    const element = elementRef.current;
+    if (element === null || !away) return;
+    const from = getComputedStyle(element).translate;
+    const to = `${exit}px ${top}px`;
+    element.style.translate = to;
+    element.style.opacity = "0";
+    if (reducedMotion()) return;
+    element.animate(
+      [
+        { translate: from, opacity: 1 },
+        { translate: to, opacity: 0 },
+      ],
+      { duration: 450, easing: "cubic-bezier(0.5, 0, 0.9, 0.5)" },
+    );
+  }, [away, exit, top]);
 
   return (
     <>
-      {ripple && !reducedMotion() && (
+      {ripple && !away && !reducedMotion() && (
         <span key={`ripple-${seq}`} className="agent-ripple" style={{ left, top, borderColor: `var(--agent-${slot})` }} />
       )}
       <div ref={elementRef} className={`agent-cursor${paused ? " agent-cursor-paused" : ""}`}>

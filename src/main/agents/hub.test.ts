@@ -920,14 +920,14 @@ describe("QA tools through the hub", () => {
     });
     const appeared = await hub.waitForElement(agent, undefined, { text: "Sign in" }, 1000);
     expect(appeared.found).toBe(true);
-    expect(sleeps).toEqual([300]);
+    expect(sleeps).toEqual([100]);
     expect(appeared.elements[0]?.center).toEqual({ x: 288, y: 640 });
 
     const missing = setup({ adb: dumpReply });
     const timedOut = await missing.hub.waitForElement(missing.agent, undefined, { text: "Nope" }, 500);
     expect(timedOut.found).toBe(false);
     expect(timedOut.elements).toEqual([]);
-    expect(missing.sleeps).toEqual([300, 200]);
+    expect(missing.sleeps).toEqual([100, 100, 100, 100, 100]);
 
     inputs.length = 0;
     await hub.tapElementBySelector(agent, undefined, { text: "Sign in" });

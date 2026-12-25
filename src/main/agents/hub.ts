@@ -584,7 +584,7 @@ export function isAsleepFromPowerDump(output: string): boolean {
 }
 
 const SETTLE_MS = 400;
-const WAIT_FOR_ELEMENT_POLL_MS = 300;
+const WAIT_FOR_ELEMENT_POLL_MS = 100;
 /** Screen waits ask adb about the device this often; a closed screen is noticed at every poll. */
 /** How long the window gets to draw a screen that an agent needs. */
 const SHOWN_WAIT_MS = 5000;
@@ -4284,7 +4284,9 @@ export class AgentHub {
       "wait_for_element",
       { ...selector, timeout_ms: timeoutMs },
       async (device, activeDisplay) => {
-        let elapsed = 0;
+        // Reading the screen takes time too, so the clock counts as well as the pauses.
+        const startedAt = this.now().getTime();
+        let slept = 0;
         for (;;) {
           this.assertNotPaused(agent);
           const snapshot = await this.readUiSnapshot(agent, device, activeDisplay);
@@ -4292,13 +4294,13 @@ export class AgentHub {
           if (elements.length > 0) {
             return { device, size: snapshot.size, found: true, elements };
           }
-          const remaining = timeoutMs - elapsed;
+          const remaining = timeoutMs - Math.max(slept, this.now().getTime() - startedAt);
           if (remaining <= 0) {
             return { device, size: snapshot.size, found: false, elements: [] };
           }
           const wait = Math.min(WAIT_FOR_ELEMENT_POLL_MS, remaining);
           await this.sleep(wait);
-          elapsed += wait;
+          slept += wait;
         }
       },
       { ok: (result) => result.found, ...(display === undefined ? {} : { display }) },
