@@ -81,7 +81,7 @@ Tested on a Pixel 7 Pro and a Nothing Phone (A059). See the [device support matr
 | **Built, not yet tested on hardware** | Combined camera: several screens and cameras in one picture, for OBS or as the webcam | |
 | **Built, not yet tested on hardware** | Agents play with your game controls, also as macro steps (tested on the Android emulator) | |
 | **Built, not yet tested on hardware** | Camera pictures and sound clips for agents (tested on the Android emulator) | |
-| **Built, not yet tested on hardware** | Real app names, read from the phone | |
+| **Tested** | Real app names, read from the phone | Pixel 7 Pro, 2026-12-25 |
 | **Built, not yet tested on hardware** | Writing down speech from the phone's sound or microphone, on the PC | |
 | **Built, not yet tested on hardware** | Read-only phones: agents can look, not touch | |
 
