@@ -12,6 +12,7 @@ import { lookIcon } from "./lookUtils";
 import {
   actorOf,
   filterTimeline,
+  foldRepeats,
   formatTimelineTime,
   readableAction,
   timelineActorLabel,
@@ -52,7 +53,7 @@ export function ActivityTimeline({
   const [viewerEntry, setViewerEntry] = useState<ActivityEntry>();
   const [clearing, setClearing] = useState(false);
   const [clearStatus, setClearStatus] = useState<string>();
-  const rows = filterTimeline(activity, filter);
+  const rows = foldRepeats(filterTimeline(activity, filter));
   const hasPictures = activity.some((entry) => entry.hasPicture === true);
 
   const clearPictures = (): void => {
@@ -142,13 +143,14 @@ export function ActivityTimeline({
         {rows.length === 0 ? (
           <p className="small muted tl-empty">{timelineEmptyMessage(filter)}</p>
         ) : (
-          rows.slice(0, 60).map((entry, index) => {
+          rows.slice(0, 60).map(({ entry, times }, index) => {
             const look = deviceLook(entry);
             const waiting = entry.paused === true || entry.held === true;
             return (
               <div key={`${entry.time}-${entry.agentName}-${index}`} className="tl-row">
                 <span className="tl-action">
                   {withAppNames(readableAction(entry), appNames)}
+                  {times > 1 && `, ${times} times`}
                   {entry.display !== undefined && entry.display !== "main" && entry.display !== "switch-screen" && (
                     <span className="tl-display"> · {entry.display}</span>
                   )}

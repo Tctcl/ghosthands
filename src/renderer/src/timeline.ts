@@ -93,6 +93,8 @@ function capitalize(text: string): string {
 
 const SUMMARY_PREFIXES: readonly (readonly [RegExp, string])[] = [
   [/^tapped at /i, "Tapped the screen at "],
+  // The number only means something to the agent.
+  [/^tapped element \d+$/i, "Tapped an element"],
   [/^long-pressed at /i, "Long-pressed the screen at "],
   [/^swiped from /i, "Swiped from "],
   [/^pressed /i, "Pressed "],
@@ -117,6 +119,38 @@ export function readableAction(entry: ActivityEntry): string {
     return capitalize(summary);
   }
   return TOOL_LABELS[entry.tool] ?? capitalize(entry.tool.replaceAll("_", " "));
+}
+
+export interface TimelineRow {
+  /** The newest of the folded entries. */
+  readonly entry: ActivityEntry;
+  readonly times: number;
+}
+
+/** Folds the same action done several times in a row into one row. Pictures keep a row of their own. */
+export function foldRepeats(entries: readonly ActivityEntry[]): TimelineRow[] {
+  const rows: TimelineRow[] = [];
+  for (const entry of entries) {
+    const last = rows.at(-1);
+    if (last !== undefined && sameAction(last.entry, entry)) rows[rows.length - 1] = { entry: last.entry, times: last.times + 1 };
+    else rows.push({ entry, times: 1 });
+  }
+  return rows;
+}
+
+function sameAction(a: ActivityEntry, b: ActivityEntry): boolean {
+  return (
+    a.hasPicture !== true &&
+    b.hasPicture !== true &&
+    a.agentName === b.agentName &&
+    a.slot === b.slot &&
+    a.serial === b.serial &&
+    a.display === b.display &&
+    a.ok === b.ok &&
+    a.held === b.held &&
+    a.paused === b.paused &&
+    readableAction(a) === readableAction(b)
+  );
 }
 
 export function timelineResult(entry: ActivityEntry): string {

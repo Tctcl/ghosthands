@@ -3,6 +3,7 @@ import type { ActivityEntry } from "../../shared/agents.js";
 import {
   actorOf,
   filterTimeline,
+  foldRepeats,
   formatTimelineTime,
   mergeTimeline,
   readableAction,
@@ -23,6 +24,22 @@ function entry(overrides: Partial<ActivityEntry> & { readonly agentName: string;
     ...overrides,
   };
 }
+
+describe("folding repeats", () => {
+  const tap = (index: number, more: Partial<ActivityEntry> = {}) =>
+    entry({ agentName: "pixie", time: `2026-12-25T05:14:3${index}.000Z`, tool: "tap_element", summary: `tapped element ${index}`, ...more });
+
+  it("folds the same action in a row and keeps the newest time", () => {
+    const rows = foldRepeats([tap(5), tap(4), tap(3)]);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ times: 3, entry: { time: "2026-12-25T05:14:35.000Z" } });
+  });
+
+  it("keeps other agents, other phones, failures and pictures apart", () => {
+    const rows = foldRepeats([tap(6), tap(5, { agentName: "claude" }), tap(4), tap(3, { serial: "SERIAL2" }), tap(2, { ok: false }), tap(1, { hasPicture: true }), tap(0, { hasPicture: true })]);
+    expect(rows.map((row) => row.times)).toEqual([1, 1, 1, 1, 1, 1, 1]);
+  });
+});
 
 describe("timeline filters by actor", () => {
   const you = entry({ agentName: "you", actor: "you", time: "2026-12-21T09:41:00.000Z", tool: "key", summary: "pressed Home" });
