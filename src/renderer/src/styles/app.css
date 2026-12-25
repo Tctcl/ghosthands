@@ -135,14 +135,21 @@ button { font: inherit; color: inherit; }
 .dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); margin-top: var(--space-2); }
 .snippet { margin: 0; padding: var(--space-3); background: var(--ground); border: 1px solid var(--line); border-radius: var(--radius-sm); white-space: pre-wrap; word-break: break-all; }
 
-.agent-cursor { position: absolute; z-index: 2; display: flex; align-items: flex-start; gap: var(--space-1); pointer-events: none; transform: translate(-7px, -2px); transform-origin: 7px 2px; rotate: var(--turn-back, 0deg); }
-.agent-mark { width: 20px; height: 27px; overflow: visible; filter: drop-shadow(0 0 6px rgba(15, 17, 21, 0.5)); }
+.agent-cursor-body { flex: none; display: block; line-height: 0; transform-origin: 7px 2px; }
+.agent-cursor { position: absolute; left: 0; top: 0; z-index: 2; display: flex; align-items: flex-start; gap: var(--space-1); pointer-events: none; will-change: translate; transform: translate(-7px, -2px); transform-origin: 7px 2px; rotate: var(--turn-back, 0deg); }
+.agent-mark { width: 24px; height: 32.5px; overflow: visible; transform-origin: 30% 10%; animation: cursor-float 2.6s ease-in-out infinite alternate; filter: drop-shadow(0 0 6px rgba(15, 17, 21, 0.5)); }
 .agent-mark .outline { fill: var(--on-agent); stroke: var(--on-agent); stroke-width: 7; stroke-linejoin: round; }
 .agent-mark .eyes { fill: var(--on-agent); }
+.agent-mark .eyes .line { fill: none; stroke: var(--on-agent); stroke-width: 2.6; stroke-linecap: round; }
+.agent-mark .blink { transform-box: fill-box; transform-origin: center; animation: cursor-blink 4.8s infinite; }
+.agent-mark .hat { transform: rotate(14deg); transform-box: fill-box; transform-origin: center bottom; stroke: var(--on-agent); stroke-width: 2; stroke-linejoin: round; }
+@keyframes cursor-float { from { translate: 0 0; } to { translate: 0 1.5px; } }
+@keyframes cursor-blink { 0%, 95%, 100% { transform: scaleY(1); } 97.5% { transform: scaleY(0.1); } }
 .agent-label { margin-top: 12px; padding: 1px var(--space-2); border-radius: var(--radius-pill); color: var(--on-agent); white-space: nowrap; box-shadow: 0 0 0 1px var(--on-agent); }
 .agent-ripple { position: absolute; z-index: 1; width: 36px; height: 36px; margin: -18px 0 0 -18px; border: 2px solid; border-radius: 50%; pointer-events: none; animation: ripple 500ms ease-out forwards; }
 @keyframes ripple { from { transform: scale(0.3); opacity: 1; } to { transform: scale(1.4); opacity: 0; } }
-@media (prefers-reduced-motion: reduce) { .agent-ripple { display: none; } .agent-cursor { transition: none !important; } }
+@media (prefers-reduced-motion: reduce) { .agent-ripple { display: none; } .agent-mark, .agent-mark .blink { animation: none; } }
+[data-motion="reduced"] .agent-mark, [data-motion="reduced"] .agent-mark .blink { animation: none; }
 
 /* ---- What Ghosthands reads and does by itself on a screen ---- */
 .watch-overlay { position: absolute; z-index: 1; pointer-events: none; }

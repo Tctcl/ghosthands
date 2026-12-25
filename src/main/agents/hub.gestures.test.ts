@@ -20,7 +20,9 @@ function setup(options: { pins?: ReadonlyMap<string, string> } = {}) {
   const runAdb = vi.fn<AdbRunner>(async (args) => {
     if (args[0] === "devices") return Buffer.from(DEVICES);
     if (args.includes("power")) return Buffer.from(AWAKE);
-    if (args.includes("window")) return Buffer.from("  isKeyguardShowing=false\n");
+    if (args.includes("window")) {
+      return Buffer.from(`  isKeyguardShowing=${String(!inputs.some((input) => input.kind === "hidText"))}\n`);
+    }
     return Buffer.from("");
   });
   const screens: ScreenControl = {
@@ -211,8 +213,8 @@ describe("running gestures respond to pause and user holds", () => {
 
   it("stops the unlock swipe when paused or held and never types the PIN", async () => {
     const paused = setup({ pins: new Map([["SERIAL1", "123456"]]) });
-    paused.setSleepHook((_ms, call) => {
-      if (call === 3) paused.hub.setPaused(true);
+    paused.setInputHook((input) => {
+      if (input.kind === "touch" && input.action === "down") paused.hub.setPaused(true);
     });
     await expect(paused.hub.unlock(paused.agent, "SERIAL1")).rejects.toThrow(/paused/);
     expect(touches(paused.inputs).map((input) => (input.kind === "touch" ? input.action : input.kind))).toEqual([
@@ -222,8 +224,8 @@ describe("running gestures respond to pause and user holds", () => {
     expect(paused.inputs.filter((input) => input.kind === "hidText")).toEqual([]);
 
     const held = setup({ pins: new Map([["SERIAL1", "123456"]]) });
-    held.setSleepHook((_ms, call) => {
-      if (call === 3) held.hub.noteUserInput("SERIAL1");
+    held.setInputHook((input) => {
+      if (input.kind === "touch" && input.action === "down") held.hub.noteUserInput("SERIAL1");
     });
     await expect(held.hub.unlock(held.agent, "SERIAL1")).rejects.toThrow(/held by user/);
     expect(touches(held.inputs).map((input) => (input.kind === "touch" ? input.action : input.kind))).toEqual([

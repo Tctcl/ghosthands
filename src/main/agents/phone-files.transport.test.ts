@@ -45,8 +45,8 @@ function setup() {
         ].join("\n"),
       );
     }
-    if (args.includes("cat")) return Buffer.from(PNG);
-    if (args.includes("head")) return Buffer.from("hello");
+    if (args.some((arg) => arg.startsWith("cat "))) return Buffer.from(PNG);
+    if (args.some((arg) => arg.startsWith("head "))) return Buffer.from("hello");
     return Buffer.from("");
   });
   const hub = new AgentHub({

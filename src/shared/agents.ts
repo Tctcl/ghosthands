@@ -1,6 +1,7 @@
 import type { AdapterWatch, RunningRules } from "./adapters/state.js";
 import type { Area } from "./adapters/schema.js";
 import type { ControlState } from "./control.js";
+import type { CursorLook } from "./cursors.js";
 import type { Point } from "./geometry.js";
 import type { QuestionPrompt } from "./questions.js";
 import type { Room } from "./rooms.js";
@@ -12,8 +13,10 @@ export type TokenStorage = "encrypted" | "plain";
 /** A live agent session, as the window sees it. */
 export interface ConnectedAgent {
   readonly nickname: string;
-  /** Cursor colour: agent-1 .. agent-4. */
+  /** Cursor colour: agent-1 .. agent-6. */
   readonly slot: number;
+  /** The hat and face the agent picked for its cursor. */
+  readonly look?: CursorLook;
   /** True when a named token identifies this agent rather than a self-chosen nickname. */
   readonly verified?: boolean;
   /** True when the user paused this agent in the window. */

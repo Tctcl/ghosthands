@@ -19,6 +19,7 @@ import {
   type NewDisplayOptions,
   type VideoOptions,
 } from "./scrcpy/server.js";
+import { ShownScreens } from "./shown-screens.js";
 
 export interface ScreenManagerHooks {
   /** Sends screen events to the window. */
@@ -39,6 +40,7 @@ export interface ManagedSession {
   /** Sends the video from the beginning again without restarting the session. */
   resendVideo?(): void;
   size(): Size | undefined;
+  androidDisplayId?(): number | undefined;
 }
 
 /** Options for starting a screen session: extra app launch or virtual display for a room. */
@@ -96,6 +98,8 @@ export function videoOptionsFor(quality: ScreenQuality, base: VideoOptions = DEF
 export class ScreenManager {
   private readonly sessions = new Map<string, ManagedSession>();
   private readonly running = new Set<string>();
+  /** The screens that windows draw right now. */
+  readonly shown = new ShownScreens();
   private readonly wanted = new Set<string>();
   private readonly specs = new Map<string, DesiredScreen>();
   private readonly qualities = new Map<string, ScreenQuality>();
@@ -185,6 +189,11 @@ export class ScreenManager {
     return this.running.has(screenKey(serial, display));
   }
 
+  /** False when no window draws this screen, even if its stream runs. */
+  isShown(serial: string, display: string = MAIN_DISPLAY): boolean {
+    return this.shown.isShown(serial, display);
+  }
+
   /** True when the screen was started to keep the phone's own panel off. */
   isKeepingScreenOff(serial: string, display: string = MAIN_DISPLAY): boolean {
     return this.specs.get(screenKey(serial, display))?.keepScreenOff === true;
@@ -213,6 +222,12 @@ export class ScreenManager {
   size(serial: string, display: string = MAIN_DISPLAY): Size | undefined {
     const key = screenKey(serial, display);
     return this.running.has(key) ? this.sessions.get(key)?.size() : undefined;
+  }
+
+  /** Android's own number for a display: 0 for the phone's screen, and one per separate screen. */
+  androidDisplayId(serial: string, display: string = MAIN_DISPLAY): number | undefined {
+    if (display === MAIN_DISPLAY) return 0;
+    return physicalDisplayIdFor(display) ?? this.sessions.get(screenKey(serial, display))?.androidDisplayId?.();
   }
 
   /** Resolves when the screen is running; rejects if it fails, stops or takes too long. */

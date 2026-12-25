@@ -14,6 +14,7 @@ const ASLEEP = "Power Manager State:\n  mWakefulness=Asleep\n  mIsPowered=true\n
 function setup(
   options: {
     running?: boolean;
+    shown?: () => boolean;
     devices?: string;
     allow?: boolean;
     answer?: PermissionAnswer;
@@ -38,6 +39,7 @@ function setup(
   let time = Date.parse("2026-01-01T00:00:00Z");
   const screens: ScreenControl = {
     isRunning: () => running,
+    ...(options.shown === undefined ? {} : { isShown: options.shown }),
     size: () => (running ? { width: 1080, height: 2400 } : undefined),
     waitRunning: async () => {
       running = true;
@@ -305,6 +307,30 @@ describe("AgentHub", () => {
     expect(JSON.parse(log[0] ?? "{}")).toMatchObject({ summary: "cleared the focused field", ok: true });
   });
 
+  it("lets an agent style its cursor, but not take another agent's colour", () => {
+    const { hub } = setup();
+    const ada = hub.openSession(createSession("ada"), "ada");
+    const bob = hub.openSession(createSession("bob"), "bob");
+    expect(hub.setCursor(ada, { color: "violet", hat: "crown" })).toEqual({ color: "violet", hat: "crown", face: "normal" });
+    expect(hub.setCursor(ada, { face: "happy" })).toEqual({ color: "violet", hat: "crown", face: "happy" });
+    expect(() => hub.setCursor(bob, { color: "violet" })).toThrow(/Another agent uses violet. Free colours: /);
+    expect(hub.state().connected.find((agent) => agent.nickname === "ada")).toMatchObject({ slot: 5, look: { hat: "crown", face: "happy" } });
+  });
+
+  it("keeps the colour the user gave a named token", () => {
+    const { hub } = setup();
+    const named = hub.openSession(createSession("n", { kind: "named", id: "t1", name: "navigator", slot: 2 }));
+    expect(() => hub.setCursor(named, { color: "lime" })).toThrow(/colour is set in Ghosthands/);
+    expect(hub.setCursor(named, { hat: "bow" })).toEqual({ color: "amber", hat: "bow", face: "normal" });
+  });
+
+  it("does nothing on a screen the window doesn't show", async () => {
+    const { hub, agent, inputs, events } = setup({ shown: () => false });
+    await expect(hub.tap(agent, undefined, { x: 1, y: 1 })).rejects.toThrow(/isn't shown in the Ghosthands window/);
+    expect(events.some((e) => e.kind === "openScreen")).toBe(true);
+    expect(inputs).toEqual([]);
+  });
+
   it("never logs typed text", async () => {
     const { hub, agent, log, events } = setup();
     await hub.typeText(agent, undefined, "hunter2");
@@ -340,6 +366,22 @@ describe("AgentHub", () => {
     expect(events.some((e) => e.kind === "openScreen" && e.serial === "SERIAL1")).toBe(true);
     expect(shot.size).toEqual({ width: 576, height: 1280 });
     expect(shot.jpeg).toEqual(new Uint8Array([0xff, 0xd8]));
+  });
+
+  it("opens the screen before anything that types, presses a key or opens something", async () => {
+    const acts: ReadonlyArray<(hub: AgentHub, agent: ReturnType<typeof setup>["agent"]) => Promise<unknown>> = [
+      (hub, agent) => hub.launchApp(agent, undefined, "com.example.app"),
+      (hub, agent) => hub.key(agent, undefined, "home"),
+      (hub, agent) => hub.typeText(agent, undefined, "hello"),
+      (hub, agent) => hub.clearText(agent, undefined),
+      (hub, agent) => hub.openUri(agent, undefined, "https://example.com"),
+      (hub, agent) => hub.openSettings(agent, undefined, "WIFI_SETTINGS"),
+    ];
+    for (const act of acts) {
+      const { hub, agent, events } = setup({ running: false });
+      await act(hub, agent);
+      expect(events.some((e) => e.kind === "openScreen" && e.serial === "SERIAL1")).toBe(true);
+    }
   });
 
   it("warns in a screenshot when the focused window blocks screenshots", async () => {

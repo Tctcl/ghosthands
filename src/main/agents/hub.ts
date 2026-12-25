@@ -1,3 +1,13 @@
+import {
+  colorOfSlot,
+  CURSOR_COLORS,
+  DEFAULT_CURSOR_LOOK,
+  slotOfColor,
+  type CursorColor,
+  type CursorFace,
+  type CursorHat,
+  type CursorLook,
+} from "../../shared/cursors.js";
 import { randomUUID } from "node:crypto";
 import type {
   ActivityEntry,
@@ -251,6 +261,12 @@ export class AgentError extends Error {
   override name = "AgentError";
 }
 
+/** Android opens these on the main screen only, so saying they opened in a room would be wrong. */
+function assertMainScreen(display: string, what: string): void {
+  if (display === MAIN_DISPLAY) return;
+  throw new AgentError(`${what} can only open on the main screen. Leave out display and room, or open the app in the room with launch_app.`);
+}
+
 /** One useful element of the latest ui_tree, with its centre in screenshot coordinates. */
 export interface UiTreeElement {
   readonly index: number;
@@ -294,7 +310,11 @@ function uiTreeElementsFrom(nodes: readonly UiNode[], deviceSize: Size, centres:
 /** The parts of ScreenManager the hub uses. */
 export interface ScreenControl {
   isRunning(serial: string, display?: string): boolean;
+  /** False when no window draws this screen, even if its stream runs. */
+  isShown?(serial: string, display: string): boolean;
   size(serial: string, display?: string): Size | undefined;
+  /** Android's own number for a display, 0 for the phone's screen. */
+  androidDisplayId?(serial: string, display: string): number | undefined;
   waitRunning(serial: string, timeoutMs: number, display?: string): Promise<void>;
   input(serial: string, input: ScreenInput, display?: string): void;
   startApp(serial: string, name: string, display?: string): void;
@@ -566,6 +586,11 @@ export function isAsleepFromPowerDump(output: string): boolean {
 const SETTLE_MS = 400;
 const WAIT_FOR_ELEMENT_POLL_MS = 300;
 /** Screen waits ask adb about the device this often; a closed screen is noticed at every poll. */
+/** How long the window gets to draw a screen that an agent needs. */
+const SHOWN_WAIT_MS = 5000;
+const SHOWN_CHECK_MS = 50;
+/** How often go_to looks again at a screen it doesn't know before it gives up. */
+const WALK_LOOKS = 6;
 const WAIT_DEVICE_CHECK_MS = 2_000;
 /** Long presses wait in slices this long so a pause or hold stops them promptly. */
 const LONG_PRESS_SLICE_MS = 100;
@@ -1434,6 +1459,30 @@ export class AgentHub {
     return current;
   }
 
+  /** Gives an agent's cursor its own colour, hat and face. The name label and outline always stay. */
+  setCursor(
+    session: AgentSession,
+    wanted: { readonly color?: CursorColor; readonly hat?: CursorHat; readonly face?: CursorFace },
+  ): CursorLook & { readonly color: CursorColor } {
+    const current = this.sessions.get(session.id);
+    if (current === undefined) throw new AgentError("Only a connected agent has a cursor to style. Connect over MCP first.");
+    if (wanted.color !== undefined && slotOfColor(wanted.color) !== current.slot) {
+      const slot = slotOfColor(wanted.color);
+      if (current.nameLocked === true) {
+        throw new AgentError("This token's colour is set in Ghosthands, so it can't be changed. You can still pick a hat and a face.");
+      }
+      if ([...this.sessions.values()].some((other) => other.id !== current.id && other.slot === slot)) {
+        const free = CURSOR_COLORS.filter((color) => ![...this.sessions.values()].some((other) => other.slot === slotOfColor(color)));
+        throw new AgentError(`Another agent uses ${wanted.color}. Free colours: ${free.length === 0 ? "none" : free.join(", ")}.`);
+      }
+      current.slot = slot;
+    }
+    const look = current.look ?? DEFAULT_CURSOR_LOOK;
+    current.look = { hat: wanted.hat ?? look.hat, face: wanted.face ?? look.face };
+    this.pushState();
+    return { color: colorOfSlot(current.slot), ...current.look };
+  }
+
   closeSession(session: AgentSession): void {
     const current = this.sessions.get(session.id);
     if (current === undefined) return;
@@ -1925,8 +1974,17 @@ export class AgentHub {
       return seen === undefined ? undefined : recognise(map, seen)?.id;
     };
     let steps = 0;
+    let looks = 0;
     for (let at = where(read.nodes); at === undefined || !places.has(at); at = where(read.nodes)) {
       const way = at === undefined ? undefined : route(map, at, places)?.[0];
+      if (way === undefined && looks < WALK_LOOKS) {
+        // An app that has just opened shows an empty page first.
+        looks++;
+        await this.sleep(400);
+        this.assertGestureAllowed(agent, device);
+        read = await this.settledScreen(device.serial, read.events);
+        continue;
+      }
       if (way === undefined) {
         throw new AgentError(
           `There is no known way to "${destination}" from this screen, after ${steps} ${steps === 1 ? "step" : "steps"}. Open the app's first screen with launch_app and try again, or go on with ui_tree.`,
@@ -1934,6 +1992,7 @@ export class AgentHub {
       }
       if (steps >= MAX_WALK) throw new AgentError(`Stopped after ${steps} steps without reaching "${destination}". Go on with ui_tree.`);
       steps++;
+      looks = 0;
       read = await this.walk(agent, device, display, read, way, map.salt, destination);
       // Slow screens arrive late. A wrong one is recognised as itself, and the loop plans anew from there.
       for (let tries = 0; tries < 5 && where(read.nodes) !== way.to && (where(read.nodes) ?? at) === at; tries++) {
@@ -2647,7 +2706,7 @@ export class AgentHub {
       "start_screen",
       options.keepScreenOff === true ? { keep_screen_off: true } : {},
       async (device, activeDisplay) => {
-        const running = this.isRunning(device.serial, activeDisplay);
+        const running = this.isVisible(device.serial, activeDisplay);
         if (!running || startOptions !== undefined) {
           if (!running) {
             const room = this.rooms.get(activeDisplay);
@@ -3806,17 +3865,7 @@ export class AgentHub {
   }
 
   private async ensureScreenRunning(serial: string, display: string): Promise<void> {
-    if (!this.isRunning(serial, display)) {
-      const room = this.rooms.get(display);
-      this.deps.send({
-        kind: "openScreen",
-        serial,
-        display,
-        ...(room === undefined ? {} : { room }),
-      });
-      this.deps.screens.start?.(serial, display);
-      await this.waitRunningOn(serial, this.deps.screenStartTimeoutMs ?? 45_000, display);
-    }
+    await this.openIfNotVisible(serial, display);
     if (this.sizeOf(serial, display) === undefined) {
       throw new AgentError("The screen isn't running. Try again.");
     }
@@ -3835,14 +3884,28 @@ export class AgentHub {
     this.wakeOn(device.serial, display);
     this.wakeCache.set(device.serial, { asleep: false, at: this.now().getTime() });
     await this.sleep(250);
-    const video = this.sizeOf(device.serial, display);
-    if (video === undefined) throw new AgentError("The screen isn't running. Try again.");
-    const from = { x: Math.round(video.width * 0.5), y: Math.round(video.height * 0.82) };
-    const to = { x: Math.round(video.width * 0.5), y: Math.round(video.height * 0.2) };
-    this.cursor(agent, device, display, "swipe", [from, to], 250, "swipe up");
-    await this.swipeOnScreen(agent, device, display, from, to, 250, check);
-    await this.sleep(300);
     check();
+    let page = await this.waitForPinPage(device.serial, 1);
+    check();
+    if (page === "missing") {
+      // The space bar opens the PIN page like on a keyboard. Pressed only while it is closed, so it
+      // never ends up in a password.
+      this.cursor(agent, device, display, "key", [], 0, "space");
+      this.sendInput(device.serial, display, { kind: "key", keycode: AndroidKey.space, ctrl: false });
+      page = await this.waitForPinPage(device.serial, 8);
+      check();
+    }
+    if (page === "missing") {
+      const video = this.sizeOf(device.serial, display);
+      if (video === undefined) throw new AgentError("The screen isn't running. Try again.");
+      const from = { x: Math.round(video.width * 0.5), y: Math.round(video.height * 0.82) };
+      const to = { x: Math.round(video.width * 0.5), y: Math.round(video.height * 0.2) };
+      this.cursor(agent, device, display, "swipe", [from, to], 250, "swipe up");
+      await this.swipeOnScreen(agent, device, display, from, to, 250, check);
+      page = await this.waitForPinPage(device.serial, 8);
+      check();
+    }
+    if (page === "unlocked") return { unlocked: true, message: "The phone is already unlocked." };
     // Type the PIN through the existing UHID keyboard input path, never in a cursor label or log.
     this.cursor(agent, device, display, "text", [], 0, "typing saved PIN");
     this.sendInput(device.serial, display, { kind: "hidText", text: pin });
@@ -3858,6 +3921,27 @@ export class AgentHub {
         ? "Unlocked with the saved PIN."
         : "The phone is still on the lock screen. Check the saved PIN in settings and try again.",
     };
+  }
+
+  /**
+   * Waits for the PIN page. It can take two seconds to come up, and digits typed before that are lost.
+   * Android marks the page as secure, unlike the lock screen behind it.
+   */
+  private async waitForPinPage(serial: string, looks: number): Promise<"ready" | "unlocked" | "missing"> {
+    for (let attempt = 0; attempt < looks; attempt++) {
+      try {
+        const output = await this.dumpSystem(serial, "window");
+        if (parseKeyguardShowing(output) === false) return "unlocked";
+        if (parseFocusedWindowSecure(output) === true) {
+          await this.sleep(300);
+          return "ready";
+        }
+      } catch {
+        // Retry while the lock screen animates.
+      }
+      if (attempt < looks - 1) await this.sleep(200);
+    }
+    return "missing";
   }
 
   /** Polls `dumpsys window` briefly for the keyguard state after Enter. */
@@ -4335,7 +4419,7 @@ export class AgentHub {
     readonly elements: readonly UiTreeElement[];
   }> {
     const size = await this.ensureShotSize(device.serial, display);
-    const read = await this.readScreen(device.serial);
+    const read = await this.readScreen(device.serial, undefined, display);
     if (read === undefined) {
       throw new AgentError("uiautomator couldn't read the screen (it fails while animations run). Try again, or use a screenshot.");
     }
@@ -5027,6 +5111,7 @@ export class AgentHub {
       "type_text",
       { text },
       async (device, activeDisplay) => {
+        await this.ensureShotSize(device.serial, activeDisplay);
         this.cursor(agent, device, activeDisplay, "text", [], 0, `typing ${[...text].length} characters`);
         this.sendTypedText(device.serial, activeDisplay, text);
         return device;
@@ -5043,6 +5128,7 @@ export class AgentHub {
       "clear_text",
       {},
       async (device, activeDisplay) => {
+        await this.ensureShotSize(device.serial, activeDisplay);
         this.cursor(agent, device, activeDisplay, "key", [], 0, "clear text");
         this.sendInput(device.serial, activeDisplay, { kind: "key", keycode: AndroidKey.a, ctrl: true });
         this.sendInput(device.serial, activeDisplay, { kind: "key", keycode: AndroidKey.del, ctrl: false });
@@ -5060,6 +5146,7 @@ export class AgentHub {
       "key",
       { key },
       async (device, activeDisplay) => {
+        await this.ensureShotSize(device.serial, activeDisplay);
         if (key === "back") await this.noteForMap(device.serial, activeDisplay, "back");
         else this.mapRecorder?.interrupt(device.serial);
         this.cursor(agent, device, activeDisplay, "key", [], 0, key);
@@ -5083,6 +5170,7 @@ export class AgentHub {
       "launch_app",
       { package: packageName },
       async (device, activeDisplay) => {
+        await this.ensureShotSize(device.serial, activeDisplay);
         this.cursor(agent, device, activeDisplay, "launch", [], 0, packageName);
         this.startAppOn(device.serial, activeDisplay, packageName);
         return device;
@@ -5102,6 +5190,8 @@ export class AgentHub {
       "open_uri",
       { uri },
       async (device, activeDisplay) => {
+        assertMainScreen(activeDisplay, "Links");
+        await this.ensureShotSize(device.serial, activeDisplay);
         this.cursor(agent, device, activeDisplay, "launch", [], 0, uri);
         await this.deps.runAdb([
           "-s",
@@ -5133,6 +5223,8 @@ export class AgentHub {
       "open_settings",
       { page },
       async (device, activeDisplay) => {
+        assertMainScreen(activeDisplay, "Settings pages");
+        await this.ensureShotSize(device.serial, activeDisplay);
         this.cursor(agent, device, activeDisplay, "launch", [], 0, `settings: ${page}`);
         await this.deps.runAdb([
           "-s",
@@ -5305,7 +5397,7 @@ export class AgentHub {
     await this.ensureShotSize(device.serial, display);
     const host: MacroHost = {
       readUi: async (): Promise<MacroUiSnapshot | undefined> => {
-        const read = await this.readScreen(device.serial);
+        const read = await this.readScreen(device.serial, undefined, display);
         if (read?.size === undefined) return undefined;
         return { nodes: read.nodes, device: read.size };
       },
@@ -5333,7 +5425,7 @@ export class AgentHub {
         }
       },
       checkCheckpoint: async (expected) => {
-        const read = await this.readScreen(device.serial);
+        const read = await this.readScreen(device.serial, undefined, display);
         if (read === undefined) {
           throw new Error(`Could not read the screen to check for "${expected}". Try again, or check the phone yourself.`);
         }
@@ -5417,7 +5509,8 @@ export class AgentHub {
     const device = await this.resolveDevice(serial, agent);
     const display = this.resolveDisplay(device.serial, options?.display);
     if (capability === "control") this.assertControlAvailable(agent, device);
-    if (capability === "control" && !MAPPED_TOOLS.has(tool)) this.mapRecorder?.interrupt(device.serial);
+    if (capability === "control" && (tool === "scroll" || tool === "swipe")) this.mapRecorder?.scrolled(device.serial);
+    else if (capability === "control" && !MAPPED_TOOLS.has(tool)) this.mapRecorder?.interrupt(device.serial);
     let ok = false;
     let summary = summarize(tool, args);
     let picture: Uint8Array | undefined;
@@ -5429,6 +5522,8 @@ export class AgentHub {
       const serialized = (capability === "control" || capability === "clipboard") && options?.locksItself !== true;
       const result = serialized
         ? await this.lockFor(device.serial, display).run(async () => {
+            // A screen can run on without a picture, for example after the window reloaded. Show it again first.
+            if (capability === "control" && this.isRunning(device.serial, display)) await this.openIfNotVisible(device.serial, display);
             if (capability === "control" && options?.wake !== false) await this.wakeIfAsleep(device.serial, display);
             return work(device, display);
           })
@@ -5511,12 +5606,20 @@ export class AgentHub {
       : this.deps.screens.waitRunning(serial, timeoutMs, display);
   }
 
+  /** The last check before anything reaches a phone. Lifting a finger is always allowed, so none stays down. */
+  private assertShown(serial: string, display: string): void {
+    if (this.deps.screens.isShown?.(serial, display) !== false) return;
+    throw new AgentError("This screen isn't shown in the Ghosthands window any more, so the rest was not done. Take a screenshot to open it, then try again.");
+  }
+
   private sendInput(serial: string, display: string, input: ScreenInput): void {
+    if (!(input.kind === "touch" && input.action === "up")) this.assertShown(serial, display);
     if (display === MAIN_DISPLAY) this.deps.screens.input(serial, input);
     else this.deps.screens.input(serial, input, display);
   }
 
   private startAppOn(serial: string, display: string, name: string): void {
+    this.assertShown(serial, display);
     if (display === MAIN_DISPLAY) this.deps.screens.startApp(serial, name);
     else this.deps.screens.startApp(serial, name, display);
   }
@@ -5527,6 +5630,7 @@ export class AgentHub {
   }
 
   private pasteTextOn(serial: string, display: string, text: string): void {
+    this.assertShown(serial, display);
     if (display === MAIN_DISPLAY) this.deps.screens.pasteText(serial, text);
     else this.deps.screens.pasteText(serial, text, display);
   }
@@ -5565,7 +5669,6 @@ export class AgentHub {
     }
   }
 
-  /** The elements on screen: through the running helper, or the slower uiautomator when that isn't possible. */
   /**
    * Remembers what the next tap or Back starts from, so the map can learn where it leads. Only
    * while the helper runs anyway: without it a read takes seconds, and that's not worth it.
@@ -5581,20 +5684,27 @@ export class AgentHub {
     else this.mapRecorder.before(serial, read.nodes, action === "back" ? action : toDevicePoint(action, video, read.size));
   }
 
+  /** The elements on screen: through the running helper, or the slower uiautomator when that isn't possible. */
   private async readScreen(
     serial: string,
     settle?: SettleOptions,
+    display: string = MAIN_DISPLAY,
   ): Promise<{ readonly nodes: readonly UiNode[]; readonly size: Size | undefined; readonly events: number | undefined } | undefined> {
-    const read = await this.deps.reader?.read(serial, settle);
+    const androidDisplay = display === MAIN_DISPLAY ? 0 : this.deps.screens.androidDisplayId?.(serial, display);
+    // Better nothing than the elements of another screen.
+    if (androidDisplay === undefined && this.deps.screens.androidDisplayId !== undefined) return undefined;
+    const read = await this.deps.reader?.read(serial, settle, androidDisplay);
     if (read !== undefined) {
       const nodes = parseUiDump(read.xml);
       if (nodes.length > 0) {
-        this.mapRecorder?.saw(serial, nodes);
+        if (display === MAIN_DISPLAY) this.mapRecorder?.saw(serial, nodes);
         return { nodes, size: read.size ?? deviceSizeOf(nodes), events: read.events };
       }
       // Android allows one reader at a time, so the helper has to go before uiautomator can look.
       await this.deps.reader?.stop(serial);
     }
+    // uiautomator reads whichever display was used last, which may be the user's own screen.
+    if (androidDisplay !== undefined && androidDisplay !== 0) return undefined;
     const xml = await this.dumpUi(serial);
     if (xml === undefined) return undefined;
     const nodes = parseUiDump(xml);
@@ -5628,20 +5738,36 @@ export class AgentHub {
     return deviceSizeFrom(sizeText, inputText);
   }
 
-  /** Opens the screen in the window if needed (an agent never acts unseen), then returns the screenshot size. */
-  private async ensureShotSize(serial: string, display: string = MAIN_DISPLAY): Promise<Size> {
-    const opened = !this.isRunning(serial, display);
-    if (opened) {
-      const room = this.rooms.get(display);
-      this.deps.send({
-        kind: "openScreen",
-        serial,
-        display,
-        ...(room === undefined ? {} : { room }),
-      });
-      this.deps.screens.start?.(serial, display);
-      await this.waitRunningOn(serial, this.deps.screenStartTimeoutMs ?? 45_000, display);
+  private isVisible(serial: string, display: string): boolean {
+    return this.isRunning(serial, display) && this.deps.screens.isShown?.(serial, display) !== false;
+  }
+
+  /** Opens the screen in the window unless it is there already. An agent never acts on a screen nobody can see. */
+  private async openIfNotVisible(serial: string, display: string): Promise<boolean> {
+    if (this.isVisible(serial, display)) return false;
+    const room = this.rooms.get(display);
+    this.deps.send({
+      kind: "openScreen",
+      serial,
+      display,
+      ...(room === undefined ? {} : { room }),
+    });
+    this.deps.screens.start?.(serial, display);
+    await this.waitRunningOn(serial, this.deps.screenStartTimeoutMs ?? 45_000, display);
+    for (let waited = 0; !this.isVisible(serial, display); waited += SHOWN_CHECK_MS) {
+      if (waited >= SHOWN_WAIT_MS) {
+        throw new AgentError(
+          "Nothing was done, because this screen isn't shown in the Ghosthands window. Ask the user to open the canvas and show it, then try again.",
+        );
+      }
+      await this.sleep(SHOWN_CHECK_MS);
     }
+    return true;
+  }
+
+  /** Opens the screen in the window if needed, then returns the screenshot size. */
+  private async ensureShotSize(serial: string, display: string = MAIN_DISPLAY): Promise<Size> {
+    const opened = await this.openIfNotVisible(serial, display);
     const video = this.sizeOf(serial, display);
     if (video === undefined) throw new AgentError("The screen isn't running. Try again.");
     if (opened) await this.wakeIfAsleep(serial, display);

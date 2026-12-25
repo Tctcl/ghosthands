@@ -244,6 +244,7 @@ function formatResponse(actionId: string, result: unknown): ApiResponse {
       };
     }
     case "set_nickname":
+    case "set_cursor":
     case "list_devices":
     case "device_health":
     case "open_room":

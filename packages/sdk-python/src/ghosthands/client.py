@@ -956,6 +956,13 @@ class Ghosthands:
         response = self._request("POST", "/api/v1/nickname", body={"nickname": nickname})
         return self._parse(response, _parse_object)
 
+    def set_cursor(
+        self, *, color: str | None = None, hat: str | None = None, face: str | None = None
+    ) -> dict[str, object]:
+        """Styles this connection's cursor. Leave out what should stay."""
+        response = self._request("POST", "/api/v1/cursor", body=_compact({"color": color, "hat": hat, "face": face}))
+        return self._parse(response, _parse_object)
+
     def open_room(
         self,
         package: str | None = None,

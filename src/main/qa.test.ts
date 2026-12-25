@@ -33,6 +33,8 @@ describe("element selectors", () => {
     if (button === undefined) throw new Error("missing fixture node");
     expect(nodeMatchesSelector(button, { text: "Sign in" })).toBe(true);
     expect(nodeMatchesSelector(button, { text: "Sign out" })).toBe(false);
+    expect(nodeMatchesSelector(button, { text: "Login button" })).toBe(false);
+    expect(nodeMatchesSelector({ ...button, text: "", description: "7" }, { text: "7" })).toBe(true);
     expect(nodeMatchesSelector(button, { resourceId: "com.example:id/login" })).toBe(true);
     expect(nodeMatchesSelector(button, { resourceId: "login" })).toBe(true);
     expect(nodeMatchesSelector(button, { resourceId: "other" })).toBe(false);

@@ -17,10 +17,14 @@ export function parseScreenSize(output: string): Size | undefined {
   return override ?? physical;
 }
 
-/** Parses the current display rotation (0..3) from `adb shell dumpsys input`. */
+/**
+ * Parses the current display rotation (0..3) from `adb shell dumpsys input`. Newer Android versions
+ * no longer print SurfaceOrientation, but still list the built-in screen's viewport.
+ */
 export function parseRotation(output: string): 0 | 1 | 2 | 3 | undefined {
   for (const line of output.split(/\r?\n/)) {
-    const match = /^\s*SurfaceOrientation:\s*(\d+)\s*$/.exec(line);
+    const match =
+      /^\s*SurfaceOrientation:\s*(\d+)\s*$/.exec(line) ?? /^\s*Viewport INTERNAL: displayId=0,.*?\borientation=(\d+),/.exec(line);
     if (match === null) continue;
     const rotation = Number(match[1]);
     if (rotation === 0 || rotation === 1 || rotation === 2 || rotation === 3) return rotation;

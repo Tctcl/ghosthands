@@ -1,4 +1,5 @@
 import type { ConnectedAgent } from "../../shared/agents.js";
+import type { CursorLook } from "../../shared/cursors.js";
 
 /** What the bearer token of a request identifies. Named tokens fix the name and colour. */
 export type TokenIdentity =
@@ -9,8 +10,10 @@ export type TokenIdentity =
 export interface AgentSession {
   readonly id: string;
   nickname: string;
-  /** Cursor colour: agent-1 .. agent-4. */
+  /** Cursor colour: agent-1 .. agent-6. New sessions get one of the first four. */
   slot: number;
+  /** The hat and face the agent picked for its cursor. */
+  look?: CursorLook;
   /** True when a named token identifies this session, not a self-chosen nickname. */
   verified?: boolean;
   /** True when set_nickname must not rename this session. */
@@ -68,6 +71,7 @@ export function connectedAgents(sessions: Iterable<AgentSession>): ConnectedAgen
   return [...sessions].map((session) => ({
     nickname: session.nickname,
     slot: session.slot,
+    ...(session.look === undefined ? {} : { look: session.look }),
     ...(session.verified === true ? { verified: true } : {}),
   }));
 }

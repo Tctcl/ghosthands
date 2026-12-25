@@ -86,7 +86,7 @@ describe("hub file tools", () => {
       downloadsDir: downloads,
       handler: (args) => {
         if (args.includes("ls")) return Buffer.from(listing);
-        if (args.includes("head")) return Buffer.from("private text");
+        if (args.some((arg) => arg.startsWith("head "))) return Buffer.from("private text");
         return Buffer.from("");
       },
     });

@@ -1100,6 +1100,26 @@ function optionalRoom(raw: unknown): { readonly success: true; readonly data: st
   return roomIdSchema.optional().safeParse(raw ?? undefined);
 }
 
+const screenWindows = new Set<number>();
+
+/** Closes the screens only this window showed once it reloads, crashes or closes. They'd run on unseen. */
+function followScreenWindow(contents: WebContents): void {
+  const { id } = contents;
+  if (screenWindows.has(id)) return;
+  screenWindows.add(id);
+  const forget = (): void => {
+    for (const { serial, display } of screens.shown.forget(id)) screens.stop(serial, display);
+  };
+  contents.on("did-start-navigation", (details) => {
+    if (details.isMainFrame && !details.isSameDocument) forget();
+  });
+  contents.on("render-process-gone", forget);
+  contents.once("destroyed", () => {
+    forget();
+    screenWindows.delete(id);
+  });
+}
+
 ipcMain.handle(IPC.startScreen, (event, rawSerial: unknown, rawDisplay: unknown, rawOptions?: unknown) => {
   const serial = serialSchema.safeParse(rawSerial);
   const display = optionalRoom(rawDisplay);
@@ -1117,6 +1137,8 @@ ipcMain.handle(IPC.startScreen, (event, rawSerial: unknown, rawDisplay: unknown,
     return;
   }
   const startOptions = options.data;
+  followScreenWindow(event.sender);
+  screens.shown.show(event.sender.id, serial.data, display.data);
   screens.start(serial.data, display.data, {
     ...(startOptions.keepScreenOff === undefined ? {} : { keepScreenOff: startOptions.keepScreenOff }),
     ...(startOptions.app === undefined ? {} : { app: startOptions.app }),
@@ -1202,6 +1224,7 @@ ipcMain.handle(IPC.stopScreen, (event, rawSerial: unknown, rawDisplay: unknown) 
   const serial = serialSchema.safeParse(rawSerial);
   const display = optionalRoom(rawDisplay);
   if (!isTrusted(event) || !serial.success || !display.success) return;
+  screens.shown.hide(event.sender.id, serial.data, display.data);
   screens.stop(serial.data, display.data);
 });
 

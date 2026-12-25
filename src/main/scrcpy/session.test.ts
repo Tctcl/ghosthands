@@ -146,14 +146,13 @@ describe("ScrcpySession", () => {
     expect(events.at(-1)).toEqual({ type: "status", status: "stopped" });
   });
 
-  it("creates a UHID keyboard once and sends HID key reports", async () => {
+  it("creates a UHID keyboard once and types only after Android has registered it", async () => {
     const { s, controlWrites } = setup();
     await s.start();
     s.input({ kind: "hidKey", key: "right", modifiers: { alt: true } });
-    expect(controlWrites[0]?.[0]).toBe(12);
-    expect(controlWrites[1]?.[0]).toBe(13);
-    expect(controlWrites[2]?.[0]).toBe(13);
     s.input({ kind: "hidText", text: "12" });
+    expect(controlWrites.map((message) => message[0])).toEqual([12]);
+    await vi.waitFor(() => expect(controlWrites.length).toBeGreaterThan(1));
     expect(controlWrites.filter((message) => message[0] === 12)).toHaveLength(1);
     expect(controlWrites.filter((message) => message[0] === 13)).toHaveLength(6);
   });

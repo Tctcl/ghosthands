@@ -292,6 +292,15 @@ export class Ghosthands {
     return this.postJson("/api/v1/nickname", { nickname });
   }
 
+  /** Styles this connection's cursor. Leave out what should stay. */
+  setCursor(options: {
+    readonly color?: "mint" | "amber" | "pink" | "sky" | "violet" | "lime";
+    readonly hat?: "none" | "crown" | "party" | "bow" | "flower" | "halo" | "top_hat";
+    readonly face?: "normal" | "happy" | "sleepy" | "wink" | "love" | "cool";
+  }): Promise<{ readonly color: string; readonly hat: string; readonly face: string }> {
+    return this.postJson("/api/v1/cursor", options);
+  }
+
   openRoom(request: OpenRoomRequest): Promise<OpenRoomResponse> {
     return this.postJson<OpenRoomResponse>("/api/v1/open-room", request);
   }

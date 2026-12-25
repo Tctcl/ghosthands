@@ -256,7 +256,7 @@ describe("connect without waking", () => {
 });
 
 describe("unlock with saved PIN", () => {
-  it("wakes, swipes up, types the saved PIN, presses Enter and verifies the lock screen", async () => {
+  it("wakes, opens the PIN page with space or a swipe, types the saved PIN, presses Enter and verifies the lock screen", async () => {
     const pins = new Map([["SERIAL1", "123456"]]);
     const { hub, agent, inputs, wakes, events, log, runAdb } = setup({ pins });
     const outcome = await hub.unlock(agent, "SERIAL1");
@@ -266,6 +266,7 @@ describe("unlock with saved PIN", () => {
       message: "Unlocked with the saved PIN.",
     });
     expect(wakes).toEqual(["SERIAL1"]);
+    expect(inputs[0]?.input).toEqual({ kind: "key", keycode: 62, ctrl: false });
     const swipes = inputs.filter((entry) => entry.input.kind === "touch");
     expect(swipes.length).toBeGreaterThanOrEqual(3);
     expect(swipes[0]?.input).toMatchObject({ kind: "touch", action: "down" });
@@ -284,6 +285,24 @@ describe("unlock with saved PIN", () => {
     expect(log.join("")).not.toContain("123456");
     expect(JSON.stringify(events)).not.toContain("123456");
     expect(inputs.filter((sent) => sent.input.kind === "text")).toEqual([]);
+  });
+
+  it("types only once the PIN page is up, and does not swipe when space opened it", async () => {
+    const fixture = setup({ pins: new Map([["SERIAL1", "2468"]]) });
+    let looksAfterSpace = 0;
+    fixture.runAdb.mockImplementation(async (args) => {
+      if (args[0] === "devices") return Buffer.from(DEVICES);
+      if (args.includes("power")) return Buffer.from(AWAKE);
+      if (!args.includes("window")) return Buffer.from("");
+      if (fixture.inputs.some((entry) => entry.input.kind === "hidText")) return Buffer.from("  isKeyguardShowing=false\n");
+      if (fixture.inputs.some((entry) => entry.input.kind === "key")) looksAfterSpace += 1;
+      return Buffer.from(
+        `  Window #1: Window{a1 u0 NotificationShade}:\n    mAttrs={(0,0)(fillxfill) fl=${looksAfterSpace >= 3 ? "SECURE " : ""}HARDWARE_ACCELERATED}\n  mCurrentFocus=Window{a1 u0 NotificationShade}\n  isKeyguardShowing=true\n`,
+      );
+    });
+    expect((await fixture.hub.unlock(fixture.agent, "SERIAL1")).unlocked).toBe(true);
+    expect(looksAfterSpace).toBe(3);
+    expect(fixture.inputs.map((entry) => entry.input.kind)).toEqual(["key", "hidText", "hidKey"]);
   });
 
   it("needs control permission, never prompts without a saved PIN and never logs the PIN on failure", async () => {

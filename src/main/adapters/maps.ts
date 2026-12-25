@@ -53,6 +53,8 @@ export type MapWay = z.infer<typeof waySchema>;
 export interface ScreenPrint {
   readonly package: string;
   readonly heading: string | undefined;
+  /** True when the heading is a real title. The topmost text of a list changes as it scrolls. */
+  readonly titled: boolean;
   readonly parts: readonly string[];
 }
 
@@ -89,12 +91,12 @@ export function frontPackage(nodes: readonly UiNode[]): string | undefined {
 }
 
 /** The screen's heading: a title element near the top, or else the topmost text there. */
-function headingOf(nodes: readonly UiNode[]): string | undefined {
+function headingOf(nodes: readonly UiNode[]): { readonly text: string; readonly titled: boolean } | undefined {
   const bottom = Math.max(1, ...nodes.map((node) => node.bounds.bottom));
   const high = nodes.filter((node) => textOf(node) !== "" && node.bounds.top < bottom * 0.3);
   const titled = high.find((node) => /toolbar|action_bar_title|homepage_title|alertTitle|header_title/i.test(node.resourceId));
   const top = titled ?? high.filter((node) => !node.clickable).toSorted((a, b) => a.bounds.top - b.bounds.top)[0];
-  return top === undefined ? undefined : textOf(top);
+  return top === undefined ? undefined : { text: textOf(top), titled: titled !== undefined };
 }
 
 export function printOf(nodes: readonly UiNode[], salt: string): ScreenPrint | undefined {
@@ -105,7 +107,8 @@ export function printOf(nodes: readonly UiNode[], salt: string): ScreenPrint | u
   const parts = new Set(own.map((node) => `${node.className.split(".").at(-1) ?? ""}|${shortId(node)}`));
   return {
     package: first.packageName,
-    heading: heading === undefined ? undefined : fingerprint(heading, salt),
+    heading: heading === undefined ? undefined : fingerprint(heading.text, salt),
+    titled: heading?.titled === true,
     parts: [...parts].toSorted().slice(0, MAX_PARTS),
   };
 }
@@ -115,6 +118,11 @@ function likeness(a: readonly string[], b: readonly string[]): number {
   const shared = a.filter((part) => other.has(part)).length;
   const all = a.length + b.length - shared;
   return all === 0 ? 0 : shared / all;
+}
+
+/** Still the same screen after scrolling it: alike, and without a title that says otherwise. */
+export function isSameScrolled(screen: MapScreen, seen: ScreenPrint): boolean {
+  return !seen.titled && likeness(screen.parts, seen.parts) >= SAME_SCREEN;
 }
 
 export function recognise(map: AppMap, seen: ScreenPrint): MapScreen | undefined {
@@ -281,6 +289,8 @@ interface Pending {
 /** Draws the maps. It only looks at screens that were read anyway, so it costs the agent nothing. */
 export class MapRecorder {
   private readonly pending = new Map<string, Pending>();
+  /** The screen seen last on each phone, and whether it was scrolled since. */
+  private readonly last = new Map<string, { readonly package: string; readonly id: number; readonly scrolled: boolean }>();
 
   constructor(
     private readonly store: MapStore,
@@ -300,6 +310,14 @@ export class MapRecorder {
   /** Something else happened, such as typing or a swipe, so the next screen says nothing about the last tap. */
   interrupt(serial: string): void {
     this.pending.delete(serial);
+    this.last.delete(serial);
+  }
+
+  /** The screen was scrolled. What it shows next is most likely the same screen, further down. */
+  scrolled(serial: string): void {
+    this.pending.delete(serial);
+    const last = this.last.get(serial);
+    if (last !== undefined) this.last.set(serial, { ...last, scrolled: true });
   }
 
   /** A screen was read. When it follows a tap and is a different one, the tap was a way. */
@@ -310,11 +328,15 @@ export class MapRecorder {
     const seen = printOf(nodes, known.salt);
     if (seen === undefined) return undefined;
     const pending = this.pending.get(serial);
+    const last = this.last.get(serial);
+    const from = last?.scrolled === true && last.package === packageName ? known.screens.find((screen) => screen.id === last.id) : undefined;
+    if (from !== undefined && pending === undefined && isSameScrolled(from, seen)) return { map: known, screen: from };
     const before = recognise(known, seen);
     // Still on the way: the tap hasn't done anything yet.
     if (pending !== undefined && before?.id === pending.from) return { map: known, screen: before };
     this.pending.delete(serial);
     const added = addScreen(known, seen, this.now());
+    this.last.set(serial, { package: packageName, id: added.screen.id, scrolled: false });
     const linked =
       pending?.package === packageName ? addWay(added.map, pending.from, added.screen.id, pending.by, this.now()) : added.map;
     // Only what changes the map is worth writing to disk.

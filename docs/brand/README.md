@@ -15,7 +15,7 @@ short version for working in this repo.
 - **Colour:** Night (dark) is the default. Tokens are in
   [`src/renderer/src/styles/tokens.css`](../../src/renderer/src/styles/tokens.css).
   `ecto` (mint) is the brand colour, `lantern` (amber) the warm accent,
-  `agent-1` to `agent-4` the agent cursors, `live` only for mic, camera and
+  `agent-1` to `agent-6` the agent cursors, `live` only for mic, camera and
   recording.
 - **Type:** Bricolage Grotesque for the wordmark and headings, Geist for text,
   Geist Mono for agent names, chips and serials.

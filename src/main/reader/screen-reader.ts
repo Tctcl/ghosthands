@@ -169,8 +169,8 @@ export class ScreenReader {
     this.now = deps.now ?? Date.now;
   }
 
-  /** The elements on screen, or undefined when this phone needs the slower way. */
-  async read(serial: string, settle?: SettleOptions): Promise<ScreenRead | undefined> {
+  /** The elements on one of the phone's displays (0 is its own), or undefined when it needs the slower way. */
+  async read(serial: string, settle?: SettleOptions, androidDisplay = 0): Promise<ScreenRead | undefined> {
     const failed = this.failedAt.get(serial);
     if (failed !== undefined && this.now() - failed < RETRY_AFTER_MS) return undefined;
     if (!this.deps.exists(this.deps.dexPath)) return undefined;
@@ -180,8 +180,8 @@ export class ScreenReader {
         const session = await this.session(serial);
         const command =
           settle === undefined
-            ? "look"
-            : `settle ${settle.after} ${Math.round(settle.firstMs)} ${Math.round(settle.quietMs)} ${Math.round(settle.maxMs)}`;
+            ? `look ${androidDisplay}`
+            : `settle ${settle.after} ${Math.round(settle.firstMs)} ${Math.round(settle.quietMs)} ${Math.round(settle.maxMs)} ${androidDisplay}`;
         const read = await session.request(command, settle === undefined ? 0 : settle.maxMs + settle.firstMs);
         this.failedAt.delete(serial);
         return read;

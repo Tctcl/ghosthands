@@ -74,7 +74,7 @@ describe("ScreenReader", () => {
     await Promise.all([reader.read("PIXEL"), reader.read("PIXEL")]);
     await reader.read("PIXEL", { after: 7, firstMs: 500, quietMs: 150, maxMs: 2000 });
     expect(processes).toHaveLength(1);
-    expect(processes[0]?.commands).toEqual(["look", "look", "settle 7 500 150 2000"]);
+    expect(processes[0]?.commands).toEqual(["look 0", "look 0", "settle 7 500 150 2000 0"]);
     expect(adb[1]).toContain("app_process");
     reader.stopAll();
   });

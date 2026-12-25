@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { CURSOR_COLORS, CURSOR_FACES, CURSOR_HATS } from "../cursors.js";
 import { gamePlayDirectionSchema, MAX_GAME_MOVES, MAX_GAME_PLAY_MS } from "../game-play.js";
 import { adapterNameSchema, adapterRuleSchema, areaSchema, conditionSchema } from "../adapters/schema.js";
 import { gamePackageSchema } from "../games.js";
@@ -223,7 +224,7 @@ export const scrollInputSchema = z
     display: roomIdSchema.optional(),
     room: roomIdSchema.optional(),
     direction: z.enum(SCROLL_DIRECTIONS),
-    amount: z.enum(SCROLL_AMOUNTS),
+    amount: z.enum(SCROLL_AMOUNTS).default("page"),
     x: coordinateSchema.optional(),
     y: coordinateSchema.optional(),
     then_ui_tree: thenUiTreeSchema,
@@ -810,6 +811,17 @@ export const setNicknameInputSchema = z
     nickname: z.string().min(1).max(64),
   })
   .strict();
+
+export const setCursorInputSchema = z
+  .object({
+    color: z.enum(CURSOR_COLORS).optional(),
+    hat: z.enum(CURSOR_HATS).optional(),
+    face: z.enum(CURSOR_FACES).optional(),
+  })
+  .strict()
+  .refine((input) => input.color !== undefined || input.hat !== undefined || input.face !== undefined, {
+    message: "give a color, a hat or a face",
+  });
 
 export const createNamedTokenInputSchema = z
   .object({

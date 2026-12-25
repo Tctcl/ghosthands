@@ -62,6 +62,7 @@ import {
   scrollInputSchema,
   serialInputSchema,
   setClipboardInputSchema,
+  setCursorInputSchema,
   setNicknameInputSchema,
   setOrientationInputSchema,
   speakSchema,
@@ -214,6 +215,14 @@ export async function executeAction(ctx: ActionContext, id: string, rawInput: un
       const data = setNicknameInputSchema.parse(input);
       const renamed = hub.setNickname(agent, data.nickname);
       return { nickname: renamed.nickname };
+    }
+    case "set_cursor": {
+      const data = setCursorInputSchema.parse(input);
+      return hub.setCursor(agent, {
+        ...(data.color === undefined ? {} : { color: data.color }),
+        ...(data.hat === undefined ? {} : { hat: data.hat }),
+        ...(data.face === undefined ? {} : { face: data.face }),
+      });
     }
     case "open_room": {
       const data = openRoomInputSchema.parse(input);

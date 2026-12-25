@@ -67,19 +67,22 @@ export async function pullAndroidPath(
   await run(["-s", serial, "pull", remotePath, localDir], { timeoutMs: 10 * 60_000 });
 }
 
-/** Reads the first `bytes` of a phone file, for a text preview. */
+/**
+ * Reads the first `bytes` of a phone file, for a text preview. The command is one argument, because
+ * newer adb versions quote separate exec-out arguments themselves and the path would be quoted twice.
+ */
 export async function readAndroidHead(
   run: AdbRunner,
   serial: string,
   path: string,
   bytes: number,
 ): Promise<Buffer> {
-  return run(["-s", serial, "exec-out", "head", "-c", String(bytes), quoteForDeviceShell(path)], { timeoutMs: 15_000 });
+  return run(["-s", serial, "exec-out", `head -c ${String(bytes)} ${quoteForDeviceShell(path)}`], { timeoutMs: 15_000 });
 }
 
 /** Reads a whole phone file, for an image preview. Only called for image files, which stay small. */
 export async function readAndroidFile(run: AdbRunner, serial: string, path: string): Promise<Buffer> {
-  return run(["-s", serial, "exec-out", "cat", quoteForDeviceShell(path)], { timeoutMs: 60_000 });
+  return run(["-s", serial, "exec-out", `cat ${quoteForDeviceShell(path)}`], { timeoutMs: 60_000 });
 }
 
 /** Copies a file or folder from this PC onto the phone under /sdcard. */

@@ -3,10 +3,13 @@ package com.ghosthands.reader;
 import android.accessibilityservice.AccessibilityServiceInfo;
 import android.app.UiAutomation;
 import android.graphics.Rect;
+import android.os.Build;
 import android.os.HandlerThread;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.util.SparseArray;
 import android.view.accessibility.AccessibilityNodeInfo;
+import android.view.accessibility.AccessibilityWindowInfo;
 import java.io.BufferedReader;
 import java.io.FileDescriptor;
 import java.io.FileOutputStream;
@@ -14,6 +17,7 @@ import java.io.InputStreamReader;
 import java.io.PrintStream;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Method;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -22,8 +26,8 @@ import java.util.concurrent.atomic.AtomicLong;
  *
  * It stays running, so a read takes milliseconds instead of the seconds that starting
  * `uiautomator dump` costs. It only reads. Commands come in on stdin, one per line:
- *   look                                  the elements now
- *   settle EVENTS FIRST QUIET MAX         wait up to FIRST ms for something newer than event
+ *   look DISPLAY                          the elements on that display now (0 is the phone's own)
+ *   settle EVENTS FIRST QUIET MAX DISPLAY wait up to FIRST ms for something newer than event
  *                                         number EVENTS, then until QUIET ms pass without a
  *                                         change (at most MAX ms), then the elements
  *   quit
@@ -70,10 +74,10 @@ public final class ScreenReaderServer {
     while ((line = in.readLine()) != null) {
       String[] parts = line.trim().split(" ");
       if (parts[0].equals("quit")) break;
-      if (parts[0].equals("settle") && parts.length == 5) {
+      if (parts[0].equals("settle") && parts.length == 6) {
         settle(changedAt, events, Integer.parseInt(parts[1]), Long.parseLong(parts[2]), Long.parseLong(parts[3]),
             Long.parseLong(parts[4]));
-      } else if (!parts[0].equals("look")) {
+      } else if (!parts[0].equals("look") || parts.length != 2) {
         continue;
       }
       long now = SystemClock.uptimeMillis();
@@ -83,9 +87,10 @@ public final class ScreenReaderServer {
       }
       int seen = events.get();
       StringBuilder xml = new StringBuilder(32 * 1024);
-      AccessibilityNodeInfo root = automation.getRootInActiveWindow();
+      int display = Integer.parseInt(parts[parts.length - 1]);
+      AccessibilityNodeInfo root = rootOn(automation, display);
       if (root != null) write(root, xml, 0, 0);
-      int[] size = displaySize();
+      int[] size = displaySize(display);
       out.println("GH screen " + size[0] + " " + size[1] + " " + seen);
       out.println("<hierarchy>" + xml + "</hierarchy>");
       out.println("GH end");
@@ -118,9 +123,36 @@ public final class ScreenReaderServer {
     connect.invoke(automation, UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES);
     AccessibilityServiceInfo info = automation.getServiceInfo();
     info.flags |= AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS
-        | AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS;
+        | AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS
+        | AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS;
     automation.setServiceInfo(info);
     return automation;
+  }
+
+  /**
+   * The window to read on one display. The active window can be on another display, for example when
+   * an agent works on its own screen while the user uses the phone.
+   */
+  private static AccessibilityNodeInfo rootOn(UiAutomation automation, int display) {
+    AccessibilityNodeInfo active = automation.getRootInActiveWindow();
+    // Before Android 11 there is no list of windows for other displays.
+    if (Build.VERSION.SDK_INT < 30) return display == 0 ? active : null;
+    SparseArray<List<AccessibilityWindowInfo>> all = automation.getWindowsOnAllDisplays();
+    List<AccessibilityWindowInfo> windows = all.get(display);
+    if (windows == null || windows.isEmpty()) return display == 0 ? active : null;
+    AccessibilityNodeInfo best = null;
+    int bestRank = -1;
+    // The list goes from the top window down, so the first of equal rank wins.
+    for (AccessibilityWindowInfo window : windows) {
+      if (active != null && window.getId() == active.getWindowId()) return active;
+      int rank = window.isFocused() ? 2 : window.getType() == AccessibilityWindowInfo.TYPE_APPLICATION ? 1 : 0;
+      if (rank <= bestRank) continue;
+      AccessibilityNodeInfo root = window.getRoot();
+      if (root == null) continue;
+      best = root;
+      bestRank = rank;
+    }
+    return best;
   }
 
   private static void clearCache(UiAutomation automation) {
@@ -132,10 +164,10 @@ public final class ScreenReaderServer {
     }
   }
 
-  private static int[] displaySize() throws ReflectiveOperationException {
+  private static int[] displaySize(int display) throws ReflectiveOperationException {
     Class<?> type = Class.forName("android.hardware.display.DisplayManagerGlobal");
     Object global = type.getMethod("getInstance").invoke(null);
-    Object info = type.getMethod("getDisplayInfo", int.class).invoke(global, 0);
+    Object info = type.getMethod("getDisplayInfo", int.class).invoke(global, display);
     Class<?> infoType = info.getClass();
     return new int[] {infoType.getField("logicalWidth").getInt(info), infoType.getField("logicalHeight").getInt(info)};
   }

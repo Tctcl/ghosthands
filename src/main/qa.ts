@@ -39,8 +39,13 @@ function matchesResourceId(actual: string, wanted: string): boolean {
   return actual.endsWith(`/${wanted}`);
 }
 
+/** What a person would call the element: its text or, on a button with only a symbol, its label. */
+function nameOf(node: UiNode): string {
+  return node.text === "" ? node.description : node.text;
+}
+
 export function nodeMatchesSelector(node: UiNode, selector: ElementSelector): boolean {
-  if (selector.text !== undefined && node.text !== selector.text) return false;
+  if (selector.text !== undefined && nameOf(node) !== selector.text) return false;
   if (selector.description !== undefined && node.description !== selector.description) return false;
   if (selector.resourceId !== undefined && !matchesResourceId(node.resourceId, selector.resourceId)) return false;
   if (selector.className !== undefined) {

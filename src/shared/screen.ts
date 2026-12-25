@@ -252,6 +252,7 @@ export const AndroidKey = {
   dpadLeft: 21,
   dpadRight: 22,
   tab: 61,
+  space: 62,
   enter: 66,
   del: 67,
   pageUp: 92,

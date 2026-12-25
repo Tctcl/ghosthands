@@ -36,6 +36,13 @@ describe("parseRotation", () => {
     expect(parseRotation(inputDump(3))).toBe(3);
   });
 
+  it("reads the built-in screen's viewport when Android no longer prints SurfaceOrientation", () => {
+    const viewport = (display: number, orientation: number) =>
+      `      Viewport INTERNAL: displayId=${display}, uniqueId=local:46, port=0, orientation=${orientation}, densityDpi=420 xDpi=386.3, logicalFrame=[0, 0, 2340, 1080]`;
+    expect(parseRotation(viewport(0, 1))).toBe(1);
+    expect(parseRotation([viewport(3, 1), viewport(0, 0)].join("\n"))).toBe(0);
+  });
+
   it("returns undefined when the orientation is missing or out of range", () => {
     expect(parseRotation("Input Dispatcher State:\n  SurfaceOrientation: 4\n")).toBeUndefined();
     expect(parseRotation("Input Dispatcher State:\n  DispatchEnabled: true\n")).toBeUndefined();

@@ -90,6 +90,9 @@ interface ClipboardWaiter {
   readonly timer: ReturnType<typeof setTimeout> | undefined;
 }
 
+/** Android drops keys sent right after a keyboard is plugged in. */
+const KEYBOARD_READY_MS = 400;
+
 /**
  * One scrcpy session showing a device's main screen, with control.
  * Started once, stopped once; make a new one to reconnect.
@@ -106,6 +109,9 @@ export class ScrcpySession {
   private appStarted = false;
   private readonly clipboardWaiters: ClipboardWaiter[] = [];
   private uhidKeyboardCreated = false;
+  private newDisplayId: number | undefined;
+  /** Keys typed before Android has registered the keyboard; undefined once it has. */
+  private waitingForKeyboard: ScreenInput[] | undefined;
 
   constructor(
     readonly serial: string,
@@ -129,6 +135,11 @@ export class ScrcpySession {
     return this.width > 0 && this.height > 0 ? { width: this.width, height: this.height } : undefined;
   }
 
+  /** The number Android gave the display this session created, once the server has said it. */
+  androidDisplayId(): number | undefined {
+    return this.newDisplayId;
+  }
+
   input(input: ScreenInput): void {
     const control = this.control;
     const size = this.size();
@@ -136,10 +147,24 @@ export class ScrcpySession {
     if (input.kind === "hidKey" || input.kind === "hidText") {
       if (!this.uhidKeyboardCreated) {
         this.uhidKeyboardCreated = true;
+        this.waitingForKeyboard = [];
         control.write(encodeKeyboardCreate());
+        setTimeout(() => this.typeWaiting(), KEYBOARD_READY_MS);
+      }
+      if (this.waitingForKeyboard !== undefined) {
+        this.waitingForKeyboard.push(input);
+        return;
       }
     }
     for (const message of encodeInput(input, size)) control.write(message);
+  }
+
+  /** Types what came in while Android was still registering the new keyboard. */
+  private typeWaiting(): void {
+    const waiting = this.waitingForKeyboard ?? [];
+    this.waitingForKeyboard = undefined;
+    if (this.stopping) return;
+    for (const input of waiting) this.input(input);
   }
 
   /** Puts text on the device clipboard; with `paste`, also pastes it where the cursor is. */
@@ -211,6 +236,7 @@ export class ScrcpySession {
         video,
         {
           ...(this.options.virtualDisplay === undefined ? {} : { newDisplay: this.options.virtualDisplay }),
+          ...(this.options.app === undefined ? {} : { opensApp: true }),
           ...(this.options.keepScreenOff === true ? { keepScreenOff: true } : {}),
           ...(this.options.androidDisplayId === undefined ? {} : { displayId: this.options.androidDisplayId }),
         },
@@ -221,6 +247,8 @@ export class ScrcpySession {
       for (const line of chunk.toString("utf8").split(/\r?\n/)) {
         if (line.trim() === "") continue;
         this.lastServerLine = line.trim();
+        const display = /New display: .*\(id=(\d+)\)/.exec(line);
+        if (display !== null) this.newDisplayId = Number(display[1]);
         this.deps.log?.(`[scrcpy ${this.serial}] ${line.trim()}`);
       }
     };

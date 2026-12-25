@@ -30,6 +30,12 @@ export interface NewDisplayOptions {
 
 export interface ServerDisplayOptions {
   readonly newDisplay?: NewDisplayOptions;
+  /**
+   * An app is opened on the new display. scrcpy 5.1 then has to leave out the system's own bars,
+   * because some Android 17 phones refuse to open an app on a display that has them
+   * (Genymobile/scrcpy#7208).
+   */
+  readonly opensApp?: boolean;
   /** Keeps the phone's own screen off while the session runs (power_off_on_close plus screen power off). */
   readonly keepScreenOff?: boolean;
   /** Physical Android display id to mirror (main is 0; omitted keeps scrcpy's default display). */
@@ -59,6 +65,7 @@ export function serverShellArgs(
 ): string[] {
   const newDisplay = "width" in display ? display : display.newDisplay;
   const keepScreenOff = "width" in display ? false : display.keepScreenOff === true;
+  const opensApp = "width" in display ? false : display.opensApp === true;
   const displayId = "width" in display ? undefined : display.displayId;
   return [
     `CLASSPATH=${DEVICE_SERVER_PATH}`,
@@ -73,6 +80,7 @@ export function serverShellArgs(
     "control=true",
     "clipboard_autosync=false",
     ...(newDisplay === undefined ? [] : [`new_display=${formatNewDisplay(newDisplay)}`]),
+    ...(newDisplay !== undefined && opensApp ? ["vd_system_decorations=false"] : []),
     ...(newDisplay === undefined && displayId !== undefined && displayId > 0 ? [`display_id=${displayId}`] : []),
     ...(keepScreenOff ? ["power_off_on_close=true"] : []),
     `max_size=${video.maxSize}`,

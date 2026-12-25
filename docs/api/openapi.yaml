@@ -108,6 +108,49 @@ paths:
           "$ref": "#/components/responses/Conflict"
         '500':
           "$ref": "#/components/responses/ServerError"
+  /api/v1/cursor:
+    post:
+      operationId: setCursor
+      summary: "Style your cursor"
+      description: "Gives your cursor its own look, so the user recognises you: a colour no other agent uses, a hat and a face. Leave out what should stay. Your name is always shown next to it."
+      tags: [view]
+      parameters:
+        - "$ref": "#/components/parameters/AgentHeader"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: object
+              properties:
+                color:
+                  type: string
+                  enum: [mint, amber, pink, sky, violet, lime]
+                hat:
+                  type: string
+                  enum: [none, crown, party, bow, flower, halo, top_hat]
+                face:
+                  type: string
+                  enum: [normal, happy, sleepy, wink, love, cool]
+              additionalProperties: false
+      responses:
+        '200':
+          description: "{ color: string, hat: string, face: string }"
+          content:
+            "application/json":
+              schema:
+                type: object
+                description: "{ color: string, hat: string, face: string }"
+        '400':
+          "$ref": "#/components/responses/BadRequest"
+        '401':
+          "$ref": "#/components/responses/Unauthorized"
+        '403':
+          "$ref": "#/components/responses/Forbidden"
+        '409':
+          "$ref": "#/components/responses/Conflict"
+        '500':
+          "$ref": "#/components/responses/ServerError"
   /api/v1/open-room:
     post:
       operationId: openRoom
@@ -1198,6 +1241,7 @@ paths:
                   type: string
                   enum: [up, down, left, right]
                 amount:
+                  default: page
                   type: string
                   enum: [small, page]
                 x:

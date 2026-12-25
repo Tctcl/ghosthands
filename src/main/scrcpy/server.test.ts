@@ -42,6 +42,12 @@ describe("server helpers", () => {
     });
     expect(args).toContain("new_display=1080x1920/320");
     expect(args).not.toContain("power_off_on_close=true");
+    expect(args).not.toContain("vd_system_decorations=false");
+    const room = serverShellArgs("5.1", 0xabc, DEFAULT_VIDEO_OPTIONS, {
+      newDisplay: { width: 1080, height: 1920, dpi: 320 },
+      opensApp: true,
+    });
+    expect(room).toContain("vd_system_decorations=false");
     const direct = serverShellArgs("5.1", 0xabc, DEFAULT_VIDEO_OPTIONS, { width: 720, height: 1280, dpi: 240 });
     expect(direct).toContain("new_display=720x1280/240");
   });

@@ -197,6 +197,10 @@ async function formatResult(
   switch (actionId) {
     case "set_nickname":
       return text(`Your nickname is now ${(result as { nickname: string }).nickname}.`);
+    case "set_cursor": {
+      const { color, hat, face } = result as { color: string; hat: string; face: string };
+      return text(`Your cursor is now ${color}, with ${hat === "none" ? "no hat" : `the ${hat.replace("_", " ")}`} and the ${face} face.`);
+    }
     case "list_devices": {
       const devices = (result as { devices: readonly Device[] }).devices;
       if (devices.length === 0) return text("No devices are connected.");
@@ -969,7 +973,7 @@ export function buildMcpServer(agent: AgentSession, hub: AgentHub): McpServer {
         "Clipboard tools read and set the phone's clipboard only, behind a separate permission. " +
         "File tools list, read and copy files in the phone's shared storage, behind a separate files permission; PC copies stay in the Ghosthands folder in Downloads. " +
         "Rescue tools pair over Wi-Fi, identify a phone in fastboot, create an emulator twin, rehearse and export steps, and copy files to a folder the user picked; pairing and copies need a click from the user every time. " +
-        "Use set_nickname to choose the name the user sees for you. " +
+        "Use set_nickname to choose the name the user sees for you, and set_cursor to give your cursor a colour, hat and face of your own. " +
         "The first time you look at or control a device, the user is asked to allow it; the call waits for the answer. " +
         "Coordinates are pixels of the latest screenshot (the same numbers ui_tree shows), with (0, 0) at the top left.",
     },

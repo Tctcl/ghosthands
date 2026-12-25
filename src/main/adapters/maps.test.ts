@@ -60,7 +60,7 @@ describe("maps that draw themselves", () => {
   it("learns ways while an agent works, and finds the walk again", () => {
     const map = learned().store.get(APP);
     expect(map.screens).toHaveLength(3);
-    const home = recognise(map, printOf(HOME, map.salt) ?? { package: "", heading: undefined, parts: [] });
+    const home = recognise(map, printOf(HOME, map.salt) ?? { package: "", heading: undefined, titled: false, parts: [] });
     const walk = route(map, home?.id ?? -1, placesFor(map, " internet "));
     expect(walk).toHaveLength(2);
     const first = walk?.[0]?.by;
@@ -95,6 +95,31 @@ describe("maps that draw themselves", () => {
     recorder.interrupt("S");
     recorder.saw("S", INTERNET);
     expect(store.get(APP).ways).toHaveLength(1);
+  });
+
+  it("knows a list without a title is the same screen after scrolling it", () => {
+    const { store, recorder } = setup();
+    // The topmost text stands in for a title here, and it changes with every scroll.
+    const list = (rows: readonly string[]): UiNode[] => page("", rows).filter((item) => item.resourceId !== `${APP}:id/toolbar_title`);
+    const top = [node("Account", "title", "TextView", 200), ...list(["Network", "Sound"])];
+    const further = [node("Modes", "title", "TextView", 200), ...list(["Sound", "Display"])];
+    recorder.saw("S", top);
+    recorder.scrolled("S");
+    recorder.before("S", further, rowAt(1));
+    recorder.saw("S", page("Display", ["Dark theme"]));
+    const map = store.get(APP);
+    expect(map.screens).toHaveLength(2);
+    const start = printOf(top, map.salt);
+    const from = start === undefined ? undefined : recognise(map, start)?.id;
+    expect(route(map, from ?? -1, placesFor(map, "Display"))).toHaveLength(1);
+  });
+
+  it("keeps a page with its own title apart, even right after a scroll", () => {
+    const { store, recorder } = setup();
+    recorder.saw("S", HOME);
+    recorder.scrolled("S");
+    recorder.saw("S", NETWORK);
+    expect(store.get(APP).screens).toHaveLength(2);
   });
 
   it("replaces a way that leads somewhere else after an update", () => {

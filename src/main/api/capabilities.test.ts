@@ -181,7 +181,7 @@ describe("display and unlock capabilities over the script API and MCP", () => {
     expect(JSON.stringify(listed.content)).toContain("virtual-1");
     const mcpUnlock = await client.callTool({ name: "unlock", arguments: { serial: "SERIAL1" } });
     expect(mcpUnlock.isError).toBeUndefined();
-    expect(JSON.stringify(mcpUnlock.content)).toContain("Unlocked with the saved PIN.");
+    expect(JSON.stringify(mcpUnlock.content)).toContain("already unlocked");
     expect(JSON.stringify(mcpUnlock.content)).not.toContain("135790");
     await transport.terminateSession();
     await client.close();

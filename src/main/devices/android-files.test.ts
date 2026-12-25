@@ -70,10 +70,10 @@ describe("android adb calls", () => {
     const run = vi.fn<AdbRunner>().mockResolvedValue(Buffer.from("hi"));
     await readAndroidHead(run, "SER1", "/sdcard/a.txt", 8192);
     expect(run).toHaveBeenCalledWith(
-      ["-s", "SER1", "exec-out", "head", "-c", "8192", "'/sdcard/a.txt'"],
+      ["-s", "SER1", "exec-out", "head -c 8192 '/sdcard/a.txt'"],
       { timeoutMs: 15_000 },
     );
     await readAndroidFile(run, "SER1", "/sdcard/a.png");
-    expect(run).toHaveBeenCalledWith(["-s", "SER1", "exec-out", "cat", "'/sdcard/a.png'"], { timeoutMs: 60_000 });
+    expect(run).toHaveBeenCalledWith(["-s", "SER1", "exec-out", "cat '/sdcard/a.png'"], { timeoutMs: 60_000 });
   });
 });

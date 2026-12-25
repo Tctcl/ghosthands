@@ -1,6 +1,9 @@
-import { useEffect, useState, type RefObject } from "react";
-import type { AgentAction } from "../../shared/agents.js";
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import type { AgentAction, ConnectedAgent } from "../../shared/agents.js";
+import { DEFAULT_CURSOR_LOOK, type CursorLook } from "../../shared/cursors.js";
 import { MAIN_DISPLAY } from "../../shared/screen.js";
+import { CursorMark } from "./CursorMark";
+import { parseTranslate, planMove } from "./cursorMotion";
 import "./agentcontrols/agentcontrols.css";
 
 interface CursorState {
@@ -29,30 +32,6 @@ interface Box {
 const reducedMotion = () =>
   document.documentElement.dataset.motion === "reduced" || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-/** The Ghosthands mark, cropped to its outline, as used for agent cursors. */
-function Mark({ slot }: { slot: number }) {
-  return (
-    <svg className="agent-mark" viewBox="10 1 45 61" aria-hidden="true">
-      <g className="outline">
-        <rect x="20" y="5" width="10" height="30" rx="5" />
-        <circle cx="37.5" cy="22.5" r="5.5" />
-        <circle cx="46" cy="27.5" r="5" />
-        <path d="M14 38A18 18 0 0 1 50 38V52A6 6 0 0 1 38 52A6 6 0 0 1 26 52A6 6 0 0 1 14 52Z" />
-      </g>
-      <g style={{ fill: `var(--agent-${slot})` }}>
-        <rect x="20" y="5" width="10" height="30" rx="5" />
-        <circle cx="37.5" cy="22.5" r="5.5" />
-        <circle cx="46" cy="27.5" r="5" />
-        <path d="M14 38A18 18 0 0 1 50 38V52A6 6 0 0 1 38 52A6 6 0 0 1 26 52A6 6 0 0 1 14 52Z" />
-      </g>
-      <g className="eyes">
-        <ellipse cx="27" cy="40" rx="2.6" ry="3.6" />
-        <ellipse cx="37" cy="40" rx="2.6" ry="3.6" />
-      </g>
-    </svg>
-  );
-}
-
 /**
  * Every agent's cursor over a device's screen. The agent is never hidden: each tap shows a
  * ripple, each swipe moves the cursor along its path, and the name label is always shown.
@@ -68,12 +47,19 @@ export function AgentCursors({
 }) {
   const [cursors, setCursors] = useState<ReadonlyMap<string, CursorState>>(new Map());
   const [pausedAgents, setPausedAgents] = useState<ReadonlySet<string>>(new Set());
+  const [styles, setStyles] = useState<ReadonlyMap<string, { readonly slot: number; readonly look: CursorLook }>>(new Map());
   const [box, setBox] = useState<Box>();
 
   useEffect(() => {
     let active = true;
-    const update = (connected: readonly { readonly nickname: string; readonly paused?: boolean }[]): void => {
+    const update = (connected: readonly ConnectedAgent[]): void => {
       if (!active) return;
+      // An agent that left keeps its look for as long as its cursor stands there.
+      setStyles((known) => {
+        const next = new Map(known);
+        for (const agent of connected) next.set(agent.nickname, { slot: agent.slot, look: agent.look ?? DEFAULT_CURSOR_LOOK });
+        return next;
+      });
       setPausedAgents(new Set(connected.filter((agent) => agent.paused === true).map((agent) => agent.nickname)));
     };
     void window.ghosthands.agentsState().then(
@@ -156,10 +142,11 @@ export function AgentCursors({
   return (
     <>
       {[...cursors.values()].map((cursor) => (
-        // A new key per action restarts the move from the swipe start.
         <Cursor
-          key={`${cursor.agentName}-${cursor.seq}`}
+          key={cursor.agentName}
           cursor={cursor}
+          slot={styles.get(cursor.agentName)?.slot ?? cursor.slot}
+          look={styles.get(cursor.agentName)?.look ?? DEFAULT_CURSOR_LOOK}
           place={place}
           paused={pausedAgents.has(cursor.agentName)}
         />
@@ -170,46 +157,61 @@ export function AgentCursors({
 
 function Cursor({
   cursor,
+  slot,
+  look,
   place,
   paused,
 }: {
   cursor: CursorState;
+  slot: number;
+  look: CursorLook;
   place: (x: number, y: number) => { left: number; top: number };
   paused: boolean;
 }) {
-  const motion = !reducedMotion();
-  const end = place(cursor.x, cursor.y);
-  const start = cursor.from === undefined ? end : place(cursor.from.x, cursor.from.y);
-  const [at, setAt] = useState(motion ? start : end);
-  const { left: endLeft, top: endTop } = end;
+  const elementRef = useRef<HTMLDivElement>(null);
+  const bodyRef = useRef<HTMLSpanElement>(null);
+  const drawnSeq = useRef<number>(undefined);
+  const { left, top } = place(cursor.x, cursor.y);
+  const start = cursor.from === undefined ? undefined : place(cursor.from.x, cursor.from.y);
+  const startLeft = start?.left;
+  const startTop = start?.top;
+  const { seq, durationMs, ripple } = cursor;
 
-  // One frame after mounting at the start, move to the end so the CSS transition runs.
-  useEffect(() => {
-    if (!motion) return;
-    const frame = requestAnimationFrame(() => setAt({ left: endLeft, top: endTop }));
-    return () => cancelAnimationFrame(frame);
-  }, [endLeft, endTop, motion]);
+  // Always moves on from where the cursor is right now, even in the middle of another move.
+  useLayoutEffect(() => {
+    const element = elementRef.current;
+    if (element === null) return;
+    const first = drawnSeq.current === undefined;
+    const isNewAction = drawnSeq.current !== seq;
+    drawnSeq.current = seq;
+    const to = { x: left, y: top };
+    const swipe =
+      startLeft === undefined || startTop === undefined ? undefined : { from: { x: startLeft, y: startTop }, durationMs };
+    const now = first ? (swipe?.from ?? to) : (parseTranslate(getComputedStyle(element).translate) ?? to);
+    if (isNewAction || reducedMotion()) for (const animation of element.getAnimations()) animation.cancel();
+    element.style.translate = `${left}px ${top}px`;
+    if (!isNewAction || reducedMotion()) return;
+    const move = planMove(now, to, swipe);
+    if (move !== undefined) {
+      element.animate(
+        move.frames.map(({ at, offset, easing }) => ({ translate: `${at.x}px ${at.y}px`, offset, easing })),
+        { duration: move.durationMs },
+      );
+    }
+    if (first) bodyRef.current?.animate([{ scale: 0.4, opacity: 0 }, { scale: 1, opacity: 1 }], { duration: 180, easing: "ease-out" });
+    else if (ripple) bodyRef.current?.animate([{ scale: 1 }, { scale: 0.82 }, { scale: 1 }], { duration: 260, easing: "ease-in-out" });
+  }, [seq, left, top, startLeft, startTop, durationMs, ripple]);
 
   return (
     <>
-      {motion && cursor.ripple && (
-        <span
-          key={`ripple-${cursor.seq}`}
-          className="agent-ripple"
-          style={{ left: end.left, top: end.top, borderColor: `var(--agent-${cursor.slot})` }}
-        />
+      {ripple && !reducedMotion() && (
+        <span key={`ripple-${seq}`} className="agent-ripple" style={{ left, top, borderColor: `var(--agent-${slot})` }} />
       )}
-      <div
-        key={`cursor-${cursor.seq}`}
-        className={`agent-cursor${paused ? " agent-cursor-paused" : ""}`}
-        style={{
-          left: (motion ? at : end).left,
-          top: (motion ? at : end).top,
-          transition: motion && cursor.from !== undefined ? `left ${cursor.durationMs}ms linear, top ${cursor.durationMs}ms linear` : "none",
-        }}
-      >
-        <Mark slot={cursor.slot} />
-        <span className="label agent-label" style={{ background: `var(--agent-${cursor.slot})` }}>
+      <div ref={elementRef} className={`agent-cursor${paused ? " agent-cursor-paused" : ""}`}>
+        <span ref={bodyRef} className="agent-cursor-body">
+          <CursorMark slot={slot} look={look} />
+        </span>
+        <span className="label agent-label" style={{ background: `var(--agent-${slot})` }}>
           {cursor.agentName}
           {paused ? " · paused" : ""}
           {cursor.label === undefined ? "" : ` · ${cursor.label}`}

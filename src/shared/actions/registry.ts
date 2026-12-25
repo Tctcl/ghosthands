@@ -58,6 +58,7 @@ import {
   serialInputSchema,
   setClipboardInputSchema,
   setOrientationInputSchema,
+  setCursorInputSchema,
   setNicknameInputSchema,
   speakSchema,
   speechInfoInputSchema,
@@ -180,6 +181,19 @@ export const ALL_ACTIONS = [
     modes: ALL_MODES,
     needsUserClick: false,
     http: { method: "POST", path: "/api/v1/nickname" },
+  }),
+  action({
+    id: "set_cursor",
+    title: "Style your cursor",
+    description:
+      "Gives your cursor its own look, so the user recognises you: a colour no other agent uses, a hat and a face. " +
+      "Leave out what should stay. Your name is always shown next to it.",
+    input: setCursorInputSchema,
+    output: "{ color: string, hat: string, face: string }",
+    permission: "view",
+    modes: ALL_MODES,
+    needsUserClick: false,
+    http: { method: "POST", path: "/api/v1/cursor" },
   }),
   action({
     id: "open_room",

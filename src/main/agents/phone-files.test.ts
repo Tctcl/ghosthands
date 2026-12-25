@@ -187,13 +187,13 @@ describe("phone-files listing and reading", () => {
     const runAdb = vi.fn<AdbRunner>(async (args) => {
       calls.push([...args]);
       if (args.includes("ls")) return Buffer.from(listing);
-      if (args.includes("head")) {
+      if (args.some((arg) => arg.startsWith("head "))) {
         const path = args.at(-1) ?? "";
         if (path.includes("edge.txt")) return Buffer.alloc(MAX_TEXT_FILE_BYTES, "a");
         if (path.includes("binary.txt")) return Buffer.from([1, 0, 2, 0]);
         return Buffer.from("hello");
       }
-      if (args.includes("cat")) return Buffer.from([0x89, 0x50, 0x4e, 0x47]);
+      if (args.some((arg) => arg.startsWith("cat "))) return Buffer.from([0x89, 0x50, 0x4e, 0x47]);
       return Buffer.from("");
     });
     const files = new PhoneFiles({ runAdb, downloadsDir: downloads });
@@ -212,7 +212,7 @@ describe("phone-files listing and reading", () => {
     await expect(files.readFile(DEVICE, "/sdcard/big.txt")).rejects.toThrow(/copy_file_to_pc/);
     await expect(files.readFile(DEVICE, "/sdcard/big.png")).rejects.toThrow(/copy_file_to_pc/);
     await expect(files.readFile(DEVICE, "/sdcard/clip.mp4")).rejects.toThrow(/copy_file_to_pc/);
-    expect(calls.some((args) => args.includes("head") || args.includes("cat"))).toBe(false);
+    expect(calls.some((args) => args.some((arg) => /^(head|cat) /.test(arg)))).toBe(false);
     await expect(files.readFile(DEVICE, "/sdcard/binary.txt")).rejects.toThrow(/copy_file_to_pc/);
     await expect(files.readFile(DEVICE, "/sdcard/missing.txt")).rejects.toThrow(/No file .*missing\.txt/);
   });
