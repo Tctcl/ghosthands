@@ -46,6 +46,12 @@ We know least about other phone makers, Windows 10, Linux, and the webcam outsid
 [report your phone](https://github.com/Tctcl/ghosthands/issues/new?template=device_report.yml), whether it worked or
 not. [What to try](https://ghosthands.top/testers/).
 
+## Help
+
+Ask on [Discord](https://discord.gg/vNNxzvu8bZ), in English or German. It is the easiest way to reach me.
+Bugs you can describe step by step are best as an [issue](https://github.com/Tctcl/ghosthands/issues/new/choose), so
+they don't get lost. Report security problems [privately](https://github.com/Tctcl/ghosthands/security/advisories/new).
+
 ## Status
 
 Tested on a Pixel 7 Pro and a Nothing Phone (A059). See the [device support matrix](docs/device-support.md).

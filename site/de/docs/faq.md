@@ -94,6 +94,12 @@ Button **Pause** stoppt alle Agenten auf einmal. Jeder Aufruf landet im Aktionsp
 protokolliert, und Agenten bekommen kein Shell-Tool und keinen Zugriff auf die PC-Zwischenablage. Details stehen
 unter [Sicherheit](../security/).
 
+## Wo bekomme ich Hilfe?
+
+Frag auf [Discord](https://discord.gg/vNNxzvu8bZ), auf Deutsch oder Englisch. So erreichst du den Entwickler am einfachsten.
+Andere können mitlesen, lass also alles Private weg. Sicherheitsprobleme gehören stattdessen in eine
+[private Meldung auf GitHub](https://github.com/Tctcl/ghosthands/security/advisories/new).
+
 ## Wie melde ich ein Problem?
 
 Öffne **Settings**, **About** und klick auf **Report a problem**, oder drück **Strg+K** und wähle **Report a

@@ -121,7 +121,7 @@ und was nicht.
 
 Hat etwas nicht geklappt, oder lief alles? Beides hilft: Füll den
 [Handy-Bericht](https://github.com/Tctcl/ghosthands/issues/new?template=device_report_de.yml) auf GitHub aus, gern auf
-Deutsch.
+Deutsch. Du kommst nicht weiter? Frag auf [Discord](https://discord.gg/vNNxzvu8bZ).
 
 ## 6. Agent verbinden
 

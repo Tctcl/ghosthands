@@ -108,7 +108,7 @@ and offers fixes, and **Overview** shows the connection, screen and battery. Rem
 If a screen stays black, the app may block screenshots with `FLAG_SECURE`. That is normal for banking apps and some
 DRM video. See [Secure screens](../secure-screens/) for what is and is not possible.
 
-Found a bug? Open an [issue](https://github.com/Tctcl/ghosthands/issues) with the app version or commit, your OS,
+Stuck? Ask on [Discord](https://discord.gg/vNNxzvu8bZ). Found a bug? Open an [issue](https://github.com/Tctcl/ghosthands/issues) with the app version or commit, your OS,
 the phone model and the steps to reproduce.
 
 ## 6. Connect an agent

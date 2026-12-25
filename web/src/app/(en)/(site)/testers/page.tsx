@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { alternates } from '@/lib/language';
-import { repoUrl } from '@/lib/shared';
+import { discordUrl, repoUrl } from '@/lib/shared';
 
 export const metadata: Metadata = {
   title: 'Testers wanted for the alpha',
@@ -35,7 +35,7 @@ export default function TestersPage() {
         </p>
         <p className="actions">
           <Link className="btn btn--primary" href="/download/">Get the alpha</Link>
-          <a className="btn" href={deviceReport}>Report your phone</a>
+          <a className="btn" href={discordUrl}>Ask on Discord</a>
         </p>
       </header>
       <section>
@@ -48,9 +48,10 @@ export default function TestersPage() {
         <div>
           <h2>How to report</h2>
           <ul className="limits">
+            <li><a href={discordUrl}>Discord</a>: the easiest way. Ask when you&apos;re stuck, or just write which phone you have and how it went.</li>
             <li><a href={deviceReport}>Phone report</a>: for &quot;it works on my phone&quot; and &quot;it doesn&apos;t&quot;. Both help the same.</li>
             <li><a href={bugReport}>Bug report</a>: when one thing is broken and you can say how to repeat it.</li>
-            <li>Both are forms on GitHub and need a free account there. They are public, so leave out anything private.</li>
+            <li>The two reports are forms on GitHub and need a free account there. Others can read them, and Discord too, so leave out anything private.</li>
           </ul>
         </div>
         <div>

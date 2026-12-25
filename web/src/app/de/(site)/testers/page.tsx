@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { linuxFiles, version, windowsFiles } from '@/data/release';
 import { alternates } from '@/lib/language';
-import { repoUrl } from '@/lib/shared';
+import { repoUrl, discordUrl } from '@/lib/shared';
 
 export const metadata: Metadata = {
   title: 'Tester gesucht für die Alpha',
@@ -35,7 +35,7 @@ export default function TestersPageDe() {
         <p className="actions">
           <a className="btn btn--primary" href={windowsFiles[0]?.href}>Für Windows herunterladen</a>
           <a className="btn" href="#linux">Für Linux herunterladen</a>
-          <a className="btn" href={deviceReport}>Handy-Bericht ausfüllen</a>
+          <a className="btn" href={discordUrl}>Auf Discord fragen</a>
         </p>
         <p className="fine">Version {version}. Die App selbst gibt es bisher nur auf Englisch. <Link href="/testers/">This page in English</Link></p>
       </header>
@@ -58,9 +58,9 @@ export default function TestersPageDe() {
             Google laden. Steck das Handy an, entsperre es und stimm der Frage nach USB-Debugging zu.
           </li>
           <li><strong>Ausprobieren.</strong> Klick auf dein Handy in der Liste. Jetzt solltest du seinen Bildschirm sehen.</li>
-          <li><strong>Bericht ausfüllen.</strong> Auch &bdquo;hat nicht geklappt&ldquo; hilft uns weiter.</li>
+          <li><strong>Erzählen, wie es lief.</strong> Auf <a href={discordUrl}>Discord</a> oder im <a href={deviceReport}>Handy-Bericht</a>. Auch &bdquo;hat nicht geklappt&ldquo; hilft uns weiter.</li>
         </ol>
-        <p>Es hakt? Mehr steht in der <Link href="/de/docs/getting-started/">Anleitung</Link> und bei den <Link href="/de/docs/faq/">häufigen Fragen</Link>.</p>
+        <p>Es hakt? Frag auf <a href={discordUrl}>Discord</a>, gern auf Deutsch. Mehr steht in der <Link href="/de/docs/getting-started/">Anleitung</Link> und bei den <Link href="/de/docs/faq/">häufigen Fragen</Link>.</p>
       </section>
 
       <section>
@@ -81,11 +81,11 @@ export default function TestersPageDe() {
           </ul>
         </div>
         <div>
-          <h2>Der Bericht</h2>
+          <h2>So erreichst du uns</h2>
           <ul className="limits">
-            <li>Das <a href={deviceReport}>Formular</a> ist auf Deutsch, und du kannst auf Deutsch antworten.</li>
-            <li>Du brauchst ein kostenloses GitHub-Konto.</li>
-            <li>Berichte sind öffentlich. Lass alles Private weg.</li>
+            <li>Am einfachsten auf <a href={discordUrl}>Discord</a>. Schreib, welches Handy du hast und wie es lief.</li>
+            <li>Oder füll den <a href={deviceReport}>Handy-Bericht</a> auf GitHub aus. Er ist auf Deutsch, du brauchst dafür ein kostenloses Konto.</li>
+            <li>Beides können andere lesen. Lass alles Private weg.</li>
           </ul>
         </div>
       </section>

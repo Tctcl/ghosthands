@@ -91,6 +91,12 @@ time an agent looks at or controls a device, Ghosthands asks you. Ctrl+Alt+P or 
 once. Every call is written to the action log, typed text is never logged, and agents get no shell tool and no PC
 clipboard access. See [Security](../security/) for the details.
 
+## Where can I get help?
+
+Ask on [Discord](https://discord.gg/vNNxzvu8bZ), in English or German. It is the easiest way to reach the developer. Others
+can read along, so leave out anything private. For a security problem, use a
+[private report on GitHub](https://github.com/Tctcl/ghosthands/security/advisories/new) instead.
+
 ## How do I report a problem?
 
 Open **Settings**, **About** and click **Report a problem**, or press **Ctrl+K** and choose **Report a problem**. You
