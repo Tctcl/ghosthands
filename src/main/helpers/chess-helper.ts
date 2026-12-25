@@ -44,6 +44,8 @@ export interface ChessHost {
   look(areas: readonly LookArea[]): Promise<readonly Crop[]>;
   size(): { readonly width: number; readonly height: number } | undefined;
   show(card: Pick<HelperCard, "status" | "message" | "board" | "facts" | "warning" | "caught">): void;
+  /** Told how long checking a move took. */
+  checked?(ms: number): void;
   /** What the pieces look like, kept between games. */
   readonly looks: { get(): PieceLooks; set(looks: PieceLooks): void };
 }
@@ -134,6 +136,7 @@ export class ChessHelper {
     const started = this.host.now();
     const { warning, reply } = checkMove(game.position, move);
     this.checkMs = this.host.now() - started;
+    this.host.checked?.(this.checkMs);
     const arrows: HelperArrow[] = [{ from: move.from, to: move.to, kind: "move" }];
     if (warning !== undefined) {
       if (reply !== undefined) arrows.push({ from: reply.from, to: reply.to, kind: "reply" });

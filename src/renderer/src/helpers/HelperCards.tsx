@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { HelperCard, HelperStatus } from "../../../shared/helpers.js";
 import { Icon } from "../Icons";
 import { HelperBoard } from "./HelperBoard";
+import { HelperEngine } from "./HelperEngine";
 import "./helpers.css";
 
 const STATUS: Readonly<Record<HelperStatus, string>> = {
@@ -101,6 +102,7 @@ function CardBody({ card, onOpen }: { readonly card: HelperCard; readonly onOpen
           </div>
         )}
       </div>
+      {card.work !== undefined && <HelperEngine work={card.work} />}
     </>
   );
 }

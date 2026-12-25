@@ -3,6 +3,8 @@ import { app, session, WebContentsView, type Session } from "electron";
 /** Runs one function of a helper and gives back the text it answered with. */
 export interface HelperRoom {
   run(code: string, call: "read" | "act", input: string): Promise<string>;
+  /** What the room's process uses, in MB, while it is open. */
+  memoryMb?(): number | undefined;
   close(): void;
 }
 
@@ -75,6 +77,13 @@ export class LockedRoom implements HelperRoom {
     const answer = this.queue.then(() => this.runNow(code, call, input));
     this.queue = answer.catch(() => undefined);
     return answer;
+  }
+
+  memoryMb(): number | undefined {
+    if (this.view === undefined || this.view.webContents.isDestroyed()) return undefined;
+    const pid = this.view.webContents.getOSProcessId();
+    const used = app.getAppMetrics().find((entry) => entry.pid === pid)?.memory.workingSetSize;
+    return used === undefined ? undefined : Math.round(used / 1024);
   }
 
   close(): void {

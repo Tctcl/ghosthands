@@ -6,6 +6,7 @@ import { ChessHelper, type ChessApp, type ChessHost } from "./chess-helper.js";
 import type { HelperStore } from "./helper-store.js";
 import { LICHESS } from "./lichess.js";
 import type { HelperRoom } from "./locked-room.js";
+import { watched, WorkLog } from "./work.js";
 import { ScriptHelper, type Helper, type WrittenHelperHost } from "./written-helper.js";
 
 /** Chess apps with a reader. The rules, the checks and the card are the same for all of them. */
@@ -36,6 +37,7 @@ interface Running {
   readonly helper: Helper;
   readonly package: string;
   readonly user: HelperUser;
+  readonly work: WorkLog;
   card: HelperCard | undefined;
   idle: ReturnType<typeof setTimeout> | undefined;
 }
@@ -89,7 +91,7 @@ export class HelperManager {
   }
 
   cards(): readonly HelperCard[] {
-    return [...this.running.values()].flatMap(({ card }) => card ?? []);
+    return [...this.running.values()].flatMap(({ card, work }) => (card === undefined ? [] : [{ ...card, work: work.state() }]));
   }
 
   /** The helper for an app, with everything it needs. The same one is used until nobody asks for it any more. */
@@ -120,12 +122,23 @@ export class HelperManager {
         };
         this.changed(this.cards());
       };
+    const room = this.written?.room;
+    const work = new WorkLog(host.now, () => this.changed(this.cards()), version === undefined ? undefined : () => room?.memoryMb?.());
+    const measured: HelperHost = {
+      ...host,
+      nodes: () => work.measure("screen", () => host.nodes()),
+      screen: () => work.measure("screen", () => host.screen()),
+      look: (areas) => work.measure("pictures", () => host.look(areas)),
+      checked: (ms) => work.done("rules", ms),
+    };
     let helper: Helper;
-    if (app !== undefined) helper = new ChessHelper(app, { ...host, show: show("Chess", app.name), looks: this.looks(`${app.package}.json`) });
-    else if (version !== undefined && this.written !== undefined) {
-      helper = new ScriptHelper(version, this.written.room, { ...host, show: show(version.name, packageName, version.madeBy) });
+    if (app !== undefined) helper = new ChessHelper(app, { ...measured, show: show("Chess", app.name), looks: this.looks(`${app.package}.json`) });
+    else if (version !== undefined && room !== undefined) {
+      const place: HelperRoom = { run: (code, call, input) => work.measure("code", () => room.run(code, call, input)), close: () => room.close() };
+      helper = new ScriptHelper(version, place, { ...measured, show: show(version.name, packageName, version.madeBy) });
     } else throw new Error("There is no helper for this app.");
-    const entry: Running = { helper, package: packageName, user, card: undefined, idle: undefined };
+    helper = watched(helper, work, host.now, host.size);
+    const entry: Running = { helper, package: packageName, user, work, card: undefined, idle: undefined };
     this.running.set(id, entry);
     this.keep(id, entry);
     return helper;
@@ -149,6 +162,7 @@ export class HelperManager {
 
   private drop(id: string, entry: Running): void {
     clearTimeout(entry.idle);
+    entry.work.close();
     this.running.delete(id);
     if (entry.card !== undefined) this.changed(this.cards());
   }
