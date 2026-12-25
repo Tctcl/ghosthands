@@ -1,0 +1,91 @@
+# type | app in front | question | notes that answer it
+same | com.whatsapp | archived chats | w4
+same | com.whatsapp | reply to a message | w1
+same | com.whatsapp | disappearing messages | w5
+same | com.spotify.music | sleep timer | s4
+same | com.spotify.music | open the queue | s1
+same | com.google.android.apps.maps | offline maps | m1
+same | com.google.android.apps.maps | avoid tolls | m2
+same | com.android.chrome | desktop site | c3
+same | com.google.android.youtube | video quality | y1
+same | com.google.android.gm | schedule send | g2
+same | com.android.settings | developer options | a1
+same | com.supercell.clashroyale | second chest gems | r2
+same | com.booking | free cancellation filter | b2
+same | com.google.android.calendar | repeating events | k2
+same | com.ebay.mobile | sold items | e2
+same | org.lichess.mobileV2 | takeback | l2
+other | com.whatsapp | how do I attach a photo | w2
+other | com.whatsapp | did the other person see what I wrote | w7
+other | com.whatsapp | record an audio clip hands free | w3
+other | com.whatsapp | a conversation has vanished from the list | w4
+other | com.whatsapp | make texts delete themselves after a week | w5
+other | com.spotify.music | stop the music automatically when I fall asleep | s4
+other | com.spotify.music | why does it shuffle instead of playing the song I picked | s3
+other | com.spotify.music | see which songs come next | s1
+other | com.spotify.music | play on the speaker in the living room | s6
+other | com.spotify.music | songs saved for the plane | s5
+other | com.google.android.apps.maps | navigate without internet | m1
+other | com.google.android.apps.maps | don't use roads you have to pay for | m2
+other | com.google.android.apps.maps | let a friend follow where I am | m4
+other | com.android.chrome | private browsing picture is empty | c5
+other | com.android.chrome | get rid of the consent popup | c4
+other | com.android.chrome | the url field is gone | c2
+other | com.google.android.youtube | jump ahead a bit | y2
+other | com.google.android.youtube | sharper picture | y1
+other | com.google.android.gm | send an email tomorrow morning | g2
+other | com.google.android.gm | stop getting newsletters | g4
+other | com.google.android.gm | accidentally removed a mail from the inbox | g1
+other | com.android.settings | connection over wifi to the computer keeps dropping | a4
+other | com.android.settings | keep the display on longer | a6
+other | com.supercell.clashroyale | which side does the opponent attack first | r4
+other | com.supercell.clashroyale | close the advertisement at startup | r5
+other | com.supercell.clashroyale | game seems frozen after a new version | p2 z5
+other | com.booking | hidden fees | b1
+other | com.booking | pressure to book quickly | b4
+other | com.netflix.mediaclient | can't see the movie in the picture I took | n1
+other | com.google.android.calendar | will people be notified when I change the meeting | k3
+other | com.ebay.mobile | what is a used camera worth | e2
+other | com.ebay.mobile | am I about to spend money by accident | e1
+other | org.lichess.mobileV2 | undo my last move | l2
+other | org.lichess.mobileV2 | review my mistakes afterwards | l3
+other | org.lichess.mobileV2 | I am ahead, what now | q3
+other | org.lichess.mobileV2 | get my king to safety | q2
+other | com.ebay.mobile | use a voucher | t1
+other | com.ebay.mobile | order without an account | t4
+other | com.instagram.android | find posts I bookmarked | i3
+other | com.instagram.android | video is too loud | i2
+other | com.whatsapp | message went to the wrong person | v2
+other | com.android.settings | switch the phone off | o2
+other | com.android.settings | old text stays in the input box | z6
+other | com.android.chrome | the button moved just as I pressed it | z1
+german | com.whatsapp | archivierte Chats finden | w4
+german | com.whatsapp | Sprachnachricht aufnehmen ohne zu halten | w3
+german | com.spotify.music | Musik nach einer halben Stunde ausschalten | s4
+german | com.google.android.apps.maps | Karten offline nutzen | m1
+german | com.google.android.apps.maps | Mautstraßen vermeiden | m2
+german | com.google.android.gm | E-Mail später senden | g2
+german | com.google.android.gm | Newsletter abbestellen | g4
+german | com.android.settings | Entwickleroptionen einschalten | a1
+german | com.android.settings | Bildschirm soll länger an bleiben | a6
+german | com.booking | kostenlos stornieren | b2
+german | com.ebay.mobile | Gutschein eingeben | t1
+german | org.lichess.mobileV2 | Zug zurücknehmen | l2
+typo | com.whatsapp | archvied chats | w4
+typo | com.whatsapp | dissapearing mesages | w5
+typo | com.spotify.music | slep timer | s4
+typo | com.google.android.apps.maps | ofline maps | m1
+typo | com.google.android.gm | shedule send | g2
+typo | com.android.settings | develloper options | a1
+typo | com.booking | free cancelation | b2
+typo | com.ebay.mobile | shiping cost | e3
+none | com.whatsapp | change the ringtone for one contact |
+none | com.spotify.music | equalizer for more bass |
+none | com.google.android.apps.maps | add a new restaurant |
+none | com.android.chrome | import passwords from Firefox |
+none | com.google.android.gm | encrypt an attachment |
+none | com.android.settings | pair a hearing aid |
+none | com.booking | bring a dog |
+none | com.netflix.mediaclient | subtitles in Japanese |
+none | org.lichess.mobileV2 | join a tournament |
+none | com.instagram.android | start a live broadcast |

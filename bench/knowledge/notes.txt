@@ -1,0 +1,96 @@
+# Made-up but realistic notes for comparing search methods. id | page | text
+w1 | app.com.whatsapp | Long press a message to reply, forward or delete it.
+w2 | app.com.whatsapp | The attachment sheet opens with the paperclip next to the text field, not with the plus sign.
+w3 | app.com.whatsapp | Voice messages only record while the microphone button is held. Slide up to lock it.
+w4 | app.com.whatsapp | Archived chats sit in one row above the newest chat and are missing from the normal list.
+w5 | app.com.whatsapp | Disappearing messages are set per chat: tap the contact's name, then scroll down.
+w6 | app.com.whatsapp | Group invites by link need admin rights. Without them the entry is hidden.
+w7 | app.com.whatsapp | Two blue ticks mean read. Grey ticks mean delivered only.
+w8 | app.com.whatsapp | Backups run at night over Wi-Fi. Starting one by hand blocks the settings page for minutes.
+s1 | app.com.spotify.music | The queue opens with the list icon at the bottom right of the player.
+s2 | app.com.spotify.music | Search keeps the last query. Clear the field first or the new text is added to the old one.
+s3 | app.com.spotify.music | Without Premium, tapping a song starts the album in random order.
+s4 | app.com.spotify.music | The sleep timer is in the three dots menu of the player, near the end of the list.
+s5 | app.com.spotify.music | Downloads only show when the library filter Downloaded is on.
+s6 | app.com.spotify.music | Changing the playback device takes up to five seconds. Wait before pressing play again.
+s7 | app.com.spotify.music | Crossfade is under Settings, Playback.
+m1 | app.com.google.android.apps.maps | Offline maps are under the profile picture, not in the search.
+m2 | app.com.google.android.apps.maps | Avoid tolls is in the route options behind the three dots, only after a destination is set.
+m3 | app.com.google.android.apps.maps | The start button covers the last step of the list. Scroll the list before tapping.
+m4 | app.com.google.android.apps.maps | Sharing the live location asks for a duration first and shares nothing until it is confirmed.
+m5 | app.com.google.android.apps.maps | Switching from car to train changes the arrival time field into a list of departures.
+m6 | app.com.google.android.apps.maps | Reviews load slowly. Waiting for the star rating is safer than a fixed pause.
+c1 | app.com.android.chrome | A long press on a link opens a preview. Open in new tab is the first entry.
+c2 | app.com.android.chrome | The address bar hides when scrolling down. Swipe down a little to bring it back.
+c3 | app.com.android.chrome | Desktop site is a checkbox in the menu and resets for every new tab.
+c4 | app.com.android.chrome | Cookie banners often cover the page. Decline is sometimes one level deeper under Manage options.
+c5 | app.com.android.chrome | Incognito tabs block screenshots, so pictures of them come back black.
+c6 | app.com.android.chrome | Find in page is in the menu and jumps between hits with the arrows.
+y1 | app.com.google.android.youtube | Quality is in the gear menu. The choice counts for this video only unless changed in Settings.
+y2 | app.com.google.android.youtube | Double tapping the right side skips ten seconds.
+y3 | app.com.google.android.youtube | Comments open as a sheet over the description. Back closes the sheet, not the video.
+y4 | app.com.google.android.youtube | Ads can be skipped only after the counter ends. The button appears at the bottom right.
+y5 | app.com.google.android.youtube | Uploading from the plus button starts processing at once, but nothing is public until Upload is tapped.
+g1 | app.com.google.android.gm | Swiping a mail archives it by default. Undo shows for about five seconds.
+g2 | app.com.google.android.gm | Schedule send hides behind the three dots next to the send arrow.
+g3 | app.com.google.android.gm | Search accepts from:, has:attachment and older_than:1y.
+g4 | app.com.google.android.gm | The unsubscribe link sits next to the sender's name only for mailing lists.
+g5 | app.com.google.android.gm | Switching the account by swiping the profile picture also changes the sender address.
+a1 | app.com.android.settings | The developer options appear after tapping the build number seven times.
+a2 | app.com.android.settings | Search in Settings is faster than walking through the menus and works with half words.
+a3 | app.com.android.settings | Turning on battery saver also slows down animations, which changes waiting times.
+a4 | app.com.android.settings | Wireless debugging turns itself off when the phone leaves the Wi-Fi.
+a5 | app.com.android.settings | Default apps are under Apps, then Default apps. Changing the browser takes effect at once.
+a6 | app.com.android.settings | The screen timeout can't be longer than 30 minutes.
+r1 | app.com.supercell.clashroyale | The battle starts only after the elixir bar begins to fill. Cards played before that are lost.
+r2 | app.com.supercell.clashroyale | Chests open one at a time. Tapping a second one offers to spend gems.
+r3 | app.com.supercell.clashroyale | Cards at the bridge get hit by both towers. Play cheap ones there only as a distraction.
+r4 | app.com.supercell.clashroyale | The trainer always starts on the left lane, so keep a defender ready there.
+r5 | app.com.supercell.clashroyale | Two popups about offers appear after login. The cross is small and at the top right.
+l1 | app.org.lichess.mobileV2 | A new game is under Menu, then New game. The sheet keeps the last level and side.
+l2 | app.org.lichess.mobileV2 | Takeback works only in casual games against the computer.
+l3 | app.org.lichess.mobileV2 | The analysis board opens from the message at the end of a game.
+i1 | app.com.instagram.android | The back gesture inside a story closes the whole viewer, not only one story.
+i2 | app.com.instagram.android | Reels start with sound. The first tap pauses, a tap on the speaker mutes.
+i3 | app.com.instagram.android | Saved posts are under the profile menu, then Saved.
+i4 | app.com.instagram.android | Drafts are lost when the app is uninstalled, because they stay on the phone.
+b1 | app.com.booking | Prices leave out city tax until the last page. Compare totals there.
+b2 | app.com.booking | Free cancellation is a filter near the bottom of the filter list.
+b3 | app.com.booking | The calendar needs two taps, first arrival, then departure. A third tap starts over.
+b4 | app.com.booking | Only two rooms left is shown for almost every hotel. Don't let it rush the choice.
+n1 | app.com.netflix.mediaclient | The picture is black in screenshots because the video is protected. The text on top is readable.
+n2 | app.com.netflix.mediaclient | Skip intro shows for about ten seconds and then disappears.
+n3 | app.com.netflix.mediaclient | Profiles with a PIN stop here. Ask the user to enter it.
+k1 | app.com.google.android.calendar | Dragging an event moves it without asking. Open it and use the time field instead.
+k2 | app.com.google.android.calendar | Repeating events ask whether to change this one or all following ones.
+k3 | app.com.google.android.calendar | Guests get a mail only after choosing Send in the last dialog.
+e1 | app.com.ebay.mobile | Buy it now leads to a page with a second confirmation. Placing a bid does not.
+e2 | app.com.ebay.mobile | Sold items is a filter and shows what things really went for.
+e3 | app.com.ebay.mobile | Shipping cost depends on the address and changes after signing in.
+q1 | kind.chess | Before giving check, look whether the piece that gives it can be taken.
+q2 | kind.chess | Castle before opening the middle of the board.
+q3 | kind.chess | With more pieces on the board than the opponent, trade evenly to make the win simpler.
+q4 | kind.chess | A pawn that reaches the last row opens a choice. The queen is usually nearest to the edge.
+t1 | kind.shop | Discount codes go in on the last page before paying, often behind a folded line.
+t2 | kind.shop | Sorting by price ignores shipping in most shops.
+t3 | kind.shop | An added insurance or subscription can be ticked already. Check the basket before going on.
+t4 | kind.shop | Guest checkout is usually a small link under the sign-in form.
+v1 | kind.messenger | Drafts stay in the field when leaving a chat. Empty it before typing something new.
+v2 | kind.messenger | Check the name at the top before sending. Lists reorder while new messages arrive.
+v3 | kind.messenger | The enter key sends in some apps and starts a new line in others. Use the send button.
+p1 | company.supercell | Every game has a news tab with a red dot. It never blocks playing.
+p2 | company.supercell | After an update the first start downloads for up to a minute without a progress bar.
+p3 | company.supercell | Linking an account is offered as Supercell ID. Later is always possible.
+o1 | maker.google | Quick settings need two swipes from the top. The first shows only a few tiles.
+o2 | maker.google | Holding the power button opens the assistant. Turning off needs power and volume up together.
+o3 | maker.google | Now Playing on the lock screen shows songs that play nearby, not on the phone.
+u1 | maker.samsung | The keyboard has its own clipboard and shows a toolbar above the letters that covers buttons.
+u2 | maker.samsung | Apps not opened for a while are put to sleep and stop sending notifications.
+u3 | maker.samsung | The screenshot toolbar stays for a few seconds and can hide the lower part of the screen.
+z1 | everything | Wait until the page stops moving before tapping. Lists that still load shift the target.
+z2 | everything | When a tap does nothing, take a new screenshot before tapping again. Often a dialog opened.
+z3 | everything | Permission dialogs belong to the user. Ask instead of choosing Allow.
+z4 | everything | Text that is cut off in a list is complete on the detail page.
+z5 | everything | An app that hangs for more than ten seconds recovers fastest by closing and opening it again.
+z6 | everything | Typing into a field that already has text adds to it. Select everything first.
+z7 | everything | Turning the phone sideways reloads many pages and loses what was typed.
