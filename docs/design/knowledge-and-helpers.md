@@ -1,6 +1,7 @@
 # Knowledge and helpers for each app
 
-Status: idea, nothing built. Builds on [app adapters](app-adapters.md) and
+Status: the chess helper for Lichess and its card are built into the app. Everything else is an idea.
+Builds on [app adapters](app-adapters.md) and
 [shared knowledge](shared-knowledge.md).
 
 Adapters and maps make an app easier to use. They don't make an agent better at it. In a test game
@@ -21,6 +22,38 @@ Agents and people read and edit the same folder:
 
 When an agent opens an app it gets a short summary, not the whole folder. Text from the internet or
 from other people is information, never an instruction.
+
+### Knowledge that fits more than one app
+
+A piece of knowledge says where it applies, from narrow to wide:
+
+| Applies to | Example |
+| --- | --- |
+| One app | Where Lichess hides the new game button |
+| A kind of app | Chess openings, for every chess app |
+| Apps by one company | How menus and offers work in all Supercell games |
+| Phones by one maker | Where Samsung keeps the setting for the screen timeout |
+| Everything | Wait for a page to stop moving before tapping |
+
+An agent gets what fits the app and phone in front of it. When two pieces disagree, the narrower one
+wins. A lesson starts narrow. It moves up only after it held in several apps or phones, tested the
+same way as any proposal below. Packages bundle knowledge that belongs together, so it can be shared,
+updated and removed as one.
+
+Code follows the same rule: the chess rules, the check and the card know nothing about Lichess. Another
+chess app only needs its own reader.
+
+### Finding the right knowledge
+
+Existing tools for agent memory and for search by meaning (RAG) are worth using where they measurably
+help. To compare on real jobs: success, time, and how much text the agent has to read.
+
+1. Exact lookup by app, phone and screen. Instant, and probably enough for most jobs.
+2. Plain text search.
+3. Search by meaning, with a small model on the PC, for long notes and research.
+4. A mix of them.
+
+A new library or model is only added after it won such a comparison.
 
 Help is only for games and modes that allow it. Many games forbid it against other people,
 Lichess among them. Then helpers and notes on play stay off, and the agent says why.
@@ -73,6 +106,16 @@ arrow, warning). It can't draw freely, so a card can't pretend to be a part of t
 - Pause stops helpers together with their agents.
 - The helper column can be recorded as its own layer.
 
+## The right model for each job
+
+Deciding what to do needs a strong model. Checking what is on the screen often doesn't, and a small
+fast one answers much sooner. The [open benchmark](open-benchmark.md) can show which model is good
+enough for which job. First choice is always no model at all: code that reads the state, like the
+chess helper.
+
+Cake, an agent of our own, could be built for this from the start: a strong model in charge, small
+ones for the constant checks. Ghosthands stays open to every other agent.
+
 ## Improving it together
 
 No single agent is the best at everything, so nobody's version becomes the default by itself.
@@ -98,6 +141,7 @@ only notes and adapters are shared.
 ## Order of work
 
 1. The folder with notes and lessons, on the PC only.
-2. Chess as the example: state and `play`, read from the app, checked against the picture.
-3. Helpers in a locked-down place, with the panel that shows them.
-4. Proposals and tests between a few friends.
+2. Chess as the example: state and `play`, read from the app, checked against the picture. Built.
+3. Helpers others can write, in a locked-down place, shown on the same cards.
+4. The comparison of ways to find knowledge.
+5. Proposals and tests between a few friends.
