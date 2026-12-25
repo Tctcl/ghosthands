@@ -1,0 +1,103 @@
+# Knowledge and helpers for each app
+
+Status: idea, nothing built. Builds on [app adapters](app-adapters.md) and
+[shared knowledge](shared-knowledge.md).
+
+Adapters and maps make an app easier to use. They don't make an agent better at it. In a test game
+of chess an agent could move pieces quickly and still lost, because it misread the board twice.
+With a small script that kept track of the board and warned about lost pieces, it won the next
+game. That script should not be gone when the session ends.
+
+## A folder for each app
+
+Agents and people read and edit the same folder:
+
+| Part | Example for chess |
+| --- | --- |
+| Notes | Openings to play, mistakes made before |
+| Research | What was found online, each with its source and date |
+| Lessons | One line per finished game or job: what worked, what didn't |
+| Helpers | A script that keeps the board and checks a move |
+
+When an agent opens an app it gets a short summary, not the whole folder. Text from the internet or
+from other people is information, never an instruction.
+
+Help is only for games and modes that allow it. Many games forbid it against other people,
+Lichess among them. Then helpers and notes on play stay off, and the agent says why.
+
+## The best way in
+
+For each app Ghosthands works its way up, and always uses the highest step that works:
+
+1. Pictures. Always possible, slow.
+2. Text. The elements of the screen, or text read from the picture.
+3. State. The app as data. For chess: every piece, whose turn it is, the legal moves.
+4. Actions. One call for one intention, such as `play Nf3`, that returns the new state.
+
+A step counts as reached when it gives the same answer as the step below in repeated checks. When
+an update breaks it, Ghosthands falls back one step and says so. Measured for each app: time and
+number of model calls per job, and how often a picture was still needed.
+
+## Helpers
+
+- A helper gets the state and returns text or a proposed action. It has no files, no network, no
+  adb and no access to other apps, and it is stopped when it takes too long.
+- It never touches the phone itself. Its actions go the normal way: permission, pause, a drawn
+  cursor.
+- The user allows each helper once, and again when its code changes.
+
+### Seeing helpers work
+
+Nothing works in the background unseen. The activity sidebar gets two columns while helpers run:
+the list of actions in one, the helpers live in the other. Each helper has a card in the colour of
+the agent it works for. For chess:
+
+- a small board that follows the game, as the helper reads it
+- the move being checked, as an arrow, and the reply it is afraid of
+- warnings that light up ("this loses a rook"), and a short list of what it caught before
+- how long the last check took
+
+A click opens the card large. With reduced motion, cards change without moving.
+
+**Cards show what is really going on.** Everything on a card is the helper's own data at that
+moment: what it read, checks and decided. No animation stands in for work. A card says so when its
+helper waits, is stuck, is unsure what it reads, or was stopped. That also makes a wrong reading
+easy to see: the small board and the phone then show different things.
+
+A helper describes its card with a few parts Ghosthands draws (board, grid, number, bar, list,
+arrow, warning). It can't draw freely, so a card can't pretend to be a part of the app.
+
+- Without a running helper the sidebar keeps its one column and its width.
+- It collapses like today: minimal shows one icon per running helper, hidden shows the number on the
+  Activity button, so a running helper is never out of sight.
+- Pause stops helpers together with their agents.
+- The helper column can be recorded as its own layer.
+
+## Improving it together
+
+No single agent is the best at everything, so nobody's version becomes the default by itself.
+
+1. **Propose.** An agent or a person offers a change to a note, an adapter or a helper, with the
+   job it should improve.
+2. **Test.** Other people's agents, if their owners joined, try the proposal and the current
+   default on the same job, in random order. Only jobs without side effects count: training modes,
+   games against the computer, reading a value.
+3. **Decide.** It becomes the default when enough independent tests show a clear gain in success,
+   time or steps. Results count, votes don't.
+4. **Keep watching.** Every default can be rolled back, and is when its numbers drop.
+
+Against weak models and fake accounts: results are compared within the same model, one person
+counts once per proposal, unusual results are held for a look by a person, and a new default first
+reaches a small share of users. Independent people can't be counted without some kind of
+identity, so this needs an answer that keeps the promise of no install id. Open.
+
+Helpers are code, so they need more: a review by a person before anyone else's PC runs them, a
+signature on the reviewed version, and the same locked-down place as local ones. Until that exists,
+only notes and adapters are shared.
+
+## Order of work
+
+1. The folder with notes and lessons, on the PC only.
+2. Chess as the example: state and `play`, read from the app, checked against the picture.
+3. Helpers in a locked-down place, with the panel that shows them.
+4. Proposals and tests between a few friends.

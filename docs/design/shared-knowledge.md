@@ -6,6 +6,9 @@ One person's agent learns the way to Dark theme in Settings. Everyone's agents s
 from then on. The first visit to an app is the slow one, because the agent has to look, think and
 try. With shared knowledge most people never have a first visit.
 
+Related: [knowledge and helpers for each app](knowledge-and-helpers.md), including how a proposal
+becomes the default, and the [open benchmark](open-benchmark.md).
+
 ## What can be shared
 
 | Learned on a PC | Useful to others | Can hold something personal |
