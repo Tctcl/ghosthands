@@ -2,7 +2,7 @@ import Link from 'next/link';
 import type { Status } from '@/data/features';
 import { statusLabelIn, useCasesIn } from '@/data/local';
 import { localPath, type Language } from '@/lib/language';
-import { imprintUrl, repoUrl } from '@/lib/shared';
+import { repoUrl } from '@/lib/shared';
 import { Hand } from './hand';
 
 export function StatusChip({ status, language = 'en' }: { status: Status; language?: Language }) {
@@ -26,12 +26,12 @@ const footer = {
   en: {
     about: 'Free and open source under the MIT licence. Built on scrcpy\'s server by Genymobile and Romain Vimont (Apache-2.0).',
     jobs: 'What it does', project: 'Project', devices: 'Devices', status: 'Status', download: 'Download', testers: 'Become a tester', docs: 'Docs', compare: 'Compared with other tools',
-    other: 'Diese Website auf Deutsch', elsewhere: 'Elsewhere', kofi: 'Support on Ko-fi', privacy: 'Privacy', release: <>A <a href="https://tctcl.dev/">Tctcl Labs</a> release.</>,
+    other: 'Diese Website auf Deutsch', elsewhere: 'Elsewhere', kofi: 'Support on Ko-fi', privacy: 'Privacy', imprint: 'Imprint', release: <>A <a href="https://tctcl.dev/">Tctcl Labs</a> release.</>,
   },
   de: {
     about: 'Kostenlos und Open Source unter der MIT-Lizenz. Nutzt den Server von scrcpy von Genymobile und Romain Vimont (Apache-2.0).',
     jobs: 'Was es kann', project: 'Projekt', devices: 'Geräte', status: 'Stand', download: 'Download', testers: 'Tester werden', docs: 'Doku', compare: 'Vergleich mit anderen Programmen',
-    other: 'This website in English', elsewhere: 'Mehr', kofi: 'Auf Ko-fi unterstützen', privacy: 'Datenschutz', release: <>Ein Projekt von <a href="https://tctcl.dev/">Tctcl Labs</a>.</>,
+    other: 'This website in English', elsewhere: 'Mehr', kofi: 'Auf Ko-fi unterstützen', privacy: 'Datenschutz', imprint: 'Impressum', release: <>Ein Projekt von <a href="https://tctcl.dev/">Tctcl Labs</a>.</>,
   },
 };
 
@@ -63,8 +63,8 @@ export function Footer({ language = 'en' }: { language?: Language }) {
           <p className="label">{text.elsewhere}</p>
           <a href={repoUrl}>GitHub</a>
           <a href="https://ko-fi.com/tctcl">{text.kofi}</a>
-          <Link href={language === 'de' ? '/privacy/#deutsch' : '/privacy/'}>{text.privacy}</Link>
-          <a href={imprintUrl}>Impressum</a>
+          <Link href={to('/privacy/')}>{text.privacy}</Link>
+          <Link href={to('/imprint/')}>{text.imprint}</Link>
         </nav>
       </div>
       <p className="wrap fine">© 2026 Luke Hohlin (<a href="https://tctcl.de/">tctcl</a>). {text.release}</p>

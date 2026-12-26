@@ -62,7 +62,7 @@ export function DownloadContent({ language }: { language: Language }) {
             <li>Was in dieser Version steckt: <a href={releasePage}>Versionshinweise auf GitHub</a> (Englisch).</li>
             <li>Du hast schon 0.1.0-alpha.1? Damit dir neuere Alphas angeboten werden, wähle in den Einstellungen unter Updates Preview.</li>
             <li>Ausprobiert? <Link href="/de/testers/">Sag uns, wie es lief</Link>, auch wenn alles geklappt hat.</li>
-            <li>Die App fragt einmal, ob du teilen willst, wie du sie nutzt. Ohne dein Ja wird nichts gesendet. <Link href="/privacy/#deutsch">Was dazugehört</Link>.</li>
+            <li>Die App fragt einmal, ob du teilen willst, wie du sie nutzt. Ohne dein Ja wird nichts gesendet. <Link href="/de/privacy/">Was dazugehört</Link>.</li>
             <li>Die App gibt es bisher nur auf Englisch, und nicht für macOS.</li>
           </ul>
           ) : (

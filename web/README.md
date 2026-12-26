@@ -35,3 +35,6 @@ pnpm lint
 
 Every push to `main` deploys. Coolify builds `web/Dockerfile` from the repository root (base directory `/`, Dockerfile `/web/Dockerfile`), because
 the build also reads `../site`. nginx serves the result. A failed build leaves the running site as it is.
+
+The imprint needs three build variables in Coolify: `IMPRINT_STREET`, `IMPRINT_CITY` and `IMPRINT_EMAIL`. They never belong in
+this repository, because it is public. Without them the page links to the imprint of tctcl.dev.

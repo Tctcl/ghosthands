@@ -16,7 +16,7 @@ deinem PC und auf dem Handy.
 Nur wenn du das willst. Ab Version 0.1.0-alpha.3 fragt die App einmal, ob du alles, das Wichtigste oder nichts über deine
 Nutzung teilen willst. Bildschirminhalte, Eingaben und Tipp-Positionen werden nie gesendet. Unter
 **Settings > Sharing** kannst du deine Wahl ändern, sehen, was gesendet wird, und es löschen. Mehr dazu steht auf der
-[Datenschutzseite](https://ghosthands.top/privacy/#deutsch).
+[Datenschutzseite](https://ghosthands.top/de/privacy/).
 
 ## Brauche ich scrcpy oder adb?
 

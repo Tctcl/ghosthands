@@ -1,10 +1,11 @@
 import type { Metadata } from 'next';
-import { imprintUrl } from '@/lib/shared';
+import Link from 'next/link';
+import { alternates } from '@/lib/language';
 
 export const metadata: Metadata = {
   title: 'Privacy',
   description: 'What this website and the Ghosthands app do with your data. No cookies, no account, and nothing about your use of the app unless you choose to share it.',
-  alternates: { canonical: '/privacy/' },
+  alternates: alternates('en', '/privacy/'),
 };
 
 export default function PrivacyPage() {
@@ -12,7 +13,9 @@ export default function PrivacyPage() {
     <div className="wrap page prose-page">
       <header className="page__head">
         <h1>Privacy</h1>
-        <p className="lead">No cookies, no account, and the app shares nothing unless you say so. <a href="#deutsch">Auf Deutsch</a></p>
+        <p className="lead">No cookies, no account, and the app shares nothing unless you say so.</p>
+        {/* Older links point to #deutsch, when both languages were on one page. */}
+        <p id="deutsch"><Link href="/de/privacy/" lang="de" hrefLang="de">Auf Deutsch</Link></p>
       </header>
 
       <section>
@@ -68,44 +71,9 @@ export default function PrivacyPage() {
       <section>
         <h2>Your rights</h2>
         <p>
-          Responsible for this site is Luke Hohlin. The address is in the <a href={imprintUrl}>Impressum</a>. You can ask
+          Responsible for this site is Luke Hohlin. The address is in the <Link href="/imprint/">imprint</Link>. You can ask
           what is stored about you, have it corrected, deleted, restricted or handed over, and object to it. You can also
           complain to a data protection authority.
-        </p>
-      </section>
-
-      <section id="deutsch" lang="de">
-        <h2>Datenschutz auf Deutsch</h2>
-        <p>
-          <strong>Diese Website:</strong> Beim Aufruf einer Seite verarbeitet der Server IP-Adresse, Zeitpunkt,
-          aufgerufene Adresse und Browserkennung, um die Seite auszuliefern und den Betrieb zu sichern (Art. 6 Abs. 1
-          lit. f DSGVO). Diese Logs werden nach spätestens 7 Tagen gelöscht. Es gibt keine Cookies, kein Tracking und
-          keine Inhalte von Dritten. Wechselst du zwischen hell und dunkel, merkt sich das nur dein Browser.
-        </p>
-        <p>
-          <strong>Die App</strong> läuft auf deinem Computer, ohne Konto. Sie fragt bei
-          GitHub nach neuen Versionen (abschaltbar) und lädt adb von Google, wenn du das anklickst. Meldest du ein Problem, siehst du den Text zuerst und entscheidest selbst, ob du ihn auf GitHub veröffentlichst. Verbindest du einen
-          KI-Agenten, geht das, was er von deinem Handy sieht, an dessen Anbieter.
-        </p>
-        <p>
-          <strong>Nutzung der App teilen:</strong> Ab Version 0.1.0-alpha.3 fragt die App, ob du alles, das Wichtigste oder
-          nichts teilen willst. Bevor du wählst, wird nichts aufgezeichnet oder gesendet, und du kannst es jederzeit in den
-          Einstellungen unter Sharing ändern (Art. 6 Abs. 1 lit. a DSGVO). Das Wichtigste sind App-Version, Windows oder
-          Linux, Sprache, ungefähre Laufzeit, Handymodell und Android-Version, was auf dem Handy funktioniert hat und was
-          nicht. Wählst du alles,
-          kommt noch dazu: welche Funktionen du genutzt hast, welche Agenten-Programme verbunden waren und welche Art von
-          Aktionen sie ausgeführt haben, wie oft getippt wurde und welche Seiten und Knöpfe von Ghosthands du in welcher
-          Reihenfolge genutzt hast. Nie gesendet werden Bildschirminhalte, Eingaben,
-          Tipp-Positionen, Namen, Dateien, Apps auf dem Handy oder Seriennummern. Jeder Start der App bekommt einen neuen
-          zufälligen Code, und nichts Gesendetes sagt, wer du bist oder welche Starts zusammengehören. Die Daten liegen auf
-          unserem eigenen Server. Einzelne Läufe werden nach 90 Tagen gelöscht, nur Summen bleiben. In den Einstellungen
-          siehst du, was gesendet wird, und kannst es löschen. Deine IP-Adresse braucht der Server zum Empfang, sie wird
-          nicht mit den Daten gespeichert.
-        </p>
-        <p>
-          <strong>Deine Rechte:</strong> Verantwortlich ist Luke Hohlin, die Anschrift steht im{' '}
-          <a href={imprintUrl}>Impressum</a>. Du hast das Recht auf Auskunft, Berichtigung, Löschung, Einschränkung,
-          Datenübertragbarkeit und Widerspruch und kannst dich bei einer Aufsichtsbehörde beschweren.
         </p>
       </section>
 
