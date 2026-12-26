@@ -44,7 +44,7 @@ Bildschirm und Dateien deines Handys laufen über keinen Cloud-Dienst. Ghosthand
 - zu GitHub, um nach einer neuen Version zu suchen und sie zu laden (die automatische Suche kannst du abschalten);
 - zu Google, wenn du unter Windows den Download der Android SDK Platform-Tools mit einem Klick auslöst;
 - zu `telemetry.ghosthands.top`, nur wenn du deine Nutzung der App teilen willst (ab Version 0.1.0-alpha.3). Siehe die
-  [Datenschutzseite](https://ghosthands.top/privacy/#deutsch).
+  [Datenschutzseite](https://ghosthands.top/de/privacy/).
 
 Ein KI-Agent, den du verbindest, sendet das, was er sieht, an das Modell dahinter.
 

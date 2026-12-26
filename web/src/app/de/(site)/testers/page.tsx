@@ -76,7 +76,7 @@ export default function TestersPageDe() {
           <ul className="limits">
             <li>Es ist eine frühe Version. Nimm lieber kein Handy, auf dem etwas liegt, das du nirgendwo sonst gespeichert hast.</li>
             <li>Schalte USB-Debugging wieder aus, wenn du fertig bist.</li>
-            <li>Die App fragt einmal, ob du teilen willst, wie du sie nutzt. Ohne dein Ja wird nichts gesendet. <Link href="/privacy/#deutsch">Datenschutz</Link></li>
+            <li>Die App fragt einmal, ob du teilen willst, wie du sie nutzt. Ohne dein Ja wird nichts gesendet. <Link href="/de/privacy/">Datenschutz</Link></li>
             <li>Verbindest du einen KI-Agenten, geht das, was er auf dem Handy sieht, an seinen Anbieter. Nimm dafür ein Konto ohne private Daten.</li>
           </ul>
         </div>

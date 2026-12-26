@@ -7,6 +7,10 @@ COPY web/package.json web/pnpm-lock.yaml web/pnpm-workspace.yaml ./
 RUN pnpm install --frozen-lockfile --ignore-scripts
 COPY site ../site
 COPY web ./
+# The address for the imprint. Set these as build variables where the site is deployed, never in this repository.
+ARG IMPRINT_STREET
+ARG IMPRINT_CITY
+ARG IMPRINT_EMAIL
 ENV NEXT_TELEMETRY_DISABLED=1
 RUN pnpm build && pnpm check:links
 

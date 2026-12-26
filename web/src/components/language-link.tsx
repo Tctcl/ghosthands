@@ -6,6 +6,6 @@ import { usePathname } from 'next/navigation';
 export function LanguageLink() {
   const path = usePathname();
   const german = path === '/de' || path.startsWith('/de/');
-  const target = german ? path.slice(3) || '/' : path.startsWith('/privacy') ? '/privacy/#deutsch' : `/de${path}`;
+  const target = german ? path.slice(3) || '/' : `/de${path}`;
   return <Link className="language" href={target} lang={german ? 'en' : 'de'}>{german ? 'English' : 'Deutsch'}</Link>;
 }
