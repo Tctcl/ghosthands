@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.1.0-alpha.7](https://github.com/Tctcl/ghosthands/compare/v0.1.0-alpha.6...v0.1.0-alpha.7) (2026-12-26)
+
+
+### Features
+
+* **agents:** ask before a tap buys something, deletes an account or erases the phone ([6db912a](https://github.com/Tctcl/ghosthands/commit/6db912ab451c4ca68888423dd2677be3ef7b854b))
+* **agents:** give an agent a phone of its own ([1f65523](https://github.com/Tctcl/ghosthands/commit/1f65523de485aa505074378fe7e9470910af4000))
+* **agents:** start Ghosthands with a small live view when an agent needs it ([af9fba4](https://github.com/Tctcl/ghosthands/commit/af9fba49717cb0a932f34514f90cafd5013959be))
+* **sound:** let agents listen in while the phone keeps playing ([b979394](https://github.com/Tctcl/ghosthands/commit/b9793944d8f3e29f06a748f0fd520192a0eb9636))
+* **web:** add an own imprint and a german privacy page ([06cb179](https://github.com/Tctcl/ghosthands/commit/06cb179582ae719bf99799398a9f82bd07533a99))
+* **web:** offer the sixth alpha ([f138be1](https://github.com/Tctcl/ghosthands/commit/f138be1d747fd989536a2d18de7059f55f54198a))
+
+
+### Bug Fixes
+
+* **agents:** say when phones are connected but not for this agent ([f6909a1](https://github.com/Tctcl/ghosthands/commit/f6909a154d12c4744ec7268c202ff78f880bc1d2))
+* **agents:** tap nothing when the screen changed since the agent looked ([9444ce4](https://github.com/Tctcl/ghosthands/commit/9444ce4982a898d8e2ce560f83c0c6f953df922a))
+* **app:** use Ghosthands' own Windows identity for notifications and the taskbar ([756fe49](https://github.com/Tctcl/ghosthands/commit/756fe495a28ba6d2125f75533f4817520e216636))
+
 ## [0.1.0-alpha.6](https://github.com/Tctcl/ghosthands/compare/v0.1.0-alpha.5...v0.1.0-alpha.6) (2026-12-25)
 
 
