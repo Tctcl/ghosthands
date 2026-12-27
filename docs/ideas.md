@@ -43,6 +43,9 @@ Gain and effort: S, M, L. "Sure" says how good the evidence is: measured, seen e
 | Idea | Gain | Effort | Learned from |
 | --- | --- | --- | --- |
 | Agents say what they want, Ghosthands does the steps: known ways first | L | M | [Outcomes](design/outcomes.md) |
+| Show remembered ways in Settings, next to the maps, and let the user delete one | M | S | [Outcomes](design/outcomes.md) |
+| Remember ways in browsers too | L | M | [Outcomes](design/outcomes.md) |
+| Share ways between people, without private content | M | L | [Shared knowledge](design/shared-knowledge.md) |
 | A small local model picks the next step from a list, and hands back when stuck | L | M | [ScopeAct](https://arxiv.org/abs/2609.30186) |
 | Remember steps that worked and repeat them after checking the screen | L | M | [MobiMem](https://arxiv.org/abs/2512.15784) |
 | Server, worker and app as separate parts | L | L | [OpenClaw](https://docs.openclaw.ai/concepts/architecture), [UFO³](https://arxiv.org/abs/2511.11332) |

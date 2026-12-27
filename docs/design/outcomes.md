@@ -1,6 +1,7 @@
 # Agents say what they want, Ghosthands does the steps
 
-Status: proposed, 2026-12-27. The idea is Luke's: an agent should use a phone as people do. It
+Status: remembered ways are built for Android, tried on an emulator, not yet on a real phone
+(2026-12-27). The local model picks from a list in tests only. The idea is Luke's: an agent should use a phone as people do. It
 thinks "I want this result", and the app does as much as it can by itself.
 
 ## One call
@@ -40,6 +41,16 @@ What works in 3 or 4 becomes a remembered way, so the same thing costs less each
 
 ScopeAct's small model ran in the cloud. How well a model on a home graphics card picks is open,
 and is the first thing to measure.
+
+## What the emulator showed
+
+Turning on dark mode, learned once and repeated on Android 17: 6 of 6, with the app closed, left
+open on another page, and with dark mode already on. The first tries failed in ways no made-up
+screen had: a moment between pages with only the status bar, an app that reopens where it was
+left, pages that fill up in parts. So try new steps on a real Android, not only in tests.
+
+The picker's test set has 73 screens. Matching words without a model gets 37 right, 3 of the 25
+hard ones. A model has to beat that clearly.
 
 ## Order
 
