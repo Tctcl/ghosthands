@@ -171,9 +171,9 @@ export class GhosthandsHands extends Hands {
   }
 
   private take(text: string): void {
-    const head = /^state (\S+) (browser-\d)(, changes since)?/m.exec(text);
+    const head = /^(browser-\d), state (\w+)(, changes since)?/m.exec(text);
     if (head === null) return this.forget();
-    [, this.state = "", this.browser = ""] = head;
+    [, this.browser = "", this.state = ""] = head;
     const found = text.split("\n").flatMap((line): Line[] => {
       const ref = /^(\d+) \w+/.exec(line)?.[1];
       return ref === undefined || / of \d+ done\.$/.test(line) ? [] : [{ ref, text: line }];

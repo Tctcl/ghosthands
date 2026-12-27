@@ -10,6 +10,7 @@ import type { HostActResult } from "../drivers/host.js";
 const id = z.string().regex(/^browser-[1-9]$/).describe("From browser_open, such as browser-1.");
 const element = z.number().int().positive().describe("The number from the list.");
 const expect = z.literal("navigation").optional().describe("Set it when this leads to another page and you want to go on there.");
+const address = z.string().max(4_000);
 const action = z.discriminatedUnion("do", [
   z.object({ do: z.literal("click"), element, expect }).strict(),
   z.object({ do: z.literal("fill"), element, text: z.string().max(10_000), expect }).strict(),
@@ -23,7 +24,7 @@ const action = z.discriminatedUnion("do", [
       expect,
     })
     .strict(),
-  z.object({ do: z.literal("goto"), address: z.string().max(4_000), expect }).strict(),
+  z.object({ do: z.literal("goto"), address, expect }).strict(),
   z.object({ do: z.literal("back"), expect }).strict(),
   z.object({ do: z.literal("wait_for"), text: z.string().min(1).max(300), timeoutMs: z.number().int().min(0).max(30_000).default(10_000), expect }).strict(),
   z
@@ -38,7 +39,7 @@ const action = z.discriminatedUnion("do", [
 ]);
 
 const schemas = {
-  browser_open: z.object({}).strict(),
+  browser_open: z.object({ address: address.optional().describe("The page to start with.") }).strict(),
   browser_look: z
     .object({
       browser: id,
@@ -53,10 +54,11 @@ const schemas = {
 } as const;
 
 const DESCRIPTIONS: Record<keyof typeof schemas, string> = {
-  browser_open: "Opens a browser of your own, with nobody signed in. The user watches it. Returns its id and state.",
-  browser_look: "Lists what is on the page, numbered. Not needed after browser_act, which already returns what changed.",
+  browser_open: "Opens a browser of your own, with nobody signed in, at this address. The user watches it. Returns its id, its state and what is on the page.",
+  browser_look:
+    "Lists what is on the page, numbered. Not needed after browser_open or browser_act: their answers already show it. For something on a long page use find.",
   browser_act:
-    "Does up to 20 actions in order, with the numbers and the state of your last look. Put everything you know into one call, such as filling a form and sending it. Stops at the first that doesn't work. Returns the new state and what changed.",
+    `Does up to 20 actions in order, with the numbers and the state of your last look. Put every step you can already see into one call, up to and including the click that saves or sends: [{"do":"fill","element":4,"text":"Paris"},{"do":"click","element":6},{"do":"click","element":7,"expect":"navigation"}]. Stops at the first that doesn't work. Returns the new state and what changed. Trust that answer: "done" means it happened, so don't look or take a picture to check, and don't repeat it. When the page shows what was asked for, you are finished.`,
   browser_close: "Closes the browser and deletes everything in it.",
 };
 
@@ -78,7 +80,7 @@ function dialogText({ id, kind, message, suggested }: PageDialog): string {
 
 export function observationText(browser: string, seen: Observation): string {
   return [
-    `state ${seen.stateId} ${browser}${seen.since === undefined ? "" : `, changes since ${seen.since}`}`,
+    `${browser}, state ${seen.stateId}${seen.since === undefined ? "" : `, changes since ${seen.since}`}`,
     ...(seen.events ?? []).map((event) => `event: ${event}`),
     ...(seen.dialog === undefined ? [] : [dialogText(seen.dialog)]),
     ...(seen.settled === false ? ["The page was still changing."] : []),
@@ -107,6 +109,11 @@ function lookResult(browser: string, seen: Observation): CallToolResult {
   return { content: [...answer.content, { type: "image", data: Buffer.from(data).toString("base64"), mimeType: type }] };
 }
 
+function actResult(browser: string, result: HostActResult): CallToolResult {
+  const said = text(actText(browser, result));
+  return result.steps.every((step) => step.outcome === "done") ? said : { ...said, isError: true };
+}
+
 /** The tools for browsers. Only there when browsers are turned on. */
 export function registerBrowserTools(
   server: McpServer,
@@ -117,7 +124,11 @@ export function registerBrowserTools(
   server.registerTool("browser_open", { inputSchema: schemas.browser_open }, (args) =>
     answer(args, async () => {
       const { id: browser, observation } = await browsers.open(agent);
-      return lookResult(browser, observation);
+      if (args.address === undefined) return lookResult(browser, observation);
+      const result = await browsers.act(agent, browser, observation.stateId, [{ do: "goto", address: args.address }]);
+      const { content, ...rest } = actResult(browser, result);
+      // It is open also when the page isn't, so the agent goes on there instead of opening another.
+      return { content: [...text(`Opened ${browser}.`).content, ...content], ...rest };
     }),
   );
   server.registerTool("browser_look", { inputSchema: schemas.browser_look }, (args) =>
@@ -136,8 +147,7 @@ export function registerBrowserTools(
     answer(args, async () => {
       const actions = args.actions.map((item) => Object.fromEntries(Object.entries(item).filter(([, value]) => value !== undefined)) as unknown as Action);
       const result = await browsers.act(agent, args.browser, args.state, actions);
-      const said = text(actText(args.browser, result));
-      return result.steps.every((step) => step.outcome === "done") ? said : { ...said, isError: true };
+      return actResult(args.browser, result);
     }),
   );
   server.registerTool("browser_close", { inputSchema: schemas.browser_close }, (args) =>

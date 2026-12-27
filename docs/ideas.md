@@ -14,7 +14,9 @@ Gain and effort: S, M, L. "Sure" says how good the evidence is: measured, seen e
 | Idea | Gain | Effort | Sure | How we'd know |
 | --- | --- | --- | --- | --- |
 | Measure our browser tools with a real model | L | M | Never done | Success, calls, malformed calls, tokens |
-| A short usage guide for agents. Malformed calls fell from 17.4% to 1.4% in [Hybrid Computer Use](https://arxiv.org/abs/2610.41432) | L | S | Seen elsewhere | The same benchmark with and without |
+| Stop agents from sending the same thing twice, for example by warning when the same form is sent again | L | M | [Every failure of the last two rounds](research/browser-guide-2026-12-27.md) | Failures in bench/browser with a model |
+| Test pages that remember what was done, as real sites do | M | S | The same | The same |
+| Say how to wait for a page when the words aren't known: models guess them and wait in vain | S | S | Measured | "slow page" with a model |
 | One question per task at the level Ask. YOLO light and YOLO are built | M | M | [93% are accepted](https://www.anthropic.com/engineering/claude-code-auto-mode) | Questions per task |
 | Find risky steps by more than words: pictures, other languages | M | M | Known limit | A set of real buttons, missed and needless questions |
 | Faster forms: 2.7 s against 1.1 s for Playwright MCP | M | S | Measured | bench/browser, "form" |
