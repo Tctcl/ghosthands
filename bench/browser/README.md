@@ -24,6 +24,20 @@ meanwhile, or the times mean little.
 | `--calls` | Shows each call |
 | `--playwright-defaults` | Runs Playwright MCP without any option. Its Chrome window opens, and it keeps a profile in its own folder |
 
+## With a model
+
+The same tasks, done by a model in [OpenCode](https://opencode.ai) that has the tools of one side and
+nothing else. Both sides run at the same time. This uses up the plan or key OpenCode is set up with.
+
+```sh
+node bench/browser/start.ts --tools ../bench-tools --model opencode-go/deepseek-v4.1-flash --tasks "form,long page" --rounds 2 --out model.json
+```
+
+`--opencode` takes the path of the program, which Windows needs when a package manager installed it.
+Every call goes through a relay on this computer that counts it. The pages say "Saved" after an
+action here, because a model that sees no reaction does it again. The results are in
+[docs/research](../../docs/research/browser-model-2026-12-27.md).
+
 ## How it works
 
 - `pages.ts`: the pages and their server. **The server decides whether a task

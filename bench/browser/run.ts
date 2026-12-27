@@ -16,9 +16,9 @@ import { GhosthandsHands, PlaywrightHands, type Call, type Hands } from "./hands
 import { PAGES_VERSION, startPages, type Pages, type Seen } from "./pages.js";
 import { TASKS } from "./tasks.js";
 
-const VERSIONS = { "@playwright/mcp": "0.0.88", "gpt-tokenizer": "4.1.2" } as const;
-const TOOLS = ["ghosthands", "playwright-mcp"] as const;
-type ToolName = (typeof TOOLS)[number];
+export const VERSIONS = { "@playwright/mcp": "0.0.88", "gpt-tokenizer": "4.1.2" } as const;
+export const TOOLS = ["ghosthands", "playwright-mcp"] as const;
+export type ToolName = (typeof TOOLS)[number];
 const TASK_LIMIT_MS = 60_000;
 
 interface Result {
@@ -35,9 +35,13 @@ interface Result {
   readonly calls: readonly Call[];
 }
 
-export async function main(args: readonly string[]): Promise<void> {
-  const option = (name: string): string | undefined => (args.includes(`--${name}`) ? args[args.indexOf(`--${name}`) + 1] : undefined);
-  const tools = resolve(option("tools") ?? "");
+export function reader(args: readonly string[]): (name: string) => string | undefined {
+  return (name) => (args.includes(`--${name}`) ? args[args.indexOf(`--${name}`) + 1] : undefined);
+}
+
+/** Checks what has to be installed and finds the browser. */
+export function prepare(folder: string | undefined): { readonly load: NodeJS.Require; readonly count: (text: string) => number; readonly path: string } {
+  const tools = resolve(folder ?? "");
   const load = createRequire(join(tools, "package.json"));
   for (const [name, version] of Object.entries(VERSIONS)) {
     let found = "nothing";
@@ -48,15 +52,21 @@ export async function main(args: readonly string[]): Promise<void> {
     }
     if (found !== version) throw new Error(`Needs ${name} ${version} in the folder after --tools, found ${found}. See bench/browser/README.md.`);
   }
-  const rounds = Number(option("rounds") ?? 5);
-  const chosen = option("task");
-  const defaults = args.includes("--playwright-defaults");
   const { encode } = load("gpt-tokenizer/encoding/o200k_base") as { encode(text: string): readonly number[] };
   const count = (text: string): number => encode(text).length;
 
   const { browser: config } = loadConfig();
   const path = findBrowser({ platform: process.platform, chosen: config.path, programFolders: config.programFolders });
   if (path === undefined) throw new Error("No Chrome, Edge or Chromium was found. Set GHOSTHANDS_BROWSER_PATH.");
+  return { load, count, path };
+}
+
+export async function main(args: readonly string[]): Promise<void> {
+  const option = reader(args);
+  const { load, count, path } = prepare(option("tools"));
+  const rounds = Number(option("rounds") ?? 5);
+  const chosen = option("task");
+  const defaults = args.includes("--playwright-defaults");
   const folder = mkdtempSync(join(tmpdir(), "ghosthands-bench-"));
   const pages = await startPages();
   const results: Result[] = [];
@@ -127,13 +137,13 @@ async function one(hands: Hands, task: (typeof TASKS)[number], pages: Pages, too
   return { tool, task: task.name, round, ok, ...(ok ? {} : { saw: seen.posts }), ...(problem === undefined ? {} : { problem }), ms, actions: hands.actions, calls: hands.calls };
 }
 
-interface Connected {
+export interface Connected {
   readonly client: Client;
   stop(): Promise<void>;
 }
 
 /** The same tools, host, checks, cursor pause and log lines as in the app. Only the user's answers are given: always yes. */
-async function ghosthands(path: string, folder: string): Promise<Connected> {
+export async function ghosthands(path: string, folder: string): Promise<Connected> {
   const driver = new BrowserDriver(() => launchBrowser(path, join(folder, "profiles"), { thisComputer: true }));
   const agent = Object.assign(createSession("bench"), { nickname: "bench" });
   const browsers: Browsers = new Browsers({
@@ -175,7 +185,7 @@ async function ghosthands(path: string, folder: string): Promise<Connected> {
 /** Without a window and without keeping a profile, like the other side. Everything else as it comes. */
 const PLAYWRIGHT_OPTIONS = ["--headless", "--isolated"];
 
-async function playwright(manifest: string, folder: string, path: string, defaults: boolean): Promise<Connected> {
+export async function playwright(manifest: string, folder: string, path: string, defaults: boolean): Promise<Connected> {
   const client = new Client({ name: "bench", version: "0" });
   const cwd = mkdtempSync(join(folder, "playwright-"));
   const options = defaults ? [] : [...PLAYWRIGHT_OPTIONS, "--executable-path", path];
@@ -183,7 +193,7 @@ async function playwright(manifest: string, folder: string, path: string, defaul
   return { client, stop: () => Promise.resolve() };
 }
 
-async function browserVersion(path: string): Promise<string> {
+export async function browserVersion(path: string): Promise<string> {
   const folder = mkdtempSync(join(tmpdir(), "ghosthands-bench-"));
   const browser = await launchBrowser(path, folder);
   const { product } = await browser.cdp.send<{ product: string }>("Browser.getVersion");

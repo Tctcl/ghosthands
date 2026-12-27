@@ -22,7 +22,10 @@ export interface Pages {
 
 const html = (title: string, body: string): string => `<!doctype html><meta charset="utf-8"><title>${title}</title>${body}`;
 /** Tells the server without leaving the page. */
-const TELL = `<script>const tell=(what,data={})=>fetch("post/"+what,{method:"POST",body:new URLSearchParams(data)})</script>`;
+const TELL = `<script>let tell=(what,data={})=>fetch("post/"+what,{method:"POST",body:new URLSearchParams(data)})</script>`;
+
+/** Shows on the page what was sent. Without it a model can't know that a click worked, and does it again. A script doesn't care. */
+const SHOW = `<script>{const quiet=tell;tell=async(what,data={})=>{await quiet(what,data);const line=document.createElement("p");line.textContent="Saved: "+[what,...Object.values(data)].join(" ");document.body.append(line)}}</script>`;
 
 const form = html("Sign up", `<h1>Sign up</h1><form method="post" action="post/form">
   <p><label>Full name <input name="name" required></label></p><p><label>Email <input name="email" type="email" required></label></p>
@@ -84,7 +87,7 @@ async function body(request: IncomingMessage): Promise<Record<string, string>> {
   return Object.fromEntries(new URLSearchParams(text));
 }
 
-export async function startPages(): Promise<Pages> {
+export async function startPages(options: { readonly feedback?: boolean } = {}): Promise<Pages> {
   const runs = new Map<string, Seen>();
   const seen = (run: string): Seen => {
     const known = runs.get(run) ?? { posts: [], changed: false, shown: false };
@@ -96,7 +99,8 @@ export async function startPages(): Promise<Pages> {
     void (async () => {
       const [, run = "", page = "", what = ""] = (request.url ?? "").split("/");
       const state = seen(run);
-      const send = (type: string, text: string): void => void response.writeHead(200, { "content-type": `${type}; charset=utf-8`, "cache-control": "no-store" }).end(text);
+      const send = (type: string, text: string): void =>
+        void response.writeHead(200, { "content-type": `${type}; charset=utf-8`, "cache-control": "no-store" }).end(options.feedback === true ? text.replace(TELL, TELL + SHOW) : text);
       if (page === "post") {
         const data = await body(request);
         state.posts.push({ what, data });
