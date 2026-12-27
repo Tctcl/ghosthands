@@ -291,6 +291,11 @@ export function typingPassword(nodes: readonly UiNode[]): boolean {
   return focusedEditField(nodes)?.password === true;
 }
 
+/** True when a text field holds something, which leaving the page could lose. */
+export function holdsDraft(nodes: readonly UiNode[]): boolean {
+  return ownNodes(nodes).some((node) => visible(node) && /EditText/.test(node.className) && node.text.trim() !== "");
+}
+
 export function hasLineBreak(text: string): boolean {
   return /[\r\n]/.test(text);
 }
@@ -529,9 +534,21 @@ export class WaysRecorder {
     }
   }
 
+  /**
+   * A row with a switch can also just open a page. When the last tap led away from its row, the
+   * switch's state says nothing about the way, so a replay must not insist on it.
+   */
+  private forgetStateOfEntry(recording: ActiveRecording, now: readonly UiNode[]): void {
+    const last = recording.steps.at(-1);
+    if (last?.kind !== "tap" || last.checked === undefined) return;
+    if (findWayTarget(now, last.target, this.store.salt).kind !== "missing") return;
+    recording.steps[recording.steps.length - 1] = { kind: "tap", target: last.target };
+  }
+
   recordTap(agentId: string, serial: string, nodes: readonly UiNode[], at: Point): void {
     const recording = this.active.get(this.slot(agentId, serial));
     if (recording === undefined || recording.ended || recording.reason !== undefined) return;
+    this.forgetStateOfEntry(recording, nodes);
     const result = tapAtPoint(nodes, at, this.store.salt);
     if (result.kind === "step") this.push(recording, result.step);
     else if (result.kind === "handsBack") {
@@ -587,13 +604,14 @@ export class WaysRecorder {
   }
 
   /** Saves the recording when it is learnable and the goal is now done. */
-  finish(agentId: string, serial: string, key: string): WaysFinishResult {
+  finish(agentId: string, serial: string, key: string, nodes: readonly UiNode[] = []): WaysFinishResult {
     const slot = this.slot(agentId, serial);
     const recording = this.active.get(slot);
     if (recording === undefined || recording.key !== key) {
       return { learned: false, steps: 0, reason: "There was no recording for this goal." };
     }
     this.active.delete(slot);
+    if (nodes.length > 0) this.forgetStateOfEntry(recording, nodes);
     const steps = recording.steps.length;
     if (recording.reason !== undefined) return { learned: false, steps, reason: recording.reason };
     if (steps === 0 && !recording.handsBack) {

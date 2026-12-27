@@ -295,6 +295,63 @@ describe("achieve without a model", () => {
     expect(fixture.touchDowns()).toEqual([]);
   });
 
+  it("doesn't take the moment between two pages for another app", async () => {
+    const fixture = setup();
+    await learnOpenDisplay(fixture);
+    fixture.reader.xml = HOME;
+    let reads = 0;
+    fixture.setInputHook(
+      tapAtButton(500, 550, () => {
+        fixture.reader.xml = screen(textNode("11:22", "clock", 10, "com.android.systemui"));
+        fixture.setReadHook(() => {
+          if (++reads === 3) fixture.reader.xml = DISPLAY;
+        });
+      }),
+    );
+    expect(await fixture.hub.achieve(fixture.agent, "SERIAL1", OPEN_GOAL)).toMatchObject({ state: "done", steps: 1 });
+  });
+
+  it("goes back to the way's first page when the app opens on another, but not past a draft", async () => {
+    const fixture = setup();
+    await learnOpenDisplay(fixture);
+    const back = (input: ScreenInput): boolean => input.kind === "key" && input.keycode === 4;
+    const open = tapAtButton(500, 550, () => {
+      fixture.reader.xml = DISPLAY;
+    });
+    fixture.setInputHook((input) => {
+      if (back(input)) fixture.reader.xml = HOME;
+      else open(input);
+    });
+    fixture.inputs.length = 0;
+    fixture.reader.xml = screen(textNode("Sound", "title", 300), button("Volume", "volume"));
+    expect(await fixture.hub.achieve(fixture.agent, "SERIAL1", OPEN_GOAL)).toMatchObject({ state: "done", steps: 1 });
+    expect(fixture.inputs.some(back)).toBe(true);
+
+    fixture.inputs.length = 0;
+    fixture.reader.xml = screen(
+      textNode("Note", "title", 300),
+      el({ id: "note", cls: "EditText", text: "Dear Ada", bounds: [100, 500, 900, 600] }),
+    );
+    expect(await fixture.hub.achieve(fixture.agent, "SERIAL1", OPEN_GOAL)).toMatchObject({ state: "stuck", steps: 0 });
+    expect(fixture.inputs.some(back)).toBe(false);
+  });
+
+  it("opens a page through a row with a switch, whatever the switch says", async () => {
+    const rows = (checked: boolean): string => screen(textNode("Settings", "title", 300), switchRow(checked));
+    const fixture = setup({ xml: rows(false) });
+    fixture.setInputHook(
+      tapAtButton(500, 450, () => {
+        fixture.reader.xml = screen(textNode("Schedule", "title", 300), button("More", "more"));
+      }),
+    );
+    const goal = { goal: "open the schedule", doneWhen: { text: "Schedule" } };
+    await fixture.hub.achieve(fixture.agent, "SERIAL1", goal);
+    await fixture.hub.tap(fixture.agent, "SERIAL1", { x: 500, y: 450 });
+    expect(await fixture.hub.achieve(fixture.agent, "SERIAL1", goal)).toMatchObject({ state: "done", learned: true });
+    fixture.reader.xml = rows(true);
+    expect(await fixture.hub.achieve(fixture.agent, "SERIAL1", goal)).toMatchObject({ state: "done", steps: 1 });
+  });
+
   it("hands back when the target is missing", async () => {
     const fixture = setup();
     await learnOpenDisplay(fixture);

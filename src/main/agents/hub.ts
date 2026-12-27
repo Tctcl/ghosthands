@@ -194,6 +194,7 @@ import {
   findWayTarget,
   focusedEditField,
   goalKey,
+  holdsDraft,
   hasLineBreak,
   isRiskyNode,
   screenSignature,
@@ -201,6 +202,7 @@ import {
   type Way,
   type WayField,
   type WayStep,
+  type WayTarget,
   type WaysStore,
 } from "../adapters/ways.js";
 import type { ScreenRead, ScreenReader, SettleOptions } from "../reader/screen-reader.js";
@@ -2307,9 +2309,15 @@ export class AgentHub {
     request: AchieveRequest,
   ): Promise<AchieveResult> {
     const shot = await this.ensureShotSize(device.serial, display);
-    const fresh = await this.readScreen(device.serial, undefined, display);
+    let fresh = await this.readScreen(device.serial, undefined, display);
+    // A screen can't be read while it is still moving.
+    for (let tries = 0; fresh === undefined && tries < 3; tries++) {
+      await this.sleep(500);
+      this.assertGestureAllowed(agent, device);
+      fresh = await this.readScreen(device.serial, undefined, display);
+    }
     if (fresh === undefined) throw new AgentError("The screen's elements couldn't be read. Use a screenshot instead.");
-    let current: ScreenNodes = { nodes: fresh.nodes, size: fresh.size, events: fresh.events };
+    const current: ScreenNodes = { nodes: fresh.nodes, size: fresh.size, events: fresh.events };
     const ways = this.deps.ways;
     const recorder = this.wayRecorder;
     const key =
@@ -2339,7 +2347,7 @@ export class AgentHub {
     });
     if (doneHolds(current.nodes, request.package, request.doneWhen)) {
       if (recorder !== undefined && key !== undefined && recorder.has(agent.id, device.serial, key)) {
-        const finished = recorder.finish(agent.id, device.serial, key);
+        const finished = recorder.finish(agent.id, device.serial, key, current.nodes);
         return result("done", finished.steps, finished.learned, finished.reason);
       }
       return result("done", 0, false, undefined);
@@ -2455,7 +2463,7 @@ export class AgentHub {
     const started = await this.replayStartApp(agent, device, display, way, request, current);
     if (started.kind === "done") return done(started.current, 0);
     if (started.kind === "stuck") return stuck(started.reason, started.current, 0, false, 0);
-    current = started.current;
+    current = await this.replayFirstPage(agent, device, display, way, started.current, salt);
     if (way.handsBack && way.steps.length === 0) {
       return stuck(HANDS_BACK_REASON, current, 0, true);
     }
@@ -2473,7 +2481,7 @@ export class AgentHub {
       if (outcome.kind === "stuck") {
         return stuck(outcome.reason, outcome.current, steps, outcome.handsBack === true, replayed);
       }
-      current = outcome.current;
+      current = await this.appNodesAgain(agent, device, outcome.current);
       steps += 1;
       if (doneHolds(current.nodes, request.package, request.doneWhen)) return done(current, steps);
       if (frontPackage(current.nodes) !== way.package) {
@@ -2483,7 +2491,7 @@ export class AgentHub {
       for (let tries = 0; !changed && tries < 5; tries++) {
         await this.sleep(300);
         this.assertGestureAllowed(agent, device);
-        current = await this.settledScreen(device.serial, current.events);
+        current = await this.appNodesAgain(agent, device, await this.settledScreen(device.serial, current.events));
         if (doneHolds(current.nodes, request.package, request.doneWhen)) return done(current, steps);
         if (frontPackage(current.nodes) !== way.package) {
           return stuck("Another app came to the front while replaying. Do it yourself.", current, steps, false, replayed);
@@ -2528,6 +2536,72 @@ export class AgentHub {
     return { kind: "ok", current };
   }
 
+  /** Between two pages there are moments with no app on the screen, only the status bar. That isn't another app. */
+  private async appNodesAgain(agent: AgentSession, device: Device, read: ScreenNodes): Promise<ScreenNodes> {
+    let current = read;
+    for (let tries = 0; tries < 6 && frontPackage(current.nodes) === undefined; tries++) {
+      await this.sleep(400);
+      this.assertGestureAllowed(agent, device);
+      current = await this.settledScreen(device.serial, current.events);
+    }
+    return current;
+  }
+
+  /** A page can fill up in parts, so an entry that isn't there yet gets a moment before anything is scrolled. */
+  private async waitForTarget(
+    agent: AgentSession,
+    device: Device,
+    read: ScreenNodes,
+    target: WayTarget,
+    salt: string,
+    looks: number,
+  ): Promise<ScreenNodes> {
+    let current = read;
+    const app = frontPackage(current.nodes);
+    for (let tries = 0; tries < looks && findWayTarget(current.nodes, target, salt).kind === "missing"; tries++) {
+      await this.sleep(400);
+      this.assertGestureAllowed(agent, device);
+      current = await this.appNodesAgain(agent, device, await this.settledScreen(device.serial, current.events));
+      if (frontPackage(current.nodes) !== app) break;
+    }
+    return current;
+  }
+
+  /**
+   * An app often opens on the page it was left on. Goes back until the way's first entry is there.
+   * Text in a field may be a draft, so then it stays where it is.
+   */
+  private async replayFirstPage(
+    agent: AgentSession,
+    device: Device,
+    display: string,
+    way: Way,
+    start: ScreenNodes,
+    salt: string,
+  ): Promise<ScreenNodes> {
+    const first = way.steps[0];
+    let current = await this.appNodesAgain(agent, device, start);
+    if (first?.kind !== "tap") return current;
+    current = await this.waitForTarget(agent, device, current, first.target, salt, 3);
+    for (let pages = 0; pages < 5 && findWayTarget(current.nodes, first.target, salt).kind === "missing"; pages++) {
+      if (frontPackage(current.nodes) !== way.package || holdsDraft(current.nodes)) return current;
+      this.assertGestureAllowed(agent, device);
+      this.cursor(agent, device, display, "key", [], 0, "achieve");
+      this.sendInput(device.serial, display, { kind: "key", keycode: AGENT_KEYS.back, ctrl: false });
+      current = await this.appNodesAgain(agent, device, await this.settledScreen(device.serial, current.events));
+      if (frontPackage(current.nodes) === way.package) continue;
+      // That was the first page already, so it only has to be scrolled.
+      this.startAppOn(device.serial, display, way.package);
+      for (let tries = 0; tries < 8 && frontPackage(current.nodes) !== way.package; tries++) {
+        await this.sleep(400);
+        this.assertGestureAllowed(agent, device);
+        current = await this.settledScreen(device.serial, current.events);
+      }
+      return current;
+    }
+    return current;
+  }
+
   private async replayStep(
     agent: AgentSession,
     device: Device,
@@ -2562,6 +2636,10 @@ export class AgentHub {
     salt: string,
   ): Promise<ReplayStepOutcome> {
     let current = start;
+    current = await this.waitForTarget(agent, device, current, step.target, salt, 5);
+    if (frontPackage(current.nodes) !== wayPackage) {
+      return { kind: "stuck", current, reason: "Another app came to the front while replaying. Do it yourself." };
+    }
     let found = findWayTarget(current.nodes, step.target, salt);
     for (let page = 0; found.kind === "missing" && page < 8; page++) {
       const beforeScroll = screenSignature(current.nodes);
@@ -2569,7 +2647,7 @@ export class AgentHub {
       const b = this.normalizedToVideo(device.serial, display, { x: 0.5, y: 0.35 });
       this.cursor(agent, device, display, "swipe", [a, b], 300, "achieve");
       await this.swipeOnScreen(agent, device, display, a, b, 300);
-      current = await this.settledScreen(device.serial, current.events);
+      current = await this.appNodesAgain(agent, device, await this.settledScreen(device.serial, current.events));
       if (frontPackage(current.nodes) !== wayPackage) {
         return {
           kind: "stuck",
@@ -2658,7 +2736,7 @@ export class AgentHub {
       attempt += 1;
       await this.sleep(300);
       this.assertGestureAllowed(agent, device);
-      current = await this.settledScreen(device.serial, current.events);
+      current = await this.appNodesAgain(agent, device, await this.settledScreen(device.serial, current.events));
       if (frontPackage(current.nodes) !== wayPackage) {
         return {
           kind: "stuck",
