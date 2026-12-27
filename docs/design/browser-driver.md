@@ -1,6 +1,7 @@
 # Browser driver: spike design
 
-Status: **accepted as the plan for the spike**, 2026-12-27. Nothing built. Follows the
+Status: **accepted as the plan for the spike**, 2026-12-27. Managed browsers are built
+behind a flag, see [As built](#as-built-2026-12-27). Follows the
 [driver contract](../adr/0002-device-driver-contract.md).
 
 The spike answers one question: can an agent use a browser with fewer calls and
@@ -143,3 +144,62 @@ cost, and our own set needs harder pages: changing lists, slow loads, frames.
 
 The spike fails, and we rethink, if checked batches don't save calls and tokens
 at the same success rate.
+
+## As built (2026-12-27)
+
+Managed browsers only. Your own tabs, the extension and the benchmark are not built.
+
+**Turn it on.** Set `GHOSTHANDS_BROWSER=1` before the app starts. It finds Chrome,
+Edge or Chromium by itself; `GHOSTHANDS_BROWSER_PATH` picks another one. From the repo:
+
+```sh
+GHOSTHANDS_BROWSER=1 pnpm dev                 # Git Bash, macOS, Linux
+$env:GHOSTHANDS_BROWSER=1; pnpm dev           # PowerShell
+```
+
+Connect an agent as usual. It has four more tools: `browser_open`,
+`browser_look`, `browser_act` and `browser_close`. The browser shows up in a
+panel in the corner of the window. Without the flag there are no tools and no panel.
+
+**Snapshot source: the accessibility tree.** Chrome 159, medians of 7:
+
+| Page | `Accessibility.getFullAXTree` | `DOMSnapshot.captureSnapshot` |
+| --- | --- | --- |
+| Small | 2.7 ms, 18 KB | 1.6 ms, 4 KB |
+| 800 rows | 352.5 ms, 3,919 KB | 113.6 ms, 834 KB |
+
+The tree is slower and larger, but it has roles and computed names, leaves out
+hidden elements and masks passwords. The DOM snapshot held the password in plain
+text, listed hidden elements and has no accessible names. The size is what the
+browser sends to Ghosthands, not what the agent reads.
+
+**Different from the plan above**
+
+| Point | As built | Why |
+| --- | --- | --- |
+| Form of an action | `{ "do": "click", "element": 3 }` | The contract's form |
+| `select` | Sets the option by a script in the isolated world and fires `input` and `change` | The open list of a `<select>` is a window of the system that input events don't reach reliably |
+| Scrolling to an element | Before the user is asked | The check needs its place on the screen |
+| Text | Each line has a number too | Many pages use plain text as buttons |
+| Change counter | Doesn't count style and class changes | Animations would make every state old |
+| Watched | The panel checks that nothing covers it | An agent behind the setup page would act unseen |
+| Whose browser | It stays with the agent that opened it and closes when that agent leaves | Another agent would get what is signed in there |
+
+**Limits**
+
+- You watch a managed browser but can't click or type in it, so you can't sign in there.
+- Confirm and prompt dialogs are answered with Cancel, new tabs are closed,
+  downloads are blocked and file choosers are cancelled. The agent is told each time.
+- No shortcuts with Ctrl or Cmd. Ctrl+V would paste your clipboard.
+- A site is its exact host and port, so `www.` and other subdomains ask again.
+- Addresses in your own network can be opened, after the same question per site.
+- Secret fields are found by type, `autocomplete` and name. A field that hides its
+  purpose is not found.
+- Risky buttons are found by their words. A button without words is not found.
+- Canvas content has no elements. The agent only gets a picture.
+- Activity shows browsers with the phone icon.
+- The tests against a real browser don't run in CI.
+- Tried on Windows 11 with Chrome 159 and Edge 159 only.
+
+The raw result of the first run through the app is in
+[research](../research/browser-smoke-2026-12-27.md).

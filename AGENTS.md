@@ -18,7 +18,7 @@ The design is in [docs/architecture.md](docs/architecture.md), the brand in
   `nodeIntegration: false`, a strict CSP. The renderer reaches the main
   process only through the typed `window.ghosthands` API from the preload
   script. Validate every IPC message in main.
-- **Only the main process runs adb or opens sockets.** adb runs through
+- **Only the main process runs adb, starts browsers or opens sockets.** adb runs through
   `execFile` with an argument array and a timeout, or, for the long-running
   scrcpy server, `spawn` with an argument array that the session kills when
   it stops. Never a shell string. Validate every serial with `serialSchema`.
@@ -42,6 +42,7 @@ pnpm dev          # run the app with hot reload
 pnpm typecheck    # tsc for main/preload/shared and for the renderer
 pnpm lint         # oxlint
 pnpm test         # vitest
+pnpm test:browser # the browser driver against an installed Chrome, Edge or Chromium
 pnpm build        # electron-vite build to out/
 pnpm preview      # run the built app
 ```

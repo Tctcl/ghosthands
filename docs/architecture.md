@@ -61,10 +61,15 @@ code worth borrowing from JuanCF/scrcpy-mcp (MIT, with attribution in NOTICE).
 
 ---
 
-**Drivers (built, not used yet).** `src/main/drivers` holds the contract from
+**Drivers.** `src/main/drivers` holds the contract from
 [ADR 0002](adr/0002-device-driver-contract.md), the host that checks, draws and
 writes down each action before a driver sends it, and the conformance suite.
-Only a fake device in memory implements it so far. Phones still go through the hub.
+The first real one is the browser driver, off unless `GHOSTHANDS_BROWSER=1` is
+set: `src/main/drivers/browser` talks to a browser that the main process starts,
+`src/main/core/browsers.ts` adds permissions, the panel, the cursor and the log
+(`logs/browser-actions.jsonl`), and `src/main/mcp/browser-tools.ts` gives agents
+four tools. See the [design](design/browser-driver.md). Phones still go through
+the hub.
 
 ## 3. scrcpy-server and adb
 

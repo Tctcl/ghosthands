@@ -284,3 +284,9 @@ Raised by [docs/direction.md](docs/direction.md) and the two accepted ADRs.
     with a relay before the relay's own ADR. Original note: **Who runs the
     relay?** A public one costs money and carries responsibility, even if it
     can't read the data. **Lean:** self-hosted first.
+42. **Using a managed browser yourself.** You can watch it but not click or type in
+    it, so nobody can sign in there. **For now:** watching only.
+43. **Addresses in the home network.** An agent may open a router or a local server
+    after you allow that site. **For now:** allowed with the normal question.
+44. **Real-browser tests in CI.** They need Chrome on the runner and take about
+    half a minute. **For now:** run by hand with `pnpm test:browser`.
