@@ -15,7 +15,8 @@ Gain and effort: S, M, L. "Sure" says how good the evidence is: measured, seen e
 | --- | --- | --- | --- | --- |
 | Measure our browser tools with a real model | L | M | Never done | Success, calls, malformed calls, tokens |
 | A short usage guide for agents. Malformed calls fell from 17.4% to 1.4% in [Hybrid Computer Use](https://arxiv.org/abs/2610.41432) | L | S | Seen elsewhere | The same benchmark with and without |
-| Fewer questions: one per task, then only for what can't be undone | L | M | [93% are accepted](https://www.anthropic.com/engineering/claude-code-auto-mode) | Questions per task |
+| One question per task at the level Ask. YOLO light and YOLO are built | M | M | [93% are accepted](https://www.anthropic.com/engineering/claude-code-auto-mode) | Questions per task |
+| Find risky steps by more than words: pictures, other languages | M | M | Known limit | A set of real buttons, missed and needless questions |
 | Faster forms: 2.7 s against 1.1 s for Playwright MCP | M | S | Measured | bench/browser, "form" |
 | Shorter cursor pause (200 ms) when several actions follow each other | M | S | Guess | The same, and it still has to be visible |
 | Better rule for "the page has settled" | M | M | Guess | bench/browser, "slow page" |

@@ -92,7 +92,17 @@ Set `GHOSTHANDS_MCP_URL` when Ghosthands uses another port.
   call `set_nickname` to choose a clearer one. A named token sets the name and colour itself and cannot be renamed; the
   agent shows as **verified**. Ghosthands shows the name in permission prompts, the activity list and on the agent's
   cursor, and gives each agent a colour.
-- **Permissions.** Granting happens per agent and per device, for **view** (screenshot, screen_state, ui_tree, find_element,
+- **Questions.** In **Settings**, **Agents and permissions** you choose for each token how much its agents ask. All
+  agents that use the shared token have the same level.
+  - **Ask** (the default) asks once per device or website and use, and before each risky step.
+  - **YOLO light** asks only before risky steps. When you don't answer within about 50 seconds, the agent is told to skip
+    that step and go on. You can also choose it in the question itself, with **Only ask before risky steps**.
+  - **YOLO** never asks. Use it with a separate account, PC or virtual device.
+
+  Risky steps are paying, deleting an account, wiping or flashing a device, deleting many things at once, changing
+  passwords or security settings, posting publicly and messaging people. You can take each one off the list. See
+  [Security](../security/) for what this can't promise.
+- **Permissions.** At the level Ask, granting happens per agent and per device, for **view** (screenshot, screen_state, ui_tree, find_element,
   wait_for_element, list_packages and logcat), **control** (input, launching apps, install_apk and clear_app_data) and a
   separate **clipboard** permission for reading and setting the phone's clipboard. A separate **files** permission covers
   reading and copying files on the phone, and **notifications** covers reading its notifications. Camera tools ask separately for
@@ -107,7 +117,7 @@ Set `GHOSTHANDS_MCP_URL` when Ghosthands uses another port.
 - **Read-only phones.** Open the control menu in the top bar and turn on **Read-only for agents**. Agents and scripts can then
   look at that phone's screen, but not touch it, use its camera or microphone, or change its clipboard and files. It
   stays on until you turn it off.
-- **Actions that need your click.** Pairing a new phone over Wi-Fi, copying a whole phone folder to the PC, rebooting out of fastboot and token or permission changes always need a click from you every time. Agents and scripts see these actions in MCP, the script API and the SDKs, but a call returns `needs_user` and opens a prompt in Ghosthands. These actions never get **Always allow**.
+- **Actions that need your click.** Pairing a new phone over Wi-Fi, copying a whole phone folder to the PC, rebooting out of fastboot and token or permission changes need a click from you every time. At the higher levels only pairing, choosing a folder and token or permission changes still do. Agents and scripts see these actions in MCP, the script API and the SDKs, but a call returns `needs_user` and opens a prompt in Ghosthands. These actions never get **Always allow**.
 - **Pause.** Press **Ctrl+Alt+P** or the Pause button to pause every agent at once, including remembered permissions.
   Calls are refused until you resume. Under **Settings**, **Agents and permissions** you can also pause one agent, limit
   it to chosen phones or disconnect it. See [Security](../security/).

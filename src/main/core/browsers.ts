@@ -1,9 +1,10 @@
-import type { AgentAction, AgentsState, RiskyKind } from "../../shared/agents.js";
+import type { AgentAction, AgentsState } from "../../shared/agents.js";
 import type { BrowserInput, BrowsersEvent, DialogQuestion, OpenBrowser, PageDialog } from "../../shared/browsers.js";
 import { HOLD_MS } from "../../shared/control.js";
+import type { RiskyKind } from "../../shared/levels.js";
 import type { AgentHub } from "../agents/hub.js";
 import type { AgentSession } from "../agents/identity.js";
-import { riskyButton } from "../agents/risky.js";
+import { riskyButton, sendButton } from "../agents/risky.js";
 import type { Action, Observation, ObserveRequest, StopStream } from "../drivers/contract.js";
 import type { BrowserDriver } from "../drivers/browser/driver.js";
 import { shortAddress } from "../drivers/browser/address.js";
@@ -44,7 +45,15 @@ interface LastPress {
 }
 
 const KIND = "browser";
-const RISKS = { buy: "it spends money", delete_account: "it deletes an account", erase: "it erases data" } as const;
+const RISKS: Readonly<Record<RiskyKind, string>> = {
+  buy: "it spends money",
+  delete_account: "it deletes an account",
+  erase: "it erases data",
+  delete_many: "it deletes many things at once",
+  security: "it changes a password or security setting",
+  post: "it posts something",
+  message: "it sends a message",
+};
 
 const MAX_PASTE = 100_000;
 
@@ -317,7 +326,8 @@ export class Browsers {
   /** Goes by the words on the button and around it. A key counts when it presses the button that has the focus. */
   private risk({ action, step }: StepContext): ReturnType<typeof riskyButton> {
     const presses = action.do === "click" || (action.do === "press" && (action.key === "Enter" || action.key === "Space"));
-    if (!presses || step.element === undefined || FIELDS.has(step.element.role)) return undefined;
+    if (!presses || step.element === undefined) return undefined;
+    if (FIELDS.has(step.element.role)) return action.do === "press" && action.key === "Enter" ? sendButton(step.around ?? []) : undefined;
     return riskyButton(step.element.name, step.around ?? []);
   }
 
@@ -341,19 +351,19 @@ export class Browsers {
     this.lastPress.set(target.id, { name: step.element?.name ?? "", around: step.around ?? [], ...(risk === undefined ? {} : { risk }) });
   }
 
-  private async confirm(context: StepContext): Promise<boolean | "pending"> {
+  private async confirm(context: StepContext): Promise<boolean | "pending" | "skipped"> {
     const { agent, step, target } = context;
     const session = this.agents.get(agent.id);
     const question = this.dialogQuestion(context);
     if (session !== undefined && question !== undefined) {
       const answer = await this.deps.hub.askForBrowserDialog(session, target.id, step.dialog?.id ?? "", step.scope ?? "", question);
-      return answer === "pending" ? "pending" : answer === "allow";
+      return answer === "pending" || answer === "skipped" ? answer : answer === "allow";
     }
     const risk = this.risk(context);
     if (session === undefined || risk === undefined) return false;
     const high = step.at !== undefined && step.size !== undefined && step.at.y < step.size.height / 2;
     const answer = await this.deps.hub.askForBrowserClick(session, target.id, { ...risk, app: step.scope ?? "", high });
-    return answer === "pending" ? "pending" : answer === "allow";
+    return answer === "pending" || answer === "skipped" ? answer : answer === "allow";
   }
 
   private draw({ agent, target, action, step }: StepContext): void {

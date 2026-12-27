@@ -91,6 +91,25 @@ answer later, the answer is remembered for the rest of the session and the next 
 for the same agent, device and capability share one prompt. A denied call is refused and recorded in the action log
 as failed.
 
+## Levels: Ask, YOLO light and YOLO
+
+You choose for each token how much its agents may do without a question. A level belongs to a token and not to a name,
+because an agent can choose its own name. Agents and scripts can't read or change levels. A token you remove or
+regenerate starts at **Ask** again. The shared token keeps its level.
+
+These hold at every level, also in YOLO:
+
+- Every action is drawn and logged. When a level let a risky step through, the log says so.
+- Pause, read-only phones and phone limits still count.
+- Pairing or connecting a new device and reading or changing tokens still need you.
+
+What the levels can't promise:
+
+- **Risky steps are found by their words,** in English, German, French and Spanish. A button with only a picture, another
+  language or unusual words gets through. So does a line break inside typed text that an app takes as "send".
+- **A website or message can hold instructions for the agent.** In YOLO nothing stops it from following them. Use a
+  separate account, PC or virtual device.
+
 ## The action log
 
 Every agent and script tool call is appended as one JSON line to `logs/actions.jsonl` in Ghosthands' app data folder:

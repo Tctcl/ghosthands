@@ -162,6 +162,7 @@ import {
   agentPhonesRequestSchema,
   removeAgentPermissionRequestSchema,
 } from "./agents/agent-controls.js";
+import { agentPolicyRequestSchema } from "./agents/levels.js";
 import type { TokenCipher } from "./agents/store.js";
 import type { ClientEnv, ClientPlatform, McpConnection } from "./clients/clients.js";
 import { actionLogInfo, clearActionLog } from "./action-log.js";
@@ -1866,6 +1867,12 @@ ipcMain.handle(IPC.agentPhones, (event, raw: unknown) => {
   if (!isTrusted(event)) return;
   const parsed = agentPhonesRequestSchema.safeParse(raw);
   if (parsed.success) hub.setAgentPhones(parsed.data.nickname, parsed.data.phones);
+});
+
+ipcMain.handle(IPC.agentPolicy, (event, raw: unknown) => {
+  if (!isTrusted(event)) return;
+  const parsed = agentPolicyRequestSchema.safeParse(raw);
+  if (parsed.success) hub.setAgentPolicy(parsed.data.name, parsed.data);
 });
 
 ipcMain.handle(IPC.phoneReadOnly, (event, raw: unknown) => {

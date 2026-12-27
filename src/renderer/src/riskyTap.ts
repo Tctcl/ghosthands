@@ -1,15 +1,20 @@
 import type { PermissionPrompt } from "../../shared/agents.js";
 import { appName, type AppNames } from "../../shared/app-names.js";
+import type { RiskyKind } from "../../shared/levels.js";
 
-const MEANING = {
+const MEANING: Readonly<Record<RiskyKind, string>> = {
   buy: "This looks like a button that spends money",
   delete_account: "This looks like a button that deletes an account",
   erase: "This looks like a button that erases the phone's data",
-} as const;
+  delete_many: "This looks like a button that deletes many things at once",
+  security: "This looks like a button that changes a password or security setting",
+  post: "This looks like a button that posts something",
+  message: "This looks like a button that sends a message",
+};
 
-const MEANING_ON_SITE = { ...MEANING, erase: "This looks like a button that erases data" } as const;
+const MEANING_ON_SITE: Readonly<Record<RiskyKind, string>> = { ...MEANING, erase: "This looks like a button that erases data" };
 
-/** The question before a tap that spends money or deletes something for good. */
+/** The question before a tap on the list of risky steps. */
 export function riskyTapCopy(prompt: PermissionPrompt, names: AppNames): { readonly title: string; readonly body: string } | undefined {
   if (prompt.tap === undefined) return undefined;
   const { kind, label, app } = prompt.tap;
@@ -38,8 +43,12 @@ export function dialogCopy(prompt: PermissionPrompt): { readonly title: string; 
   };
 }
 
-const DIALOG_RISK = {
+const DIALOG_RISK: Readonly<Record<RiskyKind, string>> = {
   buy: "It looks like OK spends money.",
   delete_account: "It looks like OK deletes an account.",
   erase: "It looks like OK erases data.",
-} as const;
+  delete_many: "It looks like OK deletes many things at once.",
+  security: "It looks like OK changes a password or security setting.",
+  post: "It looks like OK posts something.",
+  message: "It looks like OK sends a message.",
+};

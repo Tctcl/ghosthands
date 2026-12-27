@@ -158,6 +158,14 @@
   gap: var(--space-1);
 }
 
+.ac-level .segmented {
+  align-self: flex-start;
+}
+
+.ac-level p {
+  margin: 0;
+}
+
 .chip.ac-paused-chip {
   border-color: var(--lantern);
   color: var(--lantern);

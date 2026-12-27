@@ -7,10 +7,11 @@ import type {
   NamedTokenInfo,
   PersistentPermission,
 } from "../../../shared/agents.js";
+import { LEVEL_LABELS, policyFor } from "../../../shared/levels.js";
 import { deviceColorValue } from "../../../shared/looks.js";
 import { AgentClients } from "../AgentClients";
 import { McpServerSection, capabilityWords, presenceText } from "../AgentSections";
-import { AgentControlDetails, OwnPhoneControl, AgentPauseButton, StoredAgentControls } from "../agentcontrols";
+import { LevelControl, AgentControlDetails, OwnPhoneControl, AgentPauseButton, StoredAgentControls } from "../agentcontrols";
 import { Icon } from "../Icons";
 import { ScriptApiSettings } from "../SettingsPanels";
 import type { AgentsView } from "../useAgents";
@@ -362,8 +363,8 @@ export function AgentsPermissionsSettings({
     <div className="settings-section agents-settings">
       <div className="settings-action-row">
         <p className="small muted">
-          Agents connect over MCP with their own token. Permissions are asked the first time, unless you chose Always
-          allow.
+          Agents connect over MCP with their own token. Under Questions you choose how often each token's agents
+          ask.
         </p>
         <button
           type="button"
@@ -527,6 +528,7 @@ export function AgentsPermissionsSettings({
               colour, add an outside agent.
             </p>
           </div>
+          <LevelControl name={null} levels={state?.levels} />
         </li>
 
         {namedTokens.map((token) => {
@@ -605,6 +607,7 @@ export function AgentsPermissionsSettings({
                   </div>
                 ) : null}
               </div>
+              <LevelControl name={token.name} levels={state?.levels} />
               <OwnPhoneControl agent={token.name} given={state?.givenPhones ?? []} />
               {liveAgent !== undefined && state !== undefined && (
                 <div className="ac-agent-card-controls">
@@ -617,7 +620,7 @@ export function AgentsPermissionsSettings({
                   />
                 </div>
               )}
-              {liveAgent === undefined && (
+              {liveAgent === undefined && policyFor(state?.levels, token.name).level === "ask" && (
                 <AgentPermissionsBlock
                   agentName={token.name}
                   permissions={permissions}
@@ -639,6 +642,7 @@ export function AgentsPermissionsSettings({
               />
               <span className="agent-card-name">{agent.nickname}</span>
               <span className="agent-tag">Connected MCP</span>
+              {agent.level !== undefined && <span className="chip">{LEVEL_LABELS[agent.level]}</span>}
               {agent.paused === true && <span className="chip ac-paused-chip">Paused</span>}
               <span className="agent-card-status">{presenceText(agent.nickname, agents.activity, now)}</span>
               {agent.usage !== undefined && <span className="agent-card-status" title="Estimated. The agent's own thinking isn't in it.">{usageText(agent.usage)}</span>}
@@ -668,7 +672,7 @@ export function AgentsPermissionsSettings({
 
       <div className="settings-always-ask" role="note">
         <Icon name="shield" size="sm" />
-        <span>Flash, unlock and wipe always ask.</span>
+        <span>Pairing or connecting a new device and reading or changing tokens ask at every level.</span>
       </div>
 
       <p className="small muted">
@@ -694,8 +698,8 @@ export function AgentsPermissionsSettings({
       <div className="settings-card">
         <h3 className="label">Permission model</h3>
         <p className="small muted">
-          Ghosthands asks per agent, per device and per capability. The shared token and script API use the same
-          permission prompts. Every action is shown in the activity list.{" "}
+          At the level Ask, Ghosthands asks per agent, per device and per capability. Scripts follow the level of their
+          token. Every action is shown in the activity list.{" "}
           {namedTokenIds.size === 0 ? "Named tokens appear here once you add one." : ""}
         </p>
       </div>

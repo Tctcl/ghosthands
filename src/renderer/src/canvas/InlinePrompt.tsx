@@ -1,6 +1,6 @@
 import { useId, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import type { PermissionAnswer, PermissionPrompt } from "../../../shared/agents.js";
-import { permissionChoices } from "../permissionChoices";
+import { lightHint, permissionChoices } from "../permissionChoices";
 import { riskyTapCopy } from "../riskyTap";
 import { useAppNames } from "../useAppNames";
 import { toViewNormalized, type QuarterTurn } from "../../../shared/screen.js";
@@ -60,6 +60,7 @@ export function InlinePermissionPrompt({
 }) {
   const titleId = useId();
   const risky = riskyTapCopy(prompt, useAppNames(prompt.tap === undefined ? [] : [prompt.tap.app]));
+  const hint = lightHint(prompt);
   const promptRef = useRef<HTMLDivElement>(null);
   const [position, setPosition] = useState<{ readonly left: number; readonly top: number }>();
 
@@ -123,6 +124,7 @@ export function InlinePermissionPrompt({
         {promptTitle(prompt)}
       </p>
       {risky !== undefined && <p className="inline-prompt-body">{risky.body}</p>}
+      {hint !== undefined && <p className="inline-prompt-body">{hint}</p>}
       <div className="inline-prompt-actions">
         {permissionChoices(prompt).map((choice) => (
           <button

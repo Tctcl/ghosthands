@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { RiskyKind } from "./agents.js";
+import type { RiskyKind } from "./levels.js";
 
 export type DialogKind = "alert" | "confirm" | "beforeunload" | "prompt";
 

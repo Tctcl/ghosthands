@@ -15,6 +15,7 @@ import type {
 import type { QuestionReply } from "../shared/questions.js";
 import type { AcpAgentInfo, AcpEvent, AcpPromptResult, AcpStartResult } from "../shared/acp.js";
 import type { ControlSetRequest, ControlState } from "../shared/control.js";
+import type { AgentPolicy } from "../shared/levels.js";
 import {
   IPC,
   type ActionLogClearResult,
@@ -272,6 +273,9 @@ const api: GhosthandsApi = {
   },
   setAgentPhones: async (nickname: string, phones: readonly string[] | null) => {
     await ipcRenderer.invoke(IPC.agentPhones, { nickname, phones });
+  },
+  setAgentPolicy: async (name: string | null, { level, unasked }: AgentPolicy) => {
+    await ipcRenderer.invoke(IPC.agentPolicy, { name, level, unasked });
   },
   removeAgentPermission: async (request: RemoveAgentPermissionRequest) => {
     await ipcRenderer.invoke(IPC.agentPermissionRemove, request);

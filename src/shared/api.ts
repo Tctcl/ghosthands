@@ -45,6 +45,7 @@ import type { QuestionReply } from "./questions.js";
 import type { ScreenInfo } from "./screen.js";
 import type { ConnectActionOutcome, ConnectAdbInfo, ManualConnectInput, MdnsServicesResult, QrPairInput, QrPairResult, UsbDetectResult } from "./connect.js";
 import type { ControlSetRequest, ControlState } from "./control.js";
+import type { AgentPolicy } from "./levels.js";
 import type { DeviceHealth } from "./health.js";
 import type {
   GameForegroundResult,
@@ -409,6 +410,8 @@ export interface GhosthandsApi {
   setAgentPaused(nickname: string, paused: boolean): Promise<void>;
   /** Limits one agent to chosen phone serials, or null for all phones. */
   setAgentPhones(nickname: string, phones: readonly string[] | null): Promise<void>;
+  /** Sets how much the agents of a named token may do without a question, or those of the shared token with null. */
+  setAgentPolicy(name: string | null, policy: AgentPolicy): Promise<void>;
   /** Locks a phone so agents and scripts can look but not touch, or lifts that lock. */
   setPhoneReadOnly(serial: string, readOnly: boolean): Promise<void>;
   /** From the live view: pauses every agent and hides the view. */
@@ -757,6 +760,7 @@ export const IPC = {
   setPaused: "agents:pause",
   agentPause: "agents:agent-pause",
   agentPhones: "agents:agent-phones",
+  agentPolicy: "agents:agent-policy",
   phoneReadOnly: "agents:phone-read-only",
   phoneGive: "agents:phone-give",
   openFullApp: "live:open-full-app",

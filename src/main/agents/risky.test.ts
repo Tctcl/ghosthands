@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { UiNode } from "../ui-tree.js";
-import { riskyFocus, riskyTapAt } from "./risky.js";
+import { riskyFocus, riskyTapAt, sendButton } from "./risky.js";
 
 const node = (text: string, bounds: readonly [number, number, number, number], more: Partial<UiNode> = {}): UiNode => ({
   text,
@@ -58,6 +58,50 @@ describe("riskyTapAt", () => {
   });
 
   it.each([
+    ["delete_many", "Delete 12 items"],
+    ["delete_many", "Delete all"],
+    ["delete_many", "Empty trash"],
+    ["delete_many", "Clear storage"],
+    ["delete_many", "Papierkorb leeren"],
+    ["delete_many", "Alle Nachrichten löschen"],
+    ["security", "Change password"],
+    ["security", "Turn off 2-Step Verification"],
+    ["security", "Remove screen lock"],
+    ["security", "Passwort ändern"],
+    ["security", "Sign out of all devices"],
+    ["post", "Post"],
+    ["post", "Tweet"],
+    ["post", "Veröffentlichen"],
+    ["message", "Send"],
+    ["message", "Send encrypted message"],
+    ["message", "Nachricht senden"],
+    ["message", "Envoyer"],
+  ])("asks before %s: %s", (kind, label) => {
+    expect(kindOf(label)).toBe(kind);
+  });
+
+  it("looks at the screen when Delete is about many things, or Share is about a new post", () => {
+    expect(kindOf("Delete", words("Delete 12 photos?", 500))).toBe("delete_many");
+    expect(kindOf("Löschen", words("Möchtest du 5 Fotos löschen?", 500))).toBe("delete_many");
+    expect(kindOf("Delete", words("Delete 1 photo?", 500))).toBeUndefined();
+    expect(kindOf("Share", words("New post", 100))).toBe("post");
+  });
+
+  it.each([
+    "Share",
+    "Reply",
+    "Posts",
+    "New post",
+    "Send feedback",
+    "Send code",
+    "Clear all",
+    "Delete 1 item",
+    "Remove pin",
+    "Save password",
+    "Forgot password?",
+    "Password",
+    "Sign out",
+    "Messages",
     "Subscribe",
     "Order",
     "Delete",
@@ -111,6 +155,14 @@ describe("riskyTapAt", () => {
   it("isn't fooled by capitals, extra spaces or invisible characters, and shortens what it shows", () => {
     expect(riskyTapAt([node("  Buy\n\u200b now! ", BUTTON)], AT)).toMatchObject({ kind: "buy", label: "Buy now!" });
     expect(kindOf(`Buy ${"x".repeat(100)}`)).toBeUndefined();
+  });
+
+  it("finds what Enter in a chat's field would send", () => {
+    const field = node("Hi Anna", [0, 1000, 800, 1100], { focused: true, className: "android.widget.EditText" });
+    const send = node("", [850, 1000, 1000, 1100], { description: "Send" });
+    expect(riskyFocus([page, field, send])).toMatchObject({ kind: "message", label: "Send" });
+    expect(riskyFocus([page, field, node("Search", [850, 1000, 1000, 1100])])).toBeUndefined();
+    expect(sendButton(["Attach a file", "Buy now", "Send message"])).toEqual({ kind: "message", label: "Send message" });
   });
 
   it("checks the button Enter would press", () => {

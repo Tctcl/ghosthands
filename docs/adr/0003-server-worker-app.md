@@ -54,6 +54,17 @@ once, changing passwords or security settings, posting publicly and messaging pe
 owner can take entries off it, for one agent or for all (decided 2026-12-27).
 When nobody answers in YOLO light, that one step is skipped and the agent is told.
 
+**Built 2026-12-27 in today's app,** with these choices:
+
+- A level belongs to a token. An agent can choose its name, so a name proves nothing. All agents
+  with the shared token have one level. Levels per group of devices come with the server; until
+  then the phones an agent may use are limited separately.
+- Entries come off the list per token.
+- Risky steps are found by the words on a button. That misses some.
+- Before an agent clears an app's data it asks too. Scripts don't: the user wrote them.
+- "Ask" still means once per device or website and use. Once per task needs tasks first.
+- Recording doesn't exist yet. Browsers still need a panel that shows them, also in YOLO.
+
 **True at every level, because it doesn't limit the work:**
 
 - Everything is shown or recorded, and logged. Without a watcher, YOLO turns recording on.

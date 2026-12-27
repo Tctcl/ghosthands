@@ -19,6 +19,10 @@ interface Note {
   readonly by: string;
   readonly text: string;
 }
+/** Enter sends, as in most chats. */
+const CHAT = `<title>Chat</title><textarea aria-label="Message"></textarea><button>Send</button><p></p><script>
+document.querySelector("textarea").onkeydown = (event) => { if (event.key === "Enter") document.querySelector("p").textContent = "sent " + event.target.value; };
+</script>`;
 const notes: Note[] = [];
 const firstCookies: string[] = [];
 const log: { readonly phase: string; readonly agent?: string; readonly target?: string }[] = [];
@@ -46,7 +50,7 @@ beforeAll(async () => {
       firstCookies.push(new URL(request.url, "http://x").searchParams.get("as") ?? "");
     }
     response.setHeader("content-type", "text/html");
-    response.end(PAGE);
+    response.end(request.url === "/chat" ? CHAT : PAGE);
   });
   await new Promise<void>((resolve) => void server.listen(0, resolve));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -143,6 +147,8 @@ describe("a browser the user uses too", () => {
   const askedDialogs: DialogQuestion[] = [];
   let clipboard = "";
   let answer: "allow" | "deny" = "deny";
+  let clickAnswer: "allow" | "skipped" = "allow";
+  const askedClicks: string[] = [];
   let mine: Browsers;
   let id = "";
   const anna = Object.assign(createSession("anna"), { nickname: "anna" });
@@ -155,7 +161,10 @@ describe("a browser the user uses too", () => {
         assertAgentCanAct: () => undefined,
         hasSession: () => true,
         askForBrowser: async () => "allow",
-        askForBrowserClick: async () => "allow",
+        askForBrowserClick: async (_agent, _browser, tap) => {
+          askedClicks.push(`${tap.kind} ${tap.label}`);
+          return clickAnswer;
+        },
         askForBrowserDialog: async (_agent, _browser, _id, _site, question) => {
           askedDialogs.push(question);
           return answer;
@@ -288,6 +297,27 @@ describe("a browser the user uses too", () => {
     mine.input(id, { kind: "answer", dialog: shown()?.dialog?.id ?? "", accept: true });
     await free();
     expect((await mine.look(anna, id)).text).toContain('"ok true"');
+  });
+
+  it("asks before Enter sends a message, and tells the agent to go on when nobody answered", async () => {
+    const send = async () => {
+      await free();
+      const { stateId } = await mine.look(anna, id);
+      await mine.act(anna, id, stateId, [{ do: "goto", address: `${base}/chat` }]);
+      const seen = await mine.look(anna, id);
+      const field = seen.elements.find((element) => element.name === "Message")?.ref ?? 0;
+      askedClicks.length = 0;
+      return mine.act(anna, id, seen.stateId, [{ do: "fill", element: field, text: "hi" }, { do: "press", key: "Enter" }]);
+    };
+    clickAnswer = "skipped";
+    const skipped = await send();
+    expect(skipped.steps.map((step) => step.outcome)).toEqual(["done", "refused"]);
+    expect(JSON.stringify(skipped)).toContain("Nobody answered, so this was skipped: it sends a message");
+    expect(askedClicks).toEqual(["message Send"]);
+    expect((await mine.look(anna, id)).text).not.toContain("sent hi");
+    clickAnswer = "allow";
+    expect((await send()).steps.map((step) => step.outcome)).toEqual(["done", "done"]);
+    expect((await mine.look(anna, id)).text).toContain("sent hi");
   });
 
   it("asks the user before OK when the click before it was risky, and not otherwise", async () => {

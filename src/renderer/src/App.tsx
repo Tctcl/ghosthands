@@ -894,6 +894,8 @@ export function App() {
           onControlModeChange={(next) => {
             if (controlSerial !== undefined) control.setMode(controlSerial, next);
           }}
+          yoloAgents={(agents.state?.connected ?? []).filter((agent) => agent.level === "yolo").map((agent) => agent.nickname)}
+          onOpenLevels={openAgentSettings}
           agentUses={agentUses}
           onStopAgentUse={(serial) => void window.ghosthands.stopCamera(serial).catch(() => undefined)}
           combinedOn={combined.status !== "off"}

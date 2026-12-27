@@ -81,6 +81,7 @@ import type {
 } from "../../shared/switch.js";
 import { SWITCH_HOMEBREW_FIX_ID } from "../../shared/switch.js";
 import { inside, mapPoint, shotSize, type Point, type Size } from "../../shared/geometry.js";
+import { LEVEL_LABELS, type AgentPolicy, type RiskyKind } from "../../shared/levels.js";
 import type { DeviceHealth } from "../../shared/health.js";
 import { listDevices, type AdbRunner } from "../adb.js";
 import { DeviceHealthMonitor } from "../health.js";
@@ -214,6 +215,7 @@ import {
   type ScrollDirection,
 } from "./gestures.js";
 import { connectedAgents, nextSlot, slugNickname, uniqueNickname, type AgentSession } from "./identity.js";
+import { AgentLevels } from "./levels.js";
 import { riskyFocus, riskyTapAt, type RiskyTap } from "./risky.js";
 import { PermissionBroker, type Answer, type Capability, type CheckResult, type PermissionRequest } from "./permissions.js";
 import { waitForScreen } from "./screen-wait.js";
@@ -489,6 +491,8 @@ export interface HubDeps {
   readonly permissionStore?: PermissionStore;
   /** Per-agent pause and phone controls kept across reconnects and restarts. */
   readonly agentControls?: AgentControlStore;
+  /** How much the agents of each token may do without a question. */
+  readonly levels?: AgentLevels;
   /** Phones the user gave to one agent. */
   readonly givenPhones?: GivenPhones;
   /** Phones the user locked, so agents and scripts can look but not touch. */
@@ -1027,6 +1031,37 @@ interface PendingPrompt {
   readonly deviceName: string;
 }
 
+/** What a question is about: something on the user's list, something off it, or something no level lets through. */
+type AskedStep = RiskyKind | "other" | "always";
+
+/** Lets an agent in on another device, or hands the user a window to choose in. An agent can't do either for itself at any level. */
+const ALWAYS_CLICK: ReadonlySet<string> = new Set([
+  "wifi_pair",
+  "connect_qr_pair",
+  "connect_switch_wifi",
+  "rescue_choose_folder",
+  "switch_choose_folder",
+  "switch_choose_install_files",
+]);
+const ADDS_DEVICES: ReadonlySet<string> = new Set(["wifi_connect", "connect_manual"]);
+/** These replace what is on a device. */
+const OVERWRITES: ReadonlySet<string> = new Set([
+  "switch_sd_install",
+  "switch_copy_to_switch",
+  "switch_restore_saves",
+  "switch_install_homebrew",
+  "switch_network_install",
+  "switch_hbmenu_fix",
+  "doctor_fix",
+]);
+
+function stepOf(actionId: string, capability: Capability): AskedStep {
+  if (capability === "admin" || ALWAYS_CLICK.has(actionId)) return "always";
+  return OVERWRITES.has(actionId) ? "erase" : "other";
+}
+
+const USER: AgentSession = { id: "user", nickname: "you", slot: 1 };
+
 /** One click the agent needs. It stays open when the agent stops waiting, so a late answer still counts. */
 interface PendingConfirmation {
   readonly id: string;
@@ -1034,6 +1069,7 @@ interface PendingConfirmation {
   readonly key: string;
   readonly agentId: string;
   readonly agentName: string;
+  readonly step: AskedStep;
   answer?: { readonly allow: boolean; readonly at: number };
   wake: (() => void) | undefined;
 }
@@ -1043,6 +1079,17 @@ const WEB_PAGE_AGAIN_MS = 30_000;
 
 /** How long a click counts for an agent that wasn't waiting any more. */
 const LATE_CLICK_MS = 120_000;
+
+/** "skipped" when nobody answered and the agent should go on without this step. */
+type ClickAnswer = CheckResult | "skipped";
+
+function skippedMessage(what: string): string {
+  return `Nobody answered, so this step was skipped: ${what}. Don't look for another way to do it. Go on with the rest and say at the end what is missing.`;
+}
+
+function isScript(agent: AgentSession): boolean {
+  return agent.id.startsWith("script:") || agent.id.startsWith("named:");
+}
 
 /** Tools that tell the map what they do themselves. Every other one makes the last tap's result unclear. */
 /** Input that can get lost halfway when the connection to the phone drops. */
@@ -1088,6 +1135,7 @@ export class AgentHub {
   private readonly permissions: PermissionBroker;
   private readonly permissionStore: PermissionStore;
   private readonly agentControls: AgentControlStore;
+  private readonly levels: AgentLevels;
   private readonly phoneFiles: PhoneFiles;
   /** Running file actions by agent session id, so pause and disconnect stop their copies. */
   private readonly fileTransfers = new Map<string, Set<AbortController>>();
@@ -1172,6 +1220,7 @@ export class AgentHub {
         read: () => undefined,
         write: () => undefined,
       });
+    this.levels = deps.levels ?? new AgentLevels({ read: () => undefined, write: () => undefined });
     this.permissions = new PermissionBroker(
       (request) => {
         const session = this.findByNickname(request.agentId);
@@ -1221,8 +1270,10 @@ export class AgentHub {
       paused: this.paused,
       connected: connectedAgents(this.sessions.values()).map((agent) => {
         const control = this.agentControls.effective(agent.nickname);
+        const { level } = this.levels.policy(agent.verified === true ? agent.nickname : null);
         return {
           ...agent,
+          ...(level === "ask" ? {} : { level }),
           ...(control.paused ? { paused: true } : {}),
           ...(control.phones === null ? {} : { phones: [...control.phones] }),
         };
@@ -1234,6 +1285,7 @@ export class AgentHub {
       helpersWaiting: this.helpersWaiting(),
       permissions: this.permissionStore.list(),
       agentControls: this.agentControls.list(),
+      levels: this.levels.state(),
       givenPhones: this.deps.givenPhones?.list() ?? [],
       readOnlyPhones: this.deps.readOnly?.serials() ?? [],
       soundUses: [...this.soundUses],
@@ -1444,6 +1496,51 @@ export class AgentHub {
     const target = this.controlTarget(nickname);
     this.agentControls.setPhones(target, phones);
     this.pushState();
+  }
+
+  /** Only a named token has a level of its own. Every other agent has the shared token's. */
+  private policyOf(agent: AgentSession): AgentPolicy {
+    return this.levels.policy(agent.verified === true ? agent.nickname : null);
+  }
+
+  /** Sets how much the agents of a token may do, or of the shared token with null. Open questions it answers close. */
+  setAgentPolicy(name: string | null, policy: AgentPolicy): void {
+    if (name !== null && !this.tokenNames().includes(name)) return;
+    const before = this.levels.policy(name).level;
+    this.levels.set(name, policy);
+    if (before !== policy.level) {
+      this.record(USER, this.pcDevice(), "set_level", `set ${name ?? "agents with the shared token"} to ${LEVEL_LABELS[policy.level]}`, true);
+    }
+    for (const [id, entry] of Array.from(this.prompts.entries())) {
+      // A rescue question can be about connecting another device.
+      if (entry.request.capability === "admin" || entry.request.capability === "rescue") continue;
+      const askers = [...this.sessions.values()].filter((session) => session.nickname === entry.request.agentId);
+      if (askers.length === 0 || askers.some((session) => this.policyOf(session).level === "ask")) continue;
+      this.prompts.delete(id);
+      // The level answers from now on, so nothing is remembered for when it goes back to Ask.
+      this.permissions.forget(entry.request);
+      this.deps.send({ kind: "permissionDone", id });
+      entry.resolve("allow");
+    }
+    for (const entry of Array.from(this.confirmations.values())) {
+      const session = this.sessions.get(entry.agentId);
+      if (session !== undefined && !this.asksBefore(session, entry.step)) this.answerPermission(entry.id, "allow");
+    }
+    this.pushState();
+  }
+
+  private asksBefore(agent: AgentSession, step: AskedStep): boolean {
+    if (step === "always") return true;
+    const { level, unasked } = this.policyOf(agent);
+    if (level === "yolo") return false;
+    return step === "other" ? level === "ask" : !unasked.includes(step);
+  }
+
+  /** The user's answer to a use of a device or website, or the level's. */
+  private async mayUse(agent: AgentSession, serial: string, capability: Capability, tool?: string): Promise<CheckResult> {
+    const adds = capability === "admin" || (tool !== undefined && ADDS_DEVICES.has(tool));
+    if (!adds && this.policyOf(agent).level !== "ask") return "allow";
+    return this.permissions.check({ agentId: agent.nickname, serial, capability });
   }
 
   /** Removes one session, denied or always permission answer so the next call asks again. */
@@ -1675,6 +1772,13 @@ export class AgentHub {
       answer: decision === "deny" ? "denied" : "allowed",
       capability: entry.request.capability,
     });
+    if (decision === "yolo_light") {
+      const askers = [...this.sessions.values()].filter((session) => session.nickname === entry.request.agentId);
+      const names = new Set(askers.map((session) => (session.verified === true ? session.nickname : null)));
+      const [name] = names;
+      // A yes counts for this question alone when it isn't clear whose token it is about.
+      if (names.size === 1 && name !== undefined) this.setAgentPolicy(name, { ...this.levels.policy(name), level: "yolo_light" });
+    }
     if (decision === "always") {
       this.permissionStore.grant(
         entry.request.agentId,
@@ -1692,7 +1796,7 @@ export class AgentHub {
       entry.resolve("allow");
       return;
     }
-    entry.resolve(decision === "allow" ? "allow" : "deny");
+    entry.resolve(decision === "deny" ? "deny" : "allow");
   }
 
   /** Applies the user's answer or decline to an open ask_user question. */
@@ -1769,6 +1873,7 @@ export class AgentHub {
     }
     this.permissions.forgetAgent(normalized);
     this.permissionStore.revokeAgent(normalized);
+    this.levels.remove(normalized);
     this.pushState();
   }
 
@@ -1792,7 +1897,7 @@ export class AgentHub {
     this.assertNotPaused(agent);
     const device = await this.resolveDevice(serial, agent);
     this.assertPhoneWritable(agent, device, capability);
-    const answer = await this.permissions.check({ agentId: agent.nickname, serial: device.serial, capability });
+    const answer = await this.mayUse(agent, device.serial, capability);
     if (answer === "pending") {
       throw new AgentError("The user hasn't answered the permission prompt in Ghosthands yet. Wait a moment, then try again.");
     }
@@ -2946,7 +3051,7 @@ export class AgentHub {
   ): Promise<void> {
     this.assertNotPaused(agent);
     if (serial !== undefined) this.assertPhoneWritable(agent, this.pcDevice(serial), capability, actionId);
-    const answer = await this.askForClick(agent, JSON.stringify([actionId, serial, details]), {
+    const answer = await this.askForClick(agent, stepOf(actionId, capability), JSON.stringify([actionId, serial, details]), {
       serial: serial ?? "pc",
       deviceName: serial === undefined ? "this PC" : (this.names.get(serial) ?? serial),
       capability,
@@ -2956,17 +3061,29 @@ export class AgentHub {
     if (answer === "deny") {
       throw new AgentError(`The user did not approve ${title} for ${agent.nickname}.`);
     }
+    if (answer === "skipped") throw new AgentError(skippedMessage(title));
     throw new AgentError(
       `needs_user: ${title} needs a click from the user in Ghosthands (${actionId}). Ask the user to click it, then try again.`,
     );
   }
 
-  /** Shows a question that is never remembered, and waits a while for the click. */
+  /**
+   * Shows a question that is never remembered, and waits a while for the click. The agent's level can answer
+   * instead. In YOLO light the question closes when nobody answers, so the agent goes on with the rest.
+   */
   private async askForClick(
     agent: AgentSession,
+    step: AskedStep,
     request: string,
     prompt: Omit<PermissionPrompt, "id" | "agentName" | "slot" | "verified" | "needsUserClick">,
-  ): Promise<"allow" | "deny" | "pending"> {
+  ): Promise<ClickAnswer> {
+    if (!this.asksBefore(agent, step)) {
+      if (step !== "other") {
+        const device: Device = { serial: prompt.serial, state: "device", model: prompt.deviceName };
+        this.record(agent, device, "went_ahead", `went ahead without asking: ${prompt.requestTitle ?? "a step on the list"}`, true);
+      }
+      return "allow";
+    }
     const key = `${agent.id}\u0000${request}`;
     let entry = Array.from(this.confirmations.values()).find((open) => open.key === key);
     if (entry?.answer !== undefined && this.now().getTime() - entry.answer.at > LATE_CLICK_MS) {
@@ -2974,7 +3091,7 @@ export class AgentHub {
       entry = undefined;
     }
     if (entry === undefined) {
-      entry = { id: randomUUID(), key, agentId: agent.id, agentName: agent.nickname, wake: undefined };
+      entry = { id: randomUUID(), key, agentId: agent.id, agentName: agent.nickname, step, wake: undefined };
       this.confirmations.set(entry.id, entry);
       this.deps.send({
         kind: "permission",
@@ -3000,7 +3117,11 @@ export class AgentHub {
         };
       });
     }
-    if (asked.answer === undefined) return "pending";
+    if (asked.answer === undefined) {
+      if (step === "always" || this.policyOf(agent).level !== "yolo_light") return "pending";
+      this.dropConfirmation(asked.id);
+      return "skipped";
+    }
     // One click is for one time, also when the same call waited twice.
     if (!this.confirmations.delete(asked.id)) return "deny";
     return asked.answer.allow ? "allow" : "deny";
@@ -3012,12 +3133,12 @@ export class AgentHub {
   askForBrowser(agent: AgentSession, capability: "view" | "control", site: string | undefined): Promise<CheckResult> {
     const serial = site === undefined ? BROWSER_SERIAL : `${BROWSER_SERIAL}:${site}`;
     this.names.set(serial, site === undefined ? "browsers" : `${site} (browser)`);
-    return this.permissions.check({ agentId: agent.nickname, serial, capability });
+    return this.mayUse(agent, serial, capability);
   }
 
   /** Asks before one press of a button that spends money or deletes something for good. */
-  askForBrowserClick(agent: AgentSession, browser: string, tap: NonNullable<PermissionPrompt["tap"]>): Promise<CheckResult> {
-    return this.askForClick(agent, JSON.stringify(["browser", browser, tap.kind, tap.label, tap.app]), {
+  askForBrowserClick(agent: AgentSession, browser: string, tap: NonNullable<PermissionPrompt["tap"]>): Promise<ClickAnswer> {
+    return this.askForClick(agent, tap.kind, JSON.stringify(["browser", browser, tap.kind, tap.label, tap.app]), {
       serial: browser,
       deviceName: browser,
       capability: "control",
@@ -3028,8 +3149,8 @@ export class AgentHub {
   }
 
   /** Asks before an agent says OK to a dialog of a website, or enters something in one. */
-  askForBrowserDialog(agent: AgentSession, browser: string, id: string, site: string, dialog: DialogQuestion): Promise<CheckResult> {
-    return this.askForClick(agent, JSON.stringify(["dialog", browser, id, site, dialog]), {
+  askForBrowserDialog(agent: AgentSession, browser: string, id: string, site: string, dialog: DialogQuestion): Promise<ClickAnswer> {
+    return this.askForClick(agent, dialog.risk ?? "other", JSON.stringify(["dialog", browser, id, site, dialog]), {
       serial: browser,
       deviceName: browser,
       capability: "control",
@@ -3054,7 +3175,7 @@ export class AgentHub {
   }
 
   /**
-   * Asks before a tap that would buy something, delete an account or erase the phone. After the click the
+   * Asks before a tap that does something on the user's list, such as buying or posting. After the click the
    * screen is read again, so the user's yes is only ever used for the button they were asked about.
    */
   private async askIfRisky(
@@ -3067,7 +3188,11 @@ export class AgentHub {
     if (agent.id === "user" || screen === undefined) return;
     const risky = find(screen);
     if (risky === undefined) return;
-    const answer = await this.askForClick(agent, JSON.stringify(["tap", device.serial, display, risky.kind, risky.label, risky.app]), {
+    if (!this.asksBefore(agent, risky.kind)) {
+      this.record(agent, device, "went_ahead", `went ahead without asking: tap ${JSON.stringify(risky.label)}`, true, display);
+      return;
+    }
+    const answer = await this.askForClick(agent, risky.kind, JSON.stringify(["tap", device.serial, display, risky.kind, risky.label, risky.app]), {
       serial: device.serial,
       deviceName: displayName(device),
       capability: "control",
@@ -3078,6 +3203,7 @@ export class AgentHub {
     if (answer === "deny") {
       throw new AgentError(`The user said no to tapping ${button}. Nothing was tapped. Don't look for another way to do it. Ask the user how to go on.`);
     }
+    if (answer === "skipped") throw new AgentError(`${skippedMessage(`tapping ${button}`)} Nothing was tapped.`);
     if (answer === "pending") {
       throw new AgentError(`needs_user: tapping ${button} needs a click from the user in Ghosthands. Nothing was tapped. Tell the user, then make the same call again.`);
     }
@@ -5079,6 +5205,7 @@ export class AgentHub {
       "clear_app_data",
       { package: packageName },
       async (device) => {
+        await this.askBeforeClearing(agent, device, packageName);
         const output = await this.deps.runAdb(
           ["-s", device.serial, "shell", "pm", "clear", quoteForDeviceShell(packageName)],
           {
@@ -5094,6 +5221,25 @@ export class AgentHub {
         return device;
       },
     );
+  }
+
+  /** Scripts are written by the user, and test runs clear an app many times with nobody there. */
+  private async askBeforeClearing(agent: AgentSession, device: Device, packageName: string): Promise<void> {
+    if (agent.id === "user" || isScript(agent)) return;
+    const title = `delete everything ${packageName} stored on ${displayName(device)}`;
+    const answer = await this.askForClick(agent, "delete_many", JSON.stringify(["clear", device.serial, packageName]), {
+      serial: device.serial,
+      deviceName: displayName(device),
+      capability: "control",
+      requestTitle: title,
+    });
+    if (answer === "deny") throw new AgentError(`The user said no: ${title}. Nothing was deleted. Ask the user how to go on.`);
+    if (answer === "skipped") throw new AgentError(`${skippedMessage(title)} Nothing was deleted.`);
+    if (answer === "pending") {
+      throw new AgentError(`needs_user: ${title} needs a click from the user in Ghosthands. Nothing was deleted. Tell the user, then make the same call again.`);
+    }
+    this.assertGestureAllowed(agent, device);
+    this.assertAgentPhoneAllowed(agent, device.serial);
   }
 
   /** Reads the last N lines of logcat once; never streams forever. */
@@ -6049,7 +6195,7 @@ export class AgentHub {
     // The user never needs their own permission, for example when the window runs the device doctor.
     if (agent.id === "user") return;
     this.assertPhoneWritable(agent, device, capability, tool);
-    const answer = await this.permissions.check({ agentId: agent.nickname, serial: device.serial, capability });
+    const answer = await this.mayUse(agent, device.serial, capability, tool);
     if (answer === "pending") {
       throw new AgentError(
         `The user hasn't answered the permission prompt in Ghosthands yet. Wait a moment, then call ${tool} again.`,
@@ -6422,7 +6568,7 @@ export class AgentHub {
     picture?: Uint8Array,
   ): void {
     const actor =
-      agent.id === "user" ? "you" : agent.id.startsWith("script:") || agent.id.startsWith("named:") ? "script" : "agent";
+      agent.id === "user" ? "you" : isScript(agent) ? "script" : "agent";
     this.deps.usage?.({ kind: "action", actor, tool, ok });
     const id = randomUUID();
     const base: ActivityEntry = {

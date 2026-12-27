@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import { placeOf } from "../../shared/addresses.js";
 import type { PermissionAnswer, PermissionPrompt } from "../../shared/agents.js";
-import { permissionChoices } from "./permissionChoices";
+import { lightHint, permissionChoices } from "./permissionChoices";
 import { dialogCopy, riskyTapCopy } from "./riskyTap";
 import { useAppNames } from "./useAppNames";
 
@@ -34,6 +34,7 @@ export function PermissionDialog({
     dialog.addEventListener("keydown", onKeyDown);
     return () => dialog.removeEventListener("keydown", onKeyDown);
   }, []);
+  const hint = lightHint(prompt);
   const names = useAppNames(prompt.tap === undefined ? [] : [prompt.tap.app]);
   const { title, body } =
     riskyTapCopy(prompt, names) ??
@@ -59,6 +60,7 @@ export function PermissionDialog({
         {prompt.needsUserClick !== true && (
           <p className="small muted">Always allow remembers this {prompt.site === undefined ? "on this phone " : ""}until you revoke it in Settings under Agents and permissions.</p>
         )}
+        {hint !== undefined && <p className="small muted">{hint}</p>}
         <div className="dialog-actions">
           {permissionChoices(prompt).map((choice) => (
             <button

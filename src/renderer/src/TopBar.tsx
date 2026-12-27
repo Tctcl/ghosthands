@@ -146,6 +146,8 @@ export function TopBar({
   givenTo,
   onTakeBack,
   onReadOnlyChange,
+  yoloAgents,
+  onOpenLevels,
   agentUses,
   onStopAgentUse,
   combinedOn,
@@ -180,6 +182,9 @@ export function TopBar({
   readonly givenTo: string | undefined;
   readonly onTakeBack: () => void;
   readonly onReadOnlyChange: (readOnly: boolean) => void;
+  /** Connected agents that never ask. */
+  readonly yoloAgents: readonly string[];
+  readonly onOpenLevels: () => void;
   /** Cameras and microphones agents use right now. */
   readonly agentUses: readonly AgentUse[];
   readonly onStopAgentUse: (serial: string) => void;
@@ -406,6 +411,12 @@ export function TopBar({
           <Icon name="volume" />
         </button>
 
+        {yoloAgents.length > 0 && (
+          <button type="button" className="request-chip" title={`${yoloAgents.join(", ")} never asks first. Change it in Settings.`} onClick={onOpenLevels}>
+            <span className="dot" />
+            YOLO: {yoloAgents.length === 1 ? yoloAgents[0] : `${yoloAgents.length} agents`}
+          </button>
+        )}
         {agentUses.map((use) => (
           <button
             key={`${use.serial}-${use.agentName}`}

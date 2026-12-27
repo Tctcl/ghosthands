@@ -97,8 +97,8 @@ export interface HostRules {
   permission(question: PermissionQuestion): Promise<boolean | "pending">;
   /** What the action would do that needs a click each time, such as paying. */
   risk(context: StepContext): string | undefined;
-  /** Asks the user about exactly this action. */
-  confirm(context: StepContext, risk: string): Promise<boolean | "pending">;
+  /** Asks the user about exactly this action. "skipped" when nobody answered and the agent should go on without it. */
+  confirm(context: StepContext, risk: string): Promise<boolean | "pending" | "skipped">;
   /** A pane shows the target, or the user chose recorded mode for this agent and target. Looking needs it too. */
   watched(agent: HostAgent, target: TargetRef): boolean;
   /** Resolves when the user can see what is about to happen. */
@@ -605,6 +605,9 @@ export class DriverHost {
     if (risk !== undefined) {
       const answer = await unlessAborted(this.rules.confirm(context, risk), signal);
       if (answer === "pending") return PENDING;
+      if (answer === "skipped") {
+        return { outcome: "refused", reason: "permission", message: `Nobody answered, so this was skipped: ${risk}. Don't look for another way to do it. Go on with the rest and say at the end what is missing.` };
+      }
       if (!answer) return { outcome: "refused", reason: "permission", message: `The user did not allow this: ${risk}.` };
     }
     const meanwhile = blocked();

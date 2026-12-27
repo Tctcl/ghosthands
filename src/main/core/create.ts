@@ -56,6 +56,7 @@ import { nodeLooksFile, LookStore } from "../looks/store.js";
 import { HardwareIdentityResolver } from "../looks/identity.js";
 import { NamedTokenStore } from "../agents/named-tokens.js";
 import { AgentControlStore } from "../agents/agent-controls.js";
+import { AgentLevels } from "../agents/levels.js";
 import { PermissionStore } from "../agents/permission-store.js";
 import { TokenStore, type TokenCipher } from "../agents/store.js";
 import type { AppSettings } from "../../shared/settings.js";
@@ -591,6 +592,15 @@ export function createCore(deps: CoreDeps) {
     },
   });
 
+  const levelsFile = join(dataDir, "agent-levels.json");
+  const levels = new AgentLevels({
+    read: () => (existsSync(levelsFile) ? readFileSync(levelsFile, "utf8") : undefined),
+    write: (text) => {
+      mkdirSync(dataDir, { recursive: true });
+      writeFileSync(levelsFile, text, { encoding: "utf8", mode: 0o600 });
+    },
+  });
+
   const readOnlyFile = join(dataDir, "read-only-phones.json");
   const readOnlyPhones = new ReadOnlyPhones(
     {
@@ -699,6 +709,7 @@ export function createCore(deps: CoreDeps) {
     macros: macroStore,
     permissionStore,
     agentControls: agentControlStore,
+    levels,
     readOnly: readOnlyPhones,
     givenPhones,
     endSession: (session) => {

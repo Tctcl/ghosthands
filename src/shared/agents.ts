@@ -7,6 +7,7 @@ import type { Area } from "./adapters/schema.js";
 import type { ControlState } from "./control.js";
 import type { CursorLook } from "./cursors.js";
 import type { Point } from "./geometry.js";
+import type { AgentLevel, AgentLevelsState, RiskyKind } from "./levels.js";
 import type { QuestionPrompt } from "./questions.js";
 import type { Room } from "./rooms.js";
 import type { ScreenInfo } from "./screen.js";
@@ -25,6 +26,8 @@ export interface ConnectedAgent {
   readonly usage?: AgentUsage;
   /** True when a named token identifies this agent rather than a self-chosen nickname. */
   readonly verified?: boolean;
+  /** How much it may do without a question. Missing means Ask. */
+  readonly level?: AgentLevel;
   /** True when the user paused this agent in the window. */
   readonly paused?: boolean;
   /** Allowed phone serials when the user limited this agent; absent means all phones. */
@@ -93,7 +96,8 @@ export interface PersistentPermission {
   readonly created: string;
 }
 
-export type PermissionAnswer = "allow" | "deny" | "always";
+/** "yolo_light" also sets the level of the agent's token, so the next questions don't come. */
+export type PermissionAnswer = "allow" | "deny" | "always" | "yolo_light";
 
 export interface AgentListening {
   readonly agentName: string;
@@ -112,6 +116,8 @@ export interface AgentsState {
   readonly permissions: readonly PersistentPermission[];
   /** Per-agent pause and phone controls stored by nickname. */
   readonly agentControls: readonly AgentControl[];
+  /** How much the agents of each token may do without a question. */
+  readonly levels?: AgentLevelsState;
   /** Phones that belong to one agent. */
   readonly givenPhones?: readonly GivenPhone[];
   /** Serials of phones the user locked: agents and scripts can look, but not touch. */
@@ -172,9 +178,6 @@ export type AgentCapability =
   | "files"
   | "rescue"
   | "admin";
-
-/** What a tap that asks first would do: spend money, delete an account, or erase the phone's data. */
-export type RiskyKind = "buy" | "delete_account" | "erase";
 
 export interface PermissionPrompt {
   readonly id: string;

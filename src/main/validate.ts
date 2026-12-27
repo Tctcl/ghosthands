@@ -112,7 +112,7 @@ export const tokenNameSchema = z.string().min(1).max(64);
 export const namedTokenIdSchema = z.string().uuid();
 export const permissionAnswerSchema: z.ZodType<PermissionAnswer | boolean> = z.union([
   z.boolean(),
-  z.enum(["allow", "deny", "always"]),
+  z.enum(["allow", "deny", "always", "yolo_light"]),
 ]);
 export const questionReplySchema: z.ZodType<QuestionReply> = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("decline") }).strict(),
