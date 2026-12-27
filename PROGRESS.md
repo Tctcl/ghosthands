@@ -1,13 +1,13 @@
 # Progress
 
-**Summary (from the repo, 2026-12-21)**
-1. What: Ghosthands, an Electron desktop app that will let AI agents see and control Android devices through adb and scrcpy, and show the user everything they do.
+**Summary (from the repo, 2026-12-27)**
+1. What: Ghosthands, an Electron desktop app that lets AI agents see and control Android devices through adb and scrcpy, and shows the user everything they do.
 2. For: people who run AI agents (MCP clients) against Android phones or emulators and want to watch them; for now, anyone who wants to see and use a phone from their PC.
-3. Run: from source for now (Node 26.15.0, pnpm 12.29.0, `pnpm install`, `pnpm dev`), with adb from the Android platform tools or the in-app one-click download. Installers are configured for Windows 10, Windows 11 and Linux; the first release is pending.
-4. State: early. Built: screens, input, clipboard, agents over MCP, permissions, script API, SDKs (unpublished), macros, Use mode, one-click adb. Not built yet: installers (configured, first release pending), camera and audio mode, games mode, rooms/virtual displays, multi-phone grid.
+3. Run: from source (Node 26.15.0, pnpm 12.29.0, `pnpm install`, `pnpm dev`), or from the unsigned alpha installers (version 0.1.0-alpha.6 in `package.json`) built for Windows 10, Windows 11 and Linux.
+4. State: built, with phase 3 still testing. Built and tested with OBS on Windows 11: the Windows virtual camera and OBS output. Built, untested on real hardware: rooms (virtual displays), camera and audio mode, game controls, multi-phone grid and bulk macro runs, rescue, named tokens, always-allow permissions, QA tools, agent clipboard and the stdio bridge. Also built: macros, the script API and typed SDKs (unpublished). Planned: bootloader and recovery wizard for Pixels, the browser behind a flag, Nintendo Switch, desktop, more device kinds via drivers, post-1.0 rescue extras and the Ghosthands for Android app.
 5. License: MIT, Copyright 2026 Luke Hohlin (tctcl).
 
-## Website setup
+## History: website setup (2026-12-21)
 
 - Step 1 (site/, English): rewrote site/index.md (today vs not yet, docs links), added site/docs/install.md, getting-started.md, architecture.md, updated site/project.json links to the docs pages. Check: see step 4.
 - Step 2 (German pages): rewrote site/de/index.md, added site/de/docs/install.md, getting-started.md, architecture.md (du, German docs style). Check: see step 4.
@@ -16,7 +16,7 @@
 
 STOP.
 
-## Files
+### Files
 
 Created: PROGRESS.md, site/docs/install.md, site/docs/getting-started.md, site/docs/architecture.md, site/de/docs/install.md, site/de/docs/getting-started.md, site/de/docs/architecture.md.
 Changed: site/index.md, site/de/index.md, site/project.json, README.md, QUESTIONS.md.

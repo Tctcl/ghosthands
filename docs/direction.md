@@ -20,10 +20,11 @@ them, and you always watch, steer and can stop it. It is free and open source
 
 | Order | Device | State |
 | --- | --- | --- |
-| 1 | Android phones and emulators | In alpha |
-| 2 | Browser: your own Chrome tabs, and browsers Ghosthands starts | [Spike design](design/browser-driver.md) |
-| 3 | Desktop | Later |
-| 4 | Anything, through drivers people write themselves | After two built-in drivers fit the [contract](adr/0002-device-driver-contract.md) |
+| 1 | Android phones and emulators | In alpha; 1.0 is Android only |
+| 2 | Browser: your own Chrome tabs, and browsers Ghosthands starts | [Spike design](design/browser-driver.md); developed behind a flag |
+| 3 | Nintendo Switch | Code exists, off behind `SWITCH_ENABLED` |
+| 4 | Desktop | Later |
+| 5 | Anything, through drivers people write themselves | After two built-in drivers fit the [contract](adr/0002-device-driver-contract.md) |
 
 ## Two modes
 
@@ -35,7 +36,7 @@ them, and you always watch, steer and can stop it. It is free and open source
 | For | Most people | Agents that work while your PC is off |
 
 [ADR 0001](adr/0001-headless-core.md) describes the split. Local stays the
-default and needs no account and no server.
+default and needs no account and no server. The relay is self-hosted first.
 
 ## What "good" means
 

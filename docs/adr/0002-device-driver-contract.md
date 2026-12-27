@@ -1,6 +1,6 @@
 # ADR 0002: The device driver contract
 
-Status: **proposed**, 2026-12-27. Depends on [ADR 0001](0001-headless-core.md), step 1.
+Status: **accepted**, 2026-12-27. Depends on [ADR 0001](0001-headless-core.md), step 1.
 
 ## The name
 

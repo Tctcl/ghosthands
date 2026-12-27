@@ -232,7 +232,8 @@ for now.
   then the other device kinds below as later minors. There is no monolithic 2.0.
   The Switch code already in the tree stays — it is gated off by the
   `SWITCH_ENABLED` flag in `src/shared/features.ts` and turned on for its
-  release after testing on real hardware.
+  release after testing on real hardware. Note: the browser now goes first;
+  see 37.
 - **Devices after 1.0 (one per minor, each a launch):** Nintendo Switch on
   Atmosphere first (sys-botbase, SysDVR, automatic install and update of
   Atmosphere and Hekate from official releases; never sigpatches, key handling
@@ -240,7 +241,8 @@ for now.
   source and an input sink, with an optional UI tree: adb devices (TV, Quest,
   retro handhelds), PCs via a small device agent, PlayStation via chiaki-ng
   (separate process, AGPL), Xbox via Greenlight, 3DS, Vita, and HDMI capture
-  plus an RP2040 HID kit. Online-play automation carries a ban warning.
+  plus an RP2040 HID kit. Online-play automation carries a ban warning. Note:
+  the browser now goes first; see 37.
 - **Android feature release (a later 1.x): bootloader and recovery wizard for
   Pixels.** State check; unlock with a typed confirmation and a full-wipe
   warning; factory images after showing Google's terms; Magisk from official
@@ -255,17 +257,30 @@ for now.
 
 ## Gateway direction (2026-12-27)
 
-Raised by [docs/direction.md](docs/direction.md) and the two proposed ADRs.
+Raised by [docs/direction.md](docs/direction.md) and the two accepted ADRs.
 
-37. **Release order.** "Decided with Luke" above says 1.0 is Android only and the
-    Switch comes first after it. The new direction puts the browser next. **For
-    now:** 1.0 stays Android only, the browser is developed behind a flag, and the
-    Switch moves behind it. **Needs a yes**, because it replaces a decision.
-38. **Never hidden without a window.** ADR 0001 proposes "watched" as the default
-    and "recorded" as a choice per agent and device. **For now:** watched only.
-39. **Rules in AGENTS.md.** ADR 0001 lists the lines that would change. They stay
-    as they are until it is accepted.
-40. **Own Chrome tabs.** An extension limits an agent to tabs the user hands over,
-    but has to be published and maintained. **Lean:** extension.
-41. **Who runs the relay?** A public one costs money and carries responsibility,
-    even if it can't read the data. **Lean:** self-hosted first.
+37. **Resolved (2026-12-27):** 1.0 is Android only. Then the browser, developed
+    behind a flag, then the Nintendo Switch, then desktop, then drivers by others.
+    Original note: **Release order.** "Decided with Luke" above says 1.0 is
+    Android only and the Switch comes first after it. The new direction puts the
+    browser next. **For now:** 1.0 stays Android only, the browser is developed
+    behind a flag, and the Switch moves behind it. **Needs a yes**, because it
+    replaces a decision.
+38. **Resolved (2026-12-27):** watched is the default; recorded is opt-in per
+    agent and device and never the default; pause wins over both; a pane can join
+    at any time. Original note: **Never hidden without a window.** ADR 0001
+    proposes "watched" as the default and "recorded" as a choice per agent and
+    device. **For now:** watched only.
+39. **Rules in AGENTS.md.** ADR 0001 is accepted. It lists the lines that would
+    change; each line changes with the change that needs it.
+40. **Resolved (2026-12-27):** we build our own extension in this repo, loaded
+    unpacked during development and published when it is ready for users.
+    Chrome's remote debugging setting is only for the spike and internal tests,
+    never for users. Original note: **Own Chrome tabs.** An extension limits an
+    agent to tabs the user hands over, but has to be published and maintained.
+    **Lean:** extension.
+41. **Resolved (2026-12-27):** the relay is self-hosted first. A public relay is
+    a separate decision with its own ADR and security review, and nothing ships
+    with a relay before the relay's own ADR. Original note: **Who runs the
+    relay?** A public one costs money and carries responsibility, even if it
+    can't read the data. **Lean:** self-hosted first.

@@ -1,6 +1,6 @@
 # ADR 0001: A core without a window
 
-Status: **proposed**, 2026-12-27. No code moves before this is accepted.
+Status: **accepted**, 2026-12-27.
 
 ## Context
 
@@ -66,21 +66,22 @@ waits until `screencap` is measured and found too slow.
 
 ### Never hidden, without a window
 
-Today an agent can only act on a screen that is open in the window. Proposed
-rule for the core: **no action without a watcher or a recording the user chose.**
+Today an agent can only act on a screen that is open in the window. The rule
+for the core: **no action without a watcher or a recording the user chose.**
 
 - **Watched (default):** at least one pane is connected and showing the target.
   When the last one leaves, agents stop before their next action.
 - **Recorded:** the user turns it on for one agent on one device. Every action is
   recorded with a picture and can be played back, a pane can join at any time,
-  and anything that needs a click waits or fails. Never the default.
+  and anything that needs a click waits or fails. It is opt-in per agent and
+  device, and never the default.
 
-Pause is state in the core. It survives a restart, and losing the relay does not
-lift it.
+Pause is state in the core and wins over both. It survives a restart, and
+losing the relay does not lift it.
 
 ## Rules in AGENTS.md this would change
 
-Only after approval, in the change that needs it:
+The wording changes in the change that needs it:
 
 - "Only the main process runs adb or opens sockets" becomes "only the core".
 - "Screens start only when the user asks" stays, with the user's pane or a
@@ -99,11 +100,15 @@ Each one ships by itself and can be undone.
    the main process. A check fails the build if core code imports Electron. No
    change for users.
 2. **Protocol.** The app uses the core only through the typed messages.
-3. **Own process.** The core moves to a `utilityProcess`.
+3. **Own process.** The core moves to a `utilityProcess`. This comes after the
+   managed browser v0.
 4. **Without a window.** A command that starts the core alone, then Docker.
-5. **Relay and pairing.** Needs its own ADR and a security review.
+5. **Relay and pairing.** The relay is self-hosted first. A public relay is a
+   separate decision with its own ADR and security review. Nothing ships with a
+   relay before the relay's own ADR.
 
-Browser work can start after step 1.
+Browser work can start after step 1. Screenshots through `adb exec-out
+screencap` are fine for now.
 
 ## Alternatives
 

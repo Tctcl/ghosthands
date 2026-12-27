@@ -94,4 +94,6 @@ site/           the project page on tctcl.de (Markdown only)
   PR titles. commitlint checks commits, CI checks PR titles.
 - PRs are rebase-merged. Keep each commit meaningful.
 - Versions and CHANGELOG.md come from release-please. Don't edit them by hand.
-- **No commits, pushes or releases unless explicitly asked.**
+- **Local commits on work branches are always fine. Pushing, and merging to
+  main, need sign-off from the orchestrator. No releases unless explicitly
+  asked.**

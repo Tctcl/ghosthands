@@ -1,6 +1,6 @@
 # Browser driver: spike design
 
-Status: **proposed**, 2026-12-27. Nothing built. Follows the
+Status: **accepted as the plan for the spike**, 2026-12-27. Nothing built. Follows the
 [driver contract](../adr/0002-device-driver-contract.md).
 
 The spike answers one question: can an agent use a browser with fewer calls and
@@ -12,7 +12,7 @@ tokens than Playwright MCP, while every action is checked and drawn?
 | --- | --- | --- |
 | Started by | Ghosthands, with its own profile | You |
 | Signed in as | Nobody, until you sign in there | You |
-| Connection | `--remote-debugging-pipe` | To be decided, see below |
+| Connection | `--remote-debugging-pipe` | Our own extension |
 | Closed at the end | Yes | Never |
 | In the spike | First | Second |
 
@@ -31,8 +31,10 @@ which leaves two ways:
 | Reach | Only tabs you hand over | The whole browser |
 | Work for us | An extension, its store review, a safe link to the core | Little |
 
-**Lean: the extension**, because "this tab, not my bank" is the promise we make.
-The setting may serve inside the spike to test the driver, but not for users.
+**Decision: we build our own extension** in this repo, loaded unpacked during
+development and published when it is ready for users, because "this tab, not my
+bank" is the promise we make. Chrome's remote debugging setting is only for the
+spike and internal tests, never for users.
 
 ## Observing
 

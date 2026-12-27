@@ -180,10 +180,12 @@ Then the agent works on the **main screen** instead, and the UI says so.
 ### As built (phase 3)
 
 - **Endpoint:** `http://127.0.0.1:47110/mcp` (`GHOSTHANDS_MCP_PORT` changes
-  the port). Stateless Streamable HTTP: each request gets a fresh MCP server
-  bound to the agent its token belongs to. Before that, the request must name
-  `127.0.0.1` or `localhost` as its Host (DNS rebinding), carry no `Origin`
-  header (no web pages) and carry a known bearer token.
+  the port). Stateful Streamable HTTP: `initialize` creates a session bound to
+  the token's identity; later requests carry `Mcp-Session-Id`; idle sessions
+  end after two hours; at most 64 sessions stay open (the longest idle is
+  evicted first). Before that, the request must name `127.0.0.1` or `localhost`
+  as its Host (DNS rebinding), carry no `Origin` header (no web pages) and carry
+  a known bearer token.
 - **Tokens:** "Add an agent" creates `gh_` + 32 random bytes, shows it once
   with a ready Claude Code command and JSON, and stores only its SHA-256 in
   `agents.json` in the app's data folder.
@@ -440,7 +442,7 @@ with the macro list.
 | later | Windows virtual camera (DirectShow filter on Windows 10 and 11) | built, tested with OBS on Windows 11 |
 | later | Game tools for agents                                                                    | built, untested on real hardware |
 | 1.1   | Bootloader and recovery wizard for Pixels                                                | planned       |
-| 2.0   | More device kinds via drivers                                                            | planned       |
+| after 1.0 | Browser behind a flag, Nintendo Switch, desktop, then more device kinds via drivers | planned       |
 | post-1.0 | Rescue extras and Ghosthands for Android on-device app                                | planned       |
 
 ### Roadmap
@@ -452,8 +454,9 @@ with the macro list.
   of a signed OTA on locked phones keeping data, and factory flash without
   wipe on unlocked phones. Agents read state only. Every flash, unlock or wipe
   needs a user click every time, never always-allow.
-- **2.0: more device kinds via drivers.** Each driver provides a video source
-  and an input sink, with an optional UI tree:
+- **After 1.0: browser behind a flag, then Nintendo Switch, desktop, then more
+  device kinds via drivers.** Each driver provides a video source and an input
+  sink, with an optional UI tree:
   - adb devices: Android TV, Meta Quest, retro handhelds.
   - PCs via a small device agent.
   - PlayStation via chiaki-ng as a separate process (AGPL).
