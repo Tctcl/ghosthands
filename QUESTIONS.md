@@ -284,9 +284,20 @@ Raised by [docs/direction.md](docs/direction.md) and the two accepted ADRs.
     with a relay before the relay's own ADR. Original note: **Who runs the
     relay?** A public one costs money and carries responsibility, even if it
     can't read the data. **Lean:** self-hosted first.
-42. **Using a managed browser yourself.** You can watch it but not click or type in
-    it, so nobody can sign in there. **For now:** watching only.
-43. **Addresses in the home network.** An agent may open a router or a local server
-    after you allow that site. **For now:** allowed with the normal question.
-44. **Real-browser tests in CI.** They need Chrome on the runner and take about
-    half a minute. **For now:** run by hand with `pnpm test:browser`.
+42. **Using a managed browser yourself.** Decided 2026-12-27: users must be able to
+    click and type in it, because nobody can sign in there otherwise. Doing so takes
+    over and pauses the agent, as on a phone. Planned right after the benchmark,
+    together with attaching own tabs. Open until it is built.
+43. **Resolved (2026-12-27):** private addresses (10.0.0.0/8, 172.16.0.0/12,
+    192.168.0.0/16) open only after the normal question per site, which shows the
+    exact address, without wildcards. This computer (localhost, 127.0.0.0/8, ::1)
+    and link-local addresses (169.254.0.0/16, fe80::/10) are always blocked. IPv6
+    addresses in fc00::/7 can be a home network, so they count as one. Original
+    note: **Addresses in the home network.** An agent may open a router or a local
+    server after you allow that site.
+44. **Launch checklist: real-browser tests in CI.** Decided 2026-12-27: needed before
+    the first release with the browser, as a job with Chrome on the runner, for each
+    pull request or nightly. **For now:** run by hand with `pnpm test:browser`.
+45. **Saying yes to a page's question.** Ghosthands answers `confirm` with Cancel, so
+    an agent can't finish a task that needs OK. **Lean:** hand the question to the
+    agent, and let the user decide when the button before it was risky.

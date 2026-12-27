@@ -143,6 +143,7 @@ sketch above, and what it left open:
 | After `unknown` | All state ids of that target end, for every agent | Nobody knows what the target looks like |
 | `ObserveRequest.find`, `.picture` | New, with the browser driver | Searching a long page, and a picture only on request |
 | `Observation.events`, `.settled`, `.picture` | New, with the browser driver | Dialogs, new tabs, downloads and file choosers; whether the wait ended by itself or at its limit |
+| `StepResult.scrolled` | New, with the benchmark | Finding an element can scroll the view before `onStep`. The log says so, also when nothing was sent |
 | `"pending"` from the permission rules | New, with the browser driver | The user hasn't answered yet. The batch is held and the agent makes the same call again |
 | Looking | Also needs a watcher, and stops on pause | One rule for looking and acting. Watched includes recorded mode, so a core without a window can look where the user chose a recording |
 

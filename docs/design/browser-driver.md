@@ -147,7 +147,9 @@ at the same success rate.
 
 ## As built (2026-12-27)
 
-Managed browsers only. Your own tabs, the extension and the benchmark are not built.
+Managed browsers only. Your own tabs and the extension are not built. The first
+half of the benchmark, without a model, is in [bench/browser](../../bench/browser/README.md)
+with its [results](../research/browser-benchmark-2026-12-27.md).
 
 **Turn it on.** Set `GHOSTHANDS_BROWSER=1` before the app starts. It finds Chrome,
 Edge or Chromium by itself; `GHOSTHANDS_BROWSER_PATH` picks another one. From the repo:
@@ -178,8 +180,8 @@ browser sends to Ghosthands, not what the agent reads.
 | Point | As built | Why |
 | --- | --- | --- |
 | Form of an action | `{ "do": "click", "element": 3 }` | The contract's form |
-| `select` | Sets the option by a script in the isolated world and fires `input` and `change` | The open list of a `<select>` is a window of the system that input events don't reach reliably |
-| Scrolling to an element | Before the user is asked | The check needs its place on the screen |
+| `select` | Sets the option by a script in the isolated world and fires `input` and `change` | **The one action that isn't an input event.** The open list of a `<select>` lies outside the page. If real sites refuse such events, it will be done with the keyboard |
+| Scrolling to an element | Before the user is asked, and noted in the log (`scrolled`) also when nothing was sent | The check needs its place on the screen |
 | Text | Each line has a number too | Many pages use plain text as buttons |
 | Change counter | Doesn't count style and class changes | Animations would make every state old |
 | Watched | The panel checks that nothing covers it | An agent behind the setup page would act unseen |
@@ -192,7 +194,12 @@ browser sends to Ghosthands, not what the agent reads.
   downloads are blocked and file choosers are cancelled. The agent is told each time.
 - No shortcuts with Ctrl or Cmd. Ctrl+V would paste your clipboard.
 - A site is its exact host and port, so `www.` and other subdomains ask again.
-- Addresses in your own network can be opened, after the same question per site.
+- Addresses in your own network can be opened, after the same question per site. The
+  question shows the exact address and says that it is in your network when the
+  address shows it.
+- This computer and link-local addresses never open. The browser itself can't resolve
+  them, which covers redirects, frames and scripts. A name that secretly leads there
+  gets its request through, but the agent never sees the answer.
 - Secret fields are found by type, `autocomplete` and name. A field that hides its
   purpose is not found.
 - Risky buttons are found by their words. A button without words is not found.

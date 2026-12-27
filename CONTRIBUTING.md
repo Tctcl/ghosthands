@@ -35,6 +35,9 @@ gates on every pull request.
 Chromium on your computer. Run it when you change `src/main/drivers`. It isn't
 part of the hook or CI. `GHOSTHANDS_BROWSER_PATH` picks the browser.
 
+[bench/browser](bench/browser/README.md) compares the browser driver with
+Playwright MCP.
+
 ## Code and design
 
 Read [AGENTS.md](AGENTS.md) for the project rules: Electron security settings,
