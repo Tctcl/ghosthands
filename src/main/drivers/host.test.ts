@@ -260,7 +260,8 @@ describe("DriverHost", () => {
       await host.takeOver(TAB);
       expect(outcomes(await host.act(ANNA, TAB, stateId, [ENTER]))).toEqual(["held"]);
       host.handBack(TAB);
-      expect(outcomes(await host.act(ANNA, TAB, stateId, [ENTER]))).toEqual(["done"]);
+      expect((await host.act(ANNA, TAB, stateId, [ENTER])).stopped?.reason).toBe("stale");
+      expect(outcomes(await host.act(ANNA, TAB, (await look()).stateId, [ENTER]))).toEqual(["done"]);
     });
 
     it("gives the lease to another agent after a quiet time", async () => {

@@ -1,7 +1,7 @@
 import { PassThrough } from "node:stream";
 import { describe, expect, it } from "vitest";
 import { refusedAddress, shortAddress, siteOf } from "./address.js";
-import { parseKey } from "./keys.js";
+import { parseKey, userKey } from "./keys.js";
 import { browserArgs, findBrowser } from "./launch.js";
 import { CdpPipe, ConnectionLost, type CdpEvent } from "./pipe.js";
 import { changesText, flatten, fullText, isSecretField, lineOf, ranges, type AxNode, type Item } from "./snapshot.js";
@@ -42,17 +42,18 @@ describe("addresses", () => {
 
 describe("starting a browser", () => {
   it("uses the pipe, an own profile and keeps the browser's protection on", () => {
-    const args = browserArgs("C:/profile");
+    const args = browserArgs("C:/profile", 4711);
     expect(args).toContain("--remote-debugging-pipe");
     expect(args).toContain("--user-data-dir=C:/profile");
     expect(args.join(" ")).not.toMatch(/remote-debugging-port|no-sandbox|disable-web-security|bypass-csp|site-isolation/);
   });
 
-  it("blocks this computer for everything a page loads, except in tests", () => {
-    const rules = (args: string[]): string => args.find((arg) => arg.startsWith("--host-resolver-rules")) ?? "";
-    expect(rules(browserArgs("p"))).toContain("MAP 127.* ~NOTFOUND");
-    expect(rules(browserArgs("p"))).toContain("MAP localhost ~NOTFOUND");
-    expect(rules(browserArgs("p", { thisComputer: true }))).not.toContain("127.*");
+  it("leaves no way to the network but the gate", () => {
+    const args = browserArgs("p", 4711);
+    expect(args).toContain("--proxy-server=socks5://127.0.0.1:4711");
+    // Without this, browsers send addresses of this computer around the proxy.
+    expect(args).toContain("--proxy-bypass-list=<-loopback>");
+    expect(args).toContain("--host-resolver-rules=MAP * ~NOTFOUND,EXCLUDE 127.0.0.1");
   });
 
   it("takes the chosen browser or the first one that is installed", () => {
@@ -140,10 +141,15 @@ describe("the list of a page", () => {
     expect(lineOf(item(4, { name: 'x"\n9 button "Pay' }))).not.toContain("\n");
   });
 
-  it("cuts long pages and says how much is missing", () => {
-    const { text, shown } = fullText(Array.from({ length: 1000 }, (_, index) => item(index + 1)));
-    expect(shown).toHaveLength(300);
-    expect(text).toContain("700 more are not shown");
+  it("opens with 60 lines or about 600 tokens, says how much is missing, and lists all on request", () => {
+    const items = Array.from({ length: 1000 }, (_, index) => item(index + 1));
+    const { text, shown } = fullText(items);
+    expect(shown).toHaveLength(60);
+    expect(text).toContain("… 940 more. Look with find to search them, or with all to list them.");
+    expect(fullText(items, true).shown).toHaveLength(1000);
+    const wordy = items.map((one) => ({ ...one, name: "x".repeat(200) }));
+    expect(fullText(wordy).text.length).toBeLessThan(2_400);
+    expect(fullText(wordy, true).text.length).toBeLessThan(40_200);
   });
 
   it("tells only what is new, different or gone", () => {
@@ -161,5 +167,17 @@ describe("keys", () => {
     expect(parseKey("Shift+Tab")).toMatchObject({ key: "Tab", shift: true });
     expect(parseKey("ü")).toMatchObject({ text: "ü" });
     for (const key of ["Control+V", "Ctrl+v", "Meta+V", "F12", "toString", "Shift+a", ""]) expect(parseKey(key)).toBeUndefined();
+  });
+
+  it("lets the user type anything, with AltGr too, and edit, but not use the browser's own shortcuts", () => {
+    const key = (name: string, modifiers = 0) => userKey({ kind: "key", action: "down", key: name, code: "", keyCode: 0, modifiers, repeat: false });
+    expect(key("ü")).toMatchObject({ text: "ü" });
+    expect(key("@", 3)).toMatchObject({ text: "@", key: { modifiers: 0 } });
+    expect(key("Enter")).toMatchObject({ text: "\r" });
+    expect(key("a", 2)).toMatchObject({ command: "selectAll" });
+    expect(key("Z", 2 | 8)).toMatchObject({ command: "redo" });
+    expect(key("ArrowLeft", 2)).toMatchObject({ key: { modifiers: 2 } });
+    for (const other of ["v", "c", "t", "w"]) expect(key(other, 2)).toBeUndefined();
+    expect(key("F12")).toBeUndefined();
   });
 });

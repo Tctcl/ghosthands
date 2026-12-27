@@ -131,41 +131,50 @@ export function elementOf(item: Item): Element {
   };
 }
 
-const MAX_LINES = 300;
-const MAX_TEXT = 24_000;
+/** What an answer may hold. About 600 tokens are enough to see what kind of page it is. */
+const SHORT = { lines: 60, text: 2_200 } as const;
+const WHOLE_PAGE = { lines: Infinity, text: 40_000 } as const;
 
 /** The first lines that fit. */
-export function cut(items: readonly Item[]): { readonly shown: readonly Item[]; readonly missing: number } {
+export function cut(items: readonly Item[], whole = false): { readonly shown: readonly Item[]; readonly missing: number } {
+  const limit = whole ? WHOLE_PAGE : SHORT;
   let length = 0;
   let count = 0;
   for (const item of items) {
     length += lineOf(item).length + 1;
-    if (count === MAX_LINES || length > MAX_TEXT) break;
+    if (count === limit.lines || length > limit.text) break;
     count += 1;
   }
   return { shown: items.slice(0, count), missing: items.length - count };
 }
 
-const more = (missing: number): string[] =>
-  missing === 0 ? [] : [`${missing} more are not shown. Look with find to search all of them.`];
+const more = (missing: number, whole: boolean): string[] =>
+  missing === 0 ? [] : [`… ${missing} more. Look with find to search them${whole ? "" : ", or with all to list them"}.`];
 
-export function fullText(items: readonly Item[]): { readonly text: string; readonly shown: readonly Item[] } {
-  const { shown, missing } = cut(items);
-  return { text: [...shown.map(lineOf), ...more(missing)].join("\n"), shown };
+export interface Listed {
+  readonly text: string;
+  readonly shown: readonly Item[];
+  /** How long it would be without the limit. */
+  readonly length: number;
+}
+
+const lengthOf = (items: readonly Item[]): number => items.reduce((sum, item) => sum + lineOf(item).length + 1, 0);
+
+export function fullText(items: readonly Item[], whole = false): Listed {
+  const { shown, missing } = cut(items, whole);
+  return { text: [...shown.map(lineOf), ...more(missing, whole)].join("\n"), shown, length: lengthOf(items) };
 }
 
 /** What is new, different or gone since the agent last looked. */
-export function changesText(
-  before: ReadonlyMap<number, string>,
-  items: readonly Item[],
-): { readonly text: string; readonly shown: readonly Item[] } {
+export function changesText(before: ReadonlyMap<number, string>, items: readonly Item[], whole = false): Listed {
   const changed = items.filter((item) => before.get(item.ref) !== lineOf(item));
   const now = new Set(items.map((item) => item.ref));
   const gone = [...before.keys()].filter((ref) => !now.has(ref));
-  const { shown, missing } = cut(changed);
-  const lines = [...shown.map(lineOf), ...more(missing)];
-  if (gone.length > 0) lines.push(`gone: ${ranges(gone)}`);
-  return { text: lines.length === 0 ? "Nothing changed." : lines.join("\n"), shown };
+  const { shown, missing } = cut(changed, whole);
+  const lines = [...shown.map(lineOf), ...more(missing, whole)];
+  const goneLine = gone.length === 0 ? "" : `gone: ${ranges(gone)}`;
+  if (goneLine !== "") lines.push(goneLine);
+  return { text: lines.length === 0 ? "Nothing changed." : lines.join("\n"), shown, length: lengthOf(changed) + goneLine.length };
 }
 
 /** 4, 7-9 */

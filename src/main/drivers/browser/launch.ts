@@ -3,18 +3,12 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import type { Readable, Writable } from "node:stream";
-import { BLOCKED_HOSTS, BLOCKED_PLACES } from "./address.js";
+import { Gate, type TestAllowance } from "./gate.js";
 import { CdpPipe, type Cdp } from "./pipe.js";
-
-/** For tests and the benchmark, whose pages come from this computer. The app never sets any of it. */
-export interface TestAllowance {
-  readonly thisComputer?: boolean;
-  /** Names and the IP address they lead to. */
-  readonly names?: Readonly<Record<string, string>>;
-}
 
 export interface RunningBrowser {
   readonly cdp: Cdp;
+  readonly gate: Pick<Gate, "allow" | "failures" | "problemSince">;
   readonly thisComputer: boolean;
   close(): Promise<void>;
   /** For quitting: ends it without waiting. */
@@ -52,11 +46,7 @@ function candidates({ platform, programFolders }: BrowserPlaces): string[] {
 export const VIEW = { width: 1280, height: 800 } as const;
 
 /** Web security, the sandbox and CSP stay as the browser ships them. */
-export function browserArgs(profile: string, { thisComputer = false, names = {} }: TestAllowance = {}): string[] {
-  const rules = [
-    ...[...BLOCKED_HOSTS, ...(thisComputer ? [] : BLOCKED_PLACES)].map((host) => `MAP ${host} ~NOTFOUND`),
-    ...Object.entries(names).map(([name, address]) => `MAP ${name} ${address}`),
-  ];
+export function browserArgs(profile: string, gatePort: number): string[] {
   return [
     // Only the process that started the browser can use the pipe. A port would let any local program in.
     "--remote-debugging-pipe",
@@ -69,7 +59,13 @@ export function browserArgs(profile: string, { thisComputer = false, names = {} 
     "--disable-extensions",
     "--disable-sync",
     "--mute-audio",
-    `--host-resolver-rules=${rules.join(",")}`,
+    // Everything goes through the gate, also what browsers usually send to this computer directly.
+    `--proxy-server=socks5://127.0.0.1:${gatePort}`,
+    "--proxy-bypass-list=<-loopback>",
+    // The browser looks up nothing itself, so what would go around the gate has nowhere to go.
+    "--host-resolver-rules=MAP * ~NOTFOUND,EXCLUDE 127.0.0.1",
+    // Calls between browsers would go around the gate. Edge ignores this.
+    "--webrtc-ip-handling-policy=disable_non_proxied_udp",
     "about:blank",
   ];
 }
@@ -92,7 +88,8 @@ export async function removeOldProfiles(folder: string): Promise<void> {
 export async function launchBrowser(path: string, profiles: string, allowance: TestAllowance = {}): Promise<RunningBrowser> {
   mkdirSync(profiles, { recursive: true });
   const profile = mkdtempSync(join(profiles, "profile-"));
-  const child = spawn(path, browserArgs(profile, allowance), { stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"], windowsHide: true });
+  const gate = await Gate.open(allowance);
+  const child = spawn(path, browserArgs(profile, gate.port), { stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"], windowsHide: true });
   const exited = new Promise<void>((resolve) => {
     child.once("exit", () => resolve());
     child.once("error", () => resolve());
@@ -100,11 +97,13 @@ export async function launchBrowser(path: string, profiles: string, allowance: T
   const cdp = new CdpPipe(child.stdio[3] as Writable, child.stdio[4] as Readable);
   const gone = exited.then(async () => {
     cdp.end();
+    gate.close();
     await removeProfile(profile);
   });
   const within = (ms: number): Promise<unknown> => new Promise((resolve) => void setTimeout(resolve, ms).unref());
   const browser: RunningBrowser = {
     cdp,
+    gate,
     thisComputer: allowance.thisComputer === true,
     kill: () => void child.kill(),
     close: async () => {

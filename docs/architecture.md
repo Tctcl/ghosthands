@@ -68,7 +68,8 @@ The first real one is the browser driver, off unless `GHOSTHANDS_BROWSER=1` is
 set: `src/main/drivers/browser` talks to a browser that the main process starts,
 `src/main/core/browsers.ts` adds permissions, the panel, the cursor and the log
 (`logs/browser-actions.jsonl`), and `src/main/mcp/browser-tools.ts` gives agents
-four tools. See the [design](design/browser-driver.md). Phones still go through
+four tools. The browser reaches the network only through `gate.ts`, which checks where
+each name leads. The user can take a browser over in its panel. See the [design](design/browser-driver.md). Phones still go through
 the hub.
 
 ## 3. scrcpy-server and adb

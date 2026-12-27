@@ -1,5 +1,6 @@
-import type { AgentAction, AgentsState } from "../../shared/agents.js";
-import type { BrowsersEvent, OpenBrowser } from "../../shared/browsers.js";
+import type { AgentAction, AgentsState, RiskyKind } from "../../shared/agents.js";
+import type { BrowserInput, BrowsersEvent, DialogQuestion, OpenBrowser, PageDialog } from "../../shared/browsers.js";
+import { HOLD_MS } from "../../shared/control.js";
 import type { AgentHub } from "../agents/hub.js";
 import type { AgentSession } from "../agents/identity.js";
 import { riskyButton } from "../agents/risky.js";
@@ -11,18 +12,41 @@ import { describeAction, DriverHost, type ActionLogEntry, type HostActResult, ty
 
 export interface BrowsersDeps {
   readonly driver: BrowserDriver;
-  readonly hub: Pick<AgentHub, "assertAgentCanAct" | "hasSession" | "askForBrowser" | "askForBrowserClick" | "noteBrowser">;
+  readonly hub: Pick<AgentHub, "assertAgentCanAct" | "hasSession" | "askForBrowser" | "askForBrowserClick" | "askForBrowserDialog" | "noteBrowser">;
   readonly send: (event: BrowsersEvent) => void;
   readonly draw: (action: AgentAction) => void;
   readonly appendLog: (line: string) => void;
+  /** The computer's clipboard, only for the user's own Ctrl+C and Ctrl+V. */
+  readonly clipboard: { read(): Promise<string>; write(text: string): Promise<void> };
   /** How long a cursor needs to be seen before the action runs. */
   readonly drawMs?: number;
   /** How long the window may take to show a new browser. */
   readonly showMs?: number;
+  /** How long the agent waits after the user's last input. */
+  readonly holdMs?: number;
+}
+
+/** The user uses a browser themselves. */
+interface Yours {
+  readonly kept: boolean;
+  /** A mouse button is down. */
+  readonly pressed: boolean;
+  /** Settles when the agent has stopped. */
+  readonly ready: Promise<void>;
+  readonly timer: NodeJS.Timeout | undefined;
+}
+
+/** What an agent did last, to tell what a dialog is about. */
+interface LastPress {
+  readonly risk?: RiskyKind;
+  readonly name: string;
+  readonly around: readonly string[];
 }
 
 const KIND = "browser";
 const RISKS = { buy: "it spends money", delete_account: "it deletes an account", erase: "it erases data" } as const;
+
+const MAX_PASTE = 100_000;
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => void setTimeout(resolve, ms));
 const ref = (id: string): TargetRef => ({ kind: KIND, id });
@@ -38,21 +62,29 @@ export class Browsers {
   private readonly streams = new Map<string, StopStream>();
   private readonly pausedAgents = new Set<string>();
   private readonly sending = new Map<string, { readonly agent: AgentSession; readonly id: string; readonly action: string }>();
+  private readonly yours = new Map<string, Yours>();
+  /** The user's input runs in order, also when a paste takes a moment. */
+  private readonly queues = new Map<string, Promise<void>>();
+  private readonly lastPress = new Map<string, LastPress>();
   private paused = false;
 
   constructor(private readonly deps: BrowsersDeps) {
     this.host = new DriverHost({
       drivers: [deps.driver],
       onSession: ({ id }) => this.stream(id),
+      onDialog: ({ id }, event) => this.update(id, { dialog: event.phase === "opened" ? event.dialog : undefined }),
       rules: {
         permission: ({ agent, capability, scope }) => this.permission(agent.id, capability, scope),
         risk: (context) => {
+          const question = this.dialogQuestion(context);
+          if (question !== undefined) return question.risk === undefined ? "it enters text in a dialog" : RISKS[question.risk];
           const risk = this.risk(context);
           return risk === undefined ? undefined : RISKS[risk.kind];
         },
         confirm: (context) => this.confirm(context),
         watched: (_agent, target) => (this.shown.get(target.id)?.size ?? 0) > 0,
         draw: async (context) => {
+          this.remember(context);
           this.draw(context);
           await sleep(deps.drawMs ?? 200);
         },
@@ -99,6 +131,7 @@ export class Browsers {
   async close(agent: AgentSession, id: string): Promise<void> {
     this.known(agent);
     this.checkOwner(agent, id);
+    if (this.yours.has(id)) throw new Error("The user is using this browser themselves. Wait until they hand it back.");
     await this.end(id);
   }
 
@@ -108,6 +141,10 @@ export class Browsers {
     this.streams.get(id)?.();
     this.streams.delete(id);
     this.shown.delete(id);
+    clearTimeout(this.yours.get(id)?.timer);
+    this.yours.delete(id);
+    this.queues.delete(id);
+    this.lastPress.delete(id);
     await this.host.close(ref(id)).catch(() => undefined);
     await this.deps.driver.quit(id).catch(() => undefined);
     // Only now can the next agent get this number.
@@ -132,6 +169,32 @@ export class Browsers {
   /** The window reloaded, crashed or closed. */
   forgetWindow(window: number): void {
     for (const [id, windows] of this.shown) if (windows.has(window)) this.watch(window, id, false);
+  }
+
+  /** The user's mouse and keyboard in the panel. Using it takes the browser from its agent until a moment after the last input. */
+  input(id: string, input: BrowserInput): void {
+    const owner = this.owners.get(id);
+    if (owner === undefined) return;
+    const mine = this.yours.get(id);
+    const hovers = input.kind === "mouse" && input.action === "move" && mine?.pressed !== true;
+    // The mouse passing over the panel, or the panel losing the keyboard, is no reason to stop an agent.
+    if (mine === undefined && (hovers || input.kind === "release" || (input.kind === "mouse" && input.action === "up"))) return;
+    // The page takes nothing while it asks something.
+    if (owner.browser.dialog !== undefined && input.kind !== "answer" && input.kind !== "release") return;
+    if (!hovers && input.kind !== "release") {
+      this.hold(id, input.kind === "mouse" ? { pressed: input.action !== "up" } : {});
+    } else if (input.kind === "release" && mine?.pressed === true) this.hold(id, { pressed: false });
+    this.enqueue(id, () => this.send(id, input));
+  }
+
+  /** The user keeps a browser for longer, for example to sign in, or hands it back. */
+  keep(id: string, kept: boolean): void {
+    if (!this.owners.has(id)) return;
+    if (kept) this.hold(id, { kept: true });
+    else if (this.yours.has(id)) {
+      clearTimeout(this.yours.get(id)?.timer);
+      this.handBack(id);
+    }
   }
 
   /** Follows the hub: pause, resume and agents that left. */
@@ -176,6 +239,66 @@ export class Browsers {
     return { id: agent.id, name: agent.nickname };
   }
 
+  private hold(id: string, change: Partial<Pick<Yours, "kept" | "pressed">>): void {
+    const before = this.yours.get(id);
+    clearTimeout(before?.timer);
+    const kept = change.kept ?? before?.kept ?? false;
+    this.yours.set(id, {
+      kept,
+      pressed: change.pressed ?? before?.pressed ?? false,
+      ready: before?.ready ?? this.host.takeOver(ref(id)),
+      timer: kept ? undefined : setTimeout(() => this.handBack(id, true), this.deps.holdMs ?? HOLD_MS),
+    });
+    this.update(id, { yours: kept ? "kept" : "now" });
+  }
+
+  /** The agent goes on, after it has looked again. */
+  private handBack(id: string, byItself = false): void {
+    const mine = this.yours.get(id);
+    if (mine === undefined) return;
+    if (byItself && (mine.pressed || this.owners.get(id)?.browser.dialog !== undefined)) return this.hold(id, {});
+    this.enqueue(id, async () => {
+      // The user went on in the meantime.
+      if (this.yours.get(id) !== mine) return;
+      await this.deps.driver.input(id, { kind: "release" }).catch(() => undefined);
+      if (this.yours.get(id) !== mine) return;
+      this.yours.delete(id);
+      this.host.handBack(ref(id));
+      this.update(id, { yours: undefined });
+    });
+  }
+
+  private enqueue(id: string, work: () => Promise<void>): void {
+    const before = this.queues.get(id) ?? Promise.resolve();
+    this.queues.set(id, before.then(() => this.yours.get(id)?.ready).then(work).catch(() => undefined));
+  }
+
+  private async send(id: string, input: BrowserInput): Promise<void> {
+    const { driver, clipboard } = this.deps;
+    if (input.kind !== "clipboard") return driver.input(id, input);
+    if (input.action === "paste") {
+      const text = (await clipboard.read()).slice(0, MAX_PASTE);
+      return text === "" ? undefined : driver.input(id, { kind: "text", text });
+    }
+    const text = await driver.selected(id);
+    if (text === "") return;
+    await clipboard.write(text);
+    if (input.action !== "cut") return;
+    const key = { kind: "key", key: "Backspace", code: "Backspace", keyCode: 8, modifiers: 0, repeat: false } as const;
+    await driver.input(id, { ...key, action: "down" });
+    await driver.input(id, { ...key, action: "up" });
+  }
+
+  private update(id: string, change: { readonly yours?: OpenBrowser["yours"] | undefined; readonly dialog?: PageDialog | undefined }): void {
+    const owner = this.owners.get(id);
+    if (owner === undefined) return;
+    const { yours, dialog, ...rest } = { ...owner.browser, ...change };
+    if (yours === owner.browser.yours && dialog === owner.browser.dialog) return;
+    const browser: OpenBrowser = { ...rest, ...(yours === undefined ? {} : { yours }), ...(dialog === undefined ? {} : { dialog }) };
+    this.owners.set(id, { ...owner, browser });
+    this.deps.send({ kind: "changed", browser });
+  }
+
   private stream(id: string): void {
     this.streams.get(id)?.();
     this.streams.delete(id);
@@ -198,9 +321,34 @@ export class Browsers {
     return riskyButton(step.element.name, step.around ?? []);
   }
 
+  /** Set when the user decides about this answer. Cancel changes nothing, so an agent can always say that. */
+  private dialogQuestion({ action, step, target }: StepContext): DialogQuestion | undefined {
+    if (action.do !== "answer" || !action.accept || step.dialog === undefined) return undefined;
+    const { kind, message } = step.dialog;
+    const last = this.lastPress.get(target.id);
+    // A harmless word on the button can lead to a dialog that isn't, and the other way round.
+    const risk = last?.risk ?? riskyButton(last?.name ?? "", [...(last?.around ?? []), message])?.kind ?? riskyButton("OK", [message])?.kind ?? riskyButton(message, [])?.kind;
+    if (risk === undefined && kind !== "prompt") return undefined;
+    return { kind, message, ...(action.text === undefined ? {} : { text: action.text }), ...(risk === undefined ? {} : { risk }) };
+  }
+
+  /** A risky press counts until the agent opens another page, because a dialog can come late. */
+  private remember(context: StepContext): void {
+    const { action, step, target } = context;
+    if (action.do === "goto" || action.do === "back") this.lastPress.delete(target.id);
+    if (action.do !== "click" && action.do !== "press") return;
+    const risk = this.risk(context)?.kind ?? this.lastPress.get(target.id)?.risk;
+    this.lastPress.set(target.id, { name: step.element?.name ?? "", around: step.around ?? [], ...(risk === undefined ? {} : { risk }) });
+  }
+
   private async confirm(context: StepContext): Promise<boolean | "pending"> {
     const { agent, step, target } = context;
     const session = this.agents.get(agent.id);
+    const question = this.dialogQuestion(context);
+    if (session !== undefined && question !== undefined) {
+      const answer = await this.deps.hub.askForBrowserDialog(session, target.id, step.dialog?.id ?? "", step.scope ?? "", question);
+      return answer === "pending" ? "pending" : answer === "allow";
+    }
     const risk = this.risk(context);
     if (session === undefined || risk === undefined) return false;
     const high = step.at !== undefined && step.size !== undefined && step.at.y < step.size.height / 2;
@@ -248,6 +396,8 @@ function labelOf(action: Action): string | undefined {
       return "typing";
     case "select":
       return "choosing";
+    case "answer":
+      return action.accept ? "answering OK" : "answering Cancel";
     default:
       return describeAction(action);
   }

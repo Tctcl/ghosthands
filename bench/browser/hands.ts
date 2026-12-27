@@ -145,8 +145,9 @@ export class GhosthandsHands extends Hands {
   }
 
   async confirm(step: Do): Promise<void> {
-    // Ghosthands answers with Cancel by itself and has no way to say yes.
     await this.do(step);
+    const dialog = /^dialog (\w+): /m.exec(this.text)?.[1];
+    if (dialog !== undefined) await this.act([{ do: "answer", dialog, accept: true }]);
   }
 
   async do(...steps: readonly Do[]): Promise<boolean> {

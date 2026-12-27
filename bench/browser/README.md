@@ -2,7 +2,7 @@
 
 Runs ten fixed tasks through Ghosthands' managed browser and through
 [Playwright MCP](https://github.com/microsoft/playwright-mcp), without a model.
-The latest results are in [docs/research](../../docs/research/browser-benchmark-2026-12-27.md).
+The latest results are in [docs/research](../../docs/research/browser-benchmark-2026-12-27.md#after-the-changes).
 
 ## Run it
 

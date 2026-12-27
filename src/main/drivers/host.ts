@@ -3,6 +3,8 @@ import {
   MAX_ACTIONS,
   type Action,
   type ActResult,
+  type DialogEnd,
+  type DialogEvent,
   type Driver,
   type FrameSink,
   type Observation,
@@ -16,6 +18,7 @@ import {
   type Target,
   type TargetId,
 } from "./contract.js";
+import type { PageDialog } from "../../shared/browsers.js";
 import { WriteLeases } from "./leases.js";
 
 export interface HostAgent {
@@ -73,6 +76,19 @@ export type ActionLogEntry =
       /** Nothing was sent, but the view was scrolled to find the place. */
       readonly scrolled?: true;
     }
+  | {
+      /** The page asked something. Its answer by an agent is an action of its own, too. */
+      readonly phase: "dialog";
+      readonly time: string;
+      readonly kind: string;
+      readonly target: TargetId;
+      readonly dialog: string;
+      readonly type: PageDialog["kind"];
+      readonly message: string;
+      /** Missing while it is open. */
+      readonly answer?: "ok" | "cancel";
+      readonly by?: DialogEnd;
+    }
   | { readonly phase: "release_failed"; readonly time: string; readonly kind: string; readonly target: TargetId };
 
 /** What the host needs from the rest of the core. */
@@ -105,6 +121,7 @@ export interface HostOptions {
   readonly now?: () => number;
   /** A target was opened, or opened again after its connection was lost. */
   readonly onSession?: (target: TargetRef) => void;
+  readonly onDialog?: (target: TargetRef, event: DialogEvent) => void;
 }
 
 /**
@@ -148,6 +165,8 @@ interface Open {
 interface Batch {
   readonly agent: HostAgent;
   readonly abort: AbortController;
+  /** Settles when the driver is really done with it. */
+  work: Promise<unknown>;
 }
 
 interface KnownState {
@@ -223,6 +242,10 @@ export function describeAction(action: Action, step?: Step): string {
       return "back";
     case "wait_for":
       return `wait for ${action.text.length} characters of text`;
+    case "answer": {
+      const asked = step?.dialog === undefined ? "" : ` ${step.dialog.kind} "${step.dialog.message}"`;
+      return `answer ${action.dialog}${asked} with ${action.accept ? "OK" : "Cancel"}${action.text === undefined ? "" : `, ${action.text.length} characters`}`;
+    }
     case "click_at":
       return `click at ${action.at.x}, ${action.at.y}`;
     case "drag_at":
@@ -301,7 +324,7 @@ export class DriverHost {
       return no({ outcome: "refused", reason: "driver", message: "The last actions on this target haven't ended yet. Wait a moment, then observe it." });
     }
 
-    const batch: Batch = { agent, abort: new AbortController() };
+    const batch: Batch = { agent, abort: new AbortController(), work: Promise.resolve() };
     open.running = batch;
     this.leases.setBusy(keyOf(target), agent.id, true);
     try {
@@ -378,7 +401,7 @@ export class DriverHost {
     } else {
       this.pausedAgents.add(agentId);
     }
-    const stopped = this.stopWriting((_key, holder) => agentId === undefined || holder === agentId);
+    const stopped = this.stopWriting((_key, holder) => agentId === undefined || holder === agentId, "paused");
     // A paused agent must not keep others waiting behind it.
     if (agentId !== undefined) this.leases.forget(agentId);
     await stopped;
@@ -389,21 +412,33 @@ export class DriverHost {
     else this.pausedAgents.delete(agentId);
   }
 
-  /** The user uses the target themselves. */
+  /**
+   * The user uses the target themselves. Resolves when no agent does anything there any more. An open dialog stays,
+   * so the user can answer it.
+   */
   async takeOver(target: TargetRef): Promise<void> {
-    this.taken.add(keyOf(target));
-    await this.stopWriting((key) => key === keyOf(target));
+    const key = keyOf(target);
+    this.taken.add(key);
+    const open = this.ready.get(key);
+    if (open === undefined) return;
+    const work = open.running?.work;
+    await this.stopWriting((other) => other === key);
+    if (work !== undefined) await this.atMost(work).catch(() => undefined);
   }
 
+  /** Nobody knows what the user changed, so agents have to look again. */
   handBack(target: TargetRef): void {
-    this.taken.delete(keyOf(target));
+    const key = keyOf(target);
+    if (!this.taken.delete(key)) return;
+    const open = this.ready.get(key);
+    if (open !== undefined) this.forgetStates(open);
   }
 
   /** The agent disconnected. Its state ids are gone with it. */
   async agentLeft(agentId: string): Promise<void> {
     this.gone.add(agentId);
     for (const [id, state] of this.states) if (state.agentId === agentId) this.states.delete(id);
-    const stopped = this.stopWriting((_key, holder) => holder === agentId);
+    const stopped = this.stopWriting((_key, holder) => holder === agentId, "left");
     this.leases.forget(agentId);
     this.pausedAgents.delete(agentId);
     await stopped;
@@ -414,7 +449,7 @@ export class DriverHost {
     const key = keyOf(target);
     const opening = this.open.get(key);
     if (opening === undefined) return;
-    await this.stopWriting((other) => other === key);
+    await this.stopWriting((other) => other === key, "left");
     const open = await opening.catch(() => undefined);
     if (open === undefined) return;
     this.drop(open);
@@ -490,6 +525,7 @@ export class DriverHost {
       .finally(() => {
         if (open.running === batch) open.running = undefined;
       });
+    batch.work = working;
     let answer: ActResult | undefined;
     let problem: string | undefined;
     try {
@@ -632,6 +668,7 @@ export class DriverHost {
       text: seen.text,
       ...(seen.scope === undefined ? {} : { scope: seen.scope }),
       ...(seen.events === undefined ? {} : { events: seen.events }),
+      ...(seen.dialog === undefined ? {} : { dialog: seen.dialog }),
       ...(seen.settled === undefined ? {} : { settled: seen.settled }),
       ...(seen.picture === undefined ? {} : { picture: seen.picture }),
     };
@@ -696,6 +733,10 @@ export class DriverHost {
     const found = (await driver.discover()).find((other) => other.id === target.id);
     if (found === undefined) throw new Error("This target isn't there any more. List the targets again.");
     const session = await driver.open(target.id, found.running ? "attach" : "start", new AbortController().signal);
+    session.onDialog?.((event) => {
+      this.logDialog(target, event);
+      this.options.onDialog?.(target, event);
+    });
     return { target, session, running: undefined };
   }
 
@@ -707,13 +748,14 @@ export class DriverHost {
   }
 
   /** Ends the leases that match, aborts their batches and lifts everything they hold down. */
-  private async stopWriting(matches: (key: string, holder: string | undefined) => boolean): Promise<void> {
+  private async stopWriting(matches: (key: string, holder: string | undefined) => boolean, dialogs?: "paused" | "left"): Promise<void> {
     const releases: Promise<void>[] = [];
     for (const [key, open] of this.ready) {
       const holder = open.running?.agent.id ?? this.leases.holder(key);
       if (!matches(key, holder)) continue;
       this.leases.end(key);
       open.running?.abort.abort();
+      if (dialogs !== undefined) releases.push(open.session.cancelDialog?.(dialogs).catch(() => undefined) ?? Promise.resolve());
       releases.push(this.release(open));
     }
     await Promise.all(releases);
@@ -750,6 +792,24 @@ export class DriverHost {
       this.rules.log({ phase: "stopped", time: this.time(), agent: agent.name, kind: target.kind, target: target.id, reason, ...(scrolled === true ? { scrolled } : {}) });
     } catch {
       // Nothing more runs either way, and the agent hears the reason.
+    }
+  }
+
+  private logDialog(target: TargetRef, event: DialogEvent): void {
+    const { id, kind, message } = event.dialog;
+    try {
+      this.rules.log({
+        phase: "dialog",
+        time: this.time(),
+        kind: target.kind,
+        target: target.id,
+        dialog: id,
+        type: kind,
+        message,
+        ...(event.phase === "opened" ? {} : { answer: event.accepted ? ("ok" as const) : ("cancel" as const), by: event.by }),
+      });
+    } catch {
+      // An agent's answer is written down as an action before it is sent, and isn't sent when that fails.
     }
   }
 

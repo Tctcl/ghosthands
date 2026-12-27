@@ -1,3 +1,5 @@
+import type { BrowserInput } from "../../../shared/browsers.js";
+
 interface Key {
   readonly key: string;
   readonly code: string;
@@ -37,4 +39,29 @@ export function parseKey(raw: string): Press | undefined {
   if (named !== undefined) return { ...named, shift };
   if (shift || [...name].length !== 1 || name < " ") return undefined;
   return { key: name, code: "", keyCode: /^[a-z0-9]$/i.test(name) ? name.toUpperCase().charCodeAt(0) : 0, text: name, shift };
+}
+
+/** Shortcuts for editing. Those of the browser itself, such as Ctrl+T, have nothing to act on here. */
+const EDITING: Readonly<Record<string, string>> = { a: "selectAll", z: "undo", y: "redo" };
+const [ALT, CTRL, CMD, SHIFT] = [1, 2, 4, 8];
+
+/** A key the user pressed in the panel, or undefined when it isn't for the page. */
+export function userKey({ key, code, keyCode, modifiers: held }: Extract<BrowserInput, { kind: "key" }>):
+  | { readonly key: Readonly<Record<string, unknown>>; readonly text?: string; readonly command?: string }
+  | undefined {
+  const named = Object.values(NAMED).find((other) => other.key === key);
+  const letter = [...key].length === 1 && key >= " ";
+  // AltGr counts as Ctrl and Alt on Windows. It only makes another letter, such as @ on a German keyboard.
+  const modifiers = letter && (held & ALT) !== 0 && (held & CTRL) !== 0 ? held & ~(ALT | CTRL) : held;
+  const event = { key, code, windowsVirtualKeyCode: named?.keyCode ?? keyCode, modifiers };
+  if ((modifiers & (CTRL | CMD)) !== 0) {
+    if (letter) {
+      const command = Object.hasOwn(EDITING, key.toLowerCase()) ? EDITING[key.toLowerCase()] : undefined;
+      return command === undefined ? undefined : { key: event, command: command === "undo" && (modifiers & SHIFT) !== 0 ? "redo" : command };
+    }
+    return named === undefined ? undefined : { key: event };
+  }
+  if (letter) return { key: event, text: key };
+  if (named !== undefined) return { key: event, ...(named.text === undefined ? {} : { text: named.text }) };
+  return ["Shift", "Control", "Alt", "Meta"].includes(key) ? { key: event } : undefined;
 }

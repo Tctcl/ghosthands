@@ -33,6 +33,7 @@ import type {
   PhoneMicState,
   PhoneSpeakerState,
 } from "../../shared/audio.js";
+import type { DialogQuestion } from "../../shared/browsers.js";
 import type { ControlMode, ControlState, DeviceControl } from "../../shared/control.js";
 import { describeGameMoves, planGameMoves, type GameMove, type GamePlan } from "../../shared/game-play.js";
 import type { GameControlKind, GameProfile } from "../../shared/games.js";
@@ -3023,6 +3024,18 @@ export class AgentHub {
       site: tap.app,
       requestTitle: `click ${JSON.stringify(tap.label)}`,
       tap,
+    });
+  }
+
+  /** Asks before an agent says OK to a dialog of a website, or enters something in one. */
+  askForBrowserDialog(agent: AgentSession, browser: string, id: string, site: string, dialog: DialogQuestion): Promise<CheckResult> {
+    return this.askForClick(agent, JSON.stringify(["dialog", browser, id, site, dialog]), {
+      serial: browser,
+      deviceName: browser,
+      capability: "control",
+      site,
+      requestTitle: "answer a dialog",
+      dialog,
     });
   }
 

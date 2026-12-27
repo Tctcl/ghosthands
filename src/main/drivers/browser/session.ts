@@ -1,9 +1,12 @@
 import { randomUUID } from "node:crypto";
+import type { BrowserInput, PageDialog } from "../../../shared/browsers.js";
 import type { Point } from "../../../shared/geometry.js";
 import type {
   Action,
   ActionBatch,
   ActResult,
+  DialogEnd,
+  DialogEvent,
   Element,
   FrameSink,
   Observation,
@@ -14,8 +17,8 @@ import type {
   StopStream,
   StreamKind,
 } from "../contract.js";
-import { blockedPlace, refusedAddress, shortAddress, siteOf } from "./address.js";
-import { KEY_NAMES, parseKey } from "./keys.js";
+import { refusedAddress, shortAddress, siteOf } from "./address.js";
+import { KEY_NAMES, parseKey, userKey } from "./keys.js";
 import { VIEW, type RunningBrowser } from "./launch.js";
 import { ConnectionLost, type CdpEvent } from "./pipe.js";
 import {
@@ -59,6 +62,13 @@ interface State {
   /** Every line of the page, to tell what changed. */
   readonly lines: ReadonlyMap<number, string>;
   readonly events: number;
+  /** The dialog the agent saw with it. */
+  readonly dialog?: string;
+}
+
+interface OpenDialog extends PageDialog {
+  readonly sessionId: string;
+  timer: NodeJS.Timeout;
 }
 
 /** What is about to be sent, checked and ready. */
@@ -78,6 +88,10 @@ class Failed extends Error {
   }
 }
 
+/** The page asks something. Until that is answered it does nothing, and commands to it hang. */
+class DialogOpen extends Error {}
+const ANSWER_FIRST = "The page asks something and waits. Nothing was sent. Answer the dialog first.";
+
 const QUIET_MS = 120;
 const SETTLE_MS = 3_000;
 const LOAD_MS = 10_000;
@@ -85,6 +99,10 @@ const MAX_WAIT_MS = 30_000;
 const KEPT_STATES = 64;
 const KEPT_EVENTS = 20;
 const AROUND = 10;
+/** Long enough for the user to be asked, short enough that a forgotten page goes on. */
+const DIALOG_MS = 120_000;
+const MAX_MESSAGE = 500;
+const WHY_CANCELLED = { timeout: "nobody answered it in time", paused: "the user paused agents", left: "you went on without an answer" } as const;
 const WORLD = "ghosthands";
 
 /**
@@ -124,6 +142,15 @@ const CHOOSE = `function (wanted) {
   return {};
 }`;
 
+/** The text the user selected. A password never leaves its field. */
+const SELECTED = `(() => {
+  let at = document.activeElement;
+  while (at?.shadowRoot?.activeElement) at = at.shadowRoot.activeElement;
+  if (!document.hasFocus() || at?.tagName === "IFRAME" || at?.type === "password") return "";
+  if (typeof at?.value === "string" && typeof at.selectionStart === "number") return at.value.slice(at.selectionStart, at.selectionEnd);
+  return String(getSelection());
+})()`;
+
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => void setTimeout(resolve, ms));
 /** The page can't be shown to agents. What was done before still counts. */
 class NotShown extends Error {}
@@ -147,8 +174,15 @@ export class BrowserSession implements Session {
   private loading = false;
   /** Frames that got a process of their own and aren't connected yet. */
   private preparing = 0;
-  /** Documents that came from this computer or a link-local address, whatever their name says. */
-  private readonly banned = new Set<string>();
+  private dialog: OpenDialog | undefined;
+  private lastDialog = 0;
+  /** Ends every command the page can't answer while a dialog is open. */
+  private readonly interrupts = new Set<() => void>();
+  private readonly dialogListeners = new Set<(event: DialogEvent) => void>();
+  /** A message to the user stays open for them, one to an agent is closed at once. */
+  private lastBy: "agent" | "user" = "agent";
+  /** Failed connections before the last action, to tell what was wrong with it. */
+  private failures = 0;
   private scrolled = false;
   private alive = true;
   private button: Point | undefined;
@@ -186,15 +220,13 @@ export class BrowserSession implements Session {
   }
 
   async observe(request: ObserveRequest): Promise<Observation> {
-    const seen = await this.look(request.since, request.find);
+    const seen = await this.look(request.since, request.find, request.all);
     if (request.picture !== true) return seen.observation;
+    if (seen.observation.dialog !== undefined) return { ...seen.observation, events: [...(seen.observation.events ?? []), "No picture while a dialog is open."] };
     if (seen.items.some((item) => item.exposed === true)) {
       return { ...seen.observation, events: [...(seen.observation.events ?? []), "No picture, because a secret field on this page shows its value."] };
     }
-    if ([...this.frames.values()].some((frame) => this.banned.has(frame.loaderId))) {
-      return { ...seen.observation, events: [...(seen.observation.events ?? []), "No picture, because a frame on this page can't be shown to agents."] };
-    }
-    const { data } = await this.page<{ data: string }>("Page.captureScreenshot", { format: "jpeg", quality: 60 });
+    const { data } = await this.ask<{ data: string }>("Page.captureScreenshot", { format: "jpeg", quality: 60 });
     return { ...seen.observation, picture: { data: Buffer.from(data, "base64"), type: "image/jpeg" } };
   }
 
@@ -211,7 +243,7 @@ export class BrowserSession implements Session {
       if (result.outcome !== "done") break;
       if (index === batch.actions.length - 1 || signal.aborted) break;
       await this.settle(signal);
-      stopped = this.moved(before, action);
+      stopped = this.dialog === undefined ? this.moved(before, action) : "The page asks something and waits, so the rest was not done. Answer the dialog first.";
       if (stopped !== undefined) break;
     }
     if (!this.connected() || signal.aborted || steps.at(-1)?.outcome === "unknown") return { steps };
@@ -222,7 +254,7 @@ export class BrowserSession implements Session {
     });
     if (looked instanceof NotShown) return { steps, stopped: looked.message };
     const { observation } = looked;
-    return { steps, observation: { ...observation, settled }, ...(stopped === undefined ? {} : { stopped }) };
+    return { steps, observation: observation.dialog === undefined ? { ...observation, settled } : observation, ...(stopped === undefined ? {} : { stopped }) };
   }
 
   stream(kind: StreamKind, sink: FrameSink): StopStream {
@@ -243,11 +275,45 @@ export class BrowserSession implements Session {
     this.keys.clear();
     // Outside the page, so letting go doesn't finish the click.
     if (button !== undefined) await this.mouse("mouseReleased", { x: -1, y: -1 }, { button: "left", clickCount: 1 });
-    for (const key of keys) await this.page("Input.dispatchKeyEvent", { ...key, type: "keyUp" });
+    for (const key of keys) await this.ask("Input.dispatchKeyEvent", { ...key, type: "keyUp" });
+  }
+
+  onDialog(listener: (event: DialogEvent) => void): void {
+    this.dialogListeners.add(listener);
+  }
+
+  cancelDialog(by: "paused" | "left"): Promise<void> {
+    return this.endDialog(false, by);
+  }
+
+  /** The user's own mouse and keyboard. No agent acts meanwhile, the core sees to that. */
+  async input(input: BrowserInput): Promise<void> {
+    this.lastBy = "user";
+    try {
+      await this.use(input);
+    } catch (error) {
+      if (!(error instanceof DialogOpen)) throw error;
+    }
+  }
+
+  /** What the user selected, for their own Ctrl+C. */
+  async selected(): Promise<string> {
+    const texts = await Promise.all(
+      [...this.frames.values()].map(async (frame) => {
+        const { result } = await this.send<{ result: { value?: unknown } }>(
+          "Runtime.evaluate",
+          { expression: SELECTED, contextId: await this.world(frame), returnByValue: true },
+          frame.sessionId,
+        );
+        return typeof result.value === "string" ? result.value : "";
+      }).map((text) => text.catch(() => "")),
+    );
+    return texts.find((text) => text !== "") ?? "";
   }
 
   async close(): Promise<void> {
     this.streaming = undefined;
+    clearTimeout(this.dialog?.timer);
     for (const stop of this.stops) stop();
     if (this.connected()) {
       this.alive = false;
@@ -271,6 +337,23 @@ export class BrowserSession implements Session {
     return this.browser.cdp.send<T>(method, params, this.sessionId);
   }
 
+  /** For what the page itself has to answer. Rejects with DialogOpen as soon as it can't. */
+  private send<T = unknown>(method: string, params: Readonly<Record<string, unknown>>, sessionId: string): Promise<T> {
+    if (this.dialog !== undefined) return Promise.reject(new DialogOpen());
+    return new Promise<T>((resolve, reject) => {
+      const interrupt = (): void => reject(new DialogOpen());
+      this.interrupts.add(interrupt);
+      this.browser.cdp
+        .send<T>(method, params, sessionId)
+        .then(resolve, reject)
+        .finally(() => this.interrupts.delete(interrupt));
+    });
+  }
+
+  private ask<T = unknown>(method: string, params: Readonly<Record<string, unknown>> = {}): Promise<T> {
+    return this.send<T>(method, params, this.sessionId);
+  }
+
   private main(): FrameInfo {
     const main = this.frames.get(this.targetId);
     if (main === undefined) throw new ConnectionLost("The page is gone.");
@@ -280,8 +363,6 @@ export class BrowserSession implements Session {
   private async prepareTarget(sessionId: string): Promise<void> {
     const { cdp } = this.browser;
     await cdp.send("Page.enable", {}, sessionId);
-    // Only to learn where a document really came from. Contents aren't kept.
-    await cdp.send("Network.enable", { maxTotalBufferSize: 0, maxResourceBufferSize: 0 }, sessionId);
     await cdp.send("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: false, flatten: true }, sessionId);
     const { frameTree } = await cdp.send<{ frameTree: CdpFrameTree }>("Page.getFrameTree", {}, sessionId);
     const add = ({ frame, childFrames }: CdpFrameTree): void => {
@@ -335,13 +416,6 @@ export class BrowserSession implements Session {
         this.frames.set(id, { id, parentId: params["parentFrameId"] as string, sessionId, loaderId: "", url: "" });
         return;
       }
-      case "Network.responseReceived": {
-        if (params["type"] !== "Document" || this.browser.thisComputer) return;
-        const { url, remoteIPAddress, remotePort } = params["response"] as { url: string; remoteIPAddress?: string; remotePort?: number };
-        // With a proxy on this computer the port is the proxy's, not the one in the address.
-        if (remoteIPAddress !== undefined && remotePort === portOf(url) && blockedPlace(remoteIPAddress)) this.banned.add(params["loaderId"] as string);
-        return;
-      }
       case "Page.frameNavigated":
         // The frames of the document before are gone, and Chrome doesn't say so for each.
         this.dropInside((params["frame"] as CdpFrame).id);
@@ -366,14 +440,12 @@ export class BrowserSession implements Session {
       case "Page.domContentEventFired":
         if (sessionId === this.sessionId) this.loading = false;
         return;
-      case "Page.javascriptDialogOpening": {
-        // An open dialog stops the whole page. Only what changes nothing is accepted.
-        const kind = params["type"] as string;
-        const accept = kind === "alert" || kind === "beforeunload";
-        void this.browser.cdp.send("Page.handleJavaScriptDialog", { accept }, sessionId).catch(() => undefined);
-        this.note(`The page showed ${kind === "alert" ? "a message" : `a ${kind} dialog`}: ${quote(params["message"])}. It was ${accept ? "closed" : "answered with Cancel"}.`);
+      case "Page.javascriptDialogOpening":
+        this.dialogOpened(params, sessionId);
         return;
-      }
+      case "Page.javascriptDialogClosed":
+        this.dialogOver(params["result"] === true, "itself");
+        return;
       case "Page.windowOpen":
         this.note(`A new tab was not opened: ${quote(params["url"])}. Use goto to open it here.`);
         return;
@@ -391,6 +463,56 @@ export class BrowserSession implements Session {
     }
   }
 
+  private dialogOpened(params: CdpEvent["params"], sessionId: string): void {
+    const kind = params["type"] as PageDialog["kind"];
+    const suggested = params["defaultPrompt"];
+    this.lastDialog += 1;
+    const dialog: PageDialog = {
+      id: `d${this.lastDialog}`,
+      kind,
+      message: String(params["message"] ?? "").slice(0, MAX_MESSAGE),
+      ...(kind === "prompt" && typeof suggested === "string" && suggested !== "" ? { suggested: suggested.slice(0, MAX_MESSAGE) } : {}),
+    };
+    this.dialog = { ...dialog, sessionId, timer: setTimeout(() => void this.endDialog(false, "timeout").catch(() => undefined), DIALOG_MS) };
+    this.tell({ phase: "opened", dialog });
+    if (siteOf(params["url"] as string) !== siteOf(this.main().url)) {
+      this.note(`A frame from another site asked something: ${quote(dialog.message)}. It was answered with Cancel.`);
+      void this.endDialog(false, "itself").catch(() => undefined);
+      return;
+    }
+    if (kind === "alert" && this.lastBy === "agent") {
+      this.note(`The page showed a message: ${quote(dialog.message)}. It was closed.`);
+      void this.endDialog(true, "itself").catch(() => undefined);
+      return;
+    }
+    for (const interrupt of this.interrupts) interrupt();
+  }
+
+  private tell(event: DialogEvent): void {
+    for (const listener of this.dialogListeners) listener(event);
+  }
+
+  /** Forgets the open dialog and tells how it ended. */
+  private dialogOver(accepted: boolean, by: DialogEnd): OpenDialog | undefined {
+    const { dialog } = this;
+    if (dialog === undefined) return undefined;
+    this.dialog = undefined;
+    clearTimeout(dialog.timer);
+    // The page stays, so nothing loads any more.
+    if (dialog.kind === "beforeunload" && !accepted) this.loading = false;
+    if (by === "timeout" || by === "paused" || by === "left") this.note(`The dialog ${quote(dialog.message)} was answered with Cancel, because ${WHY_CANCELLED[by]}.`);
+    this.tell({ phase: "closed", dialog: publicPart(dialog), accepted, by });
+    return dialog;
+  }
+
+  private async endDialog(accept: boolean, by: DialogEnd, text?: string): Promise<void> {
+    const dialog = this.dialogOver(accept, by);
+    if (dialog === undefined) return;
+    await this.browser.cdp.send("Page.handleJavaScriptDialog", { accept, ...(text === undefined ? {} : { promptText: text }) }, dialog.sessionId);
+    // The key or button that opened it is still down, because the page couldn't take the rest.
+    void this.releaseAll().catch(() => undefined);
+  }
+
   private ownSession(sessionId: string): boolean {
     return sessionId === this.sessionId || [...this.frames.values()].some((frame) => frame.sessionId === sessionId);
   }
@@ -399,7 +521,7 @@ export class BrowserSession implements Session {
   private async world(frame: FrameInfo): Promise<number> {
     const known = this.worlds.get(frame.id);
     if (known?.loaderId === frame.loaderId) return known.contextId;
-    const { executionContextId } = await this.browser.cdp.send<{ executionContextId: number }>(
+    const { executionContextId } = await this.send<{ executionContextId: number }>(
       "Page.createIsolatedWorld",
       { frameId: frame.id, worldName: WORLD },
       frame.sessionId,
@@ -414,7 +536,7 @@ export class BrowserSession implements Session {
     const counts = [...this.frames.values()].map(async (frame) => {
       try {
         const contextId = await this.world(frame);
-        const { result } = await this.browser.cdp.send<{ result: { value?: unknown } }>(
+        const { result } = await this.send<{ result: { value?: unknown } }>(
           "Runtime.evaluate",
           { expression: WATCH, contextId, returnByValue: true },
           frame.sessionId,
@@ -437,6 +559,7 @@ export class BrowserSession implements Session {
     let last = "";
     let quietSince = start;
     while (this.connected() && !signal.aborted) {
+      if (this.dialog !== undefined) return true;
       const { count, busy } = await this.changes();
       const time = Date.now();
       if (this.loading || busy || count !== last) {
@@ -464,8 +587,7 @@ export class BrowserSession implements Session {
 
   private async items(): Promise<Item[]> {
     const read = async (frame: FrameInfo): Promise<Item[]> => {
-      if (this.banned.has(frame.loaderId)) return [];
-      const { nodes } = await this.browser.cdp.send<{ nodes: readonly AxNode[] }>("Accessibility.getFullAXTree", { frameId: frame.id }, frame.sessionId);
+      const { nodes } = await this.send<{ nodes: readonly AxNode[] }>("Accessibility.getFullAXTree", { frameId: frame.id }, frame.sessionId);
       const parts = flatten(nodes).map(async (found): Promise<readonly Item[]> => {
         if (found.frame === true) {
           const child = await this.frameIn(frame, found.node);
@@ -498,7 +620,7 @@ export class BrowserSession implements Session {
   }
 
   private async secret(frame: FrameInfo, key: string, node: number, name: string): Promise<"hidden" | "readable" | undefined> {
-    const { node: described } = await this.browser.cdp.send<{ node: { attributes?: readonly string[] } }>(
+    const { node: described } = await this.send<{ node: { attributes?: readonly string[] } }>(
       "DOM.describeNode",
       { backendNodeId: node },
       frame.sessionId,
@@ -511,33 +633,80 @@ export class BrowserSession implements Session {
   }
 
   private async frameIn(parent: FrameInfo, node: number): Promise<FrameInfo | undefined> {
-    const { node: described } = await this.browser.cdp.send<{ node: { frameId?: string } }>("DOM.describeNode", { backendNodeId: node }, parent.sessionId);
+    const { node: described } = await this.send<{ node: { frameId?: string } }>("DOM.describeNode", { backendNodeId: node }, parent.sessionId);
     return described.frameId === undefined ? undefined : this.frames.get(described.frameId);
   }
 
-  private async look(since?: string, find?: string): Promise<{ readonly observation: Observation; readonly items: readonly Item[] }> {
-    const main = this.main();
-    const refused = refusedAddress(main.url, this.browser.thisComputer) !== undefined && !main.url.startsWith("chrome-error:");
-    if (refused || this.banned.has(main.loaderId)) {
-      throw new NotShown("This page can't be shown to agents. Use goto to open a website.");
+  private async look(since?: string, find?: string, whole?: boolean): Promise<{ readonly observation: Observation; readonly items: readonly Item[] }> {
+    for (;;) {
+      if (this.dialog !== undefined) return { observation: await this.waiting(this.dialog, since), items: [] };
+      try {
+        return await this.read(since, find, whole);
+      } catch (error) {
+        if (!(error instanceof DialogOpen)) throw error;
+      }
     }
+  }
+
+  /** While a dialog is open the page can't be read. What the agent knew of it still counts. */
+  private async waiting(dialog: OpenDialog, since: string | undefined): Promise<Observation> {
+    const main = this.main();
+    this.checkShown(main);
+    const known = since === undefined ? undefined : this.states.get(since);
+    const state = this.remember({
+      loaderId: known?.loaderId ?? main.loaderId,
+      seen: known?.seen ?? new Map(),
+      lines: known?.lines ?? new Map(),
+      dialog: dialog.id,
+    });
+    return this.observation(state, main, known, await this.title(), "The page waits for the answer.", { elements: [], dialog: publicPart(dialog) });
+  }
+
+  private checkShown({ url }: FrameInfo): void {
+    if (refusedAddress(url, this.browser.thisComputer) === undefined || url.startsWith("chrome-error:")) return;
+    throw new NotShown("This page can't be shown to agents. Use goto to open a website.");
+  }
+
+  private remember(state: Omit<State, "id" | "events">): State {
+    this.lastState += 1;
+    const kept: State = { ...state, id: `${this.name}.${state.loaderId}.${this.lastState}`, events: this.eventCount };
+    this.states.set(kept.id, kept);
+    for (const id of [...this.states.keys()].slice(0, -KEPT_STATES)) this.states.delete(id);
+    return kept;
+  }
+
+  private observation(state: State, main: FrameInfo, known: State | undefined, title: string, text: string, more: Pick<Observation, "elements" | "since" | "dialog">): Observation {
+    const news = Math.min(this.eventCount - (known?.events ?? 0), this.events.length);
+    const site = siteOf(main.url);
+    return {
+      stateId: state.id,
+      ...more,
+      text: `${shortAddress(main.url)}${title === "" ? "" : ` ${quote(title)}`}\n${text}`,
+      ...(site === undefined ? {} : { scope: site }),
+      ...(news === 0 ? {} : { events: this.events.slice(-news) }),
+    };
+  }
+
+  private async read(since?: string, find?: string, whole?: boolean): Promise<{ readonly observation: Observation; readonly items: readonly Item[] }> {
+    const main = this.main();
+    this.checkShown(main);
     const items = await this.items();
     const now = this.main();
-    if (now.loaderId !== main.loaderId) return this.look(since, find);
+    if (now.loaderId !== main.loaderId) return this.read(since, find, whole);
     const known = since === undefined ? undefined : this.states.get(since);
     // On another page everything is new.
     const before = known?.loaderId === main.loaderId ? known : undefined;
-    const all = fullText(items);
-    let { text, shown } = all;
+    const opening = fullText(items, whole);
+    let { text, shown } = opening;
     let onlyChanges = false;
     if (find !== undefined) {
       const matches = items.filter((item) => lineOf(item).toLowerCase().includes(find.toLowerCase()));
-      const found = fullText(matches);
+      const found = fullText(matches, whole);
       ({ shown } = found);
       text = matches.length === 0 ? "Nothing on this page matches." : found.text;
     } else if (before !== undefined) {
-      const changes = changesText(before.lines, items);
-      if (changes.text.length < all.text.length) {
+      const changes = changesText(before.lines, items, whole);
+      if (changes.length < opening.length) {
         ({ text, shown } = changes);
         onlyChanges = true;
       }
@@ -546,30 +715,11 @@ export class BrowserSession implements Session {
     const seen = new Map(shown.map((item) => [item.ref, item]));
     // What the agent saw earlier still counts, as long as it is there and unchanged.
     for (const [ref, item] of before?.seen ?? []) if (live.has(ref) && !seen.has(ref)) seen.set(ref, item);
-    this.lastState += 1;
-    const state: State = {
-      id: `${this.name}.${main.loaderId}.${this.lastState}`,
-      loaderId: main.loaderId,
-      seen,
-      lines: new Map(items.map((item) => [item.ref, lineOf(item)])),
-      events: this.eventCount,
-    };
-    this.states.set(state.id, state);
-    for (const id of [...this.states.keys()].slice(0, -KEPT_STATES)) this.states.delete(id);
-    const news = Math.min(this.eventCount - (known?.events ?? 0), this.events.length);
-    const site = siteOf(main.url);
-    const title = main.url.startsWith("chrome-error:") ? "This page couldn't be loaded." : await this.title();
-    return {
-      items,
-      observation: {
-        stateId: state.id,
-        ...(onlyChanges && since !== undefined ? { since } : {}),
-        elements: shown.map(elementOf),
-        text: `${shortAddress(main.url)}${title === "" ? "" : ` ${quote(title)}`}\n${text}`,
-        ...(site === undefined ? {} : { scope: site }),
-        ...(news === 0 ? {} : { events: this.events.slice(-news) }),
-      },
-    };
+    const state = this.remember({ loaderId: main.loaderId, seen, lines: new Map(items.map((item) => [item.ref, lineOf(item)])) });
+    const lost = this.browser.gate.problemSince(this.failures);
+    const title = main.url.startsWith("chrome-error:") ? `This page couldn't be loaded.${lost === undefined ? "" : ` ${lost}`}` : await this.title();
+    const more = { elements: shown.map(elementOf), ...(onlyChanges && since !== undefined ? { since } : {}) };
+    return { items, observation: this.observation(state, main, known, title, text, more) };
   }
 
   private async title(): Promise<string> {
@@ -596,10 +746,14 @@ export class BrowserSession implements Session {
       if (again.step.scope !== first.step.scope) return { outcome: "stale", message: "The page moved to another site. Look again." };
       await again.send(() => {
         sent = true;
+        this.lastBy = "agent";
+        this.failures = this.browser.gate.failures;
       }, signal);
       return signal.aborted ? { outcome: "unknown" } : { outcome: "done" };
     } catch (error) {
       if (error instanceof Failed) return { outcome: error.outcome, message: error.message };
+      // The page took the input: that is what made it ask.
+      if (error instanceof DialogOpen) return sent ? { outcome: "done" } : { outcome: "stale", message: ANSWER_FIRST };
       if (sent) return { outcome: "unknown" };
       if (error instanceof ConnectionLost) return { outcome: "failed", message: "The connection to the browser is gone. Nothing was sent. Look again." };
       return { outcome: "stale", message: "The page changed while this was checked. Nothing was sent. Look at the new state." };
@@ -629,11 +783,14 @@ export class BrowserSession implements Session {
           step: site === undefined ? {} : { scope: site },
           send: async (sent) => {
             sent();
+            await this.endDialog(false, "left");
             this.loading = true;
-            const { errorText } = await this.page<{ errorText?: string }>("Page.navigate", { url: action.address });
+            // The user allowed this website, because the step before said so.
+            if (site !== undefined) this.browser.gate.allow(action.address);
+            const { errorText } = await this.ask<{ errorText?: string }>("Page.navigate", { url: action.address });
             if (errorText === undefined || errorText === "net::ERR_ABORTED") return;
             this.loading = false;
-            throw new Failed("failed", `The page couldn't be loaded (${errorText}).`);
+            throw new Failed("failed", `The page couldn't be loaded. ${this.browser.gate.problemSince(this.failures) ?? errorText}`);
           },
         };
       }
@@ -646,7 +803,27 @@ export class BrowserSession implements Session {
           step: site === undefined ? {} : { scope: site },
           send: async (sent) => {
             sent();
-            await this.page("Page.navigateToHistoryEntry", { entryId: entry.id });
+            await this.endDialog(false, "left");
+            await this.ask("Page.navigateToHistoryEntry", { entryId: entry.id });
+          },
+        };
+      }
+      case "answer": {
+        const { dialog } = this;
+        if (dialog === undefined || dialog.id !== action.dialog || state.dialog !== dialog.id) {
+          throw new Failed("stale", "That dialog isn't open any more. Look at the new state.");
+        }
+        if (dialog.kind === "prompt" && action.accept) {
+          if (action.text === undefined) throw new Failed("refused", "This dialog asks for a text. Send it as text. The user is asked before it is entered.");
+          if (isSecretField({}, dialog.message)) throw new Failed("refused", "This dialog asks for something secret. Ask the user to answer it in the browser's panel.");
+        } else if (action.text !== undefined) throw new Failed("refused", "This dialog takes no text.");
+        // The user may be asked now, so the time starts again.
+        dialog.timer.refresh();
+        return {
+          step: { ...this.scope(), dialog: publicPart(dialog) },
+          send: async (sent) => {
+            sent();
+            await this.endDialog(action.accept, "agent", action.text);
           },
         };
       }
@@ -685,7 +862,7 @@ export class BrowserSession implements Session {
           send: async (sent, signal) => {
             sent();
             if (action.do === "select") {
-              const { result } = await this.browser.cdp.send<{ result: { value?: { error?: string } } }>(
+              const { result } = await this.send<{ result: { value?: { error?: string } } }>(
                 "Runtime.callFunctionOn",
                 { functionDeclaration: CHOOSE, objectId, arguments: [{ value: action.option }], returnByValue: true },
                 frame.sessionId,
@@ -693,7 +870,10 @@ export class BrowserSession implements Session {
               if (result.value?.error !== undefined) throw new Failed("failed", result.value.error);
               return;
             }
-            await this.click(at, signal);
+            await this.click(at, signal).catch((error: unknown) => {
+              if (action.do !== "fill" || !(error instanceof DialogOpen)) throw error;
+              throw new Failed("stale", "A dialog opened when the field was clicked, so nothing was typed. Answer it first.");
+            });
             if (action.do === "fill" && !signal.aborted) await this.type(action.text);
           },
         };
@@ -714,7 +894,7 @@ export class BrowserSession implements Session {
     const item = this.seen(state, ref);
     const frame = this.frames.get(item.frameId);
     if (frame === undefined || frame.loaderId !== item.loaderId) throw new Failed("stale", "The page changed. Look at the new state.");
-    const send = <T>(method: string, params: Readonly<Record<string, unknown>>): Promise<T> => this.browser.cdp.send<T>(method, params, frame.sessionId);
+    const send = <T>(method: string, params: Readonly<Record<string, unknown>>): Promise<T> => this.send<T>(method, params, frame.sessionId);
     const gone = new Failed("stale", `Number ${ref} changed or is gone. Look at the new state.`);
     const { nodes } = await send<{ nodes: readonly AxNode[] }>("Accessibility.getPartialAXTree", { backendNodeId: item.node, fetchRelatives: false });
     const node = nodes.find((other) => other.backendDOMNodeId === item.node);
@@ -749,12 +929,12 @@ export class BrowserSession implements Session {
   }
 
   private async hit(frame: FrameInfo, at: Point): Promise<number> {
-    const { cssVisualViewport: view } = await this.browser.cdp.send<{ cssVisualViewport: { pageX: number; pageY: number } }>(
+    const { cssVisualViewport: view } = await this.send<{ cssVisualViewport: { pageX: number; pageY: number } }>(
       "Page.getLayoutMetrics",
       {},
       frame.sessionId,
     );
-    const { backendNodeId } = await this.browser.cdp.send<{ backendNodeId: number }>(
+    const { backendNodeId } = await this.send<{ backendNodeId: number }>(
       "DOM.getNodeForLocation",
       { x: Math.floor(at.x + view.pageX), y: Math.floor(at.y + view.pageY) },
       frame.sessionId,
@@ -772,8 +952,8 @@ export class BrowserSession implements Session {
       );
       const parent = this.frames.get(root?.parentId ?? "");
       if (root === undefined || parent === undefined) throw covered;
-      const { backendNodeId: owner } = await this.browser.cdp.send<{ backendNodeId: number }>("DOM.getFrameOwner", { frameId: root.id }, parent.sessionId);
-      const { model } = await this.browser.cdp.send<{ model: { content: readonly number[] } }>("DOM.getBoxModel", { backendNodeId: owner }, parent.sessionId);
+      const { backendNodeId: owner } = await this.send<{ backendNodeId: number }>("DOM.getFrameOwner", { frameId: root.id }, parent.sessionId);
+      const { model } = await this.send<{ model: { content: readonly number[] } }>("DOM.getBoxModel", { backendNodeId: owner }, parent.sessionId);
       point = { x: point.x + (model.content[0] ?? 0), y: point.y + (model.content[1] ?? 0) };
       if ((await this.hit(parent, point)) !== owner) throw covered;
       ({ sessionId } = parent);
@@ -784,12 +964,12 @@ export class BrowserSession implements Session {
   /** The element that has the focus, because a key goes there. */
   private async focused(): Promise<Element | undefined> {
     const main = this.main();
-    const { result } = await this.page<{ result: { objectId?: string; subtype?: string } }>("Runtime.evaluate", {
+    const { result } = await this.ask<{ result: { objectId?: string; subtype?: string } }>("Runtime.evaluate", {
       expression: "document.activeElement === document.body ? null : document.activeElement",
       contextId: await this.world(main),
     });
     if (result.objectId === undefined || result.subtype === "null") return undefined;
-    const { nodes } = await this.page<{ nodes: readonly AxNode[] }>("Accessibility.getPartialAXTree", { objectId: result.objectId, fetchRelatives: false });
+    const { nodes } = await this.ask<{ nodes: readonly AxNode[] }>("Accessibility.getPartialAXTree", { objectId: result.objectId, fetchRelatives: false });
     const node = nodes[0];
     if (node?.backendDOMNodeId === undefined) return undefined;
     const { role, name } = describeAx(node);
@@ -807,7 +987,7 @@ export class BrowserSession implements Session {
   }
 
   private mouse(type: string, at: Point, more: Readonly<Record<string, unknown>> = {}): Promise<unknown> {
-    return this.page("Input.dispatchMouseEvent", { type, x: at.x, y: at.y, ...more });
+    return this.ask("Input.dispatchMouseEvent", { type, x: at.x, y: at.y, ...more });
   }
 
   private async click(at: Point, signal: AbortSignal): Promise<void> {
@@ -824,24 +1004,76 @@ export class BrowserSession implements Session {
   /** Replaces what is in the field that was just clicked. */
   private async type(text: string): Promise<void> {
     const all = { key: "a", code: "KeyA", windowsVirtualKeyCode: 65, modifiers: 2 };
-    await this.page("Input.dispatchKeyEvent", { ...all, type: "rawKeyDown", commands: ["selectAll"] });
-    await this.page("Input.dispatchKeyEvent", { ...all, type: "keyUp" });
+    await this.ask("Input.dispatchKeyEvent", { ...all, type: "rawKeyDown", commands: ["selectAll"] });
+    await this.ask("Input.dispatchKeyEvent", { ...all, type: "keyUp" });
     if (text !== "") {
-      await this.page("Input.insertText", { text });
+      await this.ask("Input.insertText", { text });
       return;
     }
     const erase = { key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8 };
-    await this.page("Input.dispatchKeyEvent", { ...erase, type: "rawKeyDown" });
-    await this.page("Input.dispatchKeyEvent", { ...erase, type: "keyUp" });
+    await this.ask("Input.dispatchKeyEvent", { ...erase, type: "rawKeyDown" });
+    await this.ask("Input.dispatchKeyEvent", { ...erase, type: "keyUp" });
   }
 
   private async press(key: NonNullable<ReturnType<typeof parseKey>>, signal: AbortSignal): Promise<void> {
     const event = { key: key.key, code: key.code, windowsVirtualKeyCode: key.keyCode, modifiers: key.shift ? 8 : 0 };
     if (signal.aborted) return;
     this.keys.set(key.key, event);
-    await this.page("Input.dispatchKeyEvent", { ...event, type: key.text === undefined ? "rawKeyDown" : "keyDown", ...(key.text === undefined ? {} : { text: key.text }) });
+    await this.ask("Input.dispatchKeyEvent", { ...event, type: key.text === undefined ? "rawKeyDown" : "keyDown", ...(key.text === undefined ? {} : { text: key.text }) });
     if (!this.keys.delete(key.key)) return;
-    await this.page("Input.dispatchKeyEvent", { ...event, type: "keyUp" });
+    await this.ask("Input.dispatchKeyEvent", { ...event, type: "keyUp" });
+  }
+
+  private async use(input: BrowserInput): Promise<void> {
+    switch (input.kind) {
+      case "mouse": {
+        const { action, x, y, clicks, modifiers } = input;
+        const at = { x, y };
+        if (action === "down") this.button = at;
+        else if (action === "up") {
+          if (this.button === undefined) return;
+          this.button = undefined;
+        }
+        const pressed = this.button !== undefined;
+        const type = action === "down" ? "mousePressed" : action === "up" ? "mouseReleased" : "mouseMoved";
+        await this.mouse(type, at, { modifiers, buttons: pressed ? 1 : 0, ...(action === "move" && !pressed ? {} : { button: "left" }), ...(action === "move" ? {} : { clickCount: clicks }) });
+        return;
+      }
+      case "wheel":
+        await this.mouse("mouseWheel", { x: input.x, y: input.y }, { deltaX: input.dx, deltaY: input.dy });
+        return;
+      case "key": {
+        const event = userKey(input);
+        if (event === undefined) return;
+        const id = input.code === "" ? input.key : input.code;
+        if (input.action === "up") {
+          if (!this.keys.delete(id)) return;
+          await this.ask("Input.dispatchKeyEvent", { ...event.key, type: "keyUp" });
+          return;
+        }
+        this.keys.set(id, event.key);
+        await this.ask("Input.dispatchKeyEvent", {
+          ...event.key,
+          type: event.text === undefined ? "rawKeyDown" : "keyDown",
+          autoRepeat: input.repeat,
+          ...(event.text === undefined ? {} : { text: event.text }),
+          ...(event.command === undefined ? {} : { commands: [event.command] }),
+        });
+        return;
+      }
+      case "text":
+        await this.ask("Input.insertText", { text: input.text });
+        return;
+      case "answer":
+        if (this.dialog?.id === input.dialog) await this.endDialog(input.accept, "user", input.text);
+        return;
+      case "release":
+        await this.releaseAll();
+        return;
+      case "clipboard":
+        // Done by the core, which has the computer's clipboard.
+        return;
+    }
   }
 
   private async waitFor(text: string, timeoutMs: number, signal: AbortSignal): Promise<StepResult> {
@@ -851,6 +1083,7 @@ export class BrowserSession implements Session {
       if (signal.aborted) return { outcome: "held" };
       const items = await this.items().catch((error: unknown) => {
         if (!this.connected()) throw error;
+        if (error instanceof DialogOpen) throw new Failed("stale", "A dialog opened while waiting. Answer it first.");
         return [];
       });
       if (items.some((item) => item.name.toLowerCase().includes(wanted) || item.value?.toLowerCase().includes(wanted) === true)) return { outcome: "done" };
@@ -860,11 +1093,7 @@ export class BrowserSession implements Session {
   }
 }
 
-function portOf(address: string): number | undefined {
-  if (!URL.canParse(address)) return undefined;
-  const { port, protocol } = new URL(address);
-  return port === "" ? (protocol === "https:" ? 443 : 80) : Number(port);
-}
+const publicPart = ({ id, kind, message, suggested }: PageDialog): PageDialog => ({ id, kind, message, ...(suggested === undefined ? {} : { suggested }) });
 
 /** The middle of a shape's visible part, for the first line of a link that wraps. */
 function middleOf(quad: readonly number[]): Point | undefined {

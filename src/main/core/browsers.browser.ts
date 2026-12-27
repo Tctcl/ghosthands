@@ -1,10 +1,11 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { afterAll, beforeAll, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import type { BrowsersEvent, DialogQuestion, OpenBrowser } from "../../shared/browsers.js";
 import { createSession, type AgentSession } from "../agents/identity.js";
 import { BrowserDriver, MAX_BROWSERS } from "../drivers/browser/driver.js";
 import { launchBrowser } from "../drivers/browser/launch.js";
-import { path, profiles, stopPages } from "../drivers/browser/test-pages.js";
+import { page, path, profiles, startPages, stopPages } from "../drivers/browser/test-pages.js";
 import type { Observation } from "../drivers/contract.js";
 import { Browsers } from "./browsers.js";
 
@@ -56,12 +57,14 @@ beforeAll(async () => {
       hasSession: () => true,
       askForBrowser: async () => "allow",
       askForBrowserClick: async () => "deny",
+      askForBrowserDialog: async () => "deny",
       noteBrowser: () => undefined,
     },
     send: (event) => {
       if (event.kind === "open") browsers.watch(1, event.browser.id, true);
     },
     draw: () => undefined,
+    clipboard: { read: async () => "", write: async () => undefined },
     appendLog: (line) => void log.push(JSON.parse(line) as (typeof log)[number]),
   });
 });
@@ -73,6 +76,7 @@ afterAll(async () => {
 });
 
 const ROUNDS = 5;
+const sleep = (ms: number): Promise<void> => new Promise((resolve) => void setTimeout(resolve, ms));
 
 it("lets four agents use four browsers at once without mixing anything", async () => {
   const agents = ["anna", "ben", "cleo", "dan"].map((name) => Object.assign(createSession(name), { nickname: name }));
@@ -132,3 +136,180 @@ it("lets four agents use four browsers at once without mixing anything", async (
   expect(fresh.observation?.text).toContain("before me: nobody");
   expect(firstCookies).toContain("eve");
 }, 60_000);
+
+describe("a browser the user uses too", () => {
+  const events: BrowsersEvent[] = [];
+  const lines: string[] = [];
+  const askedDialogs: DialogQuestion[] = [];
+  let clipboard = "";
+  let answer: "allow" | "deny" = "deny";
+  let mine: Browsers;
+  let id = "";
+  const anna = Object.assign(createSession("anna"), { nickname: "anna" });
+
+  beforeAll(async () => {
+    await startPages();
+    mine = new Browsers({
+      driver: new BrowserDriver(() => launchBrowser(path, profiles, { thisComputer: true })),
+      hub: {
+        assertAgentCanAct: () => undefined,
+        hasSession: () => true,
+        askForBrowser: async () => "allow",
+        askForBrowserClick: async () => "allow",
+        askForBrowserDialog: async (_agent, _browser, _id, _site, question) => {
+          askedDialogs.push(question);
+          return answer;
+        },
+        noteBrowser: () => undefined,
+      },
+      send: (event) => {
+        if (event.kind !== "picture") events.push(event);
+        if (event.kind === "open") mine.watch(1, event.browser.id, true);
+      },
+      draw: () => undefined,
+      clipboard: { read: async () => clipboard, write: async (text) => void (clipboard = text) },
+      drawMs: 0,
+      holdMs: 400,
+      appendLog: (line) => void lines.push(line),
+    });
+    ({ id } = await mine.open(anna));
+  });
+  afterAll(async () => {
+    await mine.end(id);
+    server.closeAllConnections();
+  });
+
+  const shown = (): OpenBrowser | undefined => mine.list()[0];
+  const free = (): Promise<void> => vi.waitFor(() => expect(shown()?.yours).toBeUndefined(), 5_000);
+  async function desk(): Promise<Observation> {
+    await free();
+    const { stateId } = await mine.look(anna, id);
+    await mine.act(anna, id, stateId, [{ do: "goto", address: page("/desk") }]);
+    return mine.look(anna, id);
+  }
+  function click(y: number, clicks = 1): void {
+    for (const action of ["move", "down", "up"] as const) mine.input(id, { kind: "mouse", action, x: 100, y, clicks, modifiers: 0 });
+  }
+  function key(name: string, modifiers = 0): void {
+    for (const action of ["down", "up"] as const) {
+      mine.input(id, { kind: "key", action, key: name, code: "", keyCode: name.length === 1 ? name.toUpperCase().charCodeAt(0) : 0, modifiers, repeat: false });
+    }
+  }
+  const type = (text: string): void => [...text].forEach((letter) => key(letter));
+
+  it("lets the user click, type and use the clipboard, and holds the agent meanwhile", async () => {
+    const before = await desk();
+    events.length = 0;
+    // The mouse passing by is no reason to stop an agent.
+    mine.input(id, { kind: "mouse", action: "move", x: 5, y: 5, clicks: 1, modifiers: 0 });
+    expect(shown()?.yours).toBeUndefined();
+    click(20);
+    expect(shown()?.yours).toBe("now");
+    type("Zoë@");
+    key("a", 2);
+    mine.input(id, { kind: "clipboard", action: "cut" });
+    clipboard = "";
+    mine.input(id, { kind: "clipboard", action: "paste" });
+    type("x");
+    key("Enter");
+    await expect(mine.look(anna, id)).rejects.toThrow("using this themselves");
+    await expect(mine.close(anna, id)).rejects.toThrow("using this browser themselves");
+    expect((await mine.act(anna, id, before.stateId, [{ do: "press", key: "Tab" }])).steps[0]?.outcome).toBe("held");
+    await free();
+    // What was cut came back with the paste, before the x.
+    const after = await mine.look(anna, id);
+    expect(after.text).toContain('"sent Zoë@x"');
+    expect(events.filter((event) => event.kind === "changed").map((event) => event.browser.yours)).toEqual(["now", undefined]);
+    // A state from before the user came is worth nothing.
+    expect((await mine.act(anna, id, before.stateId, [{ do: "press", key: "Tab" }])).steps[0]?.outcome).toBe("refused");
+    expect((await mine.act(anna, id, after.stateId, [{ do: "press", key: "Tab" }])).steps[0]?.outcome).toBe("done");
+  });
+
+  it("never writes down or hands out what the user types into a password field", async () => {
+    await desk();
+    click(70);
+    type("hunter2");
+    key("a", 2);
+    clipboard = "before";
+    mine.input(id, { kind: "clipboard", action: "copy" });
+    await free();
+    expect(clipboard).toBe("before");
+    expect(JSON.stringify(await mine.look(anna, id))).not.toContain("hunter2");
+    expect(lines.join()).not.toContain("hunter2");
+  });
+
+  it("picks from a list with the keyboard", async () => {
+    await desk();
+    click(120);
+    key("ArrowDown");
+    key("Enter");
+    await free();
+    expect((await mine.look(anna, id)).text).toContain('"size Medium"');
+  });
+
+  it("stops an agent in the middle of its work", async () => {
+    const { stateId, elements } = await desk();
+    const field = elements.find((element) => element.name === "Name")?.ref ?? 0;
+    const working = mine.act(anna, id, stateId, Array.from({ length: 20 }, () => ({ do: "fill", element: field, text: "agent" }) as const));
+    await sleep(300);
+    click(170);
+    const result = await working;
+    expect(result.stopped?.reason).toBe("paused");
+    expect(result.notRun).toBeGreaterThan(0);
+    await free();
+    expect((await mine.look(anna, id)).text).toContain('"clicked true"');
+  });
+
+  it("keeps the browser for as long as the user wants", async () => {
+    await desk();
+    mine.keep(id, true);
+    await sleep(700);
+    expect(shown()?.yours).toBe("kept");
+    await expect(mine.look(anna, id)).rejects.toThrow("using this themselves");
+    mine.keep(id, false);
+    await free();
+    await expect(mine.look(anna, id)).resolves.toBeDefined();
+  });
+
+  it("shows the user a message and waits with the agent until it is closed", async () => {
+    await desk();
+    click(220);
+    await vi.waitFor(() => expect(shown()?.dialog).toMatchObject({ kind: "alert", message: "Welcome" }), 3_000);
+    await sleep(700);
+    expect(shown()?.yours).toBe("now");
+    mine.input(id, { kind: "answer", dialog: shown()?.dialog?.id ?? "", accept: true });
+    await free();
+    expect(shown()?.dialog).toBeUndefined();
+  });
+
+  it("lets the user answer what an agent's click asked", async () => {
+    const seen = await desk();
+    await mine.act(anna, id, seen.stateId, [{ do: "click", element: seen.elements.find((element) => element.name === "More")?.ref ?? 0 }]);
+    mine.input(id, { kind: "answer", dialog: shown()?.dialog?.id ?? "", accept: true });
+    await free();
+    expect((await mine.look(anna, id)).text).toContain('"ok true"');
+  });
+
+  it("asks the user before OK when the click before it was risky, and not otherwise", async () => {
+    const press = async (name: string) => {
+      const seen = await desk();
+      const { observation } = await mine.act(anna, id, seen.stateId, [{ do: "click", element: seen.elements.find((element) => element.name === name)?.ref ?? 0 }]);
+      return mine.act(anna, id, observation?.stateId ?? "", [{ do: "answer", dialog: observation?.dialog?.id ?? "", accept: true }]);
+    };
+    askedDialogs.length = 0;
+    expect((await press("More")).steps[0]?.outcome).toBe("done");
+    expect(askedDialogs).toEqual([]);
+    answer = "deny";
+    expect((await press("Delete account")).steps[0]?.outcome).toBe("refused");
+    expect(askedDialogs).toEqual([{ kind: "confirm", message: "Really?", risk: "delete_account" }]);
+    expect((await press("Next")).steps[0]?.outcome).toBe("refused");
+    expect(askedDialogs.at(-1)).toEqual({ kind: "confirm", message: "Pay now?", risk: "buy" });
+    // Still open, and Cancel needs nobody.
+    const waiting = await mine.look(anna, id);
+    await mine.act(anna, id, waiting.stateId, [{ do: "answer", dialog: waiting.dialog?.id ?? "", accept: false }]);
+    expect((await mine.look(anna, id)).text).toContain('"next false"');
+    answer = "allow";
+    expect((await press("Delete account")).steps[0]?.outcome).toBe("done");
+    expect((await mine.look(anna, id)).text).toContain('"gone true"');
+  });
+});

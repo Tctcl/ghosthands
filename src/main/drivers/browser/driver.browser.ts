@@ -1,8 +1,9 @@
+import { createSocket } from "node:dgram";
 import { networkInterfaces } from "node:os";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { placeOf } from "../../../shared/addresses.js";
 import type { Action, Observation } from "../contract.js";
-import { DriverHost, type HostRules } from "../host.js";
+import { DriverHost, type ActionLogEntry, type HostRules } from "../host.js";
 import { BrowserDriver } from "./driver.js";
 import { launchBrowser } from "./launch.js";
 import type { BrowserSession } from "./session.js";
@@ -26,7 +27,7 @@ describe.skipIf(LAN === undefined)("a browser as users get it", () => {
   };
   let last = "";
   beforeAll(async () => {
-    session = await new BrowserDriver(() => launchBrowser(path, profiles, { names: { "rebind.test": "127.0.0.1" } })).open("browser-1", "start");
+    session = await new BrowserDriver(() => launchBrowser(path, profiles, { names: { "rebind.test": ["127.0.0.1"], "nas.test": [LAN ?? ""] } })).open("browser-1", "start");
   });
   afterAll(() => session.close());
 
@@ -48,12 +49,35 @@ describe.skipIf(LAN === undefined)("a browser as users get it", () => {
     expect(asked.filter((host) => !host.startsWith(LAN ?? "?"))).toEqual([]);
   });
 
-  it("shows nothing of a name that leads to this computer", async () => {
+  it("sends nothing to a name that leads to this computer, whoever asks for it", async () => {
+    asked.length = 0;
     const result = await go(`http://rebind.test:${port}/form`);
-    expect(result.steps[0]?.outcome).toBe("done");
-    expect(result.observation).toBeUndefined();
-    await expect(session.observe({})).rejects.toThrow("can't be shown");
-    expect((await go(lan("/form"))).observation?.text).toContain("nothing yet");
+    expect(result.steps[0]).toMatchObject({ outcome: "failed", message: expect.stringContaining("rebind.test leads to this computer") });
+    expect((await go(lan(`/to?http://rebind.test:${port}/form`))).steps[0]?.outcome).toBe("failed");
+    const page = await go(lan(`/names?rebind.test:${port},127.0.0.1:${port}`));
+    expect(page.observation?.text).toContain("blocked blocked blocked blocked");
+    expect(page.observation?.text).not.toContain("In frame");
+    expect(asked.filter((host) => !host.startsWith(LAN ?? "?"))).toEqual([]);
+  });
+
+  // Edge has no setting for this that works. All a page can send there are WebRTC's own packets.
+  it.skipIf(/msedge/i.test(path))("sends no WebRTC packets to this computer either", async () => {
+    const udp = createSocket("udp4");
+    let packets = 0;
+    udp.on("message", () => (packets += 1));
+    await new Promise<void>((resolve) => void udp.bind(port, "127.0.0.1", resolve));
+    await go(lan(`/names?127.0.0.1:${port}`));
+    await new Promise((resolve) => void setTimeout(resolve, 3_000));
+    udp.close();
+    expect(packets).toBe(0);
+  });
+
+  it("opens another address in the home network only after going there", async () => {
+    asked.length = 0;
+    const page = await go(lan(`/names?nas.test:${port}`));
+    expect(page.observation?.text).toContain("blocked blocked");
+    expect(asked.filter((host) => host.includes("nas"))).toEqual([]);
+    expect((await go(`http://nas.test:${port}/form`)).observation?.text).toContain("nothing yet");
   });
 });
 
@@ -64,6 +88,7 @@ describe("the managed browser", () => {
   let rules: Partial<HostRules>;
   let host: DriverHost;
   let now: Observation;
+  let log: ActionLogEntry[] = [];
 
   beforeAll(async () => {
     driver = new BrowserDriver(() => launchBrowser(path, profiles, { thisComputer: true }));
@@ -75,7 +100,7 @@ describe("the managed browser", () => {
         confirm: async () => false,
         watched: () => true,
         draw: async () => undefined,
-        log: () => undefined,
+        log: (entry) => void log.push(entry),
       },
     });
     rules = {};
@@ -83,6 +108,7 @@ describe("the managed browser", () => {
   });
   beforeEach(() => {
     rules = {};
+    log = [];
   });
   afterAll(() => host.closeAll());
 
@@ -153,12 +179,123 @@ describe("the managed browser", () => {
 
   it("reports dialogs, new tabs, downloads and file choosers instead of hanging", async () => {
     await go("/noisy");
-    for (const [name, event] of [["Alert", "Hello"], ["Confirm", "answered with Cancel"], ["Popup", "/card"], ["Download", "notes.txt"], ["Upload", "file"]] as const) {
+    for (const [name, event] of [["Alert", "Hello"], ["Popup", "/card"], ["Download", "notes.txt"], ["Upload", "file"]] as const) {
       now = await look();
       await act({ do: "click", element: ref(name) });
       expect(JSON.stringify(now.events ?? [])).toContain(event);
     }
-    expect((await look()).text).toContain('"false"');
+  });
+
+  /** Clicks something that asks, and gives back what was asked. */
+  async function dialogAfter(name: string) {
+    await act({ do: "click", element: ref(name) });
+    const { dialog } = now;
+    if (dialog === undefined) throw new Error(`No dialog in:\n${now.text}`);
+    return dialog;
+  }
+  const dialogLog = () => log.flatMap((entry) => (entry.phase === "dialog" ? [`${entry.type} ${entry.answer ?? "open"} ${entry.by ?? ""}`.trim()] : []));
+
+  it("hands a question of the page to the agent, who answers it with the next call", async () => {
+    await go("/ask");
+    log = [];
+    const start = Date.now();
+    const dialog = await dialogAfter("Empty");
+    expect(Date.now() - start).toBeLessThan(2_000);
+    expect(dialog).toMatchObject({ kind: "confirm", message: "Empty the list?" });
+    // Looking doesn't hang either, and other actions send nothing.
+    expect((await look()).dialog).toEqual(dialog);
+    expect(outcomes(await act({ do: "click", element: ref("Late", { ...now, elements: (await look()).elements.concat({ ref: 1, role: "button", name: "Late" }) }) }))).toEqual(["stale"]);
+    now = await look();
+    const result = await act({ do: "answer", dialog: dialog.id, accept: true });
+    expect(outcomes(result)).toEqual(["done"]);
+    expect((await look()).text).toContain('"confirm true"');
+    expect(dialogLog()).toEqual(["confirm open", "confirm ok agent"]);
+    expect(log.some((entry) => entry.phase === "sending" && entry.action === `answer ${dialog.id} confirm "Empty the list?" with OK`)).toBe(true);
+  });
+
+  it("binds an answer to the dialog and to a state that saw it", async () => {
+    await go("/ask");
+    const before = now.stateId;
+    const first = await dialogAfter("Twice");
+    const early = await host.act(ANNA, TAB, before, [{ do: "answer", dialog: first.id, accept: true }]);
+    expect(outcomes(early)).toEqual(["stale"]);
+    await act({ do: "answer", dialog: first.id, accept: true });
+    const second = now.dialog;
+    expect(second?.message).toBe("Second?");
+    expect(outcomes(await act({ do: "answer", dialog: first.id, accept: true }))).toEqual(["stale"]);
+    now = await look();
+    await act({ do: "answer", dialog: second?.id ?? "", accept: false });
+    expect((await look()).text).toContain('"twice truefalse"');
+  });
+
+  it("goes on in the same call after an answer, with the numbers from before", async () => {
+    await go("/ask");
+    const field = ref("Search");
+    const { id } = await dialogAfter("Late");
+    const result = await act({ do: "answer", dialog: id, accept: true }, { do: "fill", element: field, text: "tea" }, { do: "press", key: "Enter" }, { do: "press", key: "Tab" });
+    // Enter asks again, so Tab isn't pressed.
+    expect(outcomes(result)).toEqual(["done", "done", "done"]);
+    expect(result).toMatchObject({ notRun: 1, stopped: { message: expect.stringContaining("asks something") } });
+    await act({ do: "answer", dialog: now.dialog?.id ?? "", accept: true });
+    expect((await look()).text).toContain('"enter true"');
+    // Enter isn't stuck.
+    now = await look();
+    await act({ do: "fill", element: field, text: "milk" });
+    expect((await look()).text).toContain('"milk"');
+  });
+
+  it("enters text in a prompt only when the agent says which, and never something secret", async () => {
+    await go("/ask");
+    const { id, suggested } = await dialogAfter("Name");
+    expect(suggested).toBe("Nobody");
+    expect(outcomes(await act({ do: "answer", dialog: id, accept: true }))).toEqual(["refused"]);
+    now = await look();
+    await act({ do: "answer", dialog: id, accept: true, text: "Ada" });
+    now = await look();
+    expect(now.text).toContain('"prompt Ada"');
+    const code = await dialogAfter("Code");
+    expect((await act({ do: "answer", dialog: code.id, accept: true, text: "x" })).steps[0]).toMatchObject({ outcome: "refused", message: expect.stringContaining("secret") });
+    now = await look();
+    await act({ do: "answer", dialog: code.id, accept: false });
+    expect(log.some((entry) => JSON.stringify(entry).includes("Ada"))).toBe(false);
+  });
+
+  it("types nothing when clicking the field opens a dialog", async () => {
+    await go("/ask");
+    const field = ref("Trap");
+    expect(outcomes(await act({ do: "fill", element: field, text: "abc" }))).toEqual(["stale"]);
+    await act({ do: "answer", dialog: now.dialog?.id ?? "", accept: false });
+    expect((await look()).text).not.toContain("abc");
+  });
+
+  it("cancels an open dialog on pause and when the agent goes on elsewhere", async () => {
+    await go("/ask");
+    await dialogAfter("Empty");
+    await host.pause();
+    host.resume();
+    now = await look();
+    expect(now.dialog).toBeUndefined();
+    expect(now.text).toContain('"confirm false"');
+    await dialogAfter("Empty");
+    expect(outcomes(await act({ do: "goto", address: page("/form") }))).toEqual(["done"]);
+    expect(now.text).toContain("nothing yet");
+    expect(dialogLog()).toEqual(["confirm open", "confirm cancel paused", "confirm open", "confirm cancel left"]);
+  });
+
+  it("asks before it leaves a page that wants to be asked", async () => {
+    await go("/unsaved");
+    await act({ do: "fill", element: ref("Text"), text: "draft" });
+    now = await look();
+    await act({ do: "goto", address: page("/form") });
+    expect(now.dialog?.kind).toBe("beforeunload");
+    const start = Date.now();
+    await act({ do: "answer", dialog: now.dialog?.id ?? "", accept: false });
+    expect(Date.now() - start).toBeLessThan(2_000);
+    now = await look();
+    expect(now.text).toContain('"draft"');
+    await act({ do: "goto", address: page("/form") });
+    await act({ do: "answer", dialog: now.dialog?.id ?? "", accept: true });
+    expect((await look()).text).toContain("nothing yet");
   });
 
   it("stops at another site, also after a redirect, and shows nothing of it without permission", async () => {
@@ -198,7 +335,8 @@ describe("the managed browser", () => {
     expect(outcomes(await act({ do: "wait_for", text: "order 17", timeoutMs: 5_000 }))).toEqual(["done"]);
     expect(outcomes(await act({ do: "wait_for", text: "never", timeoutMs: 100 }))).toEqual(["failed"]);
     await go("/long");
-    expect(now.text).toMatch(/1\d{3} more are not shown/);
+    expect(now.text).toContain("… 1940 more.");
+    expect((await look({ all: true })).text).toContain('"Row 1500"');
     now = await look({ find: "Row 1999" });
     expect(now.text).toContain('"Row 1999"');
     expect(outcomes(await act({ do: "click", element: ref("Row 1999") }))).toEqual(["done"]);

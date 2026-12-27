@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { PermissionPrompt } from "../../shared/agents.js";
 import { permissionChoices } from "./permissionChoices";
-import { riskyTapCopy } from "./riskyTap";
+import { dialogCopy, riskyTapCopy } from "./riskyTap";
 
 const prompt: PermissionPrompt = {
   id: "p1",
@@ -24,6 +24,14 @@ describe("the question before a risky tap", () => {
 
   it("offers no answer that is remembered", () => {
     expect(permissionChoices(prompt).map((choice) => choice.label)).toEqual(["Allow this tap", "Deny"]);
+  });
+
+  it("shows what a page asks and what the agent would enter", () => {
+    const { tap: _tap, ...other } = { ...prompt, site: "shop.example" };
+    const asked = dialogCopy({ ...other, dialog: { kind: "confirm", message: "Pay now?", risk: "buy" } });
+    expect(asked).toEqual({ title: "codex wants to answer OK", body: 'The page asks "Pay now?" on shop.example. It looks like OK spends money. Your answer counts for this one dialog.' });
+    expect(dialogCopy({ ...other, dialog: { kind: "prompt", message: "Your name?", text: "Ada" } })?.title).toBe('codex wants to enter "Ada"');
+    expect(dialogCopy(prompt)).toBeUndefined();
   });
 
   it("leaves other questions alone", () => {

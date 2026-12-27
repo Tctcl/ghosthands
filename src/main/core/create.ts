@@ -106,6 +106,8 @@ export interface CorePane {
   browsers(event: BrowsersEvent): void;
   /** Puts text the user copied on a phone on the PC's clipboard. */
   copyText(text: string): void;
+  /** The PC's clipboard, for the user's own Ctrl+C and Ctrl+V in a browser. Agents never get to it. */
+  readonly clipboard: { read(): Promise<string>; write(text: string): Promise<void> };
 }
 
 /** What the core needs from the program it runs in. Nothing here is Electron's own. */
@@ -858,6 +860,7 @@ export function createCore(deps: CoreDeps) {
       }),
       hub,
       send: (event) => pane.browsers(event),
+      clipboard: pane.clipboard,
       draw: (action) => pane.agents({ kind: "action", action }),
       // Not caught here: an action that can't be written down doesn't run.
       appendLog: (line) => {

@@ -27,6 +27,7 @@ function setup(options: { readonly shows?: boolean } = {}) {
     hasSession: (id: string) => !left.has(id),
     askForBrowser: vi.fn<BrowsersDeps["hub"]["askForBrowser"]>(async () => "allow"),
     askForBrowserClick: vi.fn<BrowsersDeps["hub"]["askForBrowserClick"]>(async () => "deny"),
+    askForBrowserDialog: vi.fn<BrowsersDeps["hub"]["askForBrowserDialog"]>(async () => "deny"),
     noteBrowser: vi.fn<BrowsersDeps["hub"]["noteBrowser"]>(),
   };
   const log: string[] = [];
@@ -35,6 +36,7 @@ function setup(options: { readonly shows?: boolean } = {}) {
     driver: driver as unknown as BrowserDriver,
     hub,
     draw,
+    clipboard: { read: async () => "", write: async () => undefined },
     drawMs: 0,
     showMs: 60,
     appendLog: (line) => void log.push(line),

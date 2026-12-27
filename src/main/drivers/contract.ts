@@ -1,3 +1,4 @@
+import type { PageDialog } from "../../shared/browsers.js";
 import type { Point, Size } from "../../shared/geometry.js";
 
 /**
@@ -50,15 +51,28 @@ export interface Session {
   stream?(kind: StreamKind, sink: FrameSink): StopStream;
   /** Lifts every finger, key and button, also while `act` is still running. */
   releaseAll(): Promise<void>;
+  /** Tells about every dialog that opens and how it ended. */
+  onDialog?(listener: (event: DialogEvent) => void): void;
+  /** Answers an open dialog with Cancel, because its agent can't do it any more. */
+  cancelDialog?(by: "paused" | "left"): Promise<void>;
   /** Ends the session. A target that was attached to keeps running. */
   close(): Promise<void>;
 }
+
+/** Who ended a dialog. "itself": the page went away, or it was one that needs no answer. */
+export type DialogEnd = "agent" | "user" | "timeout" | "paused" | "left" | "itself";
+
+export type DialogEvent =
+  | { readonly phase: "opened"; readonly dialog: PageDialog }
+  | { readonly phase: "closed"; readonly dialog: PageDialog; readonly accepted: boolean; readonly by: DialogEnd };
 
 export interface ObserveRequest {
   /** An earlier state id of this session. The driver may then answer with the changes only. */
   readonly since?: string;
   /** Only what contains this text, also from the part of a long page that is otherwise cut off. */
   readonly find?: string;
+  /** Everything, where otherwise only the first lines are shown. */
+  readonly all?: boolean;
   /** A picture as well, for charts and layout. */
   readonly picture?: boolean;
 }
@@ -75,6 +89,8 @@ export interface Observation {
   readonly scope?: string;
   /** What happened meanwhile, one sentence each: a dialog, a new tab, a download. */
   readonly events?: readonly string[];
+  /** Open right now. Everything else waits until it is answered with this state. */
+  readonly dialog?: PageDialog;
   /** After acting: whether the target came to rest, or was still changing when the time was up. */
   readonly settled?: boolean;
   readonly picture?: Frame;
@@ -106,6 +122,8 @@ export type Action = Expecting &
     | { readonly do: "goto"; readonly address: string }
     | { readonly do: "back" }
     | { readonly do: "wait_for"; readonly text: string; readonly timeoutMs: number }
+    // Without an answer a dialog counts as cancelled. `text` is only for a prompt.
+    | { readonly do: "answer"; readonly dialog: string; readonly accept: boolean; readonly text?: string }
     // By position: only where the driver lists them (games, canvas). Nothing checks what is there.
     | { readonly do: "click_at"; readonly at: Point }
     | { readonly do: "drag_at"; readonly from: Point; readonly to: Point }
@@ -126,6 +144,8 @@ export interface Step {
   /** Its place in the batch, from 0. */
   readonly index: number;
   readonly element?: Element;
+  /** The dialog that is about to be answered. */
+  readonly dialog?: PageDialog;
   /** Where the cursor is drawn, and in a picture of what size. */
   readonly at?: Point;
   readonly size?: Size;

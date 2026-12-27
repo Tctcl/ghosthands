@@ -299,6 +299,10 @@ const api: GhosthandsApi = {
   browserClose: async (id) => {
     await ipcRenderer.invoke(IPC.browserClose, id);
   },
+  browserInput: (id, input) => ipcRenderer.send(IPC.browserInput, id, input),
+  browserKeep: async (id, kept) => {
+    await ipcRenderer.invoke(IPC.browserKeep, id, kept);
+  },
   onBrowsersEvent: (listener) => subscribe<BrowsersEvent>(IPC.browsersEvent, listener),
 
   settingsGet: async () => (await ipcRenderer.invoke(IPC.settingsGet)) as AppSettings,

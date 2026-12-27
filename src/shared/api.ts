@@ -1,4 +1,4 @@
-import type { BrowsersEvent, OpenBrowser } from "./browsers.js";
+import type { BrowserInput, BrowsersEvent, OpenBrowser } from "./browsers.js";
 import type { RecognitionPart, RecognitionState } from "./recognition.js";
 import type { HelperChoice, HelperChoiceResult, WrittenHelper } from "./written-helpers.js";
 import type { KnowledgeFile, KnowledgeResult } from "./knowledge.js";
@@ -444,6 +444,10 @@ export interface GhosthandsApi {
   browserWatch(id: string, shows: boolean): Promise<void>;
   /** Closes a browser and deletes everything in it. */
   browserClose(id: string): Promise<void>;
+  /** The user's own mouse and keyboard in the panel of a browser. Its agent waits meanwhile. */
+  browserInput(id: string, input: BrowserInput): void;
+  /** Keeps a browser until the user hands it back, or hands it back. */
+  browserKeep(id: string, kept: boolean): Promise<void>;
   onBrowsersEvent(listener: (event: BrowsersEvent) => void): () => void;
 
   /** Saved video and audio defaults. */
@@ -768,6 +772,8 @@ export const IPC = {
   browsersList: "browsers:list",
   browserWatch: "browsers:watch",
   browserClose: "browsers:close",
+  browserInput: "browsers:input",
+  browserKeep: "browsers:keep",
   browsersEvent: "browsers:event",
   acpDetect: "acp:detect",
   acpStart: "acp:start",

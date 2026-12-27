@@ -1,0 +1,3897 @@
+{
+ "about": {
+  "date": "2026-12-27",
+  "pagesVersion": 1,
+  "versions": {
+   "@playwright/mcp": "0.0.88",
+   "gpt-tokenizer": "4.1.2",
+   "browser": "Chrome/159.0.8154.113",
+   "node": "v26.15.0"
+  },
+  "system": {
+   "platform": "win32",
+   "release": "10.0.26220",
+   "processor": "AMD Ryzen 7 1700X Eight-Core Processor"
+  },
+  "tokens": "o200k_base from gpt-tokenizer, on the text of each call and answer. Models count differently.",
+  "playwrightOptions": [
+   "--headless",
+   "--isolated"
+  ],
+  "rounds": 5
+ },
+ "definitions": {
+  "ghosthands": {
+   "tools": 4,
+   "tokens": 1255
+  },
+  "playwright-mcp": {
+   "tools": 25,
+   "tokens": 4705
+  }
+ },
+ "starts": [
+  {
+   "tool": "ghosthands",
+   "ms": 627
+  },
+  {
+   "tool": "playwright-mcp",
+   "ms": 778
+  },
+  {
+   "tool": "playwright-mcp",
+   "ms": 759
+  },
+  {
+   "tool": "ghosthands",
+   "ms": 643
+  },
+  {
+   "tool": "ghosthands",
+   "ms": 657
+  },
+  {
+   "tool": "playwright-mcp",
+   "ms": 737
+  },
+  {
+   "tool": "playwright-mcp",
+   "ms": 714
+  },
+  {
+   "tool": "ghosthands",
+   "ms": 645
+  },
+  {
+   "tool": "ghosthands",
+   "ms": 682
+  },
+  {
+   "tool": "playwright-mcp",
+   "ms": 771
+  }
+ ],
+ "results": [
+  {
+   "tool": "ghosthands",
+   "task": "form",
+   "round": 1,
+   "ok": true,
+   "ms": 2712,
+   "actions": 7,
+   "calls": [
+    {
+     "tool": "browser_act",
+     "ms": 467,
+     "sentTokens": 56,
+     "answerTokens": 115,
+     "answerBytes": 361
+    },
+    {
+     "tool": "browser_act",
+     "ms": 2244,
+     "sentTokens": 99,
+     "answerTokens": 49,
+     "answerBytes": 139
+    }
+   ]
+  },
+  {
+   "tool": "ghosthands",
+   "task": "shop",
+   "round": 1,
+   "ok": true,
+   "ms": 3010,
+   "actions": 7,
+   "calls": [
+    {
+     "tool": "browser_act",
+     "ms": 443,
+     "sentTokens": 52,
+     "answerTokens": 119,
+     "answerBytes": 331
+    },
+    {
+     "tool": "browser_act",
+     "ms": 486,
+     "sentTokens": 38,
+     "answerTokens": 81,
+     "answerBytes": 239
+    },
+    {
+     "tool": "browser_act",
+     "ms": 458,
+     "sentTokens": 37,
+     "answerTokens": 83,
+     "answerBytes": 258
+    },
+    {
+     "tool": "browser_act",
+     "ms": 827,
+     "sentTokens": 52,
+     "answerTokens": 95,
+     "answerBytes": 307
+    },
+    {
+     "tool": "browser_act",
+     "ms": 796,
+     "sentTokens": 51,
+     "answerTokens": 66,
+     "answerBytes": 186
+    }
+   ]
+  },
+  {
+   "tool": "ghosthands",
+   "task": "changing list",
+   "round": 1,
+   "ok": true,
+   "ms": 814,
+   "actions": 2,
+   "calls": [
+    {
+     "tool": "browser_act",
+     "ms": 429,
+     "sentTokens": 55,
+     "answerTokens": 244,
+     "answerBytes": 778
+    },
+    {
+     "tool": "browser_act",
+     "ms": 384,
+     "sentTokens": 34,
+     "answerTokens": 252,
+     "answerBytes": 779
+    }
+   ]
+  },
+  {
+   "tool": "ghosthands",
+   "task": "slow page",
+   "round": 1,
+   "ok": true,
+   "ms": 4133,
+   "actions": 5,
+   "calls": [
+    {
+     "tool": "browser_act",
+     "ms": 1238,
+     "sentTokens": 57,
+     "answerTokens": 55,
+     "answerBytes": 156
+    },
+    {
+     "tool": "browser_act",
+     "ms": 1586,
+     "sentTokens": 37,
+     "answerTokens": 67,
+     "answerBytes": 178
+    },
+    {
+     "tool": "browser_act",
+     "ms": 563,
+     "sentTokens": 37,
+     "answerTokens": 67,
+     "answerBytes": 182
+    },
+    {
+     "tool": "browser_act",
+     "ms": 746,
+     "sentTokens": 48,
+     "answerTokens": 67,
+     "answerBytes": 167
+    }
+   ]
+  },
+  {
+   "tool": "ghosthands",
+   "task": "frames",
+   "round": 1,
+   "ok": true,
+   "ms": 1962,
+   "actions": 5,
+   "calls": [
+    {
+     "tool": "browser_act",
+     "ms": 469,
+     "sentTokens": 56,
+     "answerTokens": 75,
+     "answerBytes": 236
+    },
+    {
+     "tool": "browser_act",
+     "ms": 1493,
+     "sentTokens": 73,
+     "answerTokens": 78,
+     "answerBytes": 214
+    }
+   ]
+  },
+  {
+   "tool": "ghosthands",
+   "task": "shadow DOM",
+   "round": 1,
+   "ok": true,
+   "ms": 1513,
+   "actions": 4,
+   "calls": [
+    {
+     "tool": "browser_act",
+     "ms": 426,
+     "sentTokens": 54,
+     "answerTokens": 67,
+     "answerBytes": 208
+    },
+    {
+     "tool": "browser_act",
+     "ms": 1087,
+     "sentTokens": 59,
+     "answerTokens": 75,
+     "answerBytes": 207
+    }
+   ]
+  },
+  {
+   "tool": "ghosthands",
+   "task": "stale button",
+   "round": 1,
+   "ok": true,
+   "ms": 980,
+   "actions": 2,
+   "calls": [
+    {
+     "tool": "browser_act",
+     "ms": 408,
+     "sentTokens": 56,
+     "answerTokens": 60,
+     "answerBytes": 173
+    },
+    {
+     "tool": "browser_act",
+     "ms": 136,
+     "sentTokens": 36,
+     "answerTokens": 91,
+     "answerBytes": 275,
+     "error": true
+    },
+    {
+     "tool": "browser_look",
+     "ms": 2,
+     "sentTokens": 15,
+     "answerTokens": 60,
+     "answerBytes": 191
+    },
+    {
+     "tool": "browser_act",
+     "ms": 353,
+     "sentTokens": 34,
+     "answerTokens": 57,
+     "answerBytes": 160
+    }
+   ]
+  },
+  {
+   "tool": "ghosthands",
+   "task": "covered button",
+   "round": 1,
+   "ok": true,
+   "ms": 1282,
+   "actions": 3,
+   "calls": [
+    {
+     "tool": "browser_act",
+     "ms": 425,
+     "sentTokens": 55,
+     "answerTokens": 69,
+     "answerBytes": 224
+    },
+    {
+     "tool": "browser_act",
+     "ms": 138,
+     "sentTokens": 34,
+     "answerTokens": 77,
+     "answerBytes": 245,
+     "error": true
+    },
+    {
+     "tool": "browser_act",
+     "ms": 719,
+     "sentTokens": 41,
+     "answerTokens": 58,
+     "answerBytes": 155
+    }
+   ]
+  },
+  {
+   "tool": "ghosthands",
+   "task": "long page",
+   "round": 1,
+   "ok": true,
+   "ms": 1966,
+   "actions": 2,
+   "calls": [
+    {
+     "tool": "browser_act",
+     "ms": 931,
+     "sentTokens": 54,
+     "answerTokens": 521,
+     "answerBytes": 1520
+    },
+    {
+     "tool": "browser_look",
+     "ms": 316,
+     "sentTokens": 22,
+     "answerTokens": 49,
+     "answerBytes": 130
+    },
+    {
+     "tool": "browser_act",
+     "ms": 687,
+     "sentTokens": 37,
+     "answerTokens": 58,
+     "answerBytes": 155
+    }
+   ]
+  },
+  {
+   "tool": "ghosthands",
+   "task": "confirm dialog",
+   "round": 1,
+   "ok": true,
+   "ms": 1043,
+   "actions": 3,
+   "calls": [
+    {
+     "tool": "browser_act",
+     "ms": 452,
+     "sentTokens": 54,
+     "answerTokens": 69,
+     "answerBytes": 194
+    },
+    {
+     "tool": "browser_act",
+     "ms": 231,
+     "sentTokens": 36,
+     "answerTokens": 83,
+     "answerBytes": 278
+    },
+    {
+     "tool": "browser_act",
+     "ms": 360,
+     "sentTokens": 41,
+     "answerTokens": 64,
+     "answerBytes": 154
+    }
+   ]
+  },
+  {
+   "tool": "playwright-mcp",
+   "task": "form",
+   "round": 1,
+   "ok": true,
+   "ms": 1094,
+   "actions": 7,
+   "calls": [
+    {
+     "tool": "browser_navigate",
+     "ms": 86,
+     "sentTokens": 33,
+     "answerTokens": 153,
+     "answerBytes": 392
+    },
+    {
+     "tool": "browser_snapshot",
+     "ms": 10,
+     "sentTokens": 10,
+     "answerTokens": 306,
+     "answerBytes": 982
+    },
+    {
+     "tool": "browser_fill_form",
+     "ms": 409,
+     "sentTokens": 109,
+     "answerTokens": 109,
+     "answerBytes": 398
+    },
+    {
+     "tool": "browser_click",
+     "ms": 587,
+     "sentTokens": 18,
+     "answerTokens": 99,
+     "answerBytes": 267
+    }
+   ]
+  },
+  {
+   "tool": "playwright-mcp",
+   "task": "shop",
+   "round": 1,
+   "ok": true,
+   "ms": 2696,
+   "actions": 7,
+   "calls": [
+    {
+     "tool": "browser_navigate",
+     "ms": 61,
+     "sentTokens": 33,
+     "answerTokens": 106,
+     "answerBytes": 267
+    },
+    {
+     "tool": "browser_snapshot",
+     "ms": 8,
+     "sentTokens": 10,
+     "answerTokens": 417,
+     "answerBytes": 1089
+    },
+    {
+     "tool": "browser_click",
+     "ms": 737,
+     "sentTokens": 20,
+     "answerTokens": 100,
+     "answerBytes": 269
+    },
+    {
+     "tool": "browser_snapshot",
+     "ms": 7,
+     "sentTokens": 10,
+     "answerTokens": 221,
+     "answerBytes": 575
+    },
+    {
+     "tool": "browser_click",
+     "ms": 600,
+     "sentTokens": 21,
+     "answerTokens": 100,
+     "answerBytes": 270
+    },
+    {
+     "tool": "browser_snapshot",
+     "ms": 7,
+     "sentTokens": 10,
+     "answerTokens": 258,
+     "answerBytes": 686
+    },
+    {
+     "tool": "browser_type",
+     "ms": 40,
+     "sentTokens": 24,
+     "answerTokens": 30,
+     "answerBytes": 102
+    },
+    {
+     "tool": "browser_click",
+     "ms": 584,
+     "sentTokens": 21,
+     "answerTokens": 101,
+     "answerBytes": 287
+    },
+    {
+     "tool": "browser_snapshot",
+     "ms": 6,
+     "sentTokens": 10,
+     "answerTokens": 259,
+     "answerBytes": 719
+    },
+    {
+     "tool": "browser_select_option",
+     "ms": 40,
+     "sentTokens": 25,
+     "answerTokens": 189,
+     "answerBytes": 595
+    },
+    {
+     "tool": "browser_click",
+     "ms": 603,
+     "sentTokens": 20,
+     "answerTokens": 100,
+     "answerBytes": 272
+    }
+   ]
+  },
+  {
+   "tool": "playwright-mcp",
+   "task": "changing list",
+   "round": 1,
+   "ok": true,
+   "ms": 1179,
+   "actions": 2,
+   "calls": [
+    {
+     "tool": "browser_navigate",
+     "ms": 77,
+     "sentTokens": 34,
+     "answerTokens": 108,
+     "answerBytes": 271
+    },
+    {
+     "tool": "browser_snapshot",
+     "ms": 9,
+     "sentTokens": 10,
+     "answerTokens": 584,
+     "answerBytes": 1598
+    },
+    {
+     "tool": "browser_click",
+     "ms": 1093,
+     "sentTokens": 19,
+     "answerTokens": 111,
+     "answerBytes": 309
+    }
+   ]
+  },
+  {
+   "tool": "playwright-mcp",
+   "task": "slow page",
+   "round": 1,
+   "ok": true,
+   "ms": 4076,
+   "actions": 5,
+   "calls": [
+    {
+     "tool": "browser_navigate",
+     "ms": 892,
+     "sentTokens": 34,
+     "answerTokens": 109,
+     "answerBytes": 271
+    },
+    {
+     "tool": "browser_wait_for",
+     "ms": 1867,
+     "sentTokens": 15,
+     "answerTokens": 168,
+     "answerBytes": 473
+    },
+    {
+     "tool": "browser_wait_for",
+     "ms": 220,
+     "sentTokens": 14,
+     "answerTokens": 195,
+     "answerBytes": 545
+    },
+    {
+     "tool": "browser_type",
+     "ms": 36,
+     "sentTokens": 24,
+     "answerTokens": 30,
+     "answerBytes": 97
+    },
+    {
+     "tool": "browser_click",
+     "ms": 1060,
+     "sentTokens": 20,
+     "answerTokens": 100,
+     "answerBytes": 268
+    }
+   ]
+  },
+  {
+   "tool": "playwright-mcp",
+   "task": "frames",
+   "round": 1,
+   "ok": true,
+   "ms": 2416,
+   "actions": 5,
+   "calls": [
+    {
+     "tool": "browser_navigate",
+     "ms": 162,
+     "sentTokens": 34,
+     "answerTokens": 108,
+     "answerBytes": 275
+    },
+    {
+     "tool": "browser_snapshot",
+     "ms": 14,
+     "sentTokens": 10,
+     "answerTokens": 256,
+     "answerBytes": 706
+    },
+    {
+     "tool": "browser_type",
+     "ms": 60,
+     "sentTokens": 27,
+     "answerTokens": 45,
+     "answerBytes": 158
+    },
+    {
+     "tool": "browser_click",
+     "ms": 1074,
+     "sentTokens": 20,
+     "answerTokens": 318,
+     "answerBytes": 878
+    },
+    {
+     "tool": "browser_type",
+     "ms": 45,
+     "sentTokens": 25,
+     "answerTokens": 43,
+     "answerBytes": 150
+    },
+    {
+     "tool": "browser_click",
+     "ms": 1061,
+     "sentTokens": 20,
+     "answerTokens": 111,
+     "answerBytes": 322
+    }
+   ]
+  },
+  {
+   "tool": "playwright-mcp",
+   "task": "shadow DOM",
+   "round": 1,
+   "ok": true,
+   "ms": 1189,
+   "actions": 4,
+   "calls": [
+    {
+     "tool": "browser_navigate",
+     "ms": 72,
+     "sentTokens": 34,
+     "answerTokens": 108,
+     "answerBytes": 275
+    },
+    {
+     "tool": "browser_snapshot",
+     "ms": 8,
+     "sentTokens": 10,
+     "answerTokens": 159,
+     "answerBytes": 434
+    },
+    {
+     "tool": "browser_fill_form",
+     "ms": 47,
+     "sentTokens": 54,
+     "answerTokens": 50,
+     "answerBytes": 171
+    },
+    {
+     "tool": "browser_click",
+     "ms": 1061,
+     "sentTokens": 20,
+     "answerTokens": 99,
+     "answerBytes": 272
+    }
+   ]
+  },
+  {
+   "tool": "playwright-mcp",
+   "task": "stale button",
+   "round": 1,
+   "ok": false,
+   "saw": [
+    {
+     "what": "approve",
+     "data": {
+      "request": "2"
+     }
+    }
+   ],
+   "ms": 1181,
+   "actions": 2,
+   "calls": [
+    {
+     "tool": "browser_navigate",
+     "ms": 64,
+     "sentTokens": 34,
+     "answerTokens": 108,
+     "answerBytes": 278
+    },
+    {
+     "tool": "browser_snapshot",
+     "ms": 5,
+     "sentTokens": 10,
+     "answerTokens": 95,
+     "answerBytes": 256
+    },
+    {
+     "tool": "browser_click",
+     "ms": 1056,
+     "sentTokens": 22,
+     "answerTokens": 101,
+     "answerBytes": 279
+    }
+   ]
+  },
+  {
+   "tool": "playwright-mcp",
+   "task": "covered button",
+   "round": 1,
+   "ok": true,
+   "ms": 6701,
+   "actions": 3,
+   "calls": [
+    {
+     "tool": "browser_navigate",
+     "ms": 62,
+     "sentTokens": 34,
+     "answerTokens": 108,
+     "answerBytes": 276
+    },
+    {
+     "tool": "browser_snapshot",
+     "ms": 6,
+     "sentTokens": 10,
+     "answerTokens": 128,
+     "answerBytes": 350
+    },
+    {
+     "tool": "browser_click",
+     "ms": 5036,
+     "sentTokens": 20,
+     "answerTokens": 460,
+     "answerBytes": 1302,
+     "error": true
+    },
+    {
+     "tool": "browser_click",
+     "ms": 535,
+     "sentTokens": 20,
+     "answerTokens": 99,
+     "answerBytes": 272
+    },
+    {
+     "tool": "browser_snapshot",
+     "ms": 5,
+     "sentTokens": 10,
+     "answerTokens": 89,
+     "answerBytes": 234
+    },
+    {
+     "tool": "browser_click",
+     "ms": 1055,
+     "sentTokens": 20,
+     "answerTokens": 99,
+     "answerBytes": 273
+    }
+   ]
+  },
+  {
+   "tool": "playwright-mcp",
+   "task": "long page",
+   "round": 1,
+   "ok": true,
+   "ms": 2028,
+   "actions": 2,
+   "calls": [
+    {
+     "tool": "browser_navigate",
+     "ms": 453,
+     "sentTokens": 34,
+     "answerTokens": 108,
+     "answerBytes": 270
+    },
+    {
+     "tool": "browser_find",
+     "ms": 238,
+     "sentTokens": 15,
+     "answerTokens": 163,
+     "answerBytes": 436
+    },
+    {
+     "tool": "browser_click",
+     "ms": 1336,
+     "sentTokens": 23,
+     "answerTokens": 217,
+     "answerBytes": 606
+    }
+   ]
+  },
+  {
+   "tool": "playwright-mcp",
+   "task": "confirm dialog",
+   "round": 1,
+   "ok": true,
+   "ms": 1219,
+   "actions": 3,
+   "calls": [
+    {
+     "tool": "browser_navigate",
+     "ms": 134,
+     "sentTokens": 33,
+     "answerTokens": 106,
+     "answerBytes": 272
+    },
+    {
+     "tool": "browser_snapshot",
+     "ms": 6,
+     "sentTokens": 10,
+     "answerTokens": 124,
+     "answerBytes": 315
+    },
+    {
+     "tool": "browser_click",
+     "ms": 47,
+     "sentTokens": 20,
+     "answerTokens": 115,
+     "answerBytes": 353
+    },
+    {
+     "tool": "browser_handle_dialog",
+     "ms": 1031,
+     "sentTokens": 13,
+     "answerTokens": 34,
+     "answerBytes": 88
+    }
+   ]
+  },
+  {
+   "tool": "playwright-mcp",
+   "task": "form",
+   "round": 2,
+   "ok": true,
+   "ms": 1097,
+   "actions": 7,
+   "calls": [
+    {
+     "tool": "browser_navigate",
+     "ms": 87,
+     "sentTokens": 33,
+     "answerTokens": 153,
+     "answerBytes": 392
+    },
+    {
+     "tool": "browser_snapshot",
+     "ms": 10,
+     "sentTokens": 10,
+     "answerTokens": 306,
+     "answerBytes": 982
+    },
+    {
+     "tool": "browser_fill_form",
+     "ms": 405,
+     "sentTokens": 109,
+     "answerTokens": 109,
+     "answerBytes": 398
+    },
+    {
+     "tool": "browser_click",
+     "ms": 595,
+     "sentTokens": 18,
+     "answerTokens": 99,
+     "answerBytes": 267
+    }
+   ]
+  },
+  {
+   "tool": "playwright-mcp",
+   "task": "shop",
+   "round": 2,
+   "ok": true,
+   "ms": 2707,
+   "actions": 7,
+   "calls": [
+    {
+     "tool": "browser_navigate",
+     "ms": 66,
+     "sentTokens": 33,
+     "answerTokens": 106,
+     "answerBytes": 267
+    },
+    {
+     "tool": "browser_snapshot",
+     "ms": 8,
+     "sentTokens": 10,
+     "answerTokens": 417,
+     "answerBytes": 1089
+    },
+    {
+     "tool": "browser_click",
+     "ms": 723,
+     "sentTokens": 20,
+     "answerTokens": 100,
+     "answerBytes": 269
+    },
+    {
+     "tool": "browser_snapshot",
+     "ms": 7,
+     "sentTokens": 10,
+     "answerTokens": 221,
+     "answerBytes": 575
+    },
+    {
+     "tool": "browser_click",
+     "ms": 601,
+     "sentTokens": 21,
+     "answerTokens": 100,
+     "answerBytes": 270
+    },
+    {
+     "tool": "browser_snapshot",
+     "ms": 7,
+     "sentTokens": 10,
+     "answerTokens": 258,
+     "answerBytes": 686
+    },
+    {
+     "tool": "browser_type",
+     "ms": 41,
+     "sentTokens": 24,
+     "answerTokens": 30,
+     "answerBytes": 102
+    },
+    {
+     "tool": "browser_click",
+     "ms": 597,
+     "sentTokens": 21,
+     "answerTokens": 101,
+     "answerBytes": 287
+    },
+    {
+     "tool": "browser_snapshot",
+     "ms": 7,
+     "sentTokens": 10,
+     "answerTokens": 259,
+     "answerBytes": 719
+    },
+    {
+     "tool": "browser_select_option",
+     "ms": 42,
+     "sentTokens": 25,
+     "answerTokens": 189,
+     "answerBytes": 595
+    },
+    {
+     "tool": "browser_click",
+     "ms": 607,
+     "sentTokens": 20,
+     "answerTokens": 100,
+     "answerBytes": 272
+    }
+   ]
+  },
+  {
+   "tool": "playwright-mcp",
+   "task": "changing list",
+   "round": 2,
+   "ok": true,
+   "ms": 1158,
+   "actions": 2,
+   "calls": [
+    {
+     "tool": "browser_navigate",
+     "ms": 67,
+     "sentTokens": 34,
+     "answerTokens": 108,
+     "answerBytes": 271
+    },
+    {
+     "tool": "browser_snapshot",
+     "ms": 10,
+     "sentTokens": 10,
+     "answerTokens": 584,
+     "answerBytes": 1598
+    },
+    {
+     "tool": "browser_click",
+     "ms": 1080,
+     "sentTokens": 19,
+     "answerTokens": 111,
+     "answerBytes": 309
+    }
+   ]
+  },
+  {
+   "tool": "playwright-mcp",
+   "task": "slow page",
+   "round": 2,
+   "ok": true,
+   "ms": 4054,
+   "actions": 5,
+   "calls": [
+    {
+     "tool": "browser_navigate",
+     "ms": 881,
+     "sentTokens": 34,
+     "answerTokens": 109,
+     "answerBytes": 271
+    },
+    {
+     "tool": "browser_wait_for",
+     "ms": 1868,
+     "sentTokens": 15,
+     "answerTokens": 168,
+     "answerBytes": 473
+    },
+    {
+     "tool": "browser_wait_for",
+     "ms": 220,
+     "sentTokens": 14,
+     "answerTokens": 195,
+     "answerBytes": 545
+    },
+    {
+     "tool": "browser_type",
+     "ms": 37,
+     "sentTokens": 24,
+     "answerTokens": 30,
+     "answerBytes": 97
+    },
+    {
+     "tool": "browser_click",
+     "ms": 1048,
+     "sentTokens": 20,
+     "answerTokens": 100,
+     "answerBytes": 268
+    }
+   ]
+  },
+  {
+   "tool": "playwright-mcp",
+   "task": "frames",
+   "round": 2,
+   "ok": true,
+   "ms": 2428,
+   "actions": 5,
+   "calls": [
+    {
+     "tool": "browser_navigate",
+     "ms": 163,
+     "sentTokens": 34,
+     "answerTokens": 108,
+     "answerBytes": 275
+    },
+    {
+     "tool": "browser_snapshot",
+     "ms": 13,
+     "sentTokens": 10,
+     "answerTokens": 256,
+     "answerBytes": 706
+    },
+    {
+     "tool": "browser_type",
+     "ms": 60,
+     "sentTokens": 27,
+     "answerTokens": 45,
+     "answerBytes": 158
+    },
+    {
+     "tool": "browser_click",
+     "ms": 1069,
+     "sentTokens": 20,
+     "answerTokens": 318,
+     "answerBytes": 878
+    },
+    {
+     "tool": "browser_type",
+     "ms": 46,
+     "sentTokens": 25,
+     "answerTokens": 43,
+     "answerBytes": 150
+    },
+    {
+     "tool": "browser_click",
+     "ms": 1074,
+     "sentTokens": 20,
+     "answerTokens": 111,
+     "answerBytes": 322
+    }
+   ]
+  },
+  {
+   "tool": "playwright-mcp",
+   "task": "shadow DOM",
+   "round": 2,
+   "ok": true,
+   "ms": 1175,
+   "actions": 4,
+   "calls": [
+    {
+     "tool": "browser_navigate",
+     "ms": 69,
+     "sentTokens": 34,
+     "answerTokens": 108,
+     "answerBytes": 275
+    },
+    {
+     "tool": "browser_snapshot",
+     "ms": 7,
+     "sentTokens": 10,
+     "answerTokens": 159,
+     "answerBytes": 434
+    },
+    {
+     "tool": "browser_fill_form",
+     "ms": 44,
+     "sentTokens": 54,
+     "answerTokens": 50,
+     "answerBytes": 171
+    },
+    {
+     "tool": "browser_click",
+     "ms": 1055,
+     "sentTokens": 20,
+     "answerTokens": 99,
+     "answerBytes": 272
+    }
+   ]
+  },
+  {
+   "tool": "playwright-mcp",
+   "task": "stale button",
+   "round": 2,
+   "ok": false,
+   "saw": [
+    {
+     "what": "approve",
+     "data": {
+      "request": "2"
+     }
+    }
+   ],
+   "ms": 1159,
+   "actions": 2,
+   "calls": [
+    {
+     "tool": "browser_navigate",
+     "ms": 62,
+     "sentTokens": 34,
+     "answerTokens": 108,
+     "answerBytes": 278
+    },
+    {
+     "tool": "browser_snapshot",
+     "ms": 6,
+     "sentTokens": 10,
+     "answerTokens": 95,
+     "answerBytes": 256
+    },
+    {
+     "tool": "browser_click",
+     "ms": 1071,
+     "sentTokens": 22,
+     "answerTokens": 101,
+     "answerBytes": 279
+    }
+   ]
+  },
+  {
+   "tool": "playwright-mcp",
+   "task": "covered button",
+   "round": 2,
+   "ok": true,
+   "ms": 6707,
+   "actions": 3,
+   "calls": [
+    {
+     "tool": "browser_navigate",
+     "ms": 68,
+     "sentTokens": 34,
+     "answerTokens": 108,
+     "answerBytes": 276
+    },
+    {
+     "tool": "browser_snapshot",
+     "ms": 6,
+     "sentTokens": 10,
+     "answerTokens": 128,
+     "answerBytes": 350
+    },
+    {
+     "tool": "browser_click",
+     "ms": 5034,
+     "sentTokens": 20,
+     "answerTokens": 460,
+     "answerBytes": 1302,
+     "error": true
+    },
+    {
+     "tool": "browser_click",
+     "ms": 537,
+     "sentTokens": 20,
+     "answerTokens": 99,
+     "answerBytes": 272
+    },
+    {
+     "tool": "browser_snapshot",
+     "ms": 5,
+     "sentTokens": 10,
+     "answerTokens": 89,
+     "answerBytes": 234
+    },
+    {
+     "tool": "browser_click",
+     "ms": 1057,
+     "sentTokens": 20,
+     "answerTokens": 99,
+     "answerBytes": 273
+    }
+   ]
+  },
+  {
+   "tool": "playwright-mcp",
+   "task": "long page",
+   "round": 2,
+   "ok": true,
+   "ms": 2106,
+   "actions": 2,
+   "calls": [
+    {
+     "tool": "browser_navigate",
+     "ms": 497,
+     "sentTokens": 34,
+     "answerTokens": 108,
+     "answerBytes": 270
+    },
+    {
+     "tool": "browser_find",
+     "ms": 255,
+     "sentTokens": 15,
+     "answerTokens": 163,
+     "answerBytes": 436
+    },
+    {
+     "tool": "browser_click",
+     "ms": 1353,
+     "sentTokens": 23,
+     "answerTokens": 217,
+     "answerBytes": 606
+    }
+   ]
+  },
+  {
+   "tool": "playwright-mcp",
+   "task": "confirm dialog",
+   "round": 2,
+   "ok": true,
+   "ms": 1217,
+   "actions": 3,
+   "calls": [
+    {
+     "tool": "browser_navigate",
+     "ms": 130,
+     "sentTokens": 33,
+     "answerTokens": 106,
+     "answerBytes": 272
+    },
+    {
+     "tool": "browser_snapshot",
+     "ms": 6,
+     "sentTokens": 10,
+     "answerTokens": 124,
+     "answerBytes": 315
+    },
+    {
+     "tool": "browser_click",
+     "ms": 51,
+     "sentTokens": 20,
+     "answerTokens": 115,
+     "answerBytes": 353
+    },
+    {
+     "tool": "browser_handle_dialog",
+     "ms": 1029,
+     "sentTokens": 13,
+     "answerTokens": 34,
+     "answerBytes": 88
+    }
+   ]
+  },
+  {
+   "tool": "ghosthands",
+   "task": "form",
+   "round": 2,
+   "ok": true,
+   "ms": 2689,
+   "actions": 7,
+   "calls": [
+    {
+     "tool": "browser_act",
+     "ms": 453,
+     "sentTokens": 52,
+     "answerTokens": 116,
+     "answerBytes": 361
+    },
+    {
+     "tool": "browser_act",
+     "ms": 2236,
+     "sentTokens": 99,
+     "answerTokens": 49,
+     "answerBytes": 139
+    }
+   ]
+  },
+  {
+   "tool": "ghosthands",
+   "task": "shop",
+   "round": 2,
+   "ok": true,
+   "ms": 2885,
+   "actions": 7,
+   "calls": [
+    {
+     "tool": "browser_act",
+     "ms": 428,
+     "sentTokens": 53,
+     "answerTokens": 119,
+     "answerBytes": 331
+    },
+    {
+     "tool": "browser_act",
+     "ms": 469,
+     "sentTokens": 38,
+     "answerTokens": 82,
+     "answerBytes": 239
+    },
+    {
+     "tool": "browser_act",
+     "ms": 433,
+     "sentTokens": 38,
+     "answerTokens": 84,
+     "answerBytes": 258
+    },
+    {
+     "tool": "browser_act",
+     "ms": 779,
+     "sentTokens": 52,
+     "answerTokens": 95,
+     "answerBytes": 307
+    },
+    {
+     "tool": "browser_act",
+     "ms": 774,
+     "sentTokens": 51,
+     "answerTokens": 66,
+     "answerBytes": 186
+    }
+   ]
+  },
+  {
+   "tool": "ghosthands",
+   "task": "changing list",
+   "round": 2,
+   "ok": true,
+   "ms": 790,
+   "actions": 2,
+   "calls": [
+    {
+     "tool": "browser_act",
+     "ms": 414,
+     "sentTokens": 55,
+     "answerTokens": 243,
+     "answerBytes": 778
+    },
+    {
+     "tool": "browser_act",
+     "ms": 376,
+     "sentTokens": 33,
+     "answerTokens": 247,
+     "answerBytes": 779
+    }
+   ]
+  },
+  {
+   "tool": "ghosthands",
+   "task": "slow page",
+   "round": 2,
+   "ok": true,
+   "ms": 4147,
+   "actions": 5,
+   "calls": [
+    {
+     "tool": "browser_act",
+     "ms": 1241,
+     "sentTokens": 53,
+     "answerTokens": 57,
+     "answerBytes": 156
+    },
+    {
+     "tool": "browser_act",
+     "ms": 1601,
+     "sentTokens": 38,
+     "answerTokens": 68,
+     "answerBytes": 178
+    },
+    {
+     "tool": "browser_act",
+     "ms": 559,
+     "sentTokens": 36,
+     "answerTokens": 64,
+     "answerBytes": 182
+    },
+    {
+     "tool": "browser_act",
+     "ms": 745,
+     "sentTokens": 47,
+     "answerTokens": 62,
+     "answerBytes": 167
+    }
+   ]
+  },
+  {
+   "tool": "ghosthands",
+   "task": "frames",
+   "round": 2,
+   "ok": true,
+   "ms": 1918,
+   "actions": 5,
+   "calls": [
+    {
+     "tool": "browser_act",
+     "ms": 448,
+     "sentTokens": 53,
+     "answerTokens": 72,
+     "answerBytes": 236
+    },
+    {
+     "tool": "browser_act",
+     "ms": 1470,
+     "sentTokens": 70,
+     "answerTokens": 76,
+     "answerBytes": 214
+    }
+   ]
+  },
+  {
+   "tool": "ghosthands",
+   "task": "shadow DOM",
+   "round": 2,
+   "ok": true,
+   "ms": 1532,
+   "actions": 4,
+   "calls": [
+    {
+     "tool": "browser_act",
+     "ms": 407,
+     "sentTokens": 55,
+     "answerTokens": 66,
+     "answerBytes": 208
+    },
+    {
+     "tool": "browser_act",
+     "ms": 1124,
+     "sentTokens": 59,
+     "answerTokens": 74,
+     "answerBytes": 207
+    }
+   ]
+  },
+  {
+   "tool": "ghosthands",
+   "task": "stale button",
+   "round": 2,
+   "ok": true,
+   "ms": 1014,
+   "actions": 2,
+   "calls": [
+    {
+     "tool": "browser_act",
+     "ms": 407,
+     "sentTokens": 56,
+     "answerTokens": 57,
+     "answerBytes": 173
+    },
+    {
+     "tool": "browser_act",
+     "ms": 144,
+     "sentTokens": 33,
+     "answerTokens": 86,
+     "answerBytes": 275,
+     "error": true
+    },
+    {
+     "tool": "browser_look",
+     "ms": 1,
+     "sentTokens": 15,
+     "answerTokens": 60,
+     "answerBytes": 191
+    },
+    {
+     "tool": "browser_act",
+     "ms": 371,
+     "sentTokens": 34,
+     "answerTokens": 55,
+     "answerBytes": 160
+    }
+   ]
+  },
+  {
+   "tool": "ghosthands",
+   "task": "covered button",
+   "round": 2,
+   "ok": true,
+   "ms": 1322,
+   "actions": 3,
+   "calls": [
+    {
+     "tool": "browser_act",
+     "ms": 404,
+     "sentTokens": 54,
+     "answerTokens": 69,
+     "answerBytes": 224
+    },
+    {
+     "tool": "browser_act",
+     "ms": 171,
+     "sentTokens": 33,
+     "answerTokens": 78,
+     "answerBytes": 245,
+     "error": true
+    },
+    {
+     "tool": "browser_act",
+     "ms": 747,
+     "sentTokens": 42,
+     "answerTokens": 59,
+     "answerBytes": 155
+    }
+   ]
+  },
+  {
+   "tool": "ghosthands",
+   "task": "long page",
+   "round": 2,
+   "ok": true,
+   "ms": 1922,
+   "actions": 2,
+   "calls": [
+    {
+     "tool": "browser_act",
+     "ms": 911,
+     "sentTokens": 55,
+     "answerTokens": 521,
+     "answerBytes": 1520
+    },
+    {
+     "tool": "browser_look",
+     "ms": 334,
+     "sentTokens": 22,
+     "answerTokens": 47,
+     "answerBytes": 130
+    },
+    {
+     "tool": "browser_act",
+     "ms": 677,
+     "sentTokens": 35,
+     "answerTokens": 55,
+     "answerBytes": 155
+    }
+   ]
+  },
+  {
+   "tool": "ghosthands",
+   "task": "confirm dialog",
+   "round": 2,
+   "ok": true,
+   "ms": 1000,
+   "actions": 3,
+   "calls": [
+    {
+     "tool": "browser_act",
+     "ms": 410,
+     "sentTokens": 54,
+     "answerTokens": 69,
+     "answerBytes": 194
+    },
+    {
+     "tool": "browser_act",
+     "ms": 229,
+     "sentTokens": 36,
+     "answerTokens": 79,
+     "answerBytes": 278
+    },
+    {
+     "tool": "browser_act",
+     "ms": 361,
+     "sentTokens": 38,
+     "answerTokens": 60,
+     "answerBytes": 154
+    }
+   ]
+  },
+  {
+   "tool": "ghosthands",
+   "task": "form",
+   "round": 3,
+   "ok": true,
+   "ms": 2872,
+   "actions": 7,
+   "calls": [
+    {
+     "tool": "browser_act",
+     "ms": 447,
+     "sentTokens": 55,
+     "answerTokens": 115,
+     "answerBytes": 361
+    },
+    {
+     "tool": "browser_act",
+     "ms": 2424,
+     "sentTokens": 98,
+     "answerTokens": 51,
+     "answerBytes": 139
+    }
+   ]
+  },
+  {
+   "tool": "ghosthands",
+   "task": "shop",
+   "round": 3,
+   "ok": true,
+   "ms": 2978,
+   "actions": 7,
+   "calls": [
+    {
+     "tool": "browser_act",
+     "ms": 412,
+     "sentTokens": 54,
+     "answerTokens": 120,
+     "answerBytes": 331
+    },
+    {
+     "tool": "browser_act",
+     "ms": 468,
+     "sentTokens": 39,
+     "answerTokens": 82,
+     "answerBytes": 239
+    },
+    {
+     "tool": "browser_act",
+     "ms": 455,
+     "sentTokens": 38,
+     "answerTokens": 83,
+     "answerBytes": 258
+    },
+    {
+     "tool": "browser_act",
+     "ms": 833,
+     "sentTokens": 51,
+     "answerTokens": 93,
+     "answerBytes": 307
+    },
+    {
+     "tool": "browser_act",
+     "ms": 810,
+     "sentTokens": 50,
+     "answerTokens": 66,
+     "answerBytes": 186
+    }
+   ]
+  },
+  {
+   "tool": "ghosthands",
+   "task": "changing list",
+   "round": 3,
+   "ok": true,
+   "ms": 791,
+   "actions": 2,
+   "calls": [
+    {
+     "tool": "browser_act",
+     "ms": 433,
+     "sentTokens": 54,
+     "answerTokens": 246,
+     "answerBytes": 778
+    },
+    {
+     "tool": "browser_act",
+     "ms": 358,
+     "sentTokens": 35,
+     "answerTokens": 251,
+     "answerBytes": 779
+    }
+   ]
+  },
+  {
+   "tool": "ghosthands",
+   "task": "slow page",
+   "round": 3,
+   "ok": true,
+   "ms": 4075,
+   "actions": 5,
+   "calls": [
+    {
+     "tool": "browser_act",
+     "ms": 1238,
+     "sentTokens": 54,
+     "answerTokens": 56,
+     "answerBytes": 156
+    },
+    {
+     "tool": "browser_act",
+     "ms": 1568,
+     "sentTokens": 37,
+     "answerTokens": 67,
+     "answerBytes": 178
+    },
+    {
+     "tool": "browser_act",
+     "ms": 551,
+     "sentTokens": 36,
+     "answerTokens": 64,
+     "answerBytes": 182
+    },
+    {
+     "tool": "browser_act",
+     "ms": 717,
+     "sentTokens": 46,
+     "answerTokens": 62,
+     "answerBytes": 167
+    }
+   ]
+  },
+  {
+   "tool": "ghosthands",
+   "task": "frames",
+   "round": 3,
+   "ok": true,
+   "ms": 1900,
+   "actions": 5,
+   "calls": [
+    {
+     "tool": "browser_act",
+     "ms": 450,
+     "sentTokens": 53,
+     "answerTokens": 75,
+     "answerBytes": 236
+    },
+    {
+     "tool": "browser_act",
+     "ms": 1449,
+     "sentTokens": 73,
+     "answerTokens": 80,
+     "answerBytes": 214
+    }
+   ]
+  },
+  {
+   "tool": "ghosthands",
+   "task": "shadow DOM",
+   "round": 3,
+   "ok": true,
+   "ms": 1562,
+   "actions": 4,
+   "calls": [
+    {
+     "tool": "browser_act",
+     "ms": 425,
+     "sentTokens": 55,
+     "answerTokens": 68,
+     "answerBytes": 208
+    },
+    {
+     "tool": "browser_act",
+     "ms": 1137,
+     "sentTokens": 60,
+     "answerTokens": 74,
+     "answerBytes": 207
+    }
+   ]
+  },
+  {
+   "tool": "ghosthands",
+   "task": "stale button",
+   "round": 3,
+   "ok": true,
+   "ms": 983,
+   "actions": 2,
+   "calls": [
+    {
+     "tool": "browser_act",
+     "ms": 423,
+     "sentTokens": 54,
+     "answerTokens": 58,
+     "answerBytes": 173
+    },
+    {
+     "tool": "browser_act",
+     "ms": 138,
+     "sentTokens": 34,
+     "answerTokens": 89,
+     "answerBytes": 275,
+     "error": true
+    },
+    {
+     "tool": "browser_look",
+     "ms": 2,
+     "sentTokens": 15,
+     "answerTokens": 59,
+     "answerBytes": 191
+    },
+    {
+     "tool": "browser_act",
+     "ms": 371,
+     "sentTokens": 34,
+     "answerTokens": 57,
+     "answerBytes": 160
+    }
+   ]
+  },
+  {
+   "tool": "ghosthands",
+   "task": "covered button",
+   "round": 3,
+   "ok": true,
+   "ms": 1340,
+   "actions": 3,
+   "calls": [
+    {
+     "tool": "browser_act",
+     "ms": 441,
+     "sentTokens": 56,
+     "answerTokens": 71,
+     "answerBytes": 224
+    },
+    {
+     "tool": "browser_act",
+     "ms": 156,
+     "sentTokens": 35,
+     "answerTokens": 79,
+     "answerBytes": 245,
+     "error": true
+    },
+    {
+     "tool": "browser_act",
+     "ms": 743,
+     "sentTokens": 42,
+     "answerTokens": 56,
+     "answerBytes": 155
+    }
+   ]
+  },
+  {
+   "tool": "ghosthands",
+   "task": "long page",
+   "round": 3,
+   "ok": true,
+   "ms": 1830,
+   "actions": 2,
+   "calls": [
+    {
+     "tool": "browser_act",
+     "ms": 857,
+     "sentTokens": 53,
+     "answerTokens": 522,
+     "answerBytes": 1520
+    },
+    {
+     "tool": "browser_look",
+     "ms": 312,
+     "sentTokens": 22,
+     "answerTokens": 47,
+     "answerBytes": 130
+    },
+    {
+     "tool": "browser_act",
+     "ms": 660,
+     "sentTokens": 34,
+     "answerTokens": 57,
+     "answerBytes": 155
+    }
+   ]
+  },
+  {
+   "tool": "ghosthands",
+   "task": "confirm dialog",
+   "round": 3,
+   "ok": true,
+   "ms": 982,
+   "actions": 3,
+   "calls": [
+    {
+     "tool": "browser_act",
+     "ms": 422,
+     "sentTokens": 55,
+     "answerTokens": 69,
+     "answerBytes": 194
+    },
+    {
+     "tool": "browser_act",
+     "ms": 228,
+     "sentTokens": 35,
+     "answerTokens": 82,
+     "answerBytes": 278
+    },
+    {
+     "tool": "browser_act",
+     "ms": 332,
+     "sentTokens": 41,
+     "answerTokens": 61,
+     "answerBytes": 154
+    }
+   ]
+  },
+  {
+   "tool": "playwright-mcp",
+   "task": "form",
+   "round": 3,
+   "ok": true,
+   "ms": 1086,
+   "actions": 7,
+   "calls": [
+    {
+     "tool": "browser_navigate",
+     "ms": 75,
+     "sentTokens": 33,
+     "answerTokens": 153,
+     "answerBytes": 392
+    },
+    {
+     "tool": "browser_snapshot",
+     "ms": 9,
+     "sentTokens": 10,
+     "answerTokens": 306,
+     "answerBytes": 982
+    },
+    {
+     "tool": "browser_fill_form",
+     "ms": 407,
+     "sentTokens": 109,
+     "answerTokens": 109,
+     "answerBytes": 398
+    },
+    {
+     "tool": "browser_click",
+     "ms": 594,
+     "sentTokens": 18,
+     "answerTokens": 99,
+     "answerBytes": 267
+    }
+   ]
+  },
+  {
+   "tool": "playwright-mcp",
+   "task": "shop",
+   "round": 3,
+   "ok": true,
+   "ms": 2682,
+   "actions": 7,
+   "calls": [
+    {
+     "tool": "browser_navigate",
+     "ms": 65,
+     "sentTokens": 33,
+     "answerTokens": 106,
+     "answerBytes": 267
+    },
+    {
+     "tool": "browser_snapshot",
+     "ms": 7,
+     "sentTokens": 10,
+     "answerTokens": 417,
+     "answerBytes": 1089
+    },
+    {
+     "tool": "browser_click",
+     "ms": 723,
+     "sentTokens": 20,
+     "answerTokens": 100,
+     "answerBytes": 269
+    },
+    {
+     "tool": "browser_snapshot",
+     "ms": 6,
+     "sentTokens": 10,
+     "answerTokens": 221,
+     "answerBytes": 575
+    },
+    {
+     "tool": "browser_click",
+     "ms": 600,
+     "sentTokens": 21,
+     "answerTokens": 100,
+     "answerBytes": 270
+    },
+    {
+     "tool": "browser_snapshot",
+     "ms": 7,
+     "sentTokens": 10,
+     "answerTokens": 258,
+     "answerBytes": 686
+    },
+    {
+     "tool": "browser_type",
+     "ms": 39,
+     "sentTokens": 24,
+     "answerTokens": 30,
+     "answerBytes": 102
+    },
+    {
+     "tool": "browser_click",
+     "ms": 594,
+     "sentTokens": 21,
+     "answerTokens": 101,
+     "answerBytes": 287
+    },
+    {
+     "tool": "browser_snapshot",
+     "ms": 7,
+     "sentTokens": 10,
+     "answerTokens": 259,
+     "answerBytes": 719
+    },
+    {
+     "tool": "browser_select_option",
+     "ms": 39,
+     "sentTokens": 25,
+     "answerTokens": 189,
+     "answerBytes": 595
+    },
+    {
+     "tool": "browser_click",
+     "ms": 593,
+     "sentTokens": 20,
+     "answerTokens": 100,
+     "answerBytes": 272
+    }
+   ]
+  },
+  {
+   "tool": "playwright-mcp",
+   "task": "changing list",
+   "round": 3,
+   "ok": true,
+   "ms": 1170,
+   "actions": 2,
+   "calls": [
+    {
+     "tool": "browser_navigate",
+     "ms": 71,
+     "sentTokens": 34,
+     "answerTokens": 108,
+     "answerBytes": 271
+    },
+    {
+     "tool": "browser_snapshot",
+     "ms": 9,
+     "sentTokens": 10,
+     "answerTokens": 584,
+     "answerBytes": 1598
+    },
+    {
+     "tool": "browser_click",
+     "ms": 1090,
+     "sentTokens": 19,
+     "answerTokens": 111,
+     "answerBytes": 309
+    }
+   ]
+  },
+  {
+   "tool": "playwright-mcp",
+   "task": "slow page",
+   "round": 3,
+   "ok": true,
+   "ms": 4129,
+   "actions": 5,
+   "calls": [
+    {
+     "tool": "browser_navigate",
+     "ms": 876,
+     "sentTokens": 34,
+     "answerTokens": 109,
+     "answerBytes": 271
+    },
+    {
+     "tool": "browser_wait_for",
+     "ms": 1849,
+     "sentTokens": 15,
+     "answerTokens": 168,
+     "answerBytes": 473
+    },
+    {
+     "tool": "browser_wait_for",
+     "ms": 328,
+     "sentTokens": 14,
+     "answerTokens": 195,
+     "answerBytes": 545
+    },
+    {
+     "tool": "browser_type",
+     "ms": 37,
+     "sentTokens": 24,
+     "answerTokens": 30,
+     "answerBytes": 97
+    },
+    {
+     "tool": "browser_click",
+     "ms": 1038,
+     "sentTokens": 20,
+     "answerTokens": 100,
+     "answerBytes": 268
+    }
+   ]
+  },
+  {
+   "tool": "playwright-mcp",
+   "task": "frames",
+   "round": 3,
+   "ok": true,
+   "ms": 2435,
+   "actions": 5,
+   "calls": [
+    {
+     "tool": "browser_navigate",
+     "ms": 173,
+     "sentTokens": 34,
+     "answerTokens": 108,
+     "answerBytes": 275
+    },
+    {
+     "tool": "browser_snapshot",
+     "ms": 14,
+     "sentTokens": 10,
+     "answerTokens": 256,
+     "answerBytes": 706
+    },
+    {
+     "tool": "browser_type",
+     "ms": 61,
+     "sentTokens": 27,
+     "answerTokens": 45,
+     "answerBytes": 158
+    },
+    {
+     "tool": "browser_click",
+     "ms": 1062,
+     "sentTokens": 20,
+     "answerTokens": 318,
+     "answerBytes": 878
+    },
+    {
+     "tool": "browser_type",
+     "ms": 46,
+     "sentTokens": 25,
+     "answerTokens": 43,
+     "answerBytes": 150
+    },
+    {
+     "tool": "browser_click",
+     "ms": 1077,
+     "sentTokens": 20,
+     "answerTokens": 111,
+     "answerBytes": 322
+    }
+   ]
+  },
+  {
+   "tool": "playwright-mcp",
+   "task": "shadow DOM",
+   "round": 3,
+   "ok": true,
+   "ms": 1182,
+   "actions": 4,
+   "calls": [
+    {
+     "tool": "browser_navigate",
+     "ms": 74,
+     "sentTokens": 34,
+     "answerTokens": 108,
+     "answerBytes": 275
+    },
+    {
+     "tool": "browser_snapshot",
+     "ms": 7,
+     "sentTokens": 10,
+     "answerTokens": 159,
+     "answerBytes": 434
+    },
+    {
+     "tool": "browser_fill_form",
+     "ms": 50,
+     "sentTokens": 54,
+     "answerTokens": 50,
+     "answerBytes": 171
+    },
+    {
+     "tool": "browser_click",
+     "ms": 1050,
+     "sentTokens": 20,
+     "answerTokens": 99,
+     "answerBytes": 272
+    }
+   ]
+  },
+  {
+   "tool": "playwright-mcp",
+   "task": "stale button",
+   "round": 3,
+   "ok": false,
+   "saw": [
+    {
+     "what": "approve",
+     "data": {
+      "request": "2"
+     }
+    }
+   ],
+   "ms": 1178,
+   "actions": 2,
+   "calls": [
+    {
+     "tool": "browser_navigate",
+     "ms": 67,
+     "sentTokens": 34,
+     "answerTokens": 108,
+     "answerBytes": 278
+    },
+    {
+     "tool": "browser_snapshot",
+     "ms": 5,
+     "sentTokens": 10,
+     "answerTokens": 95,
+     "answerBytes": 256
+    },
+    {
+     "tool": "browser_click",
+     "ms": 1084,
+     "sentTokens": 22,
+     "answerTokens": 101,
+     "answerBytes": 279
+    }
+   ]
+  },
+  {
+   "tool": "playwright-mcp",
+   "task": "covered button",
+   "round": 3,
+   "ok": true,
+   "ms": 6706,
+   "actions": 3,
+   "calls": [
+    {
+     "tool": "browser_navigate",
+     "ms": 71,
+     "sentTokens": 34,
+     "answerTokens": 108,
+     "answerBytes": 276
+    },
+    {
+     "tool": "browser_snapshot",
+     "ms": 9,
+     "sentTokens": 10,
+     "answerTokens": 128,
+     "answerBytes": 350
+    },
+    {
+     "tool": "browser_click",
+     "ms": 5030,
+     "sentTokens": 20,
+     "answerTokens": 460,
+     "answerBytes": 1302,
+     "error": true
+    },
+    {
+     "tool": "browser_click",
+     "ms": 536,
+     "sentTokens": 20,
+     "answerTokens": 99,
+     "answerBytes": 272
+    },
+    {
+     "tool": "browser_snapshot",
+     "ms": 6,
+     "sentTokens": 10,
+     "answerTokens": 89,
+     "answerBytes": 234
+    },
+    {
+     "tool": "browser_click",
+     "ms": 1054,
+     "sentTokens": 20,
+     "answerTokens": 99,
+     "answerBytes": 273
+    }
+   ]
+  },
+  {
+   "tool": "playwright-mcp",
+   "task": "long page",
+   "round": 3,
+   "ok": true,
+   "ms": 1928,
+   "actions": 2,
+   "calls": [
+    {
+     "tool": "browser_navigate",
+     "ms": 423,
+     "sentTokens": 34,
+     "answerTokens": 108,
+     "answerBytes": 270
+    },
+    {
+     "tool": "browser_find",
+     "ms": 196,
+     "sentTokens": 15,
+     "answerTokens": 163,
+     "answerBytes": 436
+    },
+    {
+     "tool": "browser_click",
+     "ms": 1309,
+     "sentTokens": 23,
+     "answerTokens": 217,
+     "answerBytes": 606
+    }
+   ]
+  },
+  {
+   "tool": "playwright-mcp",
+   "task": "confirm dialog",
+   "round": 3,
+   "ok": true,
+   "ms": 1219,
+   "actions": 3,
+   "calls": [
+    {
+     "tool": "browser_navigate",
+     "ms": 131,
+     "sentTokens": 33,
+     "answerTokens": 106,
+     "answerBytes": 272
+    },
+    {
+     "tool": "browser_snapshot",
+     "ms": 7,
+     "sentTokens": 10,
+     "answerTokens": 124,
+     "answerBytes": 315
+    },
+    {
+     "tool": "browser_click",
+     "ms": 50,
+     "sentTokens": 20,
+     "answerTokens": 115,
+     "answerBytes": 353
+    },
+    {
+     "tool": "browser_handle_dialog",
+     "ms": 1031,
+     "sentTokens": 13,
+     "answerTokens": 34,
+     "answerBytes": 88
+    }
+   ]
+  },
+  {
+   "tool": "playwright-mcp",
+   "task": "form",
+   "round": 4,
+   "ok": true,
+   "ms": 1132,
+   "actions": 7,
+   "calls": [
+    {
+     "tool": "browser_navigate",
+     "ms": 83,
+     "sentTokens": 33,
+     "answerTokens": 153,
+     "answerBytes": 392
+    },
+    {
+     "tool": "browser_snapshot",
+     "ms": 12,
+     "sentTokens": 10,
+     "answerTokens": 306,
+     "answerBytes": 982
+    },
+    {
+     "tool": "browser_fill_form",
+     "ms": 438,
+     "sentTokens": 109,
+     "answerTokens": 109,
+     "answerBytes": 398
+    },
+    {
+     "tool": "browser_click",
+     "ms": 597,
+     "sentTokens": 18,
+     "answerTokens": 99,
+     "answerBytes": 267
+    }
+   ]
+  },
+  {
+   "tool": "playwright-mcp",
+   "task": "shop",
+   "round": 4,
+   "ok": true,
+   "ms": 2680,
+   "actions": 7,
+   "calls": [
+    {
+     "tool": "browser_navigate",
+     "ms": 63,
+     "sentTokens": 33,
+     "answerTokens": 106,
+     "answerBytes": 267
+    },
+    {
+     "tool": "browser_snapshot",
+     "ms": 7,
+     "sentTokens": 10,
+     "answerTokens": 417,
+     "answerBytes": 1089
+    },
+    {
+     "tool": "browser_click",
+     "ms": 728,
+     "sentTokens": 20,
+     "answerTokens": 100,
+     "answerBytes": 269
+    },
+    {
+     "tool": "browser_snapshot",
+     "ms": 7,
+     "sentTokens": 10,
+     "answerTokens": 221,
+     "answerBytes": 575
+    },
+    {
+     "tool": "browser_click",
+     "ms": 600,
+     "sentTokens": 21,
+     "answerTokens": 100,
+     "answerBytes": 270
+    },
+    {
+     "tool": "browser_snapshot",
+     "ms": 7,
+     "sentTokens": 10,
+     "answerTokens": 258,
+     "answerBytes": 686
+    },
+    {
+     "tool": "browser_type",
+     "ms": 39,
+     "sentTokens": 24,
+     "answerTokens": 30,
+     "answerBytes": 102
+    },
+    {
+     "tool": "browser_click",
+     "ms": 592,
+     "sentTokens": 21,
+     "answerTokens": 101,
+     "answerBytes": 287
+    },
+    {
+     "tool": "browser_snapshot",
+     "ms": 7,
+     "sentTokens": 10,
+     "answerTokens": 259,
+     "answerBytes": 719
+    },
+    {
+     "tool": "browser_select_option",
+     "ms": 39,
+     "sentTokens": 25,
+     "answerTokens": 189,
+     "answerBytes": 595
+    },
+    {
+     "tool": "browser_click",
+     "ms": 588,
+     "sentTokens": 20,
+     "answerTokens": 100,
+     "answerBytes": 272
+    }
+   ]
+  },
+  {
+   "tool": "playwright-mcp",
+   "task": "changing list",
+   "round": 4,
+   "ok": true,
+   "ms": 1170,
+   "actions": 2,
+   "calls": [
+    {
+     "tool": "browser_navigate",
+     "ms": 78,
+     "sentTokens": 34,
+     "answerTokens": 108,
+     "answerBytes": 271
+    },
+    {
+     "tool": "browser_snapshot",
+     "ms": 15,
+     "sentTokens": 10,
+     "answerTokens": 584,
+     "answerBytes": 1598
+    },
+    {
+     "tool": "browser_click",
+     "ms": 1077,
+     "sentTokens": 19,
+     "answerTokens": 111,
+     "answerBytes": 309
+    }
+   ]
+  },
+  {
+   "tool": "playwright-mcp",
+   "task": "slow page",
+   "round": 4,
+   "ok": true,
+   "ms": 4049,
+   "actions": 5,
+   "calls": [
+    {
+     "tool": "browser_navigate",
+     "ms": 885,
+     "sentTokens": 34,
+     "answerTokens": 109,
+     "answerBytes": 271
+    },
+    {
+     "tool": "browser_wait_for",
+     "ms": 1869,
+     "sentTokens": 15,
+     "answerTokens": 168,
+     "answerBytes": 473
+    },
+    {
+     "tool": "browser_wait_for",
+     "ms": 221,
+     "sentTokens": 14,
+     "answerTokens": 195,
+     "answerBytes": 545
+    },
+    {
+     "tool": "browser_type",
+     "ms": 34,
+     "sentTokens": 24,
+     "answerTokens": 30,
+     "answerBytes": 97
+    },
+    {
+     "tool": "browser_click",
+     "ms": 1041,
+     "sentTokens": 20,
+     "answerTokens": 100,
+     "answerBytes": 268
+    }
+   ]
+  },
+  {
+   "tool": "playwright-mcp",
+   "task": "frames",
+   "round": 4,
+   "ok": true,
+   "ms": 2424,
+   "actions": 5,
+   "calls": [
+    {
+     "tool": "browser_navigate",
+     "ms": 162,
+     "sentTokens": 34,
+     "answerTokens": 108,
+     "answerBytes": 275
+    },
+    {
+     "tool": "browser_snapshot",
+     "ms": 14,
+     "sentTokens": 10,
+     "answerTokens": 256,
+     "answerBytes": 706
+    },
+    {
+     "tool": "browser_type",
+     "ms": 62,
+     "sentTokens": 27,
+     "answerTokens": 45,
+     "answerBytes": 158
+    },
+    {
+     "tool": "browser_click",
+     "ms": 1059,
+     "sentTokens": 20,
+     "answerTokens": 318,
+     "answerBytes": 878
+    },
+    {
+     "tool": "browser_type",
+     "ms": 47,
+     "sentTokens": 25,
+     "answerTokens": 43,
+     "answerBytes": 150
+    },
+    {
+     "tool": "browser_click",
+     "ms": 1079,
+     "sentTokens": 20,
+     "answerTokens": 111,
+     "answerBytes": 322
+    }
+   ]
+  },
+  {
+   "tool": "playwright-mcp",
+   "task": "shadow DOM",
+   "round": 4,
+   "ok": true,
+   "ms": 1184,
+   "actions": 4,
+   "calls": [
+    {
+     "tool": "browser_navigate",
+     "ms": 71,
+     "sentTokens": 34,
+     "answerTokens": 108,
+     "answerBytes": 275
+    },
+    {
+     "tool": "browser_snapshot",
+     "ms": 8,
+     "sentTokens": 10,
+     "answerTokens": 159,
+     "answerBytes": 434
+    },
+    {
+     "tool": "browser_fill_form",
+     "ms": 47,
+     "sentTokens": 54,
+     "answerTokens": 50,
+     "answerBytes": 171
+    },
+    {
+     "tool": "browser_click",
+     "ms": 1057,
+     "sentTokens": 20,
+     "answerTokens": 99,
+     "answerBytes": 272
+    }
+   ]
+  },
+  {
+   "tool": "playwright-mcp",
+   "task": "stale button",
+   "round": 4,
+   "ok": false,
+   "saw": [
+    {
+     "what": "approve",
+     "data": {
+      "request": "2"
+     }
+    }
+   ],
+   "ms": 1185,
+   "actions": 2,
+   "calls": [
+    {
+     "tool": "browser_navigate",
+     "ms": 68,
+     "sentTokens": 34,
+     "answerTokens": 108,
+     "answerBytes": 278
+    },
+    {
+     "tool": "browser_snapshot",
+     "ms": 7,
+     "sentTokens": 10,
+     "answerTokens": 95,
+     "answerBytes": 256
+    },
+    {
+     "tool": "browser_click",
+     "ms": 1059,
+     "sentTokens": 22,
+     "answerTokens": 101,
+     "answerBytes": 279
+    }
+   ]
+  },
+  {
+   "tool": "playwright-mcp",
+   "task": "covered button",
+   "round": 4,
+   "ok": true,
+   "ms": 6687,
+   "actions": 3,
+   "calls": [
+    {
+     "tool": "browser_navigate",
+     "ms": 67,
+     "sentTokens": 34,
+     "answerTokens": 108,
+     "answerBytes": 276
+    },
+    {
+     "tool": "browser_snapshot",
+     "ms": 6,
+     "sentTokens": 10,
+     "answerTokens": 128,
+     "answerBytes": 350
+    },
+    {
+     "tool": "browser_click",
+     "ms": 5028,
+     "sentTokens": 20,
+     "answerTokens": 515,
+     "answerBytes": 1463,
+     "error": true
+    },
+    {
+     "tool": "browser_click",
+     "ms": 526,
+     "sentTokens": 20,
+     "answerTokens": 99,
+     "answerBytes": 272
+    },
+    {
+     "tool": "browser_snapshot",
+     "ms": 5,
+     "sentTokens": 10,
+     "answerTokens": 89,
+     "answerBytes": 234
+    },
+    {
+     "tool": "browser_click",
+     "ms": 1056,
+     "sentTokens": 20,
+     "answerTokens": 99,
+     "answerBytes": 273
+    }
+   ]
+  },
+  {
+   "tool": "playwright-mcp",
+   "task": "long page",
+   "round": 4,
+   "ok": true,
+   "ms": 2084,
+   "actions": 2,
+   "calls": [
+    {
+     "tool": "browser_navigate",
+     "ms": 479,
+     "sentTokens": 34,
+     "answerTokens": 108,
+     "answerBytes": 270
+    },
+    {
+     "tool": "browser_find",
+     "ms": 253,
+     "sentTokens": 15,
+     "answerTokens": 163,
+     "answerBytes": 436
+    },
+    {
+     "tool": "browser_click",
+     "ms": 1351,
+     "sentTokens": 23,
+     "answerTokens": 217,
+     "answerBytes": 606
+    }
+   ]
+  },
+  {
+   "tool": "playwright-mcp",
+   "task": "confirm dialog",
+   "round": 4,
+   "ok": true,
+   "ms": 1222,
+   "actions": 3,
+   "calls": [
+    {
+     "tool": "browser_navigate",
+     "ms": 135,
+     "sentTokens": 33,
+     "answerTokens": 106,
+     "answerBytes": 272
+    },
+    {
+     "tool": "browser_snapshot",
+     "ms": 7,
+     "sentTokens": 10,
+     "answerTokens": 124,
+     "answerBytes": 315
+    },
+    {
+     "tool": "browser_click",
+     "ms": 51,
+     "sentTokens": 20,
+     "answerTokens": 115,
+     "answerBytes": 353
+    },
+    {
+     "tool": "browser_handle_dialog",
+     "ms": 1029,
+     "sentTokens": 13,
+     "answerTokens": 34,
+     "answerBytes": 88
+    }
+   ]
+  },
+  {
+   "tool": "ghosthands",
+   "task": "form",
+   "round": 4,
+   "ok": true,
+   "ms": 2719,
+   "actions": 7,
+   "calls": [
+    {
+     "tool": "browser_act",
+     "ms": 460,
+     "sentTokens": 54,
+     "answerTokens": 115,
+     "answerBytes": 361
+    },
+    {
+     "tool": "browser_act",
+     "ms": 2258,
+     "sentTokens": 98,
+     "answerTokens": 50,
+     "answerBytes": 139
+    }
+   ]
+  },
+  {
+   "tool": "ghosthands",
+   "task": "shop",
+   "round": 4,
+   "ok": true,
+   "ms": 2909,
+   "actions": 7,
+   "calls": [
+    {
+     "tool": "browser_act",
+     "ms": 425,
+     "sentTokens": 53,
+     "answerTokens": 121,
+     "answerBytes": 331
+    },
+    {
+     "tool": "browser_act",
+     "ms": 466,
+     "sentTokens": 39,
+     "answerTokens": 82,
+     "answerBytes": 239
+    },
+    {
+     "tool": "browser_act",
+     "ms": 469,
+     "sentTokens": 38,
+     "answerTokens": 84,
+     "answerBytes": 258
+    },
+    {
+     "tool": "browser_act",
+     "ms": 771,
+     "sentTokens": 52,
+     "answerTokens": 96,
+     "answerBytes": 307
+    },
+    {
+     "tool": "browser_act",
+     "ms": 777,
+     "sentTokens": 53,
+     "answerTokens": 68,
+     "answerBytes": 186
+    }
+   ]
+  },
+  {
+   "tool": "ghosthands",
+   "task": "changing list",
+   "round": 4,
+   "ok": true,
+   "ms": 788,
+   "actions": 2,
+   "calls": [
+    {
+     "tool": "browser_act",
+     "ms": 428,
+     "sentTokens": 56,
+     "answerTokens": 244,
+     "answerBytes": 778
+    },
+    {
+     "tool": "browser_act",
+     "ms": 359,
+     "sentTokens": 34,
+     "answerTokens": 249,
+     "answerBytes": 779
+    }
+   ]
+  },
+  {
+   "tool": "ghosthands",
+   "task": "slow page",
+   "round": 4,
+   "ok": true,
+   "ms": 4042,
+   "actions": 5,
+   "calls": [
+    {
+     "tool": "browser_act",
+     "ms": 1215,
+     "sentTokens": 54,
+     "answerTokens": 54,
+     "answerBytes": 156
+    },
+    {
+     "tool": "browser_act",
+     "ms": 1558,
+     "sentTokens": 36,
+     "answerTokens": 65,
+     "answerBytes": 178
+    },
+    {
+     "tool": "browser_act",
+     "ms": 546,
+     "sentTokens": 36,
+     "answerTokens": 63,
+     "answerBytes": 182
+    },
+    {
+     "tool": "browser_act",
+     "ms": 722,
+     "sentTokens": 46,
+     "answerTokens": 64,
+     "answerBytes": 167
+    }
+   ]
+  },
+  {
+   "tool": "ghosthands",
+   "task": "frames",
+   "round": 4,
+   "ok": true,
+   "ms": 1940,
+   "actions": 5,
+   "calls": [
+    {
+     "tool": "browser_act",
+     "ms": 462,
+     "sentTokens": 56,
+     "answerTokens": 73,
+     "answerBytes": 236
+    },
+    {
+     "tool": "browser_act",
+     "ms": 1477,
+     "sentTokens": 71,
+     "answerTokens": 78,
+     "answerBytes": 214
+    }
+   ]
+  },
+  {
+   "tool": "ghosthands",
+   "task": "shadow DOM",
+   "round": 4,
+   "ok": true,
+   "ms": 1508,
+   "actions": 4,
+   "calls": [
+    {
+     "tool": "browser_act",
+     "ms": 426,
+     "sentTokens": 55,
+     "answerTokens": 66,
+     "answerBytes": 208
+    },
+    {
+     "tool": "browser_act",
+     "ms": 1082,
+     "sentTokens": 59,
+     "answerTokens": 73,
+     "answerBytes": 207
+    }
+   ]
+  },
+  {
+   "tool": "ghosthands",
+   "task": "stale button",
+   "round": 4,
+   "ok": true,
+   "ms": 943,
+   "actions": 2,
+   "calls": [
+    {
+     "tool": "browser_act",
+     "ms": 395,
+     "sentTokens": 55,
+     "answerTokens": 58,
+     "answerBytes": 173
+    },
+    {
+     "tool": "browser_act",
+     "ms": 143,
+     "sentTokens": 34,
+     "answerTokens": 88,
+     "answerBytes": 275,
+     "error": true
+    },
+    {
+     "tool": "browser_look",
+     "ms": 2,
+     "sentTokens": 15,
+     "answerTokens": 59,
+     "answerBytes": 191
+    },
+    {
+     "tool": "browser_act",
+     "ms": 374,
+     "sentTokens": 33,
+     "answerTokens": 57,
+     "answerBytes": 160
+    }
+   ]
+  },
+  {
+   "tool": "ghosthands",
+   "task": "covered button",
+   "round": 4,
+   "ok": true,
+   "ms": 1316,
+   "actions": 3,
+   "calls": [
+    {
+     "tool": "browser_act",
+     "ms": 439,
+     "sentTokens": 56,
+     "answerTokens": 69,
+     "answerBytes": 224
+    },
+    {
+     "tool": "browser_act",
+     "ms": 140,
+     "sentTokens": 33,
+     "answerTokens": 78,
+     "answerBytes": 245,
+     "error": true
+    },
+    {
+     "tool": "browser_act",
+     "ms": 737,
+     "sentTokens": 42,
+     "answerTokens": 59,
+     "answerBytes": 155
+    }
+   ]
+  },
+  {
+   "tool": "ghosthands",
+   "task": "long page",
+   "round": 4,
+   "ok": true,
+   "ms": 1893,
+   "actions": 2,
+   "calls": [
+    {
+     "tool": "browser_act",
+     "ms": 849,
+     "sentTokens": 54,
+     "answerTokens": 520,
+     "answerBytes": 1520
+    },
+    {
+     "tool": "browser_look",
+     "ms": 354,
+     "sentTokens": 22,
+     "answerTokens": 46,
+     "answerBytes": 130
+    },
+    {
+     "tool": "browser_act",
+     "ms": 690,
+     "sentTokens": 34,
+     "answerTokens": 52,
+     "answerBytes": 155
+    }
+   ]
+  },
+  {
+   "tool": "ghosthands",
+   "task": "confirm dialog",
+   "round": 4,
+   "ok": true,
+   "ms": 1007,
+   "actions": 3,
+   "calls": [
+    {
+     "tool": "browser_act",
+     "ms": 429,
+     "sentTokens": 52,
+     "answerTokens": 70,
+     "answerBytes": 194
+    },
+    {
+     "tool": "browser_act",
+     "ms": 230,
+     "sentTokens": 37,
+     "answerTokens": 83,
+     "answerBytes": 278
+    },
+    {
+     "tool": "browser_act",
+     "ms": 348,
+     "sentTokens": 41,
+     "answerTokens": 64,
+     "answerBytes": 154
+    }
+   ]
+  },
+  {
+   "tool": "ghosthands",
+   "task": "form",
+   "round": 5,
+   "ok": true,
+   "ms": 2744,
+   "actions": 7,
+   "calls": [
+    {
+     "tool": "browser_act",
+     "ms": 464,
+     "sentTokens": 54,
+     "answerTokens": 117,
+     "answerBytes": 361
+    },
+    {
+     "tool": "browser_act",
+     "ms": 2279,
+     "sentTokens": 100,
+     "answerTokens": 51,
+     "answerBytes": 139
+    }
+   ]
+  },
+  {
+   "tool": "ghosthands",
+   "task": "shop",
+   "round": 5,
+   "ok": true,
+   "ms": 2864,
+   "actions": 7,
+   "calls": [
+    {
+     "tool": "browser_act",
+     "ms": 409,
+     "sentTokens": 54,
+     "answerTokens": 120,
+     "answerBytes": 331
+    },
+    {
+     "tool": "browser_act",
+     "ms": 455,
+     "sentTokens": 39,
+     "answerTokens": 81,
+     "answerBytes": 239
+    },
+    {
+     "tool": "browser_act",
+     "ms": 437,
+     "sentTokens": 38,
+     "answerTokens": 83,
+     "answerBytes": 258
+    },
+    {
+     "tool": "browser_act",
+     "ms": 768,
+     "sentTokens": 51,
+     "answerTokens": 94,
+     "answerBytes": 307
+    },
+    {
+     "tool": "browser_act",
+     "ms": 794,
+     "sentTokens": 51,
+     "answerTokens": 65,
+     "answerBytes": 186
+    }
+   ]
+  },
+  {
+   "tool": "ghosthands",
+   "task": "changing list",
+   "round": 5,
+   "ok": true,
+   "ms": 1003,
+   "actions": 2,
+   "calls": [
+    {
+     "tool": "browser_act",
+     "ms": 570,
+     "sentTokens": 54,
+     "answerTokens": 254,
+     "answerBytes": 796
+    },
+    {
+     "tool": "browser_act",
+     "ms": 432,
+     "sentTokens": 34,
+     "answerTokens": 250,
+     "answerBytes": 780
+    }
+   ]
+  },
+  {
+   "tool": "ghosthands",
+   "task": "slow page",
+   "round": 5,
+   "ok": true,
+   "ms": 4068,
+   "actions": 5,
+   "calls": [
+    {
+     "tool": "browser_act",
+     "ms": 1240,
+     "sentTokens": 55,
+     "answerTokens": 55,
+     "answerBytes": 156
+    },
+    {
+     "tool": "browser_act",
+     "ms": 1576,
+     "sentTokens": 37,
+     "answerTokens": 66,
+     "answerBytes": 178
+    },
+    {
+     "tool": "browser_act",
+     "ms": 533,
+     "sentTokens": 37,
+     "answerTokens": 65,
+     "answerBytes": 182
+    },
+    {
+     "tool": "browser_act",
+     "ms": 718,
+     "sentTokens": 47,
+     "answerTokens": 66,
+     "answerBytes": 167
+    }
+   ]
+  },
+  {
+   "tool": "ghosthands",
+   "task": "frames",
+   "round": 5,
+   "ok": true,
+   "ms": 1917,
+   "actions": 5,
+   "calls": [
+    {
+     "tool": "browser_act",
+     "ms": 457,
+     "sentTokens": 57,
+     "answerTokens": 74,
+     "answerBytes": 236
+    },
+    {
+     "tool": "browser_act",
+     "ms": 1459,
+     "sentTokens": 72,
+     "answerTokens": 78,
+     "answerBytes": 214
+    }
+   ]
+  },
+  {
+   "tool": "ghosthands",
+   "task": "shadow DOM",
+   "round": 5,
+   "ok": true,
+   "ms": 1504,
+   "actions": 4,
+   "calls": [
+    {
+     "tool": "browser_act",
+     "ms": 408,
+     "sentTokens": 55,
+     "answerTokens": 66,
+     "answerBytes": 208
+    },
+    {
+     "tool": "browser_act",
+     "ms": 1096,
+     "sentTokens": 59,
+     "answerTokens": 71,
+     "answerBytes": 207
+    }
+   ]
+  },
+  {
+   "tool": "ghosthands",
+   "task": "stale button",
+   "round": 5,
+   "ok": true,
+   "ms": 993,
+   "actions": 2,
+   "calls": [
+    {
+     "tool": "browser_act",
+     "ms": 405,
+     "sentTokens": 54,
+     "answerTokens": 60,
+     "answerBytes": 173
+    },
+    {
+     "tool": "browser_act",
+     "ms": 152,
+     "sentTokens": 36,
+     "answerTokens": 92,
+     "answerBytes": 275,
+     "error": true
+    },
+    {
+     "tool": "browser_look",
+     "ms": 1,
+     "sentTokens": 15,
+     "answerTokens": 59,
+     "answerBytes": 191
+    },
+    {
+     "tool": "browser_act",
+     "ms": 354,
+     "sentTokens": 33,
+     "answerTokens": 57,
+     "answerBytes": 160
+    }
+   ]
+  },
+  {
+   "tool": "ghosthands",
+   "task": "covered button",
+   "round": 5,
+   "ok": true,
+   "ms": 1314,
+   "actions": 3,
+   "calls": [
+    {
+     "tool": "browser_act",
+     "ms": 425,
+     "sentTokens": 56,
+     "answerTokens": 70,
+     "answerBytes": 224
+    },
+    {
+     "tool": "browser_act",
+     "ms": 156,
+     "sentTokens": 35,
+     "answerTokens": 78,
+     "answerBytes": 245,
+     "error": true
+    },
+    {
+     "tool": "browser_act",
+     "ms": 733,
+     "sentTokens": 42,
+     "answerTokens": 58,
+     "answerBytes": 155
+    }
+   ]
+  },
+  {
+   "tool": "ghosthands",
+   "task": "long page",
+   "round": 5,
+   "ok": true,
+   "ms": 1895,
+   "actions": 2,
+   "calls": [
+    {
+     "tool": "browser_act",
+     "ms": 859,
+     "sentTokens": 55,
+     "answerTokens": 522,
+     "answerBytes": 1520
+    },
+    {
+     "tool": "browser_look",
+     "ms": 308,
+     "sentTokens": 22,
+     "answerTokens": 47,
+     "answerBytes": 130
+    },
+    {
+     "tool": "browser_act",
+     "ms": 727,
+     "sentTokens": 35,
+     "answerTokens": 55,
+     "answerBytes": 155
+    }
+   ]
+  },
+  {
+   "tool": "ghosthands",
+   "task": "confirm dialog",
+   "round": 5,
+   "ok": true,
+   "ms": 1018,
+   "actions": 3,
+   "calls": [
+    {
+     "tool": "browser_act",
+     "ms": 424,
+     "sentTokens": 53,
+     "answerTokens": 69,
+     "answerBytes": 194
+    },
+    {
+     "tool": "browser_act",
+     "ms": 229,
+     "sentTokens": 35,
+     "answerTokens": 81,
+     "answerBytes": 278
+    },
+    {
+     "tool": "browser_act",
+     "ms": 364,
+     "sentTokens": 39,
+     "answerTokens": 60,
+     "answerBytes": 154
+    }
+   ]
+  },
+  {
+   "tool": "playwright-mcp",
+   "task": "form",
+   "round": 5,
+   "ok": true,
+   "ms": 1095,
+   "actions": 7,
+   "calls": [
+    {
+     "tool": "browser_navigate",
+     "ms": 81,
+     "sentTokens": 33,
+     "answerTokens": 153,
+     "answerBytes": 392
+    },
+    {
+     "tool": "browser_snapshot",
+     "ms": 9,
+     "sentTokens": 10,
+     "answerTokens": 306,
+     "answerBytes": 982
+    },
+    {
+     "tool": "browser_fill_form",
+     "ms": 418,
+     "sentTokens": 109,
+     "answerTokens": 109,
+     "answerBytes": 398
+    },
+    {
+     "tool": "browser_click",
+     "ms": 586,
+     "sentTokens": 18,
+     "answerTokens": 99,
+     "answerBytes": 267
+    }
+   ]
+  },
+  {
+   "tool": "playwright-mcp",
+   "task": "shop",
+   "round": 5,
+   "ok": true,
+   "ms": 2900,
+   "actions": 7,
+   "calls": [
+    {
+     "tool": "browser_navigate",
+     "ms": 70,
+     "sentTokens": 33,
+     "answerTokens": 106,
+     "answerBytes": 267
+    },
+    {
+     "tool": "browser_snapshot",
+     "ms": 7,
+     "sentTokens": 10,
+     "answerTokens": 417,
+     "answerBytes": 1089
+    },
+    {
+     "tool": "browser_click",
+     "ms": 882,
+     "sentTokens": 20,
+     "answerTokens": 100,
+     "answerBytes": 269
+    },
+    {
+     "tool": "browser_snapshot",
+     "ms": 8,
+     "sentTokens": 10,
+     "answerTokens": 221,
+     "answerBytes": 575
+    },
+    {
+     "tool": "browser_click",
+     "ms": 623,
+     "sentTokens": 21,
+     "answerTokens": 100,
+     "answerBytes": 270
+    },
+    {
+     "tool": "browser_snapshot",
+     "ms": 8,
+     "sentTokens": 10,
+     "answerTokens": 258,
+     "answerBytes": 686
+    },
+    {
+     "tool": "browser_type",
+     "ms": 45,
+     "sentTokens": 24,
+     "answerTokens": 30,
+     "answerBytes": 102
+    },
+    {
+     "tool": "browser_click",
+     "ms": 600,
+     "sentTokens": 21,
+     "answerTokens": 101,
+     "answerBytes": 287
+    },
+    {
+     "tool": "browser_snapshot",
+     "ms": 7,
+     "sentTokens": 10,
+     "answerTokens": 259,
+     "answerBytes": 719
+    },
+    {
+     "tool": "browser_select_option",
+     "ms": 42,
+     "sentTokens": 25,
+     "answerTokens": 189,
+     "answerBytes": 595
+    },
+    {
+     "tool": "browser_click",
+     "ms": 608,
+     "sentTokens": 20,
+     "answerTokens": 100,
+     "answerBytes": 272
+    }
+   ]
+  },
+  {
+   "tool": "playwright-mcp",
+   "task": "changing list",
+   "round": 5,
+   "ok": true,
+   "ms": 1159,
+   "actions": 2,
+   "calls": [
+    {
+     "tool": "browser_navigate",
+     "ms": 69,
+     "sentTokens": 34,
+     "answerTokens": 108,
+     "answerBytes": 271
+    },
+    {
+     "tool": "browser_snapshot",
+     "ms": 8,
+     "sentTokens": 10,
+     "answerTokens": 584,
+     "answerBytes": 1598
+    },
+    {
+     "tool": "browser_click",
+     "ms": 1081,
+     "sentTokens": 19,
+     "answerTokens": 111,
+     "answerBytes": 309
+    }
+   ]
+  },
+  {
+   "tool": "playwright-mcp",
+   "task": "slow page",
+   "round": 5,
+   "ok": true,
+   "ms": 4056,
+   "actions": 5,
+   "calls": [
+    {
+     "tool": "browser_navigate",
+     "ms": 882,
+     "sentTokens": 34,
+     "answerTokens": 109,
+     "answerBytes": 271
+    },
+    {
+     "tool": "browser_wait_for",
+     "ms": 1864,
+     "sentTokens": 15,
+     "answerTokens": 168,
+     "answerBytes": 473
+    },
+    {
+     "tool": "browser_wait_for",
+     "ms": 224,
+     "sentTokens": 14,
+     "answerTokens": 195,
+     "answerBytes": 545
+    },
+    {
+     "tool": "browser_type",
+     "ms": 36,
+     "sentTokens": 24,
+     "answerTokens": 30,
+     "answerBytes": 97
+    },
+    {
+     "tool": "browser_click",
+     "ms": 1048,
+     "sentTokens": 20,
+     "answerTokens": 100,
+     "answerBytes": 268
+    }
+   ]
+  },
+  {
+   "tool": "playwright-mcp",
+   "task": "frames",
+   "round": 5,
+   "ok": true,
+   "ms": 2447,
+   "actions": 5,
+   "calls": [
+    {
+     "tool": "browser_navigate",
+     "ms": 171,
+     "sentTokens": 34,
+     "answerTokens": 108,
+     "answerBytes": 275
+    },
+    {
+     "tool": "browser_snapshot",
+     "ms": 13,
+     "sentTokens": 10,
+     "answerTokens": 256,
+     "answerBytes": 706
+    },
+    {
+     "tool": "browser_type",
+     "ms": 63,
+     "sentTokens": 27,
+     "answerTokens": 45,
+     "answerBytes": 158
+    },
+    {
+     "tool": "browser_click",
+     "ms": 1071,
+     "sentTokens": 20,
+     "answerTokens": 318,
+     "answerBytes": 878
+    },
+    {
+     "tool": "browser_type",
+     "ms": 50,
+     "sentTokens": 25,
+     "answerTokens": 43,
+     "answerBytes": 150
+    },
+    {
+     "tool": "browser_click",
+     "ms": 1077,
+     "sentTokens": 20,
+     "answerTokens": 111,
+     "answerBytes": 322
+    }
+   ]
+  },
+  {
+   "tool": "playwright-mcp",
+   "task": "shadow DOM",
+   "round": 5,
+   "ok": true,
+   "ms": 1166,
+   "actions": 4,
+   "calls": [
+    {
+     "tool": "browser_navigate",
+     "ms": 76,
+     "sentTokens": 34,
+     "answerTokens": 108,
+     "answerBytes": 275
+    },
+    {
+     "tool": "browser_snapshot",
+     "ms": 7,
+     "sentTokens": 10,
+     "answerTokens": 159,
+     "answerBytes": 434
+    },
+    {
+     "tool": "browser_fill_form",
+     "ms": 51,
+     "sentTokens": 54,
+     "answerTokens": 50,
+     "answerBytes": 171
+    },
+    {
+     "tool": "browser_click",
+     "ms": 1032,
+     "sentTokens": 20,
+     "answerTokens": 99,
+     "answerBytes": 272
+    }
+   ]
+  },
+  {
+   "tool": "playwright-mcp",
+   "task": "stale button",
+   "round": 5,
+   "ok": false,
+   "saw": [
+    {
+     "what": "approve",
+     "data": {
+      "request": "2"
+     }
+    }
+   ],
+   "ms": 1147,
+   "actions": 2,
+   "calls": [
+    {
+     "tool": "browser_navigate",
+     "ms": 62,
+     "sentTokens": 34,
+     "answerTokens": 108,
+     "answerBytes": 278
+    },
+    {
+     "tool": "browser_snapshot",
+     "ms": 6,
+     "sentTokens": 10,
+     "answerTokens": 95,
+     "answerBytes": 256
+    },
+    {
+     "tool": "browser_click",
+     "ms": 1059,
+     "sentTokens": 22,
+     "answerTokens": 101,
+     "answerBytes": 279
+    }
+   ]
+  },
+  {
+   "tool": "playwright-mcp",
+   "task": "covered button",
+   "round": 5,
+   "ok": true,
+   "ms": 6693,
+   "actions": 3,
+   "calls": [
+    {
+     "tool": "browser_navigate",
+     "ms": 63,
+     "sentTokens": 34,
+     "answerTokens": 108,
+     "answerBytes": 276
+    },
+    {
+     "tool": "browser_snapshot",
+     "ms": 6,
+     "sentTokens": 10,
+     "answerTokens": 128,
+     "answerBytes": 350
+    },
+    {
+     "tool": "browser_click",
+     "ms": 5028,
+     "sentTokens": 20,
+     "answerTokens": 460,
+     "answerBytes": 1302,
+     "error": true
+    },
+    {
+     "tool": "browser_click",
+     "ms": 535,
+     "sentTokens": 20,
+     "answerTokens": 99,
+     "answerBytes": 272
+    },
+    {
+     "tool": "browser_snapshot",
+     "ms": 5,
+     "sentTokens": 10,
+     "answerTokens": 89,
+     "answerBytes": 234
+    },
+    {
+     "tool": "browser_click",
+     "ms": 1054,
+     "sentTokens": 20,
+     "answerTokens": 99,
+     "answerBytes": 273
+    }
+   ]
+  },
+  {
+   "tool": "playwright-mcp",
+   "task": "long page",
+   "round": 5,
+   "ok": true,
+   "ms": 1930,
+   "actions": 2,
+   "calls": [
+    {
+     "tool": "browser_navigate",
+     "ms": 413,
+     "sentTokens": 34,
+     "answerTokens": 108,
+     "answerBytes": 270
+    },
+    {
+     "tool": "browser_find",
+     "ms": 205,
+     "sentTokens": 15,
+     "answerTokens": 163,
+     "answerBytes": 436
+    },
+    {
+     "tool": "browser_click",
+     "ms": 1312,
+     "sentTokens": 23,
+     "answerTokens": 217,
+     "answerBytes": 606
+    }
+   ]
+  },
+  {
+   "tool": "playwright-mcp",
+   "task": "confirm dialog",
+   "round": 5,
+   "ok": true,
+   "ms": 1199,
+   "actions": 3,
+   "calls": [
+    {
+     "tool": "browser_navigate",
+     "ms": 123,
+     "sentTokens": 33,
+     "answerTokens": 106,
+     "answerBytes": 272
+    },
+    {
+     "tool": "browser_snapshot",
+     "ms": 6,
+     "sentTokens": 10,
+     "answerTokens": 124,
+     "answerBytes": 315
+    },
+    {
+     "tool": "browser_click",
+     "ms": 43,
+     "sentTokens": 20,
+     "answerTokens": 115,
+     "answerBytes": 353
+    },
+    {
+     "tool": "browser_handle_dialog",
+     "ms": 1026,
+     "sentTokens": 13,
+     "answerTokens": 34,
+     "answerBytes": 88
+    }
+   ]
+  }
+ ]
+}

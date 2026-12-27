@@ -143,12 +143,14 @@ async function ghosthands(path: string, folder: string): Promise<Connected> {
       hasSession: () => true,
       askForBrowser: async () => "allow",
       askForBrowserClick: async () => "allow",
+      askForBrowserDialog: async () => "allow",
       noteBrowser: () => undefined,
     },
     send: (event) => {
       if (event.kind === "open") browsers.watch(1, event.browser.id, true);
     },
     draw: () => undefined,
+    clipboard: { read: async () => "", write: async () => undefined },
     appendLog: () => undefined,
   });
   const server = new McpServer({ name: "ghosthands", version: "0" });

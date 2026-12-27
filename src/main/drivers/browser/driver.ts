@@ -1,3 +1,4 @@
+import type { BrowserInput } from "../../../shared/browsers.js";
 import type { Capabilities, Driver, Target } from "../contract.js";
 import type { RunningBrowser } from "./launch.js";
 import type { CdpEvent } from "./pipe.js";
@@ -15,7 +16,7 @@ interface Running {
 export class BrowserDriver implements Driver {
   readonly kind = "browser";
   readonly capabilities: Capabilities = {
-    actions: ["click", "fill", "select", "press", "scroll", "goto", "back", "wait_for"],
+    actions: ["click", "fill", "select", "press", "scroll", "goto", "back", "wait_for", "answer"],
     streams: ["picture"],
     maxTargets: MAX_BROWSERS,
   };
@@ -42,6 +43,16 @@ export class BrowserDriver implements Driver {
     const running = this.running.get(target);
     this.running.delete(target);
     await running?.browser.close();
+  }
+
+  /** The user's own input. The core makes sure that no agent acts meanwhile. */
+  async input(target: string, input: BrowserInput): Promise<void> {
+    await this.running.get(target)?.session?.input(input);
+  }
+
+  /** What the user selected on the page. */
+  async selected(target: string): Promise<string> {
+    return (await this.running.get(target)?.session?.selected()) ?? "";
   }
 
   /** For the end of the app, which can't wait. */

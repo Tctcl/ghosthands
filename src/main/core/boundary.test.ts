@@ -144,6 +144,7 @@ function depsIn(dataDir: string, port: number): CoreDeps {
       agents: nothing,
       browsers: nothing,
       copyText: nothing,
+      clipboard: { read: () => Promise.resolve(""), write: () => Promise.resolve() },
     },
   };
 }

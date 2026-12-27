@@ -1,3 +1,4 @@
+import type { DialogQuestion } from "./browsers.js";
 import type { AppNames } from "./app-names.js";
 import type { HelperCard } from "./helpers.js";
 import type { AgentUsage } from "./tokens.js";
@@ -198,6 +199,8 @@ export interface PermissionPrompt {
     /** The button is in the upper half of the screen, so the question belongs in the lower one. */
     readonly high: boolean;
   };
+  /** Set when an agent wants to say OK to a dialog of a website. */
+  readonly dialog?: DialogQuestion;
 }
 
 /** An agent's input, for drawing its cursor. Points are in video pixels. */

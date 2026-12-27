@@ -43,6 +43,23 @@ const PAGES: Record<string, string> = {
     <button onclick="window.open('/card')">Popup</button>
     <a href="/file" download="notes.txt">Download</a>
     <input type="file" aria-label="Upload"><p id="out"></p>`,
+  "/ask": `<!doctype html><title>Ask</title><button onclick="out.textContent='confirm '+confirm('Empty the list?')">Empty</button>
+    <button onclick="out.textContent='prompt '+prompt('Your name?','Nobody')">Name</button>
+    <button onclick="out.textContent='code '+prompt('Your password?')">Code</button>
+    <button onclick="setTimeout(()=>{out.textContent='late '+confirm('Still there?')},60)">Late</button>
+    <button onclick="out.textContent='twice '+confirm('First?')+confirm('Second?')">Twice</button>
+    <label>Search <input onkeydown="if(event.key==='Enter')out.textContent='enter '+confirm('Search now?')"></label>
+    <label>Trap <input onclick="confirm('Trap?')"></label>
+    <button onclick="alert('Wrong password')">Sign in</button><p id="out">nothing yet</p>`,
+  "/unsaved": `<!doctype html><title>Unsaved</title><label>Text <input></label><script>addEventListener("beforeunload",(event)=>event.preventDefault())</script>`,
+  "/desk": `<!doctype html><title>Desk</title><style>body{margin:0}input,select,button{position:absolute;left:0;width:300px;height:40px}</style>
+    <input id="name" aria-label="Name" style="top:0" onkeydown="if(event.key==='Enter')out.textContent='sent '+this.value"><input id="pw" type="password" aria-label="Password" style="top:50px">
+    <select id="size" aria-label="Size" style="top:100px" onchange="out.textContent='size '+this.value"><option>Small<option>Medium</select>
+    <button style="top:150px" onclick="out.textContent='clicked '+event.isTrusted">Go</button><button style="top:200px" onclick="alert('Welcome')">Greet</button>
+    <button style="top:250px" onclick="out.textContent='gone '+confirm('Really?')">Delete account</button>
+    <button style="top:300px" onclick="out.textContent='ok '+confirm('Show more?')">More</button>
+    <button style="top:400px" onclick="out.textContent='next '+confirm('Pay now?')">Next</button>
+    <p id="out" style="position:absolute;top:350px">nothing yet</p>`,
   "/covered": `<!doctype html><button onclick="this.textContent='hit'">Under</button><div style="position:fixed;inset:0;background:#fff8"></div>`,
   "/late": `<!doctype html><p id="out">Loading</p><script>setTimeout(()=>{out.textContent='Order 17 is ready'},700)</script>`,
   "/long": `<!doctype html><title>Long</title>${Array.from({ length: 2000 }, (_, index) => `<p>Row ${index}</p>`).join("")}`,
@@ -52,6 +69,12 @@ const PAGES: Record<string, string> = {
 /** Tries this computer in every way a page can. */
 const reach = (port: string): string => `<!doctype html><p id="out">trying</p><iframe src="http://localhost:${port}/frame"></iframe>
 <script>Promise.all(["localhost","127.0.0.1","[::1]","[::ffff:127.0.0.1]","[fe80::1]","169.254.169.254"].map((host)=>fetch("http://"+host+":${port}/form",{mode:"no-cors",signal:AbortSignal.timeout(1500)}).then(()=>"reached",()=>"blocked"))).then((all)=>{out.textContent=all.join(" ")})</script>`;
+
+/** Asks for names in every way a page can. */
+const names = (list: string): string => `<!doctype html><p id="out">trying</p>${list.split(",").map((host) => `<iframe src="http://${host}/frame"></iframe><img src="http://${host}/form">`).join("")}
+<script>const socket=(host)=>new Promise((done)=>{const one=new WebSocket("ws://"+host+"/");one.onopen=()=>done("reached");one.onerror=()=>done("blocked")});
+const all="${list}".split(",");Promise.all(all.flatMap((host)=>[fetch("http://"+host+"/form",{mode:"no-cors"}).then(()=>"reached",()=>"blocked"),socket(host)])).then((said)=>{out.textContent=said.join(" ")});
+const peer=new RTCPeerConnection({iceServers:all.map((host)=>({urls:"stun:"+host}))});peer.createDataChannel("x");peer.createOffer().then((offer)=>peer.setLocalDescription(offer))</script>`;
 
 /** The hosts that requests came for. */
 export const asked: string[] = [];
@@ -63,11 +86,19 @@ export async function startPages(): Promise<void> {
   server = createServer((request, response) => {
     const name = request.url ?? "/";
     asked.push(request.headers.host ?? "");
+    if (name.startsWith("/to?")) {
+      response.writeHead(302, { location: name.slice(4) }).end();
+      return;
+    }
     if (name === "/away") {
       response.writeHead(302, { location: `http://localhost:${port}/form` }).end();
       return;
     }
     response.setHeader("content-type", name === "/file" ? "application/octet-stream" : "text/html; charset=utf-8");
+    if (name.startsWith("/names?")) {
+      response.end(names(name.slice(7)));
+      return;
+    }
     if (name.startsWith("/reach?")) {
       response.end(reach(name.slice(7)));
       return;

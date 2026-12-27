@@ -185,21 +185,41 @@ browser sends to Ghosthands, not what the agent reads.
 | Text | Each line has a number too | Many pages use plain text as buttons |
 | Change counter | Doesn't count style and class changes | Animations would make every state old |
 | Watched | The panel checks that nothing covers it | An agent behind the setup page would act unseen |
+| Dialogs | An open one stops the page, so the answer holds only the dialog. The agent answers it with the next call | Cancel for everything made some tasks impossible |
+| First look at a page | 60 lines or 2,200 characters, about 600 tokens. `find` searches the rest, `all` lists up to 40,000 characters | 300 lines cost five times as much as Playwright MCP |
+| Network | Only through the gate, see below | The browser's own rules can't check where a name leads |
 | Whose browser | It stays with the agent that opened it and closes when that agent leaves | Another agent would get what is signed in there |
+
+**The gate.** A managed browser reaches the network only through a small SOCKS proxy in
+the main process, on `127.0.0.1` (`src/main/drivers/browser/gate.ts`). It looks up the
+name, refuses this computer and link-local addresses before anything is sent, and
+connects to exactly the address it checked. So a name can't change where it leads in
+between. This covers pages, redirects, frames, scripts and WebSockets alike. It has no
+password: another program on this computer could use it, and would get nothing there that
+it can't reach by itself.
+
+**Using it yourself.** Click into the panel and type. The agent stops at once, the panel
+says who has control, and the agent goes on two seconds after your last input. "Keep
+control" holds it until you click "Hand back". Moving the mouse over the panel doesn't
+stop an agent. Ctrl+C, X and V use your clipboard, read only for that key press. What
+you type is never logged. Shift+Escape takes the keyboard out of the page.
 
 **Limits**
 
-- You watch a managed browser but can't click or type in it, so you can't sign in there.
-- Confirm and prompt dialogs are answered with Cancel, new tabs are closed,
-  downloads are blocked and file choosers are cancelled. The agent is told each time.
-- No shortcuts with Ctrl or Cmd. Ctrl+V would paste your clipboard.
+- New tabs are closed, downloads are blocked and file choosers are cancelled, for you
+  too. A sign-in that opens a second window doesn't work.
+- Agents can't use shortcuts with Ctrl or Cmd. Ctrl+V would paste your clipboard. You can.
 - A site is its exact host and port, so `www.` and other subdomains ask again.
 - Addresses in your own network can be opened, after the same question per site. The
   question shows the exact address and says that it is in your network when the
-  address shows it.
-- This computer and link-local addresses never open. The browser itself can't resolve
-  them, which covers redirects, frames and scripts. A name that secretly leads there
-  gets its request through, but the agent never sees the answer.
+  address shows it. A page can't reach one that nobody was asked about.
+- The gate connects directly. A proxy set up in the system is not used, so managed
+  browsers don't work where the internet is only reachable through one.
+- In Edge a page can send WebRTC's own packets to this computer. It can't choose what is
+  in them or read other answers. Chrome has a setting against it, Edge ignores it.
+- A page's list (`<select>`) opens outside the picture. You can choose with the arrow
+  keys and Enter, but you don't see the open list.
+- Your paste arrives as typed text, so a page that handles pasting itself doesn't notice.
 - Secret fields are found by type, `autocomplete` and name. A field that hides its
   purpose is not found.
 - Risky buttons are found by their words. A button without words is not found.

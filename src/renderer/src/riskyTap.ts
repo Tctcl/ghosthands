@@ -25,3 +25,21 @@ export function riskyTapCopy(prompt: PermissionPrompt, names: AppNames): { reado
     body: `${MEANING[kind]}${where} on ${prompt.deviceName}. Your answer counts for this one tap.`,
   };
 }
+
+/** The question before an agent says OK to a dialog of a website, or enters something in one. */
+export function dialogCopy(prompt: PermissionPrompt): { readonly title: string; readonly body: string } | undefined {
+  if (prompt.dialog === undefined) return undefined;
+  const { kind, message, text, risk } = prompt.dialog;
+  const asks = kind === "beforeunload" ? "The page asks whether to leave it" : `The page asks "${message}"`;
+  const why = risk === undefined ? "" : ` ${DIALOG_RISK[risk]}`;
+  return {
+    title: text === undefined ? `${prompt.agentName} wants to answer OK` : `${prompt.agentName} wants to enter "${text}"`,
+    body: `${asks}${prompt.site === undefined || prompt.site === "" ? "" : ` on ${prompt.site}`}.${why} Your answer counts for this one dialog.`,
+  };
+}
+
+const DIALOG_RISK = {
+  buy: "It looks like OK spends money.",
+  delete_account: "It looks like OK deletes an account.",
+  erase: "It looks like OK erases data.",
+} as const;

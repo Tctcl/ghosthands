@@ -9,6 +9,10 @@ server decides whether a task worked. How to repeat it:
 about half the calls and two thirds of the answer tokens. It is not faster at
 plain work: filling a form takes it more than twice as long.
 
+**Update, same day:** the two losses below were worked on and all ten tasks were run
+again. Ghosthands now finishes all ten. See [after the changes](#after-the-changes).
+The rest of this page is the first run.
+
 A script knows what to do next. This says what a tool costs, not how well a model
 gets along with it.
 
@@ -45,6 +49,36 @@ Once per conversation or browser:
 | --- | --- | --- |
 | Tool descriptions | 4 tools, 1,114 tokens | 25 tools, 4,705 tokens |
 | Browser ready (median) | 627 ms | 785 ms |
+
+## After the changes
+
+Dialogs now come to the agent, the first look at a page is short, and all traffic goes
+through a proxy of our own that checks each address. Same pages, tasks, versions and
+computer, five rounds. Every call: [raw results](browser-benchmark-2026-12-27-after.json).
+
+| Ghosthands | Before | After | Playwright MCP in the same run |
+| --- | --- | --- | --- |
+| Confirm dialog: success | 0/5 | **5/5** | 5/5 |
+| Confirm dialog: calls | 2 | 3 | 4 |
+| Confirm dialog: answer tokens | 142 | 212 | 379 |
+| Confirm dialog: time | 796 ms | 1007 ms | 1219 ms |
+| Long page: success | 5/5 | 5/5 | 5/5 |
+| Long page: calls | 3 | 3 | 3 |
+| Long page: answer tokens | 2458 | **624** | 488 |
+| Long page: time | 1969 ms | 1895 ms | 2028 ms |
+| Eight tasks from before: calls | 23 | 23 | 42 |
+| Eight tasks from before: answer tokens | 4,318 | **2,478** | 6,721 |
+| Eight tasks from before: time | 17.4 s | 17.1 s | 21.4 s |
+| The same without "covered button" | 16.1 s | 15.8 s | 14.7 s |
+| Tool descriptions | 1,114 tokens | 1,255 tokens | 4,705 tokens |
+
+- The other eight tasks kept their success and calls, and their times moved by less than
+  100 ms. The proxy costs nothing that can be measured here.
+- The long page still costs a little more than with Playwright MCP, because the first 60
+  lines are in the answer.
+- Plain work is still slower: the form takes 2719 ms against 1095 ms.
+- In the benchmark every question to the user is answered with yes. "Empty list" isn't
+  risky, so nobody would have been asked.
 
 ## Where we lose, and why
 

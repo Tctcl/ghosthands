@@ -1,18 +1,12 @@
 import { placeOf } from "../../../shared/addresses.js";
 
-/** The web stores can change the browser itself, so they don't even resolve. */
+/** The web stores can change the browser itself, so nothing connects to them. */
 export const BLOCKED_HOSTS = [
   "chromewebstore.google.com",
   "chrome.google.com",
   "microsoftedge.microsoft.com",
   "addons.opera.com",
 ] as const;
-
-/**
- * This computer and link-local addresses, as the browser's resolver matches them. It covers redirects, frames and
- * scripts too. IPv6 has no brackets there.
- */
-export const BLOCKED_PLACES = ["localhost", "*.localhost", "127.*", "0.0.0.0", "169.254.*", "::1", "::", "fe??:*", "::ffff:7f??:*", "::ffff:0:*", "::ffff:a9fe:*"] as const;
 
 /** Services on this computer and link-local ones, such as cloud metadata, often trust whoever can reach them. */
 export function blockedPlace(host: string): boolean {

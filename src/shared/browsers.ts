@@ -1,3 +1,28 @@
+import { z } from "zod";
+import type { RiskyKind } from "./agents.js";
+
+export type DialogKind = "alert" | "confirm" | "beforeunload" | "prompt";
+
+/** A question of the page itself. Everything on the page waits until it is answered. */
+export interface PageDialog {
+  readonly id: string;
+  readonly kind: DialogKind;
+  /** The page's own words, so it can say anything. */
+  readonly message: string;
+  /** What a prompt suggests as its answer. */
+  readonly suggested?: string;
+}
+
+/** The question to the user before an agent answers a dialog of a page. */
+export interface DialogQuestion {
+  readonly kind: DialogKind;
+  readonly message: string;
+  /** What the agent wants to enter in a prompt. */
+  readonly text?: string;
+  /** Set when the action before it, or the dialog itself, looks like one of these. */
+  readonly risk?: RiskyKind;
+}
+
 /** A browser that Ghosthands started for an agent, as the window shows it. */
 export interface OpenBrowser {
   /** "browser-1" */
@@ -5,10 +30,44 @@ export interface OpenBrowser {
   readonly name: string;
   readonly agentName: string;
   readonly slot: number;
+  /** The user uses it right now and its agent waits. "kept" until they hand it back, "now" until a moment after their last input. */
+  readonly yours?: "now" | "kept";
+  readonly dialog?: PageDialog;
 }
 
 export type BrowsersEvent =
   | { readonly kind: "open"; readonly browser: OpenBrowser }
+  /** Someone else is in control, or a dialog opened or closed. */
+  | { readonly kind: "changed"; readonly browser: OpenBrowser }
   | { readonly kind: "closed"; readonly id: string }
   /** A JPEG of the page. */
   | { readonly kind: "picture"; readonly id: string; readonly data: Uint8Array };
+
+const place = { x: z.number().min(0).max(10_000), y: z.number().min(0).max(10_000) };
+/** 1 Alt, 2 Ctrl, 4 Cmd, 8 Shift, as the browser counts them. */
+const modifiers = z.number().int().min(0).max(15);
+
+/** What the user does in the panel of a browser. Never written down: it can be a password. */
+export const browserInputSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("mouse"), action: z.enum(["down", "move", "up"]), ...place, clicks: z.number().int().min(1).max(3), modifiers }).strict(),
+  z.object({ kind: z.literal("wheel"), ...place, dx: z.number().min(-10_000).max(10_000), dy: z.number().min(-10_000).max(10_000) }).strict(),
+  z
+    .object({
+      kind: z.literal("key"),
+      action: z.enum(["down", "up"]),
+      key: z.string().min(1).max(30),
+      code: z.string().max(30),
+      keyCode: z.number().int().min(0).max(255),
+      modifiers,
+      repeat: z.boolean(),
+    })
+    .strict(),
+  /** Letters that took several keys, such as é. */
+  z.object({ kind: z.literal("text"), text: z.string().min(1).max(1_000) }).strict(),
+  /** The computer's clipboard. Only the main process touches it, and only for the user's own shortcut. */
+  z.object({ kind: z.literal("clipboard"), action: z.enum(["copy", "cut", "paste"]) }).strict(),
+  z.object({ kind: z.literal("answer"), dialog: z.string().max(20), accept: z.boolean(), text: z.string().max(10_000).optional() }).strict(),
+  /** The panel lost the keyboard: lifts whatever is still down. */
+  z.object({ kind: z.literal("release") }).strict(),
+]);
+export type BrowserInput = z.infer<typeof browserInputSchema>;

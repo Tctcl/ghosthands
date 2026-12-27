@@ -284,10 +284,10 @@ Raised by [docs/direction.md](docs/direction.md) and the two accepted ADRs.
     with a relay before the relay's own ADR. Original note: **Who runs the
     relay?** A public one costs money and carries responsibility, even if it
     can't read the data. **Lean:** self-hosted first.
-42. **Using a managed browser yourself.** Decided 2026-12-27: users must be able to
-    click and type in it, because nobody can sign in there otherwise. Doing so takes
-    over and pauses the agent, as on a phone. Planned right after the benchmark,
-    together with attaching own tabs. Open until it is built.
+42. **Resolved (2026-12-27): using a managed browser yourself.** Users click and type in
+    the panel. That takes the browser from its agent, which goes on two seconds after
+    the last input, as on a phone. "Keep control" holds it for longer, for example to
+    sign in. The agent has to look again afterwards.
 43. **Resolved (2026-12-27):** private addresses (10.0.0.0/8, 172.16.0.0/12,
     192.168.0.0/16) open only after the normal question per site, which shows the
     exact address, without wildcards. This computer (localhost, 127.0.0.0/8, ::1)
@@ -298,6 +298,11 @@ Raised by [docs/direction.md](docs/direction.md) and the two accepted ADRs.
 44. **Launch checklist: real-browser tests in CI.** Decided 2026-12-27: needed before
     the first release with the browser, as a job with Chrome on the runner, for each
     pull request or nightly. **For now:** run by hand with `pnpm test:browser`.
-45. **Saying yes to a page's question.** Ghosthands answers `confirm` with Cancel, so
-    an agent can't finish a task that needs OK. **Lean:** hand the question to the
-    agent, and let the user decide when the button before it was risky.
+45. **Resolved (2026-12-27): saying yes to a page's question.** The dialog comes to the
+    agent with its kind, message and an id. The agent answers with its next call, which
+    only counts for that dialog and a state that saw it. Without an answer it is Cancel:
+    after two minutes, on pause, and when the agent goes elsewhere. Frames from other
+    sites get Cancel at once. You are asked before OK when the click before it was
+    risky, when the dialog's own words are, and always before a text is entered. Dialogs
+    that ask for a password or a card number can only be answered by you. A plain
+    message is closed by itself and reported. Every dialog and answer is in the log.

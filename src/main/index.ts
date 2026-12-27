@@ -37,6 +37,7 @@ import {
   type StartVirtualDisplayResult,
   type UnlockActionResult,
 } from "../shared/api.js";
+import { browserInputSchema } from "../shared/browsers.js";
 import { controlSetRequestSchema, type ControlState } from "../shared/control.js";
 import {
   audioPlatformFor,
@@ -578,6 +579,7 @@ const core = createCore({
     browsers: (event) => {
       if (mainWindow !== undefined && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.browsersEvent, event);
     },
+    clipboard: { read: () => clipboard.readText(), write: (text) => clipboard.writeText(text) },
     copyText: (text) => {
       clipboard.writeText(text).catch((error: unknown) => logError("window", "Could not write the PC clipboard:", error));
     },
@@ -926,6 +928,17 @@ ipcMain.handle(IPC.browserWatch, (event, rawId: unknown, shows: unknown) => {
 ipcMain.handle(IPC.browserClose, async (event, rawId: unknown) => {
   const id = browserIdSchema.safeParse(rawId);
   if (isTrusted(event) && id.success) await browsers?.end(id.data);
+});
+
+ipcMain.on(IPC.browserInput, (event, rawId: unknown, rawInput: unknown) => {
+  const id = browserIdSchema.safeParse(rawId);
+  const input = browserInputSchema.safeParse(rawInput);
+  if (isTrusted(event) && id.success && input.success) browsers?.input(id.data, input.data);
+});
+
+ipcMain.handle(IPC.browserKeep, (event, rawId: unknown, kept: unknown) => {
+  const id = browserIdSchema.safeParse(rawId);
+  if (isTrusted(event) && id.success && typeof kept === "boolean") browsers?.keep(id.data, kept);
 });
 
 ipcMain.handle(IPC.startScreen, (event, rawSerial: unknown, rawDisplay: unknown, rawOptions?: unknown) => {
