@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -56,6 +56,12 @@ export async function main(args: readonly string[]): Promise<void> {
   const { load, count, path } = prepare(option("tools"));
   const program = option("opencode") ?? "opencode";
   const rounds = Number(option("rounds") ?? 1);
+  const only = option("only");
+  const sides = TOOLS.filter((tool) => only === undefined || only === tool);
+  if (sides.length === 0) throw new Error(`--only needs one of ${TOOLS.join(", ")}.`);
+  // Tries other words for Ghosthands' tools, without changing the app: {"browser_act": "Does …"}.
+  const words = option("describe");
+  const descriptions = words === undefined ? {} : (JSON.parse(readFileSync(words, "utf8")) as Record<string, string>);
   const chosen = option("tasks")?.split(",");
   const tasks = TASKS.filter(({ name }) => chosen === undefined || chosen.includes(name));
   const folder = mkdtempSync(join(tmpdir(), "ghosthands-bench-"));
@@ -65,12 +71,12 @@ export async function main(args: readonly string[]): Promise<void> {
     for (let round = 1; round <= rounds; round += 1) {
       for (const task of tasks) {
         // Both sides at the same time, so a slow minute of the model's provider hits both.
-        const pair = TOOLS.map(async (tool) => {
+        const pair = sides.map(async (tool) => {
           const run = `${tool}-${round}-${TASKS.indexOf(task)}`;
           const seen = pages.seen(run);
           const connected = tool === "ghosthands" ? await ghosthands(path, folder) : await playwright(load.resolve("@playwright/mcp/package.json"), folder, path, false);
           const calls: ModelCall[] = [];
-          const relay = await startRelay(connected.client, count, calls, async (text) => {
+          const relay = await startRelay(connected.client, count, calls, tool === "ghosthands" ? descriptions : {}, async (text) => {
             // The button changes once the model has seen it, as in the run without a model.
             if (task.name !== "stale button" || seen.changed || !text.includes("Approve request 1")) return;
             seen.changed = true;
@@ -97,7 +103,7 @@ export async function main(args: readonly string[]): Promise<void> {
   console.log(`\n${table(results)}`);
   const out = option("out");
   if (out === undefined) return;
-  const about = { date: new Date().toISOString().slice(0, 10), model, client: "OpenCode, no other tools", instructions: INSTRUCTIONS, pagesVersion: PAGES_VERSION, versions: { ...VERSIONS, browser: await browserVersion(path), node: process.version }, rounds };
+  const about = { date: new Date().toISOString().slice(0, 10), model, client: "OpenCode, no other tools", instructions: INSTRUCTIONS, pagesVersion: PAGES_VERSION, versions: { ...VERSIONS, browser: await browserVersion(path), node: process.version }, rounds, ...(words === undefined ? {} : { descriptions }) };
   writeFileSync(out, `${JSON.stringify({ about, results }, null, 1)}\n`);
 }
 
@@ -108,9 +114,12 @@ interface Relay {
 }
 
 /** Passes the tools of one side on and writes down each call. Only on this computer, with a token for this one run. */
-async function startRelay(client: Client, count: (text: string) => number, calls: ModelCall[], after: (text: string) => Promise<void>): Promise<Relay> {
+async function startRelay(client: Client, count: (text: string) => number, calls: ModelCall[], descriptions: Readonly<Record<string, string>>, after: (text: string) => Promise<void>): Promise<Relay> {
   const token = randomBytes(24).toString("hex");
-  const { tools } = await client.listTools();
+  const listed = (await client.listTools()).tools;
+  const unknown = Object.keys(descriptions).filter((name) => !listed.some((tool) => tool.name === name));
+  if (unknown.length > 0) throw new Error(`No tool is called ${unknown.join(", ")}.`);
+  const tools = listed.map((tool) => ({ ...tool, description: descriptions[tool.name] ?? tool.description }));
   const http = createServer((request, response) => {
     if (request.headers.authorization !== `Bearer ${token}`) {
       response.writeHead(401).end();
