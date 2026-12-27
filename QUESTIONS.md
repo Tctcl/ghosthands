@@ -252,3 +252,20 @@ for now.
   feedback.
 - **Ghosthands for Android:** an on-device app using an accessibility
   service, post-1.0. No iOS app.
+
+## Gateway direction (2026-12-27)
+
+Raised by [docs/direction.md](docs/direction.md) and the two proposed ADRs.
+
+37. **Release order.** "Decided with Luke" above says 1.0 is Android only and the
+    Switch comes first after it. The new direction puts the browser next. **For
+    now:** 1.0 stays Android only, the browser is developed behind a flag, and the
+    Switch moves behind it. **Needs a yes**, because it replaces a decision.
+38. **Never hidden without a window.** ADR 0001 proposes "watched" as the default
+    and "recorded" as a choice per agent and device. **For now:** watched only.
+39. **Rules in AGENTS.md.** ADR 0001 lists the lines that would change. They stay
+    as they are until it is accepted.
+40. **Own Chrome tabs.** An extension limits an agent to tabs the user hands over,
+    but has to be published and maintained. **Lean:** extension.
+41. **Who runs the relay?** A public one costs money and carries responsibility,
+    even if it can't read the data. **Lean:** self-hosted first.
