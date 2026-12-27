@@ -100,7 +100,7 @@ function inside(inner: UiNode, outer: UiNode): boolean {
   return a.left >= b.left && a.top >= b.top && a.right <= b.right && a.bottom <= b.bottom;
 }
 
-function kindOf(label: string, button: readonly string[], screen: readonly UiNode[], app: string): RiskyKind | undefined {
+function kindOf(label: string, button: readonly string[], screen: readonly string[], app: string): RiskyKind | undefined {
   const text = plain(label);
   if (text === "" || text.length > MAX_BUTTON) return undefined;
   if (DELETE_ACCOUNT.test(text)) return "delete_account";
@@ -110,10 +110,10 @@ function kindOf(label: string, button: readonly string[], screen: readonly UiNod
   if (BUY.test(words)) return "buy";
   if (PAY_WITH_PRICE.test(words)) {
     // In the Play Store's payment sheet the price stands above the button.
-    if (priced || (app === PLAY_STORE && screen.some((node) => textsOf(node).some((other) => PRICE.test(plain(other)))))) return "buy";
+    if (priced || (app === PLAY_STORE && screen.some((other) => PRICE.test(plain(other))))) return "buy";
   }
   if (CONFIRMS.test(text)) {
-    const about = screen.flatMap(textsOf).map(plain);
+    const about = screen.map(plain);
     if (about.some((other) => ABOUT_ACCOUNT.test(other))) return "delete_account";
     if (about.some((other) => ABOUT_ERASING.test(other))) return "erase";
   }
@@ -122,8 +122,9 @@ function kindOf(label: string, button: readonly string[], screen: readonly UiNod
 
 function check(button: readonly UiNode[], screen: readonly UiNode[], app: string, y: number): RiskyTap | undefined {
   const texts = button.flatMap(textsOf);
+  const around = screen.flatMap(textsOf);
   for (const label of texts) {
-    const kind = kindOf(label, texts, screen, app);
+    const kind = kindOf(label, texts, around, app);
     if (kind !== undefined) return { kind, label: label.length > MAX_SHOWN ? `${label.slice(0, MAX_SHOWN - 1)}…` : label, app, y };
   }
   return undefined;
@@ -152,4 +153,11 @@ export function riskyFocus(nodes: readonly UiNode[]): RiskyTap | undefined {
   const node = nodes.find((candidate) => candidate.focused && candidate.clickable && shown(candidate));
   if (node === undefined) return undefined;
   return riskyTapAt(nodes, { x: (node.bounds.left + node.bounds.right) / 2, y: (node.bounds.top + node.bounds.bottom) / 2 });
+}
+
+/** The same for a button on a website, by its name and the texts near it. */
+export function riskyButton(name: string, around: readonly string[]): { readonly kind: RiskyKind; readonly label: string } | undefined {
+  const label = tidy(name);
+  const kind = kindOf(label, [label], around, "");
+  return kind === undefined ? undefined : { kind, label: label.length > MAX_SHOWN ? `${label.slice(0, MAX_SHOWN - 1)}…` : label };
 }

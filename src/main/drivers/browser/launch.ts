@@ -1,0 +1,114 @@
+import { spawn } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync } from "node:fs";
+import { rm } from "node:fs/promises";
+import { join } from "node:path";
+import type { Readable, Writable } from "node:stream";
+import { BLOCKED_HOSTS } from "./address.js";
+import { CdpPipe, type Cdp } from "./pipe.js";
+
+export interface RunningBrowser {
+  readonly cdp: Cdp;
+  close(): Promise<void>;
+  /** For quitting: ends it without waiting. */
+  kill(): void;
+}
+
+export interface BrowserPlaces {
+  readonly platform: NodeJS.Platform;
+  /** GHOSTHANDS_BROWSER_PATH */
+  readonly chosen: string | undefined;
+  /** Windows' program folders and the user's app data folder. */
+  readonly programFolders: readonly string[];
+}
+
+/** An installed Chrome, Edge or Chromium, in that order. */
+export function findBrowser(places: BrowserPlaces, exists: (path: string) => boolean = existsSync): string | undefined {
+  if (places.chosen !== undefined) return exists(places.chosen) ? places.chosen : undefined;
+  return candidates(places).find(exists);
+}
+
+function candidates({ platform, programFolders }: BrowserPlaces): string[] {
+  if (platform === "win32") {
+    return ["Google/Chrome/Application/chrome.exe", "Microsoft/Edge/Application/msedge.exe", "Chromium/Application/chrome.exe"].flatMap((file) =>
+      programFolders.map((folder) => join(folder, file)),
+    );
+  }
+  if (platform === "darwin") {
+    return ["Google Chrome", "Microsoft Edge", "Chromium"].map((name) => `/Applications/${name}.app/Contents/MacOS/${name}`);
+  }
+  return ["google-chrome-stable", "google-chrome", "microsoft-edge-stable", "microsoft-edge", "chromium", "chromium-browser"].flatMap((name) =>
+    ["/usr/bin", "/usr/local/bin", "/snap/bin"].map((folder) => `${folder}/${name}`),
+  );
+}
+
+export const VIEW = { width: 1280, height: 800 } as const;
+
+/** Web security, the sandbox and CSP stay as the browser ships them. */
+export function browserArgs(profile: string): string[] {
+  return [
+    // Only the process that started the browser can use the pipe. A port would let any local program in.
+    "--remote-debugging-pipe",
+    `--user-data-dir=${profile}`,
+    // The page is watched in Ghosthands, so there is no second window.
+    "--headless=new",
+    `--window-size=${VIEW.width},${VIEW.height}`,
+    "--no-first-run",
+    "--no-default-browser-check",
+    "--disable-extensions",
+    "--disable-sync",
+    "--mute-audio",
+    `--host-resolver-rules=${BLOCKED_HOSTS.map((host) => `MAP ${host} ~NOTFOUND`).join(",")}`,
+    "about:blank",
+  ];
+}
+
+const START_MS = 20_000;
+const STOP_MS = 4_000;
+
+function removeProfile(profile: string): Promise<void> {
+  // The browser's helpers hold files for a moment after it ended.
+  return rm(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }).catch(() => undefined);
+}
+
+/** Profiles that a crash left behind. Only for the first start, when no browser of this folder runs. */
+export async function removeOldProfiles(folder: string): Promise<void> {
+  if (!existsSync(folder)) return;
+  await Promise.all(readdirSync(folder).filter((name) => name.startsWith("profile-")).map((name) => removeProfile(join(folder, name))));
+}
+
+/** Starts a browser with an empty profile of its own, which is deleted when it closes. */
+export async function launchBrowser(path: string, profiles: string): Promise<RunningBrowser> {
+  mkdirSync(profiles, { recursive: true });
+  const profile = mkdtempSync(join(profiles, "profile-"));
+  const child = spawn(path, browserArgs(profile), { stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"], windowsHide: true });
+  const exited = new Promise<void>((resolve) => {
+    child.once("exit", () => resolve());
+    child.once("error", () => resolve());
+  });
+  const cdp = new CdpPipe(child.stdio[3] as Writable, child.stdio[4] as Readable);
+  const gone = exited.then(async () => {
+    cdp.end();
+    await removeProfile(profile);
+  });
+  const within = (ms: number): Promise<unknown> => new Promise((resolve) => void setTimeout(resolve, ms).unref());
+  const browser: RunningBrowser = {
+    cdp,
+    kill: () => void child.kill(),
+    close: async () => {
+      void cdp.send("Browser.close").catch(() => undefined);
+      await Promise.race([exited, within(STOP_MS)]);
+      child.kill();
+      await Promise.race([gone, within(STOP_MS)]);
+    },
+  };
+  const started = await Promise.race([
+    cdp.send("Browser.getVersion").then(
+      () => true,
+      () => false,
+    ),
+    within(START_MS).then(() => false),
+  ]);
+  if (started) return browser;
+  await browser.close();
+  throw new Error("The browser didn't start. Update Chrome or Edge, or set GHOSTHANDS_BROWSER_PATH to another one.");
+}

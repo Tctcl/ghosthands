@@ -29,6 +29,7 @@ describe("parseConfig", () => {
       localAppData: undefined,
       rendererDevUrl: undefined,
       mcpPort: 47110,
+      browser: { enabled: false, path: undefined, programFolders: [] },
     });
     expect(parseConfig({ ADB_PATH: "  " }).adbPath).toBeUndefined();
   });
@@ -50,6 +51,7 @@ describe("parseConfig", () => {
       localAppData: "C:\\Users\\me\\AppData\\Local",
       rendererDevUrl: "http://localhost:5173",
       mcpPort: 47110,
+      browser: { enabled: false, path: undefined, programFolders: ["C:\\Users\\me\\AppData\\Local"] },
     });
   });
 
@@ -57,5 +59,14 @@ describe("parseConfig", () => {
     expect(parseConfig({ GHOSTHANDS_MCP_PORT: "50000" }).mcpPort).toBe(50000);
     expect(() => parseConfig({ GHOSTHANDS_MCP_PORT: "80" })).toThrow(/Invalid configuration/);
     expect(() => parseConfig({ GHOSTHANDS_MCP_PORT: "abc" })).toThrow(/port number/);
+  });
+
+  it("turns browsers on only with GHOSTHANDS_BROWSER=1", () => {
+    expect(parseConfig({ GHOSTHANDS_BROWSER: "1", ProgramFiles: "C:\\Program Files" }).browser).toEqual({
+      enabled: true,
+      path: undefined,
+      programFolders: ["C:\\Program Files"],
+    });
+    expect(parseConfig({ GHOSTHANDS_BROWSER: "true" }).browser.enabled).toBe(false);
   });
 });

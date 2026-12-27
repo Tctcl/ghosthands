@@ -184,6 +184,8 @@ export interface PermissionPrompt {
   readonly serial: string;
   readonly deviceName: string;
   readonly capability: AgentCapability;
+  /** Set when this is about a browser that Ghosthands started: the website, or "" for browsers at all. */
+  readonly site?: string;
   /** True for one-shot actions that need a click from the user every time (pairing, file copy). */
   readonly needsUserClick?: boolean;
   /** Plain title of the action when needsUserClick is true. */

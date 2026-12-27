@@ -1,3 +1,4 @@
+import type { BrowsersEvent, OpenBrowser } from "../shared/browsers.js";
 import type { HelperChoiceResult, WrittenHelper } from "../shared/written-helpers.js";
 import type { KnowledgeFile, KnowledgeResult } from "../shared/knowledge.js";
 import type { RecognitionState } from "../shared/recognition.js";
@@ -291,6 +292,14 @@ const api: GhosthandsApi = {
   previewClient: async (id: string, action: ClientConfigAction) =>
     (await ipcRenderer.invoke(IPC.clientsPreview, { id, action })) as ClientConfigPreview,
   onAgentsEvent: (listener) => subscribe<AgentsEvent>(IPC.agentsEvent, listener),
+  browsersList: async () => (await ipcRenderer.invoke(IPC.browsersList)) as OpenBrowser[],
+  browserWatch: async (id, shows) => {
+    await ipcRenderer.invoke(IPC.browserWatch, id, shows);
+  },
+  browserClose: async (id) => {
+    await ipcRenderer.invoke(IPC.browserClose, id);
+  },
+  onBrowsersEvent: (listener) => subscribe<BrowsersEvent>(IPC.browsersEvent, listener),
 
   settingsGet: async () => (await ipcRenderer.invoke(IPC.settingsGet)) as AppSettings,
   settingsSet: async (settings) => (await ipcRenderer.invoke(IPC.settingsSet, settings)) as SettingsUpdateResult,

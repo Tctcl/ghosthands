@@ -10,13 +10,13 @@ export interface PermissionChoice {
 export function permissionChoices(prompt: PermissionPrompt): readonly PermissionChoice[] {
   if (prompt.needsUserClick === true) {
     return [
-      { answer: "allow", label: prompt.tap === undefined ? "Allow this time" : "Allow this tap", primary: true },
+      { answer: "allow", label: prompt.tap === undefined ? "Allow this time" : prompt.site === undefined ? "Allow this tap" : "Allow this click", primary: true },
       { answer: "deny", label: "Deny", primary: false },
     ];
   }
   return [
     { answer: "allow", label: "Allow until I quit", primary: true },
-    { answer: "always", label: "Always allow on this phone", primary: false },
+    { answer: "always", label: prompt.site === undefined ? "Always allow on this phone" : prompt.site === "" ? "Always allow browsers" : "Always allow on this site", primary: false },
     { answer: "deny", label: "Deny", primary: false },
   ];
 }

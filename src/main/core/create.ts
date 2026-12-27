@@ -84,6 +84,10 @@ import { POWER_READING_COMMAND, POWER_TICK_MS, ScreenPowerWatch, parsePowerReadi
 import type { HelperRoom } from "../helpers/locked-room.js";
 import type { TextProcess } from "../recognition/text-reader.js";
 import type { Config } from "../config.js";
+import type { BrowsersEvent } from "../../shared/browsers.js";
+import { BrowserDriver } from "../drivers/browser/driver.js";
+import { findBrowser, launchBrowser, removeOldProfiles } from "../drivers/browser/launch.js";
+import { Browsers } from "./browsers.js";
 
 /** Longest side of screenshots agents get, in pixels. */
 const SCREENSHOT_MAX_SIDE = 1280;
@@ -99,6 +103,7 @@ export interface CorePane {
   dualCamera(event: DualCameraEvent): void;
   audio(event: AudioStateEvent): void;
   agents(event: AgentsEvent): void;
+  browsers(event: BrowsersEvent): void;
   /** Puts text the user copied on a phone on the PC's clipboard. */
   copyText(text: string): void;
 }
@@ -519,6 +524,7 @@ export function createCore(deps: CoreDeps) {
       void appNames.want(event.entry.summary.match(/[\w.]*\.[\w.]+/g) ?? [], [event.entry.serial]);
     }
     pane.agents(event);
+    if (event.kind === "state") browsers?.sync(event.state);
   }
 
   const tokenFile = join(dataDir, "token");
@@ -837,6 +843,30 @@ export function createCore(deps: CoreDeps) {
   }
 
   /** Saves settings the user changed and uses them at once. */
+  const browsers = config.browser.enabled ? createBrowsers() : undefined;
+
+  function createBrowsers(): Browsers {
+    const profiles = join(dataDir, "browser-profiles");
+    const cleaned = removeOldProfiles(profiles);
+    const logFile = join(logDir, "browser-actions.jsonl");
+    return new Browsers({
+      driver: new BrowserDriver(async () => {
+        const path = findBrowser({ platform: process.platform, chosen: config.browser.path, programFolders: config.browser.programFolders });
+        if (path === undefined) throw new Error("No Chrome, Edge or Chromium was found. Install one, or set GHOSTHANDS_BROWSER_PATH.");
+        await cleaned;
+        return launchBrowser(path, profiles);
+      }),
+      hub,
+      send: (event) => pane.browsers(event),
+      draw: (action) => pane.agents({ kind: "action", action }),
+      // Not caught here: an action that can't be written down doesn't run.
+      appendLog: (line) => {
+        mkdirSync(logDir, { recursive: true });
+        appendFileSync(logFile, `${line}\n`, "utf8");
+      },
+    });
+  }
+
   function applySettings(settings: AppSettings): AppSettings {
     appSettings = settingsStore.set(settings);
     evidenceStore.setKeep(appSettings.evidence.keep);
@@ -855,7 +885,7 @@ export function createCore(deps: CoreDeps) {
   async function listen(paneReady?: Promise<void>): Promise<void> {
     openTokens();
     wifiReconnector.start();
-    void describeServer(buildMcpServer(createSession("description"), hub)).then(
+    void describeServer(buildMcpServer(createSession("description"), hub, browsers)).then(
       (description) => writeFileSync(paths.agentTools, JSON.stringify(description), "utf8"),
       (error: unknown) => logError("mcp", "Could not save the tool list for agents:", error),
     );
@@ -871,7 +901,7 @@ export function createCore(deps: CoreDeps) {
             ? undefined
             : { kind: "named", id: named.id, name: named.name, slot: named.slot };
         },
-        buildServer: (session) => buildMcpServer(session, hub),
+        buildServer: (session) => buildMcpServer(session, hub, browsers),
         obs: obsHttp.handle,
         openSession: (session, clientName, close) => {
           hub.openSession(session, clientName);
@@ -893,6 +923,7 @@ export function createCore(deps: CoreDeps) {
   }
 
   function stop(): void {
+    browsers?.stop();
     wifiReconnector.stop();
     scheduler.stop();
     combinedCamera.stop();
@@ -912,7 +943,7 @@ export function createCore(deps: CoreDeps) {
     start, listen, stop,
     settings: () => appSettings, applySettings,
     adbPath: () => adbPath, adbSourceLabel, refreshAdbPath,
-    actionLogFile, appNames, camera, cameraPictures, combinedCamera, control, detectAudioPlan, devicePinStore, dualCamera,
+    actionLogFile, appNames, browsers, camera, cameraPictures, combinedCamera, control, detectAudioPlan, devicePinStore, dualCamera,
     evidenceStore, filesService, gameStore, helperStore, hub, identityResolver, knowledgeDir, knowledgeStore, lastingPhoneId,
     looksStore, mediaRelay, obsHttp, openNamedTokens, openObsKeys, openTokens, phoneAudioControl, phoneMicService,
     phoneSpeakerService, recognition, rememberWifiDevice, rescueService, runAdb, scheduler, scheduleStore, screens,

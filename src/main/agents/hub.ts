@@ -214,7 +214,7 @@ import {
 } from "./gestures.js";
 import { connectedAgents, nextSlot, slugNickname, uniqueNickname, type AgentSession } from "./identity.js";
 import { riskyFocus, riskyTapAt, type RiskyTap } from "./risky.js";
-import { PermissionBroker, type Answer, type Capability, type PermissionRequest } from "./permissions.js";
+import { PermissionBroker, type Answer, type Capability, type CheckResult, type PermissionRequest } from "./permissions.js";
 import { waitForScreen } from "./screen-wait.js";
 import { SIGNATURE_LENGTH } from "../../shared/screen-signature.js";
 import {
@@ -599,6 +599,9 @@ export interface ElementSearchResult {
 
 const PAUSED_ALL_MESSAGE = "The user paused all agents in Ghosthands. Wait until they resume.";
 const PAUSED_AGENT_MESSAGE = "The user paused you in Ghosthands. Wait until they resume.";
+/** Stands for a phone's serial where permissions are kept: "browser", or "browser:" and the website. */
+const BROWSER_SERIAL = "browser";
+const isBrowserSerial = (serial: string): boolean => serial === BROWSER_SERIAL || serial.startsWith(`${BROWSER_SERIAL}:`);
 const SESSION_ENDED_MESSAGE = "This agent was disconnected in Ghosthands. Connect again to continue.";
 
 const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -1186,6 +1189,7 @@ export class AgentHub {
               serial: request.serial,
               deviceName,
               capability: request.capability,
+              ...(isBrowserSerial(request.serial) ? { site: request.serial.slice(BROWSER_SERIAL.length + 1) } : {}),
             },
           });
         });
@@ -2999,6 +3003,31 @@ export class AgentHub {
     // One click is for one time, also when the same call waited twice.
     if (!this.confirmations.delete(asked.id)) return "deny";
     return asked.answer.allow ? "allow" : "deny";
+  }
+
+  // ---- Browsers that Ghosthands starts ----
+
+  /** Asks once for browsers at all, and once for each website. */
+  askForBrowser(agent: AgentSession, capability: "view" | "control", site: string | undefined): Promise<CheckResult> {
+    const serial = site === undefined ? BROWSER_SERIAL : `${BROWSER_SERIAL}:${site}`;
+    this.names.set(serial, site === undefined ? "browsers" : `${site} (browser)`);
+    return this.permissions.check({ agentId: agent.nickname, serial, capability });
+  }
+
+  /** Asks before one press of a button that spends money or deletes something for good. */
+  askForBrowserClick(agent: AgentSession, browser: string, tap: NonNullable<PermissionPrompt["tap"]>): Promise<CheckResult> {
+    return this.askForClick(agent, JSON.stringify(["browser", browser, tap.kind, tap.label, tap.app]), {
+      serial: browser,
+      deviceName: browser,
+      capability: "control",
+      site: tap.app,
+      requestTitle: `click ${JSON.stringify(tap.label)}`,
+      tap,
+    });
+  }
+
+  noteBrowser(agent: AgentSession, browser: string, summary: string, ok: boolean): void {
+    this.record(agent, { serial: browser, state: "device", model: browser }, "browser_act", summary, ok);
   }
 
   /** Closes a question whose agent is gone. */

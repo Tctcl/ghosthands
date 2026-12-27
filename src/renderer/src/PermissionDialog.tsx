@@ -55,7 +55,7 @@ export function PermissionDialog({
         </h2>
         <p className="body">{body}</p>
         {prompt.needsUserClick !== true && (
-          <p className="small muted">Always allow remembers this on this phone until you revoke it in Settings under Agents and permissions.</p>
+          <p className="small muted">Always allow remembers this {prompt.site === undefined ? "on this phone " : ""}until you revoke it in Settings under Agents and permissions.</p>
         )}
         <div className="dialog-actions">
           {permissionChoices(prompt).map((choice) => (
@@ -76,6 +76,18 @@ export function PermissionDialog({
 }
 
 function promptCopy(prompt: PermissionPrompt): { readonly title: string; readonly body: string } {
+  if (prompt.site !== undefined) {
+    const verb = prompt.capability === "view" ? "see" : "use";
+    return prompt.site === ""
+      ? {
+          title: `${prompt.agentName} wants to ${verb} browsers that Ghosthands starts`,
+          body: "They start empty, with nobody signed in, and are separate from your own browser. It is asked again for each website. Allow lasts until Ghosthands quits. You'll see the page and its cursor the whole time.",
+        }
+      : {
+          title: `${prompt.agentName} wants to ${verb} ${prompt.site}`,
+          body: `In a browser that Ghosthands started. It can ${verb === "see" ? "read" : "read, click and type on"} this website. Allow lasts until Ghosthands quits.`,
+        };
+  }
   switch (prompt.capability) {
     case "view":
       return {

@@ -45,6 +45,7 @@ import { useAppNames } from "./useAppNames";
 import { PermissionDialog } from "./PermissionDialog";
 import { SharingDialog } from "./usage/SharingDialog";
 import { useUsageEvents } from "./usage/useUsageEvents";
+import { BrowserDock } from "./browsers/BrowserDock";
 import { QuestionDock } from "./questions/QuestionDock";
 import { useQuestions } from "./questions/useQuestions";
 import { Sidebar, deviceScreens, type DeviceScreenOption } from "./Sidebar";
@@ -1178,6 +1179,10 @@ export function App() {
         </div>
       )}
       </div>
+
+      <ErrorBoundary scope="panel" label="browsers">
+        <BrowserDock />
+      </ErrorBoundary>
 
       <ErrorBoundary scope="panel" label="agent questions">
         <QuestionDock questions={questions.questions} onAnswer={questions.answer} />

@@ -13,6 +13,10 @@ const envSchema = z.object({
   ANDROID_SDK_ROOT: optionalString,
   APPDATA: optionalString,
   LOCALAPPDATA: optionalString,
+  PROGRAMFILES: optionalString,
+  "PROGRAMFILES(X86)": optionalString,
+  GHOSTHANDS_BROWSER: optionalString,
+  GHOSTHANDS_BROWSER_PATH: optionalString,
   ELECTRON_RENDERER_URL: optionalString,
   GHOSTHANDS_MCP_PORT: optionalString.pipe(
     z
@@ -43,6 +47,16 @@ export interface Config {
   readonly rendererDevUrl: string | undefined;
   /** Port of the MCP server on 127.0.0.1 (GHOSTHANDS_MCP_PORT, default 47110). */
   readonly mcpPort: number;
+  readonly browser: BrowserConfig;
+}
+
+export interface BrowserConfig {
+  /** Lets agents open browsers. Off until it is ready for users (GHOSTHANDS_BROWSER=1 turns it on). */
+  readonly enabled: boolean;
+  /** A browser to use instead of the first one found (GHOSTHANDS_BROWSER_PATH). */
+  readonly path: string | undefined;
+  /** Where Windows installs browsers, for everyone and for this user. */
+  readonly programFolders: readonly string[];
 }
 
 export interface AndroidSdkConfig {
@@ -105,6 +119,10 @@ export function parseConfig(env: Readonly<Record<string, string | undefined>>): 
     ANDROID_SDK_ROOT: env["ANDROID_SDK_ROOT"],
     APPDATA: env["APPDATA"],
     LOCALAPPDATA: env["LOCALAPPDATA"],
+    PROGRAMFILES: env["PROGRAMFILES"] ?? env["ProgramFiles"],
+    "PROGRAMFILES(X86)": env["PROGRAMFILES(X86)"] ?? env["ProgramFiles(x86)"],
+    GHOSTHANDS_BROWSER: env["GHOSTHANDS_BROWSER"],
+    GHOSTHANDS_BROWSER_PATH: env["GHOSTHANDS_BROWSER_PATH"],
     ELECTRON_RENDERER_URL: env["ELECTRON_RENDERER_URL"],
     GHOSTHANDS_MCP_PORT: env["GHOSTHANDS_MCP_PORT"],
   });
@@ -119,6 +137,11 @@ export function parseConfig(env: Readonly<Record<string, string | undefined>>): 
     localAppData: data.LOCALAPPDATA,
     rendererDevUrl: data.ELECTRON_RENDERER_URL,
     mcpPort: data.GHOSTHANDS_MCP_PORT ?? 47110,
+    browser: {
+      enabled: data.GHOSTHANDS_BROWSER === "1",
+      path: data.GHOSTHANDS_BROWSER_PATH,
+      programFolders: [data.PROGRAMFILES, data["PROGRAMFILES(X86)"], data.LOCALAPPDATA].filter((folder): folder is string => folder !== undefined),
+    },
   };
 }
 

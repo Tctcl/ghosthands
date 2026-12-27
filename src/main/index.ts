@@ -575,13 +575,16 @@ const core = createCore({
     dualCamera: sendDualCameraEvent,
     audio: sendAudioState,
     agents: sendAgentsEvent,
+    browsers: (event) => {
+      if (mainWindow !== undefined && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.browsersEvent, event);
+    },
     copyText: (text) => {
       clipboard.writeText(text).catch((error: unknown) => logError("window", "Could not write the PC clipboard:", error));
     },
   },
 });
 const {
-  actionLogFile, appNames, camera, cameraPictures, combinedCamera, control, detectAudioPlan, dualCamera, evidenceStore,
+  actionLogFile, appNames, browsers, camera, cameraPictures, combinedCamera, control, detectAudioPlan, dualCamera, evidenceStore,
   filesService, gameStore, helperStore, hub, identityResolver, knowledgeDir, knowledgeStore, lastingPhoneId, looksStore,
   mediaRelay, obsHttp, openNamedTokens, openObsKeys, openTokens, phoneAudioControl, phoneMicService, phoneSpeakerService,
   devicePinStore, recognition, rememberWifiDevice, rescueService, runAdb, scheduler, scheduleStore, screens, settingsStore,
@@ -897,6 +900,7 @@ function followScreenWindow(contents: WebContents): void {
   screenWindows.add(id);
   const forget = (): void => {
     for (const { serial, display } of screens.shown.forget(id)) screens.stop(serial, display);
+    browsers?.forgetWindow(id);
   };
   contents.on("did-start-navigation", (details) => {
     if (details.isMainFrame && !details.isSameDocument) forget();
@@ -907,6 +911,22 @@ function followScreenWindow(contents: WebContents): void {
     screenWindows.delete(id);
   });
 }
+
+const browserIdSchema = z.string().regex(/^browser-[1-9]$/);
+
+ipcMain.handle(IPC.browsersList, (event) => (isTrusted(event) ? (browsers?.list() ?? []) : []));
+
+ipcMain.handle(IPC.browserWatch, (event, rawId: unknown, shows: unknown) => {
+  const id = browserIdSchema.safeParse(rawId);
+  if (!isTrusted(event) || !id.success || typeof shows !== "boolean") return;
+  followScreenWindow(event.sender);
+  browsers?.watch(event.sender.id, id.data, shows);
+});
+
+ipcMain.handle(IPC.browserClose, async (event, rawId: unknown) => {
+  const id = browserIdSchema.safeParse(rawId);
+  if (isTrusted(event) && id.success) await browsers?.end(id.data);
+});
 
 ipcMain.handle(IPC.startScreen, (event, rawSerial: unknown, rawDisplay: unknown, rawOptions?: unknown) => {
   const serial = serialSchema.safeParse(rawSerial);

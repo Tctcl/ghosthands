@@ -142,6 +142,7 @@ function depsIn(dataDir: string, port: number): CoreDeps {
       dualCamera: nothing,
       audio: nothing,
       agents: nothing,
+      browsers: nothing,
       copyText: nothing,
     },
   };

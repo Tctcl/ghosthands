@@ -14,9 +14,9 @@ export interface Rig {
   /** The name of a link or button that leads to another page. */
   readonly link: string;
   /** Puts another button with the same name in the button's place. */
-  replaceButton(): void;
+  replaceButton(): void | Promise<void>;
   /** Changes something that has nothing to do with the button. */
-  changeElsewhere(): void;
+  changeElsewhere(): void | Promise<void>;
   /** The next input still arrives, then the connection breaks. */
   loseConnectionAfterInput(): void;
   /** Calls back once while the next click holds the button down. */
@@ -84,7 +84,7 @@ export const CONFORMANCE: readonly ConformanceCase[] = [
     async run(rig) {
       const setup = hostFor(rig);
       const seen = await look(setup);
-      rig.replaceButton();
+      await rig.replaceButton();
       const result = await setup.host.act(ANNA, setup.target, seen.stateId, [click(seen, rig.button), click(seen, rig.button)]);
       expect(outcomes(result)).toEqual(["stale"]);
       expect(result).toMatchObject({ notRun: 1, stopped: { reason: "stale" } });
@@ -99,7 +99,7 @@ export const CONFORMANCE: readonly ConformanceCase[] = [
       const setup = hostFor(rig, {
         risk: () => "spends money",
         confirm: async () => {
-          rig.replaceButton();
+          await rig.replaceButton();
           return true;
         },
       });
@@ -114,7 +114,7 @@ export const CONFORMANCE: readonly ConformanceCase[] = [
     async run(rig) {
       const setup = hostFor(rig, { draw: async () => rig.changeElsewhere() });
       const seen = await look(setup);
-      rig.changeElsewhere();
+      await rig.changeElsewhere();
       const result = await setup.host.act(ANNA, setup.target, seen.stateId, [click(seen, rig.button)]);
       expect(outcomes(result)).toEqual(["done"]);
       expect(rig.received()).toHaveLength(1);

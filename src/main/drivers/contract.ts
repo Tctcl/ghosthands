@@ -57,6 +57,10 @@ export interface Session {
 export interface ObserveRequest {
   /** An earlier state id of this session. The driver may then answer with the changes only. */
   readonly since?: string;
+  /** Only what contains this text, also from the part of a long page that is otherwise cut off. */
+  readonly find?: string;
+  /** A picture as well, for charts and layout. */
+  readonly picture?: boolean;
 }
 
 export interface Observation {
@@ -69,6 +73,11 @@ export interface Observation {
   readonly text: string;
   /** The website or app this shows, for permissions that hold only there. */
   readonly scope?: string;
+  /** What happened meanwhile, one sentence each: a dialog, a new tab, a download. */
+  readonly events?: readonly string[];
+  /** After acting: whether the target came to rest, or was still changing when the time was up. */
+  readonly settled?: boolean;
+  readonly picture?: Frame;
 }
 
 export interface Element {

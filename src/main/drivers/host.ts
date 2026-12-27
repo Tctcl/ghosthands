@@ -4,11 +4,15 @@ import {
   type Action,
   type ActResult,
   type Driver,
+  type FrameSink,
   type Observation,
+  type ObserveRequest,
   type Outcome,
   type Session,
   type Step,
   type StepResult,
+  type StopStream,
+  type StreamKind,
   type Target,
   type TargetId,
 } from "./contract.js";
@@ -71,12 +75,12 @@ export type ActionLogEntry =
 
 /** What the host needs from the rest of the core. */
 export interface HostRules {
-  /** May ask the user and wait. */
-  permission(question: PermissionQuestion): Promise<boolean>;
+  /** May ask the user and wait. "pending" when there is no answer yet: the question stays open. */
+  permission(question: PermissionQuestion): Promise<boolean | "pending">;
   /** What the action would do that needs a click each time, such as paying. */
   risk(context: StepContext): string | undefined;
   /** Asks the user about exactly this action. */
-  confirm(context: StepContext, risk: string): Promise<boolean>;
+  confirm(context: StepContext, risk: string): Promise<boolean | "pending">;
   /** A pane shows the target, or the user chose recorded mode for this agent and target. Looking needs it too. */
   watched(agent: HostAgent, target: TargetRef): boolean;
   /** Resolves when the user can see what is about to happen. */
@@ -97,6 +101,8 @@ export interface HostOptions {
   /** How long a driver may take to stop before the host stops waiting for it. */
   readonly stopMs?: number;
   readonly now?: () => number;
+  /** A target was opened, or opened again after its connection was lost. */
+  readonly onSession?: (target: TargetRef) => void;
 }
 
 /**
@@ -159,6 +165,11 @@ const NOT_YOURS: Stop = {
   outcome: "refused",
   reason: "permission",
   message: "Another agent controls this target. You can still look at it.",
+};
+const PENDING: Stop = {
+  outcome: "held",
+  reason: "permission",
+  message: "The user hasn't answered the question in Ghosthands yet, so nothing was sent. Wait a moment, then make the same call again.",
 };
 const LOOK_FIRST: Stop = {
   outcome: "refused",
@@ -249,22 +260,21 @@ export class DriverHost {
   }
 
   /** Opens the target when needed, and looks at it. Any number of agents can look. */
-  async observe(agent: HostAgent, target: TargetRef, request: { readonly since?: string } = {}): Promise<ObserveResult> {
+  async observe(agent: HostAgent, target: TargetRef, request: ObserveRequest = {}): Promise<ObserveResult> {
     const blocked = this.blocked(agent, target);
     if (blocked !== undefined) return { ok: false, ...blocked };
     const signal = this.reading.signal;
     try {
-      if (!(await this.allowed(agent, target, "view", undefined, signal))) return { ok: false, ...this.denied("see") };
+      const no = await this.notAllowed(agent, target, "view", undefined, signal);
+      if (no !== undefined) return { ok: false, ...no };
       const open = await unlessAborted(this.session(target), signal);
-      let since: string | undefined;
-      if (request.since !== undefined) {
-        const known = this.stateOf(agent, open, request.since);
-        if (known === undefined) return { ok: false, ...LOOK_FIRST };
-        since = known.driverStateId;
-      }
-      const seen = await unlessAborted(open.session.observe(since === undefined ? {} : { since }, signal), signal);
+      const { since, ...rest } = request;
+      const known = since === undefined ? undefined : this.stateOf(agent, open, since);
+      if (since !== undefined && known === undefined) return { ok: false, ...LOOK_FIRST };
+      const wanted = known === undefined ? rest : { ...rest, since: known.driverStateId };
+      const seen = await unlessAborted(open.session.observe(wanted, signal), signal);
       const observation = await this.handOver(agent, open, seen, signal);
-      return observation === undefined ? { ok: false, ...this.denied("see") } : { ok: true, observation };
+      return "reason" in observation ? { ok: false, ...observation } : { ok: true, observation };
     } catch (error) {
       if (error instanceof Aborted || signal.aborted) return { ok: false, ...PAUSED };
       return { ok: false, ...(this.blocked(agent, target) ?? { outcome: "failed", reason: "driver", message: errorText(error) }) };
@@ -300,7 +310,7 @@ export class DriverHost {
   }
 
   /** Any free target of a kind, with its write lease. When all are busy the agent hears so at once. */
-  async pool(agent: HostAgent, kind: string): Promise<PoolResult> {
+  async pool(agent: HostAgent, kind: string, usable: (target: Target) => boolean = () => true): Promise<PoolResult> {
     const driver = this.drivers.get(kind);
     if (driver === undefined) return { ok: false, outcome: "refused", reason: "driver", message: `There is no driver for ${kind}.` };
     const held = this.heldFor(agent);
@@ -314,7 +324,7 @@ export class DriverHost {
       const ref = (target: Target): TargetRef => ({ kind, id: target.id });
       const free = targets.filter((target) => {
         const key = keyOf(ref(target));
-        return !this.taken.has(key) && this.leases.holder(key) === undefined;
+        return usable(target) && !this.taken.has(key) && this.leases.holder(key) === undefined;
       });
       const opened = free.filter((target) => this.open.has(keyOf(ref(target))));
       const others = free.filter((target) => !opened.includes(target)).slice(0, this.roomFor(driver));
@@ -326,9 +336,10 @@ export class DriverHost {
       mine = keyOf(ref(target));
       this.leases.take(mine, agent.id);
       this.leases.leaveLine(kind, agent.id);
-      if (!(await this.allowed(agent, ref(target), "control", undefined, signal))) {
+      const no = await this.notAllowed(agent, ref(target), "control", undefined, signal);
+      if (no !== undefined) {
         if (this.leases.holder(mine) === agent.id) this.leases.end(mine);
-        return { ok: false, ...this.denied("control") };
+        return { ok: false, ...no };
       }
       await unlessAborted(this.session(ref(target)), signal);
       // The user may have stopped this agent or taken the target while it waited.
@@ -344,6 +355,16 @@ export class DriverHost {
       if (error instanceof Aborted) return { ok: false, ...PAUSED };
       return { ok: false, outcome: "failed", reason: "driver", message: errorText(error) };
     }
+  }
+
+  /** For the user's own window, not for agents. Never opens anything. Undefined when the target isn't open. */
+  stream(target: TargetRef, kind: StreamKind, sink: FrameSink): StopStream | undefined {
+    return this.ready.get(keyOf(target))?.session.stream?.(kind, sink);
+  }
+
+  /** The agent that may write to the target right now. */
+  writer(target: TargetRef): string | undefined {
+    return this.leases.holder(keyOf(target));
   }
 
   /** Stops one agent, or all of them, and lifts whatever they hold down. */
@@ -520,7 +541,8 @@ export class DriverHost {
     // After an unknown action, or a pause, the agent has to look for itself.
     let observation: Observation | undefined;
     if (answer?.observation !== undefined && !uncertain && !signal.aborted) {
-      observation = await this.handOver(agent, open, answer.observation, signal).catch(() => undefined);
+      const handed = await this.handOver(agent, open, answer.observation, signal).catch(() => undefined);
+      if (handed !== undefined && !("reason" in handed)) observation = handed;
     }
     return {
       steps,
@@ -539,10 +561,13 @@ export class DriverHost {
     };
     const before = blocked();
     if (before !== undefined) return before;
-    if (!(await this.allowed(agent, target, "control", step.scope, signal))) return this.denied("control");
+    const no = await this.notAllowed(agent, target, "control", step.scope, signal);
+    if (no !== undefined) return no;
     const risk = this.rules.risk(context);
-    if (risk !== undefined && !(await unlessAborted(this.rules.confirm(context, risk), signal))) {
-      return { outcome: "refused", reason: "permission", message: `The user did not allow this: ${risk}.` };
+    if (risk !== undefined) {
+      const answer = await unlessAborted(this.rules.confirm(context, risk), signal);
+      if (answer === "pending") return PENDING;
+      if (!answer) return { outcome: "refused", reason: "permission", message: `The user did not allow this: ${risk}.` };
     }
     const meanwhile = blocked();
     if (meanwhile !== undefined) return meanwhile;
@@ -564,24 +589,25 @@ export class DriverHost {
     return this.rules.watched(agent, target) ? undefined : UNWATCHED;
   }
 
-  private denied(verb: "see" | "control"): Stop {
-    return { outcome: "refused", reason: "permission", message: `The user did not allow you to ${verb} this.` };
-  }
-
-  private allowed(
+  /** Asks for the permission. Undefined when the agent has it. */
+  private async notAllowed(
     agent: HostAgent,
     target: TargetRef,
     capability: "view" | "control",
     scope: string | undefined,
     signal: AbortSignal,
-  ): Promise<boolean> {
+  ): Promise<Stop | undefined> {
     const question: PermissionQuestion = { agent, target, capability, signal, ...(scope === undefined ? {} : { scope }) };
-    return unlessAborted(this.rules.permission(question), signal);
+    const answer = await unlessAborted(this.rules.permission(question), signal);
+    if (answer === "pending") return PENDING;
+    const what = `${capability === "view" ? "see" : "control"} ${scope ?? "this"}`;
+    return answer ? undefined : { outcome: "refused", reason: "permission", message: `The user did not allow you to ${what}.` };
   }
 
-  /** Gives the agent its own state id. Undefined when it may not see this website or app. */
-  private async handOver(agent: HostAgent, open: Open, seen: Observation, signal: AbortSignal): Promise<Observation | undefined> {
-    if (seen.scope !== undefined && !(await this.allowed(agent, open.target, "view", seen.scope, signal))) return undefined;
+  /** Gives the agent its own state id. A stop when it may not see this website or app. */
+  private async handOver(agent: HostAgent, open: Open, seen: Observation, signal: AbortSignal): Promise<Observation | Stop> {
+    const no = seen.scope === undefined ? undefined : await this.notAllowed(agent, open.target, "view", seen.scope, signal);
+    if (no !== undefined) return no;
     const blocked = this.blocked(agent, open.target);
     if (blocked !== undefined) throw new Error(blocked.message);
     if (this.ready.get(keyOf(open.target)) !== open) throw new Error("This target was closed. Observe it again.");
@@ -589,7 +615,9 @@ export class DriverHost {
       ([, state]) => state.open === open && state.agentId === agent.id && state.driverStateId === seen.since,
     )?.[0];
     if (seen.since !== undefined && since === undefined) throw new Error("The driver compared with a state this agent never saw. Observe it again.");
-    const stateId = randomUUID();
+    // Short, because the agent pays for it with every call. It only counts for this agent and target anyway.
+    let stateId = randomUUID().slice(0, 8);
+    while (this.states.has(stateId)) stateId = randomUUID().slice(0, 8);
     this.states.set(stateId, { open, agentId: agent.id, driverStateId: seen.stateId });
     const mine = [...this.states].filter(([, state]) => state.open === open && state.agentId === agent.id);
     for (const [id] of mine.slice(0, -KEPT_STATES)) this.states.delete(id);
@@ -601,6 +629,9 @@ export class DriverHost {
       ),
       text: seen.text,
       ...(seen.scope === undefined ? {} : { scope: seen.scope }),
+      ...(seen.events === undefined ? {} : { events: seen.events }),
+      ...(seen.settled === undefined ? {} : { settled: seen.settled }),
+      ...(seen.picture === undefined ? {} : { picture: seen.picture }),
     };
   }
 
@@ -648,7 +679,10 @@ export class DriverHost {
     this.open.set(key, opening);
     try {
       const open = await opening;
-      if (this.open.get(key) === opening) this.ready.set(key, open);
+      if (this.open.get(key) === opening && this.ready.get(key) !== open) {
+        this.ready.set(key, open);
+        this.options.onSession?.(target);
+      }
       return open;
     } catch (error) {
       if (this.open.get(key) === opening) this.open.delete(key);

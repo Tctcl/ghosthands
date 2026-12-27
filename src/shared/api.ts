@@ -1,3 +1,4 @@
+import type { BrowsersEvent, OpenBrowser } from "./browsers.js";
 import type { RecognitionPart, RecognitionState } from "./recognition.js";
 import type { HelperChoice, HelperChoiceResult, WrittenHelper } from "./written-helpers.js";
 import type { KnowledgeFile, KnowledgeResult } from "./knowledge.js";
@@ -437,6 +438,14 @@ export interface GhosthandsApi {
   previewClient(id: string, action: ClientConfigAction): Promise<ClientConfigPreview>;
   onAgentsEvent(listener: (event: AgentsEvent) => void): () => void;
 
+  /** The browsers agents have open. */
+  browsersList(): Promise<OpenBrowser[]>;
+  /** Tells that this window shows a browser, or doesn't any more. Agents can only use one that is shown. */
+  browserWatch(id: string, shows: boolean): Promise<void>;
+  /** Closes a browser and deletes everything in it. */
+  browserClose(id: string): Promise<void>;
+  onBrowsersEvent(listener: (event: BrowsersEvent) => void): () => void;
+
   /** Saved video and audio defaults. */
   settingsGet(): Promise<AppSettings>;
   /** Validates and saves video and audio defaults. */
@@ -756,6 +765,10 @@ export const IPC = {
   signatureResult: "agents:signature",
   copyText: "agents:copy",
   agentsEvent: "agents:event",
+  browsersList: "browsers:list",
+  browserWatch: "browsers:watch",
+  browserClose: "browsers:close",
+  browsersEvent: "browsers:event",
   acpDetect: "acp:detect",
   acpStart: "acp:start",
   acpPrompt: "acp:prompt",

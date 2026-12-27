@@ -55,6 +55,8 @@ import type { AdapterMoveResult, AdapterReading, AdapterSummary, MapSummary } fr
 import type { DoctorCheck, DoctorFixOutcome } from "../../shared/devices.js";
 import { orientationLabel, type DeviceOrientation } from "../../shared/orientation.js";
 import { assertDeviceKindOffered, executeAction } from "../actions/execute.js";
+import type { Browsers } from "../core/browsers.js";
+import { BROWSER_TOOLS, registerBrowserTools } from "./browser-tools.js";
 import type { AgentHub, GameProfileSummary } from "../agents/hub.js";
 import type { AgentSession } from "../agents/identity.js";
 import {
@@ -981,7 +983,7 @@ async function formatResult(
 }
 
 /** The MCP server one agent session sees. Every tool call goes through the hub, which checks pause, hold, permissions and draws the cursor. */
-export function buildMcpServer(agent: AgentSession, hub: AgentHub): McpServer {
+export function buildMcpServer(agent: AgentSession, hub: AgentHub, browsers?: Browsers): McpServer {
   const server = new McpServer(
     { name: "ghosthands", version: SERVER_VERSION },
     {
@@ -990,7 +992,8 @@ export function buildMcpServer(agent: AgentSession, hub: AgentHub): McpServer {
         "Look the cheapest way that works: read_state where it exists, then ui_tree, and a screenshot only for games, video or pictures. " +
         "Do several steps in one call where you can, and wait with a wait tool instead of looking again. then_ui_tree on an action returns the new screen with it. " +
         "The first look at or control of a device asks the user, and the call waits for them. serial is only needed with several devices, display only for rooms and extra screens. " +
-        "When something surprised you, failed or worked well, save it with save_knowledge. more_tools lists everything else, such as macros, files, camera and set_nickname.",
+        "When something surprised you, failed or worked well, save it with save_knowledge. more_tools lists everything else, such as macros, files, camera and set_nickname." +
+        (browsers === undefined ? "" : " For websites, browser_open gives you a browser of your own."),
     },
   );
 
@@ -1017,9 +1020,10 @@ export function buildMcpServer(agent: AgentSession, hub: AgentHub): McpServer {
       return use(args.name, args.input);
     }),
   );
+  if (browsers !== undefined) registerBrowserTools(server, agent, browsers, (args, work) => counted(args, () => run(work)));
   // Every tool can be called by its name, but only a short list is described up front.
   server.server.setRequestHandler(ListToolsRequestSchema, () => {
-    const tools = listedTools(agent.allTools === true);
+    const tools = [...listedTools(agent.allTools === true), ...(browsers === undefined ? [] : BROWSER_TOOLS)];
     hub.countUsage(agent, textTokens(JSON.stringify(tools).length), 0);
     return { tools };
   });
