@@ -740,6 +740,28 @@ export interface GoToResponse {
   readonly text: string;
 }
 
+export interface AchieveDoneWhen {
+  readonly text: string;
+  readonly checked?: boolean;
+}
+
+export interface AchieveRequest {
+  readonly serial?: string;
+  readonly goal: string;
+  readonly package?: string;
+  readonly done_when: AchieveDoneWhen;
+  readonly values?: Readonly<Record<string, string>>;
+}
+
+export interface AchieveResponse {
+  readonly device: Device;
+  readonly state: "done" | "do_it" | "stuck";
+  readonly steps: number;
+  readonly learned: boolean;
+  readonly reason?: string;
+  readonly text: string;
+}
+
 export interface ListAdaptersQuery {
   readonly package?: string;
   readonly guide?: boolean;

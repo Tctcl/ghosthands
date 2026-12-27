@@ -4,6 +4,7 @@ import { AgentError, type AgentHub } from "../agents/hub.js";
 import type { AgentSession } from "../agents/identity.js";
 import type { ElementSelector } from "../qa.js";
 import {
+  achieveInputSchema,
   askUserInputSchema,
   booleanish,
   broadcastRequestSchema,
@@ -514,6 +515,18 @@ export async function executeAction(ctx: ActionContext, id: string, rawInput: un
     case "go_to": {
       const data = goToInputSchema.parse(input);
       return hub.goTo(agent, serialOf(data), data.destination, data.package);
+    }
+    case "achieve": {
+      const data = achieveInputSchema.parse(input);
+      return hub.achieve(agent, serialOf(data), {
+        goal: data.goal,
+        ...(data.package === undefined ? {} : { package: data.package }),
+        doneWhen: {
+          text: data.done_when.text,
+          ...(data.done_when.checked === undefined ? {} : { checked: data.done_when.checked }),
+        },
+        ...(data.values === undefined ? {} : { values: data.values }),
+      });
     }
     case "list_adapters": {
       const data = listAdaptersInputSchema.parse(input);

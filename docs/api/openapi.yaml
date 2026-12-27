@@ -2733,6 +2733,78 @@ paths:
           "$ref": "#/components/responses/Conflict"
         '500':
           "$ref": "#/components/responses/ServerError"
+  /api/v1/achieve:
+    post:
+      operationId: achieve
+      summary: "Reach a result"
+      description: "First thing to try for a routine result, before screenshot and tap: describe the goal and what the screen shows when it is done, and Ghosthands replays a way it learned before, with no model. Choose a done_when text that is only on the screen once the goal is reached. Example: goal \"turn on dark theme\", done_when { text: \"Dark theme\", checked: true }. A goal it doesn't know yet is learned: it returns state do_it, you do the steps once with your usual tools, then call achieve again with the same goal and it saves the way and returns done. values lists every text that may be typed, by key. A way hands back before a step that sends, buys, deletes or confirms something."
+      tags: [control]
+      parameters:
+        - "$ref": "#/components/parameters/AgentHeader"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: object
+              properties:
+                serial:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                  pattern: "^[A-Za-z0-9._:-]+$"
+                device:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                  pattern: "^[A-Za-z0-9._:-]+$"
+                goal:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                package:
+                  type: string
+                  pattern: "^[A-Za-z][\\w]*(\\.[A-Za-z][\\w]*)+$"
+                done_when:
+                  type: object
+                  properties:
+                    text:
+                      type: string
+                      minLength: 1
+                      maxLength: 200
+                    checked:
+                      type: boolean
+                  required: [text]
+                  additionalProperties: false
+                values:
+                  type: object
+                  propertyNames:
+                    type: string
+                    pattern: "^[a-z][a-z0-9_]{0,30}$"
+                  additionalProperties:
+                    type: string
+                    minLength: 1
+                    maxLength: 500
+              required: [goal, done_when]
+              additionalProperties: false
+      responses:
+        '200':
+          description: "{ device: Device, state: 'done' | 'do_it' | 'stuck', steps: number, learned: boolean, reason?: string, text: string }"
+          content:
+            "application/json":
+              schema:
+                type: object
+                description: "{ device: Device, state: 'done' | 'do_it' | 'stuck', steps: number, learned: boolean, reason?: string, text: string }"
+        '400':
+          "$ref": "#/components/responses/BadRequest"
+        '401':
+          "$ref": "#/components/responses/Unauthorized"
+        '403':
+          "$ref": "#/components/responses/Forbidden"
+        '409':
+          "$ref": "#/components/responses/Conflict"
+        '500':
+          "$ref": "#/components/responses/ServerError"
   /api/v1/adapters:
     get:
       operationId: listAdapters

@@ -72,6 +72,8 @@ import type {
   PlayGameRequest,
   GoToRequest,
   GoToResponse,
+  AchieveRequest,
+  AchieveResponse,
   AdapterReading,
   DoActionsRequest,
   DoActionsResponse,
@@ -365,6 +367,11 @@ export class Ghosthands {
   /** Walks to a screen an agent has been to before. */
   goTo(request: GoToRequest): Promise<GoToResponse> {
     return this.postJson<GoToResponse>("/api/v1/go-to", request);
+  }
+
+  /** Reaches a goal by replaying a way learned before, or starts learning one. */
+  achieve(request: AchieveRequest): Promise<AchieveResponse> {
+    return this.postJson<AchieveResponse>("/api/v1/achieve", request);
   }
 
   /** The apps Ghosthands can read by itself. */

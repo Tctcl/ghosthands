@@ -229,6 +229,43 @@ A small, fast model can choose cards from a line of text. A larger model only
 sets the plan between fights. Ghosthands doesn't choose an agent's model; that
 is set where the agent runs.
 
+## Remembered ways
+
+`achieve` is the first thing an agent tries for a routine result. It takes a
+goal, `done_when` (a text and optional checked state that should only be on the
+screen once the goal is reached), and a short list of `values` that may be
+typed, by key.
+
+- If the goal is already done, it returns done in 0 steps.
+- If a way for this goal was learned before, Ghosthands opens the app and replays
+  it step by step. Before each step it reads the screen, checks that the app is
+  still in front, and finds the target. A missing or ambiguous target, a changed
+  switch state, a step that changes nothing, another app in front, or more than
+  12 steps stops the replay and hands the screen back. Unless the way stopped at
+  a risky step, Ghosthands starts a new recording seeded with the steps that
+  worked, so the agent can finish and replace the old way.
+- If the goal is new, it returns `do_it` and records the agent's own taps,
+  typing, back and enter on that phone. When the agent does the steps once and
+  calls `achieve` again, the way is saved. A way longer than 12 steps is not
+  saved. Calling `launch_app` while recording makes the way belong to that app
+  and drops steps before the launch.
+
+Ways are stored in the `ways` folder, one JSON file, validated on load. They
+hold only salted fingerprints of targets and goals, never screen text, goal
+text or typed text. A type step stores only the value key and the field's
+resource id and class, and requires a focused text field. Typed text becomes
+the key of the value it equals; typing anything else leaves the way unsaved and
+says why. Switches and checkboxes are kept with their state from before the
+tap. Steps that would send, buy, delete, post, call, install, sign out or
+confirm are never recorded or replayed: the way stops before such a step
+(including dialog buttons, Enter in a chat or form field, and text with a line
+break), is saved with `handsBack`, and replay hands back with the same reason.
+Typing into password fields also ends the way before that step. Another agent,
+the user touching the phone, a swipe, a macro or another control action ends the
+recording as not learnable; scrolling is allowed. Replayed steps go through the
+same pause, takeover, level, cursor and action-log checks as `go_to`. Deleting
+an app's map also deletes its ways.
+
 ## Teaching one by hand
 
 For games, or when something was learned wrongly:

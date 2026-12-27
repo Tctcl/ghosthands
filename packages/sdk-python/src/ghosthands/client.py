@@ -1091,6 +1091,28 @@ class Ghosthands:
         response = self._request("POST", "/api/v1/go-to", body=body)
         return self._parse(response, _parse_object)
 
+    def achieve(
+        self,
+        goal: str,
+        done_when: Mapping[str, object],
+        *,
+        package: str | None = None,
+        values: Mapping[str, str] | None = None,
+        serial: str | None = None,
+    ) -> dict[str, object]:
+        """Reaches a goal by replaying a remembered way, or starts learning one by doing the steps."""
+        body = _compact(
+            {
+                "goal": goal,
+                "package": package,
+                "done_when": dict(done_when),
+                "values": None if values is None else dict(values),
+                "serial": serial,
+            }
+        )
+        response = self._request("POST", "/api/v1/achieve", body=body)
+        return self._parse(response, _parse_object)
+
     def list_adapters(self, *, package: str | None = None, guide: bool = False) -> dict[str, object]:
         """The apps Ghosthands can read by itself. guide also explains how to write an adapter."""
         query = _compact({"package": package, "guide": "true" if guide else None})

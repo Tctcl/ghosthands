@@ -535,6 +535,34 @@ export const goToInputSchema = z
   })
   .strict();
 
+export const achieveValueKeySchema = z
+  .string()
+  .regex(/^[a-z][a-z0-9_]{0,30}$/, "a value key such as note or search_text");
+
+export const achieveDoneWhenSchema = z
+  .object({
+    text: z.string().trim().min(1).max(200),
+    checked: z.boolean().optional(),
+  })
+  .strict();
+
+export const achieveInputSchema = z
+  .object({
+    serial: serialSchema.optional(),
+    device: serialSchema.optional(),
+    goal: z.string().trim().min(1).max(200),
+    package: gamePackageSchema.optional(),
+    done_when: achieveDoneWhenSchema,
+    values: z
+      .record(achieveValueKeySchema, z.string().min(1).max(500))
+      .refine((value) => Object.keys(value).length <= 10, {
+        message: "give at most 10 values",
+        path: ["values"],
+      })
+      .optional(),
+  })
+  .strict();
+
 export const listAdaptersInputSchema = z
   .object({
     package: gamePackageSchema.optional(),

@@ -24,6 +24,7 @@ const CORE: Readonly<Record<string, string>> = {
   read_state: "Reads an app's values and possible actions as text, where an adapter or helper exists. The cheapest way to look.",
   do_actions: 'Does named actions from read_state, several in one call, such as "play Nf3". Returns the new state.',
   wait_state: 'Waits until a condition over read_state values is true, such as elixir >= 6.',
+  achieve: "First try for a routine result: give goal and done_when, a text only on screen once done. Replays a learned way; a new goal is learned by doing it once and calling again.",
   go_to: "Walks to a page of a known app by itself.",
   read_text: "Reads the text in the picture, for games and video where ui_tree is empty.",
   read_knowledge: "What earlier agents and the user learned about this app. search looks through everything.",

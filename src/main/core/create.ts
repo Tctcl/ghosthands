@@ -22,6 +22,7 @@ import { FilesService } from "../files/service.js";
 import { resolveAdbPath } from "../adb-path.js";
 import { createRecognition } from "../recognition/create.js";
 import { MapStore } from "../adapters/maps.js";
+import { WaysStore } from "../adapters/ways.js";
 import { AdapterStore } from "../adapters/store.js";
 import { HelperStore } from "../helpers/helper-store.js";
 import { KnowledgeStore, nodeKnowledgeFiles } from "../knowledge/store.js";
@@ -183,6 +184,7 @@ export function createCore(deps: CoreDeps) {
   const scheduleStore = new ScheduleStore(nodeScheduleFile(join(dataDir, "schedules.json")));
   const gameStore = new GameProfileStore(nodeGameProfileFiles(join(dataDir, "games")));
   const mapStore = new MapStore(nodeGameProfileFiles(join(dataDir, "maps")));
+  const wayStore = new WaysStore(nodeGameProfileFiles(join(dataDir, "ways")));
   let handleHelpersChanged: () => void = () => undefined;
   const helperStore = new HelperStore(nodeGameProfileFiles(join(dataDir, "written-helpers")), () => handleHelpersChanged());
 
@@ -693,6 +695,7 @@ export function createCore(deps: CoreDeps) {
     helperFiles: nodeGameProfileFiles(join(dataDir, "helpers")),
     writtenHelpers: { store: helperStore, room: deps.helperRoom },
     maps: mapStore,
+    ways: wayStore,
     recognition,
     port: config.mcpPort,
     tokenStored: tokenStorage,

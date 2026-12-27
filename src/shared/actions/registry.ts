@@ -14,6 +14,7 @@ import {
   createNamedTokenInputSchema,
   deleteMacroInputSchema,
   doActionsInputSchema,
+  achieveInputSchema,
   goToInputSchema,
   listAdaptersInputSchema,
   readStateInputSchema,
@@ -749,6 +750,18 @@ export const ALL_ACTIONS = [
     modes: ["agents"],
     needsUserClick: false,
     http: { method: "POST", path: "/api/v1/go-to" },
+  }),
+  action({
+    id: "achieve",
+    title: "Reach a result",
+    description:
+      "First thing to try for a routine result, before screenshot and tap: describe the goal and what the screen shows when it is done, and Ghosthands replays a way it learned before, with no model. Choose a done_when text that is only on the screen once the goal is reached. Example: goal \"turn on dark theme\", done_when { text: \"Dark theme\", checked: true }. A goal it doesn't know yet is learned: it returns state do_it, you do the steps once with your usual tools, then call achieve again with the same goal and it saves the way and returns done. values lists every text that may be typed, by key. A way hands back before a step that sends, buys, deletes or confirms something.",
+    input: achieveInputSchema,
+    output: "{ device: Device, state: 'done' | 'do_it' | 'stuck', steps: number, learned: boolean, reason?: string, text: string }",
+    permission: "control",
+    modes: ["agents"],
+    needsUserClick: false,
+    http: { method: "POST", path: "/api/v1/achieve" },
   }),
   action({
     id: "list_adapters",

@@ -184,6 +184,25 @@ import {
   type MapStore,
   type MapWay,
 } from "../adapters/maps.js";
+import {
+  HANDS_BACK_REASON,
+  MAX_REPLAY_STEPS,
+  WaysRecorder,
+  checkedStateOf,
+  doneHolds,
+  enterIsRisky,
+  findWayTarget,
+  focusedEditField,
+  goalKey,
+  hasLineBreak,
+  isRiskyNode,
+  screenSignature,
+  type DoneWhen,
+  type Way,
+  type WayField,
+  type WayStep,
+  type WaysStore,
+} from "../adapters/ways.js";
 import type { ScreenRead, ScreenReader, SettleOptions } from "../reader/screen-reader.js";
 import { deviceSizeOf, extractDumpXml, formatUiTreeListing, isInteresting, parseUiDump, silentWebPage, type UiNode } from "../ui-tree.js";
 import { uriSchema, type SettingsPage } from "../validate.js";
@@ -479,6 +498,8 @@ export interface HubDeps {
   readonly adapters?: AdapterStore | undefined;
   /** Maps of normal apps, drawn while agents work. */
   readonly maps?: MapStore | undefined;
+  /** Remembered ways that reach a goal, learned once and replayed. */
+  readonly ways?: WaysStore | undefined;
   /** What built-in helpers remember, such as how an app draws its chess pieces. */
   readonly helperFiles?: HelperFiles | undefined;
   /** Helpers agents wrote, and the locked-down place they run in. */
@@ -600,6 +621,22 @@ export interface ElementSearchResult {
   readonly size: Size;
   readonly found: boolean;
   readonly elements: readonly FoundElement[];
+}
+
+export interface AchieveRequest {
+  readonly goal: string;
+  readonly package?: string | undefined;
+  readonly doneWhen: DoneWhen;
+  readonly values?: Readonly<Record<string, string>> | undefined;
+}
+
+export interface AchieveResult {
+  readonly device: Device;
+  readonly state: "done" | "do_it" | "stuck";
+  readonly steps: number;
+  readonly learned: boolean;
+  readonly reason?: string;
+  readonly text: string;
 }
 
 const PAUSED_ALL_MESSAGE = "The user paused all agents in Ghosthands. Wait until they resume.";
@@ -851,6 +888,8 @@ export function summarize(tool: string, args: Readonly<Record<string, unknown>>)
       return args["part"] === true ? "read the text in a part of the screen" : "read the text on the screen";
     case "go_to":
       return `walked to ${String(args["destination"])}`;
+    case "achieve":
+      return "tried to reach the goal";
     case "teach_adapter":
       return `taught the adapter for ${String(args["package"])}: ${String(args["set"])}`;
     case "read_state":
@@ -1111,6 +1150,15 @@ interface ScreenNodes {
   readonly events: number | undefined;
 }
 
+type ReplayStepOutcome =
+  | { readonly kind: "ok"; readonly before: string; readonly current: ScreenNodes }
+  | { readonly kind: "stuck"; readonly current: ScreenNodes; readonly reason: string; readonly handsBack?: boolean };
+
+type ReplayStartOutcome =
+  | { readonly kind: "ok"; readonly current: ScreenNodes }
+  | { readonly kind: "done"; readonly current: ScreenNodes }
+  | { readonly kind: "stuck"; readonly current: ScreenNodes; readonly reason: string };
+
 /** What a list shows, to notice when scrolling reached its end. */
 function screenTexts(nodes: readonly UiNode[]): string {
   return nodes.map((node) => `${node.text}|${node.bounds.top}`).join("\n");
@@ -1165,6 +1213,7 @@ export class AgentHub {
   /** The maker of each phone. It never changes, so it is asked once. */
   private readonly makers = new Map<string, string>();
   private readonly mapRecorder: MapRecorder | undefined;
+  private readonly wayRecorder: WaysRecorder | undefined;
   /** Each agent's last screenshot of a screen, by nickname, serial and display. */
   private readonly lastShots = new Map<string, string>();
   /** Rules acting on their own, by serial and display. */
@@ -1180,6 +1229,7 @@ export class AgentHub {
     this.control = deps.control ?? new ControlManager(() => undefined, () => this.now().getTime());
     this.userClickWaitMs = deps.userClickWaitMs ?? 50_000;
     this.mapRecorder = deps.maps === undefined ? undefined : new MapRecorder(deps.maps, () => this.now().getTime());
+    this.wayRecorder = deps.ways === undefined ? undefined : new WaysRecorder(deps.ways, () => this.now().getTime());
     this.adapters =
       deps.adapters === undefined
         ? undefined
@@ -1630,6 +1680,7 @@ export class AgentHub {
 
   /** Records user input on a device, holding agents for two seconds after the last input. */
   noteUserInput(serial: string): ControlState {
+    this.wayRecorder?.userActed(serial);
     const state = this.control.noteUserInput(serial);
     this.deps.send({ kind: "control", state });
     return state;
@@ -2204,7 +2255,9 @@ export class AgentHub {
   }
 
   forgetMap(packageName: string): boolean {
-    return this.deps.maps?.delete(packageName) ?? false;
+    const removedMap = this.deps.maps?.delete(packageName) ?? false;
+    const removedWays = this.deps.ways?.deletePackage(packageName) ?? false;
+    return removedMap || removedWays;
   }
 
   /** Walks to a screen an agent has been to before, checking every step. */
@@ -2218,6 +2271,442 @@ export class AgentHub {
       device,
       ...(await this.walkTo(agent, device, display, destination, packageName)),
     }));
+  }
+
+  /** Reaches a goal by replaying a remembered way, or starts recording one for the agent to do once. */
+  async achieve(
+    agent: AgentSession,
+    serial: string | undefined,
+    request: AchieveRequest,
+  ): Promise<AchieveResult> {
+    return this.act(
+      agent,
+      serial,
+      "control",
+      "achieve",
+      { goal: request.goal },
+      async (device, display) => this.achieveOn(agent, device, display, request),
+      {
+        ok: (result) => result.state !== "stuck",
+        summary: (result) =>
+          result.state === "done"
+            ? result.learned
+              ? "reached the goal and saved the way"
+              : "reached the goal"
+            : result.state === "do_it"
+              ? "started learning a way to the goal"
+              : "handed the goal back",
+      },
+    );
+  }
+
+  private async achieveOn(
+    agent: AgentSession,
+    device: Device,
+    display: string,
+    request: AchieveRequest,
+  ): Promise<AchieveResult> {
+    const shot = await this.ensureShotSize(device.serial, display);
+    const fresh = await this.readScreen(device.serial, undefined, display);
+    if (fresh === undefined) throw new AgentError("The screen's elements couldn't be read. Use a screenshot instead.");
+    let current: ScreenNodes = { nodes: fresh.nodes, size: fresh.size, events: fresh.events };
+    const ways = this.deps.ways;
+    const recorder = this.wayRecorder;
+    const key =
+      ways === undefined
+        ? undefined
+        : goalKey(
+            {
+              goal: request.goal,
+              ...(request.package === undefined ? {} : { package: request.package }),
+              doneWhen: request.doneWhen,
+              ...(request.values === undefined ? {} : { values: request.values }),
+            },
+            ways.salt,
+          );
+    const result = (
+      state: AchieveResult["state"],
+      steps: number,
+      learned: boolean,
+      reason: string | undefined,
+    ): AchieveResult => ({
+      device,
+      state,
+      steps,
+      learned,
+      ...(reason === undefined ? {} : { reason }),
+      text: this.listingFor(agent, device, display, current.nodes, current.size ?? deviceSizeOf(current.nodes), shot),
+    });
+    if (doneHolds(current.nodes, request.package, request.doneWhen)) {
+      if (recorder !== undefined && key !== undefined && recorder.has(agent.id, device.serial, key)) {
+        const finished = recorder.finish(agent.id, device.serial, key);
+        return result("done", finished.steps, finished.learned, finished.reason);
+      }
+      return result("done", 0, false, undefined);
+    }
+    if (ways === undefined || recorder === undefined || key === undefined) {
+      throw new AgentError("Remembered ways aren't available in this Ghosthands build.");
+    }
+    const remembered = ways.get(key);
+    if (remembered !== undefined) {
+      recorder.cancel(agent.id, device.serial);
+      return this.replayWay(agent, device, display, remembered, request, current, shot, ways.salt, key);
+    }
+    recorder.begin(agent.id, device.serial, {
+      goalKey: key,
+      packageName: request.package ?? frontPackage(current.nodes) ?? "",
+      values: request.values ?? {},
+    });
+    return result("do_it", 0, false, undefined);
+  }
+
+  private listingFor(
+    agent: AgentSession,
+    device: Device,
+    display: string,
+    nodes: readonly UiNode[],
+    deviceSize: Size | undefined,
+    shot: Size,
+  ): string {
+    const size = deviceSize ?? deviceSizeOf(nodes) ?? shot;
+    const listing = formatUiTreeListing(nodes, size, shot);
+    this.uiElements.set(elementKey(agent.id, device.serial, display), uiTreeElementsFrom(nodes, size, listing.centres));
+    return listing.text;
+  }
+
+  private stuckAt(
+    agent: AgentSession,
+    device: Device,
+    display: string,
+    reason: string,
+    steps: number,
+    current: ScreenNodes,
+    shot: Size,
+  ): AchieveResult {
+    return {
+      device,
+      state: "stuck",
+      steps,
+      learned: false,
+      reason,
+      text: this.listingFor(agent, device, display, current.nodes, current.size ?? deviceSizeOf(current.nodes), shot),
+    };
+  }
+
+  private replayDone(
+    agent: AgentSession,
+    device: Device,
+    display: string,
+    current: ScreenNodes,
+    steps: number,
+    shot: Size,
+  ): AchieveResult {
+    return {
+      device,
+      state: "done",
+      steps,
+      learned: false,
+      text: this.listingFor(agent, device, display, current.nodes, current.size ?? deviceSizeOf(current.nodes), shot),
+    };
+  }
+
+  private async replayWay(
+    agent: AgentSession,
+    device: Device,
+    display: string,
+    way: Way,
+    request: AchieveRequest,
+    start: ScreenNodes,
+    shot: Size,
+    salt: string,
+    key: string,
+  ): Promise<AchieveResult> {
+    let current = start;
+    let steps = 0;
+    let replayed = 0;
+    const done = (at: ScreenNodes, count: number): AchieveResult =>
+      this.replayDone(agent, device, display, at, count, shot);
+    const stuck = (
+      reason: string,
+      at: ScreenNodes,
+      count: number,
+      handsBack = false,
+      seedCount = count,
+    ): AchieveResult => {
+      if (handsBack) return this.stuckAt(agent, device, display, reason, count, at, shot);
+      this.wayRecorder?.cancel(agent.id, device.serial);
+      this.wayRecorder?.begin(agent.id, device.serial, {
+        goalKey: key,
+        packageName: way.package,
+        values: request.values ?? {},
+        steps: way.steps.slice(0, Math.min(seedCount, MAX_REPLAY_STEPS)),
+      });
+      return this.stuckAt(
+        agent,
+        device,
+        display,
+        `${reason} A new recording started from the steps that worked. Finish the goal, then call achieve again to save the new way and replace the old one.`,
+        count,
+        at,
+        shot,
+      );
+    };
+    this.wayRecorder?.otherActed(device.serial, agent.id);
+    const started = await this.replayStartApp(agent, device, display, way, request, current);
+    if (started.kind === "done") return done(started.current, 0);
+    if (started.kind === "stuck") return stuck(started.reason, started.current, 0, false, 0);
+    current = started.current;
+    if (way.handsBack && way.steps.length === 0) {
+      return stuck(HANDS_BACK_REASON, current, 0, true);
+    }
+    for (const [index, step] of way.steps.entries()) {
+      this.assertGestureAllowed(agent, device);
+      if (doneHolds(current.nodes, request.package, request.doneWhen)) return done(current, steps);
+      if (steps >= MAX_REPLAY_STEPS) {
+        return stuck(`The way has more than ${MAX_REPLAY_STEPS} steps. Do it yourself.`, current, steps, false, replayed);
+      }
+      if (frontPackage(current.nodes) !== way.package) {
+        return stuck("Another app came to the front while replaying. Do it yourself.", current, steps, false, replayed);
+      }
+      this.wayRecorder?.otherActed(device.serial, agent.id);
+      const outcome = await this.replayStep(agent, device, display, way.package, request, step, index, current, salt);
+      if (outcome.kind === "stuck") {
+        return stuck(outcome.reason, outcome.current, steps, outcome.handsBack === true, replayed);
+      }
+      current = outcome.current;
+      steps += 1;
+      if (doneHolds(current.nodes, request.package, request.doneWhen)) return done(current, steps);
+      if (frontPackage(current.nodes) !== way.package) {
+        return stuck("Another app came to the front while replaying. Do it yourself.", current, steps, false, replayed);
+      }
+      let changed = screenSignature(current.nodes) !== outcome.before;
+      for (let tries = 0; !changed && tries < 5; tries++) {
+        await this.sleep(300);
+        this.assertGestureAllowed(agent, device);
+        current = await this.settledScreen(device.serial, current.events);
+        if (doneHolds(current.nodes, request.package, request.doneWhen)) return done(current, steps);
+        if (frontPackage(current.nodes) !== way.package) {
+          return stuck("Another app came to the front while replaying. Do it yourself.", current, steps, false, replayed);
+        }
+        changed = screenSignature(current.nodes) !== outcome.before;
+      }
+      if (!changed) {
+        return stuck(`Step ${steps} didn't change the screen. Do it yourself.`, current, steps, false, replayed);
+      }
+      replayed = steps;
+    }
+    if (way.handsBack) return stuck(HANDS_BACK_REASON, current, steps, true);
+    return stuck("The way ended without reaching the goal. Do it yourself.", current, steps, false, replayed);
+  }
+
+  private async replayStartApp(
+    agent: AgentSession,
+    device: Device,
+    display: string,
+    way: Way,
+    request: AchieveRequest,
+    start: ScreenNodes,
+  ): Promise<ReplayStartOutcome> {
+    let current = start;
+    if (frontPackage(current.nodes) === way.package) return { kind: "ok", current };
+    this.assertGestureAllowed(agent, device);
+    this.cursor(agent, device, display, "launch", [], 0, way.package);
+    this.startAppOn(device.serial, display, way.package);
+    for (let tries = 0; tries < 8 && frontPackage(current.nodes) !== way.package; tries++) {
+      await this.sleep(400);
+      this.assertGestureAllowed(agent, device);
+      current = await this.settledScreen(device.serial, current.events);
+    }
+    if (frontPackage(current.nodes) !== way.package) {
+      return {
+        kind: "stuck",
+        current,
+        reason: `The app ${way.package} didn't open. Do it yourself.`,
+      };
+    }
+    if (doneHolds(current.nodes, request.package, request.doneWhen)) return { kind: "done", current };
+    return { kind: "ok", current };
+  }
+
+  private async replayStep(
+    agent: AgentSession,
+    device: Device,
+    display: string,
+    wayPackage: string,
+    request: AchieveRequest,
+    step: WayStep,
+    index: number,
+    current: ScreenNodes,
+    salt: string,
+  ): Promise<ReplayStepOutcome> {
+    switch (step.kind) {
+      case "tap":
+        return this.replayTapStep(agent, device, display, wayPackage, step, index, current, salt);
+      case "type":
+        return this.replayTypeStep(agent, device, display, wayPackage, step, index, current, request);
+      case "back":
+        return this.replayBackStep(agent, device, display, current);
+      case "enter":
+        return this.replayEnterStep(agent, device, display, current);
+    }
+  }
+
+  private async replayTapStep(
+    agent: AgentSession,
+    device: Device,
+    display: string,
+    wayPackage: string,
+    step: Extract<WayStep, { kind: "tap" }>,
+    index: number,
+    start: ScreenNodes,
+    salt: string,
+  ): Promise<ReplayStepOutcome> {
+    let current = start;
+    let found = findWayTarget(current.nodes, step.target, salt);
+    for (let page = 0; found.kind === "missing" && page < 8; page++) {
+      const beforeScroll = screenSignature(current.nodes);
+      const a = this.normalizedToVideo(device.serial, display, { x: 0.5, y: 0.75 });
+      const b = this.normalizedToVideo(device.serial, display, { x: 0.5, y: 0.35 });
+      this.cursor(agent, device, display, "swipe", [a, b], 300, "achieve");
+      await this.swipeOnScreen(agent, device, display, a, b, 300);
+      current = await this.settledScreen(device.serial, current.events);
+      if (frontPackage(current.nodes) !== wayPackage) {
+        return {
+          kind: "stuck",
+          current,
+          reason: "Another app came to the front while replaying. Do it yourself.",
+        };
+      }
+      found = findWayTarget(current.nodes, step.target, salt);
+      if (found.kind === "missing" && screenSignature(current.nodes) === beforeScroll) break;
+    }
+    if (found.kind === "missing") {
+      return {
+        kind: "stuck",
+        current,
+        reason: `The element for step ${index + 1} isn't on this screen. Do it yourself.`,
+      };
+    }
+    if (found.kind === "ambiguous") {
+      return {
+        kind: "stuck",
+        current,
+        reason: `Step ${index + 1} matches more than one element on this screen. Do it yourself.`,
+      };
+    }
+    if (isRiskyNode(current.nodes, found.node)) {
+      return { kind: "stuck", current, reason: HANDS_BACK_REASON, handsBack: true };
+    }
+    if (step.checked !== undefined) {
+      const state = checkedStateOf(current.nodes, found.node);
+      if (state !== step.checked) {
+        return {
+          kind: "stuck",
+          current,
+          reason: "The switch or checkbox is in a different state than when this way was learned. Do it yourself.",
+        };
+      }
+    }
+    const deviceSize = current.size ?? deviceSizeOf(current.nodes);
+    const video = this.sizeOf(device.serial, display);
+    if (deviceSize === undefined || video === undefined) {
+      return { kind: "stuck", current, reason: "The screen size couldn't be read. Do it yourself." };
+    }
+    const point = toDevicePoint(found.point, deviceSize, video);
+    await this.askBeforeTap(agent, device, display, point, { nodes: current.nodes, size: deviceSize });
+    this.assertGestureAllowed(agent, device);
+    const before = screenSignature(current.nodes);
+    this.cursor(agent, device, display, "tap", [point], 0, "achieve");
+    await this.tapOnScreen(agent, device, display, point);
+    return { kind: "ok", before, current: await this.settledScreen(device.serial, current.events) };
+  }
+
+  private async replayTypeStep(
+    agent: AgentSession,
+    device: Device,
+    display: string,
+    wayPackage: string,
+    step: Extract<WayStep, { kind: "type" }>,
+    index: number,
+    start: ScreenNodes,
+    request: AchieveRequest,
+  ): Promise<ReplayStepOutcome> {
+    const value = request.values?.[step.value];
+    if (value === undefined) {
+      return {
+        kind: "stuck",
+        current: start,
+        reason: `The way types value "${step.value}", but no such value was given. Do it yourself.`,
+      };
+    }
+    if (hasLineBreak(value)) return { kind: "stuck", current: start, reason: HANDS_BACK_REASON, handsBack: true };
+    let current = start;
+    let focused = focusedEditField(current.nodes);
+    let attempt = 0;
+    while (
+      focused === undefined ||
+      focused.field.id !== step.field.id ||
+      focused.field.kind !== step.field.kind
+    ) {
+      if (attempt >= 4) {
+        return {
+          kind: "stuck",
+          current,
+          reason: `The text field for step ${index + 1} isn't focused in the app. Do it yourself.`,
+        };
+      }
+      attempt += 1;
+      await this.sleep(300);
+      this.assertGestureAllowed(agent, device);
+      current = await this.settledScreen(device.serial, current.events);
+      if (frontPackage(current.nodes) !== wayPackage) {
+        return {
+          kind: "stuck",
+          current,
+          reason: "Another app came to the front while replaying. Do it yourself.",
+        };
+      }
+      focused = focusedEditField(current.nodes);
+    }
+    if (focused.password) {
+      return { kind: "stuck", current, reason: "The focused field is a password field. Do it yourself." };
+    }
+    this.assertGestureAllowed(agent, device);
+    await this.ensureShotSize(device.serial, display);
+    this.assertGestureAllowed(agent, device);
+    const before = screenSignature(current.nodes);
+    this.cursor(agent, device, display, "text", [], 0, `typing ${[...value].length} characters`);
+    this.sendTypedText(device.serial, display, value);
+    return { kind: "ok", before, current: await this.settledScreen(device.serial, current.events) };
+  }
+
+  private async replayBackStep(
+    agent: AgentSession,
+    device: Device,
+    display: string,
+    current: ScreenNodes,
+  ): Promise<ReplayStepOutcome> {
+    this.assertGestureAllowed(agent, device);
+    const before = screenSignature(current.nodes);
+    this.cursor(agent, device, display, "key", [], 0, "achieve");
+    this.sendInput(device.serial, display, { kind: "key", keycode: AGENT_KEYS.back, ctrl: false });
+    return { kind: "ok", before, current: await this.settledScreen(device.serial, current.events) };
+  }
+
+  private async replayEnterStep(
+    agent: AgentSession,
+    device: Device,
+    display: string,
+    current: ScreenNodes,
+  ): Promise<ReplayStepOutcome> {
+    if (enterIsRisky(current.nodes)) {
+      return { kind: "stuck", current, reason: HANDS_BACK_REASON, handsBack: true };
+    }
+    this.assertGestureAllowed(agent, device);
+    const before = screenSignature(current.nodes);
+    this.cursor(agent, device, display, "key", [], 0, "achieve");
+    this.sendInput(device.serial, display, { kind: "key", keycode: AGENT_KEYS.enter, ctrl: false });
+    return { kind: "ok", before, current: await this.settledScreen(device.serial, current.events) };
   }
 
   private async walkTo(
@@ -3229,6 +3718,16 @@ export class AgentHub {
     return { nodes, size };
   }
 
+  /** A fresh screen read for recording checks, trying the fast helper first and then the slow read. */
+  private async screenNow(serial: string, display: string): Promise<ScreenNow | undefined> {
+    const fast = await this.quickScreen(serial, display);
+    if (fast !== undefined) return fast;
+    const read = await this.readScreen(serial, undefined, display);
+    if (read === undefined) return undefined;
+    const size = read.size ?? deviceSizeOf(read.nodes);
+    return size === undefined ? undefined : { nodes: read.nodes, size };
+  }
+
   /** Asks first when the tap at this point of the video would press a risky button. */
   private async askBeforeTap(agent: AgentSession, device: Device, display: string, at: Point, screen: ScreenNow | undefined): Promise<void> {
     const video = this.sizeOf(device.serial, display);
@@ -3430,6 +3929,7 @@ export class AgentHub {
           this.assertControlAvailable(agent, device);
           await this.lockFor(target.serial, display).run(async () => {
             this.assertNotPaused(agent);
+            this.wayRecorder?.onControlInput(target.serial, agent.id, "broadcast_input");
             await this.applyBroadcastInput(target.serial, display, input, agent, device);
           });
           ok = true;
@@ -5531,7 +6031,7 @@ export class AgentHub {
     const p = this.toVideo(device.serial, display, at);
     const screen = known ?? (await this.quickScreen(device.serial, display));
     await this.askBeforeTap(agent, device, display, p, screen);
-    this.noteTapForMap(device.serial, display, p, screen);
+    this.noteTapForMap(agent, device.serial, display, p, screen);
     this.cursor(agent, device, display, "tap", [p], 0);
     await this.tapOnScreen(agent, device, display, p);
   }
@@ -5754,9 +6254,33 @@ export class AgentHub {
       "type_text",
       { text },
       async (device, activeDisplay) => {
+        const learning = this.wayRecorder?.isLearning(agent.id, device.serial) === true;
+        let password = false;
+        let field: WayField | undefined;
+        let checked = false;
+        if (learning) {
+          if (activeDisplay !== MAIN_DISPLAY) {
+            this.wayRecorder?.markUnlearnable(agent.id, device.serial, "It acted on another screen while a way was being learned.");
+          } else {
+            const screen = await this.screenNow(device.serial, activeDisplay);
+            if (screen !== undefined) {
+              const focused = focusedEditField(screen.nodes);
+              password = focused?.password === true;
+              field = focused?.field;
+              checked = true;
+            }
+          }
+        }
         await this.ensureShotSize(device.serial, activeDisplay);
         this.cursor(agent, device, activeDisplay, "text", [], 0, `typing ${[...text].length} characters`);
         this.sendTypedText(device.serial, activeDisplay, text);
+        if (learning && activeDisplay === MAIN_DISPLAY) {
+          if (!checked) {
+            this.wayRecorder?.markUnlearnable(agent.id, device.serial, "A typed text couldn't be checked on the screen.");
+          } else {
+            this.wayRecorder?.recordType(agent.id, device.serial, text, { password, field });
+          }
+        }
         return device;
       },
       display === undefined ? undefined : { display },
@@ -5789,6 +6313,16 @@ export class AgentHub {
       "key",
       { key },
       async (device, activeDisplay) => {
+        const learning = this.wayRecorder?.isLearning(agent.id, device.serial) === true;
+        let enterRisky = true;
+        if (learning) {
+          if (activeDisplay !== MAIN_DISPLAY) {
+            this.wayRecorder?.markUnlearnable(agent.id, device.serial, "It acted on another screen while a way was being learned.");
+          } else if (key === "enter") {
+            const screen = await this.screenNow(device.serial, activeDisplay);
+            enterRisky = screen === undefined ? true : enterIsRisky(screen.nodes);
+          }
+        }
         await this.ensureShotSize(device.serial, activeDisplay);
         if (key === "back") await this.noteBackForMap(device.serial, activeDisplay);
         else this.mapRecorder?.interrupt(device.serial);
@@ -5797,6 +6331,11 @@ export class AgentHub {
         }
         this.cursor(agent, device, activeDisplay, "key", [], 0, key);
         this.sendInput(device.serial, activeDisplay, { kind: "key", keycode: AGENT_KEYS[key], ctrl: false });
+        if (learning && activeDisplay === MAIN_DISPLAY) {
+          if (key === "back") this.wayRecorder?.recordBack(agent.id, device.serial);
+          else if (key === "enter") this.wayRecorder?.recordEnter(agent.id, device.serial, enterRisky);
+          else this.wayRecorder?.markUnlearnable(agent.id, device.serial, "It pressed a key that a remembered way can't replay.");
+        }
         return device;
       },
       display === undefined ? undefined : { display },
@@ -5817,6 +6356,11 @@ export class AgentHub {
       { package: packageName },
       async (device, activeDisplay) => {
         await this.ensureShotSize(device.serial, activeDisplay);
+        if (activeDisplay === MAIN_DISPLAY) {
+          this.wayRecorder?.launchedApp(agent.id, device.serial, packageName);
+        } else {
+          this.wayRecorder?.markUnlearnable(agent.id, device.serial, "It acted on another screen while a way was being learned.");
+        }
         this.cursor(agent, device, activeDisplay, "launch", [], 0, packageName);
         this.startAppOn(device.serial, activeDisplay, packageName);
         return device;
@@ -6174,6 +6718,9 @@ export class AgentHub {
             // A screen can run on without a picture, for example after the window reloaded. Show it again first.
             if (capability === "control" && this.isRunning(device.serial, display)) await this.openIfNotVisible(device.serial, display);
             if (capability === "control" && options?.wake !== false) await this.wakeIfAsleep(device.serial, display);
+            if (tool !== "achieve" && (capability === "control" || tool === "set_clipboard")) {
+              this.wayRecorder?.onControlInput(device.serial, agent.id, tool);
+            }
             sending = INPUT_TOOLS.has(tool) && this.isRunning(device.serial, display);
             return work(device, display);
           })
@@ -6329,11 +6876,19 @@ export class AgentHub {
    * Remembers what the next tap or Back starts from, so the map can learn where it leads. Only
    * while the helper runs anyway: without it a read takes seconds, and that's not worth it.
    */
-  private noteTapForMap(serial: string, display: string, at: Point, screen: ScreenNow | undefined): void {
+  private noteTapForMap(agent: AgentSession, serial: string, display: string, at: Point, screen: ScreenNow | undefined): void {
     const video = this.sizeOf(serial, display);
     const learn = display === MAIN_DISPLAY && this.deps.reader?.running?.(serial) === true;
     if (!learn || screen === undefined || video === undefined) this.mapRecorder?.interrupt(serial);
     else this.mapRecorder?.before(serial, screen.nodes, toDevicePoint(at, video, screen.size));
+    if (this.wayRecorder?.has(agent.id, serial) !== true) return;
+    if (display !== MAIN_DISPLAY) {
+      this.wayRecorder.markUnlearnable(agent.id, serial, "It acted on another screen while a way was being learned.");
+    } else if (screen === undefined || video === undefined) {
+      this.wayRecorder.markUnlearnable(agent.id, serial, "A tap couldn't be recorded because the screen wasn't read.");
+    } else {
+      this.wayRecorder.recordTap(agent.id, serial, screen.nodes, toDevicePoint(at, video, screen.size));
+    }
   }
 
   private async noteBackForMap(serial: string, display: string): Promise<void> {

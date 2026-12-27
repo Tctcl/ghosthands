@@ -68,7 +68,8 @@ export function fingerprint(text: string, salt: string): string {
 }
 
 const textOf = (node: UiNode): string => (node.text.trim() === "" ? node.description : node.text).trim();
-const shortId = (node: UiNode): string => node.resourceId.split("/").at(-1) ?? "";
+const shortIdOf = (resourceId: string): string => resourceId.split("/").at(-1) ?? "";
+const shortId = (node: UiNode): string => shortIdOf(node.resourceId);
 const area = (node: UiNode): number => (node.bounds.right - node.bounds.left) * (node.bounds.bottom - node.bounds.top);
 const contains = (outer: UiNode, inner: UiNode): boolean =>
   inner.bounds.left >= outer.bounds.left &&
@@ -76,7 +77,7 @@ const contains = (outer: UiNode, inner: UiNode): boolean =>
   inner.bounds.top >= outer.bounds.top &&
   inner.bounds.bottom <= outer.bounds.bottom;
 
-function ownNodes(nodes: readonly UiNode[]): readonly UiNode[] {
+export function ownNodes(nodes: readonly UiNode[]): readonly UiNode[] {
   const counts = new Map<string, number>();
   for (const node of nodes) {
     if (node.packageName === "com.android.systemui" || node.packageName === "" || !node.visibleToUser) continue;
@@ -141,8 +142,23 @@ export function recognise(map: AppMap, seen: ScreenPrint): MapScreen | undefined
 }
 
 /** Words that change or send something. A walk must never press them again. */
-const NOT_A_WAY =
+export const NOT_A_WAY =
   /\b(send|delete|remove|erase|reset|wipe|clear|buy|pay|purchase|order|subscribe|checkout|confirm|submit|post|publish|share|call|dial|install|uninstall|format|log ?out|sign ?out|sign ?in|log ?in|accept|agree|allow|block|report|transfer|donate|follow|join|save|ok|yes)\b|senden|l(ö|oe)schen|entfernen|zur(ü|ue)cksetzen|kaufen|zahlen|bezahlen|bestellen|abonnieren|best(ä|ae)tigen|absenden|ver(ö|oe)ffentlichen|teilen|anrufen|installieren|abmelden|anmelden|akzeptieren|zustimmen|zulassen|blockieren|melden|(ü|ue)berweisen|spenden|folgen|beitreten|speichern/i;
+
+/** True when a label or element id says the control would change or send something. */
+export function isNotAWay(text: string, resourceId = ""): boolean {
+  return NOT_A_WAY.test(text) || NOT_A_WAY.test(shortIdOf(resourceId).replaceAll(/[_-]/g, " "));
+}
+
+/** Dialog buttons answer a question. That's a decision, not a way. */
+export function isDialogButton(resourceId: string): boolean {
+  return /^android:id\/button\d+$/.test(resourceId);
+}
+
+/** A tap on this element must never be replayed by itself. */
+export function isRiskyTarget(text: string, resourceId: string): boolean {
+  return isDialogButton(resourceId) || isNotAWay(text, resourceId);
+}
 
 /** The clickable element under a point, described so it can be found again. undefined when it isn't a way. */
 export function targetAtPoint(nodes: readonly UiNode[], at: Point, salt: string): MapTarget | undefined {
@@ -154,10 +170,9 @@ export function targetAtPoint(nodes: readonly UiNode[], at: Point, salt: string)
     )
     .toSorted((a, b) => area(a) - area(b))[0];
   if (under === undefined || /EditText|Switch|CheckBox|RadioButton|SeekBar|ToggleButton/.test(under.className)) return undefined;
-  // Dialog buttons answer a question. That's a decision, not a way.
-  if (/^android:id\/button\d$/.test(under.resourceId)) return undefined;
+  if (isDialogButton(under.resourceId)) return undefined;
   const text = labelOf(own, under);
-  if (NOT_A_WAY.test(text) || NOT_A_WAY.test(shortId(under).replaceAll(/[_-]/g, " "))) return undefined;
+  if (isNotAWay(text, under.resourceId)) return undefined;
   if (text === "" && under.resourceId === "") return undefined;
   return {
     id: under.resourceId.slice(0, 200),
@@ -167,7 +182,7 @@ export function targetAtPoint(nodes: readonly UiNode[], at: Point, salt: string)
 }
 
 /** An element's own text, or the first text inside it, such as a row's title. */
-function labelOf(nodes: readonly UiNode[], node: UiNode): string {
+export function labelOf(nodes: readonly UiNode[], node: UiNode): string {
   if (textOf(node) !== "") return textOf(node);
   const inside = nodes.find((other) => other !== node && contains(node, other) && textOf(other) !== "");
   return inside === undefined ? "" : textOf(inside);

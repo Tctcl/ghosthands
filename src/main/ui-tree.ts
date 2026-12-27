@@ -11,6 +11,8 @@ export interface UiNode {
   readonly scrollable: boolean;
   readonly focused: boolean;
   readonly checked: boolean | undefined;
+  /** True when the field hides its text, such as a password field. */
+  readonly password?: boolean;
   readonly enabled: boolean;
   readonly visibleToUser: boolean;
   readonly bounds: { readonly left: number; readonly top: number; readonly right: number; readonly bottom: number };
@@ -47,6 +49,7 @@ export function parseUiDump(xml: string): UiNode[] {
       scrollable: flag("scrollable"),
       focused: flag("focused"),
       checked: flag("checkable") ? flag("checked") : undefined,
+      ...(attrs.get("password") === "true" ? { password: true } : {}),
       enabled: attrs.get("enabled") !== "false",
       visibleToUser: attrs.get("visible-to-user") !== "false",
       bounds: {

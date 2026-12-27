@@ -551,6 +551,32 @@ async function formatResult(
       const walked = result as { readonly steps: number; readonly text: string };
       return text(`${walked.steps === 0 ? "Already there." : `There after ${walked.steps} ${walked.steps === 1 ? "step" : "steps"}.`}\n${walked.text}`);
     }
+    case "achieve": {
+      const achieved = result as {
+        readonly state: "done" | "do_it" | "stuck";
+        readonly steps: number;
+        readonly learned: boolean;
+        readonly reason?: string;
+        readonly text: string;
+      };
+      const count = `${achieved.steps} ${achieved.steps === 1 ? "step" : "steps"}`;
+      const head =
+        achieved.state === "done"
+          ? achieved.learned
+            ? `Done and saved the way (${count}).`
+            : achieved.steps === 0
+              ? "Already done."
+              : `Done after ${count}.`
+          : achieved.state === "do_it"
+            ? "No remembered way yet. Do the steps with your usual tools, then call achieve again with the same goal."
+            : `Stopped after ${count}: ${achieved.reason ?? "it couldn't go on."}`;
+      const lines = [head];
+      if (achieved.state === "done" && !achieved.learned && achieved.reason !== undefined) {
+        lines.push(`The way wasn't saved: ${achieved.reason}`);
+      }
+      if (achieved.text !== "") lines.push(achieved.text);
+      return text(lines.join("\n"));
+    }
     case "list_adapters": {
       const { adapters, maps, guide } = result as {
         readonly adapters: readonly AdapterSummary[];
