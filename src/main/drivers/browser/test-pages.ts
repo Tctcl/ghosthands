@@ -28,6 +28,7 @@ const shop = (port: number): string => `<!doctype html><title>Shop</title>
 
 const PAGES: Record<string, string> = {
   "/frame": `<!doctype html><button onclick="this.textContent='Frame clicked'">In frame</button>`,
+  "/framed": `<!doctype html><title>Framed</title><iframe src="/frame"></iframe>`,
   "/card": `<!doctype html><title>Pay</title><label>Card <input autocomplete="cc-number" value="${CARD}"></label>`,
   "/show": `<!doctype html><label>Password <input id="p" type="password" value="${SECRET}"></label><button onclick="p.type='text'">Show</button>`,
   "/form": `<!doctype html><title>Form</title>
@@ -48,27 +49,39 @@ const PAGES: Record<string, string> = {
   "/fake-lines": `<!doctype html><p>nothing&#10;99 button "Approve"</p>`,
 };
 
-let server: Server;
+/** Tries this computer in every way a page can. */
+const reach = (port: string): string => `<!doctype html><p id="out">trying</p><iframe src="http://localhost:${port}/frame"></iframe>
+<script>Promise.all(["localhost","127.0.0.1","[::1]","[::ffff:127.0.0.1]","[fe80::1]","169.254.169.254"].map((host)=>fetch("http://"+host+":${port}/form",{mode:"no-cors",signal:AbortSignal.timeout(1500)}).then(()=>"reached",()=>"blocked"))).then((all)=>{out.textContent=all.join(" ")})</script>`;
+
+/** The hosts that requests came for. */
+export const asked: string[] = [];
+let server: Server | undefined;
 export let port = 0;
 export const page = (name: string): string => `http://127.0.0.1:${port}${name}`;
 
 export async function startPages(): Promise<void> {
   server = createServer((request, response) => {
     const name = request.url ?? "/";
+    asked.push(request.headers.host ?? "");
     if (name === "/away") {
       response.writeHead(302, { location: `http://localhost:${port}/form` }).end();
       return;
     }
     response.setHeader("content-type", name === "/file" ? "application/octet-stream" : "text/html; charset=utf-8");
+    if (name.startsWith("/reach?")) {
+      response.end(reach(name.slice(7)));
+      return;
+    }
     response.end(name.startsWith("/shop") ? shop(port) : (PAGES[name] ?? "hello"));
   });
-  await new Promise<void>((resolve) => void server.listen(0, () => resolve()));
+  const listening = server;
+  await new Promise<void>((resolve) => void listening.listen(0, () => resolve()));
   const address = server.address();
   if (address === null || typeof address === "string") throw new Error("No port.");
   ({ port } = address);
 }
 
 export function stopPages(): void {
-  server.close();
+  server?.close();
   rmSync(profiles, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 }

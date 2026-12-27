@@ -152,6 +152,8 @@ export interface StepResult {
   readonly outcome: Outcome;
   /** What the agent can do next. Never holds a secret. */
   readonly message?: string;
+  /** The view was scrolled to find the place, which happens before `onStep` and also when nothing was sent. */
+  readonly scrolled?: true;
 }
 
 export interface ActResult {

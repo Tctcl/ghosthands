@@ -3,11 +3,19 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import type { Readable, Writable } from "node:stream";
-import { BLOCKED_HOSTS } from "./address.js";
+import { BLOCKED_HOSTS, BLOCKED_PLACES } from "./address.js";
 import { CdpPipe, type Cdp } from "./pipe.js";
+
+/** For tests and the benchmark, whose pages come from this computer. The app never sets any of it. */
+export interface TestAllowance {
+  readonly thisComputer?: boolean;
+  /** Names and the IP address they lead to. */
+  readonly names?: Readonly<Record<string, string>>;
+}
 
 export interface RunningBrowser {
   readonly cdp: Cdp;
+  readonly thisComputer: boolean;
   close(): Promise<void>;
   /** For quitting: ends it without waiting. */
   kill(): void;
@@ -44,7 +52,11 @@ function candidates({ platform, programFolders }: BrowserPlaces): string[] {
 export const VIEW = { width: 1280, height: 800 } as const;
 
 /** Web security, the sandbox and CSP stay as the browser ships them. */
-export function browserArgs(profile: string): string[] {
+export function browserArgs(profile: string, { thisComputer = false, names = {} }: TestAllowance = {}): string[] {
+  const rules = [
+    ...[...BLOCKED_HOSTS, ...(thisComputer ? [] : BLOCKED_PLACES)].map((host) => `MAP ${host} ~NOTFOUND`),
+    ...Object.entries(names).map(([name, address]) => `MAP ${name} ${address}`),
+  ];
   return [
     // Only the process that started the browser can use the pipe. A port would let any local program in.
     "--remote-debugging-pipe",
@@ -57,7 +69,7 @@ export function browserArgs(profile: string): string[] {
     "--disable-extensions",
     "--disable-sync",
     "--mute-audio",
-    `--host-resolver-rules=${BLOCKED_HOSTS.map((host) => `MAP ${host} ~NOTFOUND`).join(",")}`,
+    `--host-resolver-rules=${rules.join(",")}`,
     "about:blank",
   ];
 }
@@ -77,10 +89,10 @@ export async function removeOldProfiles(folder: string): Promise<void> {
 }
 
 /** Starts a browser with an empty profile of its own, which is deleted when it closes. */
-export async function launchBrowser(path: string, profiles: string): Promise<RunningBrowser> {
+export async function launchBrowser(path: string, profiles: string, allowance: TestAllowance = {}): Promise<RunningBrowser> {
   mkdirSync(profiles, { recursive: true });
   const profile = mkdtempSync(join(profiles, "profile-"));
-  const child = spawn(path, browserArgs(profile), { stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"], windowsHide: true });
+  const child = spawn(path, browserArgs(profile, allowance), { stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"], windowsHide: true });
   const exited = new Promise<void>((resolve) => {
     child.once("exit", () => resolve());
     child.once("error", () => resolve());
@@ -93,6 +105,7 @@ export async function launchBrowser(path: string, profiles: string): Promise<Run
   const within = (ms: number): Promise<unknown> => new Promise((resolve) => void setTimeout(resolve, ms).unref());
   const browser: RunningBrowser = {
     cdp,
+    thisComputer: allowance.thisComputer === true,
     kill: () => void child.kill(),
     close: async () => {
       void cdp.send("Browser.close").catch(() => undefined);

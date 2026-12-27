@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { placeOf } from "../../shared/addresses.js";
 import type { PermissionAnswer, PermissionPrompt } from "../../shared/agents.js";
 import { permissionChoices } from "./permissionChoices";
 import { riskyTapCopy } from "./riskyTap";
@@ -85,7 +86,7 @@ function promptCopy(prompt: PermissionPrompt): { readonly title: string; readonl
         }
       : {
           title: `${prompt.agentName} wants to ${verb} ${prompt.site}`,
-          body: `In a browser that Ghosthands started. It can ${verb === "see" ? "read" : "read, click and type on"} this website. Allow lasts until Ghosthands quits.`,
+          body: `In a browser that Ghosthands started. It can ${verb === "see" ? "read" : "read, click and type on"} this website.${placeOf(prompt.site.replace(/:\d+$/, "")) === "home-network" ? " The address is in your own network, such as a router or another device at home." : ""} Allow lasts until Ghosthands quits.`,
         };
   }
   switch (prompt.capability) {

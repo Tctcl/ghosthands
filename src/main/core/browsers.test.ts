@@ -97,6 +97,8 @@ describe("Browsers", () => {
     browsers.sync(state(true));
     browsers.sync(state(false));
     expect((await browsers.open(ben)).id).toBe("browser-2");
+    await expect(browsers.look(ben, "browser-1")).rejects.toThrow("isn't a browser you opened");
+    await expect(browsers.act(ben, "browser-1", "x", [{ do: "press", key: "Tab" }])).rejects.toThrow("isn't a browser you opened");
     await expect(browsers.close(ben, "browser-1")).rejects.toThrow("isn't a browser you opened");
     left.add("anna");
     browsers.sync(state(false));

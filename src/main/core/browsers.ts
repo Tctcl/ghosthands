@@ -84,19 +84,21 @@ export class Browsers {
 
   async look(agent: AgentSession, id: string, request: ObserveRequest = {}): Promise<Observation> {
     const known = this.known(agent);
-    if (!this.owners.has(id)) throw new Error(`${id} isn't open. Open a browser with browser_open.`);
+    this.checkOwner(agent, id);
     const result = await this.host.observe(known, ref(id), request);
     if (!result.ok) throw new Error(result.message);
     return result.observation;
   }
 
-  act(agent: AgentSession, id: string, state: string, actions: readonly Action[]): Promise<HostActResult> {
-    return this.host.act(this.known(agent), ref(id), state, actions);
+  async act(agent: AgentSession, id: string, state: string, actions: readonly Action[]): Promise<HostActResult> {
+    const known = this.known(agent);
+    this.checkOwner(agent, id);
+    return this.host.act(known, ref(id), state, actions);
   }
 
   async close(agent: AgentSession, id: string): Promise<void> {
     this.known(agent);
-    if (this.owners.get(id)?.agentId !== agent.id) throw new Error(`${id} isn't a browser you opened.`);
+    this.checkOwner(agent, id);
     await this.end(id);
   }
 
@@ -161,6 +163,11 @@ export class Browsers {
 
   stop(): void {
     this.deps.driver.killAll();
+  }
+
+  /** Also for looking: the page may show what its agent is signed in to. */
+  private checkOwner(agent: AgentSession, id: string): void {
+    if (this.owners.get(id)?.agentId !== agent.id) throw new Error(`${id} isn't a browser you opened. Open one with browser_open.`);
   }
 
   private known(agent: AgentSession): { readonly id: string; readonly name: string } {

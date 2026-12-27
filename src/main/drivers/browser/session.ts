@@ -14,7 +14,7 @@ import type {
   StopStream,
   StreamKind,
 } from "../contract.js";
-import { refusedAddress, shortAddress, siteOf } from "./address.js";
+import { blockedPlace, refusedAddress, shortAddress, siteOf } from "./address.js";
 import { KEY_NAMES, parseKey } from "./keys.js";
 import { VIEW, type RunningBrowser } from "./launch.js";
 import { ConnectionLost, type CdpEvent } from "./pipe.js";
@@ -112,6 +112,7 @@ const REACHES = `function (hit) {
   return false;
 }`;
 
+/** The one action that isn't an input event: input can't reach the list that a <select> opens outside the page. */
 const CHOOSE = `function (wanted) {
   if (!(this instanceof HTMLSelectElement)) return { error: "This isn't a simple list. Click it and then the entry." };
   const names = [...this.options].map((option) => option.label.trim());
@@ -124,6 +125,9 @@ const CHOOSE = `function (wanted) {
 }`;
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => void setTimeout(resolve, ms));
+/** The page can't be shown to agents. What was done before still counts. */
+class NotShown extends Error {}
+
 const quote = (text: unknown): string => JSON.stringify(typeof text === "string" ? text.slice(0, 200) : "");
 
 /** One tab of a browser that Ghosthands started. */
@@ -143,6 +147,9 @@ export class BrowserSession implements Session {
   private loading = false;
   /** Frames that got a process of their own and aren't connected yet. */
   private preparing = 0;
+  /** Documents that came from this computer or a link-local address, whatever their name says. */
+  private readonly banned = new Set<string>();
+  private scrolled = false;
   private alive = true;
   private button: Point | undefined;
   private readonly keys = new Map<string, Readonly<Record<string, unknown>>>();
@@ -184,6 +191,9 @@ export class BrowserSession implements Session {
     if (seen.items.some((item) => item.exposed === true)) {
       return { ...seen.observation, events: [...(seen.observation.events ?? []), "No picture, because a secret field on this page shows its value."] };
     }
+    if ([...this.frames.values()].some((frame) => this.banned.has(frame.loaderId))) {
+      return { ...seen.observation, events: [...(seen.observation.events ?? []), "No picture, because a frame on this page can't be shown to agents."] };
+    }
     const { data } = await this.page<{ data: string }>("Page.captureScreenshot", { format: "jpeg", quality: 60 });
     return { ...seen.observation, picture: { data: Buffer.from(data, "base64"), type: "image/jpeg" } };
   }
@@ -195,8 +205,9 @@ export class BrowserSession implements Session {
     let stopped: string | undefined;
     for (const [index, action] of batch.actions.entries()) {
       const before = this.main();
+      this.scrolled = false;
       const result = await this.one(state, action, index, batch.onStep, signal);
-      steps.push(result);
+      steps.push(this.scrolled ? { ...result, scrolled: true } : result);
       if (result.outcome !== "done") break;
       if (index === batch.actions.length - 1 || signal.aborted) break;
       await this.settle(signal);
@@ -205,7 +216,12 @@ export class BrowserSession implements Session {
     }
     if (!this.connected() || signal.aborted || steps.at(-1)?.outcome === "unknown") return { steps };
     const settled = await this.settle(signal);
-    const { observation } = await this.look(batch.stateId);
+    const looked = await this.look(batch.stateId).catch((error: unknown) => {
+      if (error instanceof NotShown) return error;
+      throw error;
+    });
+    if (looked instanceof NotShown) return { steps, stopped: looked.message };
+    const { observation } = looked;
     return { steps, observation: { ...observation, settled }, ...(stopped === undefined ? {} : { stopped }) };
   }
 
@@ -264,6 +280,8 @@ export class BrowserSession implements Session {
   private async prepareTarget(sessionId: string): Promise<void> {
     const { cdp } = this.browser;
     await cdp.send("Page.enable", {}, sessionId);
+    // Only to learn where a document really came from. Contents aren't kept.
+    await cdp.send("Network.enable", { maxTotalBufferSize: 0, maxResourceBufferSize: 0 }, sessionId);
     await cdp.send("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: false, flatten: true }, sessionId);
     const { frameTree } = await cdp.send<{ frameTree: CdpFrameTree }>("Page.getFrameTree", {}, sessionId);
     const add = ({ frame, childFrames }: CdpFrameTree): void => {
@@ -271,6 +289,14 @@ export class BrowserSession implements Session {
       for (const child of childFrames ?? []) add(child);
     };
     add(frameTree);
+  }
+
+  private dropInside(id: string): void {
+    for (const frame of this.frames.values()) {
+      if (frame.parentId !== id) continue;
+      this.frames.delete(frame.id);
+      this.dropInside(frame.id);
+    }
   }
 
   private addFrame(frame: CdpFrame, sessionId: string): void {
@@ -309,7 +335,16 @@ export class BrowserSession implements Session {
         this.frames.set(id, { id, parentId: params["parentFrameId"] as string, sessionId, loaderId: "", url: "" });
         return;
       }
+      case "Network.responseReceived": {
+        if (params["type"] !== "Document" || this.browser.thisComputer) return;
+        const { url, remoteIPAddress, remotePort } = params["response"] as { url: string; remoteIPAddress?: string; remotePort?: number };
+        // With a proxy on this computer the port is the proxy's, not the one in the address.
+        if (remoteIPAddress !== undefined && remotePort === portOf(url) && blockedPlace(remoteIPAddress)) this.banned.add(params["loaderId"] as string);
+        return;
+      }
       case "Page.frameNavigated":
+        // The frames of the document before are gone, and Chrome doesn't say so for each.
+        this.dropInside((params["frame"] as CdpFrame).id);
         this.addFrame(params["frame"] as CdpFrame, sessionId);
         return;
       case "Page.navigatedWithinDocument": {
@@ -429,6 +464,7 @@ export class BrowserSession implements Session {
 
   private async items(): Promise<Item[]> {
     const read = async (frame: FrameInfo): Promise<Item[]> => {
+      if (this.banned.has(frame.loaderId)) return [];
       const { nodes } = await this.browser.cdp.send<{ nodes: readonly AxNode[] }>("Accessibility.getFullAXTree", { frameId: frame.id }, frame.sessionId);
       const parts = flatten(nodes).map(async (found): Promise<readonly Item[]> => {
         if (found.frame === true) {
@@ -481,8 +517,9 @@ export class BrowserSession implements Session {
 
   private async look(since?: string, find?: string): Promise<{ readonly observation: Observation; readonly items: readonly Item[] }> {
     const main = this.main();
-    if (refusedAddress(main.url) !== undefined && !main.url.startsWith("chrome-error:")) {
-      throw new Error("This page can't be shown to agents. Use goto to open a website.");
+    const refused = refusedAddress(main.url, this.browser.thisComputer) !== undefined && !main.url.startsWith("chrome-error:");
+    if (refused || this.banned.has(main.loaderId)) {
+      throw new NotShown("This page can't be shown to agents. Use goto to open a website.");
     }
     const items = await this.items();
     const now = this.main();
@@ -585,7 +622,7 @@ export class BrowserSession implements Session {
   private async prepare(state: State, action: Action): Promise<Prepared> {
     switch (action.do) {
       case "goto": {
-        const refused = refusedAddress(action.address);
+        const refused = refusedAddress(action.address, this.browser.thisComputer);
         if (refused !== undefined) throw new Failed("refused", refused);
         const site = siteOf(action.address);
         return {
@@ -603,7 +640,7 @@ export class BrowserSession implements Session {
       case "back": {
         const { currentIndex, entries } = await this.page<{ currentIndex: number; entries: readonly { id: number; url: string }[] }>("Page.getNavigationHistory");
         const entry = entries[currentIndex - 1];
-        if (entry === undefined || refusedAddress(entry.url) !== undefined) throw new Failed("failed", "There is no page to go back to.");
+        if (entry === undefined || refusedAddress(entry.url, this.browser.thisComputer) !== undefined) throw new Failed("failed", "There is no page to go back to.");
         const site = siteOf(entry.url);
         return {
           step: site === undefined ? {} : { scope: site },
@@ -685,8 +722,11 @@ export class BrowserSession implements Session {
     const now = describeAx(node);
     if (now.role.toLowerCase() !== item.role.toLowerCase() || now.name !== item.name) throw gone;
 
+    const place = () => send<{ quads: readonly (readonly number[])[] }>("DOM.getContentQuads", { backendNodeId: item.node });
+    const before = await place().catch(() => undefined);
     await send("DOM.scrollIntoViewIfNeeded", { backendNodeId: item.node });
-    const { quads } = await send<{ quads: readonly (readonly number[])[] }>("DOM.getContentQuads", { backendNodeId: item.node });
+    const { quads } = await place();
+    if (JSON.stringify(before?.quads) !== JSON.stringify(quads)) this.scrolled = true;
     const local = quads.map(middleOf).find((point) => point !== undefined);
     if (local === undefined) throw new Failed("stale", `Number ${ref} isn't visible. Look at the new state.`);
 
@@ -818,6 +858,12 @@ export class BrowserSession implements Session {
       await sleep(200);
     }
   }
+}
+
+function portOf(address: string): number | undefined {
+  if (!URL.canParse(address)) return undefined;
+  const { port, protocol } = new URL(address);
+  return port === "" ? (protocol === "https:" ? 443 : 80) : Number(port);
 }
 
 /** The middle of a shape's visible part, for the first line of a link that wraps. */

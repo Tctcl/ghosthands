@@ -61,7 +61,7 @@ export type ActionLogEntry =
       /** By position: nothing checked what is there. */
       readonly unchecked?: true;
     }
-  | { readonly phase: "ended"; readonly id: string; readonly time: string; readonly outcome: Outcome }
+  | { readonly phase: "ended"; readonly id: string; readonly time: string; readonly outcome: Outcome; readonly scrolled?: true }
   | {
       /** A batch ended early, or never began. */
       readonly phase: "stopped";
@@ -70,6 +70,8 @@ export type ActionLogEntry =
       readonly kind: string;
       readonly target: TargetId;
       readonly reason: StopReason;
+      /** Nothing was sent, but the view was scrolled to find the place. */
+      readonly scrolled?: true;
     }
   | { readonly phase: "release_failed"; readonly time: string; readonly kind: string; readonly target: TargetId };
 
@@ -517,7 +519,7 @@ export class DriverHost {
     logIds.forEach((id, index) => {
       const outcome = steps[index]?.outcome ?? "unknown";
       try {
-        this.rules.log({ phase: "ended", id, time: this.time(), outcome });
+        this.rules.log({ phase: "ended", id, time: this.time(), outcome, ...(told[index]?.scrolled === true ? { scrolled: true as const } : {}) });
       } catch {
         // The action already ran and the agent must hear so. In the log it stays without an end, which means unknown.
       }
@@ -531,7 +533,7 @@ export class DriverHost {
       else if (refusal !== undefined) reason = refusal.reason;
       else if (signal.aborted) reason = (this.blocked(agent, target) ?? PAUSED).reason;
       stopped = { reason, message: bad?.message ?? answer?.stopped ?? "The driver ended the batch early." };
-      this.logStop(agent, target, reason);
+      this.logStop(agent, target, reason, told[sent]?.scrolled);
     }
 
     const uncertain = steps.some((step) => step.outcome === "unknown");
@@ -743,9 +745,9 @@ export class DriverHost {
     });
   }
 
-  private logStop(agent: HostAgent, target: TargetRef, reason: StopReason): void {
+  private logStop(agent: HostAgent, target: TargetRef, reason: StopReason, scrolled?: true): void {
     try {
-      this.rules.log({ phase: "stopped", time: this.time(), agent: agent.name, kind: target.kind, target: target.id, reason });
+      this.rules.log({ phase: "stopped", time: this.time(), agent: agent.name, kind: target.kind, target: target.id, reason, ...(scrolled === true ? { scrolled } : {}) });
     } catch {
       // Nothing more runs either way, and the agent hears the reason.
     }

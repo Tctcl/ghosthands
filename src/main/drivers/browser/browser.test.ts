@@ -27,6 +27,14 @@ describe("addresses", () => {
     }
   });
 
+  it("never opens this computer or link-local addresses, but the home network", () => {
+    for (const address of ["http://localhost:3000/", "http://127.0.0.1/", "http://0x7f.1/", "http://[::1]/", "http://app.localhost/", "http://169.254.169.254/latest/meta-data/"]) {
+      expect(refusedAddress(address)).toContain("this computer");
+      expect(refusedAddress(address, true)).toBeUndefined();
+    }
+    expect(refusedAddress("http://192.168.178.1/")).toBeUndefined();
+  });
+
   it("leaves the query out of what is shown and logged", () => {
     expect(shortAddress("https://shop.example/reset?token=abc#x")).toBe("shop.example/reset");
   });
@@ -38,6 +46,13 @@ describe("starting a browser", () => {
     expect(args).toContain("--remote-debugging-pipe");
     expect(args).toContain("--user-data-dir=C:/profile");
     expect(args.join(" ")).not.toMatch(/remote-debugging-port|no-sandbox|disable-web-security|bypass-csp|site-isolation/);
+  });
+
+  it("blocks this computer for everything a page loads, except in tests", () => {
+    const rules = (args: string[]): string => args.find((arg) => arg.startsWith("--host-resolver-rules")) ?? "";
+    expect(rules(browserArgs("p"))).toContain("MAP 127.* ~NOTFOUND");
+    expect(rules(browserArgs("p"))).toContain("MAP localhost ~NOTFOUND");
+    expect(rules(browserArgs("p", { thisComputer: true }))).not.toContain("127.*");
   });
 
   it("takes the chosen browser or the first one that is installed", () => {

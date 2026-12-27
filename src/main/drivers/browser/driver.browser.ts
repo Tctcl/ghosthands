@@ -1,12 +1,61 @@
+import { networkInterfaces } from "node:os";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { placeOf } from "../../../shared/addresses.js";
 import type { Action, Observation } from "../contract.js";
 import { DriverHost, type HostRules } from "../host.js";
 import { BrowserDriver } from "./driver.js";
 import { launchBrowser } from "./launch.js";
-import { page, path, port, profiles, SECRET, startPages, stopPages } from "./test-pages.js";
+import type { BrowserSession } from "./session.js";
+import { asked, page, path, port, profiles, SECRET, startPages, stopPages } from "./test-pages.js";
 
 beforeAll(startPages);
 afterAll(stopPages);
+
+/** This computer's address in the home network, where the same pages can be reached. */
+const LAN = Object.values(networkInterfaces())
+  .flatMap((list) => list ?? [])
+  .find(({ address, family }) => family === "IPv4" && placeOf(address) === "home-network")?.address;
+
+describe.skipIf(LAN === undefined)("a browser as users get it", () => {
+  let session: BrowserSession;
+  const lan = (name: string): string => `http://${LAN ?? ""}:${port}${name}`;
+  const go = async (address: string) => {
+    const { stateId } = await session.observe({}).catch(() => ({ stateId: last }));
+    last = stateId;
+    return session.act({ stateId, actions: [{ do: "goto", address }], onStep: async () => undefined }, new AbortController().signal);
+  };
+  let last = "";
+  beforeAll(async () => {
+    session = await new BrowserDriver(() => launchBrowser(path, profiles, { names: { "rebind.test": "127.0.0.1" } })).open("browser-1", "start");
+  });
+  afterAll(() => session.close());
+
+  it("opens the home network, but not this computer or link-local addresses", async () => {
+    for (const host of ["127.0.0.1", "127.1.2.3", "localhost", "a.localhost", "[::1]", "0.0.0.0", "169.254.169.254"]) {
+      expect((await go(`http://${host}:${port}/form`)).steps[0]?.outcome).toBe("refused");
+    }
+    const result = await go(lan("/form"));
+    expect(result.steps[0]?.outcome).toBe("done");
+    expect(result.observation?.text).toContain("nothing yet");
+  });
+
+  it("can't get there through a redirect, a frame or a script", async () => {
+    asked.length = 0;
+    expect((await go(lan("/away"))).steps[0]?.outcome).toBe("failed");
+    const result = await go(lan(`/reach?${port}`));
+    expect(result.observation?.text).toContain(Array(6).fill("blocked").join(" "));
+    expect(result.observation?.text).not.toContain("In frame");
+    expect(asked.filter((host) => !host.startsWith(LAN ?? "?"))).toEqual([]);
+  });
+
+  it("shows nothing of a name that leads to this computer", async () => {
+    const result = await go(`http://rebind.test:${port}/form`);
+    expect(result.steps[0]?.outcome).toBe("done");
+    expect(result.observation).toBeUndefined();
+    await expect(session.observe({})).rejects.toThrow("can't be shown");
+    expect((await go(lan("/form"))).observation?.text).toContain("nothing yet");
+  });
+});
 
 describe("the managed browser", () => {
   const ANNA = { id: "1", name: "anna" };
@@ -17,7 +66,7 @@ describe("the managed browser", () => {
   let now: Observation;
 
   beforeAll(async () => {
-    driver = new BrowserDriver(() => launchBrowser(path, profiles));
+    driver = new BrowserDriver(() => launchBrowser(path, profiles, { thisComputer: true }));
     host = new DriverHost({
       drivers: [driver],
       rules: {
@@ -87,6 +136,13 @@ describe("the managed browser", () => {
     expect(now.text).toContain('"Frame clicked"');
   });
 
+  it("comes to rest again after a page with a frame", async () => {
+    await go("/framed");
+    expect(now.text).toContain("In frame");
+    const result = await act({ do: "goto", address: page("/card") });
+    expect(result.observation?.settled).toBe(true);
+  });
+
   it("doesn't click what is covered", async () => {
     await go("/covered");
     const result = await act({ do: "click", element: ref("Under") });
@@ -154,7 +210,7 @@ describe("the managed browser", () => {
   });
 
   it("closes a browser that it started", async () => {
-    const other = new BrowserDriver(() => launchBrowser(path, profiles));
+    const other = new BrowserDriver(() => launchBrowser(path, profiles, { thisComputer: true }));
     const session = await other.open("browser-1", "start");
     expect((await other.discover())[0]?.running).toBe(true);
     await session.close();
