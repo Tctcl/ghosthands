@@ -1,1 +1,12 @@
-pnpm typecheck && pnpm lint && pnpm test
+# Only .md counts as docs (docs/api/openapi.yaml is tested), so skip the gates
+# when every staged file ends in .md.
+gates() { pnpm typecheck && pnpm lint && pnpm test; }
+
+staged=$(git diff --cached --name-only --no-renames) || { gates; exit; }
+if [ -z "$staged" ]; then gates; exit; fi
+while IFS= read -r path; do
+  case "$path" in *.md) ;; *) gates; exit ;; esac
+done <<EOF
+$staged
+EOF
+echo "Only Markdown is staged: skipping typecheck, lint and tests."

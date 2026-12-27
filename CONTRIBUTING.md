@@ -27,7 +27,8 @@ pnpm test
 pnpm build
 ```
 
-The pre-commit hook runs `typecheck`, `lint` and `test`. CI runs all four
+The pre-commit hook runs `typecheck`, `lint` and `test`, except when every
+staged file is Markdown (`.md`), in which case it skips them. CI runs all four
 gates on every pull request.
 
 ## Code and design
