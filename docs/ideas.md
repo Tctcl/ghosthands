@@ -42,6 +42,9 @@ Gain and effort: S, M, L. "Sure" says how good the evidence is: measured, seen e
 
 | Idea | Gain | Effort | Learned from |
 | --- | --- | --- | --- |
+| Agents say what they want, Ghosthands does the steps: known ways first | L | M | [Outcomes](design/outcomes.md) |
+| A small local model picks the next step from a list, and hands back when stuck | L | M | [ScopeAct](https://arxiv.org/abs/2609.30186) |
+| Remember steps that worked and repeat them after checking the screen | L | M | [MobiMem](https://arxiv.org/abs/2512.15784) |
 | Server, worker and app as separate parts | L | L | [OpenClaw](https://docs.openclaw.ai/concepts/architecture), [UFO³](https://arxiv.org/abs/2511.11332) |
 | Workers on several machines, paired once, each with its own key | L | L | OpenClaw, RustDesk |
 | Whatever is plugged into a worker is available: phones, a Switch | L | M | The driver runs where the cable is |
