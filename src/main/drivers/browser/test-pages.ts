@@ -1,5 +1,5 @@
 import { mkdtempSync, rmSync } from "node:fs";
-import { createServer, type Server } from "node:http";
+import { createServer, type IncomingMessage, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadConfig } from "../../config.js";
@@ -60,6 +60,10 @@ const PAGES: Record<string, string> = {
     <button style="top:300px" onclick="out.textContent='ok '+confirm('Show more?')">More</button>
     <button style="top:400px" onclick="out.textContent='next '+confirm('Pay now?')">Next</button>
     <p id="out" style="position:absolute;top:350px">nothing yet</p>`,
+  "/form-post": `<!doctype html><title>Post</title><form method="post" action="/posted"><label>Name <input name="name" value="Ada"></label><button>Send form</button></form>`,
+  "/fetch": `<!doctype html><title>Fetch form</title><form><label>Name <input name="name" value="Ada"></label><button>Send</button></form><p id="out">nothing yet</p><script>document.querySelector("form").onsubmit=(event)=>{event.preventDefault();fetch("/fetch-post",{method:"POST",body:"name="+encodeURIComponent(document.querySelector("input").value)}).then(()=>{out.textContent="sent"})}</script>`,
+  "/search": `<!doctype html><title>Search</title><h1>Search</h1><form method="get" action="/searched"><label>Search <input type="search" name="q" value="mugs"></label><label>Page <input name="page" value="2"></label><button>Find</button></form><script>document.querySelector("form").addEventListener("submit",()=>navigator.sendBeacon("/beacon","hit"))</script>`,
+  "/products": `<!doctype html><title>Products</title><h1>Products</h1><form method="post" action="/product"><input type="hidden" name="product_id" value="one"><label>Name <input name="name" value="Ada"></label><button>Add to cart</button></form><form method="post" action="/product"><input type="hidden" name="product_id" value="two"><label>Name <input name="name" value="Ada"></label><button>Add to cart</button></form>`,
   "/covered": `<!doctype html><button onclick="this.textContent='hit'">Under</button><div style="position:fixed;inset:0;background:#fff8"></div>`,
   "/late": `<!doctype html><p id="out">Loading</p><script>setTimeout(()=>{out.textContent='Order 17 is ready'},700)</script>`,
   "/long": `<!doctype html><title>Long</title>${Array.from({ length: 2000 }, (_, index) => `<p>Row ${index}</p>`).join("")}`,
@@ -78,14 +82,75 @@ const peer=new RTCPeerConnection({iceServers:all.map((host)=>({urls:"stun:"+host
 
 /** The hosts that requests came for. */
 export const asked: string[] = [];
+/** The bodies of the form posts that reached the test server. */
+export const posted: string[] = [];
+export const csrfPosts: string[] = [];
+export const fetchPosts: string[] = [];
+export const productPosts: string[] = [];
+export const searched: string[] = [];
+export const beacons: string[] = [];
+let csrfLoad = 0;
 let server: Server | undefined;
 export let port = 0;
 export const page = (name: string): string => `http://127.0.0.1:${port}${name}`;
+const readBody = (request: IncomingMessage): Promise<string> =>
+  new Promise((resolve) => {
+    let body = "";
+    request.on("data", (chunk) => (body += String(chunk)));
+    request.on("end", () => resolve(body));
+  });
 
 export async function startPages(): Promise<void> {
   server = createServer((request, response) => {
     const name = request.url ?? "/";
     asked.push(request.headers.host ?? "");
+    if (request.method === "POST" && ["/posted", "/csrf-post", "/fetch-post", "/product", "/beacon"].includes(name)) {
+      void (async () => {
+        const body = await readBody(request);
+        if (name === "/beacon") {
+          beacons.push(body);
+          response.writeHead(204).end();
+        } else if (name === "/posted") {
+          posted.push(body);
+          response.writeHead(303, { location: "/thanks" }).end();
+        } else if (name === "/csrf-post") {
+          csrfPosts.push(body);
+          response.writeHead(303, { location: "/saved" }).end();
+        } else if (name === "/fetch-post") {
+          fetchPosts.push(body);
+          response.writeHead(204).end();
+        } else {
+          productPosts.push(body);
+          response.writeHead(303, { location: "/saved" }).end();
+        }
+      })();
+      return;
+    }
+    if (name === "/csrf") {
+      csrfLoad += 1;
+      response.setHeader("content-type", "text/html; charset=utf-8");
+      response.end(
+        `<!doctype html><title>Csrf</title><form method="post" action="/csrf-post"><label>Name <input name="name" value="Ada"></label><input type="hidden" name="csrf_token" value="fresh-${csrfLoad}"><button>Send order</button></form>`,
+      );
+      return;
+    }
+    if (name === "/thanks") {
+      response.setHeader("content-type", "text/html; charset=utf-8");
+      response.end(`<!doctype html><title>Thanks</title><h1>Received ${posted.length}</h1>`);
+      return;
+    }
+    if (name === "/saved") {
+      response.setHeader("content-type", "text/html; charset=utf-8");
+      response.end("<!doctype html><title>Saved</title><h1>Saved</h1>");
+      return;
+    }
+    if (name.startsWith("/searched")) {
+      const found = new URL(name, "http://x").searchParams;
+      searched.push(`${found.get("q") ?? ""}:${found.get("page") ?? ""}`);
+      response.setHeader("content-type", "text/html; charset=utf-8");
+      response.end(`<!doctype html><title>Results</title><h1>Results ${searched.length}</h1>`);
+      return;
+    }
     if (name.startsWith("/to?")) {
       response.writeHead(302, { location: name.slice(4) }).end();
       return;

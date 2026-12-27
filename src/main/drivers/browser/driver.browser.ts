@@ -7,7 +7,7 @@ import { DriverHost, type ActionLogEntry, type HostRules } from "../host.js";
 import { BrowserDriver } from "./driver.js";
 import { launchBrowser } from "./launch.js";
 import type { BrowserSession } from "./session.js";
-import { asked, page, path, port, profiles, SECRET, startPages, stopPages } from "./test-pages.js";
+import { asked, csrfPosts, fetchPosts, page, path, port, posted, productPosts, profiles, searched, SECRET, startPages, stopPages } from "./test-pages.js";
 
 beforeAll(startPages);
 afterAll(stopPages);
@@ -152,6 +152,80 @@ describe("the managed browser", () => {
     now = await look();
     expect(now.text).toContain('"div"');
     expect(outcomes(await act({ do: "click", element: ref("Later") }))).toEqual(["failed"]);
+  });
+
+  it("doesn't send the same form with the same content twice unless asked to again", async () => {
+    const before = posted.length;
+    await go("/form-post");
+    expect(outcomes(await act({ do: "click", element: ref("Send form") }))).toEqual(["done"]);
+    expect(posted).toHaveLength(before + 1);
+    expect((await look()).text).toContain(`Received ${before + 1}`);
+    await go("/form-post");
+    const repeated = await act({ do: "click", element: ref("Send form") });
+    expect(outcomes(repeated)).toEqual(["refused"]);
+    expect(repeated.steps[0]?.message).toMatch(/already sent with the same content \d+ (?:second|seconds|minute|minutes) ago/);
+    expect(repeated.steps[0]?.message).toContain("again: true");
+    expect(posted).toHaveLength(before + 1);
+    now = await look();
+    expect(outcomes(await act({ do: "click", element: ref("Send form"), again: true }))).toEqual(["done"]);
+    expect(posted).toHaveLength(before + 2);
+    await go("/form-post");
+    await act({ do: "fill", element: ref("Name"), text: "Grace" });
+    expect(outcomes(await act({ do: "press", key: "Enter" }))).toEqual(["done"]);
+    expect(posted).toHaveLength(before + 3);
+    await go("/form-post");
+    await act({ do: "fill", element: ref("Name"), text: "Grace" });
+    expect(outcomes(await act({ do: "press", key: "Enter" }))).toEqual(["refused"]);
+    expect(posted).toHaveLength(before + 3);
+  });
+
+  it("still blocks a post form whose csrf value changes on every load", async () => {
+    const before = csrfPosts.length;
+    await go("/csrf");
+    expect(outcomes(await act({ do: "click", element: ref("Send order") }))).toEqual(["done"]);
+    expect(csrfPosts).toHaveLength(before + 1);
+    await go("/csrf");
+    const repeated = await act({ do: "click", element: ref("Send order") });
+    expect(outcomes(repeated)).toEqual(["refused"]);
+    expect(repeated.steps[0]?.message).toMatch(/already sent with the same content/);
+    expect(csrfPosts).toHaveLength(before + 1);
+  });
+
+  it("blocks a form without method that sends a fetch POST", async () => {
+    const before = fetchPosts.length;
+    await go("/fetch");
+    expect(outcomes(await act({ do: "click", element: ref("Send") }))).toEqual(["done"]);
+    expect(fetchPosts).toHaveLength(before + 1);
+    now = await look();
+    const repeated = await act({ do: "click", element: ref("Send") });
+    expect(outcomes(repeated)).toEqual(["refused"]);
+    expect(fetchPosts).toHaveLength(before + 1);
+  });
+
+  it("lets a GET search with sendBeacon analytics be repeated", async () => {
+    const before = searched.length;
+    await go("/search");
+    expect(outcomes(await act({ do: "click", element: ref("Find") }))).toEqual(["done"]);
+    expect(searched).toHaveLength(before + 1);
+    await go("/search");
+    expect(outcomes(await act({ do: "click", element: ref("Find") }))).toEqual(["done"]);
+    expect(searched).toHaveLength(before + 2);
+  });
+
+  it("allows two product forms that differ only by a hidden id", async () => {
+    const before = productPosts.length;
+    await go("/products");
+    const first = now.elements.filter((element) => element.role === "button" && element.name === "Add to cart");
+    expect(first).toHaveLength(2);
+    expect(outcomes(await act({ do: "click", element: first[0]?.ref ?? 0 }))).toEqual(["done"]);
+    expect(productPosts).toHaveLength(before + 1);
+    await go("/products");
+    const second = now.elements.filter((element) => element.role === "button" && element.name === "Add to cart");
+    expect(second).toHaveLength(2);
+    expect(outcomes(await act({ do: "click", element: second[1]?.ref ?? 0 }))).toEqual(["done"]);
+    expect(productPosts).toHaveLength(before + 2);
+    expect(productPosts.slice(before).join(" ")).toContain("product_id=one");
+    expect(productPosts.slice(before).join(" ")).toContain("product_id=two");
   });
 
   it("scrolls to a button and reaches into a frame from another site", async () => {

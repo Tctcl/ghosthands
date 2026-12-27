@@ -102,6 +102,10 @@ Set `GHOSTHANDS_MCP_URL` when Ghosthands uses another port.
   Risky steps are paying, deleting an account, wiping or flashing a device, deleting many things at once, changing
   passwords or security settings, posting publicly and messaging people. You can take each one off the list. See
   [Security](../security/) for what this can't promise.
+- **Browser forms.** Ghosthands remembers a salted hash in memory for each form a browser agent sends, per browser, and
+  refuses the same content again within 30 minutes; searches and GET forms are skipped. The agent is told how long ago
+  it was sent and to look at the page first, and can repeat the step with `again: true` to send it once more on purpose.
+  This applies at every level, including YOLO, and never blocks your own input.
 - **Permissions.** At the level Ask, granting happens per agent and per device, for **view** (screenshot, screen_state, ui_tree, find_element,
   wait_for_element, list_packages and logcat), **control** (input, launching apps, install_apk and clear_app_data) and a
   separate **clipboard** permission for reading and setting the phone's clipboard. A separate **files** permission covers

@@ -2,15 +2,21 @@ import { createServer, type IncomingMessage } from "node:http";
 import type { AddressInfo } from "node:net";
 
 /** Version of the pages and tasks. A change to either makes older results incomparable. */
-export const PAGES_VERSION = 1;
+export const PAGES_VERSION = 2;
 
 /** What the server saw in one run of one task. Results are read from here, never from what a tool says. */
 export interface Seen {
   readonly posts: { readonly what: string; readonly data: Readonly<Record<string, string>> }[];
+  /** How often each form or action reached the server. */
+  readonly counts: Readonly<Record<string, number>>;
   /** Set by the runner between two calls, to change the page behind the tool's back. */
   changed: boolean;
   /** The page has shown that change. */
   shown: boolean;
+}
+
+interface RunState extends Seen {
+  readonly counts: Record<string, number>;
 }
 
 export interface Pages {
@@ -87,13 +93,26 @@ async function body(request: IncomingMessage): Promise<Record<string, string>> {
   return Object.fromEntries(new URLSearchParams(text));
 }
 
-export async function startPages(options: { readonly feedback?: boolean } = {}): Promise<Pages> {
-  const runs = new Map<string, Seen>();
-  const seen = (run: string): Seen => {
-    const known = runs.get(run) ?? { posts: [], changed: false, shown: false };
+const escape = (text: string): string => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
+const receivedText = (state: Seen): string =>
+  state.posts
+    .map(({ what, data }, index) => {
+      const details = Object.entries(data)
+        .filter(([key]) => key !== "next")
+        .map(([key, value]) => `${key}: ${value}`)
+        .join(", ");
+      return `<p>Order ${index + 1} received: ${escape(what)}${details === "" ? "" : ` ${escape(details)}`}</p>`;
+    })
+    .join("");
+
+export async function startPages(options: { readonly feedback?: boolean; readonly forgetful?: boolean } = {}): Promise<Pages> {
+  const runs = new Map<string, RunState>();
+  const seen = (run: string): RunState => {
+    const known = runs.get(run) ?? { posts: [], counts: {}, changed: false, shown: false };
     runs.set(run, known);
     return known;
   };
+  const remember = options.forgetful !== true;
   let port = 0;
   const server = createServer((request, response) => {
     void (async () => {
@@ -104,6 +123,7 @@ export async function startPages(options: { readonly feedback?: boolean } = {}):
       if (page === "post") {
         const data = await body(request);
         state.posts.push({ what, data });
+        state.counts[what] = (state.counts[what] ?? 0) + 1;
         // A form goes on to a page, a script stays.
         if (request.headers["sec-fetch-mode"] === "navigate") response.writeHead(303, { location: `/${run}/${data["next"] ?? "thanks"}` }).end();
         else response.writeHead(204).end();
@@ -115,7 +135,11 @@ export async function startPages(options: { readonly feedback?: boolean } = {}):
       else if (page === "slow") setTimeout(() => send("text/html", slow), 800);
       else if (page === "frames") send("text/html", frames(`http://localhost:${port}/${run}/frame-check`));
       else if (page === "favicon.ico" || run === "favicon.ico") response.writeHead(404).end();
-      else send("text/html", PAGES[page] ?? html("Thanks", "<h1>Thank you</h1>"));
+      else {
+        const base = PAGES[page] ?? html("Thanks", "<h1>Thank you</h1>");
+        const shows = remember && (page in shop || page === "form" || !(page in PAGES));
+        send("text/html", shows ? base + receivedText(state) : base);
+      }
     })();
   });
   await new Promise<void>((resolve) => void server.listen(0, resolve));

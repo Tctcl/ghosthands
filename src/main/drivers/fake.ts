@@ -1,4 +1,4 @@
-import type { Action, ActionBatch, ActResult, Driver, Element, Observation, Session, StepResult, Target } from "./contract.js";
+import type { Action, ActionBatch, ActResult, Driver, Element, FormFact, FormSentEvidence, Observation, Session, StepResult, Target } from "./contract.js";
 
 /** Ways to break the contract, to prove that the conformance suite notices each of them. */
 export type Fault =
@@ -36,6 +36,12 @@ export class FakeDevice {
   /** Runs once while the next button is held down. */
   whilePressed: (() => void) | undefined;
   loseConnectionAfterInput = false;
+  /** The form a click or Enter would send, for tests of the form ledger. */
+  form: FormFact | undefined;
+  /** Whether that click or Enter really sends the form. */
+  sendsForm = false;
+  /** The evidence a send leaves. Defaults to a navigation. */
+  formEvidence: FormSentEvidence | undefined;
   private lastRef = 0;
 
   constructor(
@@ -131,8 +137,15 @@ class FakeSession implements Session {
         steps.push({ outcome: "stale", message: "This element changed. Look at the new state." });
         break;
       }
+      const form = action.do === "click" || action.do === "press" ? this.device.form : undefined;
       try {
-        const step = { index, ...(element === undefined ? {} : { element: this.shown(element) }), at: { x: 10, y: 10 }, around: this.text().split("\n") };
+        const step = {
+          index,
+          ...(element === undefined ? {} : { element: this.shown(element) }),
+          at: { x: 10, y: 10 },
+          around: this.text().split("\n"),
+          ...(form === undefined ? {} : { form }),
+        };
         await batch.onStep(step);
       } catch {
         if (!this.faults.has("ignores-refusal") && !this.faults.has("goes-on-after-pause")) {
@@ -156,7 +169,10 @@ class FakeSession implements Session {
           return { steps: [...steps, { outcome: this.faults.has("claims-done") ? "done" : "unknown" }] };
         }
       }
-      steps.push({ outcome: "done" });
+      const evidence = form !== undefined && this.device.sendsForm ? (this.device.formEvidence ?? "navigation") : undefined;
+      const result: StepResult = { outcome: "done", ...(evidence === undefined ? {} : { formSent: evidence }) };
+      steps.push(result);
+      batch.onResult?.(index, result);
       const more = index < batch.actions.length - 1;
       if (more && this.device.page !== page && action.expect !== "navigation" && !this.faults.has("goes-on-after-page-change")) {
         stopped = "The page changed, so the rest was not done.";

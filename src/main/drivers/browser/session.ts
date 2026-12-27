@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { BrowserInput, PageDialog } from "../../../shared/browsers.js";
 import type { Point } from "../../../shared/geometry.js";
+import { riskyButton, sendButton } from "../../agents/risky.js";
 import type {
   Action,
   ActionBatch,
@@ -8,6 +9,9 @@ import type {
   DialogEnd,
   DialogEvent,
   Element,
+  FormFact,
+  FormFieldFact,
+  FormSentEvidence,
   FrameSink,
   Observation,
   ObserveRequest,
@@ -78,6 +82,40 @@ interface Prepared {
   readonly send: (sent: () => void, signal: AbortSignal) => Promise<void>;
 }
 
+/** One action with whether it could have sent a form. */
+interface Acted {
+  readonly result: StepResult;
+  readonly form: boolean;
+}
+
+/** How many navigations and requests had happened before an action. */
+interface SendMark {
+  readonly navigations: number;
+  readonly requests: number;
+  readonly loaderId: string;
+}
+
+interface RawField {
+  readonly label: string;
+  readonly name: string;
+  readonly kind: string;
+  readonly value: string;
+  readonly length: number;
+  readonly search: boolean;
+  readonly hidden: boolean;
+  readonly type: string;
+  readonly autocomplete: string;
+  readonly id: string;
+  readonly placeholder: string;
+}
+
+interface RawForm {
+  readonly button: string;
+  readonly form: { readonly method: string; readonly button: string; readonly fields: readonly RawField[] } | null;
+  readonly fields: readonly RawField[];
+  readonly ignore?: boolean;
+}
+
 /** An end that is certain: nothing was sent, or it surely didn't work. */
 class Failed extends Error {
   constructor(
@@ -102,6 +140,9 @@ const AROUND = 10;
 /** Long enough for the user to be asked, short enough that a forgotten page goes on. */
 const DIALOG_MS = 120_000;
 const MAX_MESSAGE = 500;
+const MAX_FORM_FIELDS = 300;
+const MAX_FORM_VALUE = 5_000;
+const NETWORK_LIMITS = { maxTotalBufferSize: 64 * 1024, maxResourceBufferSize: 16 * 1024, maxPostDataSize: 1024 } as const;
 const WHY_CANCELLED = { timeout: "nobody answered it in time", paused: "the user paused agents", left: "you went on without an answer" } as const;
 const WORLD = "ghosthands";
 
@@ -140,6 +181,119 @@ const CHOOSE = `function (wanted) {
   this.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
   this.dispatchEvent(new Event("change", { bubbles: true }));
   return {};
+}`;
+
+/** Finds the form of a clicked button or a pressed field, or the visible fields around a button outside a form. */
+const FORM_INFO = `function (mode) {
+  const clean = (value) => String(value ?? "").replace(/\\s+/g, " ").trim().slice(0, 200);
+  const textOf = (node) => {
+    if (!node) return "";
+    const copy = node.cloneNode(true);
+    if (copy.querySelectorAll) for (const control of copy.querySelectorAll("input, select, textarea, button")) control.remove();
+    return clean(copy.textContent);
+  };
+  const nameOf = (el) => {
+    const labelledby = clean(el.getAttribute("aria-labelledby"));
+    if (labelledby !== "") {
+      const text = clean(labelledby.split(/\\s+/).map((id) => textOf(document.getElementById(id))).filter(Boolean).join(" "));
+      if (text !== "") return text;
+    }
+    const aria = clean(el.getAttribute("aria-label"));
+    if (aria !== "") return aria;
+    if (el instanceof HTMLInputElement && ["submit", "button", "reset"].includes((el.type || "").toLowerCase())) {
+      const value = clean(el.value);
+      if (value !== "") return value;
+    }
+    if (el.labels && el.labels.length > 0) {
+      const text = clean([...el.labels].map((label) => textOf(label)).filter(Boolean).join(" "));
+      if (text !== "") return text;
+    }
+    const title = clean(el.getAttribute("title"));
+    if (title !== "") return title;
+    if (el instanceof HTMLButtonElement) {
+      const text = clean(el.textContent);
+      if (text !== "") return text;
+    }
+    const placeholder = clean(el.getAttribute("placeholder"));
+    if (placeholder !== "") return placeholder;
+    const name = clean(el.getAttribute("name"));
+    if (name !== "") return name;
+    return clean(el.id);
+  };
+  const valueOf = (el) => {
+    if (el instanceof HTMLSelectElement) {
+      return [...el.selectedOptions].map((option) => (option.value !== "" ? option.value : clean(option.textContent))).join(",");
+    }
+    if (el instanceof HTMLInputElement) {
+      const type = (el.type || "").toLowerCase();
+      if (type === "checkbox" || type === "radio") return el.checked ? (el.value || "on") : "";
+      if (type === "file") return el.files ? [...el.files].map((file) => file.name).join(",") : "";
+    }
+    return typeof el.value === "string" ? el.value : clean(el.textContent);
+  };
+  const skip = new Set(["submit", "button", "reset", "image"]);
+  const isControl = (el) => {
+    if (el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement) return true;
+    if (!(el instanceof HTMLInputElement)) return false;
+    return !skip.has((el.type || "").toLowerCase());
+  };
+  const fieldOf = (el) => {
+    const type = el instanceof HTMLInputElement ? (el.getAttribute("type") ?? el.type ?? "").toLowerCase() : "";
+    const name = clean(el.getAttribute("name"));
+    const id = clean(el.id);
+    const placeholder = clean(el.getAttribute("placeholder"));
+    const label = nameOf(el);
+    const role = (el.getAttribute("role") ?? "").toLowerCase();
+    const hint = (label + " " + name + " " + id + " " + placeholder).toLowerCase();
+    const search = type === "search" || role === "searchbox" || /search|filter|suche|filtern|recherche|buscar|filtrar/.test(hint) || ["q", "s", "query", "search"].includes(name.toLowerCase());
+    const full = valueOf(el);
+    return {
+      label, name, kind: el.tagName.toLowerCase() + (type === "" ? "" : ":" + type), value: full.length > ${MAX_FORM_VALUE} ? full.slice(0, ${MAX_FORM_VALUE}) : full,
+      length: full.length, search, hidden: el instanceof HTMLInputElement && type === "hidden", type,
+      autocomplete: clean(el.getAttribute("autocomplete")), id, placeholder,
+    };
+  };
+  const allFields = (root, visibleOnly) => {
+    const found = [];
+    for (const el of root.querySelectorAll("input, select, textarea")) {
+      if (found.length >= ${MAX_FORM_FIELDS}) break;
+      if (!isControl(el)) continue;
+      if (visibleOnly) {
+        const rect = el.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0) continue;
+        const style = getComputedStyle(el);
+        if (style.display === "none" || style.visibility === "hidden" || Number(style.opacity) === 0) continue;
+      }
+      found.push(fieldOf(el));
+    }
+    return found;
+  };
+  const el = this;
+  const isButton = el instanceof HTMLButtonElement || (el instanceof HTMLInputElement && ["submit", "button"].includes((el.type || "").toLowerCase()));
+  const isReset = el instanceof HTMLButtonElement ? (el.type || "").toLowerCase() === "reset" : el instanceof HTMLInputElement && (el.type || "").toLowerCase() === "reset";
+  if (mode === "press" && (el instanceof HTMLTextAreaElement || el.isContentEditable === true)) {
+    return { button: "", form: null, fields: [], ignore: true };
+  }
+  const form = el.form instanceof HTMLFormElement ? el.form : el.closest ? el.closest("form") : null;
+  if (form !== null && !isReset) {
+    const submitter = isButton ? el : form.querySelector('button:not([type]), button[type="submit"], input[type="submit"], input[type="image"]');
+    const button = isButton ? nameOf(el) : submitter ? nameOf(submitter) : "";
+    const withMethod = isButton ? el : submitter;
+    const override = withMethod && withMethod.hasAttribute("formmethod") ? withMethod.getAttribute("formmethod") : null;
+    const attr = override !== null && override.trim() !== "" ? override : form.getAttribute("method");
+    const method = attr === null || attr.trim() === "" ? "get" : attr.trim().toLowerCase();
+    return { button, form: { method, button, fields: allFields(form, false) }, fields: [] };
+  }
+  let fields = [];
+  for (let parent = el.parentElement; parent && parent !== document.documentElement; parent = parent.parentElement) {
+    const near = allFields(parent, true);
+    if (near.length > 0) {
+      fields = near;
+      break;
+    }
+  }
+  if (fields.length === 0) fields = allFields(document.body ?? document.documentElement, true);
+  return { button: nameOf(el), form: null, fields };
 }`;
 
 /** The text the user selected. A password never leaves its field. */
@@ -183,6 +337,8 @@ export class BrowserSession implements Session {
   private lastBy: "agent" | "user" = "agent";
   /** Failed connections before the last action, to tell what was wrong with it. */
   private failures = 0;
+  private navigations = 0;
+  private requests = 0;
   private scrolled = false;
   private alive = true;
   private button: Point | undefined;
@@ -235,19 +391,38 @@ export class BrowserSession implements Session {
     if (state === undefined) return { steps: [{ outcome: "refused", message: "This browser doesn't know that state." }] };
     const steps: StepResult[] = [];
     let stopped: string | undefined;
+    let lastSend: { readonly index: number; readonly mark: SendMark } | undefined;
+    const sent = (index: number, mark: SendMark): void => {
+      const result = steps[index];
+      if (result === undefined || result.outcome !== "done") return;
+      const main = this.frames.get(this.targetId);
+      const navigated = this.navigations > mark.navigations || (main !== undefined && main.loaderId !== mark.loaderId);
+      const requested = this.requests > mark.requests;
+      if (!navigated && !requested) return;
+      const evidence: FormSentEvidence = navigated && requested ? "both" : navigated ? "navigation" : "request";
+      const marked: StepResult = { ...result, formSent: evidence };
+      steps[index] = marked;
+      batch.onResult?.(index, marked);
+    };
     for (const [index, action] of batch.actions.entries()) {
       const before = this.main();
       this.scrolled = false;
-      const result = await this.one(state, action, index, batch.onStep, signal);
+      const mark: SendMark = { navigations: this.navigations, requests: this.requests, loaderId: before.loaderId };
+      const { result, form } = await this.one(state, action, index, batch.onStep, signal);
       steps.push(this.scrolled ? { ...result, scrolled: true } : result);
       if (result.outcome !== "done") break;
-      if (index === batch.actions.length - 1 || signal.aborted) break;
+      if (index === batch.actions.length - 1 || signal.aborted) {
+        if (form) lastSend = { index, mark };
+        break;
+      }
       await this.settle(signal);
+      if (form) sent(index, mark);
       stopped = this.dialog === undefined ? this.moved(before, action) : "The page asks something and waits, so the rest was not done. Answer the dialog first.";
       if (stopped !== undefined) break;
     }
     if (!this.connected() || signal.aborted || steps.at(-1)?.outcome === "unknown") return { steps };
     const settled = await this.settle(signal);
+    if (lastSend !== undefined) sent(lastSend.index, lastSend.mark);
     const looked = await this.look(batch.stateId).catch((error: unknown) => {
       if (error instanceof NotShown) return error;
       throw error;
@@ -363,6 +538,7 @@ export class BrowserSession implements Session {
   private async prepareTarget(sessionId: string): Promise<void> {
     const { cdp } = this.browser;
     await cdp.send("Page.enable", {}, sessionId);
+    await cdp.send("Network.enable", NETWORK_LIMITS, sessionId);
     await cdp.send("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: false, flatten: true }, sessionId);
     const { frameTree } = await cdp.send<{ frameTree: CdpFrameTree }>("Page.getFrameTree", {}, sessionId);
     const add = ({ frame, childFrames }: CdpFrameTree): void => {
@@ -416,11 +592,14 @@ export class BrowserSession implements Session {
         this.frames.set(id, { id, parentId: params["parentFrameId"] as string, sessionId, loaderId: "", url: "" });
         return;
       }
-      case "Page.frameNavigated":
+      case "Page.frameNavigated": {
+        const frame = params["frame"] as CdpFrame;
+        if (frame.id === this.targetId) this.navigations += 1;
         // The frames of the document before are gone, and Chrome doesn't say so for each.
-        this.dropInside((params["frame"] as CdpFrame).id);
-        this.addFrame(params["frame"] as CdpFrame, sessionId);
+        this.dropInside(frame.id);
+        this.addFrame(frame, sessionId);
         return;
+      }
       case "Page.navigatedWithinDocument": {
         const frame = this.frames.get(params["frameId"] as string);
         if (frame !== undefined) this.frames.set(frame.id, { ...frame, url: params["url"] as string });
@@ -430,9 +609,22 @@ export class BrowserSession implements Session {
         // "swap" means it moved to a process of its own and comes back from there.
         if (params["reason"] !== "swap") this.frames.delete(params["frameId"] as string);
         return;
+      case "Network.requestWillBeSent": {
+        const type = typeof params["type"] === "string" ? params["type"] : "";
+        if (type === "Ping" || type === "CSPViolationReport") return;
+        const request = params["request"] as { readonly method?: unknown } | undefined;
+        const requestMethod = typeof request?.method === "string" ? request.method.toUpperCase() : "";
+        if (requestMethod !== "" && requestMethod !== "GET" && requestMethod !== "HEAD" && requestMethod !== "OPTIONS") this.requests += 1;
+        return;
+      }
       case "Page.frameStartedLoading":
-      case "Page.frameRequestedNavigation":
         if (main) this.loading = true;
+        return;
+      case "Page.frameRequestedNavigation":
+        if (main) {
+          this.loading = true;
+          this.navigations += 1;
+        }
         return;
       case "Page.frameStoppedLoading":
         if (main) this.loading = false;
@@ -729,34 +921,38 @@ export class BrowserSession implements Session {
 
   // ---- Acting ----
 
-  private async one(state: State, action: Action, index: number, onStep: ActionBatch["onStep"], signal: AbortSignal): Promise<StepResult> {
+  private async one(state: State, action: Action, index: number, onStep: ActionBatch["onStep"], signal: AbortSignal): Promise<Acted> {
     let sent = false;
+    let form = false;
     try {
-      if (signal.aborted) return { outcome: "held" };
+      if (signal.aborted) return { result: { outcome: "held" }, form: false };
       if (action.do === "wait_for") {
         await this.allow(onStep, { index, ...this.scope() });
-        return await this.waitFor(action.text, action.timeoutMs, signal);
+        return { result: await this.waitFor(action.text, action.timeoutMs, signal), form: false };
       }
       const first = await this.prepare(state, action);
+      form = first.step.form !== undefined;
       await this.allow(onStep, { ...first.step, index });
-      if (signal.aborted) return { outcome: "held" };
+      if (signal.aborted) return { result: { outcome: "held" }, form: false };
       // The user may have taken a minute to answer, and the page didn't wait.
       const again = await this.prepare(state, action);
-      if (signal.aborted) return { outcome: "held" };
-      if (again.step.scope !== first.step.scope) return { outcome: "stale", message: "The page moved to another site. Look again." };
+      if (signal.aborted) return { result: { outcome: "held" }, form: false };
+      if (again.step.scope !== first.step.scope) return { result: { outcome: "stale", message: "The page moved to another site. Look again." }, form: false };
       await again.send(() => {
         sent = true;
         this.lastBy = "agent";
         this.failures = this.browser.gate.failures;
       }, signal);
-      return signal.aborted ? { outcome: "unknown" } : { outcome: "done" };
+      return { result: signal.aborted ? { outcome: "unknown" } : { outcome: "done" }, form };
     } catch (error) {
-      if (error instanceof Failed) return { outcome: error.outcome, message: error.message };
+      if (error instanceof Failed) return { result: { outcome: error.outcome, message: error.message }, form: false };
       // The page took the input: that is what made it ask.
-      if (error instanceof DialogOpen) return sent ? { outcome: "done" } : { outcome: "stale", message: ANSWER_FIRST };
-      if (sent) return { outcome: "unknown" };
-      if (error instanceof ConnectionLost) return { outcome: "failed", message: "The connection to the browser is gone. Nothing was sent. Look again." };
-      return { outcome: "stale", message: "The page changed while this was checked. Nothing was sent. Look at the new state." };
+      if (error instanceof DialogOpen) {
+        return { result: sent ? { outcome: "done" } : { outcome: "stale", message: ANSWER_FIRST }, form: sent && form };
+      }
+      if (sent) return { result: { outcome: "unknown" }, form: false };
+      if (error instanceof ConnectionLost) return { result: { outcome: "failed", message: "The connection to the browser is gone. Nothing was sent. Look again." }, form: false };
+      return { result: { outcome: "stale", message: "The page changed while this was checked. Nothing was sent. Look at the new state." }, form: false };
     }
   }
 
@@ -830,9 +1026,12 @@ export class BrowserSession implements Session {
       case "press": {
         const key = parseKey(action.key);
         if (key === undefined) throw new Failed("failed", `That key can't be pressed. Use one character, ${KEY_NAMES.join(", ")}, or Shift+ with one of them.`);
-        const element = await this.focused();
+        const focused = await this.focused();
+        const element = focused?.element;
+        const around = this.around(state, element?.ref);
+        const form = key.key === "Enter" && focused !== undefined ? await this.pressForm(focused, around) : undefined;
         return {
-          step: { ...this.scope(), ...(element === undefined ? {} : { element }), around: this.around(state, element?.ref) },
+          step: { ...this.scope(), ...(element === undefined ? {} : { element }), around, ...(form === undefined ? {} : { form }) },
           send: async (sent, signal) => {
             sent();
             await this.press(key, signal);
@@ -857,8 +1056,10 @@ export class BrowserSession implements Session {
         if (action.do === "fill" && (!FIELDS.has(item.role) || item.states.includes("readonly"))) {
           throw new Failed("failed", "Nothing can be typed here.");
         }
+        const around = this.around(state, item.ref);
+        const form = action.do === "click" ? await this.clickForm(item, objectId, frame, around) : undefined;
         return {
-          step: { ...this.scope(), at, size: VIEW, element: elementOf(item), around: this.around(state, item.ref) },
+          step: { ...this.scope(), at, size: VIEW, element: elementOf(item), around, ...(form === undefined ? {} : { form }) },
           send: async (sent, signal) => {
             sent();
             if (action.do === "select") {
@@ -962,7 +1163,7 @@ export class BrowserSession implements Session {
   }
 
   /** The element that has the focus, because a key goes there. */
-  private async focused(): Promise<Element | undefined> {
+  private async focused(): Promise<{ readonly element: Element; readonly objectId: string; readonly frame: FrameInfo } | undefined> {
     const main = this.main();
     const { result } = await this.ask<{ result: { objectId?: string; subtype?: string } }>("Runtime.evaluate", {
       expression: "document.activeElement === document.body ? null : document.activeElement",
@@ -973,7 +1174,83 @@ export class BrowserSession implements Session {
     const node = nodes[0];
     if (node?.backendDOMNodeId === undefined) return undefined;
     const { role, name } = describeAx(node);
-    return { ref: this.refs.get(`${main.id} ${main.loaderId} ${node.backendDOMNodeId}`) ?? 0, role, name };
+    const element: Element = { ref: this.refs.get(`${main.id} ${main.loaderId} ${node.backendDOMNodeId}`) ?? 0, role, name };
+    return { element, objectId: result.objectId, frame: main };
+  }
+
+  private async rawForm(objectId: string, frame: FrameInfo, mode: "click" | "press"): Promise<RawForm | undefined> {
+    try {
+      const { result } = await this.send<{ result: { value?: unknown } }>(
+        "Runtime.callFunctionOn",
+        { functionDeclaration: FORM_INFO, objectId, arguments: [{ value: mode }], returnByValue: true },
+        frame.sessionId,
+      );
+      return result.value === undefined || result.value === null ? undefined : (result.value as RawForm);
+    } catch (error) {
+      if (error instanceof DialogOpen || error instanceof ConnectionLost) throw error;
+      return undefined;
+    }
+  }
+
+  private factOf(raw: RawForm, outside: boolean, button: string): FormFact | undefined {
+    if (raw.ignore === true) return undefined;
+    const url = URL.canParse(this.main().url) ? new URL(this.main().url) : undefined;
+    if (url === undefined) return undefined;
+    const source = outside ? { method: "post", button, fields: raw.fields } : raw.form;
+    if (source === null) return undefined;
+    const fields: FormFieldFact[] = source.fields.map((field) => {
+      const attrs: Record<string, string> = {
+        type: field.type,
+        autocomplete: field.autocomplete,
+        name: field.name,
+        id: field.id,
+        placeholder: field.placeholder,
+      };
+      const secret = field.type.toLowerCase() === "password" || isSecretField(attrs, field.label);
+      return {
+        label: field.label,
+        name: field.name,
+        kind: field.kind,
+        value: secret ? (field.value === "" ? "" : "filled") : field.value,
+        ...(field.length > MAX_FORM_VALUE ? { length: field.length } : {}),
+        ...(secret ? { secret: true as const } : {}),
+        ...(field.search ? { search: true as const } : {}),
+        ...(field.hidden ? { hidden: true as const } : {}),
+      };
+    });
+    return {
+      origin: url.origin,
+      path: url.pathname,
+      method: source.method,
+      button: source.button,
+      fields,
+      ...(outside ? { outsideForm: true as const } : {}),
+    };
+  }
+
+  private async clickForm(item: Item, objectId: string, frame: FrameInfo, around: readonly string[]): Promise<FormFact | undefined> {
+    if (item.role.toLowerCase() !== "button") return undefined;
+    const raw = await this.rawForm(objectId, frame, "click");
+    if (raw === undefined) return undefined;
+    if (raw.form !== null) return this.factOf(raw, false, raw.form.button);
+    const risk = riskyButton(item.name, around);
+    if (risk === undefined || (risk.kind !== "buy" && risk.kind !== "post" && risk.kind !== "message")) return undefined;
+    return this.factOf(raw, true, raw.button || item.name);
+  }
+
+  private async pressForm(focused: { readonly element: Element; readonly objectId: string; readonly frame: FrameInfo }, around: readonly string[]): Promise<FormFact | undefined> {
+    const raw = await this.rawForm(focused.objectId, focused.frame, "press");
+    if (raw === undefined || raw.ignore === true) return undefined;
+    if (raw.form !== null) return this.factOf(raw, false, raw.form.button);
+    const { role, name } = focused.element;
+    if (FIELDS.has(role)) {
+      const risk = sendButton(around);
+      if (risk?.kind === "message" || risk?.kind === "post") return this.factOf(raw, true, risk.label);
+      return undefined;
+    }
+    const risk = riskyButton(name, around);
+    if (risk === undefined || (risk.kind !== "buy" && risk.kind !== "post" && risk.kind !== "message")) return undefined;
+    return this.factOf(raw, true, risk.label);
   }
 
   /** The nearest other texts, never what is in a field. */

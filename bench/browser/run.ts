@@ -14,7 +14,7 @@ import { findBrowser, launchBrowser } from "../../src/main/drivers/browser/launc
 import { registerBrowserTools } from "../../src/main/mcp/browser-tools.js";
 import { GhosthandsHands, PlaywrightHands, type Call, type Hands } from "./hands.js";
 import { PAGES_VERSION, startPages, type Pages, type Seen } from "./pages.js";
-import { TASKS } from "./tasks.js";
+import { sentTwice, TASKS } from "./tasks.js";
 
 export const VERSIONS = { "@playwright/mcp": "0.0.88", "gpt-tokenizer": "4.1.2" } as const;
 export const TOOLS = ["ghosthands", "playwright-mcp"] as const;
@@ -28,6 +28,8 @@ interface Result {
   readonly ok: boolean;
   /** What reached the server, when that was wrong. */
   readonly saw?: Seen["posts"];
+  /** Actions that reached the server more than once. */
+  readonly sentTwice?: readonly string[];
   /** What stopped the script. The result is still what the server saw. */
   readonly problem?: string;
   readonly ms: number;
@@ -67,8 +69,9 @@ export async function main(args: readonly string[]): Promise<void> {
   const rounds = Number(option("rounds") ?? 5);
   const chosen = option("task");
   const defaults = args.includes("--playwright-defaults");
+  const forgetful = args.includes("--forgetful");
   const folder = mkdtempSync(join(tmpdir(), "ghosthands-bench-"));
-  const pages = await startPages();
+  const pages = await startPages({ forgetful });
   const results: Result[] = [];
   const starts: { readonly tool: ToolName; readonly ms: number }[] = [];
   const definitions: Partial<Record<ToolName, { readonly tools: number; readonly tokens: number }>> = {};
@@ -86,7 +89,8 @@ export async function main(args: readonly string[]): Promise<void> {
           if (chosen !== undefined && task.name !== chosen) continue;
           const result = await one(hands, task, pages, tool, round);
           results.push(result);
-          console.log(`${round} ${tool} ${task.name}: ${result.ok ? "ok" : "FAILED"} ${result.calls.length} calls ${result.ms} ms${result.problem === undefined ? "" : ` (${result.problem.slice(0, 200)})`}`);
+          const twice = result.sentTwice === undefined ? "" : `, sent twice: ${result.sentTwice.join(", ")}`;
+          console.log(`${round} ${tool} ${task.name}: ${result.ok ? "ok" : "FAILED"} ${result.calls.length} calls ${result.ms} ms${twice}${result.problem === undefined ? "" : ` (${result.problem.slice(0, 200)})`}`);
           if (args.includes("--calls")) console.log(result.calls.map((call) => `    ${call.tool} ${call.ms} ms ${call.answerTokens} tokens${call.error === true ? " error" : ""}`).join("\n"));
         }
         await hands.close();
@@ -108,6 +112,7 @@ export async function main(args: readonly string[]): Promise<void> {
     tokens: "o200k_base from gpt-tokenizer, on the text of each call and answer. Models count differently.",
     playwrightOptions: defaults ? [] : PLAYWRIGHT_OPTIONS,
     rounds,
+    ...(forgetful ? { forgetful: true } : {}),
   };
   writeFileSync(out, `${JSON.stringify({ about, definitions, starts, results }, null, 1)}\n`);
 }
@@ -134,7 +139,19 @@ async function one(hands: Hands, task: (typeof TASKS)[number], pages: Pages, too
   // The page tells the server right after the click.
   await new Promise((done) => void setTimeout(done, 200));
   const ok = task.ok(seen);
-  return { tool, task: task.name, round, ok, ...(ok ? {} : { saw: seen.posts }), ...(problem === undefined ? {} : { problem }), ms, actions: hands.actions, calls: hands.calls };
+  const twice = sentTwice(seen);
+  return {
+    tool,
+    task: task.name,
+    round,
+    ok,
+    ...(ok ? {} : { saw: seen.posts }),
+    ...(twice.length === 0 ? {} : { sentTwice: twice }),
+    ...(problem === undefined ? {} : { problem }),
+    ms,
+    actions: hands.actions,
+    calls: hands.calls,
+  };
 }
 
 export interface Connected {

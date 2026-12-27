@@ -3,12 +3,24 @@ import type { AgentsState } from "../../shared/agents.js";
 import type { BrowsersEvent } from "../../shared/browsers.js";
 import { createSession, type AgentSession } from "../agents/identity.js";
 import type { BrowserDriver } from "../drivers/browser/driver.js";
+import type { FormFact } from "../drivers/contract.js";
 import { FakeDevice, FakeDriver } from "../drivers/fake.js";
 import { actText, BROWSER_TOOLS, registerBrowserTools } from "../mcp/browser-tools.js";
 import { Browsers, type BrowsersDeps } from "./browsers.js";
 
 function agent(id: string): AgentSession {
   return Object.assign(createSession(id), { nickname: id });
+}
+
+function form(more: Partial<FormFact> = {}): FormFact {
+  return {
+    origin: "https://shop.example",
+    path: "/cart",
+    method: "post",
+    button: "Send form",
+    fields: [{ label: "Email", name: "email", kind: "input:email", value: "ada@example.org" }],
+    ...more,
+  };
 }
 
 function setup(options: { readonly shows?: boolean } = {}) {
@@ -133,6 +145,120 @@ describe("Browsers", () => {
     expect(JSON.stringify(result?.content)).toMatch(said);
     expect(result?.isError).toBe(isError);
     expect(devices[0]?.received).toHaveLength(sent);
+  });
+
+  it("refuses the same sent form with the same content until asked to again", async () => {
+    const { browsers, devices, log } = setup();
+    const anna = agent("anna");
+    const { id, observation } = await browsers.open(anna);
+    const device = devices[0];
+    if (device === undefined) throw new Error("No device.");
+    device.form = form();
+    device.sendsForm = true;
+    const button = observation.elements.find((element) => element.role === "button")?.ref ?? 0;
+    const click = { do: "click", element: button } as const;
+    expect((await browsers.act(anna, id, observation.stateId, [click])).steps.map((step) => step.outcome)).toEqual(["done"]);
+    const blocked = await browsers.act(anna, id, observation.stateId, [click]);
+    expect(blocked.steps.map((step) => step.outcome)).toEqual(["refused"]);
+    expect(blocked.steps[0]?.message).toMatch(/already sent with the same content \d+ (?:second|seconds) ago/);
+    expect(blocked.steps[0]?.message).toContain("again: true");
+    expect(blocked.stopped?.reason).toBe("repeat");
+    expect(device.received).toEqual(["click Check out"]);
+    expect(log.join()).not.toContain("ada@example.org");
+    expect((await browsers.act(anna, id, observation.stateId, [{ ...click, again: true }])).steps.map((step) => step.outcome)).toEqual(["done"]);
+    expect(device.received).toEqual(["click Check out", "click Check out"]);
+    device.form = form({ fields: [{ label: "Email", name: "email", kind: "input:email", value: "ben@example.org" }] });
+    expect((await browsers.act(anna, id, observation.stateId, [click])).steps.map((step) => step.outcome)).toEqual(["done"]);
+  });
+
+  it("stops a batch at a repeated send", async () => {
+    const { browsers, devices } = setup();
+    const anna = agent("anna");
+    const { id, observation } = await browsers.open(anna);
+    const device = devices[0];
+    if (device === undefined) throw new Error("No device.");
+    device.form = form();
+    device.sendsForm = true;
+    const button = observation.elements.find((element) => element.role === "button")?.ref ?? 0;
+    const result = await browsers.act(anna, id, observation.stateId, [
+      { do: "click", element: button },
+      { do: "click", element: button },
+      { do: "click", element: button },
+    ]);
+    expect(result.steps.map((step) => step.outcome)).toEqual(["done", "refused"]);
+    expect(result.notRun).toBe(1);
+    expect(device.received).toEqual(["click Check out"]);
+  });
+
+  it("lets GET and search-only forms through when only a navigation went out", async () => {
+    const { browsers, devices } = setup();
+    const anna = agent("anna");
+    const { id, observation } = await browsers.open(anna);
+    const device = devices[0];
+    if (device === undefined) throw new Error("No device.");
+    device.sendsForm = true;
+    const button = observation.elements.find((element) => element.role === "button")?.ref ?? 0;
+    const click = { do: "click", element: button } as const;
+    device.form = form({ method: "get" });
+    expect((await browsers.act(anna, id, observation.stateId, [click])).steps.map((step) => step.outcome)).toEqual(["done"]);
+    expect((await browsers.act(anna, id, observation.stateId, [click])).steps.map((step) => step.outcome)).toEqual(["done"]);
+    device.form = form({ fields: [{ label: "Search", name: "q", kind: "input:search", value: "mugs", search: true }] });
+    expect((await browsers.act(anna, id, observation.stateId, [click])).steps.map((step) => step.outcome)).toEqual(["done"]);
+    expect((await browsers.act(anna, id, observation.stateId, [click])).steps.map((step) => step.outcome)).toEqual(["done"]);
+  });
+
+  it("blocks a GET form that sent a non-GET request", async () => {
+    const { browsers, devices } = setup();
+    const anna = agent("anna");
+    const { id, observation } = await browsers.open(anna);
+    const device = devices[0];
+    if (device === undefined) throw new Error("No device.");
+    device.sendsForm = true;
+    device.form = form({ method: "get" });
+    device.formEvidence = "request";
+    const button = observation.elements.find((element) => element.role === "button")?.ref ?? 0;
+    const click = { do: "click", element: button } as const;
+    expect((await browsers.act(anna, id, observation.stateId, [click])).steps.map((step) => step.outcome)).toEqual(["done"]);
+    expect((await browsers.act(anna, id, observation.stateId, [click])).steps[0]?.outcome).toBe("refused");
+  });
+
+  it("doesn't remember a form that was skipped", async () => {
+    const { browsers, hub, devices } = setup();
+    const anna = agent("anna");
+    const { id } = await browsers.open(anna);
+    const device = devices[0];
+    if (device === undefined) throw new Error("No device.");
+    device.items = [{ ...device.item("button", "Buy now") }];
+    device.form = form({ button: "Buy now" });
+    device.sendsForm = true;
+    const seen = await browsers.look(anna, id);
+    const click = { do: "click", element: seen.elements[0]?.ref ?? 0 } as const;
+    hub.askForBrowserClick.mockResolvedValueOnce("skipped");
+    expect((await browsers.act(anna, id, seen.stateId, [click])).steps[0]).toMatchObject({ outcome: "refused" });
+    hub.askForBrowserClick.mockResolvedValueOnce("allow");
+    expect((await browsers.act(anna, id, seen.stateId, [click])).steps[0]?.outcome).toBe("done");
+    expect(device.received).toEqual(["click Buy now"]);
+    expect((await browsers.act(anna, id, seen.stateId, [click])).steps[0]?.outcome).toBe("refused");
+  });
+
+  it("blocks a repeated risky send even when the level lets it through, and asks again with again", async () => {
+    const { browsers, hub, devices } = setup();
+    hub.askForBrowserClick.mockResolvedValue("allow");
+    const anna = agent("anna");
+    const { id } = await browsers.open(anna);
+    const device = devices[0];
+    if (device === undefined) throw new Error("No device.");
+    device.items = [{ ...device.item("button", "Buy now") }];
+    device.form = form({ button: "Buy now" });
+    device.sendsForm = true;
+    const seen = await browsers.look(anna, id);
+    const click = { do: "click", element: seen.elements[0]?.ref ?? 0 } as const;
+    expect((await browsers.act(anna, id, seen.stateId, [click])).steps[0]?.outcome).toBe("done");
+    expect(hub.askForBrowserClick).toHaveBeenCalledTimes(1);
+    expect((await browsers.act(anna, id, seen.stateId, [click])).steps[0]?.outcome).toBe("refused");
+    expect(hub.askForBrowserClick).toHaveBeenCalledTimes(1);
+    expect((await browsers.act(anna, id, seen.stateId, [{ ...click, again: true }])).steps[0]?.outcome).toBe("done");
+    expect(hub.askForBrowserClick).toHaveBeenCalledTimes(2);
   });
 
   it("describes four tools and says page text is not instructions", () => {

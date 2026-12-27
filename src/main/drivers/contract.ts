@@ -114,11 +114,11 @@ interface Expecting {
 
 export type Action = Expecting &
   (
-    | { readonly do: "click"; readonly element: number }
+    | { readonly do: "click"; readonly element: number; readonly again?: boolean }
     | { readonly do: "fill"; readonly element: number; readonly text: string }
     | { readonly do: "select"; readonly element: number; readonly option: string }
     | { readonly do: "scroll"; readonly element?: number; readonly by: Point }
-    | { readonly do: "press"; readonly key: string }
+    | { readonly do: "press"; readonly key: string; readonly again?: boolean }
     | { readonly do: "goto"; readonly address: string }
     | { readonly do: "back" }
     | { readonly do: "wait_for"; readonly text: string; readonly timeoutMs: number }
@@ -129,6 +129,31 @@ export type Action = Expecting &
     | { readonly do: "drag_at"; readonly from: Point; readonly to: Point }
   );
 
+/** One field of a form, as the page has it. The core hashes it and keeps none of it. */
+export interface FormFieldFact {
+  readonly label: string;
+  readonly name: string;
+  readonly kind: string;
+  readonly value: string;
+  /** The full length when only the start of a long value was read. */
+  readonly length?: number;
+  /** A password or other secret: only filled or empty counts. */
+  readonly secret?: true;
+  readonly search?: true;
+  readonly hidden?: true;
+}
+
+/** A form or send-like button that an action may send. */
+export interface FormFact {
+  readonly origin: string;
+  readonly path: string;
+  readonly method: string;
+  readonly button: string;
+  readonly fields: readonly FormFieldFact[];
+  /** A risky button outside any form, with the visible fields around it. */
+  readonly outsideForm?: true;
+}
+
 export const MAX_ACTIONS = 20;
 
 export interface ActionBatch {
@@ -137,6 +162,8 @@ export interface ActionBatch {
   readonly actions: readonly Action[];
   /** The core checks, draws and writes down the action, then lets it run. It rejects when the action must not run. */
   readonly onStep: (step: Step) => Promise<void>;
+  /** Told as soon as one action has its final result, before the next one starts. */
+  readonly onResult?: (index: number, result: StepResult) => void;
 }
 
 /** The action the driver is about to send, as things are right now. */
@@ -156,6 +183,8 @@ export interface Step {
    * The core keeps only the first few and cuts long ones.
    */
   readonly around?: readonly string[];
+  /** The form this action would send, when it can send one. Never logged or kept; the core hashes it. */
+  readonly form?: FormFact;
 }
 
 /**
@@ -168,12 +197,17 @@ export interface Step {
  */
 export type Outcome = "done" | "stale" | "refused" | "held" | "failed" | "unknown";
 
+/** How a form was seen to go out: a navigation, a non-GET request, or both. */
+export type FormSentEvidence = "navigation" | "request" | "both";
+
 export interface StepResult {
   readonly outcome: Outcome;
   /** What the agent can do next. Never holds a secret. */
   readonly message?: string;
   /** The view was scrolled to find the place, which happens before `onStep` and also when nothing was sent. */
   readonly scrolled?: true;
+  /** The action sent the form of its step, as this evidence shows. */
+  readonly formSent?: FormSentEvidence;
 }
 
 export interface ActResult {

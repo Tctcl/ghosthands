@@ -19,6 +19,7 @@ import {
   type TargetId,
 } from "./contract.js";
 import type { PageDialog } from "../../shared/browsers.js";
+import { FormLedger, countsAsSent, formHash, newFormSalt, repeatMessage } from "../core/form-ledger.js";
 import { WriteLeases } from "./leases.js";
 
 export interface HostAgent {
@@ -129,11 +130,12 @@ export interface HostOptions {
  * - stale: an element or state id wasn't valid any more.
  * - paused: the user paused agents or uses the target themselves.
  * - permission: the user, or another agent's write lease, doesn't allow it.
+ * - repeat: the same form with the same content was just sent.
  * - watcher: nobody could see it, or it couldn't be shown or written down.
  * - limit: too many actions, or everything is busy.
  * - driver: the driver couldn't go on, for example because the page changed or the connection broke.
  */
-export type StopReason = "stale" | "paused" | "permission" | "watcher" | "limit" | "driver";
+export type StopReason = "stale" | "paused" | "permission" | "repeat" | "watcher" | "limit" | "driver";
 
 export interface Stop {
   readonly outcome: Exclude<Outcome, "done">;
@@ -268,6 +270,9 @@ export class DriverHost {
   private readonly ready = new Map<string, Open>();
   /** By the id the agent got. Random and only in memory, so none survives a restart. */
   private readonly states = new Map<string, KnownState>();
+  private readonly formSalt = newFormSalt();
+  /** One ledger per target, dropped when the target closes. */
+  private readonly formLedgers = new Map<string, FormLedger>();
   private readonly pausedAgents = new Set<string>();
   private readonly gone = new Set<string>();
   private readonly taken = new Set<string>();
@@ -447,6 +452,7 @@ export class DriverHost {
   /** Ends the session. A target that was attached to keeps running. */
   async close(target: TargetRef): Promise<void> {
     const key = keyOf(target);
+    this.formLedgers.delete(key);
     const opening = this.open.get(key);
     if (opening === undefined) return;
     await this.stopWriting((other) => other === key, "left");
@@ -471,6 +477,16 @@ export class DriverHost {
     const { agent } = batch;
     const { target } = open;
     const logIds: string[] = [];
+    const formHashes = new Map<number, { readonly hash: string; readonly method: string }>();
+    const remembered = new Set<number>();
+    const remember = (index: number, result: StepResult): void => {
+      if (remembered.has(index)) return;
+      const entry = formHashes.get(index);
+      if (entry === undefined || result.outcome !== "done" || result.formSent === undefined) return;
+      if (!countsAsSent(entry.method, result.formSent)) return;
+      remembered.add(index);
+      this.formLedger(target).remember(entry.hash, this.now());
+    };
     let refusal: (Stop & { readonly index: number }) | undefined;
     let checking = false;
     let over = false;
@@ -484,9 +500,10 @@ export class DriverHost {
       if (over || checking || refusal !== undefined || action === undefined || step.index !== logIds.length) {
         throw new Error("This action must not run.");
       }
+      const hash = step.form === undefined ? undefined : formHash(this.formSalt, step.form);
       checking = true;
       const context: StepContext = { agent, target, action, step, signal };
-      const stop = await this.check(context).catch((error: unknown): Stop => {
+      const stop = await this.check(context, hash).catch((error: unknown): Stop => {
         if (error instanceof Aborted) return this.blocked(agent, target) ?? PAUSED;
         return { outcome: "failed", reason: "watcher", message: errorText(error) };
       });
@@ -505,6 +522,7 @@ export class DriverHost {
             ...(action.do === "click_at" || action.do === "drag_at" ? { unchecked: true as const } : {}),
           });
           logIds.push(id);
+          if (hash !== undefined && step.form !== undefined) formHashes.set(step.index, { hash, method: step.form.method });
           return;
         } catch {
           refusal = {
@@ -521,7 +539,7 @@ export class DriverHost {
     };
 
     const working = Promise.resolve()
-      .then(() => open.session.act({ stateId, actions, onStep }, signal))
+      .then(() => open.session.act({ stateId, actions, onStep, onResult: remember }, signal))
       .finally(() => {
         if (open.running === batch) open.running = undefined;
       });
@@ -560,6 +578,7 @@ export class DriverHost {
         // The action already ran and the agent must hear so. In the log it stays without an end, which means unknown.
       }
     });
+    steps.forEach((result, index) => remember(index, result));
 
     const bad = steps.find((step) => step.outcome !== "done");
     let stopped: HostActResult["stopped"];
@@ -591,14 +610,19 @@ export class DriverHost {
   }
 
   /** Everything that must hold for this one action, right before it runs. Undefined when it may. */
-  private async check(context: StepContext): Promise<Stop | undefined> {
-    const { agent, target, step, signal } = context;
+  private async check(context: StepContext, hash: string | undefined): Promise<Stop | undefined> {
+    const { agent, action, target, step, signal } = context;
     const blocked = (): Stop | undefined => {
       if (signal.aborted) return this.blocked(agent, target) ?? PAUSED;
       return this.blocked(agent, target) ?? (this.leases.holder(keyOf(target)) === agent.id ? undefined : NOT_YOURS);
     };
     const before = blocked();
     if (before !== undefined) return before;
+    const again = (action.do === "click" || action.do === "press") && action.again === true;
+    if (hash !== undefined && !again) {
+      const age = this.formLedgers.get(keyOf(target))?.age(hash, this.now());
+      if (age !== undefined) return { outcome: "refused", reason: "repeat", message: repeatMessage(age) };
+    }
     const no = await this.notAllowed(agent, target, "control", step.scope, signal);
     if (no !== undefined) return no;
     const risk = this.rules.risk(context);
@@ -684,6 +708,15 @@ export class DriverHost {
 
   private forgetStates(open: Open): void {
     for (const [id, state] of this.states) if (state.open === open) this.states.delete(id);
+  }
+
+  private formLedger(target: TargetRef): FormLedger {
+    const key = keyOf(target);
+    const known = this.formLedgers.get(key);
+    if (known !== undefined) return known;
+    const ledger = new FormLedger(this.formSalt);
+    this.formLedgers.set(key, ledger);
+    return ledger;
   }
 
   private wrongActions(target: TargetRef, actions: readonly Action[]): Stop | undefined {

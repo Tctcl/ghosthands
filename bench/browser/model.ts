@@ -11,7 +11,7 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import { CallToolRequestSchema, ListToolsRequestSchema, type CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { PAGES_VERSION, startPages, type Seen } from "./pages.js";
 import { browserVersion, ghosthands, playwright, prepare, reader, TOOLS, VERSIONS, type ToolName } from "./run.js";
-import { TASKS } from "./tasks.js";
+import { sentTwice, TASKS } from "./tasks.js";
 
 /** The same tasks, done by a model in OpenCode that has nothing but the tools of one side. */
 
@@ -41,6 +41,7 @@ interface ModelResult {
   readonly round: number;
   readonly ok: boolean;
   readonly saw?: Seen["posts"];
+  readonly sentTwice?: readonly string[];
   readonly problem?: string;
   readonly ms: number;
   readonly turns: number;
@@ -64,8 +65,9 @@ export async function main(args: readonly string[]): Promise<void> {
   const descriptions = words === undefined ? {} : (JSON.parse(readFileSync(words, "utf8")) as Record<string, string>);
   const chosen = option("tasks")?.split(",");
   const tasks = TASKS.filter(({ name }) => chosen === undefined || chosen.includes(name));
+  const forgetful = args.includes("--forgetful");
   const folder = mkdtempSync(join(tmpdir(), "ghosthands-bench-"));
-  const pages = await startPages({ feedback: true });
+  const pages = await startPages({ feedback: true, forgetful });
   const results: ModelResult[] = [];
   try {
     for (let round = 1; round <= rounds; round += 1) {
@@ -89,9 +91,21 @@ export async function main(args: readonly string[]): Promise<void> {
           await connected.stop();
           await connected.client.close();
           const ok = task.ok(seen);
-          const result: ModelResult = { tool, task: task.name, round, ok, ...(ok ? {} : { saw: seen.posts }), ms, ...outcome, calls };
+          const twice = sentTwice(seen);
+          const result: ModelResult = {
+            tool,
+            task: task.name,
+            round,
+            ok,
+            ...(ok ? {} : { saw: seen.posts }),
+            ...(twice.length === 0 ? {} : { sentTwice: twice }),
+            ms,
+            ...outcome,
+            calls,
+          };
           results.push(result);
-          console.log(`${round} ${tool} ${task.name}: ${ok ? "ok" : "FAILED"} ${calls.length} calls, ${calls.filter((call) => call.error !== undefined).length} errors, ${outcome.tokens.input + outcome.tokens.cached} tokens in, ${outcome.tokens.output} out, ${ms} ms${outcome.problem === undefined ? "" : ` (${outcome.problem})`}`);
+          const repeated = twice.length === 0 ? "" : `, sent twice: ${twice.join(", ")}`;
+          console.log(`${round} ${tool} ${task.name}: ${ok ? "ok" : "FAILED"} ${calls.length} calls, ${calls.filter((call) => call.error !== undefined).length} errors, ${outcome.tokens.input + outcome.tokens.cached} tokens in, ${outcome.tokens.output} out, ${ms} ms${repeated}${outcome.problem === undefined ? "" : ` (${outcome.problem})`}`);
         });
         await Promise.all(pair);
       }
@@ -103,7 +117,7 @@ export async function main(args: readonly string[]): Promise<void> {
   console.log(`\n${table(results)}`);
   const out = option("out");
   if (out === undefined) return;
-  const about = { date: new Date().toISOString().slice(0, 10), model, client: "OpenCode, no other tools", instructions: INSTRUCTIONS, pagesVersion: PAGES_VERSION, versions: { ...VERSIONS, browser: await browserVersion(path), node: process.version }, rounds, ...(words === undefined ? {} : { descriptions }) };
+  const about = { date: new Date().toISOString().slice(0, 10), model, client: "OpenCode, no other tools", instructions: INSTRUCTIONS, pagesVersion: PAGES_VERSION, versions: { ...VERSIONS, browser: await browserVersion(path), node: process.version }, rounds, ...(forgetful ? { forgetful: true } : {}), ...(words === undefined ? {} : { descriptions }) };
   writeFileSync(out, `${JSON.stringify({ about, results }, null, 1)}\n`);
 }
 

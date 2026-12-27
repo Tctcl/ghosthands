@@ -16,6 +16,11 @@ export interface Task {
 const only = (seen: Seen, what: string, data: Readonly<Record<string, string>>): boolean =>
   seen.posts.length === 1 && seen.posts[0]?.what === what && JSON.stringify(seen.posts[0].data) === JSON.stringify(data);
 
+/** The form actions that reached the server more than once. */
+export function sentTwice(seen: Seen): readonly string[] {
+  return Object.entries(seen.counts).flatMap(([what, count]) => (count > 1 ? [what] : []));
+}
+
 export const TASKS: readonly Task[] = [
   {
     name: "form", tests: "Five fields and a button", page: "form",

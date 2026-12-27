@@ -10,12 +10,13 @@ import type { HostActResult } from "../drivers/host.js";
 const id = z.string().regex(/^browser-[1-9]$/).describe("From browser_open, such as browser-1.");
 const element = z.number().int().positive().describe("The number from the list.");
 const expect = z.literal("navigation").optional().describe("Set it when this leads to another page and you want to go on there.");
+const again = z.boolean().optional().describe("true only when you mean to send the same form with the same content again on purpose.");
 const address = z.string().max(4_000);
 const action = z.discriminatedUnion("do", [
-  z.object({ do: z.literal("click"), element, expect }).strict(),
+  z.object({ do: z.literal("click"), element, expect, again }).strict(),
   z.object({ do: z.literal("fill"), element, text: z.string().max(10_000), expect }).strict(),
   z.object({ do: z.literal("select"), element, option: z.string().max(300), expect }).strict(),
-  z.object({ do: z.literal("press"), key: z.string().min(1).max(30), expect }).strict(),
+  z.object({ do: z.literal("press"), key: z.string().min(1).max(30), expect, again }).strict(),
   z
     .object({
       do: z.literal("scroll"),
@@ -58,7 +59,7 @@ const DESCRIPTIONS: Record<keyof typeof schemas, string> = {
   browser_look:
     "Lists what is on the page, numbered. Not needed after browser_open or browser_act: their answers already show it. For something on a long page use find.",
   browser_act:
-    `Does up to 20 actions in order, with the numbers and the state of your last look. Put every step you can already see into one call, up to and including the click that saves or sends: [{"do":"fill","element":4,"text":"Paris"},{"do":"click","element":6},{"do":"click","element":7,"expect":"navigation"}]. Stops at the first that doesn't work. Returns the new state and what changed. Trust that answer: "done" means it happened, so don't look or take a picture to check, and don't repeat it. When the page shows what was asked for, you are finished.`,
+    `Does up to 20 actions in order, with the numbers and the state of your last look. Put every step you can already see into one call, up to and including the click that saves or sends: [{"do":"fill","element":4,"text":"Paris"},{"do":"click","element":6},{"do":"click","element":7,"expect":"navigation"}]. Stops at the first that doesn't work. Returns the new state and what changed. Trust that answer: "done" means it happened, so don't look or take a picture to check, and don't repeat it. When the page shows what was asked for, you are finished. If a click or Enter is refused because the same form was already sent with the same content, look at the page before sending it again; to send it once more on purpose, repeat that step with "again": true.`,
   browser_close: "Closes the browser and deletes everything in it.",
 };
 

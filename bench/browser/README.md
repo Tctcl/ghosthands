@@ -23,6 +23,7 @@ meanwhile, or the times mean little.
 | `--task "long page"` | Only this task |
 | `--calls` | Shows each call |
 | `--playwright-defaults` | Runs Playwright MCP without any option. Its Chrome window opens, and it keeps a profile in its own folder |
+| `--forgetful` | Pages forget what was sent, as before the change |
 
 ## With a model
 
