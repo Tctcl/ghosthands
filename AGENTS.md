@@ -87,6 +87,17 @@ site/           the project page on tctcl.de (Markdown only)
 - Unit-test parsers with realistic adb output: no devices, unauthorized,
   several devices, odd states.
 - Tests never need a real device, adb or Electron. Inject fakes.
+- A new driver passes the conformance suite (`src/main/drivers/conformance.ts`).
+- **Before any release,** try a screen, a tap and the camera on a real phone by
+  hand.
+
+## Background workers
+
+- One task, one worktree outside the repo, one branch, one writer. At most three
+  at once.
+- Start `opencode run` with `</dev/null`. With its input open it hangs.
+- Never pipe `git commit` into `head` or anything else that stops reading. On
+  Windows Git accepts the commit when the hook is killed that way.
 
 ## Git
 
