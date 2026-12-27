@@ -132,7 +132,7 @@ class FakeSession implements Session {
         break;
       }
       try {
-        const step = { index, ...(element === undefined ? {} : { element: this.shown(element) }), at: { x: 10, y: 10 } };
+        const step = { index, ...(element === undefined ? {} : { element: this.shown(element) }), at: { x: 10, y: 10 }, around: this.text().split("\n") };
         await batch.onStep(step);
       } catch {
         if (!this.faults.has("ignores-refusal") && !this.faults.has("goes-on-after-pause")) {

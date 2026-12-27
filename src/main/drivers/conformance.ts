@@ -87,7 +87,7 @@ export const CONFORMANCE: readonly ConformanceCase[] = [
       rig.replaceButton();
       const result = await setup.host.act(ANNA, setup.target, seen.stateId, [click(seen, rig.button), click(seen, rig.button)]);
       expect(outcomes(result)).toEqual(["stale"]);
-      expect(result.notRun).toBe(1);
+      expect(result).toMatchObject({ notRun: 1, stopped: { reason: "stale" } });
       expect(rig.received()).toEqual([]);
       expect(result.observation?.stateId).not.toBe(seen.stateId);
       expect(result.observation).toBeDefined();
@@ -164,6 +164,7 @@ export const CONFORMANCE: readonly ConformanceCase[] = [
       expect(rig.received()).toHaveLength(1);
       expect(rig.pressed()).toBe(0);
       expect(["held", "unknown"]).toContain(outcomes(result).at(-1));
+      expect(result.stopped?.reason).toBe("paused");
       expect(await setup.host.observe(ANNA, setup.target)).toMatchObject({ ok: false, outcome: "held" });
     },
   },
@@ -196,7 +197,8 @@ export const CONFORMANCE: readonly ConformanceCase[] = [
       const result = await setup.host.act(ANNA, setup.target, seen.stateId, [button, button]);
       expect(outcomes(result)).toEqual(["unknown"]);
       expect(result.notRun).toBe(1);
-      expect(setup.log.map((entry) => (entry.phase === "ended" ? entry.outcome : entry.phase))).toEqual(["sending", "unknown"]);
+      expect(setup.log.map((entry) => (entry.phase === "ended" ? entry.outcome : entry.phase))).toEqual(["sending", "unknown", "stopped"]);
+      expect(result.stopped?.reason).toBe("driver");
 
       // Only looking again gives a state that works.
       expect(outcomes(await setup.host.act(ANNA, setup.target, seen.stateId, [button]))).toEqual(["refused"]);
@@ -319,7 +321,7 @@ export const CONFORMANCE: readonly ConformanceCase[] = [
       const press: Action = { do: "press", key: "Enter" };
       const surprised = await setup.host.act(ANNA, setup.target, seen.stateId, [click(seen, rig.link), press]);
       expect(outcomes(surprised)).toEqual(["done"]);
-      expect(surprised).toMatchObject({ notRun: 1, stopped: expect.any(String) });
+      expect(surprised).toMatchObject({ notRun: 1, stopped: { reason: "driver" } });
       const next = await look(setup);
       const expected = await setup.host.act(ANNA, setup.target, next.stateId, [{ ...click(next, rig.link), expect: "navigation" }, press]);
       expect(outcomes(expected)).toEqual(["done", "done"]);

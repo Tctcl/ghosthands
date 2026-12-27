@@ -134,14 +134,14 @@ sketch above, and what it left open:
 | --- | --- | --- |
 | `Session.connected()` | New | The core has to know when to open a new session instead of closing a browser over one failed look |
 | `Observation.scope`, `Step.scope` | New | Permissions for one website or app need to know where the agent is |
-| `Step.around` | New | "Yes" is only risky because of the words around it |
-| `ActResult.stopped` | New | Says why a batch ended although every action is `done` |
+| `Step.around` | New | "Yes" is only risky because of the words around it. Untrusted page text: it can lead to a question, never to a permission. The host keeps 20 texts of 120 characters, and secret values are left out |
+| `stopped` | New | Why a batch ended early. The host gives and logs one of `stale`, `paused`, `permission`, `watcher`, `limit` or `driver`, with a sentence for the agent |
 | Saying no in `onStep` | It rejects | A driver that forgets to handle it still sends nothing |
 | After `onStep` | The driver checks the element again | The user may take a minute to answer |
 | State ids | The agent gets the host's id, never the driver's | A driver doesn't know agents, so it can't tell whose id it is |
 | `Observation.text` | Must not hold the state id | It would be the driver's id, which no agent can use |
 | After `unknown` | All state ids of that target end, for every agent | Nobody knows what the target looks like |
-| Looking | Also needs a watcher, and stops on pause | Stricter than ADR 0001, which names actions only |
+| Looking | Also needs a watcher, and stops on pause | One rule for looking and acting. Watched includes recorded mode, so a core without a window can look where the user chose a recording |
 
 ## Drivers from other people
 

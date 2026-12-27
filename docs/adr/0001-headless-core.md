@@ -76,7 +76,10 @@ for the core: **no action without a watcher or a recording the user chose.**
   and anything that needs a click waits or fails. It is opt-in per agent and
   device, and never the default.
 
-Pause is state in the core and wins over both. It survives a restart, and
+Looking follows the same rule as acting: it needs a pane or recorded mode.
+Where the core asks whether a target is watched, recorded mode counts as yes.
+
+Pause is state in the core and wins over both, for looking too. It survives a restart, and
 losing the relay does not lift it.
 
 ## Rules in AGENTS.md this would change

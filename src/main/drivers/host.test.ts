@@ -43,7 +43,7 @@ function acting(driver: FakeDriver, act: (batch: ActionBatch, signal: AbortSigna
   driver.open = async (target, how) => Object.assign(await open(target, how), { act });
 }
 
-const outcomes = (result: ActResult): string[] => result.steps.map((step) => step.outcome);
+const outcomes = (result: Pick<ActResult, "steps">): string[] => result.steps.map((step) => step.outcome);
 
 describe("DriverHost", () => {
   afterEach(() => {
@@ -122,6 +122,42 @@ describe("DriverHost", () => {
     const changes = await host.observe(ANNA, TAB, { since: stateId });
     expect(changes).toMatchObject({ ok: true, observation: { since: stateId, elements: [{ name: "Clock" }] } });
     expect(await host.observe(BEN, TAB, { since: stateId })).toMatchObject({ ok: false, outcome: "refused" });
+  });
+
+  it("gives and logs one of a few reasons for every early end", async () => {
+    const reasons = async (rules: Partial<HostRules>, actions: readonly Action[], before?: (host: DriverHost) => Promise<void>) => {
+      const { host, look, log } = setup(rules);
+      const { stateId } = await look();
+      await before?.(host);
+      const { stopped } = await host.act(ANNA, TAB, stateId, actions);
+      const logged = log.flatMap((entry) => (entry.phase === "stopped" ? [entry.reason] : []));
+      expect(logged).toEqual(stopped === undefined ? [] : [stopped.reason]);
+      return stopped?.reason;
+    };
+    let watched = true;
+    expect(await reasons({}, [ENTER])).toBeUndefined();
+    expect(await reasons({}, [{ do: "click", element: 99 }])).toBe("stale");
+    expect(await reasons({}, [ENTER], (host) => host.pause())).toBe("paused");
+    expect(await reasons({}, [ENTER], (host) => host.takeOver(TAB))).toBe("paused");
+    expect(await reasons({ permission: async ({ capability }) => capability === "view" }, [ENTER])).toBe("permission");
+    expect(await reasons({ risk: () => "buys something" }, [ENTER])).toBe("permission");
+    expect(await reasons({ watched: () => watched, draw: async () => void (watched = false) }, [ENTER])).toBe("watcher");
+    expect(await reasons({}, [])).toBe("limit");
+    expect(await reasons({}, [{ do: "back" }])).toBe("driver");
+  });
+
+  it("keeps only a short piece of the texts around an element", async () => {
+    const risk = vi.fn<HostRules["risk"]>(() => undefined);
+    const { host, driver, look } = setup({ risk });
+    acting(driver, async ({ onStep }) => {
+      await onStep({ index: 0, around: Array.from({ length: 500 }, () => "x".repeat(5_000)) });
+      return { steps: [{ outcome: "done" }] };
+    });
+    const { stateId } = await look();
+    await host.act(ANNA, TAB, stateId, [ENTER]);
+    const around = risk.mock.calls[0]?.[0].step.around ?? [];
+    expect(around).toHaveLength(20);
+    expect(around.every((text) => text.length === 120)).toBe(true);
   });
 
   it("never passes a state id of one target to another", async () => {

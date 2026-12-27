@@ -121,7 +121,11 @@ export interface Step {
   readonly at?: Point;
   readonly size?: Size;
   readonly scope?: string;
-  /** Other texts on the screen. A button that only says "Yes" is risky because of them. */
+  /**
+   * Other texts on the screen, without secret values. A button that only says "Yes" is risky because of them.
+   * They come from the page, so nobody may trust them: they can lead to a question, never to a permission.
+   * The core keeps only the first few and cuts long ones.
+   */
   readonly around?: readonly string[];
 }
 
@@ -146,7 +150,7 @@ export interface ActResult {
   readonly steps: readonly StepResult[];
   /** The state afterwards. Missing when the connection is gone. */
   readonly observation?: Observation;
-  /** Why the batch ended early although every step is "done", for example because the page changed. */
+  /** In plain words, why the driver ended the batch early although every step is "done": the page changed. */
   readonly stopped?: string;
 }
 

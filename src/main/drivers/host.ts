@@ -58,6 +58,15 @@ export type ActionLogEntry =
       readonly unchecked?: true;
     }
   | { readonly phase: "ended"; readonly id: string; readonly time: string; readonly outcome: Outcome }
+  | {
+      /** A batch ended early, or never began. */
+      readonly phase: "stopped";
+      readonly time: string;
+      readonly agent: string;
+      readonly kind: string;
+      readonly target: TargetId;
+      readonly reason: StopReason;
+    }
   | { readonly phase: "release_failed"; readonly time: string; readonly kind: string; readonly target: TargetId };
 
 /** What the host needs from the rest of the core. */
@@ -68,7 +77,7 @@ export interface HostRules {
   risk(context: StepContext): string | undefined;
   /** Asks the user about exactly this action. */
   confirm(context: StepContext, risk: string): Promise<boolean>;
-  /** A pane shows the target, or the user chose a recording for this agent and target. */
+  /** A pane shows the target, or the user chose recorded mode for this agent and target. Looking needs it too. */
   watched(agent: HostAgent, target: TargetRef): boolean;
   /** Resolves when the user can see what is about to happen. */
   draw(context: StepContext): Promise<void>;
@@ -90,14 +99,28 @@ export interface HostOptions {
   readonly now?: () => number;
 }
 
+/**
+ * Why a batch ended early:
+ * - stale: an element or state id wasn't valid any more.
+ * - paused: the user paused agents or uses the target themselves.
+ * - permission: the user, or another agent's write lease, doesn't allow it.
+ * - watcher: nobody could see it, or it couldn't be shown or written down.
+ * - limit: too many actions, or everything is busy.
+ * - driver: the driver couldn't go on, for example because the page changed or the connection broke.
+ */
+export type StopReason = "stale" | "paused" | "permission" | "watcher" | "limit" | "driver";
+
 export interface Stop {
   readonly outcome: Exclude<Outcome, "done">;
+  readonly reason: StopReason;
   readonly message: string;
 }
 
 export type ObserveResult = { readonly ok: true; readonly observation: Observation } | ({ readonly ok: false } & Stop);
 
-export interface HostActResult extends ActResult {
+export interface HostActResult extends Omit<ActResult, "stopped"> {
+  /** Missing when every action is "done". */
+  readonly stopped?: { readonly reason: StopReason; readonly message: string };
   /** How many actions at the end were not tried. */
   readonly notRun: number;
 }
@@ -125,15 +148,21 @@ interface KnownState {
   readonly driverStateId: string;
 }
 
-const PAUSED: Stop = { outcome: "held", message: "The user paused agents in Ghosthands. Wait until they resume." };
-const TAKEN: Stop = { outcome: "held", message: "The user is using this themselves. Wait until they hand it back." };
+const PAUSED: Stop = { outcome: "held", reason: "paused", message: "The user paused agents in Ghosthands. Wait until they resume." };
+const TAKEN: Stop = { outcome: "held", reason: "paused", message: "The user is using this themselves. Wait until they hand it back." };
 const UNWATCHED: Stop = {
   outcome: "held",
+  reason: "watcher",
   message: "Nobody can see this target in Ghosthands, so nothing was sent. Ask the user to open it.",
 };
-const NOT_YOURS: Stop = { outcome: "refused", message: "Another agent controls this target. You can still look at it." };
+const NOT_YOURS: Stop = {
+  outcome: "refused",
+  reason: "permission",
+  message: "Another agent controls this target. You can still look at it.",
+};
 const LOOK_FIRST: Stop = {
   outcome: "refused",
+  reason: "stale",
   message: "This state id isn't valid here, so nothing was sent. Observe the target again and use the new one.",
 };
 const UNKNOWN: StepResult = {
@@ -142,6 +171,9 @@ const UNKNOWN: StepResult = {
 };
 /** Older ones are forgotten, so an agent that only looks doesn't fill the memory. */
 const KEPT_STATES = 32;
+/** What is kept of the texts around an element. */
+const MAX_AROUND = 20;
+const MAX_AROUND_LENGTH = 120;
 
 const keyOf = (target: TargetRef): string => `${target.kind}\u0000${target.id}`;
 const errorText = (error: unknown): string => (error instanceof Error ? error.message : String(error));
@@ -235,23 +267,26 @@ export class DriverHost {
       return observation === undefined ? { ok: false, ...this.denied("see") } : { ok: true, observation };
     } catch (error) {
       if (error instanceof Aborted || signal.aborted) return { ok: false, ...PAUSED };
-      return { ok: false, ...(this.blocked(agent, target) ?? { outcome: "failed", message: errorText(error) }) };
+      return { ok: false, ...(this.blocked(agent, target) ?? { outcome: "failed", reason: "driver", message: errorText(error) }) };
     }
   }
 
   /** Runs up to 20 actions. Taking the write lease is part of it. */
   async act(agent: HostAgent, target: TargetRef, stateId: string, actions: readonly Action[]): Promise<HostActResult> {
-    const no = (stop: Stop): HostActResult => ({ steps: [{ ...stop }], notRun: Math.max(0, actions.length - 1) });
+    const no = ({ outcome, reason, message }: Stop): HostActResult => {
+      this.logStop(agent, target, reason);
+      return { steps: [{ outcome, message }], notRun: Math.max(0, actions.length - 1), stopped: { reason, message } };
+    };
     const open = this.ready.get(keyOf(target));
     const state = open === undefined ? undefined : this.stateOf(agent, open, stateId);
     if (open === undefined || state === undefined) return no(LOOK_FIRST);
     const wrong = this.wrongActions(target, actions);
-    if (wrong !== undefined) return no({ outcome: "refused", message: wrong });
+    if (wrong !== undefined) return no(wrong);
     const blocked = this.blocked(agent, target);
     if (blocked !== undefined) return no(blocked);
     if (!this.leases.take(keyOf(target), agent.id)) return no(NOT_YOURS);
     if (open.running !== undefined) {
-      return no({ outcome: "refused", message: "The last actions on this target haven't ended yet. Wait a moment, then observe it." });
+      return no({ outcome: "refused", reason: "driver", message: "The last actions on this target haven't ended yet. Wait a moment, then observe it." });
     }
 
     const batch: Batch = { agent, abort: new AbortController() };
@@ -267,7 +302,7 @@ export class DriverHost {
   /** Any free target of a kind, with its write lease. When all are busy the agent hears so at once. */
   async pool(agent: HostAgent, kind: string): Promise<PoolResult> {
     const driver = this.drivers.get(kind);
-    if (driver === undefined) return { ok: false, outcome: "refused", message: `There is no driver for ${kind}.` };
+    if (driver === undefined) return { ok: false, outcome: "refused", reason: "driver", message: `There is no driver for ${kind}.` };
     const held = this.heldFor(agent);
     if (held !== undefined) return { ok: false, ...held };
     const signal = this.reading.signal;
@@ -286,7 +321,7 @@ export class DriverHost {
       const target = [...opened, ...others][ahead];
       if (target === undefined) {
         const message = `All are busy, with ${ahead} ${ahead === 1 ? "agent" : "agents"} ahead of you. Ask again in a moment to keep your place.`;
-        return { ok: false, outcome: "held", message, ahead };
+        return { ok: false, outcome: "held", reason: "limit", message, ahead };
       }
       mine = keyOf(ref(target));
       this.leases.take(mine, agent.id);
@@ -307,7 +342,7 @@ export class DriverHost {
     } catch (error) {
       if (mine !== undefined && this.leases.holder(mine) === agent.id) this.leases.end(mine);
       if (error instanceof Aborted) return { ok: false, ...PAUSED };
-      return { ok: false, outcome: "failed", message: errorText(error) };
+      return { ok: false, outcome: "failed", reason: "driver", message: errorText(error) };
     }
   }
 
@@ -382,7 +417,11 @@ export class DriverHost {
     let checking = false;
     let over = false;
 
-    const onStep = async (step: Step): Promise<void> => {
+    const onStep = async (raw: Step): Promise<void> => {
+      const step: Step =
+        raw.around === undefined
+          ? raw
+          : { ...raw, around: raw.around.slice(0, MAX_AROUND).map((text) => text.slice(0, MAX_AROUND_LENGTH)) };
       const action = actions[step.index];
       if (over || checking || refusal !== undefined || action === undefined || step.index !== logIds.length) {
         throw new Error("This action must not run.");
@@ -391,7 +430,7 @@ export class DriverHost {
       const context: StepContext = { agent, target, action, step, signal };
       const stop = await this.check(context).catch((error: unknown): Stop => {
         if (error instanceof Aborted) return this.blocked(agent, target) ?? PAUSED;
-        return { outcome: "failed", message: errorText(error) };
+        return { outcome: "failed", reason: "watcher", message: errorText(error) };
       });
       checking = false;
       if (stop === undefined && !over) {
@@ -410,7 +449,12 @@ export class DriverHost {
           logIds.push(id);
           return;
         } catch {
-          refusal = { index: step.index, outcome: "failed", message: "Ghosthands couldn't write down the action, so it was not sent." };
+          refusal = {
+            index: step.index,
+            outcome: "failed",
+            reason: "watcher",
+            message: "Ghosthands couldn't write down the action, so it was not sent.",
+          };
         }
       } else {
         refusal = { index: step.index, ...(stop ?? PAUSED) };
@@ -445,7 +489,7 @@ export class DriverHost {
     if (steps.every((step) => step.outcome === "done") && sent < actions.length) {
       const next = told[sent];
       if (refusal !== undefined) steps.push({ outcome: refusal.outcome, message: refusal.message });
-      else if (signal.aborted) steps.push({ ...(this.blocked(agent, target) ?? PAUSED) });
+      else if (signal.aborted) steps.push({ outcome: "held", message: (this.blocked(agent, target) ?? PAUSED).message });
       else if (next !== undefined) steps.push(next.outcome === "done" ? { ...UNKNOWN } : next);
       else if (answer === undefined) steps.push({ outcome: "failed", message: problem ?? "The driver stopped." });
     }
@@ -457,6 +501,17 @@ export class DriverHost {
         // The action already ran and the agent must hear so. In the log it stays without an end, which means unknown.
       }
     });
+
+    const bad = steps.find((step) => step.outcome !== "done");
+    let stopped: HostActResult["stopped"];
+    if (bad !== undefined || steps.length < actions.length) {
+      let reason: StopReason = "driver";
+      if (bad?.outcome === "stale") reason = "stale";
+      else if (refusal !== undefined) reason = refusal.reason;
+      else if (signal.aborted) reason = (this.blocked(agent, target) ?? PAUSED).reason;
+      stopped = { reason, message: bad?.message ?? answer?.stopped ?? "The driver ended the batch early." };
+      this.logStop(agent, target, reason);
+    }
 
     const uncertain = steps.some((step) => step.outcome === "unknown");
     if (uncertain) this.forgetStates(open);
@@ -471,7 +526,7 @@ export class DriverHost {
       steps,
       notRun: actions.length - steps.length,
       ...(observation === undefined ? {} : { observation }),
-      ...(answer?.stopped === undefined ? {} : { stopped: answer.stopped }),
+      ...(stopped === undefined ? {} : { stopped }),
     };
   }
 
@@ -487,7 +542,7 @@ export class DriverHost {
     if (!(await this.allowed(agent, target, "control", step.scope, signal))) return this.denied("control");
     const risk = this.rules.risk(context);
     if (risk !== undefined && !(await unlessAborted(this.rules.confirm(context, risk), signal))) {
-      return { outcome: "refused", message: `The user did not allow this: ${risk}.` };
+      return { outcome: "refused", reason: "permission", message: `The user did not allow this: ${risk}.` };
     }
     const meanwhile = blocked();
     if (meanwhile !== undefined) return meanwhile;
@@ -496,7 +551,9 @@ export class DriverHost {
   }
 
   private heldFor(agent: HostAgent): Stop | undefined {
-    if (this.gone.has(agent.id)) return { outcome: "refused", message: "This agent is disconnected. Connect again." };
+    if (this.gone.has(agent.id)) {
+      return { outcome: "refused", reason: "permission", message: "This agent is disconnected. Connect again." };
+    }
     return this.paused || this.pausedAgents.has(agent.id) ? PAUSED : undefined;
   }
 
@@ -508,7 +565,7 @@ export class DriverHost {
   }
 
   private denied(verb: "see" | "control"): Stop {
-    return { outcome: "refused", message: `The user did not allow you to ${verb} this.` };
+    return { outcome: "refused", reason: "permission", message: `The user did not allow you to ${verb} this.` };
   }
 
   private allowed(
@@ -556,11 +613,14 @@ export class DriverHost {
     for (const [id, state] of this.states) if (state.open === open) this.states.delete(id);
   }
 
-  private wrongActions(target: TargetRef, actions: readonly Action[]): string | undefined {
-    if (actions.length < 1 || actions.length > MAX_ACTIONS) return `Send 1 to ${MAX_ACTIONS} actions at once.`;
+  private wrongActions(target: TargetRef, actions: readonly Action[]): Stop | undefined {
+    if (actions.length < 1 || actions.length > MAX_ACTIONS) {
+      return { outcome: "refused", reason: "limit", message: `Send 1 to ${MAX_ACTIONS} actions at once.` };
+    }
     const can = this.drivers.get(target.kind)?.capabilities.actions ?? [];
     const cannot = actions.find((action) => !can.includes(action.do));
-    return cannot === undefined ? undefined : `This target can't do ${cannot.do}. It can do: ${can.join(", ")}.`;
+    if (cannot === undefined) return undefined;
+    return { outcome: "refused", reason: "driver", message: `This target can't do ${cannot.do}. It can do: ${can.join(", ")}.` };
   }
 
   /** How many more can be opened. Targets promised to an agent count, except the one that is about to open. */
@@ -647,6 +707,14 @@ export class DriverHost {
       const timer = setTimeout(() => reject(new Error("The driver didn't stop in time.")), this.stopMs);
       work.then(resolve, reject).finally(() => clearTimeout(timer));
     });
+  }
+
+  private logStop(agent: HostAgent, target: TargetRef, reason: StopReason): void {
+    try {
+      this.rules.log({ phase: "stopped", time: this.time(), agent: agent.name, kind: target.kind, target: target.id, reason });
+    } catch {
+      // Nothing more runs either way, and the agent hears the reason.
+    }
   }
 
   private time(): string {
