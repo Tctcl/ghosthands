@@ -8,6 +8,7 @@ import { parseConfig } from "../config.js";
 import { createCore, type Core, type CoreDeps } from "./create.js";
 
 const CORE = fileURLToPath(new URL("./create.ts", import.meta.url));
+const DRIVER_HOST = fileURLToPath(new URL("../drivers/host.ts", import.meta.url));
 const APP = fileURLToPath(new URL("../index.ts", import.meta.url));
 
 /** Everything a file loads when it runs. `import type` is gone by then, `import { type X }` is not. */
@@ -62,6 +63,7 @@ describe("the core without Electron", () => {
 
   it("never loads Electron, also not through another file", () => {
     expect(waysToElectron(CORE)).toEqual([]);
+    expect(waysToElectron(DRIVER_HOST)).toEqual([]);
   });
 
   it("would notice Electron", () => {

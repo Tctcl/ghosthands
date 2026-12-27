@@ -1,0 +1,159 @@
+import type { Point, Size } from "../../shared/geometry.js";
+
+/**
+ * What a kind of device has to offer so agents can use it (docs/adr/0002-device-driver-contract.md).
+ * A driver observes and acts. The core decides: a driver never sees tokens or permissions and never asks the user.
+ * Everything here is plain data and calls, so a driver could later run as its own process.
+ */
+
+export type TargetId = string;
+
+/** The smallest thing that can be used alone: a phone's display, a browser tab. */
+export interface Target {
+  readonly id: TargetId;
+  readonly name: string;
+  /** True when it runs already and is attached to, false when the driver has to start it. */
+  readonly running: boolean;
+}
+
+export type ActionKind = Action["do"];
+export type StreamKind = "picture" | "sound";
+
+export interface Capabilities {
+  readonly actions: readonly ActionKind[];
+  readonly streams: readonly StreamKind[];
+  /** How many targets can be open at once. The user can lower it. */
+  readonly maxTargets: number;
+}
+
+export interface Driver {
+  /** "android", "browser" */
+  readonly kind: string;
+  readonly capabilities: Capabilities;
+  discover(): Promise<readonly Target[]>;
+  open(target: TargetId, how: "attach" | "start", signal: AbortSignal): Promise<Session>;
+}
+
+export interface Session {
+  /** False once the connection is gone for good. The core then opens a new session. */
+  connected(): boolean;
+  observe(request: ObserveRequest, signal: AbortSignal): Promise<Observation>;
+  /**
+   * Runs the actions in order and stops at the first outcome that isn't "done". For each action:
+   * 1. Find its element. Not certain that it is the one the agent saw: "stale".
+   * 2. Await `onStep`. When it rejects, send nothing and stop.
+   * 3. Check the element and the signal again, because the user may have taken a minute to answer.
+   * 4. Send it once. When the connection breaks after that, the outcome is "unknown". Never send it again.
+   * Nothing stays pressed when the batch is over.
+   */
+  act(batch: ActionBatch, signal: AbortSignal): Promise<ActResult>;
+  stream?(kind: StreamKind, sink: FrameSink): StopStream;
+  /** Lifts every finger, key and button, also while `act` is still running. */
+  releaseAll(): Promise<void>;
+  /** Ends the session. A target that was attached to keeps running. */
+  close(): Promise<void>;
+}
+
+export interface ObserveRequest {
+  /** An earlier state id of this session. The driver may then answer with the changes only. */
+  readonly since?: string;
+}
+
+export interface Observation {
+  /** Opaque, and only known to the session that made it. It must not be part of `text`. */
+  readonly stateId: string;
+  /** Set when this holds only the changes since that state. */
+  readonly since?: string;
+  readonly elements: readonly Element[];
+  /** What the agent reads. */
+  readonly text: string;
+  /** The website or app this shows, for permissions that hold only there. */
+  readonly scope?: string;
+}
+
+export interface Element {
+  /** The number the agent uses. It stays the same while the element lives. */
+  readonly ref: number;
+  readonly role: string;
+  readonly name: string;
+  /** Never set for a secret field. */
+  readonly value?: string;
+  /** A password or card field. */
+  readonly secret?: boolean;
+}
+
+interface Expecting {
+  /** The page or app is meant to change, so that doesn't stop the batch. */
+  readonly expect?: "navigation";
+}
+
+export type Action = Expecting &
+  (
+    | { readonly do: "click"; readonly element: number }
+    | { readonly do: "fill"; readonly element: number; readonly text: string }
+    | { readonly do: "select"; readonly element: number; readonly option: string }
+    | { readonly do: "scroll"; readonly element?: number; readonly by: Point }
+    | { readonly do: "press"; readonly key: string }
+    | { readonly do: "goto"; readonly address: string }
+    | { readonly do: "back" }
+    | { readonly do: "wait_for"; readonly text: string; readonly timeoutMs: number }
+    // By position: only where the driver lists them (games, canvas). Nothing checks what is there.
+    | { readonly do: "click_at"; readonly at: Point }
+    | { readonly do: "drag_at"; readonly from: Point; readonly to: Point }
+  );
+
+export const MAX_ACTIONS = 20;
+
+export interface ActionBatch {
+  readonly stateId: string;
+  /** 1 to MAX_ACTIONS */
+  readonly actions: readonly Action[];
+  /** The core checks, draws and writes down the action, then lets it run. It rejects when the action must not run. */
+  readonly onStep: (step: Step) => Promise<void>;
+}
+
+/** The action the driver is about to send, as things are right now. */
+export interface Step {
+  /** Its place in the batch, from 0. */
+  readonly index: number;
+  readonly element?: Element;
+  /** Where the cursor is drawn, and in a picture of what size. */
+  readonly at?: Point;
+  readonly size?: Size;
+  readonly scope?: string;
+  /** Other texts on the screen. A button that only says "Yes" is risky because of them. */
+  readonly around?: readonly string[];
+}
+
+/**
+ * - done: it ran.
+ * - stale: its element isn't the one the agent saw. Nothing was sent.
+ * - refused: not allowed. Nothing was sent.
+ * - held: paused, taken over by the user or not watched. Nothing was sent.
+ * - failed: it certainly didn't work.
+ * - unknown: it was sent, or may have been, and nobody knows what happened. Look before doing anything else.
+ */
+export type Outcome = "done" | "stale" | "refused" | "held" | "failed" | "unknown";
+
+export interface StepResult {
+  readonly outcome: Outcome;
+  /** What the agent can do next. Never holds a secret. */
+  readonly message?: string;
+}
+
+export interface ActResult {
+  /** One for each action up to the last one that was tried. */
+  readonly steps: readonly StepResult[];
+  /** The state afterwards. Missing when the connection is gone. */
+  readonly observation?: Observation;
+  /** Why the batch ended early although every step is "done", for example because the page changed. */
+  readonly stopped?: string;
+}
+
+export interface Frame {
+  readonly data: Uint8Array;
+  /** "image/jpeg", "video/h264" */
+  readonly type: string;
+}
+export type FrameSink = (frame: Frame) => void;
+export type StopStream = () => void;

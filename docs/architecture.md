@@ -61,6 +61,11 @@ code worth borrowing from JuanCF/scrcpy-mcp (MIT, with attribution in NOTICE).
 
 ---
 
+**Drivers (built, not used yet).** `src/main/drivers` holds the contract from
+[ADR 0002](adr/0002-device-driver-contract.md), the host that checks, draws and
+writes down each action before a driver sends it, and the conformance suite.
+Only a fake device in memory implements it so far. Phones still go through the hub.
+
 ## 3. scrcpy-server and adb
 
 ### scrcpy-server: bundle a pinned version

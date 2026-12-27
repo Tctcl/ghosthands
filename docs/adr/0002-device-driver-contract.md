@@ -120,6 +120,29 @@ a real one. A driver isn't listed as supported until it passes.
 | Close after attach | The user's own app or tab is still open |
 | Secret field | Its value is in no observation and no log |
 
+The suite is `src/main/drivers/conformance.ts`. It runs each driver behind the
+real host, and its own test breaks the fake driver in 13 ways to prove that every
+one is noticed.
+
+## As built (2026-12-27)
+
+The types are in `src/main/drivers/contract.ts` and the core's side in
+`src/main/drivers/host.ts`. No device uses them yet. Differences from the
+sketch above, and what it left open:
+
+| Point | As built | Why |
+| --- | --- | --- |
+| `Session.connected()` | New | The core has to know when to open a new session instead of closing a browser over one failed look |
+| `Observation.scope`, `Step.scope` | New | Permissions for one website or app need to know where the agent is |
+| `Step.around` | New | "Yes" is only risky because of the words around it |
+| `ActResult.stopped` | New | Says why a batch ended although every action is `done` |
+| Saying no in `onStep` | It rejects | A driver that forgets to handle it still sends nothing |
+| After `onStep` | The driver checks the element again | The user may take a minute to answer |
+| State ids | The agent gets the host's id, never the driver's | A driver doesn't know agents, so it can't tell whose id it is |
+| `Observation.text` | Must not hold the state id | It would be the driver's id, which no agent can use |
+| After `unknown` | All state ids of that target end, for every agent | Nobody knows what the target looks like |
+| Looking | Also needs a watcher, and stops on pause | Stricter than ADR 0001, which names actions only |
+
 ## Drivers from other people
 
 Not in the first version. The contract holds only plain data and calls, so a

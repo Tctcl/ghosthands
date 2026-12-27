@@ -1,0 +1,655 @@
+import { randomUUID } from "node:crypto";
+import {
+  MAX_ACTIONS,
+  type Action,
+  type ActResult,
+  type Driver,
+  type Observation,
+  type Outcome,
+  type Session,
+  type Step,
+  type StepResult,
+  type Target,
+  type TargetId,
+} from "./contract.js";
+import { WriteLeases } from "./leases.js";
+
+export interface HostAgent {
+  /** Belongs to one connection of the agent, so a state id never outlives it. */
+  readonly id: string;
+  readonly name: string;
+}
+
+export interface TargetRef {
+  readonly kind: string;
+  readonly id: TargetId;
+}
+
+export interface PermissionQuestion {
+  readonly agent: HostAgent;
+  readonly target: TargetRef;
+  readonly capability: "view" | "control";
+  /** The website or app, when the driver knows it. */
+  readonly scope?: string;
+  /** Aborted when the answer isn't needed any more. */
+  readonly signal: AbortSignal;
+}
+
+/** One action that is about to run. */
+export interface StepContext {
+  readonly agent: HostAgent;
+  readonly target: TargetRef;
+  readonly action: Action;
+  readonly step: Step;
+  readonly signal: AbortSignal;
+}
+
+/** Written before an action is sent and after it ended. One without an end is "unknown". */
+export type ActionLogEntry =
+  | {
+      readonly phase: "sending";
+      readonly id: string;
+      readonly time: string;
+      readonly agent: string;
+      readonly kind: string;
+      readonly target: TargetId;
+      readonly action: string;
+      /** By position: nothing checked what is there. */
+      readonly unchecked?: true;
+    }
+  | { readonly phase: "ended"; readonly id: string; readonly time: string; readonly outcome: Outcome }
+  | { readonly phase: "release_failed"; readonly time: string; readonly kind: string; readonly target: TargetId };
+
+/** What the host needs from the rest of the core. */
+export interface HostRules {
+  /** May ask the user and wait. */
+  permission(question: PermissionQuestion): Promise<boolean>;
+  /** What the action would do that needs a click each time, such as paying. */
+  risk(context: StepContext): string | undefined;
+  /** Asks the user about exactly this action. */
+  confirm(context: StepContext, risk: string): Promise<boolean>;
+  /** A pane shows the target, or the user chose a recording for this agent and target. */
+  watched(agent: HostAgent, target: TargetRef): boolean;
+  /** Resolves when the user can see what is about to happen. */
+  draw(context: StepContext): Promise<void>;
+  /** Must have written the entry when it returns. When it throws, the action doesn't run. */
+  log(entry: ActionLogEntry): void;
+}
+
+export interface HostOptions {
+  readonly drivers: readonly Driver[];
+  readonly rules: HostRules;
+  /** The pause from before a restart. */
+  readonly paused?: boolean;
+  /** The user's own limits by kind. They can only lower the driver's. */
+  readonly maxTargets?: Readonly<Record<string, number>>;
+  /** A lease nobody uses ends after this time. */
+  readonly quietMs?: number;
+  /** How long a driver may take to stop before the host stops waiting for it. */
+  readonly stopMs?: number;
+  readonly now?: () => number;
+}
+
+export interface Stop {
+  readonly outcome: Exclude<Outcome, "done">;
+  readonly message: string;
+}
+
+export type ObserveResult = { readonly ok: true; readonly observation: Observation } | ({ readonly ok: false } & Stop);
+
+export interface HostActResult extends ActResult {
+  /** How many actions at the end were not tried. */
+  readonly notRun: number;
+}
+
+export type PoolResult =
+  | { readonly ok: true; readonly target: Target }
+  /** `ahead` is set when all are busy: how many agents get one first. */
+  | ({ readonly ok: false; readonly ahead?: number } & Stop);
+
+interface Open {
+  readonly target: TargetRef;
+  readonly session: Session;
+  /** The batch the driver still works on, also when the host stopped waiting for it. */
+  running: Batch | undefined;
+}
+
+interface Batch {
+  readonly agent: HostAgent;
+  readonly abort: AbortController;
+}
+
+interface KnownState {
+  readonly open: Open;
+  readonly agentId: string;
+  readonly driverStateId: string;
+}
+
+const PAUSED: Stop = { outcome: "held", message: "The user paused agents in Ghosthands. Wait until they resume." };
+const TAKEN: Stop = { outcome: "held", message: "The user is using this themselves. Wait until they hand it back." };
+const UNWATCHED: Stop = {
+  outcome: "held",
+  message: "Nobody can see this target in Ghosthands, so nothing was sent. Ask the user to open it.",
+};
+const NOT_YOURS: Stop = { outcome: "refused", message: "Another agent controls this target. You can still look at it." };
+const LOOK_FIRST: Stop = {
+  outcome: "refused",
+  message: "This state id isn't valid here, so nothing was sent. Observe the target again and use the new one.",
+};
+const UNKNOWN: StepResult = {
+  outcome: "unknown",
+  message: "It may or may not have happened. Observe the target before you do anything else.",
+};
+/** Older ones are forgotten, so an agent that only looks doesn't fill the memory. */
+const KEPT_STATES = 32;
+
+const keyOf = (target: TargetRef): string => `${target.kind}\u0000${target.id}`;
+const errorText = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+
+class Aborted extends Error {}
+
+/** Settles with the work, or rejects as soon as the signal is aborted. */
+function unlessAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const stop = (): void => reject(new Aborted("Stopped."));
+    if (signal.aborted) stop();
+    signal.addEventListener("abort", stop, { once: true });
+    work.then(resolve, reject).finally(() => signal.removeEventListener("abort", stop));
+  });
+}
+
+/** What the log says about an action. Typed text by its length only, addresses without their query. */
+export function describeAction(action: Action, step?: Step): string {
+  const on = step?.element === undefined ? "" : ` ${step.element.role} "${step.element.name}"`;
+  switch (action.do) {
+    case "click":
+      return `click ${action.element}${on}`;
+    case "fill":
+      return `fill ${action.element}${on}, ${action.text.length} characters`;
+    case "select":
+      return `select in ${action.element}${on}, ${action.option.length} characters`;
+    case "scroll":
+      return `scroll${action.element === undefined ? "" : ` ${action.element}${on}`} by ${action.by.x}, ${action.by.y}`;
+    case "press":
+      return [...action.key].length > 1 ? `press ${action.key}` : "press a character key";
+    case "goto":
+      return `goto ${action.address.replace(/[?#].*$/s, "").replace(/\/\/[^/@]*@/, "//")}`;
+    case "back":
+      return "back";
+    case "wait_for":
+      return `wait for ${action.text.length} characters of text`;
+    case "click_at":
+      return `click at ${action.at.x}, ${action.at.y}`;
+    case "drag_at":
+      return `drag from ${action.from.x}, ${action.from.y} to ${action.to.x}, ${action.to.y}`;
+  }
+}
+
+/**
+ * Stands between agents and drivers, and owns what a driver must not decide: whose state id this is, who may write,
+ * whether an action may run right now, and what is written down about it.
+ */
+export class DriverHost {
+  private readonly drivers: ReadonlyMap<string, Driver>;
+  private readonly rules: HostRules;
+  private readonly leases: WriteLeases;
+  private readonly now: () => number;
+  private readonly stopMs: number;
+  private readonly open = new Map<string, Promise<Open>>();
+  /** The sessions that are ready, for everything that can't wait. */
+  private readonly ready = new Map<string, Open>();
+  /** By the id the agent got. Random and only in memory, so none survives a restart. */
+  private readonly states = new Map<string, KnownState>();
+  private readonly pausedAgents = new Set<string>();
+  private readonly gone = new Set<string>();
+  private readonly taken = new Set<string>();
+  /** Aborted on every global pause, then replaced. */
+  private reading = new AbortController();
+  private paused: boolean;
+
+  constructor(private readonly options: HostOptions) {
+    this.drivers = new Map(options.drivers.map((driver) => [driver.kind, driver]));
+    this.rules = options.rules;
+    this.now = options.now ?? Date.now;
+    this.leases = new WriteLeases(options.quietMs ?? 120_000, this.now);
+    this.stopMs = options.stopMs ?? 2_000;
+    this.paused = options.paused ?? false;
+  }
+
+  /** Opens the target when needed, and looks at it. Any number of agents can look. */
+  async observe(agent: HostAgent, target: TargetRef, request: { readonly since?: string } = {}): Promise<ObserveResult> {
+    const blocked = this.blocked(agent, target);
+    if (blocked !== undefined) return { ok: false, ...blocked };
+    const signal = this.reading.signal;
+    try {
+      if (!(await this.allowed(agent, target, "view", undefined, signal))) return { ok: false, ...this.denied("see") };
+      const open = await unlessAborted(this.session(target), signal);
+      let since: string | undefined;
+      if (request.since !== undefined) {
+        const known = this.stateOf(agent, open, request.since);
+        if (known === undefined) return { ok: false, ...LOOK_FIRST };
+        since = known.driverStateId;
+      }
+      const seen = await unlessAborted(open.session.observe(since === undefined ? {} : { since }, signal), signal);
+      const observation = await this.handOver(agent, open, seen, signal);
+      return observation === undefined ? { ok: false, ...this.denied("see") } : { ok: true, observation };
+    } catch (error) {
+      if (error instanceof Aborted || signal.aborted) return { ok: false, ...PAUSED };
+      return { ok: false, ...(this.blocked(agent, target) ?? { outcome: "failed", message: errorText(error) }) };
+    }
+  }
+
+  /** Runs up to 20 actions. Taking the write lease is part of it. */
+  async act(agent: HostAgent, target: TargetRef, stateId: string, actions: readonly Action[]): Promise<HostActResult> {
+    const no = (stop: Stop): HostActResult => ({ steps: [{ ...stop }], notRun: Math.max(0, actions.length - 1) });
+    const open = this.ready.get(keyOf(target));
+    const state = open === undefined ? undefined : this.stateOf(agent, open, stateId);
+    if (open === undefined || state === undefined) return no(LOOK_FIRST);
+    const wrong = this.wrongActions(target, actions);
+    if (wrong !== undefined) return no({ outcome: "refused", message: wrong });
+    const blocked = this.blocked(agent, target);
+    if (blocked !== undefined) return no(blocked);
+    if (!this.leases.take(keyOf(target), agent.id)) return no(NOT_YOURS);
+    if (open.running !== undefined) {
+      return no({ outcome: "refused", message: "The last actions on this target haven't ended yet. Wait a moment, then observe it." });
+    }
+
+    const batch: Batch = { agent, abort: new AbortController() };
+    open.running = batch;
+    this.leases.setBusy(keyOf(target), agent.id, true);
+    try {
+      return await this.run(open, batch, state.driverStateId, actions);
+    } finally {
+      this.leases.setBusy(keyOf(target), agent.id, false);
+    }
+  }
+
+  /** Any free target of a kind, with its write lease. When all are busy the agent hears so at once. */
+  async pool(agent: HostAgent, kind: string): Promise<PoolResult> {
+    const driver = this.drivers.get(kind);
+    if (driver === undefined) return { ok: false, outcome: "refused", message: `There is no driver for ${kind}.` };
+    const held = this.heldFor(agent);
+    if (held !== undefined) return { ok: false, ...held };
+    const signal = this.reading.signal;
+    let mine: string | undefined;
+    try {
+      const targets = await unlessAborted(driver.discover(), signal);
+      // From here to the lease nothing waits, so two agents can't get the same target.
+      const ahead = this.leases.queue(kind, agent.id);
+      const ref = (target: Target): TargetRef => ({ kind, id: target.id });
+      const free = targets.filter((target) => {
+        const key = keyOf(ref(target));
+        return !this.taken.has(key) && this.leases.holder(key) === undefined;
+      });
+      const opened = free.filter((target) => this.open.has(keyOf(ref(target))));
+      const others = free.filter((target) => !opened.includes(target)).slice(0, this.roomFor(driver));
+      const target = [...opened, ...others][ahead];
+      if (target === undefined) {
+        const message = `All are busy, with ${ahead} ${ahead === 1 ? "agent" : "agents"} ahead of you. Ask again in a moment to keep your place.`;
+        return { ok: false, outcome: "held", message, ahead };
+      }
+      mine = keyOf(ref(target));
+      this.leases.take(mine, agent.id);
+      this.leases.leaveLine(kind, agent.id);
+      if (!(await this.allowed(agent, ref(target), "control", undefined, signal))) {
+        if (this.leases.holder(mine) === agent.id) this.leases.end(mine);
+        return { ok: false, ...this.denied("control") };
+      }
+      await unlessAborted(this.session(ref(target)), signal);
+      // The user may have stopped this agent or taken the target while it waited.
+      const meanwhile = this.heldFor(agent) ?? (this.taken.has(mine) ? TAKEN : undefined);
+      if (meanwhile !== undefined) {
+        if (this.leases.holder(mine) === agent.id) this.leases.end(mine);
+        return { ok: false, ...meanwhile };
+      }
+      if (!this.leases.take(mine, agent.id)) return { ok: false, ...NOT_YOURS };
+      return { ok: true, target };
+    } catch (error) {
+      if (mine !== undefined && this.leases.holder(mine) === agent.id) this.leases.end(mine);
+      if (error instanceof Aborted) return { ok: false, ...PAUSED };
+      return { ok: false, outcome: "failed", message: errorText(error) };
+    }
+  }
+
+  /** Stops one agent, or all of them, and lifts whatever they hold down. */
+  async pause(agentId?: string): Promise<void> {
+    if (agentId === undefined) {
+      this.paused = true;
+      this.reading.abort();
+      this.reading = new AbortController();
+    } else {
+      this.pausedAgents.add(agentId);
+    }
+    const stopped = this.stopWriting((_key, holder) => agentId === undefined || holder === agentId);
+    // A paused agent must not keep others waiting behind it.
+    if (agentId !== undefined) this.leases.forget(agentId);
+    await stopped;
+  }
+
+  resume(agentId?: string): void {
+    if (agentId === undefined) this.paused = false;
+    else this.pausedAgents.delete(agentId);
+  }
+
+  /** The user uses the target themselves. */
+  async takeOver(target: TargetRef): Promise<void> {
+    this.taken.add(keyOf(target));
+    await this.stopWriting((key) => key === keyOf(target));
+  }
+
+  handBack(target: TargetRef): void {
+    this.taken.delete(keyOf(target));
+  }
+
+  /** The agent disconnected. Its state ids are gone with it. */
+  async agentLeft(agentId: string): Promise<void> {
+    this.gone.add(agentId);
+    for (const [id, state] of this.states) if (state.agentId === agentId) this.states.delete(id);
+    const stopped = this.stopWriting((_key, holder) => holder === agentId);
+    this.leases.forget(agentId);
+    this.pausedAgents.delete(agentId);
+    await stopped;
+  }
+
+  /** Ends the session. A target that was attached to keeps running. */
+  async close(target: TargetRef): Promise<void> {
+    const key = keyOf(target);
+    const opening = this.open.get(key);
+    if (opening === undefined) return;
+    await this.stopWriting((other) => other === key);
+    const open = await opening.catch(() => undefined);
+    if (open === undefined) return;
+    this.drop(open);
+    await open.session.close();
+  }
+
+  async closeAll(): Promise<void> {
+    this.reading.abort();
+    this.reading = new AbortController();
+    const targets = [...this.open.keys()].map((key): TargetRef => {
+      const [kind = "", id = ""] = key.split("\u0000");
+      return { kind, id };
+    });
+    await Promise.allSettled(targets.map((target) => this.close(target)));
+  }
+
+  private async run(open: Open, batch: Batch, stateId: string, actions: readonly Action[]): Promise<HostActResult> {
+    const { signal } = batch.abort;
+    const { agent } = batch;
+    const { target } = open;
+    const logIds: string[] = [];
+    let refusal: (Stop & { readonly index: number }) | undefined;
+    let checking = false;
+    let over = false;
+
+    const onStep = async (step: Step): Promise<void> => {
+      const action = actions[step.index];
+      if (over || checking || refusal !== undefined || action === undefined || step.index !== logIds.length) {
+        throw new Error("This action must not run.");
+      }
+      checking = true;
+      const context: StepContext = { agent, target, action, step, signal };
+      const stop = await this.check(context).catch((error: unknown): Stop => {
+        if (error instanceof Aborted) return this.blocked(agent, target) ?? PAUSED;
+        return { outcome: "failed", message: errorText(error) };
+      });
+      checking = false;
+      if (stop === undefined && !over) {
+        try {
+          const id = randomUUID();
+          this.rules.log({
+            phase: "sending",
+            id,
+            time: this.time(),
+            agent: agent.name,
+            kind: target.kind,
+            target: target.id,
+            action: describeAction(action, step),
+            ...(action.do === "click_at" || action.do === "drag_at" ? { unchecked: true as const } : {}),
+          });
+          logIds.push(id);
+          return;
+        } catch {
+          refusal = { index: step.index, outcome: "failed", message: "Ghosthands couldn't write down the action, so it was not sent." };
+        }
+      } else {
+        refusal = { index: step.index, ...(stop ?? PAUSED) };
+      }
+      throw new Error(refusal.message);
+    };
+
+    const working = Promise.resolve()
+      .then(() => open.session.act({ stateId, actions, onStep }, signal))
+      .finally(() => {
+        if (open.running === batch) open.running = undefined;
+      });
+    let answer: ActResult | undefined;
+    let problem: string | undefined;
+    try {
+      answer = await this.withPatience(working, signal);
+    } catch (error) {
+      problem = errorText(error);
+    }
+    over = true;
+
+    // What was let through is known here, so the driver's answer is only believed where it fits.
+    const sent = logIds.length;
+    const told = answer?.steps ?? [];
+    const steps: StepResult[] = [];
+    for (let index = 0; index < sent; index += 1) {
+      // Without an answer, a driver that asked for the next action had finished this one.
+      const guess: StepResult = answer === undefined && (index < sent - 1 || refusal !== undefined) ? { outcome: "done" } : UNKNOWN;
+      const step = told[index] ?? guess;
+      steps.push(step.outcome === "unknown" ? { ...UNKNOWN } : step);
+    }
+    if (steps.every((step) => step.outcome === "done") && sent < actions.length) {
+      const next = told[sent];
+      if (refusal !== undefined) steps.push({ outcome: refusal.outcome, message: refusal.message });
+      else if (signal.aborted) steps.push({ ...(this.blocked(agent, target) ?? PAUSED) });
+      else if (next !== undefined) steps.push(next.outcome === "done" ? { ...UNKNOWN } : next);
+      else if (answer === undefined) steps.push({ outcome: "failed", message: problem ?? "The driver stopped." });
+    }
+    logIds.forEach((id, index) => {
+      const outcome = steps[index]?.outcome ?? "unknown";
+      try {
+        this.rules.log({ phase: "ended", id, time: this.time(), outcome });
+      } catch {
+        // The action already ran and the agent must hear so. In the log it stays without an end, which means unknown.
+      }
+    });
+
+    const uncertain = steps.some((step) => step.outcome === "unknown");
+    if (uncertain) this.forgetStates(open);
+    if (signal.aborted || uncertain || steps.some((step) => step.outcome === "failed")) await this.release(open);
+
+    // After an unknown action, or a pause, the agent has to look for itself.
+    let observation: Observation | undefined;
+    if (answer?.observation !== undefined && !uncertain && !signal.aborted) {
+      observation = await this.handOver(agent, open, answer.observation, signal).catch(() => undefined);
+    }
+    return {
+      steps,
+      notRun: actions.length - steps.length,
+      ...(observation === undefined ? {} : { observation }),
+      ...(answer?.stopped === undefined ? {} : { stopped: answer.stopped }),
+    };
+  }
+
+  /** Everything that must hold for this one action, right before it runs. Undefined when it may. */
+  private async check(context: StepContext): Promise<Stop | undefined> {
+    const { agent, target, step, signal } = context;
+    const blocked = (): Stop | undefined => {
+      if (signal.aborted) return this.blocked(agent, target) ?? PAUSED;
+      return this.blocked(agent, target) ?? (this.leases.holder(keyOf(target)) === agent.id ? undefined : NOT_YOURS);
+    };
+    const before = blocked();
+    if (before !== undefined) return before;
+    if (!(await this.allowed(agent, target, "control", step.scope, signal))) return this.denied("control");
+    const risk = this.rules.risk(context);
+    if (risk !== undefined && !(await unlessAborted(this.rules.confirm(context, risk), signal))) {
+      return { outcome: "refused", message: `The user did not allow this: ${risk}.` };
+    }
+    const meanwhile = blocked();
+    if (meanwhile !== undefined) return meanwhile;
+    await unlessAborted(this.rules.draw(context), signal);
+    return blocked();
+  }
+
+  private heldFor(agent: HostAgent): Stop | undefined {
+    if (this.gone.has(agent.id)) return { outcome: "refused", message: "This agent is disconnected. Connect again." };
+    return this.paused || this.pausedAgents.has(agent.id) ? PAUSED : undefined;
+  }
+
+  private blocked(agent: HostAgent, target: TargetRef): Stop | undefined {
+    const held = this.heldFor(agent);
+    if (held !== undefined) return held;
+    if (this.taken.has(keyOf(target))) return TAKEN;
+    return this.rules.watched(agent, target) ? undefined : UNWATCHED;
+  }
+
+  private denied(verb: "see" | "control"): Stop {
+    return { outcome: "refused", message: `The user did not allow you to ${verb} this.` };
+  }
+
+  private allowed(
+    agent: HostAgent,
+    target: TargetRef,
+    capability: "view" | "control",
+    scope: string | undefined,
+    signal: AbortSignal,
+  ): Promise<boolean> {
+    const question: PermissionQuestion = { agent, target, capability, signal, ...(scope === undefined ? {} : { scope }) };
+    return unlessAborted(this.rules.permission(question), signal);
+  }
+
+  /** Gives the agent its own state id. Undefined when it may not see this website or app. */
+  private async handOver(agent: HostAgent, open: Open, seen: Observation, signal: AbortSignal): Promise<Observation | undefined> {
+    if (seen.scope !== undefined && !(await this.allowed(agent, open.target, "view", seen.scope, signal))) return undefined;
+    const blocked = this.blocked(agent, open.target);
+    if (blocked !== undefined) throw new Error(blocked.message);
+    if (this.ready.get(keyOf(open.target)) !== open) throw new Error("This target was closed. Observe it again.");
+    const since = [...this.states].find(
+      ([, state]) => state.open === open && state.agentId === agent.id && state.driverStateId === seen.since,
+    )?.[0];
+    if (seen.since !== undefined && since === undefined) throw new Error("The driver compared with a state this agent never saw. Observe it again.");
+    const stateId = randomUUID();
+    this.states.set(stateId, { open, agentId: agent.id, driverStateId: seen.stateId });
+    const mine = [...this.states].filter(([, state]) => state.open === open && state.agentId === agent.id);
+    for (const [id] of mine.slice(0, -KEPT_STATES)) this.states.delete(id);
+    return {
+      stateId,
+      ...(since === undefined ? {} : { since }),
+      elements: seen.elements.map(({ value, ...element }) =>
+        value === undefined || element.secret === true ? element : { ...element, value },
+      ),
+      text: seen.text,
+      ...(seen.scope === undefined ? {} : { scope: seen.scope }),
+    };
+  }
+
+  private stateOf(agent: HostAgent, open: Open, stateId: string): KnownState | undefined {
+    const state = this.states.get(stateId);
+    return state?.open === open && state.agentId === agent.id ? state : undefined;
+  }
+
+  private forgetStates(open: Open): void {
+    for (const [id, state] of this.states) if (state.open === open) this.states.delete(id);
+  }
+
+  private wrongActions(target: TargetRef, actions: readonly Action[]): string | undefined {
+    if (actions.length < 1 || actions.length > MAX_ACTIONS) return `Send 1 to ${MAX_ACTIONS} actions at once.`;
+    const can = this.drivers.get(target.kind)?.capabilities.actions ?? [];
+    const cannot = actions.find((action) => !can.includes(action.do));
+    return cannot === undefined ? undefined : `This target can't do ${cannot.do}. It can do: ${can.join(", ")}.`;
+  }
+
+  /** How many more can be opened. Targets promised to an agent count, except the one that is about to open. */
+  private roomFor(driver: Driver, opening?: string): number {
+    const limit = Math.min(driver.capabilities.maxTargets, this.options.maxTargets?.[driver.kind] ?? Infinity);
+    const used = new Set([...this.open.keys(), ...this.leases.targets()]);
+    const count = [...used].filter((key) => key !== opening && key.startsWith(`${driver.kind}\u0000`)).length;
+    return Math.max(0, limit - count);
+  }
+
+  /** The one session all agents share, opened when there is none or its connection is gone. */
+  private async session(target: TargetRef): Promise<Open> {
+    const key = keyOf(target);
+    const old = this.ready.get(key);
+    if (old !== undefined && !old.session.connected()) {
+      this.drop(old);
+      void old.session.close().catch(() => undefined);
+    }
+    const existing = this.open.get(key);
+    if (existing !== undefined) return existing;
+    const driver = this.drivers.get(target.kind);
+    if (driver === undefined) throw new Error(`There is no driver for ${target.kind}.`);
+    if (this.roomFor(driver, key) === 0) throw new Error("As many targets as allowed are open. Close one in Ghosthands first.");
+    const opening = this.openNow(driver, target);
+    this.open.set(key, opening);
+    try {
+      const open = await opening;
+      if (this.open.get(key) === opening) this.ready.set(key, open);
+      return open;
+    } catch (error) {
+      if (this.open.get(key) === opening) this.open.delete(key);
+      throw error;
+    }
+  }
+
+  private async openNow(driver: Driver, target: TargetRef): Promise<Open> {
+    const found = (await driver.discover()).find((other) => other.id === target.id);
+    if (found === undefined) throw new Error("This target isn't there any more. List the targets again.");
+    const session = await driver.open(target.id, found.running ? "attach" : "start", new AbortController().signal);
+    return { target, session, running: undefined };
+  }
+
+  private drop(open: Open): void {
+    const key = keyOf(open.target);
+    this.forgetStates(open);
+    this.open.delete(key);
+    this.ready.delete(key);
+  }
+
+  /** Ends the leases that match, aborts their batches and lifts everything they hold down. */
+  private async stopWriting(matches: (key: string, holder: string | undefined) => boolean): Promise<void> {
+    const releases: Promise<void>[] = [];
+    for (const [key, open] of this.ready) {
+      const holder = open.running?.agent.id ?? this.leases.holder(key);
+      if (!matches(key, holder)) continue;
+      this.leases.end(key);
+      open.running?.abort.abort();
+      releases.push(this.release(open));
+    }
+    await Promise.all(releases);
+  }
+
+  private async release(open: Open): Promise<void> {
+    if (!open.session.connected()) return;
+    try {
+      await this.atMost(open.session.releaseAll());
+    } catch {
+      this.rules.log({ phase: "release_failed", time: this.time(), kind: open.target.kind, target: open.target.id });
+    }
+  }
+
+  /** Waits for the driver, but only a short time longer once it was told to stop. */
+  private withPatience<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+    return new Promise((resolve, reject) => {
+      const stop = (): void => void this.atMost(work).then(resolve, reject);
+      if (signal.aborted) stop();
+      signal.addEventListener("abort", stop, { once: true });
+      work.then(resolve, reject).finally(() => signal.removeEventListener("abort", stop));
+    });
+  }
+
+  private atMost<T>(work: Promise<T>): Promise<T> {
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error("The driver didn't stop in time.")), this.stopMs);
+      work.then(resolve, reject).finally(() => clearTimeout(timer));
+    });
+  }
+
+  private time(): string {
+    return new Date(this.now()).toISOString();
+  }
+}
