@@ -47,6 +47,20 @@ describe("buildChoices", () => {
     });
   });
 
+  it("shows the second line of a row, but not what is in a field or a button of its own", () => {
+    const nodes = [
+      node("", 100, { clickable: true, className: "android.widget.LinearLayout", bounds: bounds(0, 100, 1000, 400) }),
+      node("scan.pdf", 110),
+      node("Dr. Weber - Blood test", 200),
+      node("my draft", 300, { className: "android.widget.EditText", bounds: bounds(0, 300, 400, 380) }),
+      node("Share", 300, { clickable: true, className: "android.widget.Button", bounds: bounds(600, 300, 900, 380) }),
+      node("Settings", 600, { clickable: true }),
+    ];
+    const taps = buildChoices(nodes).filter((choice) => choice.action.kind === "tap");
+    expect(taps[0]?.text).toBe("tap scan.pdf: Dr. Weber - Blood test (LinearLayout)");
+    expect(taps[0]).toMatchObject({ action: { target: { label: "scan.pdf" } } });
+  });
+
   it("keeps only the front app", () => {
     const nodes = [
       node("Open", 100, { clickable: true, packageName: APP }),

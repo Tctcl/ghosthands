@@ -237,6 +237,16 @@ export function buildChoices(nodes: readonly UiNode[], values: Readonly<Record<s
       label = id === "" ? kindOf(node) : id;
     }
     const targetLabel = cut(label);
+    // The second line of a row often says what it is, such as who a message is from.
+    const others = big
+      ? []
+      : own.filter((other) => {
+          const text = ownLabels.get(other) ?? "";
+          if (other === node || text === "" || text === label || isEditText(other) || !contains(node, other)) return false;
+          return !tapCandidates.some((inner) => inner !== node && contains(node, inner) && (inner === other || contains(inner, other)));
+        });
+    const lines = [...new Set(others.map((other) => ownLabels.get(other) ?? ""))].slice(0, 2);
+    const more = lines.length === 0 ? "" : `: ${cut(lines.join(", "))}`;
     if (innerToggles.length > 0) {
       // The row and its switch are separately tappable: keep both, each with its own centre.
       const rowKey = `tap|${targetLabel}|row|${node.checked ?? ""}|${node.resourceId}|${node.bounds.left},${node.bounds.top},${node.bounds.right},${node.bounds.bottom}`;
@@ -247,7 +257,7 @@ export function buildChoices(nodes: readonly UiNode[], values: Readonly<Record<s
           left: node.bounds.left,
           order: order.get(node) ?? 0,
           entry: {
-            text: `tap ${targetLabel} (row)`,
+            text: `tap ${targetLabel}${more} (row)`,
             action: { kind: "tap", target: targetOf(node, label, node.checked) },
           },
         });
@@ -294,7 +304,7 @@ export function buildChoices(nodes: readonly UiNode[], values: Readonly<Record<s
       left: node.bounds.left,
       order: order.get(node) ?? 0,
       entry: {
-        text: `tap ${targetLabel} (${state})`,
+        text: `tap ${targetLabel}${more} (${state})`,
         action: { kind: "tap", target: targetOf(node, label, checked) },
       },
     });

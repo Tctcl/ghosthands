@@ -14,7 +14,7 @@ export interface PickerPromptInput {
   readonly screenText?: readonly string[];
 }
 
-function cleanLine(text: string): string {
+export function cleanLine(text: string): string {
   return text
     .normalize("NFKC")
     .replaceAll(/\p{Cc}/gu, " ")
@@ -28,14 +28,19 @@ function cut(text: string, max: number): string {
   return text.length > max ? `${text.slice(0, max - 1)}…` : text;
 }
 
+/** Text of the screen as short, clean lines. */
+export function screenLines(texts: readonly string[]): string[] {
+  return texts
+    .map((line) => cut(cleanLine(line), MAX_SCREEN_LINE))
+    .filter((line) => line !== "")
+    .slice(0, MAX_SCREEN_LINES);
+}
+
 /** A short prompt: the goal, the last few steps and the choices in a marked, untrusted block. */
 export function buildPickerPrompt(input: PickerPromptInput): string {
   const goal = cleanLine(input.goal);
   const recent = input.steps.slice(-MAX_PROMPT_STEPS).map(cleanLine).filter((step) => step !== "");
-  const screen = (input.screenText ?? [])
-    .map((line) => cut(cleanLine(line), MAX_SCREEN_LINE))
-    .filter((line) => line !== "")
-    .slice(0, MAX_SCREEN_LINES);
+  const screen = screenLines(input.screenText ?? []);
   const lines = [
     "Pick the next step on the phone for the goal below.",
     "",

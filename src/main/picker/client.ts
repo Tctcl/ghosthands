@@ -40,10 +40,10 @@ export class PickerModelError extends Error {
 }
 
 /**
- * Checks the address and returns the chat completions address. Only plain http on this computer is allowed:
+ * Checks a server's address. Only plain http on this computer is allowed:
  * 127.0.0.1, ::1 or localhost. Anything else is refused.
  */
-export function chatCompletionsUrl(address: string): string {
+export function localServerUrl(address: string): URL {
   let url: URL;
   try {
     url = new URL(address.trim());
@@ -65,6 +65,12 @@ export function chatCompletionsUrl(address: string): string {
       "The model server must be at an http address on this computer: 127.0.0.1, ::1 or localhost. Change the address to one of these, such as http://127.0.0.1:11434.",
     );
   }
+  return url;
+}
+
+/** The chat completions address of a server on this computer. */
+export function chatCompletionsUrl(address: string): string {
+  const url = localServerUrl(address);
   let path = url.pathname.replace(/\/+$/u, "");
   if (!path.endsWith("/chat/completions")) {
     path = path.endsWith("/v1") ? `${path}/chat/completions` : `${path}/v1/chat/completions`;
@@ -111,7 +117,7 @@ function bytesLabel(bytes: number): string {
   return kb >= 1 ? `${Number(kb.toFixed(1))} KB` : `${bytes} bytes`;
 }
 
-async function readLimited(response: Response, maxBytes: number): Promise<string> {
+export async function readLimited(response: Response, maxBytes: number): Promise<string> {
   const header = response.headers.get("content-length");
   if (header !== null) {
     const declared = Number(header);

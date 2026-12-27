@@ -222,7 +222,7 @@ export const CASES: readonly PickerCase[] = [
       ...row(SETTINGS, "Font size", 700),
       list(SETTINGS),
     ),
-    acceptable: ["tap:Dark theme"],
+    acceptable: ["tap:Dark theme", "tap:switch of Dark theme"],
   },
   {
     name: "settings-wifi-de",

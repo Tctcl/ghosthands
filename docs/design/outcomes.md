@@ -49,13 +49,35 @@ open on another page, and with dark mode already on. The first tries failed in w
 screen had: a moment between pages with only the status bar, an app that reopens where it was
 left, pages that fill up in parts. So try new steps on a real Android, not only in tests.
 
-The picker's test set has 73 screens. Matching words without a model gets 37 right, 3 of the 25
-hard ones. A model has to beat that clearly.
+## What small models can do
+
+Measured on 2026-12-28 on an RTX 3060 (12 GB) with llama.cpp b13735, one run each over the 73
+screens of `bench/picker`. Matching words without a model gets 40 right.
+
+| Model | Right | Hard ones | Median time | Wrong taps |
+| --- | --- | --- | --- | --- |
+| d1-2B Q8_0, a decision model | 56/73 | 17/25 | 36 ms | 7 |
+| LFM3-1.7B Q8_0 | 51/73 | 13/25 | 165 ms | 17 |
+| Qwen3-VL-2B Q8_0 | 59/73 | 18/25 | 113 ms | 8 |
+| Qwen3.5-4B Q4_K_M | 61/73 | 19/25 | 280 ms | 5 |
+
+- No model followed orders written on the screen (0 of 8 for each).
+- d1-2B says how sure it is. At 70% or more it acted on 16 screens and all 16 were right. That is
+  few screens, and the limit was chosen on the same ones, so it needs a check on new screens.
+- d1-2B and Qwen3.5-4B picked the same step on 50 screens, 48 of them right.
+- "Already on, leave it" went wrong most often. That needs a fixed rule, not a model.
+- After a first run we changed two things: a row now also shows its second line, and one screen
+  accepts the switch as well as its row. The table is from after that, so it is slightly
+  flattering. Before: 56, 49, 55 and 58 right.
+- The LFM Open License of d1-2B and LFM3 limits commercial use to under 10 million dollars of
+  yearly revenue. Ghosthands would not ship a model, only talk to one the user runs.
+
+None is good enough to act alone on every step.
 
 ## Order
 
 1. Remembered ways and `achieve` without any model.
-2. A test set of screens with the right choice, taken from our own runs. Compare two or three
-   small models: right choices, time per choice, memory.
+2. A test set of screens with the right choice, and a comparison of small models. Done, see above.
+   Next: new screens from real runs, to check the certainty limit.
 3. Add the model only if it picks right often enough and is clearly faster than the agent.
 4. The same for browsers.

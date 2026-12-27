@@ -7,6 +7,7 @@
 import { writeFileSync } from "node:fs";
 import { choiceKey, screenTexts, type PickerChoice } from "../../src/main/picker/choices.js";
 import { createPickerClient } from "../../src/main/picker/client.js";
+import { decide } from "../../src/main/picker/decide.js";
 import { buildPickerPrompt } from "../../src/main/picker/prompt.js";
 import { CASES, choicesForCase, type PickerCase } from "./cases.js";
 
@@ -20,6 +21,8 @@ interface CaseResult {
   readonly right: boolean;
   readonly invalid: boolean;
   readonly ms: number;
+  /** How sure a decision model was of its choice. */
+  readonly probability?: number;
 }
 
 interface Stats {
@@ -171,6 +174,30 @@ function runBaseline(cases: readonly PickerCase[]): CaseResult[] {
   return results;
 }
 
+/** One question to a decision model, which also says how sure it is. */
+async function runDecisions(address: string, model: string, cases: readonly PickerCase[]): Promise<CaseResult[]> {
+  const results: CaseResult[] = [];
+  for (const item of cases) {
+    const choices = choicesForCase(item);
+    const start = performance.now();
+    const answer = await decide({ address, model }, { goal: item.goal, steps: [], choices, screenText: screenTexts(item.nodes) });
+    const ms = Number((performance.now() - start).toFixed(2));
+    const picked = answer === undefined ? undefined : choices[answer.number - 1];
+    const result = resultOf(item, picked === undefined ? undefined : choiceKey(picked), picked === undefined, ms);
+    results.push(answer === undefined ? result : { ...result, probability: Number(answer.probability.toFixed(4)) });
+  }
+  return results;
+}
+
+/** How often it is right when it only acts above a certainty, and hands back otherwise. */
+function certaintyLines(results: readonly CaseResult[]): string[] {
+  return [0.5, 0.7, 0.8, 0.9, 0.95].map((least) => {
+    const acted = results.filter((result) => (result.probability ?? 0) >= least);
+    const right = acted.filter((result) => result.right).length;
+    return `  At least ${percent(least * 100, 100)} sure: acts on ${acted.length}/${results.length}, right ${right}/${acted.length} (${percent(right, acted.length)})`;
+  });
+}
+
 async function runModel(
   client: ReturnType<typeof createPickerClient>,
   cases: readonly PickerCase[],
@@ -194,6 +221,7 @@ export async function main(args: readonly string[]): Promise<void> {
   const address = option(args, "--address");
   const model = option(args, "--model");
   const out = option(args, "--out");
+  const decisions = args.includes("--decisions");
   if (!baselineOnly && (address === undefined || model === undefined)) {
     throw new Error("Give --address http://127.0.0.1:11434 and --model <name>, or pass --baseline to run without a server.");
   }
@@ -204,14 +232,23 @@ export async function main(args: readonly string[]): Promise<void> {
   let modelSummary: Summary | undefined;
   if (!baselineOnly) {
     if (address === undefined || model === undefined) return;
-    const client = createPickerClient({ address, model });
-    modelResults = await runModel(client, CASES);
+    // The first question also loads the model, so it isn't timed.
+    const warm = CASES.slice(0, 1);
+    if (decisions) {
+      await runDecisions(address, model, warm);
+      modelResults = await runDecisions(address, model, CASES);
+    } else {
+      const client = createPickerClient({ address, model });
+      await runModel(client, warm);
+      modelResults = await runModel(client, CASES);
+    }
     modelSummary = summarize(modelResults, CASES);
   }
 
   for (const line of formatSummary(`Baseline (${CASES.length} cases)`, baselineSummary)) console.log(line);
   if (modelSummary !== undefined) {
     for (const line of formatSummary(`Model ${model ?? ""} at ${address ?? ""}`, modelSummary)) console.log(line);
+    if (decisions && modelResults !== undefined) for (const line of certaintyLines(modelResults)) console.log(line);
     console.log(`Model beats baseline: ${modelSummary.all.right > baselineSummary.all.right ? "yes" : "no"}`);
   }
 
@@ -219,7 +256,7 @@ export async function main(args: readonly string[]): Promise<void> {
     const payload: Record<string, unknown> = {
       about: {
         date: new Date().toISOString().slice(0, 10),
-        mode: baselineOnly ? "baseline" : "model",
+        mode: baselineOnly ? "baseline" : decisions ? "decisions" : "model",
         cases: CASES.length,
         easy: baselineSummary.easy.total,
         hard: baselineSummary.hard.total,
