@@ -42,6 +42,10 @@ Gain and effort: S, M, L. "Sure" says how good the evidence is: measured, seen e
 | Server, worker and app as separate parts | L | L | [OpenClaw](https://docs.openclaw.ai/concepts/architecture), [UFO³](https://arxiv.org/abs/2511.11332) |
 | Workers on several machines, paired once, each with its own key | L | L | OpenClaw, RustDesk |
 | Whatever is plugged into a worker is available: phones, a Switch | L | M | The driver runs where the cable is |
+| Levels for agents: Ask, YOLO light, YOLO | L | M | [ADR 0003](adr/0003-server-worker-app.md) |
+| One task on 16 devices, with a table of results | L | L | AndroidWorld, MobileGUI-RL |
+| Reset, look, act and reward for training | M | L | Gymnasium, AndroidEnv |
+| Benchmarks and results from everyone | L | M | [Open benchmark](design/open-benchmark.md) |
 | "Ways": what an agent could use for a task, what is signed in, what the user is using | L | M | UFO³ device profiles |
 | Browsers that stay signed in | L | M | Playwright, own idea |
 | Fill in a login without showing it to the agent | L | M | [1Password](https://www.1password.dev/agentic-autofill), [Proton Pass](https://developer.proton.me/pass-cli/guides/ai-agents) |

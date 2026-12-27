@@ -60,6 +60,40 @@ public, which is a different promise from the usage statistics, so those can't b
 Before the first collection: decide the exact fields, how long raw records are kept, and that a
 published record can't be taken back, because nobody can tell whose it was.
 
+## Benchmarks from everyone (proposed 2026-12-27)
+
+A benchmark is a module: a folder with its tasks, the pages or app version, the check, the
+runner, a version and a page about the method. Anyone can write one. We don't have to pay for
+every run, because people run it with the agent and model they already have.
+
+**Start without a server.** Modules and results live in a public GitHub repository. A result comes
+in as a pull request, a check reads it, and the website is built from the repository. GitHub
+gives the login, the name and the history for free. A login on our own site can come later.
+
+| Mark | Means |
+| --- | --- |
+| Reported | The file is complete and holds every call. Nobody has repeated it |
+| Repeated | Someone else ran the same version and got about the same |
+| Run by us | On our own machine |
+
+**Cheating will happen.** Berkeley researchers got near-perfect scores in
+[well-known agent benchmarks](https://rdi.berkeley.edu/blog/trustworthy-benchmarks) without solving
+the tasks, and Terminal-Bench [has closed community results](https://github.com/harbor-framework/terminal-bench-2-1)
+for now. So every call is public, the check runs where the agent can't reach it, and a new
+benchmark is attacked before it is listed. A module is other people's code: it is reviewed, runs
+only against throwaway browsers and devices, and its pull request never gets our keys.
+
+**Why people would take part**
+
+- They see how their own setup compares, also without publishing anything.
+- Their name stands on the result, the benchmark and every improvement we take from it.
+- Open challenges: "get this form below 1.5 seconds".
+- A profile page that they can link to.
+
+**Not as much telemetry as possible.** Results of fixed tasks hold no private data, so they can be
+complete. Everyday use can show what someone does on their own phone, so it stays small,
+separate and off until turned on, as described above.
+
 ## Order of work
 
 1. Ten fixed tasks and the runner, on our own phone. No collection.
