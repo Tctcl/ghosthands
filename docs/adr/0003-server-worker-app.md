@@ -50,7 +50,8 @@ Set for each agent and group of devices, by the owner only.
 | **YOLO** | Never | Agents that work alone, throwaway devices |
 
 **The list:** paying, deleting an account, wiping or flashing a device, deleting many things at
-once, changing passwords or security settings. Posting and messaging can be added to it.
+once, changing passwords or security settings, posting publicly and messaging people. The
+owner can take entries off it, for one agent or for all (decided 2026-12-27).
 When nobody answers in YOLO light, that one step is skipped and the agent is told.
 
 **True at every level, because it doesn't limit the work:**

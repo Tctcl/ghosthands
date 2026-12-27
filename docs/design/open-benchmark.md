@@ -66,9 +66,19 @@ A benchmark is a module: a folder with its tasks, the pages or app version, the 
 runner, a version and a page about the method. Anyone can write one. We don't have to pay for
 every run, because people run it with the agent and model they already have.
 
-**Start without a server.** Modules and results live in a public GitHub repository. A result comes
-in as a pull request, a check reads it, and the website is built from the repository. GitHub
-gives the login, the name and the history for free. A login on our own site can come later.
+**Two ways in.** Luke's own server (Dokploy, where the website runs) hosts the second one.
+
+| What | Where | Why |
+| --- | --- | --- |
+| Benchmarks and methods | Pull requests in a public GitHub repository | They are code, so a person reads them first |
+| Results | A small service on our server, sent from the app or the command line | Nobody should need a pull request to share a run |
+
+- The service checks the file, stores it and shows it on the website. It never runs anything
+  that was sent in.
+- Signing in with GitHub is only needed to put a name on a result. The service asks GitHub for
+  the public profile and nothing else.
+- Results of benchmarks and the usage statistics are kept apart, with a switch each.
+- The published data can be downloaded as a whole, so it doesn't depend on our server.
 
 | Mark | Means |
 | --- | --- |
