@@ -1,11 +1,7 @@
-import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { appendFile } from "node:fs/promises";
-import { createConnection } from "node:net";
-import { randomBytes } from "node:crypto";
 import { homedir, release } from "node:os";
-import { nodeJsonFile } from "./usage/json-file.js";
-import { nodeUsageFetch } from "./usage/sender.js";
-import { USAGE_TICK_MS, UsageService } from "./usage/service.js";
+import { USAGE_TICK_MS } from "./usage/service.js";
 import { registerUsageIpc } from "./usage/ipc.js";
 import { currentInstallType, previousSessionCrashed } from "./diagnostics/main.js";
 import { installTypeFrom, languageOf, osFamily } from "./usage/mapping.js";
@@ -16,8 +12,7 @@ import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, safeSto
 import electronUpdater from "electron-updater";
 const { autoUpdater } = electronUpdater;
 import { z } from "zod";
-import scrcpyServer from "../../scrcpy-server.json";
-import type { AgentsEvent, TokenStorage } from "../shared/agents.js";
+import type { AgentsEvent } from "../shared/agents.js";
 import type { AcpAgentInfo, AcpEvent, AcpPromptResult, AcpStartResult } from "../shared/acp.js";
 import {
   acpPermissionResponseSchema,
@@ -119,14 +114,11 @@ import {
 } from "../shared/switch.js";
 import type { DoctorCheck, DoctorFixOutcome, DoctorTarget } from "../shared/devices.js";
 import { isReady, displayName } from "../shared/devices.js";
-import { SwitchService } from "./devices/switch/service.js";
-import { FilesService } from "./files/service.js";
 import type { DeviceFileListResult, FilePreviewResult, FileTransferResult, LocalListResult } from "../shared/files.js";
 import { detectAcpAgents, nodeAcpDetectRuntime } from "./acp/detect.js";
 import { AcpManager } from "./acp/host.js";
 import { spawnAcpProcess } from "./acp/process.js";
 import type { AcpStdioBridge } from "./acp/session.js";
-import { resolveAdbPath } from "./adb-path.js";
 import { bringMainWindowForward } from "./single-instance.js";
 import { resolveTrayIconPath } from "./presence/model.js";
 import { PresenceService } from "./presence/service.js";
@@ -136,34 +128,17 @@ import type { RecognitionState } from "../shared/recognition.js";
 // electron-vite builds the worker and gives its path.
 // oxlint-disable-next-line import/default
 import textWorkerPath from "./recognition/worker?modulePath";
-import { createRecognition } from "./recognition/create.js";
-import { MapStore } from "./adapters/maps.js";
-import { AdapterStore } from "./adapters/store.js";
-import { HelperStore } from "./helpers/helper-store.js";
 import { LockedRoom } from "./helpers/locked-room.js";
 import { helperChoiceSchema, type HelperChoiceResult, type WrittenHelper } from "../shared/written-helpers.js";
-import { KnowledgeStore, nodeKnowledgeFiles } from "./knowledge/store.js";
 import type { KnowledgeFile, KnowledgeResult } from "../shared/knowledge.js";
-import { ScreenReader } from "./reader/screen-reader.js";
-import { createAdbRunner, createAdbSpawner, createAdbTalker, listDevices, type AdbRunner, type AdbSpawner } from "./adb.js";
+import { listDevices } from "./adb.js";
 import { loadConfig, readPathEnv, readUsageEndpointOverride, readAppImageEnv } from "./config.js";
-import { ControlManager } from "./control.js";
-import {
-  buildEmulatorInfo,
-  readInstalledImages,
-  resolveSdkRoot,
-  resolveSdkTools,
-} from "./emulator.js";
-import { RescueService } from "./rescue/service.js";
-import { detectSpeech, findOnPath, speakText } from "./speech.js";
-import { WifiReconnector } from "./wifi-reconnect.js";
-import { nodeWifiDeviceFile, WifiDeviceStore } from "./wifi-store.js";
+import { buildEmulatorInfo } from "./emulator.js";
 import { listMdnsServices } from "./connect/mdns.js";
 import { pairWithQr } from "./connect/pair-qr.js";
 import { connectManual as connectWifiManual, switchWiredToWifi } from "./connect/switch-wifi.js";
 import { detectUsbDevices } from "./connect/usb.js";
-import { AgentHub, type AdminControl, type PhoneAudioControl } from "./agents/hub.js";
-import { logAdaptive, logError, logInfo, logWarn } from "./diagnostics/app-log.js";
+import { logAdaptive, logError } from "./diagnostics/app-log.js";
 import {
   attachWindowDiagnostics,
   initializeEarlyDiagnostics,
@@ -173,42 +148,20 @@ import {
   traceDualCameraEvent,
   traceScreenEvent,
 } from "./diagnostics/main.js";
-import { UnavailableAudioBackend, type AudioSinkBackend } from "./camera/backend.js";
-import { createCameraBackends } from "./camera/factory.js";
-import { spawnCommand } from "./camera/process.js";
 import { resolveWindowsCameraHelperPath } from "./camera/windows-helper.js";
 import { registerWindowsCameraHelper } from "./camera/register.js";
-import { CameraFleet, DualCameraFleet } from "./camera/fleet.js";
-import {
-  cableInputEndpointId,
-  detectAudioSetup,
-} from "./audio/setup.js";
 import { readPhoneAudioRoute } from "./audio/route.js";
-import { LinuxPhoneMicBackend, WindowsCablePlaybackBackend } from "./audio/phone-mic-backend.js";
-import { PhoneMicService } from "./audio/phone-mic.js";
-import { PhoneSpeakerService } from "./audio/phone-speaker.js";
-import {
-  createCaptureResolver,
-  resolvePhoneAudioDexPath,
-  resolveWindowsAudioHelperPath,
-} from "./audio/platform.js";
-import { CameraSession } from "./scrcpy/camera-session.js";
+import { resolvePhoneAudioDexPath, resolveWindowsAudioHelperPath } from "./audio/platform.js";
 import { DEFAULT_ONBOARDING_PROGRESS, onboardingProgressSchema, type OnboardingProgress } from "../shared/onboarding.js";
-import { DevicePinStore, nodePinFile, type SecretCipher } from "./device-pins.js";
-import { nodeSettingsFile, SettingsStore } from "./settings-store.js";
-import { nodeLooksFile, LookStore } from "./looks/store.js";
-import { HardwareIdentityResolver } from "./looks/identity.js";
+import type { SecretCipher } from "./device-pins.js";
 import { registerLooksIpc } from "./looks/ipc.js";
-import { NamedTokenStore } from "./agents/named-tokens.js";
 import {
-  AgentControlStore,
   agentNicknameRequestSchema,
   agentPauseRequestSchema,
   agentPhonesRequestSchema,
   removeAgentPermissionRequestSchema,
 } from "./agents/agent-controls.js";
-import { PermissionStore } from "./agents/permission-store.js";
-import { TokenStore, type TokenCipher } from "./agents/store.js";
+import type { TokenCipher } from "./agents/store.js";
 import type { ClientEnv, ClientPlatform, McpConnection } from "./clients/clients.js";
 import { actionLogInfo, clearActionLog } from "./action-log.js";
 import { DEFAULT_APP_SETTINGS, appSettingsSchema, type AppSettings } from "../shared/settings.js";
@@ -218,13 +171,10 @@ import {
   type EvidencePictureResult,
   type EvidenceSaveResult,
 } from "../shared/evidence.js";
-import { EvidenceStore } from "./agents/evidence.js";
 import type { NamedTokenResult } from "../shared/agents.js";
 import type { ClientId } from "./clients/clients.js";
 import { agentLauncher } from "./bridge/options.js";
 import { LIVE_FLAG, LiveView } from "./live-view.js";
-import { describeServer } from "./mcp/describe.js";
-import { createSession } from "./agents/identity.js";
 import {
   configureClients,
   detectClients,
@@ -234,23 +184,20 @@ import {
   type ClientInfo,
   type ClientResult,
 } from "./clients/configure.js";
-import { forwardFile, ForwardStore } from "./forwards.js";
-import { GameProfileStore, nodeGameProfileFiles } from "./games/store.js";
-import { parseAppList, type AppNames } from "../shared/app-names.js";
-import { AppNameStore } from "./app-names.js";
-import { appListShellArgs, DEVICE_SERVER_PATH } from "./scrcpy/server.js";
-import { MacroStore, nodeMacroFiles } from "./macros/store.js";
-import { nodeScheduleFile, ScheduleStore } from "./macros/schedule-store.js";
-import { MacroScheduler } from "./macros/scheduler.js";
-import { startMcpHttp } from "./mcp/http.js";
-import { CombinedCamera } from "./media/combined.js";
-import { createObsHandler } from "./media/obs-http.js";
-import { MediaRelay } from "./media/relay.js";
-import { PictureRequests, WindowViewers } from "./media/window.js";
-import { cameraSource, combinedFrameSchema, mediaSourceIdSchema, parseMediaSource, pictureResultSchema, type CombinedStartResult, type MediaEvent, type ObsAddressResult } from "../shared/media.js";
-import { GivenPhones, givePhoneRequestSchema } from "./agents/given-phones.js";
-import { ReadOnlyPhones, readOnlyRequestSchema } from "./agents/read-only.js";
-import { buildMcpServer } from "./mcp/tools.js";
+import type { AppNames } from "../shared/app-names.js";
+import { WindowViewers } from "./media/window.js";
+import {
+  combinedFrameSchema,
+  mediaSourceIdSchema,
+  parseMediaSource,
+  pictureResultSchema,
+  type CombinedStartResult,
+  type MediaEvent,
+  type ObsAddressResult,
+} from "../shared/media.js";
+import { givePhoneRequestSchema } from "./agents/given-phones.js";
+import { readOnlyRequestSchema } from "./agents/read-only.js";
+import { createCore } from "./core/create.js";
 import { installPlatformTools } from "./platform-tools/install.js";
 import { downloadedAdbPath } from "./platform-tools/paths.js";
 import { hasAcceptedTerms, rememberTermsAcceptance } from "./platform-tools/terms.js";
@@ -262,8 +209,6 @@ import {
   type RecordingStartResult,
 } from "../shared/recordings.js";
 import { Recordings } from "./recordings.js";
-import { ScreenManager } from "./screens.js";
-import { POWER_READING_COMMAND, POWER_TICK_MS, ScreenPowerWatch, parsePowerReading } from "./screen-power.js";
 import { parseForegroundApp } from "./screen-state.js";
 import { fetchGitHubReleaseVersions } from "./updates/github.js";
 import { detectPackageManager } from "./updates/package-manager.js";
@@ -341,8 +286,6 @@ import {
   dualCameraStartSchema,
 } from "./validate.js";
 
-/** Longest side of screenshots agents get, in pixels. */
-const SCREENSHOT_MAX_SIDE = 1280;
 /** Pauses and resumes every agent, from anywhere. */
 const PAUSE_SHORTCUT = "CommandOrControl+Alt+P";
 
@@ -359,7 +302,6 @@ if (hasSingleInstanceLock) {
 const config = loadConfig();
 const dataDir = app.getPath("userData");
 initializeEarlyDiagnostics(dataDir);
-const settingsStore = new SettingsStore(nodeSettingsFile(join(dataDir, "settings.json")));
 const pinCipher: SecretCipher = {
   encrypt: (text) => {
     if (!safeStorage.isEncryptionAvailable()) {
@@ -374,50 +316,6 @@ const pinCipher: SecretCipher = {
     return safeStorage.decryptString(data);
   },
 };
-const devicePinStore = new DevicePinStore(nodePinFile(join(dataDir, "device-pins.json")), pinCipher);
-const looksStore = new LookStore(nodeLooksFile(join(dataDir, "device-looks.json")));
-let appSettings: AppSettings = settingsStore.get();
-const evidenceStore = new EvidenceStore({ keep: appSettings.evidence.keep });
-const speechDetection = detectSpeech({
-  platform: process.platform,
-  pathEnv: readPathEnv(),
-  exists: (path) => existsSync(path),
-});
-let hub: AgentHub;
-const macroStore = new MacroStore(nodeMacroFiles(join(dataDir, "macros")));
-const scheduleStore = new ScheduleStore(nodeScheduleFile(join(dataDir, "schedules.json")));
-const gameStore = new GameProfileStore(nodeGameProfileFiles(join(dataDir, "games")));
-const mapStore = new MapStore(nodeGameProfileFiles(join(dataDir, "maps")));
-let handleHelpersChanged: () => void = () => undefined;
-const helperStore = new HelperStore(nodeGameProfileFiles(join(dataDir, "written-helpers")), () => handleHelpersChanged());
-const helperRoom = new LockedRoom();
-const knowledgeDir = join(dataDir, "knowledge");
-const knowledgeStore = new KnowledgeStore(nodeKnowledgeFiles(knowledgeDir));
-const adapterStore = new AdapterStore(nodeGameProfileFiles(join(dataDir, "adapters")));
-const recognition = createRecognition({
-  dir: join(dataDir, "recognition"),
-  tempDir: app.getPath("temp"),
-  platform: process.platform,
-  arch: process.arch,
-  whisperOnPath: findOnPath("whisper-cli", process.platform, readPathEnv(), existsSync),
-  startReader: (folder) => utilityProcess.fork(textWorkerPath, [folder], { serviceName: "Ghosthands text reader", stdio: "ignore" }),
-  log: (line) => logAdaptive("recognition", line),
-});
-const adbLookup = { platform: process.platform, homeDir: homedir(), exists: existsSync, userDataDir: dataDir };
-let adbPath = resolveAdbPath(config, adbLookup);
-let directRunAdb = createAdbRunner(adbPath);
-let directSpawnAdb = createAdbSpawner(adbPath);
-let talkToAdb = createAdbTalker(adbPath);
-/** Delegates pick up a downloaded adb after it is installed, without a restart. */
-const runAdb: AdbRunner = (args, options) => directRunAdb(args, options);
-
-/** Which adb the app found, in the words the report uses. */
-function adbSourceLabel(): string {
-  if (config.adbPath !== undefined) return "ADB_PATH";
-  if (adbPath === "adb") return "PATH";
-  return adbPath.includes(dataDir) ? "downloaded platform-tools" : "Android SDK";
-}
-
 function usageEnvironment(): UsageEnvironment {
   return {
     appVersion: app.getVersion(),
@@ -430,36 +328,6 @@ function usageEnvironment(): UsageEnvironment {
 /** Set when an installer waits for the app to close, so quitting must not wait for the network. */
 let restartingToUpdate = false;
 
-/** Usage sharing. Nothing is recorded or sent unless the endpoint is set and the user chose to share. */
-const usage = new UsageService({
-  endpoint: readUsageEndpointOverride(app.isPackaged) ?? USAGE_ENDPOINT,
-  files: {
-    settings: nodeJsonFile(join(dataDir, "usage-settings.json")),
-    runCodes: nodeJsonFile(join(dataDir, "usage-runs.json")),
-    pending: nodeJsonFile(join(dataDir, "usage-pending.json")),
-    dates: nodeJsonFile(join(dataDir, "usage-dates.json")),
-  },
-  fetch: nodeUsageFetch,
-  now: () => Date.now(),
-  randomRun: () => randomBytes(16).toString("hex"),
-  appStartedAt: Date.now(),
-  environment: usageEnvironment,
-  adbSourceLabel,
-  androidVersion: async (serial) => {
-    const output = await runAdb(["-s", serial, "shell", "getprop", "ro.build.version.release"], { timeoutMs: 2500 });
-    const version = output.toString("utf8").trim();
-    return version === "" ? undefined : version;
-  },
-  crashedLastTime: previousSessionCrashed(),
-  sleep: (ms) => new Promise<void>((resolve) => setTimeout(resolve, ms)),
-  log: (message) => logWarn("diagnostics", message),
-});
-registerUsageIpc({ ipcMain, isTrusted, service: usage });
-const identityResolver = new HardwareIdentityResolver({
-  runAdb,
-  log: (line) => logAdaptive("adb", line),
-});
-const spawnAdb: AdbSpawner = (args) => directSpawnAdb(args);
 const clientPlatform: ClientPlatform =
   process.platform === "win32" || process.platform === "darwin" ? process.platform : "linux";
 const clientEnv: ClientEnv = {
@@ -468,9 +336,12 @@ const clientEnv: ClientEnv = {
   localAppData: config.localAppData,
 };
 
-const serverPath = app.isPackaged
-  ? join(process.resourcesPath, "scrcpy-server")
-  : join(app.getAppPath(), "resources", "scrcpy-server");
+/** A file that ships beside the app, or lies in resources/ when it runs from the repo. */
+function resourcePath(name: string): string {
+  return app.isPackaged ? join(process.resourcesPath, name) : join(app.getAppPath(), "resources", name);
+}
+const serverPath = resourcePath("scrcpy-server");
+const agentToolsFile = join(dataDir, "agent-tools.json");
 
 function sendToWindows(event: ScreenEvent): void {
   for (const window of BrowserWindow.getAllWindows()) {
@@ -484,306 +355,40 @@ function sendControlState(state: ControlState): void {
   }
 }
 
-const control = new ControlManager(sendControlState);
-
-/** Screen errors feed the health view's last error, then go on to the window. */
-function handleScreenEvent(event: ScreenEvent): void {
-  queueMicrotask(() => screenPower.note(event));
-  traceScreenEvent(event);
-  usage.traceScreenEvent(event);
-  if (event.kind === "status") {
-    if (event.status === "error") {
-      hub.noteDeviceError(event.serial, event.message ?? "The screen stopped.");
-    } else if (event.status === "running" && event.display === "main") {
-      hub.clearDeviceError(event.serial);
-    }
-  }
-  if (event.kind === "config") {
-    updatePopoutAspect(event.serial, event.display, event.width, event.height);
-  }
-  mediaRelay.screenEvent(event);
-  sendToWindows(event);
-}
-
-const forwards = new ForwardStore(forwardFile(join(dataDir, "forwards.json")));
-
-const screens = new ScreenManager(
-  {
-    runAdb,
-    spawnAdb,
-    connect: (port) => createConnection({ host: "127.0.0.1", port }),
-    serverPath,
-    serverVersion: scrcpyServer.version,
-    log: (line) => logAdaptive("screen", line),
-    forwards,
-  },
-  {
-    emit: handleScreenEvent,
-    // Only reached after the user pressed copy or cut in a screen: clipboard autosync is off.
-    onDeviceClipboard: (_serial, text) => {
-      clipboard.writeText(text).catch((error: unknown) => logError("window", "Could not write the PC clipboard:", error));
-    },
-  },
-);
-screens.setVideoOptions(appSettings.video);
-
-const screenPower = new ScreenPowerWatch({
-  read: async (serial) =>
-    parsePowerReading((await runAdb(["-s", serial, "shell", POWER_READING_COMMAND], { timeoutMs: 4_000 })).toString("utf8")),
-  changed: (serial, on) => {
-    logInfo("screen", `Phone screen ${on ? "on" : "off"}: ${serial}`);
-    sendToWindows({ serial, display: "main", kind: "power", on });
-  },
-  refresh: (serial) => screens.refresh(serial),
-  restart: (serial) => {
-    logInfo("screen", `No picture after the phone woke, starting its screen again: ${serial}`);
-    screens.restart(serial);
-  },
-});
-setInterval(() => void screenPower.tick(), POWER_TICK_MS).unref();
-
 function sendMediaEvent(event: MediaEvent): void {
   for (const window of BrowserWindow.getAllWindows()) {
     if (!window.isDestroyed()) window.webContents.send(IPC.mediaEvent, event);
   }
 }
 
-/** Hardware ids by serial. A serial that isn't known yet stands for itself until the phone is remembered. */
-const phoneIds = new Map<string, string>();
-function lastingPhoneId(serial: string): string {
-  const cached = phoneIds.get(serial);
-  if (cached !== undefined) return cached;
-  const found = looksStore.list().find((look) => look.hardwareId === serial || look.serials.includes(serial));
-  if (found === undefined) return serial;
-  phoneIds.set(serial, found.hardwareId);
-  return found.hardwareId;
-}
-
-const mediaRelay = new MediaRelay({
-  phoneId: lastingPhoneId,
-  refreshScreen: (serial, display) => screens.refresh(serial, display),
-  obsChanged: (sources) => sendMediaEvent({ kind: "obs", sources }),
-});
-const mediaViewers = new WindowViewers(mediaRelay);
-const cameraPictures = new PictureRequests((event) => {
-  if (mainWindow === undefined || mainWindow.isDestroyed()) return false;
-  mainWindow.webContents.send(IPC.mediaEvent, event);
-  return true;
-});
-const phoneSoundListeners = new Set<(serial: string, pcm: Uint8Array) => void>();
-
 function sendCameraEvent(event: CameraEvent): void {
-  traceCameraEvent(event);
-  usage.traceCameraEvent(event);
   // Badges stay on while any phone's camera is.
   presence?.handleCameraEvent(event.kind === "state" ? { ...event, state: camera.state() } : event);
-  mediaRelay.cameraEvent(event, camera.state(event.serial).cameraFacing);
   for (const window of BrowserWindow.getAllWindows()) {
     if (!window.isDestroyed()) window.webContents.send(IPC.cameraEvent, event);
   }
 }
 
 function sendDualCameraEvent(event: DualCameraEvent): void {
-  traceDualCameraEvent(event);
-  usage.traceDualCameraEvent(event);
-  mediaRelay.dualCameraEvent(event);
   for (const window of BrowserWindow.getAllWindows()) {
     if (!window.isDestroyed()) window.webContents.send(IPC.dualCameraEvent, event);
   }
 }
 
-const cameraHelperPath = resolveWindowsCameraHelperPath({
-  packaged: app.isPackaged,
-  resourcesPath: process.resourcesPath,
-  appPath: app.getAppPath(),
-});
-
-const cameraBackends = createCameraBackends({
-  platform: process.platform,
-  pathEnv: readPathEnv(),
-  exists: (path) => existsSync(path),
-  windowsHelperPath: cameraHelperPath,
-});
-
-const camera = new CameraFleet({
-  runAdb,
-  spawnAdb,
-  connect: (port) => createConnection({ host: "127.0.0.1", port }),
-  serverPath,
-  serverVersion: scrcpyServer.version,
-  virtualCamera: cameraBackends.virtualCamera,
-  audioSink: cameraBackends.audioSink,
-  emit: sendCameraEvent,
-  onAudio: (serial, pcm) => {
-    for (const listener of phoneSoundListeners) listener(serial, pcm);
-  },
-  forwards,
-  log: (line) => logAdaptive("camera", line),
-  platform: process.platform,
-  cameraBaseName: appSettings.audio.cameraName,
-  micBaseName: appSettings.audio.micName,
-});
-
-const combinedCamera = new CombinedCamera({
-  virtualCamera: cameraBackends.virtualCamera,
-  webcam: camera.webcam,
-  relay: mediaRelay,
-  cameraName: () => appSettings.audio.cameraName,
-  log: (line) => logAdaptive("camera", line),
-});
-
-const dualCameraDexPath = app.isPackaged
-  ? join(process.resourcesPath, "dual-camera.dex")
-  : join(app.getAppPath(), "resources", "dual-camera.dex");
-const dualCamera = new DualCameraFleet({
-  runAdb,
-  spawnAdb,
-  connect: (port) => createConnection({ host: "127.0.0.1", port }),
-  dexPath: dualCameraDexPath,
-  exists: (path) => existsSync(path),
-  emit: sendDualCameraEvent,
-  forwards,
-  log: (line) => logAdaptive("camera", line),
-});
-
-const screenReader = new ScreenReader({
-  runAdb,
-  spawnAdb: (args) => talkToAdb(args),
-  dexPath: app.isPackaged
-    ? join(process.resourcesPath, "screen-reader.dex")
-    : join(app.getAppPath(), "resources", "screen-reader.dex"),
-  exists: (path) => existsSync(path),
-  log: (line) => logAdaptive("agents", line),
-});
-
-const windowsAudioHelperPath = resolveWindowsAudioHelperPath({
-  packaged: app.isPackaged,
-  resourcesPath: process.resourcesPath,
-  appPath: app.getAppPath(),
-});
-const phoneAudioDexPath = resolvePhoneAudioDexPath({
-  packaged: app.isPackaged,
-  resourcesPath: process.resourcesPath,
-  appPath: app.getAppPath(),
-});
-
-function detectAudioPlan(): Promise<AudioSetupPlan> {
-  return detectAudioSetup({
-    platform: process.platform,
-    pathEnv: readPathEnv(),
-    exists: (path) => existsSync(path),
-    windowsAudioHelper: existsSync(windowsAudioHelperPath),
-    phoneAudioDex: existsSync(phoneAudioDexPath),
-  });
-}
-
-function createPhoneMicBackend(): AudioSinkBackend {
-  if (process.platform === "win32") {
-    return new WindowsCablePlaybackBackend({
-      resolveDeviceId: async () => cableInputEndpointId(await detectAudioPlan()),
-      helperPath: windowsAudioHelperPath,
-      exists: (path) => existsSync(path),
-      spawn: spawnCommand,
-      log: (line) => logAdaptive("audio", line),
-    });
-  }
-  if (process.platform === "linux") {
-    return new LinuxPhoneMicBackend({
-      pathEnv: readPathEnv(),
-      exists: (path) => existsSync(path),
-      spawn: spawnCommand,
-      log: (line) => logAdaptive("audio", line),
-    });
-  }
-  return new UnavailableAudioBackend("unsupported");
-}
-
-function sendAudioState(): void {
-  const event: AudioStateEvent = {
-    phoneMic: phoneMicService.state(),
-    phoneSpeaker: phoneSpeakerService.state(),
-  };
+function sendAudioState(event: AudioStateEvent): void {
   presence?.handleAudioState(event);
   for (const window of BrowserWindow.getAllWindows()) {
     if (!window.isDestroyed()) window.webContents.send(IPC.audioEvent, event);
   }
 }
 
-const phoneMicService = new PhoneMicService({
-  createBackend: createPhoneMicBackend,
-  sessionFactory: (serial, options, onEvent) =>
-    new CameraSession(
-      serial,
-      {
-        runAdb,
-        spawnAdb,
-        connect: (port) => createConnection({ host: "127.0.0.1", port }),
-        serverPath,
-        serverVersion: scrcpyServer.version,
-        options,
-        forwards,
-        log: (line) => logAdaptive("audio", line),
-      },
-      onEvent,
-    ),
-  sinkName:
-    process.platform === "win32" ? "CABLE Input" : process.platform === "linux" ? "Ghosthands phone mic" : "unsupported",
-  log: (line) => logAdaptive("audio", line),
-  onState: () => sendAudioState(),
-});
-
-const phoneSpeakerService = new PhoneSpeakerService({
-  runAdb,
-  spawnAdb,
-  connect: (port) => createConnection({ host: "127.0.0.1", port }),
-  forwards,
-  exists: (path) => existsSync(path),
-  dexPath: phoneAudioDexPath,
-  resolveCapture: createCaptureResolver({
-    platform: process.platform,
-    pathEnv: readPathEnv(),
-    exists: (path) => existsSync(path),
-    windowsHelperPath: windowsAudioHelperPath,
-    log: (line) => logAdaptive("audio", line),
-  }),
-  log: (line) => logAdaptive("audio", line),
-  onState: () => sendAudioState(),
-});
-
-const phoneAudioControl: PhoneAudioControl = {
-  plan: () => detectAudioPlan(),
-  route: (serial) => readPhoneAudioRoute({ runAdb, serial }),
-  state: () => ({
-    phoneMic: phoneMicService.state(),
-    phoneSpeaker: phoneSpeakerService.state(),
-  }),
-  startPhoneMic: async (serial, startedBy) => {
-    try {
-      const state = await phoneMicService.start(serial, startedBy);
-      logInfo("audio", "Phone mic started.");
-      usage.sound("phone-mic", serial);
-      return state;
-    } catch (error) {
-      logError("audio", `Phone mic failed: ${error instanceof Error ? error.message : String(error)}`);
-      usage.sound("phone-mic", serial, errorText(error));
-      throw error;
-    }
-  },
-  stopPhoneMic: () => phoneMicService.stop(),
-  startPhoneSpeaker: async (serial, startedBy) => {
-    try {
-      const state = await phoneSpeakerService.start(serial, startedBy);
-      logInfo("audio", "Phone speaker started.");
-      usage.sound("phone-speaker", serial);
-      return state;
-    } catch (error) {
-      logError("audio", `Phone speaker failed: ${error instanceof Error ? error.message : String(error)}`);
-      usage.sound("phone-speaker", serial, errorText(error));
-      throw error;
-    }
-  },
-  stopPhoneSpeaker: () => phoneSpeakerService.stop(),
-};
+function sendAgentsEvent(event: AgentsEvent): void {
+  presence?.handleAgentsEvent(event);
+  liveView?.handle(event);
+  for (const window of BrowserWindow.getAllWindows()) {
+    if (!window.isDestroyed()) window.webContents.send(IPC.agentsEvent, event);
+  }
+}
 
 function sendUpdateState(state: UpdateState): void {
   for (const window of BrowserWindow.getAllWindows()) {
@@ -863,8 +468,6 @@ function isTrusted(event: IpcMainEvent | IpcMainInvokeEvent): boolean {
   );
 }
 
-registerLooksIpc({ store: looksStore, resolver: identityResolver, runAdb, isTrusted });
-
 function loadRenderer(window: BrowserWindow, query?: Record<string, string>): void {
   if (!app.isPackaged && config.rendererDevUrl !== undefined) {
     const url = new URL(config.rendererDevUrl);
@@ -913,6 +516,80 @@ app.on("before-quit", () => {
 });
 /** Windows that listen for agents' events, by web contents id. */
 const listeningWindows = new Set<number>();
+
+const cameraHelperPath = resolveWindowsCameraHelperPath({
+  packaged: app.isPackaged,
+  resourcesPath: process.resourcesPath,
+  appPath: app.getAppPath(),
+});
+const windowsAudioHelperPath = resolveWindowsAudioHelperPath({
+  packaged: app.isPackaged,
+  resourcesPath: process.resourcesPath,
+  appPath: app.getAppPath(),
+});
+const phoneAudioDexPath = resolvePhoneAudioDexPath({
+  packaged: app.isPackaged,
+  resourcesPath: process.resourcesPath,
+  appPath: app.getAppPath(),
+});
+
+/** Agents, phones and everything else that works without a window. */
+const core = createCore({
+  config,
+  dataDir,
+  paths: {
+    scrcpyServer: serverPath,
+    screenReaderDex: resourcePath("screen-reader.dex"),
+    dualCameraDex: resourcePath("dual-camera.dex"),
+    phoneAudioDex: phoneAudioDexPath,
+    windowsAudioHelper: windowsAudioHelperPath,
+    cameraHelper: cameraHelperPath,
+    agentTools: agentToolsFile,
+    downloads: app.getPath("downloads"),
+    temp: app.getPath("temp"),
+  },
+  pinCipher,
+  tokenCipher: secureTokenCipher,
+  helperRoom: new LockedRoom(),
+  startTextReader: (folder) => utilityProcess.fork(textWorkerPath, [folder], { serviceName: "Ghosthands text reader", stdio: "ignore" }),
+  usage: {
+    endpoint: readUsageEndpointOverride(app.isPackaged) ?? USAGE_ENDPOINT,
+    environment: usageEnvironment,
+    crashedLastTime: previousSessionCrashed(),
+  },
+  choose: { folder: pickRescueFolder, switchFolder: pickSwitchFolder, switchFiles: pickSwitchInstallFiles },
+  trace: { screen: traceScreenEvent, camera: traceCameraEvent, dualCamera: traceDualCameraEvent },
+  pane: {
+    screen: (event) => {
+      if (event.kind === "config") updatePopoutAspect(event.serial, event.display, event.width, event.height);
+      sendToWindows(event);
+    },
+    control: sendControlState,
+    media: sendMediaEvent,
+    askPicture: (event) => {
+      if (mainWindow === undefined || mainWindow.isDestroyed()) return false;
+      mainWindow.webContents.send(IPC.mediaEvent, event);
+      return true;
+    },
+    camera: sendCameraEvent,
+    dualCamera: sendDualCameraEvent,
+    audio: sendAudioState,
+    agents: sendAgentsEvent,
+    copyText: (text) => {
+      clipboard.writeText(text).catch((error: unknown) => logError("window", "Could not write the PC clipboard:", error));
+    },
+  },
+});
+const {
+  actionLogFile, appNames, camera, cameraPictures, combinedCamera, control, detectAudioPlan, dualCamera, evidenceStore,
+  filesService, gameStore, helperStore, hub, identityResolver, knowledgeDir, knowledgeStore, lastingPhoneId, looksStore,
+  mediaRelay, obsHttp, openNamedTokens, openObsKeys, openTokens, phoneAudioControl, phoneMicService, phoneSpeakerService,
+  devicePinStore, recognition, rememberWifiDevice, rescueService, runAdb, scheduler, scheduleStore, screens, settingsStore,
+  switchService, usage, wifiReconnector, wifiStore,
+} = core;
+const mediaViewers = new WindowViewers(mediaRelay);
+registerUsageIpc({ ipcMain, isTrusted, service: usage });
+registerLooksIpc({ store: looksStore, resolver: identityResolver, runAdb, isTrusted });
 
 function showMainWindow(): void {
   if (!bringMainWindowForward(mainWindow)) createWindow();
@@ -1163,13 +840,6 @@ ipcMain.handle(IPC.onboardingSet, (event, raw: unknown): OnboardingProgress => {
 const adbDownloadSchema = z.boolean();
 let installingPlatformTools = false;
 
-function refreshAdbPath(): void {
-  adbPath = resolveAdbPath(config, adbLookup);
-  directRunAdb = createAdbRunner(adbPath);
-  directSpawnAdb = createAdbSpawner(adbPath);
-  talkToAdb = createAdbTalker(adbPath);
-}
-
 ipcMain.handle(IPC.adbSetup, (event): AdbSetupInfo => {
   if (!isTrusted(event)) return { supported: false, termsAccepted: false, installed: false, platform: "unknown" };
   return {
@@ -1205,7 +875,7 @@ ipcMain.handle(IPC.adbDownload, async (event, rawAcceptTerms: unknown): Promise<
   installingPlatformTools = true;
   try {
     await installPlatformTools({ userDataDir: dataDir });
-    refreshAdbPath();
+    core.refreshAdbPath();
     return { ok: true };
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : String(error) };
@@ -1476,9 +1146,7 @@ ipcMain.on(IPC.gamesInput, (event, rawSerial: unknown, rawTouches: unknown) => {
 });
 
 void app.whenReady().then(() => {
-  void forwards.cleanup(runAdb).catch((error: unknown) => logError("adb", "Could not clean up adb forwards:", error));
-  openTokens();
-  scheduler.start();
+  core.start();
   if (process.argv.includes(LIVE_FLAG)) createLiveWindow();
   createWindow();
   presence?.start(hub.state());
@@ -1493,17 +1161,7 @@ void app.whenReady().then(() => {
 app.on("will-quit", () => {
   presence?.dispose();
   updateService.stop();
-  wifiReconnector.stop();
-  scheduler.stop();
-  combinedCamera.stop();
-  camera.stopAll();
-  dualCamera.stopAll();
-  phoneMicService.stopAll();
-  phoneSpeakerService.stopAll();
-  screenReader.stopAll();
-  screens.stopAll();
-  helperRoom.close();
-  evidenceStore.clear();
+  core.stop();
 });
 
 app.on("window-all-closed", () => {
@@ -1514,29 +1172,6 @@ app.on("window-all-closed", () => {
 
 // ---- Agents ----
 
-const NAMES_AN_APP: ReadonlySet<string> = new Set(["launch_app", "open_room", "do_actions", "clear_app_data", "save_helper", "teach_adapter"]);
-const appNames = new AppNameStore(
-  nodeGameProfileFiles(join(dataDir, "app-names")),
-  async (serial) => {
-    await runAdb(["-s", serial, "push", serverPath, DEVICE_SERVER_PATH], { timeoutMs: 30_000 });
-    return parseAppList((await runAdb(["-s", serial, "shell", ...appListShellArgs(scrcpyServer.version)], { timeoutMs: 30_000 })).toString("utf8"));
-  },
-  (names) => sendAgentsEvent({ kind: "appNames", names }),
-  (line) => logAdaptive("adb", line),
-);
-
-function sendAgentsEvent(event: AgentsEvent): void {
-  // The first app an agent opens on a phone is the moment its name is needed.
-  if (event.kind === "activity" && event.entry.ok && NAMES_AN_APP.has(event.entry.tool)) {
-    void appNames.want(event.entry.summary.match(/[\w.]*\.[\w.]+/g) ?? [], [event.entry.serial]);
-  }
-  presence?.handleAgentsEvent(event);
-  liveView?.handle(event);
-  for (const window of BrowserWindow.getAllWindows()) {
-    if (!window.isDestroyed()) window.webContents.send(IPC.agentsEvent, event);
-  }
-}
-
 function sendAcpEvent(event: AcpEvent): void {
   presence?.handleAcpEvent(event);
   for (const window of BrowserWindow.getAllWindows()) {
@@ -1544,18 +1179,14 @@ function sendAcpEvent(event: AcpEvent): void {
   }
 }
 
-ipcMain.handle(IPC.settingsGet, (event): AppSettings => (isTrusted(event) ? appSettings : DEFAULT_APP_SETTINGS));
+ipcMain.handle(IPC.settingsGet, (event): AppSettings => (isTrusted(event) ? core.settings() : DEFAULT_APP_SETTINGS));
 
 ipcMain.handle(IPC.settingsSet, (event, raw: unknown): SettingsUpdateResult => {
   if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
   const parsed = appSettingsSchema.safeParse(raw);
   if (!parsed.success) return { ok: false, error: firstIssue(parsed.error) };
   try {
-    appSettings = settingsStore.set(parsed.data);
-    evidenceStore.setKeep(appSettings.evidence.keep);
-    screens.setVideoOptions(appSettings.video);
-    camera.setDeviceNames(appSettings.audio.cameraName, appSettings.audio.micName);
-    return { ok: true, settings: appSettings };
+    return { ok: true, settings: core.applySettings(parsed.data) };
   } catch (error) {
     return { ok: false, error: `Could not save settings: ${errorText(error)}` };
   }
@@ -1659,16 +1290,6 @@ ipcMain.handle(IPC.logsClear, (event): ActionLogClearResult => {
   }
 });
 
-const tokenFile = join(dataDir, "token");
-const namedTokenFile = join(dataDir, "named-tokens.json");
-const permissionsFile = join(dataDir, "permissions.json");
-const agentControlsFile = join(dataDir, "agent-controls.json");
-const logDir = join(dataDir, "logs");
-const actionLogFile = join(logDir, "actions.jsonl");
-
-let tokens: TokenStore | undefined;
-let namedTokensStore: NamedTokenStore | undefined;
-
 function secureTokenCipher(): TokenCipher | undefined {
   return safeStorage.isEncryptionAvailable()
     ? {
@@ -1677,90 +1298,6 @@ function secureTokenCipher(): TokenCipher | undefined {
       }
     : undefined;
 }
-
-function openNamedTokens(): NamedTokenStore {
-  if (namedTokensStore !== undefined) return namedTokensStore;
-  namedTokensStore = new NamedTokenStore(
-    {
-      read: () => (existsSync(namedTokenFile) ? readFileSync(namedTokenFile) : undefined),
-      write: (data, mode) => {
-        mkdirSync(dataDir, { recursive: true });
-        writeFileSync(namedTokenFile, data, { mode });
-      },
-    },
-    secureTokenCipher(),
-  );
-  return namedTokensStore;
-}
-
-/** Opens (and on first start creates) the shared token and named tokens after the app is ready. */
-function openTokens(): TokenStore {
-  if (tokens !== undefined) return tokens;
-  openNamedTokens();
-  tokens = new TokenStore(
-    {
-      read: () => (existsSync(tokenFile) ? readFileSync(tokenFile) : undefined),
-      write: (data, mode) => {
-        mkdirSync(dataDir, { recursive: true });
-        writeFileSync(tokenFile, data, { mode });
-      },
-    },
-    secureTokenCipher(),
-  );
-  return tokens;
-}
-
-function tokenStorage(): TokenStorage {
-  return tokens?.storage ?? "plain";
-}
-
-const permissionStore = new PermissionStore({
-  read: () => (existsSync(permissionsFile) ? readFileSync(permissionsFile, "utf8") : undefined),
-  write: (text) => {
-    mkdirSync(dataDir, { recursive: true });
-    writeFileSync(permissionsFile, text, { encoding: "utf8", mode: 0o600 });
-  },
-});
-
-const agentControlStore = new AgentControlStore({
-  read: () => (existsSync(agentControlsFile) ? readFileSync(agentControlsFile, "utf8") : undefined),
-  write: (text) => {
-    mkdirSync(dataDir, { recursive: true });
-    writeFileSync(agentControlsFile, text, { encoding: "utf8", mode: 0o600 });
-  },
-});
-
-const readOnlyFile = join(dataDir, "read-only-phones.json");
-const readOnlyPhones = new ReadOnlyPhones(
-  {
-    read: () => (existsSync(readOnlyFile) ? readFileSync(readOnlyFile, "utf8") : undefined),
-    write: (text) => {
-      mkdirSync(dataDir, { recursive: true });
-      writeFileSync(readOnlyFile, text, { encoding: "utf8", mode: 0o600 });
-    },
-  },
-  () => looksStore.list(),
-);
-
-const givenPhonesFile = join(dataDir, "given-phones.json");
-const givenPhones = new GivenPhones(
-  {
-    read: () => (existsSync(givenPhonesFile) ? readFileSync(givenPhonesFile, "utf8") : undefined),
-    write: (text) => {
-      mkdirSync(dataDir, { recursive: true });
-      writeFileSync(givenPhonesFile, text, { encoding: "utf8", mode: 0o600 });
-    },
-  },
-  () => looksStore.list(),
-);
-
-const agentSessionClosers = new Map<string, () => void>();
-
-const wifiStore = new WifiDeviceStore(nodeWifiDeviceFile(join(dataDir, "wifi-devices.json")));
-
-let handleWifiConnected: (serial: string) => void = () => undefined;
-let handleTokenCreated: () => void = () => undefined;
-let handleTokenRevoked: (name: string) => void = () => undefined;
 
 async function pickRescueFolder(): Promise<ChooseFolderResult> {
   const parent = BrowserWindow.getFocusedWindow();
@@ -1775,48 +1312,6 @@ async function pickRescueFolder(): Promise<ChooseFolderResult> {
   }
   return { ok: true, path: chosen };
 }
-
-const rescueService = new RescueService({
-  runAdb,
-  getAdbPath: () => adbPath,
-  platform: process.platform,
-  sdk: () => sdkToolsForCurrentPlatform(),
-  speech: {
-    info: speechDetection.info,
-    speak: (text) => speakText(speechDetection, text),
-  },
-  chooseFolder: pickRescueFolder,
-  onWifiConnected: (serial) => handleWifiConnected(serial),
-  wifi: {
-    list: () => wifiStore.list(),
-    setEnabled: (address, enabled) => setWifiEnabledForAction(address, enabled),
-    forget: (address) => forgetWifiForAction(address),
-  },
-  log: (line) => logAdaptive("rescue", line),
-});
-
-const adminControl: AdminControl = {
-  token: () => openTokens().token,
-  regenerateToken: () => {
-    openTokens().regenerate();
-  },
-  listNamedTokens: () => openNamedTokens().metadata(),
-  createNamedToken: (name) => {
-    try {
-      const token = openNamedTokens().create(name);
-      handleTokenCreated();
-      return { ok: true, token };
-    } catch (error) {
-      return { ok: false, error: errorText(error) };
-    }
-  },
-  revokeNamedToken: (id) => {
-    const removed = openNamedTokens().revoke(id);
-    if (removed === undefined) return;
-    hub.takePhones(removed.name);
-    handleTokenRevoked(removed.name);
-  },
-};
 
 async function pickSwitchFolder(): Promise<SwitchChooseFolderResult> {
   const parent = BrowserWindow.getFocusedWindow();
@@ -1857,86 +1352,6 @@ async function pickSwitchInstallFiles(): Promise<SwitchChooseFilesResult> {
   }
 }
 
-const switchService = new SwitchService({
-  chooseFolder: pickSwitchFolder,
-  chooseFiles: pickSwitchInstallFiles,
-  log: (line) => logAdaptive("switch", line),
-});
-
-const filesService = new FilesService({ runAdb, chooseFolder: pickRescueFolder });
-
-hub = new AgentHub({
-  usage: (event) => usage.hubEvent(event),
-  screens,
-  runAdb,
-  reader: screenReader,
-  adapters: adapterStore,
-  knowledge: knowledgeStore,
-  helperFiles: nodeGameProfileFiles(join(dataDir, "helpers")),
-  writtenHelpers: { store: helperStore, room: helperRoom },
-  maps: mapStore,
-  recognition,
-  port: config.mcpPort,
-  tokenStored: tokenStorage,
-  send: sendAgentsEvent,
-  appendLog: (line) => {
-    try {
-      mkdirSync(logDir, { recursive: true });
-      appendFileSync(actionLogFile, `${line}\n`, "utf8");
-    } catch (error) {
-      logError("agents", "Could not write the action log:", error);
-    }
-  },
-  screenshotMaxSide: SCREENSHOT_MAX_SIDE,
-  macros: macroStore,
-  permissionStore,
-  agentControls: agentControlStore,
-  readOnly: readOnlyPhones,
-  givenPhones,
-  endSession: (session) => {
-    const close = agentSessionClosers.get(session.id);
-    if (close !== undefined) {
-      agentSessionClosers.delete(session.id);
-      close();
-    }
-  },
-  namedTokens: () => namedTokensStore?.metadata() ?? [],
-  apkStat: (path) => {
-    try {
-      const stat = statSync(path);
-      return { isFile: stat.isFile(), size: stat.size };
-    } catch {
-      return undefined;
-    }
-  },
-  speak: (text) => speakText(speechDetection, text),
-  camera: {
-    state: (serial) => camera.state(serial),
-    info: () => camera.info(),
-    start: (settings, startedBy, options) => camera.start(settings, startedBy, options),
-    stop: (serial) => camera.stop(serial),
-    isLive: (serial, facing) => mediaRelay.isLive(cameraSource(serial, facing)),
-    picture: (serial, facing) => cameraPictures.take(cameraSource(serial, facing)),
-    onSound: (listener) => {
-      phoneSoundListeners.add(listener);
-      return () => void phoneSoundListeners.delete(listener);
-    },
-  },
-  games: gameStore,
-  phoneAudio: phoneAudioControl,
-  rescue: rescueService,
-  console: switchService,
-  admin: adminControl,
-  control,
-  pins: devicePinStore,
-  evidence: evidenceStore,
-  downloadsDir: app.getPath("downloads"),
-});
-
-handleTokenCreated = () => hub.notifyState();
-handleHelpersChanged = () => hub.helpersChanged();
-handleTokenRevoked = (name) => hub.revokeNamedToken(name);
-
 presence = new PresenceService({
   trayIconPath,
   getMainWindow: () => mainWindow,
@@ -1948,7 +1363,6 @@ presence = new PresenceService({
   log: (line) => logAdaptive("window", line),
 });
 
-const agentToolsFile = join(dataDir, "agent-tools.json");
 /** An AppImage unpacks to a new place each time, so nothing outside can start a part of it. */
 const launcher =
   readAppImageEnv() !== undefined
@@ -1976,13 +1390,13 @@ const acp = new AcpManager({
     const own = openNamedTokens().forClient(name === "gemini" ? "gemini-cli" : name);
     if (own !== undefined) return own;
     const token = openNamedTokens().create(name);
-    handleTokenCreated();
+    hub.notifyState();
     return token;
   },
   revokeToken: (tokenId) => {
     if (openNamedTokens().isForClient(tokenId)) return;
     const removed = openNamedTokens().revoke(tokenId);
-    if (removed !== undefined) handleTokenRevoked(removed.name);
+    if (removed !== undefined) hub.revokeNamedToken(removed.name);
   },
   mcpPort: config.mcpPort,
   ...(acpStdioBridge === undefined ? {} : { stdioBridge: acpStdioBridge }),
@@ -1998,20 +1412,6 @@ const acp = new AcpManager({
   },
   send: sendAcpEvent,
 });
-
-const wifiReconnector = new WifiReconnector({
-  runAdb,
-  store: wifiStore,
-  onError: (address, message) => hub.noteDeviceError(address, message),
-  onConnected: (address) => hub.clearDeviceError(address),
-  log: (line) => logAdaptive("wifi", line),
-});
-
-handleWifiConnected = (serial) => {
-  wifiStore.remember(serial);
-  hub.clearDeviceError(serial);
-  wifiReconnector.retryNow(serial);
-};
 
 ipcMain.handle(IPC.wifiDevices, (event): WifiDevice[] => (isTrusted(event) ? wifiStore.list() : []));
 
@@ -2035,42 +1435,17 @@ ipcMain.handle(IPC.wifiDeviceForget, (event, raw: unknown): WifiDevice[] => {
   return wifiStore.list();
 });
 
-function rememberWifiDevice(address: string): void {
-  try {
-    wifiStore.remember(address);
-    hub.clearDeviceError(address);
-    wifiReconnector.retryNow(address);
-  } catch (error) {
-    logError("wifi", "Could not remember the Wi-Fi device:", error);
-  }
-}
-
-function setWifiEnabledForAction(address: string, enabled: boolean): WifiDevice[] {
-  const updated = wifiStore.setEnabled(address, enabled);
-  if (updated !== undefined) {
-    if (updated.enabled) wifiReconnector.retryNow(updated.address);
-    else wifiReconnector.cancel(updated.address);
-  }
-  return wifiStore.list();
-}
-
-function forgetWifiForAction(address: string): WifiDevice[] {
-  wifiStore.remove(address);
-  wifiReconnector.cancel(address);
-  return wifiStore.list();
-}
-
 ipcMain.handle(IPC.connectAdbInfo, async (event): Promise<ConnectAdbInfo> => {
   if (!isTrusted(event)) return { adbPath: "", platform: "unknown", error: "Not allowed." };
   try {
     const version = (await runAdb(["version"], { timeoutMs: 4000 })).toString("utf8").trim();
     return {
-      adbPath,
+      adbPath: core.adbPath(),
       platform: process.platform,
       ...(version === "" ? {} : { version }),
     };
   } catch (error) {
-    return { adbPath, platform: process.platform, error: errorText(error) };
+    return { adbPath: core.adbPath(), platform: process.platform, error: errorText(error) };
   }
 });
 
@@ -2382,30 +1757,6 @@ ipcMain.handle(IPC.doctorFix, async (event, raw: unknown): Promise<DoctorFixOutc
   } catch (error) {
     return { ok: false, message: errorText(error) };
   }
-});
-
-const scheduler = new MacroScheduler({
-  store: scheduleStore,
-  isPaused: () => hub.isPaused(),
-  now: () => new Date(),
-  log: (line) => logAdaptive("macros", line),
-  run: async (schedule) => {
-    const outcome = await hub.runMacroManyAsUser(
-      schedule.serials.map((serial) => ({ serial })),
-      schedule.macroId,
-    );
-    if (!outcome.ok) throw new Error(outcome.error);
-    const failures = outcome.results
-      .filter((item) => !item.ok)
-      .map((item) => {
-        const failed = item.result?.failedStep;
-        const reason =
-          item.error ??
-          (failed === undefined ? "stopped early" : `step ${failed.index} (${failed.kind}): ${failed.error}`);
-        return `${item.serial}: ${reason}`;
-      });
-    if (failures.length > 0) throw new Error(failures.join("; "));
-  },
 });
 
 ipcMain.handle(IPC.agentsState, (event) => {
@@ -2982,31 +2333,6 @@ ipcMain.handle(IPC.mediaUnwatch, (event, raw: unknown) => {
   if (isTrusted(event) && source.success) mediaViewers.unwatch(event.sender.id, source.data);
 });
 
-const obsKeyFile = join(dataDir, "obs-key");
-let obsKeys: TokenStore | undefined;
-
-/** The secret in OBS addresses. It exists once the user has copied an address. */
-function openObsKeys(create: boolean): TokenStore | undefined {
-  if (obsKeys !== undefined || (!create && !existsSync(obsKeyFile))) return obsKeys;
-  obsKeys = new TokenStore(
-    {
-      read: () => (existsSync(obsKeyFile) ? readFileSync(obsKeyFile) : undefined),
-      write: (data, mode) => {
-        mkdirSync(dataDir, { recursive: true });
-        writeFileSync(obsKeyFile, data, { mode });
-      },
-    },
-    secureTokenCipher(),
-  );
-  return obsKeys;
-}
-
-const obsHttp = createObsHandler({
-  port: config.mcpPort,
-  relay: mediaRelay,
-  checkKey: (key) => openObsKeys(false)?.matches(key) === true,
-});
-
 ipcMain.handle(IPC.obsAddress, (event, raw: unknown): ObsAddressResult => {
   if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
   const id = mediaSourceIdSchema.safeParse(raw);
@@ -3505,17 +2831,6 @@ ipcMain.handle(IPC.gamesForegroundApp, async (event, rawSerial: unknown): Promis
 
 // ---- Rescue a phone with a dead screen ----
 
-function sdkToolsForCurrentPlatform(): {
-  readonly root: string | undefined;
-  readonly tools: ReturnType<typeof resolveSdkTools>;
-  readonly images: ReturnType<typeof readInstalledImages>;
-} {
-  const root = resolveSdkRoot(config, { platform: process.platform, homeDir: homedir(), exists: existsSync });
-  const tools = root === undefined ? {} : resolveSdkTools(root, process.platform, existsSync);
-  const images = root === undefined ? [] : readInstalledImages(root);
-  return { root, tools, images };
-}
-
 ipcMain.handle(IPC.wifiPair, async (event, raw: unknown): Promise<RescueActionResult> => {
   if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
   const parsed = wifiPairSchema.safeParse(raw);
@@ -3586,8 +2901,8 @@ ipcMain.handle(IPC.rescueSpeak, async (event, raw: unknown): Promise<RescueActio
 registerDiagnostics({
   dataDir,
   isTrusted,
-  getAdbPath: () => adbPath,
-  adbSource: adbSourceLabel,
+  getAdbPath: core.adbPath,
+  adbSource: core.adbSourceLabel,
   runAdb,
   getHub: () => hub,
   getScreens: () => screens,
@@ -3616,49 +2931,11 @@ void app.whenReady().then(async () => {
     void usage.tick();
   }, USAGE_TICK_MS);
   globalShortcut.register(PAUSE_SHORTCUT, () => hub.setPaused(!hub.isPaused()));
-  openTokens();
-  wifiReconnector.start();
-  void describeServer(buildMcpServer(createSession("description"), hub)).then(
-    (description) => writeFileSync(agentToolsFile, JSON.stringify(description), "utf8"),
-    (error: unknown) => logError("mcp", "Could not save the tool list for agents:", error),
-  );
-  if (liveWindow !== undefined) await windowsListening();
-  try {
-    await startMcpHttp({
-      port: config.mcpPort,
-      hub,
-      checkToken: (token) => {
-        if (openTokens().matches(token)) return { kind: "shared" };
-        const named = openNamedTokens().resolve(token);
-        return named === undefined
-          ? undefined
-          : { kind: "named", id: named.id, name: named.name, slot: named.slot };
-      },
-      buildServer: (session) => buildMcpServer(session, hub),
-      obs: obsHttp.handle,
-      openSession: (session, clientName, close) => {
-        hub.openSession(session, clientName);
-        if (close !== undefined) agentSessionClosers.set(session.id, close);
-      },
-      closeSession: (session) => {
-        agentSessionClosers.delete(session.id);
-        hub.closeSession(session);
-      },
-      log: (line) => logAdaptive("mcp", line),
-    });
-    logInfo("mcp", `MCP server listening on 127.0.0.1:${config.mcpPort}.`);
-    hub.setListening(true);
-  } catch (error) {
-    const reason = (error as { code?: string }).code === "EADDRINUSE" ? `port ${config.mcpPort} is in use` : String(error);
-    logError("mcp", `The MCP server could not start: ${reason}.`);
-    hub.setListening(false, `The MCP server couldn't start: ${reason}. Set GHOSTHANDS_MCP_PORT to another port.`);
-  }
+  await core.listen(liveWindow === undefined ? undefined : windowsListening());
 });
 
 app.on("will-quit", () => {
   globalShortcut.unregisterAll();
-  recognition.stop();
-  rescueService.stop();
   acp.stopAll();
 });
 }

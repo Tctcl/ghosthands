@@ -46,6 +46,10 @@ code worth borrowing from JuanCF/scrcpy-mcp (MIT, with attribution in NOTICE).
 - **Main process (the hub):** device manager, scrcpy sessions, the MCP
   server, permissions and the audit log. The only place that runs adb or
   opens sockets.
+  - **Core** (`src/main/core/create.ts`): `createCore` wires up everything that
+    works without a window. It never imports Electron, which
+    `boundary.test.ts` checks, and gets what it needs from `index.ts`.
+  - **App** (`src/main/index.ts`): windows, IPC, tray, updates and the agent chat.
 - **Renderer (the window):** UI only. `contextIsolation: true`,
   `sandbox: true`, `nodeIntegration: false`, a strict CSP. It reaches the hub
   only through the small typed API the preload script exposes
