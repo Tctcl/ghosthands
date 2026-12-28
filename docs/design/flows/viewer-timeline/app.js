@@ -134,7 +134,6 @@
     return fmtPct(part / total);
   }
 
-  function fmtNum(n) { return String(n); }
 
   function capitalize(s) { return s ? s.charAt(0).toUpperCase() + s.slice(1) : ''; }
 
@@ -306,8 +305,8 @@
       if (i < 0) return;
       var k = pair.slice(0, i);
       var v = pair.slice(i + 1);
-      try { k = decodeURIComponent(k); } catch (err) { /* keep raw */ }
-      try { v = decodeURIComponent(v); } catch (err) { /* keep raw */ }
+      try { k = decodeURIComponent(k); } catch { /* keep raw */ }
+      try { v = decodeURIComponent(v); } catch { /* keep raw */ }
       out[k] = v;
     });
     return out;
@@ -337,7 +336,7 @@
       if (!pendingHash) return;
       var target = pendingHash;
       lastHashWrite = Date.now();
-      try { window.history.replaceState(null, '', target); } catch (err) { /* handled below */ }
+      try { window.history.replaceState(null, '', target); } catch { /* handled below */ }
       if (window.location.hash === target) {
         pendingHash = '';
         return;
@@ -347,7 +346,7 @@
       hashRetries += 1;
       if (hashRetries >= 4) {
         /* some file:// setups refuse replaceState; fall back to a hash change */
-        try { window.location.hash = target; } catch (err) { /* retried below */ }
+        try { window.location.hash = target; } catch { /* retried below */ }
         if (window.location.hash === target) { pendingHash = ''; return; }
       }
       hashTimer = setTimeout(writePending, 220);

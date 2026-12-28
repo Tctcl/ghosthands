@@ -14,12 +14,13 @@
   // Tree card geometry. Positions are computed from flow.json at runtime.
   const CARD_W = 190;
   const CARD_W_DIM = 190;
-  const CARD_H = 94;
-  const GAP_X = 10;
-  const GAP_Y = 34;
-  const PAD = 12;
+  const CARD_H = 82;
+  const GAP_X = 40;
+  const GAP_Y = 9;
+  const PAD = 10;
   const MIN_SCALE = 0.3;
   const MAX_SCALE = 2.4;
+  const FIT_READABLE_THRESHOLD = 0.75;
 
   const LEFT_OUT_REASONS = {
     code_checks_done: 'Code already checks this, so the model is not asked.',
@@ -248,63 +249,100 @@
   function layoutModel() {
     let cursor = PAD;
     let maxDepth = 0;
-    const rowHeights = [];
+    const colWidths = [];
 
     for (const node of model.nodes) {
       node.w = node.inRecording ? CARD_W : CARD_W_DIM;
       node.h = node.measuredH || CARD_H;
       if (node.depth > maxDepth) maxDepth = node.depth;
-      if (!rowHeights[node.depth] || node.h > rowHeights[node.depth]) rowHeights[node.depth] = node.h;
+      if (!colWidths[node.depth] || node.w > colWidths[node.depth]) colWidths[node.depth] = node.w;
     }
 
-    const rowY = [];
-    let y = PAD;
+    const colX = [];
+    let x = PAD;
     for (let depth = 0; depth <= maxDepth; depth += 1) {
-      rowY[depth] = y;
-      y += (rowHeights[depth] || CARD_H) + GAP_Y;
+      colX[depth] = x;
+      x += (colWidths[depth] || CARD_W) + GAP_X;
     }
 
     function place(node) {
       if (!node.children.length) {
-        node.cx = cursor + node.w / 2;
-        cursor += node.w + GAP_X;
+        node.cy = cursor + node.h / 2;
+        cursor += node.h + GAP_Y;
       } else {
         for (const child of node.children) place(child);
         const first = node.children[0];
         const last = node.children[node.children.length - 1];
-        node.cx = (first.cx + last.cx) / 2;
+        node.cy = (first.cy + last.cy) / 2;
       }
-      node.x = node.cx - node.w / 2;
-      node.y = rowY[node.depth];
+      const columnWidth = colWidths[node.depth] || node.w;
+      node.x = colX[node.depth] + (columnWidth - node.w) / 2;
+      node.y = node.cy - node.h / 2;
+      node.cx = node.x + node.w / 2;
     }
 
     place(model.root);
-    model.width = cursor - GAP_X + PAD;
-    model.height = y - GAP_Y + PAD;
+    model.width = x - GAP_X + PAD;
+    model.height = cursor - GAP_Y + PAD;
   }
 
   function edgePath(parent, child) {
-    const x1 = parent.cx;
-    const parentHeight = parent.cardEl ? parent.cardEl.offsetHeight : parent.h;
-    const y1 = parent.y + parentHeight;
-    const x2 = child.cx;
-    const y2 = child.y;
-    const dy = y2 - y1;
-    return 'M ' + x1 + ' ' + y1 + ' C ' + x1 + ' ' + (y1 + dy * 0.5) + ', ' +
-      x2 + ' ' + (y2 - dy * 0.5) + ', ' + x2 + ' ' + y2;
+    const x1 = parent.x + parent.w;
+    const y1 = parent.y + parent.h / 2;
+    const x2 = child.x;
+    const y2 = child.y + child.h / 2;
+    const dx = x2 - x1;
+    return 'M ' + x1 + ' ' + y1 + ' C ' + (x1 + dx * 0.5) + ' ' + y1 + ', ' +
+      (x2 - dx * 0.5) + ' ' + y2 + ', ' + x2 + ' ' + y2;
   }
 
   function updateEdges(path) {
+    const activeParents = new Set();
     for (const node of model.nodes) {
-      if (!node.edgeEl || !node.parent) continue;
-      node.edgeEl.setAttribute('d', edgePath(node.parent, node));
-      node.edgeEl.classList.toggle('active', path.has(node.id) && node.inRecording);
+      if (!node.parent) continue;
+      const active = path.has(node.id) && node.inRecording;
+      if (active) activeParents.add(node.parent.id);
+      if (node.edgeEl) {
+        node.edgeEl.setAttribute('d', edgePath(node.parent, node));
+        node.edgeEl.classList.toggle('active', active);
+      }
+      if (node.portInEl) node.portInEl.classList.toggle('active', active);
+    }
+    for (const node of model.nodes) {
+      if (!node.portOutEl) continue;
+      node.portOutEl.classList.toggle('active', activeParents.has(node.id) && node.inRecording);
+    }
+  }
+
+  function relayoutTree() {
+    for (const node of model.nodes) {
+      if (node.cardEl && node.cardEl.offsetHeight) node.measuredH = node.cardEl.offsetHeight;
+    }
+    layoutModel();
+    worldEl.style.width = model.width + 'px';
+    worldEl.style.height = model.height + 'px';
+    edgesEl.setAttribute('width', String(model.width));
+    edgesEl.setAttribute('height', String(model.height));
+    edgesEl.setAttribute('viewBox', '0 0 ' + model.width + ' ' + model.height);
+    nodesEl.style.width = model.width + 'px';
+    nodesEl.style.height = model.height + 'px';
+    for (const node of model.nodes) {
+      if (!node.cardEl) continue;
+      node.cardEl.style.left = node.x + 'px';
+      node.cardEl.style.top = node.y + 'px';
+      if (node.portInEl) {
+        node.portInEl.setAttribute('cx', String(node.x));
+        node.portInEl.setAttribute('cy', String(node.y + node.h / 2));
+      }
+      if (node.portOutEl) {
+        node.portOutEl.setAttribute('cx', String(node.x + node.w));
+        node.portOutEl.setAttribute('cy', String(node.y + node.h / 2));
+      }
     }
   }
 
   // ---------- DOM references ----------
 
-  const appEl = document.getElementById('app');
   const flowTitleEl = document.getElementById('flow-title');
   const runChipEl = document.getElementById('run-chip');
   const goalTopEl = document.getElementById('goal-top');
@@ -413,7 +451,7 @@
     if (location.hash === next) return;
     try {
       history.replaceState(null, '', next);
-    } catch (err) {
+    } catch {
       location.hash = next;
     }
   }
@@ -582,6 +620,8 @@
       node.liveEl = live;
       node.titleEl = title;
       node.edgeEl = null;
+      node.portInEl = null;
+      node.portOutEl = null;
     }
 
     // Let each card's real text decide its height (about wraps to two lines).
@@ -590,6 +630,8 @@
         node.liveEl.textContent = node.id === 'pick' ? 'd1-2B not sure, asking Qwen3.5-4B' : 'Not yet';
       }
       node.measuredH = node.cardEl.offsetHeight || CARD_H;
+      // Keep room for the longest text, so the tree stays still during playback.
+      node.cardEl.style.minHeight = node.measuredH + 'px';
       if (node.inRecording) node.liveEl.textContent = '';
     }
 
@@ -614,6 +656,28 @@
         });
         edgesEl.appendChild(path);
         node.edgeEl = path;
+      }
+    }
+    for (const node of model.nodes) {
+      if (node.parent) {
+        const portIn = svgEl('circle', {
+          cx: node.x,
+          cy: node.y + node.h / 2,
+          r: 4,
+          class: 'port port-in' + (node.inRecording ? '' : ' not-rec')
+        });
+        edgesEl.appendChild(portIn);
+        node.portInEl = portIn;
+      }
+      if (node.children.length) {
+        const portOut = svgEl('circle', {
+          cx: node.x + node.w,
+          cy: node.y + node.h / 2,
+          r: 4,
+          class: 'port port-out' + (node.inRecording ? '' : ' not-rec')
+        });
+        edgesEl.appendChild(portOut);
+        node.portOutEl = portOut;
       }
     }
     updateEdges(new Set());
@@ -762,51 +826,65 @@
     applyView();
   }
 
-  function fitTree() {
-    if (state.compare) return;
+  function canvasMetrics() {
     const rectW = canvasEl.clientWidth;
     const rectH = canvasEl.clientHeight;
-    if (!rectW || !rectH) return;
     const margin = 12;
     const alwaysH = alwaysOnEl.offsetHeight || 48;
     const availW = Math.max(40, rectW - margin * 2);
     const availH = Math.max(40, rectH - margin - (alwaysH + 20) - 4);
-    const scale = clamp(Math.min(availW / model.width, availH / model.height), MIN_SCALE, 1);
-    const tx = margin + (availW - model.width * scale) / 2;
-    const ty = margin + Math.max(0, (availH - model.height * scale) / 2);
-    state.viewMode = 'fit';
+    return { rectW: rectW, rectH: rectH, margin: margin, availW: availW, availH: availH };
+  }
+
+  function fitScaleFor(metrics) {
+    return clamp(Math.min(metrics.availW / model.width, metrics.availH / model.height), MIN_SCALE, 1);
+  }
+
+  function applyFit(metrics, scale) {
+    const tx = metrics.margin + (metrics.availW - model.width * scale) / 2;
+    const ty = metrics.margin + Math.max(0, (metrics.availH - model.height * scale) / 2);
     setView(scale, tx, ty);
   }
 
-  // Default view: readable cards (up to 100%), centered on the active piece.
-  // Fit shows the whole tree when asked.
+  // Readable view: full-size cards, centered on the active piece on both axes.
+  function applyReadable(metrics) {
+    const scale = 1;
+    const activeNode = model.byId.get(currentEvent().node) || model.root;
+    const tx = metrics.rectW / 2 - activeNode.cx * scale;
+    const ty = metrics.margin + metrics.availH / 2 - activeNode.cy * scale;
+    setView(scale, tx, ty);
+  }
+
+  function applyAutoView() {
+    if (state.compare) return;
+    const metrics = canvasMetrics();
+    if (!metrics.rectW || !metrics.rectH) return;
+    const fitScale = fitScaleFor(metrics);
+    if (fitScale < FIT_READABLE_THRESHOLD) applyReadable(metrics);
+    else applyFit(metrics, fitScale);
+  }
+
+  function fitTree() {
+    if (state.compare) return;
+    const metrics = canvasMetrics();
+    if (!metrics.rectW || !metrics.rectH) return;
+    state.viewMode = 'fit';
+    applyFit(metrics, fitScaleFor(metrics));
+  }
+
   function readableView() {
     if (state.compare) return;
-    const rectW = canvasEl.clientWidth;
-    const rectH = canvasEl.clientHeight;
-    if (!rectW || !rectH) return;
-    const margin = 12;
-    const alwaysH = alwaysOnEl.offsetHeight || 48;
-    const availW = Math.max(40, rectW - margin * 2);
-    const availH = Math.max(40, rectH - margin - (alwaysH + 20) - 4);
-    const fitScale = Math.min(availW / model.width, availH / model.height);
-    const readable = clamp(availH / model.height, 0.62, 1);
-    const scale = clamp(Math.max(fitScale, readable), MIN_SCALE, 1);
-    const activeNode = model.byId.get(currentEvent().node);
-    const centerX = activeNode ? activeNode.cx : model.width / 2;
-    let tx = rectW / 2 - centerX * scale;
-    const minTx = rectW - model.width * scale - margin;
-    const maxTx = margin;
-    if (minTx > maxTx) tx = (rectW - model.width * scale) / 2;
-    else tx = clamp(tx, minTx, maxTx);
-    const ty = margin + Math.max(0, (availH - model.height * scale) / 2);
+    const metrics = canvasMetrics();
+    if (!metrics.rectW || !metrics.rectH) return;
     state.viewMode = 'readable';
-    setView(scale, tx, ty);
+    applyReadable(metrics);
   }
 
   function refreshAutoView() {
+    if (state.compare || state.viewMode === 'free') return;
     if (state.viewMode === 'fit') fitTree();
     else if (state.viewMode === 'readable') readableView();
+    else applyAutoView();
   }
 
   function refreshAutoViewSoon() {
@@ -976,6 +1054,7 @@
       card.title = node.title + ': ' + node.about + (value ? ' · ' + value : '');
     }
 
+    relayoutTree();
     updateEdges(path);
   }
 
@@ -1088,7 +1167,7 @@
     container.appendChild(box);
   }
 
-  function renderReadDetails(container, event, run) {
+  function renderReadDetails(container, event, _run) {
     const d = event.data || {};
     addFacts(container, [
       { k: 'Reads', v: String(d.reads) + ' ' + plural(d.reads, 'read') },
@@ -1327,7 +1406,6 @@
     const run = currentRun();
     const index = state.eventIndex;
     const event = run.events[index];
-    const d = event.data || {};
     const roundEvents = run.events.filter(function (ev) { return ev.round === event.round; });
     const readEvent = roundEvents.find(function (ev) { return ev.node === 'read'; });
     const roundIsOldPage = Boolean(readEvent && readEvent.data && readEvent.data.changed === false);
@@ -1466,7 +1544,8 @@
     renderTreeState();
     renderInspector();
     renderTransport();
-    if (state.viewMode === 'readable') readableView();
+    if (state.viewMode === 'auto') applyAutoView();
+    else if (state.viewMode === 'readable') readableView();
     if (opts && opts.sync) syncHash();
   }
 
@@ -1768,7 +1847,7 @@
     return null;
   }
 
-  function buildCompareCard(run, index) {
+  function buildCompareCard(run, _index) {
     const m = computeMetrics(run);
     const card = el('article', 'compare-run');
 
@@ -1964,7 +2043,7 @@
       canvasEl.classList.add('is-panning');
       try {
         canvasEl.setPointerCapture(e.pointerId);
-      } catch (err) {
+      } catch {
         // Pointer capture can fail if the pointer already ended; panning still works.
       }
     });
@@ -2034,7 +2113,7 @@
   buildCompareView();
   bindEvents();
   setTheme('dark', { sync: false });
-  state.viewMode = 'readable';
+  state.viewMode = 'auto';
   applyFromHash();
   requestAnimationFrame(refreshAutoView);
 })();

@@ -598,6 +598,24 @@ button:disabled {
   filter: drop-shadow(0 0 4px color-mix(in srgb, var(--ecto) 75%, transparent));
 }
 
+.port {
+  fill: var(--ground);
+  stroke: var(--line);
+  stroke-width: 1.5;
+  pointer-events: none;
+}
+
+.port.not-rec {
+  opacity: 0.7;
+}
+
+.port.active {
+  fill: var(--ecto);
+  stroke: var(--ecto);
+  stroke-width: 2;
+  filter: drop-shadow(0 0 3px color-mix(in srgb, var(--ecto) 75%, transparent));
+}
+
 .nodes {
   position: absolute;
   left: 0;

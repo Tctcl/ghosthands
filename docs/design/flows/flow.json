@@ -4,7 +4,7 @@
   "title": "Small models first",
   "root": {
     "id": "goal", "piece": "first_that_works", "title": "Reach the goal",
-    "about": "Tries each branch from left to right until one works.",
+    "about": "Tries each branch from top to bottom until one works.",
     "children": [
       { "id": "remembered", "piece": "replay", "title": "Remembered steps", "about": "Repeats what worked before, checked against the screen.", "in_recording": false },
       { "id": "small-models", "piece": "repeat", "title": "Small models", "about": "Goes round until the goal is met, at most 12 times.", "settings": { "max_steps": 12 },
