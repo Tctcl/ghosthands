@@ -130,6 +130,32 @@ Results come as pull requests too, with every call in the file. A check in the r
 the file is complete and matches a merged flow. Ours are marked "official" and get no better place
 in a ranking.
 
+## Turning today's code into pieces
+
+The old code becomes pieces, but not all of it. Three groups:
+
+| Group | Today | Becomes |
+| --- | --- | --- |
+| **How a task is done** | `achieve` and remembered ways, the picker, macros, `go_to` and maps, adapter actions and rules, games, the waits | Flows and pieces |
+| **What can be done** | About 130 actions in the registry: tap, scroll, read, files, camera | Already have an id, an input schema and a kind of permission. One wrapper turns the suitable ones into pieces |
+| **What must always hold** | Permissions, pause, risk, locks, cursor, log, connections, video, settings, updates | Stays code under the flows, in smaller modules |
+
+Today there are several small engines that each run steps in their own way: replaying a way, the
+picker's loop, macros, rules. **They become one.** That is the real gain: one place for waiting,
+stopping, recording and errors, instead of several with different mistakes.
+
+Moved one at a time, never all at once:
+
+1. The picker's loop. The app doesn't use it yet, so nothing can break.
+2. `achieve` with remembered ways.
+3. Macros. Saved macros must keep working, so they are read as flows.
+4. `go_to`, adapter actions, rules and games.
+5. `hub.ts` (7,230 lines) gets smaller with every step. What is left is the safety layer, and it
+   is split along ADR 0003's line between server and worker.
+
+For each step the old tests stay and must pass, the old and the new way run the same tasks on the
+emulator, and the old code is deleted in the same change. No two engines side by side for long.
+
 ## Where it lives
 
 - `src/shared/flows/`: the format and its checks, used by the app, the benchmark and the website.
