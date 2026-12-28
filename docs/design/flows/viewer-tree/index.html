@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Flow viewer · Ghosthands</title>
+  <link rel="stylesheet" href="../../../../src/renderer/src/styles/tokens.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="app" id="app">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-name">Ghosthands</span>
+        <span class="brand-sep" aria-hidden="true">/</span>
+        <span class="brand-sub">Flow viewer</span>
+      </div>
+      <div class="flow-meta">
+        <span class="flow-title" id="flow-title"></span>
+        <span class="chip mono" id="run-chip"></span>
+        <span class="goal-top" id="goal-top"></span>
+      </div>
+      <div class="top-actions">
+        <button type="button" class="btn" id="compare-toggle" aria-pressed="false">Compare runs</button>
+        <button type="button" class="btn" id="theme-toggle" aria-label="Switch to light theme">Light theme</button>
+      </div>
+    </header>
+
+    <div class="workspace" id="workspace">
+      <aside class="runs-panel" aria-label="Recorded runs">
+        <div class="panel-head">
+          <h2 class="panel-title">Runs</h2>
+          <span class="panel-hint">Up / down arrows</span>
+        </div>
+        <div class="run-list" id="run-list"></div>
+        <div class="legend" id="legend" aria-label="Event colours"></div>
+      </aside>
+
+      <main class="stage" id="stage">
+        <section class="view-replay" id="view-replay" aria-label="Flow tree and event inspector">
+          <div class="tree-panel">
+            <div class="tree-toolbar">
+              <div class="tree-toolbar-left">
+                <span class="tree-flow-label">Flow tree</span>
+                <span class="tree-flow-name" id="tree-flow-name"></span>
+              </div>
+              <div class="tree-actions">
+                <span class="later-wrap" title="Comes later"><button type="button" class="btn-tiny" disabled title="Comes later">Edit flow</button></span>
+                <span class="later-wrap" title="Comes later"><button type="button" class="btn-tiny" disabled title="Comes later">Swap piece</button></span>
+                <span class="later-wrap" title="Comes later"><button type="button" class="btn-tiny" disabled title="Comes later">Breakpoint</button></span>
+                <span class="toolbar-sep" aria-hidden="true"></span>
+                <button type="button" class="btn-tiny btn-icon" id="zoom-out" aria-label="Zoom out" title="Zoom out">
+                  <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M3 8h10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+                </button>
+                <span class="zoom-level mono" id="zoom-level">100%</span>
+                <button type="button" class="btn-tiny btn-icon" id="zoom-in" aria-label="Zoom in" title="Zoom in">
+                  <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M8 3v10M3 8h10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+                </button>
+                <button type="button" class="btn-tiny" id="zoom-fit" title="Fit the tree in the canvas">Fit</button>
+              </div>
+            </div>
+            <div class="canvas-alert" id="canvas-alert" role="status" hidden>
+              <span class="alert-badge" id="canvas-alert-badge">Old page</span>
+              <span>The screen was read before the new page opened, so this choice was made on the old page.</span>
+            </div>
+            <div class="canvas" id="canvas">
+              <div class="world" id="world">
+                <svg class="edges" id="edges" aria-hidden="true"></svg>
+                <div class="nodes" id="nodes"></div>
+              </div>
+              <div class="canvas-hint" aria-hidden="true">Drag to pan · scroll to zoom</div>
+              <div class="always-on" id="always-on" aria-label="Always on safety parts, fixed under every flow"></div>
+            </div>
+          </div>
+
+          <aside class="inspector" id="inspector" aria-label="Selected event">
+            <div class="phone-stage" id="phone-stage">
+              <div class="phone-col phone-col-prev" id="phone-prev-col" hidden>
+                <div class="phone-cap" id="phone-prev-cap">Before</div>
+                <div class="phone-frame small">
+                  <img id="phone-prev-img" alt="">
+                </div>
+              </div>
+              <div class="phone-col">
+                <div class="phone-cap" id="phone-main-cap">Screen</div>
+                <div class="phone-frame main">
+                  <img id="phone-img" alt="">
+                  <div class="marker-layer" id="marker-layer"></div>
+                </div>
+              </div>
+            </div>
+            <div class="event-head" id="event-head">
+              <span class="event-dot" id="event-dot" aria-hidden="true"></span>
+              <div class="event-head-main">
+                <div class="event-title" id="event-title"></div>
+                <div class="event-sub" id="event-sub"></div>
+              </div>
+              <span class="status-chip" id="event-status"></span>
+            </div>
+            <div class="details" id="details"></div>
+          </aside>
+        </section>
+
+        <section class="view-compare" id="view-compare" aria-label="Compare two runs" hidden>
+          <div class="compare-inner">
+            <div class="compare-head">
+              <div>
+                <h2 class="compare-title">Compare two runs</h2>
+                <p class="compare-sub" id="compare-sub"></p>
+              </div>
+            </div>
+            <div class="compare-note" id="compare-note"></div>
+            <div class="compare-grid" id="compare-grid"></div>
+            <div class="compare-diff" id="compare-diff"></div>
+            <p class="compare-foot">Each column is a single recorded run, not an average. All times and counts come from the events in that run.</p>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <footer class="transport" id="transport" aria-label="Playback controls">
+      <div class="transport-controls">
+        <button type="button" class="tbtn" id="prev-btn" aria-label="Previous event" title="Previous event (left arrow)">
+          <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><path d="M5 4v12M15 4l-7 6 7 6V4z" fill="currentColor"/></svg>
+        </button>
+        <button type="button" class="tbtn play-btn" id="play-btn" aria-label="Play">
+          <span class="play-ico" id="play-ico" aria-hidden="true"></span>
+          <span id="play-label">Play</span>
+        </button>
+        <button type="button" class="tbtn" id="next-btn" aria-label="Next event" title="Next event (right arrow)">
+          <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><path d="M15 4v12M5 4l7 6-7 6V4z" fill="currentColor"/></svg>
+        </button>
+        <label class="speed-wrap" for="speed-select">
+          <span class="label">Speed</span>
+          <select id="speed-select" class="speed-select" aria-label="Playback speed">
+            <option value="0.5">0.5×</option>
+            <option value="1" selected>1×</option>
+            <option value="2">2×</option>
+            <option value="4">4×</option>
+          </select>
+        </label>
+        <span class="event-counter mono" id="event-counter"></span>
+      </div>
+      <div class="scrubber-wrap">
+        <div class="scrubber" id="scrubber" aria-label="Events by round"></div>
+      </div>
+    </footer>
+  </div>
+
+  <script src="../data.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
