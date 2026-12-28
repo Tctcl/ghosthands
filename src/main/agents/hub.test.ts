@@ -659,7 +659,7 @@ describe("AgentHub", () => {
     const reader: NonNullable<HubDeps["reader"]> = {
       read: async () => {
         reads += 1;
-        return { xml, size: { width: 1080, height: 2400 }, events: reads };
+        return { xml, size: { width: 1080, height: 2400 }, events: 1 };
       },
       stop: async () => undefined,
       running: () => true,
@@ -675,7 +675,7 @@ describe("AgentHub", () => {
     reads = 0;
     const text = await hub.settleUiTree(agent, device);
     expect(text).toContain('2 "Help"');
-    expect(sleeps).toEqual([120]);
+    expect(sleeps).toEqual([40]);
     expect(reads).toBe(2);
     expect(runAdb.mock.calls.some(([args]) => args.includes("uiautomator"))).toBe(false);
     inputs.length = 0;
@@ -694,7 +694,7 @@ describe("AgentHub", () => {
       read: async () => {
         reads += 1;
         if (failOnCall !== undefined && reads >= failOnCall) return undefined;
-        return { xml, size: { width: 1080, height: 2400 }, events: reads };
+        return { xml, size: { width: 1080, height: 2400 }, events: 1 };
       },
       stop: async () => undefined,
       running: () => true,
@@ -713,7 +713,7 @@ describe("AgentHub", () => {
     sleeps.length = 0;
     failOnCall = reads + 2;
     const text = await hub.settleUiTree(agent, device);
-    expect(sleeps).toEqual([120, 400]);
+    expect(sleeps).toEqual([40, 400]);
     expect(text).toContain('2 "Help"');
     await hub.tapElement(agent, undefined, 2);
   });
@@ -727,7 +727,7 @@ describe("AgentHub", () => {
       read: async () => {
         reads += 1;
         if (armed && reads === 2) pausedHub?.setPaused(true);
-        return { xml, size: { width: 1080, height: 2400 }, events: reads };
+        return { xml, size: { width: 1080, height: 2400 }, events: 1 };
       },
       stop: async () => undefined,
       running: () => true,
@@ -747,11 +747,9 @@ describe("AgentHub", () => {
 
   it("does not return the page the user opened by hand when the remembered tree is old", async () => {
     let xml = ONE_BUTTON_DUMP;
-    let reads = 0;
     const reader: NonNullable<HubDeps["reader"]> = {
       read: async () => {
-        reads += 1;
-        return { xml, size: { width: 1080, height: 2400 }, events: reads };
+        return { xml, size: { width: 1080, height: 2400 }, events: 1 };
       },
       stop: async () => undefined,
       running: () => true,
@@ -766,16 +764,14 @@ describe("AgentHub", () => {
     sleeps.length = 0;
     const text = await hub.settleUiTree(agent, tree.device);
     expect(text).toContain('2 "Help"');
-    expect(sleeps).toEqual(Array.from({ length: 10 }, () => 120));
+    expect(sleeps).toEqual(Array.from({ length: 30 }, () => 40));
   });
 
   it("waits at least 400 ms when no tree was remembered before", async () => {
     let xml = ONE_BUTTON_DUMP;
-    let reads = 0;
     const reader: NonNullable<HubDeps["reader"]> = {
       read: async () => {
-        reads += 1;
-        return { xml, size: { width: 1080, height: 2400 }, events: reads };
+        return { xml, size: { width: 1080, height: 2400 }, events: 1 };
       },
       stop: async () => undefined,
       running: () => true,
@@ -788,16 +784,14 @@ describe("AgentHub", () => {
     sleeps.length = 0;
     const text = await hub.settleUiTree(agent, { serial: "SERIAL1", state: "device" });
     expect(text).toContain('2 "Help"');
-    expect(sleeps).toEqual([120, 120, 120, 120]);
+    expect(sleeps).toEqual(Array.from({ length: 10 }, () => 40));
   });
 
   it("forgets remembered trees when a device disconnects", async () => {
     let xml = ONE_BUTTON_DUMP;
-    let reads = 0;
     const reader: NonNullable<HubDeps["reader"]> = {
       read: async () => {
-        reads += 1;
-        return { xml, size: { width: 1080, height: 2400 }, events: reads };
+        return { xml, size: { width: 1080, height: 2400 }, events: 1 };
       },
       stop: async () => undefined,
       running: () => true,
@@ -814,16 +808,14 @@ describe("AgentHub", () => {
     sleeps.length = 0;
     const text = await hub.settleUiTree(agent, tree.device);
     expect(text).toContain('2 "Help"');
-    expect(sleeps).toEqual([120, 120, 120, 120]);
+    expect(sleeps).toEqual(Array.from({ length: 10 }, () => 40));
   });
 
   it("forgets a remembered tree when an extra screen closes", async () => {
     let xml = ONE_BUTTON_DUMP;
-    let reads = 0;
     const reader: NonNullable<HubDeps["reader"]> = {
       read: async () => {
-        reads += 1;
-        return { xml, size: { width: 1080, height: 2400 }, events: reads };
+        return { xml, size: { width: 1080, height: 2400 }, events: 1 };
       },
       stop: async () => undefined,
       running: () => true,
@@ -842,7 +834,7 @@ describe("AgentHub", () => {
     sleeps.length = 0;
     const text = await hub.settleUiTree(agent, tree.device, "virtual-1");
     expect(text).toContain('2 "Help"');
-    expect(sleeps).toEqual([120, 120, 120, 120]);
+    expect(sleeps).toEqual(Array.from({ length: 10 }, () => 40));
   });
 
   it("opens a URI with the VIEW intent and logs only the URI", async () => {

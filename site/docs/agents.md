@@ -195,7 +195,7 @@ called by its own name. For a client that searches tools by itself, add `?tools=
 
 The shared action registry in `src/shared/actions/` defines every action once (id, title, description, input schema, output shape, permission, modes and whether it needs a user click). MCP tools, script API routes, `docs/api/openapi.yaml` and the TypeScript and Python SDK methods are generated or checked from it, and a parity test fails when a surface drifts.
 
-`tap`, `tap_element`, `swipe`, `scroll`, `type_text`, `key` and `launch_app` accept an optional `then_ui_tree: true`: they wait for the new page to settle (up to 3 seconds), then append a fresh `ui_tree` list to the result.
+`tap`, `tap_element`, `swipe`, `scroll`, `type_text`, `key` and `launch_app` accept an optional `then_ui_tree: true`: they wait for the new page to settle (up to 5 seconds), then append a fresh `ui_tree` list to the result.
 
 There is no raw shell tool. `install_apk`, `clear_app_data` and `logcat` are fixed tools with validated arguments, control or view permission, and an entry in the action log. Clipboard access is limited to the phone's clipboard behind its own permission.
 

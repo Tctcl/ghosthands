@@ -124,7 +124,7 @@ und `POST /api/v1/import-macro`) stehen unter [Makros](../macros/). Raum-Endpunk
 
 Koordinaten sind Pixel des neuesten Screenshots, mit `(0, 0)` oben links. Punkte außerhalb des Screenshots werden
 abgelehnt. Jede Aktion gibt `{ "device": ... }` zurück. Mit `then_ui_tree: true` enthält die Antwort zusätzlich
-`ui_tree` mit einer frischen Liste im MCP-Format, sobald die Seite zur Ruhe gekommen ist (höchstens nach 3 Sekunden). `wait-for-element` gibt `found` und passende Elemente
+`ui_tree` mit einer frischen Liste im MCP-Format, sobald die Seite zur Ruhe gekommen ist (höchstens nach 5 Sekunden). `wait-for-element` gibt `found` und passende Elemente
 mit Grenzen zurück.
 
 Skripte haben kein Roh-Shell-Tool. `install-apk`, `clear-app-data` und `logcat` sind feste Tools mit geprüften

@@ -122,7 +122,7 @@ and `POST /api/v1/import-macro`) are described in [Macros](../macros/). Room end
 
 Coordinates are pixels of the latest screenshot, with `(0, 0)` at the top left. Points outside the screenshot are
 refused. Each action returns `{ "device": ... }`. With `then_ui_tree: true`, it also returns `ui_tree` with a fresh
-MCP-style list once the page settles, after at most 3 seconds. `wait-for-element` returns `found` plus any matching elements, with bounds.
+MCP-style list once the page settles, after at most 5 seconds. `wait-for-element` returns `found` plus any matching elements, with bounds.
 
 Scripts have no raw shell tool. `install-apk`, `clear-app-data` and `logcat` are fixed tools with validated arguments
 and permissions. The clipboard endpoints touch only the phone's clipboard behind the separate clipboard permission and

@@ -1210,7 +1210,10 @@ export class AgentHub {
   /** Elements from each agent's latest ui_tree call, keyed by nickname, serial and display. */
   private readonly uiElements = new Map<string, readonly ListedElement[]>();
   /** The newest tree read on each screen, keyed by serial and display, so a wait knows the page before an action. */
-  private readonly lastTrees = new Map<string, { readonly nodes: readonly UiNode[]; readonly at: number }>();
+  private readonly lastTrees = new Map<
+    string,
+    { readonly nodes: readonly UiNode[]; readonly at: number; readonly events: number | undefined }
+  >();
   /** Open rooms by room id. A fallback room's effective display is the main screen. */
   private readonly rooms = new Map<string, Room>();
   /** Virtual displays started as extra screens, keyed by Ghosthands display id. */
@@ -3799,7 +3802,7 @@ export class AgentHub {
     const size = read.size ?? deviceSizeOf(nodes);
     if (nodes.length === 0 || size === undefined) return undefined;
     if (display === MAIN_DISPLAY) this.mapRecorder?.saw(serial, nodes);
-    this.rememberTree(serial, display, nodes);
+    this.rememberTree(serial, display, nodes, read.events);
     return { nodes, size };
   }
 
@@ -5452,28 +5455,29 @@ export class AgentHub {
       const shot = await this.ensureShotSize(device.serial, activeDisplay);
       const treeKey = screenKey(device.serial, activeDisplay);
       const remembered = this.lastTrees.get(treeKey);
-      const before = remembered?.nodes;
       const fresh = remembered !== undefined && this.now().getTime() - remembered.at <= TREE_FRESH_MS;
       const readerFailed = new Error("The screen reader is not available.");
       let latest: { readonly read: ScreenRead; readonly nodes: readonly UiNode[] } | undefined;
-      const readPage = async (): Promise<readonly UiNode[]> => {
+      const readPage = async (settle?: SettleOptions) => {
         let read: ScreenRead | undefined;
         try {
-          read = await this.readFast(device.serial, undefined, androidDisplay);
+          read = await this.readFast(device.serial, settle, androidDisplay);
         } catch {
           read = undefined;
         }
         if (read === undefined) throw readerFailed;
         const nodes = parseUiDump(read.xml);
         latest = { read, nodes };
-        this.rememberTree(device.serial, activeDisplay, nodes);
-        return nodes;
+        this.rememberTree(device.serial, activeDisplay, nodes, read.events);
+        return { nodes, events: read.events };
       };
       let waited: Awaited<ReturnType<typeof waitForPage>> | undefined;
       try {
         waited = await waitForPage({
           read: readPage,
-          ...(before === undefined ? {} : { before }),
+          ...(remembered === undefined
+            ? {}
+            : { before: { nodes: remembered.nodes, events: remembered.events } }),
           minMs: fresh ? 0 : SETTLE_MS,
           now: () => this.now().getTime(),
           sleep: this.sleep,
@@ -5492,13 +5496,20 @@ export class AgentHub {
       const listing = formatUiTreeListing(nodes, deviceSize, shot);
       const elements = uiTreeElementsFrom(nodes, deviceSize, listing.centres);
       this.uiElements.set(elementKey(agent.id, device.serial, activeDisplay), elements);
-      this.rememberTree(device.serial, activeDisplay, nodes);
+      this.rememberTree(device.serial, activeDisplay, nodes, last?.read.events);
       return listing.text;
     });
   }
 
-  private rememberTree(serial: string, display: string, nodes: readonly UiNode[]): void {
-    if (nodes.length > 0) this.lastTrees.set(screenKey(serial, display), { nodes, at: this.now().getTime() });
+  private rememberTree(
+    serial: string,
+    display: string,
+    nodes: readonly UiNode[],
+    events: number | undefined,
+  ): void {
+    if (nodes.length > 0) {
+      this.lastTrees.set(screenKey(serial, display), { nodes, at: this.now().getTime(), events });
+    }
   }
 
   /** Finds UI elements by text, resource id, content description or class; returns bounds in screenshot pixels. */
@@ -7073,7 +7084,7 @@ export class AgentHub {
       const nodes = parseUiDump(read.xml);
       if (nodes.length > 0) {
         if (display === MAIN_DISPLAY) this.mapRecorder?.saw(serial, nodes);
-        this.rememberTree(serial, display, nodes);
+        this.rememberTree(serial, display, nodes, read.events);
         return { nodes, size: read.size ?? deviceSizeOf(nodes), events: read.events };
       }
       // Android allows one reader at a time, so the helper has to go before uiautomator can look.
@@ -7084,7 +7095,7 @@ export class AgentHub {
     const xml = await this.dumpUi(serial);
     if (xml === undefined) return undefined;
     const nodes = parseUiDump(xml);
-    this.rememberTree(serial, display, nodes);
+    this.rememberTree(serial, display, nodes, undefined);
     return { nodes, size: (await this.readDeviceSize(serial)) ?? deviceSizeOf(nodes), events: undefined };
   }
 

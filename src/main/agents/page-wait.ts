@@ -1,14 +1,21 @@
+import type { SettleOptions } from "../reader/screen-reader.js";
 import type { UiNode } from "../ui-tree.js";
 
-/** How often a page is read while waiting. A fast read takes only milliseconds, so this keeps the wait short. */
-export const PAGE_POLL_MS = 120;
 /** A tap that changes nothing, such as a tap on a full list, ends here instead of waiting for the limit. */
 export const PAGE_UNCHANGED_MS = 1200;
 /**
  * The longest a page wait lets new reads start. The limit is checked between reads, and a read
  * that is already running is waited for, so a slow read can take the wait past this.
  */
-export const PAGE_MAX_MS = 3000;
+export const PAGE_MAX_MS = 5000;
+/** How long the first settle read waits for something newer than the page before the action. */
+export const PAGE_FIRST_SETTLE_MS = 1200;
+/** How long each later settle read waits for something newer than the last read. */
+export const PAGE_NEXT_SETTLE_MS = 300;
+/** How long the phone must stay quiet after an event before a settle read answers. */
+export const PAGE_SETTLE_QUIET_MS = 100;
+/** When a settle read returns at once, wait at least this long before reading again. */
+export const PAGE_MIN_GAP_MS = 40;
 /** Node centres closer than this many pixels count as the same place, so small layout shifts are ignored. */
 export const PAGE_POSITION_STEP = 16;
 /** Text changes on up to this many nodes count as a ticking clock or progress, not as a new page. */
@@ -25,17 +32,29 @@ const TICKING_TEXT = /^(?:\d{1,2}:\d{2}(?::\d{2})?(?:\s*[ap]m)?|\d+(?:[.,]\d+)?\
 export type PageWaitReason = "changed" | "unchanged" | "timeout";
 
 export interface PageWaitLimits {
-  readonly pollMs: number;
+  readonly pollMs?: number | undefined;
   readonly unchangedMs: number;
   readonly maxMs: number;
   readonly minMs?: number | undefined;
 }
 
+/** One read of the page, with the reader's event number when it has one. */
+export interface PageRead {
+  readonly nodes: readonly UiNode[];
+  readonly events?: number | undefined;
+}
+
+/** The page before the action, with the reader's event number when that page was read. */
+export interface PageWaitBefore {
+  readonly nodes: readonly UiNode[];
+  readonly events?: number | undefined;
+}
+
 export interface PageWaitOptions {
-  /** Reads the current page's elements. */
-  readonly read: () => Promise<readonly UiNode[]> | readonly UiNode[];
+  /** Reads the page, using the phone's settle wait when one is passed. */
+  readonly read: (settle?: SettleOptions | undefined) => Promise<PageRead> | PageRead;
   /** The page before the action, when known. */
-  readonly before?: readonly UiNode[] | undefined;
+  readonly before?: PageWaitBefore | undefined;
   /** A change is not accepted before this many milliseconds have passed. */
   readonly minMs?: number | undefined;
   readonly now?: () => number;
@@ -164,17 +183,17 @@ function sameView(first: PageView, second: PageView, volatile: ReadonlySet<numbe
 }
 
 /**
- * Reads the page right away, then about every 120 ms, until it has changed and holds still, has
- * stayed the same as before for 1200 ms over at least two reads, or the 3000 ms limit ends. The
- * limit is checked between reads: a read that is already running is waited for. If the limit is
- * reached with fewer than two reads and the newest page is still the page before (or there was no
- * before), one more read is made and returned so a slow read from before the change is not the
- * last word. Pure and injectable so tests need no device or real clock.
+ * Waits for the page with the phone's settle reads instead of polling with plain looks. The first
+ * settle waits up to 1200 ms for something newer than the remembered page; later settles wait up
+ * to 300 ms for something newer than the last read, then 100 ms of quiet. The 5000 ms limit is
+ * checked between reads: a read that is already running is waited for. If the limit is reached with
+ * fewer than two reads and the newest page is still the page before (or there was no before), one
+ * more read is made and returned so a slow read from before the change is not the last word. Pure
+ * and injectable so tests need no device or real clock.
  */
 export async function waitForPage(options: PageWaitOptions): Promise<PageWaitResult> {
   const now = options.now ?? Date.now;
   const sleep = options.sleep ?? defaultSleep;
-  const pollMs = options.limits?.pollMs ?? PAGE_POLL_MS;
   const unchangedMs = options.limits?.unchangedMs ?? PAGE_UNCHANGED_MS;
   const maxMs = options.limits?.maxMs ?? PAGE_MAX_MS;
   const minMs = options.minMs ?? options.limits?.minMs ?? 0;
@@ -182,26 +201,69 @@ export async function waitForPage(options: PageWaitOptions): Promise<PageWaitRes
   const startedAt = now();
   let reads = 0;
 
-  const readOnce = async (): Promise<readonly UiNode[]> => {
+  let latest: PageRead = { nodes: [], events: undefined };
+  let latestView: PageView = viewOf([]);
+  let latestEvents: number | undefined;
+  let newerEvent = false;
+  let eventsRestarted = false;
+  let lastReadStartedAt = startedAt;
+  let lastReadEndedAt = startedAt;
+  let lastReadUsedSettle = false;
+
+  const remainingMs = (): number => Math.max(0, maxMs - (now() - startedAt));
+
+  const readOnce = async (settle: SettleOptions | undefined): Promise<void> => {
     await assertAvailable?.();
+    const readStartedAt = now();
+    let result: PageRead;
     try {
-      const nodes = await options.read();
-      reads += 1;
-      return nodes;
+      result = await options.read(settle);
     } catch (error) {
       // Prefer the normal pause, lock or disconnected-device error when the read failed.
       await assertAvailable?.();
       throw error;
     }
+    await assertAvailable?.();
+    lastReadStartedAt = readStartedAt;
+    lastReadEndedAt = now();
+    lastReadUsedSettle = settle !== undefined;
+    reads += 1;
+    latest = result;
+    latestEvents = result.events;
+    const after = settle?.after;
+    if (after !== undefined && result.events !== undefined) {
+      newerEvent = result.events > after;
+      eventsRestarted = result.events < after;
+    } else {
+      newerEvent = false;
+      eventsRestarted = false;
+    }
   };
 
-  const firstStartedAt = now();
-  let latestNodes = await readOnce();
-  let latestEndedAt = now();
-  await assertAvailable?.();
-  let latestView = viewOf(latestNodes);
+  const settleFor = (after: number | undefined, firstMs: number): SettleOptions | undefined =>
+    after === undefined
+      ? undefined
+      : {
+          after,
+          firstMs,
+          quietMs: PAGE_SETTLE_QUIET_MS,
+          maxMs: remainingMs(),
+        };
+
+  const waitMinGap = async (): Promise<void> => {
+    if (!lastReadUsedSettle) return;
+    const duration = Math.max(0, lastReadEndedAt - lastReadStartedAt);
+    if (duration >= PAGE_MIN_GAP_MS) return;
+    await sleep(PAGE_MIN_GAP_MS - duration);
+    await assertAvailable?.();
+  };
+
+  const beforeInput = options.before;
+  const beforeEvents = beforeInput?.events;
+  await readOnce(settleFor(beforeEvents, PAGE_FIRST_SETTLE_MS));
+  latestView = viewOf(latest.nodes);
   const firstView = latestView;
-  let beforeView = options.before === undefined ? undefined : viewOf(options.before);
+  let beforeView = beforeInput === undefined ? undefined : viewOf(beforeInput.nodes);
   const tracker: TextTracker = {
     volatile: new Set<number>(),
     changedOnce: new Set<number>(),
@@ -226,20 +288,20 @@ export async function waitForPage(options: PageWaitOptions): Promise<PageWaitRes
     tracker.changedOnce.clear();
     tracker.lastStructureKey = latestView.structureKey;
     tracker.lastTexts = latestView.texts;
+    newerEvent = false;
+    eventsRestarted = false;
   }
   let previousView: PageView | undefined;
-  let readStartedAt = firstStartedAt;
 
-  const finishTimeout = async (): Promise<PageWaitResult> => {
+  const finishTimeout = async (gapDone: boolean): Promise<PageWaitResult> => {
     await assertAvailable?.();
     const sameAsBefore = beforeView === undefined || sameView(beforeView, latestView, tracker.volatile);
     if (reads < 2 && sameAsBefore) {
       previousView = latestView;
-      readStartedAt = now();
-      latestNodes = await readOnce();
-      latestEndedAt = now();
+      if (!gapDone) await waitMinGap();
+      await readOnce(settleFor(latestEvents, PAGE_NEXT_SETTLE_MS));
       await assertAvailable?.();
-      latestView = viewOf(latestNodes);
+      latestView = viewOf(latest.nodes);
       noteTextChanges(latestView, tracker);
     }
     await assertAvailable?.();
@@ -247,7 +309,7 @@ export async function waitForPage(options: PageWaitOptions): Promise<PageWaitRes
       beforeView === undefined
         ? reads > 1 && !sameView(firstView, latestView, tracker.volatile)
         : !sameView(beforeView, latestView, tracker.volatile);
-    return { nodes: latestNodes, reads, changed, why: "timeout" };
+    return { nodes: latest.nodes, reads, changed, why: "timeout" };
   };
 
   for (;;) {
@@ -258,38 +320,27 @@ export async function waitForPage(options: PageWaitOptions): Promise<PageWaitRes
       if (beforeView === undefined) {
         if (heldStill && at - startedAt >= minMs) {
           await assertAvailable?.();
-          return { nodes: latestNodes, reads, changed: true, why: "changed" };
+          return { nodes: latest.nodes, reads, changed: true, why: "changed" };
         }
       } else if (sameAsBefore) {
-        if (reads >= 2 && at - startedAt >= unchangedMs) {
+        if (reads >= 2 && at - startedAt >= unchangedMs && !newerEvent && !eventsRestarted) {
           await assertAvailable?.();
-          return { nodes: latestNodes, reads, changed: false, why: "unchanged" };
+          return { nodes: latest.nodes, reads, changed: false, why: "unchanged" };
         }
       } else if (heldStill && at - startedAt >= minMs) {
         await assertAvailable?.();
-        return { nodes: latestNodes, reads, changed: true, why: "changed" };
+        return { nodes: latest.nodes, reads, changed: true, why: "changed" };
       }
     }
 
-    const elapsed = at - startedAt;
-    if (elapsed >= maxMs) return finishTimeout();
-
-    const readDuration = Math.max(0, latestEndedAt - readStartedAt);
-    const wait = Math.max(0, pollMs - readDuration);
-    const remaining = maxMs - elapsed;
-    const pause = Math.min(wait, remaining);
-    if (pause > 0) {
-      await sleep(pause);
-      await assertAvailable?.();
-    }
-    if (now() - startedAt >= maxMs) return finishTimeout();
+    if (at - startedAt >= maxMs) return finishTimeout(false);
+    await waitMinGap();
+    if (now() - startedAt >= maxMs) return finishTimeout(true);
 
     previousView = latestView;
-    readStartedAt = now();
-    latestNodes = await readOnce();
-    latestEndedAt = now();
+    await readOnce(settleFor(latestEvents, PAGE_NEXT_SETTLE_MS));
     await assertAvailable?.();
-    latestView = viewOf(latestNodes);
+    latestView = viewOf(latest.nodes);
     noteTextChanges(latestView, tracker);
   }
 }
