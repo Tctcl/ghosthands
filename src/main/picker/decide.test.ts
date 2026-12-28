@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { PickerChoice } from "./choices.js";
 import type { PickerFetch } from "./client.js";
-import { decide, decideRequest, readDecision } from "./decide.js";
+import { decide, decideRequest, decideWithProbabilities, readDecision, readDecisionWithProbabilities } from "./decide.js";
 
 const choices: readonly PickerChoice[] = [
   { number: 1, text: "scroll down", action: { kind: "scroll", direction: "down" } },
@@ -22,6 +22,31 @@ describe("decision models", () => {
   it("reads only an answer that is on the list", () => {
     expect(readDecision(answer("1"), choices)).toEqual({ number: 1, probability: 0.8 });
     for (const text of [answer("3"), "{}", "tap 1", ""]) expect(readDecision(text, choices)).toBeUndefined();
+  });
+
+  it("can return the whole probability list, highest first", () => {
+    expect(readDecisionWithProbabilities(answer("1"), choices)).toEqual({
+      number: 1,
+      probability: 0.8,
+      probabilities: [
+        { number: 1, probability: 0.8 },
+        { number: 2, probability: 0.2 },
+      ],
+    });
+    expect(readDecisionWithProbabilities("{}", choices)).toBeUndefined();
+  });
+
+  it("returns the probabilities through decideWithProbabilities", async () => {
+    const fetch = vi.fn<PickerFetch>(async () => new Response(answer("2")));
+    const input = { goal: "g", steps: [], choices };
+    expect(await decideWithProbabilities({ address: "http://127.0.0.1:8080/v1", model: "d1", fetch }, input)).toEqual({
+      number: 2,
+      probability: 0.2,
+      probabilities: [
+        { number: 1, probability: 0.8 },
+        { number: 2, probability: 0.2 },
+      ],
+    });
   });
 
   it("asks only a server on this computer", async () => {

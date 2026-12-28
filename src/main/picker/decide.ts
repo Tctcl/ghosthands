@@ -36,6 +36,17 @@ export interface Decision {
   readonly probability: number;
 }
 
+export interface ChoiceProbability {
+  readonly number: number;
+  /** From 0 to 1, the share this choice got. */
+  readonly probability: number;
+}
+
+export interface DecisionWithProbabilities extends Decision {
+  /** Every choice that got a probability, highest first. */
+  readonly probabilities: readonly ChoiceProbability[];
+}
+
 export function decideRequest(model: string, input: DecideInput): Record<string, unknown> {
   return {
     model,
@@ -57,7 +68,10 @@ export function decideRequest(model: string, input: DecideInput): Record<string,
   };
 }
 
-export function readDecision(text: string, choices: readonly PickerChoice[]): Decision | undefined {
+export function readDecisionWithProbabilities(
+  text: string,
+  choices: readonly PickerChoice[],
+): DecisionWithProbabilities | undefined {
   let raw: unknown;
   try {
     raw = JSON.parse(text);
@@ -69,14 +83,31 @@ export function readDecision(text: string, choices: readonly PickerChoice[]): De
   const { choice, probabilities } = parsed.data.answers.next;
   const found = choices.find((item) => String(item.number) === choice);
   const probability = probabilities[choice];
-  return found === undefined || probability === undefined ? undefined : { number: found.number, probability };
+  if (found === undefined || probability === undefined) return undefined;
+  const choiceNumbers = new Set(choices.map((item) => item.number));
+  const list: ChoiceProbability[] = [];
+  for (const [key, value] of Object.entries(probabilities)) {
+    const number = Number(key);
+    if (!Number.isInteger(number) || !choiceNumbers.has(number)) continue;
+    list.push({ number, probability: value });
+  }
+  list.sort((a, b) => b.probability - a.probability || a.number - b.number);
+  return { number: found.number, probability, probabilities: list };
 }
 
-/** Undefined when the server's answer isn't one of the choices. */
-export async function decide(
-  options: { readonly address: string; readonly model: string; readonly fetch?: PickerFetch; readonly timeoutMs?: number },
-  input: DecideInput,
-): Promise<Decision | undefined> {
+export function readDecision(text: string, choices: readonly PickerChoice[]): Decision | undefined {
+  const full = readDecisionWithProbabilities(text, choices);
+  return full === undefined ? undefined : { number: full.number, probability: full.probability };
+}
+
+export interface DecideOptions {
+  readonly address: string;
+  readonly model: string;
+  readonly fetch?: PickerFetch;
+  readonly timeoutMs?: number;
+}
+
+async function askDecision(options: DecideOptions, input: DecideInput): Promise<string> {
   const url = new URL("/v1/systemone", localServerUrl(options.address)).href;
   const fetchImpl: PickerFetch = options.fetch ?? ((address, init) => globalThis.fetch(address, init));
   let response: Response;
@@ -98,5 +129,20 @@ export async function decide(
     throw new PickerModelError("This server has no decision model loaded. Use one such as d1-2B, or ask it as a chat model.");
   }
   if (!response.ok) throw new PickerModelError(`The model server refused the request (status ${response.status}). Check the model and its settings.`);
+  return text;
+}
+
+/** Undefined when the server's answer isn't one of the choices. */
+export async function decide(options: DecideOptions, input: DecideInput): Promise<Decision | undefined> {
+  const text = await askDecision(options, input);
   return readDecision(text, input.choices);
+}
+
+/** Like decide, but also returns the whole probability list, highest first. */
+export async function decideWithProbabilities(
+  options: DecideOptions,
+  input: DecideInput,
+): Promise<DecisionWithProbabilities | undefined> {
+  const text = await askDecision(options, input);
+  return readDecisionWithProbabilities(text, input.choices);
 }
