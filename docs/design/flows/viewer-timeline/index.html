@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ghosthands flow viewer</title>
+  <link rel="stylesheet" href="../../../../src/renderer/src/styles/tokens.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="app" id="app">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <div class="brand-text">
+          <span class="brand-name">Ghosthands</span>
+          <span class="brand-sub">Flow viewer</span>
+        </div>
+      </div>
+      <nav class="run-tabs" id="run-tabs" aria-label="Recorded runs"></nav>
+      <div class="top-actions">
+        <button type="button" class="btn" id="compare-toggle" aria-pressed="false">Compare runs</button>
+        <button type="button" class="btn" id="theme-toggle">Switch to light theme</button>
+      </div>
+    </header>
+
+    <section class="compare-view" id="compare-view" aria-label="Compare runs" hidden></section>
+
+    <div class="single-view" id="single-view">
+      <main class="workspace">
+        <section class="stage" aria-label="Selected event">
+          <div class="phone-col">
+            <div class="phone-head" id="phone-head"></div>
+            <div class="phone-wrap" id="phone-wrap"></div>
+            <div class="phone-foot" id="phone-foot"></div>
+          </div>
+          <div class="decision-col">
+            <div class="decision-head" id="decision-head"></div>
+            <div class="decision-scroll" id="decision-scroll">
+              <div class="story" id="story"></div>
+            </div>
+          </div>
+        </section>
+        <aside class="sidebar" aria-label="Flow outline">
+          <div class="side-head">
+            <span class="label">Flow</span>
+            <h2 class="side-title" id="flow-title"></h2>
+          </div>
+          <div class="outline-scroll" id="outline"></div>
+          <div class="side-base" id="always-on"></div>
+          <div class="side-later" id="later-tools"></div>
+        </aside>
+      </main>
+
+      <section class="timeline" aria-label="Timeline">
+        <div class="timeline-toolbar">
+          <div class="tb-group">
+            <button type="button" class="btn primary" id="play-btn">Play</button>
+            <span class="time-readout" id="time-readout">0.00 s / 0.00 s</span>
+          </div>
+          <div class="tb-group" role="group" aria-label="Playback speed">
+            <span class="label">Speed</span>
+            <div class="seg" id="speed-group"></div>
+          </div>
+          <div class="tb-group" role="group" aria-label="Timeline zoom">
+            <span class="label">Zoom</span>
+            <button type="button" class="btn icon" id="zoom-out" aria-label="Zoom out timeline">−</button>
+            <span class="zoom-readout" id="zoom-readout">Fit</span>
+            <button type="button" class="btn icon" id="zoom-in" aria-label="Zoom in timeline">+</button>
+          </div>
+          <div class="tb-group tb-legend" id="stale-legend" hidden>
+            <span class="swatch stale-swatch" aria-hidden="true"></span>
+            <span>Old page read</span>
+          </div>
+          <div class="tb-group tb-keys" aria-hidden="true">
+            <span class="hint">← → events · Space play · ↑ ↓ runs</span>
+          </div>
+        </div>
+        <div class="timeline-body">
+          <div class="track-labels" id="track-labels" aria-hidden="true"></div>
+          <div class="timeline-scroll" id="timeline-scroll">
+            <div class="timeline-inner" id="timeline-inner">
+              <div class="round-band" id="round-band"></div>
+              <div class="ruler" id="ruler"></div>
+              <div class="filmstrip" id="filmstrip"></div>
+              <div class="tracks" id="tracks"></div>
+              <div class="shade-layer" id="shade-layer"></div>
+              <div class="playhead" id="playhead" aria-hidden="true">
+                <div class="playhead-grip" id="playhead-grip"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <div class="sr-only" id="sr-status" aria-live="polite"></div>
+  </div>
+  <script src="../data.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
