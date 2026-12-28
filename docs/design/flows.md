@@ -51,26 +51,38 @@ wrong, but it can't act unseen or skip a question. The viewer shows this layer a
 A flow also can't raise its own limits: most rounds, time and model calls have an upper bound that
 the app sets.
 
-## Shared flows are data, not code
+## The library: a public repository, by pull request
 
-A flow is a small JSON file that names known pieces and their settings. It holds no scripts, no
-commands, no addresses and no prompts that are run as code. This is the most important decision
-here, because others show what happens otherwise:
+Decided by Luke on 2026-12-28. Flows, new pieces and results live in a public GitHub repository of
+their own. **Code is allowed. Only what was merged is on the website and in the app's library.** So
+we need no accounts and no upload service: the name on a flow is the author of its pull request.
 
-- Two packs in ComfyUI's official registry carried malware and were
-  [downloaded 790 times](https://blog.comfy.org/p/upscaler-4k-malicious-node-pack-post) before they
-  were removed.
-- n8n warns that its community pieces have
-  [full access to the machine](https://docs.n8n.io/integrations/community-nodes/risks).
+| In a pull request | What it is |
+| --- | --- |
+| Flow | A JSON file that names pieces and their settings |
+| Piece | TypeScript with a list of what it needs, for example "a screen" or "a local model" |
+| Page | What it is for, how it works, known limits |
+| Result | Files the benchmark wrote, for flows that are already in |
 
-Consequences:
+A review makes this much safer than an open registry, but it doesn't catch everything. Two packs
+in ComfyUI's official registry carried malware and were
+[downloaded 790 times](https://blog.comfy.org/p/upscaler-4k-malicious-node-pack-post) before they
+were removed, and n8n's community pieces have
+[full access to the machine](https://docs.n8n.io/integrations/community-nodes/risks). So:
 
-- A new kind of piece is code, so it comes as a pull request and ships with the app.
-- A flow names a model ("d1-2B, this checksum"), never where to send the screen. The owner decides
-  which server on their own computer answers. Screens don't leave the computer because of a flow.
-- Prompts in a shared flow are other people's text. They can make a model choose badly, so the list
-  of choices and the layer above still apply, and the app shows the prompt before the first run.
-- Opening a flow never starts it.
+- **A piece gets only what it lists.** It runs in a process of its own, without files, network,
+  adb or our keys. It receives its input and returns an answer. Taps still go through the hub.
+  How to build that wall is open and needs its own ADR before the first foreign piece runs.
+- **What was reviewed is what runs.** The app installs an exact version and checks its fingerprint.
+  An update is a new pull request and never arrives by itself.
+- **No packages from npm** in a piece at first. Most attacks come in that way.
+- **Checks on pull requests never see a secret**, because they run a stranger's code.
+- **Pulling back works.** A withdrawn version is marked in the repository, and the app stops it.
+- Opening or installing a flow never starts it. A flow names a model, never where to send the
+  screen. The app shows a flow's prompts before its first run.
+
+Anyone can still run their own unmerged pieces on their own computer in a developer mode. The app
+says clearly that nobody has reviewed them.
 
 ## Recording
 
@@ -114,9 +126,9 @@ waiting took 6.5 s and 4 steps, one of them a tap on the wrong page. That is **o
 emulator that was still busy after starting. It says that our wait is slow and that not waiting
 causes mistakes. It doesn't say which one is better.
 
-The library starts as a public repository of flow files, each with a page that says what it is for.
-Results go to the service planned in open-benchmark.md. Ours are marked "official" and get no
-better place in a ranking.
+Results come as pull requests too, with every call in the file. A check in the repository tests that
+the file is complete and matches a merged flow. Ours are marked "official" and get no better place
+in a ranking.
 
 ## Where it lives
 
@@ -136,7 +148,7 @@ would be a new dependency, so it is decided when the editor starts.
 3. Asking other models from recorded screens, and comparing runs.
 4. Changing settings and swapping pieces in place, without drawing.
 5. Editor with drag and drop, breakpoints.
-6. Library and public results.
+6. The wall around foreign pieces (own ADR), then the public repository and the website page.
 
 Each step is useful if we stop there.
 
@@ -144,5 +156,5 @@ Each step is useful if we stop there.
 
 1. Is this a view inside the app (suggested), or a separate program for developers?
 2. Tree in the centre or timeline in the centre? Both mock-ups use the same recordings.
-3. May people share prompts inside flows from the start, or only settings and models at first?
-   (Suggested: only settings and models, prompts once the app can show them well.)
+3. What should the repository be called, and under which licence do people contribute? (Suggested:
+   the licence of this repository for code, CC BY 4.0 for results.)

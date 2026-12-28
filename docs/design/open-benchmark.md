@@ -66,19 +66,15 @@ A benchmark is a module: a folder with its tasks, the pages or app version, the 
 runner, a version and a page about the method. Anyone can write one. We don't have to pay for
 every run, because people run it with the agent and model they already have.
 
-**Two ways in.** Luke's own server (Dokploy, where the website runs) hosts the second one.
+**One way in: pull requests** (decided by Luke on 2026-12-28, replaces the result service and the
+GitHub sign-in planned before). Benchmarks, methods, flows and results are pull requests in one
+public repository, see [flows.md](flows.md). The website shows what was merged.
 
-| What | Where | Why |
-| --- | --- | --- |
-| Benchmarks and methods | Pull requests in a public GitHub repository | They are code, so a person reads them first |
-| Results | A small service on our server, sent from the app or the command line | Nobody should need a pull request to share a run |
-
-- The service checks the file, stores it and shows it on the website. It never runs anything
-  that was sent in.
-- Signing in with GitHub is only needed to put a name on a result. The service asks GitHub for
-  the public profile and nothing else.
-- Results of benchmarks and the usage statistics are kept apart, with a switch each.
-- The published data can be downloaded as a whole, so it doesn't depend on our server.
+- No accounts and no upload service. The name on a result is the author of the pull request.
+- A check tests each result file: complete, readable, and made with a merged version.
+- What it costs: sharing a run takes a GitHub account and a pull request, so fewer people will.
+  The app can prepare the files and open the page for it.
+- Usage statistics from the app stay separate, with their own switch.
 
 | Mark | Means |
 | --- | --- |
