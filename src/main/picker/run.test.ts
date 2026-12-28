@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { UiNode } from "../ui-tree.js";
-import { choiceKey, type PickerAction } from "./choices.js";
+import { buildChoices, choiceKey, type PickerAction } from "./choices.js";
 import { isRiskyChoice, runPicker, screenKey, type PickRequest } from "./run.js";
 
 const APP = "com.example.app";
@@ -36,6 +36,29 @@ function numberFor(request: PickRequest, key: string): number | undefined {
 }
 
 describe("runPicker", () => {
+  it("changes only the switch that was asked for, and only when it is in the wrong state", async () => {
+    const run = async (checked: boolean, wantedSwitch?: { text: string; checked: boolean }) => {
+      let on = checked;
+      let acts = 0;
+      const result = await runPicker({
+        goal: "Turn on dark theme",
+        read: () => [button("Dark theme", 100, { className: "android.widget.Switch", checked: on })],
+        act: () => {
+          acts += 1;
+          on = !on;
+        },
+        pick: (request) => numberFor(request, "tap:Dark theme"),
+        isDone: () => acts > 0,
+        ...(wantedSwitch === undefined ? {} : { wantedSwitch }),
+      });
+      return { stopped: result.stopped, acts };
+    };
+    expect(await run(false, { text: "dark theme", checked: true })).toEqual({ stopped: "done", acts: 1 });
+    expect(await run(true, { text: "Dark theme", checked: true })).toEqual({ stopped: "invalid_answer", acts: 0 });
+    expect(await run(false, { text: "Wi-Fi", checked: true })).toEqual({ stopped: "invalid_answer", acts: 0 });
+    expect(await run(false)).toEqual({ stopped: "invalid_answer", acts: 0 });
+  });
+
   it("stops with done at the start without asking the model", async () => {
     let picked = 0;
     const result = await runPicker({
@@ -101,21 +124,21 @@ describe("runPicker", () => {
     expect(picked).toBe(12);
   });
 
-  it("stops when the model picks done but the caller check says not done", async () => {
-    let acted = 0;
+  it("never offers done, because the caller checks that itself", async () => {
+    const seen: string[] = [];
     const result = await runPicker({
-      goal: "Finish",
+      goal: "Open it",
       read: () => [button("Open")],
-      act: () => {
-        acted += 1;
+      act: () => undefined,
+      pick: (request) => {
+        seen.push(...request.choices.map((choice) => `${choice.number} ${choice.text}`), request.prompt);
+        return numberFor(request, "stuck");
       },
-      pick: (request) => numberFor(request, "done"),
       isDone: () => false,
     });
-    expect(result.stopped).toBe("not_done");
-    expect(result.steps).toEqual([]);
-    expect(result.choice?.action.kind).toBe("done");
-    expect(acted).toBe(0);
+    expect(result.stopped).toBe("stuck");
+    expect(seen.join("\n")).not.toMatch(/\bdone\b/u);
+    expect(seen.slice(0, 4)).toEqual(["1 tap Open (Button)", "2 scroll down", "3 scroll up", "4 stuck"]);
   });
 
   it("stops when the model says stuck", async () => {
@@ -172,7 +195,18 @@ describe("runPicker", () => {
     expect(attempts).toBe(2);
   });
 
-  it("stops when the same screen comes back twice after acting", async () => {
+  it("lets a named switch pass the broad word list, but not the strict checks", () => {
+    const pickOf = (label: string) => {
+      const nodes = [button(label, 100, { className: "android.widget.Switch", checked: false })];
+      const choice = buildChoices(nodes)[0];
+      if (choice === undefined) throw new Error("no choice");
+      return [isRiskyChoice(choice, nodes), isRiskyChoice(choice, nodes, { text: label, checked: true })];
+    };
+    expect(pickOf("Use 24-hour format")).toEqual([true, false]);
+    expect(pickOf("Delete account")).toEqual([true, true]);
+  });
+
+  it("never tries the same thing twice on a screen where it led nowhere", async () => {
     let acted = 0;
     const result = await runPicker({
       goal: "Open",
@@ -180,12 +214,41 @@ describe("runPicker", () => {
       act: () => {
         acted += 1;
       },
-      pick: (request) => numberFor(request, "tap:Next"),
+      pick: (request) => numberFor(request, "tap:Next") ?? numberFor(request, "stuck"),
+      isDone: () => false,
+    });
+    expect(result.stopped).toBe("stuck");
+    expect(acted).toBe(1);
+  });
+
+  it("stops when a screen keeps coming back", async () => {
+    const labels = ["A", "B", "C", "D", "E", "F"];
+    const result = await runPicker({
+      goal: "Open",
+      read: () => labels.map((label, index) => button(label, 100 + index * 100)),
+      act: () => undefined,
+      pick: () => 1,
       isDone: () => false,
     });
     expect(result.stopped).toBe("same_screen");
-    expect(acted).toBe(2);
-    expect(result.steps).toHaveLength(2);
+    expect(result.steps).toHaveLength(4);
+  });
+
+  it("scrolls down before it gives up, and offers back only after opening something", async () => {
+    const offers: string[][] = [];
+    const result = await runPicker({
+      goal: "Open",
+      read: () => [button("Next"), node("", 0, { scrollable: true, clickable: false, className: "android.widget.ScrollView" })],
+      act: () => undefined,
+      pick: (request) => {
+        offers.push(request.choices.map((choice) => choiceKey(choice)));
+        return numberFor(request, offers.length === 2 ? "tap:Next" : "stuck");
+      },
+      isDone: () => false,
+    });
+    expect(result.steps).toEqual(["scroll down", "tap Next (Button)"]);
+    expect(result.stopped).toBe("stuck");
+    expect(offers.map((offer) => offer.includes("back"))).toEqual([false, false, true]);
   });
 
   it("stops after 12 steps and only shows the last five steps in the prompt", async () => {

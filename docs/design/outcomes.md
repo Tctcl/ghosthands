@@ -74,10 +74,49 @@ screens of `bench/picker`. Matching words without a model gets 40 right.
 
 None is good enough to act alone on every step.
 
+### Real screens
+
+63 goals on 17 screens read from an Android 17 emulator, with the right answers written down before
+any model saw them (`--real`). d1-2B fell to 39, Qwen3.5-4B got 55, Qwen3-VL-2B 44, LFM3-1.7B 39. At
+70% or more d1 was right 9 times out of 10, so "always right above 70%" did not hold.
+
+d1 mostly failed by saying "done" too early. The app checks that itself, so the loop no longer
+offers "done", and offers only the switch the agent named. Measured that way (`--as-run`, cases that
+end in "done" left out):
+
+| Model | Real screens | Made-up screens |
+| --- | --- | --- |
+| d1-2B | 47/60 | 57/68 |
+| Qwen3-VL-2B | 45/60 | 57/68 |
+| Qwen3.5-4B | 52/60 | 59/68 |
+| d1-2B when 50% sure, otherwise Qwen3.5-4B | 52/60 | 57/68 |
+
+When d1 was at least 50% sure it was right 26 of 26 times on real screens and 42 of 45 on made-up
+ones. This change came after seeing the first results, so it needs new screens to confirm it.
+
+### Whole tasks
+
+16 tasks in Android's Settings, each from its first page, with d1-2B first and Qwen3.5-4B when d1
+was under 50% sure. No large model took part. One run each, on the emulator, with a test script
+that is not in the repo:
+
+- With the slow `uiautomator` reads: 13 of 16.
+- With the app's fast reader: 9 of 16. A tenth was reported as done but had opened the wrong app,
+  because the check only looked for "Force stop". Tasks took 6 to 37 seconds, 1 to 7 of them for the
+  models.
+- Reading right after a tap shows the page before. That run got 5 of 16. The loop has to wait until
+  the screen has changed and holds still, as `achieve` does.
+- The two settled runs differ by several tasks, so these counts are rough. They depend on small
+  differences in what the first read shows.
+
+What this means: small models can save an agent many steps, but fail often enough that handing back
+must be normal. `done_when` must name something only the right page has. "Turned on X" is a good
+check, "this button is visible" is not.
+
 ## Order
 
 1. Remembered ways and `achieve` without any model.
 2. A test set of screens with the right choice, and a comparison of small models. Done, see above.
-   Next: new screens from real runs, to check the certainty limit.
+   Real screens and whole tasks were tried as well.
 3. Add the model only if it picks right often enough and is clearly faster than the agent.
 4. The same for browsers.

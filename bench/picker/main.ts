@@ -7,9 +7,10 @@
 import { writeFileSync } from "node:fs";
 import { choiceKey, screenTexts, type PickerChoice } from "../../src/main/picker/choices.js";
 import { createPickerClient } from "../../src/main/picker/client.js";
+import { realCases } from "./real-cases.js";
 import { decide } from "../../src/main/picker/decide.js";
 import { buildPickerPrompt } from "../../src/main/picker/prompt.js";
-import { CASES, choicesForCase, type PickerCase } from "./cases.js";
+import { CASES, casesAsRun, choicesForCase, type PickerCase } from "./cases.js";
 
 interface CaseResult {
   readonly name: string;
@@ -221,31 +222,34 @@ export async function main(args: readonly string[]): Promise<void> {
   const address = option(args, "--address");
   const model = option(args, "--model");
   const out = option(args, "--out");
+  const real = args.includes("--real");
+  const all = real ? realCases() : CASES;
+  const cases = args.includes("--as-run") ? casesAsRun(all) : all;
   const decisions = args.includes("--decisions");
   if (!baselineOnly && (address === undefined || model === undefined)) {
     throw new Error("Give --address http://127.0.0.1:11434 and --model <name>, or pass --baseline to run without a server.");
   }
 
-  const baselineResults = runBaseline(CASES);
-  const baselineSummary = summarize(baselineResults, CASES);
+  const baselineResults = runBaseline(cases);
+  const baselineSummary = summarize(baselineResults, cases);
   let modelResults: CaseResult[] | undefined;
   let modelSummary: Summary | undefined;
   if (!baselineOnly) {
     if (address === undefined || model === undefined) return;
     // The first question also loads the model, so it isn't timed.
-    const warm = CASES.slice(0, 1);
+    const warm = cases.slice(0, 1);
     if (decisions) {
       await runDecisions(address, model, warm);
-      modelResults = await runDecisions(address, model, CASES);
+      modelResults = await runDecisions(address, model, cases);
     } else {
       const client = createPickerClient({ address, model });
       await runModel(client, warm);
-      modelResults = await runModel(client, CASES);
+      modelResults = await runModel(client, cases);
     }
-    modelSummary = summarize(modelResults, CASES);
+    modelSummary = summarize(modelResults, cases);
   }
 
-  for (const line of formatSummary(`Baseline (${CASES.length} cases)`, baselineSummary)) console.log(line);
+  for (const line of formatSummary(`Baseline (${cases.length} cases)`, baselineSummary)) console.log(line);
   if (modelSummary !== undefined) {
     for (const line of formatSummary(`Model ${model ?? ""} at ${address ?? ""}`, modelSummary)) console.log(line);
     if (decisions && modelResults !== undefined) for (const line of certaintyLines(modelResults)) console.log(line);
@@ -256,8 +260,10 @@ export async function main(args: readonly string[]): Promise<void> {
     const payload: Record<string, unknown> = {
       about: {
         date: new Date().toISOString().slice(0, 10),
+        screens: real ? "real" : "made up",
+        asRun: args.includes("--as-run"),
         mode: baselineOnly ? "baseline" : decisions ? "decisions" : "model",
-        cases: CASES.length,
+        cases: cases.length,
         easy: baselineSummary.easy.total,
         hard: baselineSummary.hard.total,
         ...(baselineOnly ? {} : { address, model }),

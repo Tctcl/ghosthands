@@ -26,7 +26,7 @@ describe("buildPickerPrompt", () => {
   });
 
   it("explains each fixed choice in one short line", () => {
-    const prompt = buildPickerPrompt({ goal: "Open settings.", steps: [], choices: [choice(1, "back")] });
+    const prompt = buildPickerPrompt({ goal: "Open settings.", steps: [], choices: [{ number: 1, text: "done", action: { kind: "done" } }] });
     expect(prompt).toContain("done: the goal is already reached on this screen.");
     expect(prompt).toContain("stuck: nothing here leads to the goal.");
     expect(prompt).toContain("scroll down and scroll up: the wanted thing may be further up or down.");

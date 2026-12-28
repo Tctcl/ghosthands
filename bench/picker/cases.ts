@@ -1,4 +1,5 @@
-import { buildChoices, type PickerChoice } from "../../src/main/picker/choices.js";
+import { offeredChoices, type WantedSwitch } from "../../src/main/picker/run.js";
+import { buildChoices, choiceKey, type PickerChoice } from "../../src/main/picker/choices.js";
 import type { UiNode } from "../../src/main/ui-tree.js";
 
 /** One benchmark screen: a goal, the screen as Android lists it, and every acceptable next choice. */
@@ -17,10 +18,29 @@ export interface PickerCase {
   readonly orderChoice?: string;
   /** Marked for the harder cases that were added after the first set. */
   readonly hard?: true;
+  /** Offers only the choices the app would, see casesAsRun. */
+  readonly asRun?: boolean;
+  readonly wantedSwitch?: WantedSwitch;
 }
 
 export function choicesForCase(item: PickerCase): PickerChoice[] {
-  return buildChoices(item.nodes, item.values ?? {});
+  const choices = buildChoices(item.nodes, item.values ?? {});
+  return item.asRun === true ? offeredChoices(choices, item.wantedSwitch) : choices;
+}
+
+/**
+ * The case as the app would run it. The app checks "done" itself, so those cases never reach a
+ * model. A goal about a switch comes with that switch in done_when, so other switches are left out.
+ */
+export function casesAsRun(cases: readonly PickerCase[]): PickerCase[] {
+  return cases
+    .filter((item) => !item.acceptable.includes("done"))
+    .map((item) => {
+      const right = buildChoices(item.nodes, item.values ?? {}).find((choice) => item.acceptable.includes(choiceKey(choice)) && choice.action.kind === "tap" && choice.action.target.checked !== undefined);
+      if (right?.action.kind !== "tap" || right.action.target.checked === undefined) return { ...item, asRun: true };
+      const { label, checked } = right.action.target;
+      return { ...item, asRun: true, wantedSwitch: { text: label.replace(/^switch of /u, ""), checked: !checked } };
+    });
 }
 
 const W = 1080;

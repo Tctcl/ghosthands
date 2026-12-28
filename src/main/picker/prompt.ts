@@ -49,7 +49,9 @@ export function buildPickerPrompt(input: PickerPromptInput): string {
     recent.length === 0 ? "Recent steps: none." : `Recent steps:\n${recent.map((step, index) => `${index + 1}. ${step}`).join("\n")}`,
     "",
     "Fixed choices:",
-    "- done: the goal is already reached on this screen.",
+    ...(input.choices.some((choice) => choice.action.kind === "done")
+      ? ["- done: the goal is already reached on this screen."]
+      : []),
     "- stuck: nothing here leads to the goal.",
     "- scroll down and scroll up: the wanted thing may be further up or down.",
     "- back: this is the wrong screen.",

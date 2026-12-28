@@ -21,6 +21,8 @@ node bench/picker/run.ts --address http://127.0.0.1:11434 --model llama3.2:3b --
 | `--address <url>` | The server address. Only http on 127.0.0.1, ::1 or localhost is accepted. |
 | `--model <name>` | The model name the server expects. |
 | `--decisions` | For decision models such as d1-2B on llama.cpp. They give each choice a probability and write no text. |
+| `--real` | Uses the screens in `real-cases.ts`, read from an emulator, instead of the made-up ones. |
+| `--as-run` | Offers only the choices the app would: no "done", which the app checks itself, and only the switch the goal is about. |
 | `--baseline` | Runs the word-overlap baseline only, without a server. |
 | `--out <file>` | Writes the per-case results and summaries as JSON. |
 
