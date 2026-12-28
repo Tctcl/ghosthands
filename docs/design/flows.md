@@ -156,6 +156,8 @@ Moved one at a time, never all at once:
 For each step the old tests stay and must pass, the old and the new way run the same tasks on the
 emulator, and the old code is deleted in the same change. No two engines side by side for long.
 
+Devices, their own abilities and our own engine: [device-adapters.md](device-adapters.md).
+
 ## Where it lives
 
 - `src/shared/flows/`: the format and its checks, used by the app, the benchmark and the website.
