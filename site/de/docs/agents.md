@@ -189,7 +189,7 @@ die Adresse, dann stehen alle in der Liste.
 
 Die gemeinsame Aktions-Registry in `src/shared/actions/` definiert jede Aktion einmal (ID, Titel, Beschreibung, Eingabeschema, Ausgabeform, Berechtigung, Modi und ob sie einen Klick vom Nutzer braucht). MCP-Tools, Script-API-Routen, `docs/api/openapi.yaml` und die TypeScript- und Python-SDK-Methoden werden daraus erzeugt oder dagegen geprüft; ein Paritätstest schlägt fehl, wenn eine Oberfläche abweicht.
 
-`tap`, `tap_element`, `swipe`, `scroll`, `type_text`, `key` und `launch_app` akzeptieren ein optionales `then_ui_tree: true`: Sie warten 400 ms und hängen dann eine frische `ui_tree`-Liste an das Ergebnis an.
+`tap`, `tap_element`, `swipe`, `scroll`, `type_text`, `key` und `launch_app` akzeptieren ein optionales `then_ui_tree: true`: Sie warten, bis sich die neue Seite beruhigt hat (höchstens 3 Sekunden), und hängen dann eine frische `ui_tree`-Liste an das Ergebnis an.
 
 Es gibt kein Roh-Shell-Tool. `install_apk`, `clear_app_data` und `logcat` sind feste Tools mit geprüften Argumenten, control- oder view-Berechtigung und einem Eintrag im Aktionsprotokoll. Der Zugriff auf die Zwischenablage beschränkt sich auf die des Handys und hat eine eigene Berechtigung.
 

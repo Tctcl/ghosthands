@@ -93,6 +93,7 @@ import {
   physicalDisplayIdFor,
   screenDisplayKind,
   screenId,
+  screenKey,
   type BroadcastInput,
   type BroadcastOutcome,
   type BroadcastTarget,
@@ -240,6 +241,7 @@ import { AgentLevels } from "./levels.js";
 import { riskyFocus, riskyTapAt, type RiskyTap } from "./risky.js";
 import { PermissionBroker, type Answer, type Capability, type CheckResult, type PermissionRequest } from "./permissions.js";
 import { waitForScreen } from "./screen-wait.js";
+import { waitForPage } from "./page-wait.js";
 import { SIGNATURE_LENGTH } from "../../shared/screen-signature.js";
 import {
   QuestionBoard,
@@ -667,6 +669,8 @@ export function isAsleepFromPowerDump(output: string): boolean {
 }
 
 const SETTLE_MS = 400;
+/** A remembered tree older than this may be from before the user changed the screen. */
+const TREE_FRESH_MS = 2_000;
 const WAIT_FOR_ELEMENT_POLL_MS = 100;
 /** Screen waits ask adb about the device this often; a closed screen is noticed at every poll. */
 /** How long the window gets to draw a screen that an agent needs. */
@@ -1205,6 +1209,8 @@ export class AgentHub {
   private readonly wakeCache = new Map<string, { readonly asleep: boolean; readonly at: number }>();
   /** Elements from each agent's latest ui_tree call, keyed by nickname, serial and display. */
   private readonly uiElements = new Map<string, readonly ListedElement[]>();
+  /** The newest tree read on each screen, keyed by serial and display, so a wait knows the page before an action. */
+  private readonly lastTrees = new Map<string, { readonly nodes: readonly UiNode[]; readonly at: number }>();
   /** Open rooms by room id. A fallback room's effective display is the main screen. */
   private readonly rooms = new Map<string, Room>();
   /** Virtual displays started as extra screens, keyed by Ghosthands display id. */
@@ -3793,6 +3799,7 @@ export class AgentHub {
     const size = read.size ?? deviceSizeOf(nodes);
     if (nodes.length === 0 || size === undefined) return undefined;
     if (display === MAIN_DISPLAY) this.mapRecorder?.saw(serial, nodes);
+    this.rememberTree(serial, display, nodes);
     return { nodes, size };
   }
 
@@ -3918,6 +3925,7 @@ export class AgentHub {
         }
         if (activeDisplay === MAIN_DISPLAY) this.deps.screens.stop?.(device.serial);
         else this.deps.screens.stop?.(device.serial, activeDisplay);
+        this.lastTrees.delete(screenKey(device.serial, activeDisplay));
         this.deps.send({ kind: "closeScreen", serial: device.serial, display: activeDisplay });
         return { ok: true as const };
       },
@@ -4623,6 +4631,12 @@ export class AgentHub {
   async listDevices(): Promise<Device[]> {
     const devices = await listDevices(this.deps.runAdb);
     for (const d of devices) this.names.set(d.serial, displayName(d));
+    const ready = new Set(devices.filter(isReady).map((device) => device.serial));
+    for (const key of Array.from(this.lastTrees.keys())) {
+      const cut = key.indexOf("\u0000");
+      const serial = cut === -1 ? key : key.slice(0, cut);
+      if (!ready.has(serial)) this.lastTrees.delete(key);
+    }
     return devices;
   }
 
@@ -5281,6 +5295,7 @@ export class AgentHub {
     if (!room.fallback) {
       if (room.display === MAIN_DISPLAY) this.deps.screens.stop?.(room.serial);
       else this.deps.screens.stop?.(room.serial, room.display);
+      this.lastTrees.delete(screenKey(room.serial, room.display));
       this.deps.send({ kind: "closeScreen", serial: room.serial, display: room.display });
     }
     this.sendRooms();
@@ -5426,9 +5441,64 @@ export class AgentHub {
   async settleUiTree(agent: AgentSession, device: Device, display: string = MAIN_DISPLAY): Promise<string> {
     const activeDisplay = this.resolveDisplay(device.serial, display);
     return this.lockFor(device.serial, activeDisplay).run(async () => {
-      await this.sleep(SETTLE_MS);
-      return (await this.readUiTree(agent, device, activeDisplay)).text;
+      const reader = this.deps.reader;
+      const androidDisplay = activeDisplay === MAIN_DISPLAY ? 0 : this.deps.screens.androidDisplayId?.(device.serial, activeDisplay);
+      const slow = async (): Promise<string> => {
+        await this.sleep(SETTLE_MS);
+        return (await this.readUiTree(agent, device, activeDisplay)).text;
+      };
+      if (reader === undefined || reader.running?.(device.serial) === false || androidDisplay === undefined) return slow();
+
+      const shot = await this.ensureShotSize(device.serial, activeDisplay);
+      const treeKey = screenKey(device.serial, activeDisplay);
+      const remembered = this.lastTrees.get(treeKey);
+      const before = remembered?.nodes;
+      const fresh = remembered !== undefined && this.now().getTime() - remembered.at <= TREE_FRESH_MS;
+      const readerFailed = new Error("The screen reader is not available.");
+      let latest: { readonly read: ScreenRead; readonly nodes: readonly UiNode[] } | undefined;
+      const readPage = async (): Promise<readonly UiNode[]> => {
+        let read: ScreenRead | undefined;
+        try {
+          read = await this.readFast(device.serial, undefined, androidDisplay);
+        } catch {
+          read = undefined;
+        }
+        if (read === undefined) throw readerFailed;
+        const nodes = parseUiDump(read.xml);
+        latest = { read, nodes };
+        this.rememberTree(device.serial, activeDisplay, nodes);
+        return nodes;
+      };
+      let waited: Awaited<ReturnType<typeof waitForPage>> | undefined;
+      try {
+        waited = await waitForPage({
+          read: readPage,
+          ...(before === undefined ? {} : { before }),
+          minMs: fresh ? 0 : SETTLE_MS,
+          now: () => this.now().getTime(),
+          sleep: this.sleep,
+          assertAvailable: () => {
+            this.assertGestureAllowed(agent, device);
+          },
+        });
+      } catch (error) {
+        if (error !== readerFailed) throw error;
+      }
+      if (waited === undefined) return slow();
+      const nodes = waited.nodes;
+      const last = latest;
+      const deviceSize = last?.read.size ?? deviceSizeOf(nodes);
+      if (deviceSize === undefined) return slow();
+      const listing = formatUiTreeListing(nodes, deviceSize, shot);
+      const elements = uiTreeElementsFrom(nodes, deviceSize, listing.centres);
+      this.uiElements.set(elementKey(agent.id, device.serial, activeDisplay), elements);
+      this.rememberTree(device.serial, activeDisplay, nodes);
+      return listing.text;
     });
+  }
+
+  private rememberTree(serial: string, display: string, nodes: readonly UiNode[]): void {
+    if (nodes.length > 0) this.lastTrees.set(screenKey(serial, display), { nodes, at: this.now().getTime() });
   }
 
   /** Finds UI elements by text, resource id, content description or class; returns bounds in screenshot pixels. */
@@ -7003,6 +7073,7 @@ export class AgentHub {
       const nodes = parseUiDump(read.xml);
       if (nodes.length > 0) {
         if (display === MAIN_DISPLAY) this.mapRecorder?.saw(serial, nodes);
+        this.rememberTree(serial, display, nodes);
         return { nodes, size: read.size ?? deviceSizeOf(nodes), events: read.events };
       }
       // Android allows one reader at a time, so the helper has to go before uiautomator can look.
@@ -7013,6 +7084,7 @@ export class AgentHub {
     const xml = await this.dumpUi(serial);
     if (xml === undefined) return undefined;
     const nodes = parseUiDump(xml);
+    this.rememberTree(serial, display, nodes);
     return { nodes, size: (await this.readDeviceSize(serial)) ?? deviceSizeOf(nodes), events: undefined };
   }
 

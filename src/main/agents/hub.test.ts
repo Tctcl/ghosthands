@@ -3,7 +3,7 @@ import type { AgentsEvent, PermissionAnswer } from "../../shared/agents.js";
 import type { CameraModeInfo, CameraModeState, CameraSettings } from "../../shared/camera.js";
 import type { ScreenInput } from "../../shared/screen.js";
 import type { AdbRunner } from "../adb.js";
-import { AgentHub, AsyncMutex, isAsleepFromPowerDump, parseWakefulness, describeMoves, summarize, type CameraControl, type ScreenControl } from "./hub.js";
+import { AgentHub, AsyncMutex, isAsleepFromPowerDump, parseWakefulness, describeMoves, summarize, type CameraControl, type HubDeps, type ScreenControl } from "./hub.js";
 import { createSession } from "./identity.js";
 import { PermissionStore } from "./permission-store.js";
 
@@ -25,6 +25,9 @@ function setup(
     apkStat?: (path: string) => { readonly isFile: boolean; readonly size: number } | undefined;
     clipboard?: string;
     camera?: CameraControl;
+    reader?: HubDeps["reader"];
+    advanceTimeOnSleep?: boolean;
+    androidDisplayId?: (serial: string, display: string) => number | undefined;
   } = {},
 ) {
   const events: AgentsEvent[] = [];
@@ -36,10 +39,12 @@ function setup(
   let running = options.running ?? true;
   let power = options.power ?? AWAKE;
   let clipboardText = options.clipboard ?? "phone clipboard";
+  let devices = options.devices ?? DEVICES;
   let time = Date.parse("2026-01-01T00:00:00Z");
   const screens: ScreenControl = {
     isRunning: () => running,
     ...(options.shown === undefined ? {} : { isShown: options.shown }),
+    ...(options.androidDisplayId === undefined ? {} : { androidDisplayId: options.androidDisplayId }),
     size: () => (running ? { width: 1080, height: 2400 } : undefined),
     waitRunning: async () => {
       running = true;
@@ -57,7 +62,7 @@ function setup(
     },
   };
   const runAdb = vi.fn<AdbRunner>(async (args) => {
-    if (args[0] === "devices") return Buffer.from(options.devices ?? DEVICES);
+    if (args[0] === "devices") return Buffer.from(devices);
     if (args.includes("power")) {
       if (options.power !== undefined) return Buffer.from(power);
       if (options.adb) return Buffer.from(options.adb(args) ?? "");
@@ -83,11 +88,13 @@ function setup(
     screenshotMaxSide: 1280,
     sleep: async (ms) => {
       sleeps.push(ms);
+      if (options.advanceTimeOnSleep === true) time += ms;
     },
     now: () => new Date(time),
     ...(options.permissionStore === undefined ? {} : { permissionStore: options.permissionStore }),
     ...(options.apkStat === undefined ? {} : { apkStat: options.apkStat }),
     ...(options.camera === undefined ? {} : { camera: options.camera }),
+    ...(options.reader === undefined ? {} : { reader: options.reader }),
   });
   const agent = hub.openSession(createSession("session-1"), "claude-code");
   const powerChecks = () => runAdb.mock.calls.filter((call) => call[0].includes("power")).length;
@@ -107,6 +114,9 @@ function setup(
     powerChecks,
     setPower: (value: string) => {
       power = value;
+    },
+    setDevices: (value: string) => {
+      devices = value;
     },
     advanceTime: (ms: number) => {
       time += ms;
@@ -641,6 +651,198 @@ describe("AgentHub", () => {
     expect(sleeps).toEqual([400]);
     expect(text).toContain('2 "Help"');
     await hub.tapElement(agent, undefined, 2);
+  });
+
+  it("waits for the fast reader page and keeps element numbers valid", async () => {
+    let xml = ONE_BUTTON_DUMP;
+    let reads = 0;
+    const reader: NonNullable<HubDeps["reader"]> = {
+      read: async () => {
+        reads += 1;
+        return { xml, size: { width: 1080, height: 2400 }, events: reads };
+      },
+      stop: async () => undefined,
+      running: () => true,
+    };
+    const { hub, agent, sleeps, inputs, runAdb } = setup({ reader, advanceTimeOnSleep: true });
+    await hub.uiTree(agent, undefined);
+    const device = await hub.tap(agent, undefined, { x: 288, y: 640 });
+    xml = ONE_BUTTON_DUMP.replace(
+      "</node></hierarchy>",
+      '<node index="1" text="Help" resource-id="" class="android.widget.Button" package="com.example" content-desc="" clickable="true" enabled="true" focused="false" scrollable="false" bounds="[100,1500][980,1700]" /></node></hierarchy>',
+    );
+    sleeps.length = 0;
+    reads = 0;
+    const text = await hub.settleUiTree(agent, device);
+    expect(text).toContain('2 "Help"');
+    expect(sleeps).toEqual([120]);
+    expect(reads).toBe(2);
+    expect(runAdb.mock.calls.some(([args]) => args.includes("uiautomator"))).toBe(false);
+    inputs.length = 0;
+    await hub.tapElement(agent, undefined, 2);
+    expect(inputs).toEqual([
+      { kind: "touch", action: "down", x: 540, y: 1599, pointerId: 1 },
+      { kind: "touch", action: "up", x: 540, y: 1599, pointerId: 1 },
+    ]);
+  });
+
+  it("falls back to the 400 ms read when the fast reader fails in the middle", async () => {
+    let xml = ONE_BUTTON_DUMP;
+    let reads = 0;
+    let failOnCall: number | undefined;
+    const reader: NonNullable<HubDeps["reader"]> = {
+      read: async () => {
+        reads += 1;
+        if (failOnCall !== undefined && reads >= failOnCall) return undefined;
+        return { xml, size: { width: 1080, height: 2400 }, events: reads };
+      },
+      stop: async () => undefined,
+      running: () => true,
+    };
+    const { hub, agent, sleeps } = setup({
+      reader,
+      adb: (args) => (args.includes("uiautomator") ? xml : undefined),
+      advanceTimeOnSleep: true,
+    });
+    await hub.uiTree(agent, undefined);
+    const device = await hub.tap(agent, undefined, { x: 288, y: 640 });
+    xml = ONE_BUTTON_DUMP.replace(
+      "</node></hierarchy>",
+      '<node index="1" text="Help" resource-id="" class="android.widget.Button" package="com.example" content-desc="" clickable="true" enabled="true" focused="false" scrollable="false" bounds="[100,1500][980,1700]" /></node></hierarchy>',
+    );
+    sleeps.length = 0;
+    failOnCall = reads + 2;
+    const text = await hub.settleUiTree(agent, device);
+    expect(sleeps).toEqual([120, 400]);
+    expect(text).toContain('2 "Help"');
+    await hub.tapElement(agent, undefined, 2);
+  });
+
+  it("stops a fast settle when the agents are paused while waiting", async () => {
+    let xml = ONE_BUTTON_DUMP;
+    let reads = 0;
+    let armed = false;
+    let pausedHub: AgentHub | undefined;
+    const reader: NonNullable<HubDeps["reader"]> = {
+      read: async () => {
+        reads += 1;
+        if (armed && reads === 2) pausedHub?.setPaused(true);
+        return { xml, size: { width: 1080, height: 2400 }, events: reads };
+      },
+      stop: async () => undefined,
+      running: () => true,
+    };
+    const fixture = setup({ reader, advanceTimeOnSleep: true });
+    pausedHub = fixture.hub;
+    await fixture.hub.uiTree(fixture.agent, undefined);
+    const device = await fixture.hub.tap(fixture.agent, undefined, { x: 288, y: 640 });
+    xml = ONE_BUTTON_DUMP.replace(
+      "</node></hierarchy>",
+      '<node index="1" text="Help" resource-id="" class="android.widget.Button" package="com.example" content-desc="" clickable="true" enabled="true" focused="false" scrollable="false" bounds="[100,1500][980,1700]" /></node></hierarchy>',
+    );
+    reads = 0;
+    armed = true;
+    await expect(fixture.hub.settleUiTree(fixture.agent, device)).rejects.toThrow(/paused all agents/);
+  });
+
+  it("does not return the page the user opened by hand when the remembered tree is old", async () => {
+    let xml = ONE_BUTTON_DUMP;
+    let reads = 0;
+    const reader: NonNullable<HubDeps["reader"]> = {
+      read: async () => {
+        reads += 1;
+        return { xml, size: { width: 1080, height: 2400 }, events: reads };
+      },
+      stop: async () => undefined,
+      running: () => true,
+    };
+    const { hub, agent, sleeps, advanceTime } = setup({ reader, advanceTimeOnSleep: true });
+    const tree = await hub.uiTree(agent, undefined);
+    advanceTime(2_100);
+    xml = ONE_BUTTON_DUMP.replace(
+      "</node></hierarchy>",
+      '<node index="1" text="Help" resource-id="" class="android.widget.Button" package="com.example" content-desc="" clickable="true" enabled="true" focused="false" scrollable="false" bounds="[100,1500][980,1700]" /></node></hierarchy>',
+    );
+    sleeps.length = 0;
+    const text = await hub.settleUiTree(agent, tree.device);
+    expect(text).toContain('2 "Help"');
+    expect(sleeps).toEqual(Array.from({ length: 10 }, () => 120));
+  });
+
+  it("waits at least 400 ms when no tree was remembered before", async () => {
+    let xml = ONE_BUTTON_DUMP;
+    let reads = 0;
+    const reader: NonNullable<HubDeps["reader"]> = {
+      read: async () => {
+        reads += 1;
+        return { xml, size: { width: 1080, height: 2400 }, events: reads };
+      },
+      stop: async () => undefined,
+      running: () => true,
+    };
+    const { hub, agent, sleeps } = setup({ reader, advanceTimeOnSleep: true });
+    xml = ONE_BUTTON_DUMP.replace(
+      "</node></hierarchy>",
+      '<node index="1" text="Help" resource-id="" class="android.widget.Button" package="com.example" content-desc="" clickable="true" enabled="true" focused="false" scrollable="false" bounds="[100,1500][980,1700]" /></node></hierarchy>',
+    );
+    sleeps.length = 0;
+    const text = await hub.settleUiTree(agent, { serial: "SERIAL1", state: "device" });
+    expect(text).toContain('2 "Help"');
+    expect(sleeps).toEqual([120, 120, 120, 120]);
+  });
+
+  it("forgets remembered trees when a device disconnects", async () => {
+    let xml = ONE_BUTTON_DUMP;
+    let reads = 0;
+    const reader: NonNullable<HubDeps["reader"]> = {
+      read: async () => {
+        reads += 1;
+        return { xml, size: { width: 1080, height: 2400 }, events: reads };
+      },
+      stop: async () => undefined,
+      running: () => true,
+    };
+    const { hub, agent, sleeps, setDevices } = setup({ reader, advanceTimeOnSleep: true });
+    const tree = await hub.uiTree(agent, undefined);
+    setDevices("List of devices attached\n");
+    await hub.listDevices();
+    setDevices(DEVICES);
+    xml = ONE_BUTTON_DUMP.replace(
+      "</node></hierarchy>",
+      '<node index="1" text="Help" resource-id="" class="android.widget.Button" package="com.example" content-desc="" clickable="true" enabled="true" focused="false" scrollable="false" bounds="[100,1500][980,1700]" /></node></hierarchy>',
+    );
+    sleeps.length = 0;
+    const text = await hub.settleUiTree(agent, tree.device);
+    expect(text).toContain('2 "Help"');
+    expect(sleeps).toEqual([120, 120, 120, 120]);
+  });
+
+  it("forgets a remembered tree when an extra screen closes", async () => {
+    let xml = ONE_BUTTON_DUMP;
+    let reads = 0;
+    const reader: NonNullable<HubDeps["reader"]> = {
+      read: async () => {
+        reads += 1;
+        return { xml, size: { width: 1080, height: 2400 }, events: reads };
+      },
+      stop: async () => undefined,
+      running: () => true,
+    };
+    const { hub, agent, sleeps } = setup({
+      reader,
+      advanceTimeOnSleep: true,
+      androidDisplayId: (_serial, display) => (display === "virtual-1" ? 2 : undefined),
+    });
+    const tree = await hub.uiTree(agent, undefined, "virtual-1");
+    await hub.stopScreen(agent, "SERIAL1", "virtual-1");
+    xml = ONE_BUTTON_DUMP.replace(
+      "</node></hierarchy>",
+      '<node index="1" text="Help" resource-id="" class="android.widget.Button" package="com.example" content-desc="" clickable="true" enabled="true" focused="false" scrollable="false" bounds="[100,1500][980,1700]" /></node></hierarchy>',
+    );
+    sleeps.length = 0;
+    const text = await hub.settleUiTree(agent, tree.device, "virtual-1");
+    expect(text).toContain('2 "Help"');
+    expect(sleeps).toEqual([120, 120, 120, 120]);
   });
 
   it("opens a URI with the VIEW intent and logs only the URI", async () => {
