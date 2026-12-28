@@ -1,0 +1,1561 @@
+{
+ "format": 1,
+ "id": "automatic-time",
+ "flow": "small-models-first",
+ "settings": {
+  "wait_for_page": true,
+  "d1_needs": 0.5,
+  "max_steps": 12
+ },
+ "task": {
+  "goal": "Schalte die automatische Uhrzeit aus.",
+  "done_when": {
+   "text": "Automatic date and time",
+   "checked": false
+  }
+ },
+ "device": {
+  "name": "Android 17 emulator",
+  "width": 1080,
+  "height": 2400
+ },
+ "recorded": "2026-12-28",
+ "result": {
+  "state": "done",
+  "steps": 8,
+  "took_ms": 27234
+ },
+ "events": [
+  {
+   "round": 1,
+   "node": "read",
+   "at_ms": 0,
+   "took_ms": 574,
+   "status": "ok",
+   "data": {
+    "picture": "01.jpg",
+    "reads": 2,
+    "changed": true,
+    "texts": [
+     "Search Settings",
+     "Google",
+     "Services & preferences",
+     "Network & internet",
+     "Mobile, Wi‐Fi, hotspot",
+     "Connected devices",
+     "Bluetooth, pairing",
+     "Apps",
+     "Assistant, recent apps, default apps",
+     "Notifications",
+     "Notification history, conversations",
+     "Sound & vibration",
+     "Volume and haptics",
+     "Modes",
+     "Do Not Disturb, Bedtime, Driving",
+     "Display & touch",
+     "Dark theme, font size, touch",
+     "Wallpaper & style",
+     "Colors, themed icons, app grid",
+     "Storage",
+     "53% used - 7.59 GB free"
+    ]
+   }
+  },
+  {
+   "round": 1,
+   "node": "done",
+   "at_ms": 574,
+   "took_ms": 0,
+   "status": "no",
+   "data": {
+    "done_when": {
+     "text": "Automatic date and time",
+     "checked": false
+    }
+   }
+  },
+  {
+   "round": 1,
+   "node": "list",
+   "at_ms": 575,
+   "took_ms": 2,
+   "status": "ok",
+   "data": {
+    "choices": [
+     {
+      "number": 1,
+      "text": "tap Search Settings (LinearLayout)",
+      "x": 540,
+      "y": 179
+     },
+     {
+      "number": 2,
+      "text": "tap Google: Services & preferences (LinearLayout)",
+      "x": 540,
+      "y": 406
+     },
+     {
+      "number": 3,
+      "text": "tap Network & internet: Mobile, Wi‐Fi, hotspot (LinearLayout)",
+      "x": 540,
+      "y": 640
+     },
+     {
+      "number": 4,
+      "text": "tap Connected devices: Bluetooth, pairing (LinearLayout)",
+      "x": 540,
+      "y": 837
+     },
+     {
+      "number": 5,
+      "text": "tap Apps: Assistant, recent apps, default apps (LinearLayout)",
+      "x": 540,
+      "y": 1071
+     },
+     {
+      "number": 6,
+      "text": "tap Notifications: Notification history, conversations (LinearLayout)",
+      "x": 540,
+      "y": 1268
+     },
+     {
+      "number": 7,
+      "text": "tap Sound & vibration: Volume and haptics (LinearLayout)",
+      "x": 540,
+      "y": 1465
+     },
+     {
+      "number": 8,
+      "text": "tap Modes: Do Not Disturb, Bedtime, Driving (LinearLayout)",
+      "x": 540,
+      "y": 1662
+     },
+     {
+      "number": 9,
+      "text": "tap Display & touch: Dark theme, font size, touch (LinearLayout)",
+      "x": 540,
+      "y": 1859
+     },
+     {
+      "number": 10,
+      "text": "tap Wallpaper & style: Colors, themed icons, app grid (LinearLayout)",
+      "x": 540,
+      "y": 2056
+     },
+     {
+      "number": 11,
+      "text": "tap Storage: 53% used - 7.59 GB free (LinearLayout)",
+      "x": 540,
+      "y": 2266
+     },
+     {
+      "number": 12,
+      "text": "scroll down"
+     },
+     {
+      "number": 13,
+      "text": "scroll up"
+     },
+     {
+      "number": 14,
+      "text": "stuck"
+     }
+    ],
+    "left_out": [
+     {
+      "text": "back",
+      "why": "nothing_to_go_back_to"
+     },
+     {
+      "text": "done",
+      "why": "code_checks_done"
+     }
+    ]
+   }
+  },
+  {
+   "round": 1,
+   "node": "pick_fast",
+   "at_ms": 577,
+   "took_ms": 225,
+   "status": "unsure",
+   "data": {
+    "model": "d1-2B",
+    "needs": 0.5,
+    "top": [
+     {
+      "number": 12,
+      "probability": 0.361
+     },
+     {
+      "number": 14,
+      "probability": 0.265
+     },
+     {
+      "number": 8,
+      "probability": 0.112
+     },
+     {
+      "number": 2,
+      "probability": 0.082
+     },
+     {
+      "number": 13,
+      "probability": 0.054
+     }
+    ],
+    "number": 12
+   }
+  },
+  {
+   "round": 1,
+   "node": "pick_careful",
+   "at_ms": 802,
+   "took_ms": 384,
+   "status": "picked",
+   "data": {
+    "model": "Qwen3.5-4B",
+    "number": 1
+   }
+  },
+  {
+   "round": 1,
+   "node": "act",
+   "at_ms": 1188,
+   "took_ms": 130,
+   "status": "ok",
+   "data": {
+    "kind": "tap",
+    "text": "tap Search Settings (LinearLayout)",
+    "x": 540,
+    "y": 179
+   }
+  },
+  {
+   "round": 2,
+   "node": "read",
+   "at_ms": 1318,
+   "took_ms": 2609,
+   "status": "ok",
+   "data": {
+    "picture": "02.jpg",
+    "reads": 5,
+    "changed": true,
+    "texts": [
+     "Search settings",
+     "No recent search results"
+    ]
+   }
+  },
+  {
+   "round": 2,
+   "node": "done",
+   "at_ms": 3927,
+   "took_ms": 1,
+   "status": "no",
+   "data": {
+    "done_when": {
+     "text": "Automatic date and time",
+     "checked": false
+    }
+   }
+  },
+  {
+   "round": 2,
+   "node": "list",
+   "at_ms": 3928,
+   "took_ms": 1,
+   "status": "ok",
+   "data": {
+    "choices": [
+     {
+      "number": 1,
+      "text": "tap Back (ImageButton)",
+      "x": 63,
+      "y": 158
+     },
+     {
+      "number": 2,
+      "text": "scroll down"
+     },
+     {
+      "number": 3,
+      "text": "scroll up"
+     },
+     {
+      "number": 4,
+      "text": "back"
+     },
+     {
+      "number": 5,
+      "text": "stuck"
+     }
+    ],
+    "left_out": [
+     {
+      "text": "done",
+      "why": "code_checks_done"
+     }
+    ]
+   }
+  },
+  {
+   "round": 2,
+   "node": "pick_fast",
+   "at_ms": 3929,
+   "took_ms": 139,
+   "status": "unsure",
+   "data": {
+    "model": "d1-2B",
+    "needs": 0.5,
+    "top": [
+     {
+      "number": 1,
+      "probability": 0.382
+     },
+     {
+      "number": 4,
+      "probability": 0.285
+     },
+     {
+      "number": 5,
+      "probability": 0.228
+     },
+     {
+      "number": 2,
+      "probability": 0.069
+     },
+     {
+      "number": 3,
+      "probability": 0.036
+     }
+    ],
+    "number": 1
+   }
+  },
+  {
+   "round": 2,
+   "node": "pick_careful",
+   "at_ms": 4068,
+   "took_ms": 498,
+   "status": "picked",
+   "data": {
+    "model": "Qwen3.5-4B",
+    "number": 1
+   }
+  },
+  {
+   "round": 2,
+   "node": "act",
+   "at_ms": 4566,
+   "took_ms": 175,
+   "status": "ok",
+   "data": {
+    "kind": "tap",
+    "text": "tap Back (ImageButton)",
+    "x": 63,
+    "y": 158
+   }
+  },
+  {
+   "round": 3,
+   "node": "read",
+   "at_ms": 4741,
+   "took_ms": 3600,
+   "status": "ok",
+   "data": {
+    "picture": "03.jpg",
+    "reads": 4,
+    "changed": true,
+    "texts": [
+     "Search Settings",
+     "Google",
+     "Services & preferences",
+     "Network & internet",
+     "Mobile, Wi‐Fi, hotspot",
+     "Connected devices",
+     "Bluetooth, pairing",
+     "Apps",
+     "Assistant, recent apps, default apps",
+     "Notifications",
+     "Notification history, conversations",
+     "Sound & vibration",
+     "Volume and haptics",
+     "Modes",
+     "Do Not Disturb, Bedtime, Driving",
+     "Display & touch",
+     "Dark theme, font size, touch",
+     "Wallpaper & style",
+     "Colors, themed icons, app grid",
+     "Storage",
+     "53% used - 7.59 GB free"
+    ]
+   }
+  },
+  {
+   "round": 3,
+   "node": "done",
+   "at_ms": 8341,
+   "took_ms": 0,
+   "status": "no",
+   "data": {
+    "done_when": {
+     "text": "Automatic date and time",
+     "checked": false
+    }
+   }
+  },
+  {
+   "round": 3,
+   "node": "list",
+   "at_ms": 8343,
+   "took_ms": 1,
+   "status": "ok",
+   "data": {
+    "choices": [
+     {
+      "number": 1,
+      "text": "tap Google: Services & preferences (LinearLayout)",
+      "x": 540,
+      "y": 406
+     },
+     {
+      "number": 2,
+      "text": "tap Network & internet: Mobile, Wi‐Fi, hotspot (LinearLayout)",
+      "x": 540,
+      "y": 640
+     },
+     {
+      "number": 3,
+      "text": "tap Connected devices: Bluetooth, pairing (LinearLayout)",
+      "x": 540,
+      "y": 837
+     },
+     {
+      "number": 4,
+      "text": "tap Apps: Assistant, recent apps, default apps (LinearLayout)",
+      "x": 540,
+      "y": 1071
+     },
+     {
+      "number": 5,
+      "text": "tap Notifications: Notification history, conversations (LinearLayout)",
+      "x": 540,
+      "y": 1268
+     },
+     {
+      "number": 6,
+      "text": "tap Sound & vibration: Volume and haptics (LinearLayout)",
+      "x": 540,
+      "y": 1465
+     },
+     {
+      "number": 7,
+      "text": "tap Modes: Do Not Disturb, Bedtime, Driving (LinearLayout)",
+      "x": 540,
+      "y": 1662
+     },
+     {
+      "number": 8,
+      "text": "tap Display & touch: Dark theme, font size, touch (LinearLayout)",
+      "x": 540,
+      "y": 1859
+     },
+     {
+      "number": 9,
+      "text": "tap Wallpaper & style: Colors, themed icons, app grid (LinearLayout)",
+      "x": 540,
+      "y": 2056
+     },
+     {
+      "number": 10,
+      "text": "tap Storage: 53% used - 7.59 GB free (LinearLayout)",
+      "x": 540,
+      "y": 2266
+     },
+     {
+      "number": 11,
+      "text": "scroll down"
+     },
+     {
+      "number": 12,
+      "text": "scroll up"
+     },
+     {
+      "number": 13,
+      "text": "back"
+     },
+     {
+      "number": 14,
+      "text": "stuck"
+     }
+    ],
+    "left_out": [
+     {
+      "text": "tap Search Settings (LinearLayout)",
+      "why": "tried_before"
+     },
+     {
+      "text": "done",
+      "why": "code_checks_done"
+     }
+    ]
+   }
+  },
+  {
+   "round": 3,
+   "node": "pick_fast",
+   "at_ms": 8344,
+   "took_ms": 223,
+   "status": "unsure",
+   "data": {
+    "model": "d1-2B",
+    "needs": 0.5,
+    "top": [
+     {
+      "number": 14,
+      "probability": 0.174
+     },
+     {
+      "number": 13,
+      "probability": 0.171
+     },
+     {
+      "number": 11,
+      "probability": 0.155
+     },
+     {
+      "number": 4,
+      "probability": 0.119
+     },
+     {
+      "number": 7,
+      "probability": 0.114
+     }
+    ],
+    "number": 14
+   }
+  },
+  {
+   "round": 3,
+   "node": "pick_careful",
+   "at_ms": 8567,
+   "took_ms": 405,
+   "status": "picked",
+   "data": {
+    "model": "Qwen3.5-4B",
+    "number": 8
+   }
+  },
+  {
+   "round": 3,
+   "node": "act",
+   "at_ms": 8972,
+   "took_ms": 120,
+   "status": "ok",
+   "data": {
+    "kind": "tap",
+    "text": "tap Display & touch: Dark theme, font size, touch (LinearLayout)",
+    "x": 540,
+    "y": 1859
+   }
+  },
+  {
+   "round": 4,
+   "node": "read",
+   "at_ms": 9092,
+   "took_ms": 3662,
+   "status": "ok",
+   "data": {
+    "picture": "04.jpg",
+    "reads": 4,
+    "changed": true,
+    "texts": [
+     "Display & touch",
+     "Brightness",
+     "Brightness level",
+     "83%",
+     "Lock display",
+     "Lock screen",
+     "Show all notification content",
+     "Screen timeout",
+     "Not set",
+     "Appearance",
+     "Dark theme",
+     "Will turn on when Bedtime starts",
+     "Display size & text",
+     "Font size, display size, bold text, outline text",
+     "Navigation mode",
+     "Gesture navigation",
+     "Screen saver",
+     "On / Clock",
+     "Color",
+     "Colors"
+    ]
+   }
+  },
+  {
+   "round": 4,
+   "node": "done",
+   "at_ms": 12754,
+   "took_ms": 0,
+   "status": "no",
+   "data": {
+    "done_when": {
+     "text": "Automatic date and time",
+     "checked": false
+    }
+   }
+  },
+  {
+   "round": 4,
+   "node": "list",
+   "at_ms": 12756,
+   "took_ms": 1,
+   "status": "ok",
+   "data": {
+    "choices": [
+     {
+      "number": 1,
+      "text": "tap Navigate up (ImageButton)",
+      "x": 116,
+      "y": 137
+     },
+     {
+      "number": 2,
+      "text": "tap Brightness level: 83% (LinearLayout)",
+      "x": 540,
+      "y": 446
+     },
+     {
+      "number": 3,
+      "text": "tap Lock screen: Show all notification content (LinearLayout)",
+      "x": 540,
+      "y": 783
+     },
+     {
+      "number": 4,
+      "text": "tap Screen timeout: Not set (LinearLayout)",
+      "x": 540,
+      "y": 980
+     },
+     {
+      "number": 5,
+      "text": "tap Dark theme: Will turn on when Bedtime starts (row)",
+      "x": 540,
+      "y": 1317
+     },
+     {
+      "number": 6,
+      "text": "tap Display size & text: Font size, display size, bold text, outline text (LinearLayout)",
+      "x": 540,
+      "y": 1514
+     },
+     {
+      "number": 7,
+      "text": "tap Navigation mode: Gesture navigation (LinearLayout)",
+      "x": 540,
+      "y": 1711
+     },
+     {
+      "number": 8,
+      "text": "tap Screen saver: On / Clock (LinearLayout)",
+      "x": 540,
+      "y": 1908
+     },
+     {
+      "number": 9,
+      "text": "tap Colors (LinearLayout)",
+      "x": 540,
+      "y": 2243
+     },
+     {
+      "number": 10,
+      "text": "scroll down"
+     },
+     {
+      "number": 11,
+      "text": "scroll up"
+     },
+     {
+      "number": 12,
+      "text": "back"
+     },
+     {
+      "number": 13,
+      "text": "stuck"
+     }
+    ],
+    "left_out": [
+     {
+      "text": "tap switch of Dark theme (Switch, unchecked)",
+      "why": "switch_not_asked_for"
+     },
+     {
+      "text": "done",
+      "why": "code_checks_done"
+     }
+    ]
+   }
+  },
+  {
+   "round": 4,
+   "node": "pick_fast",
+   "at_ms": 12757,
+   "took_ms": 285,
+   "status": "unsure",
+   "data": {
+    "model": "d1-2B",
+    "needs": 0.5,
+    "top": [
+     {
+      "number": 10,
+      "probability": 0.267
+     },
+     {
+      "number": 13,
+      "probability": 0.157
+     },
+     {
+      "number": 12,
+      "probability": 0.144
+     },
+     {
+      "number": 11,
+      "probability": 0.1
+     },
+     {
+      "number": 1,
+      "probability": 0.075
+     }
+    ],
+    "number": 10
+   }
+  },
+  {
+   "round": 4,
+   "node": "pick_careful",
+   "at_ms": 13042,
+   "took_ms": 335,
+   "status": "picked",
+   "data": {
+    "model": "Qwen3.5-4B",
+    "number": 1
+   }
+  },
+  {
+   "round": 4,
+   "node": "act",
+   "at_ms": 13378,
+   "took_ms": 109,
+   "status": "ok",
+   "data": {
+    "kind": "tap",
+    "text": "tap Navigate up (ImageButton)",
+    "x": 116,
+    "y": 137
+   }
+  },
+  {
+   "round": 5,
+   "node": "read",
+   "at_ms": 13487,
+   "took_ms": 2387,
+   "status": "ok",
+   "data": {
+    "picture": "05.jpg",
+    "reads": 4,
+    "changed": true,
+    "texts": [
+     "Search Settings",
+     "Google",
+     "Services & preferences",
+     "Network & internet",
+     "Mobile, Wi‐Fi, hotspot",
+     "Connected devices",
+     "Bluetooth, pairing",
+     "Apps",
+     "Assistant, recent apps, default apps",
+     "Notifications",
+     "Notification history, conversations",
+     "Sound & vibration",
+     "Volume and haptics",
+     "Modes",
+     "Do Not Disturb, Bedtime, Driving",
+     "Display & touch",
+     "Dark theme, font size, touch",
+     "Wallpaper & style",
+     "Colors, themed icons, app grid",
+     "Storage",
+     "53% used - 7.59 GB free"
+    ]
+   }
+  },
+  {
+   "round": 5,
+   "node": "done",
+   "at_ms": 15874,
+   "took_ms": 0,
+   "status": "no",
+   "data": {
+    "done_when": {
+     "text": "Automatic date and time",
+     "checked": false
+    }
+   }
+  },
+  {
+   "round": 5,
+   "node": "list",
+   "at_ms": 15875,
+   "took_ms": 1,
+   "status": "ok",
+   "data": {
+    "choices": [
+     {
+      "number": 1,
+      "text": "tap Google: Services & preferences (LinearLayout)",
+      "x": 540,
+      "y": 406
+     },
+     {
+      "number": 2,
+      "text": "tap Network & internet: Mobile, Wi‐Fi, hotspot (LinearLayout)",
+      "x": 540,
+      "y": 640
+     },
+     {
+      "number": 3,
+      "text": "tap Connected devices: Bluetooth, pairing (LinearLayout)",
+      "x": 540,
+      "y": 837
+     },
+     {
+      "number": 4,
+      "text": "tap Apps: Assistant, recent apps, default apps (LinearLayout)",
+      "x": 540,
+      "y": 1071
+     },
+     {
+      "number": 5,
+      "text": "tap Notifications: Notification history, conversations (LinearLayout)",
+      "x": 540,
+      "y": 1268
+     },
+     {
+      "number": 6,
+      "text": "tap Sound & vibration: Volume and haptics (LinearLayout)",
+      "x": 540,
+      "y": 1465
+     },
+     {
+      "number": 7,
+      "text": "tap Modes: Do Not Disturb, Bedtime, Driving (LinearLayout)",
+      "x": 540,
+      "y": 1662
+     },
+     {
+      "number": 8,
+      "text": "tap Wallpaper & style: Colors, themed icons, app grid (LinearLayout)",
+      "x": 540,
+      "y": 2056
+     },
+     {
+      "number": 9,
+      "text": "tap Storage: 53% used - 7.59 GB free (LinearLayout)",
+      "x": 540,
+      "y": 2266
+     },
+     {
+      "number": 10,
+      "text": "scroll down"
+     },
+     {
+      "number": 11,
+      "text": "scroll up"
+     },
+     {
+      "number": 12,
+      "text": "back"
+     },
+     {
+      "number": 13,
+      "text": "stuck"
+     }
+    ],
+    "left_out": [
+     {
+      "text": "tap Search Settings (LinearLayout)",
+      "why": "tried_before"
+     },
+     {
+      "text": "tap Display & touch: Dark theme, font size, touch (LinearLayout)",
+      "why": "tried_before"
+     },
+     {
+      "text": "done",
+      "why": "code_checks_done"
+     }
+    ]
+   }
+  },
+  {
+   "round": 5,
+   "node": "pick_fast",
+   "at_ms": 15876,
+   "took_ms": 210,
+   "status": "unsure",
+   "data": {
+    "model": "d1-2B",
+    "needs": 0.5,
+    "top": [
+     {
+      "number": 10,
+      "probability": 0.205
+     },
+     {
+      "number": 12,
+      "probability": 0.161
+     },
+     {
+      "number": 13,
+      "probability": 0.155
+     },
+     {
+      "number": 11,
+      "probability": 0.153
+     },
+     {
+      "number": 1,
+      "probability": 0.114
+     }
+    ],
+    "number": 10
+   }
+  },
+  {
+   "round": 5,
+   "node": "pick_careful",
+   "at_ms": 16086,
+   "took_ms": 425,
+   "status": "picked",
+   "data": {
+    "model": "Qwen3.5-4B",
+    "number": 10
+   }
+  },
+  {
+   "round": 5,
+   "node": "act",
+   "at_ms": 16511,
+   "took_ms": 529,
+   "status": "ok",
+   "data": {
+    "kind": "scroll",
+    "text": "scroll down"
+   }
+  },
+  {
+   "round": 6,
+   "node": "read",
+   "at_ms": 17040,
+   "took_ms": 1276,
+   "status": "ok",
+   "data": {
+    "picture": "06.jpg",
+    "reads": 3,
+    "changed": true,
+    "texts": [
+     "Search Settings",
+     "Modes",
+     "Do Not Disturb, Bedtime, Driving",
+     "Display & touch",
+     "Dark theme, font size, touch",
+     "Wallpaper & style",
+     "Colors, themed icons, app grid",
+     "Storage",
+     "53% used - 7.59 GB free",
+     "Battery",
+     "100%",
+     "System",
+     "Languages, gestures, time",
+     "About emulated device",
+     "sdk_gphone64_x86_64",
+     "Security & privacy",
+     "App security, device lock, permissions",
+     "Location",
+     "On / 5 apps have access to location",
+     "Passwords & passkeys",
+     "Suggestions for sign-in & autofill"
+    ]
+   }
+  },
+  {
+   "round": 6,
+   "node": "done",
+   "at_ms": 18316,
+   "took_ms": 0,
+   "status": "no",
+   "data": {
+    "done_when": {
+     "text": "Automatic date and time",
+     "checked": false
+    }
+   }
+  },
+  {
+   "round": 6,
+   "node": "list",
+   "at_ms": 18317,
+   "took_ms": 1,
+   "status": "ok",
+   "data": {
+    "choices": [
+     {
+      "number": 1,
+      "text": "tap Search Settings (LinearLayout)",
+      "x": 540,
+      "y": 179
+     },
+     {
+      "number": 2,
+      "text": "tap LinearLayout (LinearLayout)",
+      "x": 540,
+      "y": 301
+     },
+     {
+      "number": 3,
+      "text": "tap Modes: Do Not Disturb, Bedtime, Driving (LinearLayout)",
+      "x": 540,
+      "y": 409
+     },
+     {
+      "number": 4,
+      "text": "tap Display & touch: Dark theme, font size, touch (LinearLayout)",
+      "x": 540,
+      "y": 606
+     },
+     {
+      "number": 5,
+      "text": "tap Wallpaper & style: Colors, themed icons, app grid (LinearLayout)",
+      "x": 540,
+      "y": 803
+     },
+     {
+      "number": 6,
+      "text": "tap Storage: 53% used - 7.59 GB free (LinearLayout)",
+      "x": 540,
+      "y": 1037
+     },
+     {
+      "number": 7,
+      "text": "tap Battery: 100% (LinearLayout)",
+      "x": 540,
+      "y": 1234
+     },
+     {
+      "number": 8,
+      "text": "tap System: Languages, gestures, time (LinearLayout)",
+      "x": 540,
+      "y": 1431
+     },
+     {
+      "number": 9,
+      "text": "tap About emulated device: sdk_gphone64_x86_64 (LinearLayout)",
+      "x": 540,
+      "y": 1628
+     },
+     {
+      "number": 10,
+      "text": "tap Security & privacy: App security, device lock, permissions (LinearLayout)",
+      "x": 540,
+      "y": 1862
+     },
+     {
+      "number": 11,
+      "text": "tap Location: On / 5 apps have access to location (LinearLayout)",
+      "x": 540,
+      "y": 2059
+     },
+     {
+      "number": 12,
+      "text": "tap Passwords & passkeys: Suggestions for sign-in & autofill (LinearLayout)",
+      "x": 540,
+      "y": 2249
+     },
+     {
+      "number": 13,
+      "text": "scroll down"
+     },
+     {
+      "number": 14,
+      "text": "scroll up"
+     },
+     {
+      "number": 15,
+      "text": "back"
+     },
+     {
+      "number": 16,
+      "text": "stuck"
+     }
+    ],
+    "left_out": [
+     {
+      "text": "done",
+      "why": "code_checks_done"
+     }
+    ]
+   }
+  },
+  {
+   "round": 6,
+   "node": "pick_fast",
+   "at_ms": 18318,
+   "took_ms": 255,
+   "status": "unsure",
+   "data": {
+    "model": "d1-2B",
+    "needs": 0.5,
+    "top": [
+     {
+      "number": 13,
+      "probability": 0.392
+     },
+     {
+      "number": 15,
+      "probability": 0.146
+     },
+     {
+      "number": 16,
+      "probability": 0.13
+     },
+     {
+      "number": 3,
+      "probability": 0.097
+     },
+     {
+      "number": 8,
+      "probability": 0.066
+     }
+    ],
+    "number": 13
+   }
+  },
+  {
+   "round": 6,
+   "node": "pick_careful",
+   "at_ms": 18573,
+   "took_ms": 419,
+   "status": "picked",
+   "data": {
+    "model": "Qwen3.5-4B",
+    "number": 8
+   }
+  },
+  {
+   "round": 6,
+   "node": "act",
+   "at_ms": 18992,
+   "took_ms": 99,
+   "status": "ok",
+   "data": {
+    "kind": "tap",
+    "text": "tap System: Languages, gestures, time (LinearLayout)",
+    "x": 540,
+    "y": 1431
+   }
+  },
+  {
+   "round": 7,
+   "node": "read",
+   "at_ms": 19091,
+   "took_ms": 2891,
+   "status": "ok",
+   "data": {
+    "picture": "07.jpg",
+    "reads": 5,
+    "changed": true,
+    "texts": [
+     "System",
+     "Update device",
+     "Software updates",
+     "Your Pixel is up to date",
+     "Languages & input",
+     "Language & region",
+     "System languages, app languages, regional preferences, speech",
+     "Interaction",
+     "Navigation mode",
+     "Gesture navigation",
+     "Keyboard",
+     "Keyboard apps, physical keyboards, tools",
+     "Gestures",
+     "Automation & Intelligence",
+     "Rules",
+     "0 rules",
+     "System management",
+     "Date & time",
+     "GMT+01:00 Central European Standard Time"
+    ]
+   }
+  },
+  {
+   "round": 7,
+   "node": "done",
+   "at_ms": 21982,
+   "took_ms": 0,
+   "status": "no",
+   "data": {
+    "done_when": {
+     "text": "Automatic date and time",
+     "checked": false
+    }
+   }
+  },
+  {
+   "round": 7,
+   "node": "list",
+   "at_ms": 21984,
+   "took_ms": 2,
+   "status": "ok",
+   "data": {
+    "choices": [
+     {
+      "number": 1,
+      "text": "tap Navigate up (ImageButton)",
+      "x": 116,
+      "y": 137
+     },
+     {
+      "number": 2,
+      "text": "tap Software updates: Your Pixel is up to date (LinearLayout)",
+      "x": 540,
+      "y": 446
+     },
+     {
+      "number": 3,
+      "text": "tap Language & region: System languages, app languages, regional preferences, speech (LinearLayout)",
+      "x": 540,
+      "y": 805
+     },
+     {
+      "number": 4,
+      "text": "tap Navigation mode: Gesture navigation (LinearLayout)",
+      "x": 540,
+      "y": 1163
+     },
+     {
+      "number": 5,
+      "text": "tap Keyboard: Keyboard apps, physical keyboards, tools (LinearLayout)",
+      "x": 540,
+      "y": 1360
+     },
+     {
+      "number": 6,
+      "text": "tap Gestures (LinearLayout)",
+      "x": 540,
+      "y": 1556
+     },
+     {
+      "number": 7,
+      "text": "tap Rules: 0 rules (LinearLayout)",
+      "x": 540,
+      "y": 1891
+     },
+     {
+      "number": 8,
+      "text": "tap Date & time: GMT+01:00 Central European Standard Time (LinearLayout)",
+      "x": 540,
+      "y": 2228
+     },
+     {
+      "number": 9,
+      "text": "tap LinearLayout (LinearLayout)",
+      "x": 540,
+      "y": 2333
+     },
+     {
+      "number": 10,
+      "text": "scroll down"
+     },
+     {
+      "number": 11,
+      "text": "scroll up"
+     },
+     {
+      "number": 12,
+      "text": "back"
+     },
+     {
+      "number": 13,
+      "text": "stuck"
+     }
+    ],
+    "left_out": [
+     {
+      "text": "done",
+      "why": "code_checks_done"
+     }
+    ]
+   }
+  },
+  {
+   "round": 7,
+   "node": "pick_fast",
+   "at_ms": 21986,
+   "took_ms": 254,
+   "status": "unsure",
+   "data": {
+    "model": "d1-2B",
+    "needs": 0.5,
+    "top": [
+     {
+      "number": 10,
+      "probability": 0.458
+     },
+     {
+      "number": 7,
+      "probability": 0.11
+     },
+     {
+      "number": 6,
+      "probability": 0.105
+     },
+     {
+      "number": 13,
+      "probability": 0.076
+     },
+     {
+      "number": 1,
+      "probability": 0.068
+     }
+    ],
+    "number": 10
+   }
+  },
+  {
+   "round": 7,
+   "node": "pick_careful",
+   "at_ms": 22240,
+   "took_ms": 393,
+   "status": "picked",
+   "data": {
+    "model": "Qwen3.5-4B",
+    "number": 8
+   }
+  },
+  {
+   "round": 7,
+   "node": "act",
+   "at_ms": 22633,
+   "took_ms": 122,
+   "status": "ok",
+   "data": {
+    "kind": "tap",
+    "text": "tap Date & time: GMT+01:00 Central European Standard Time (LinearLayout)",
+    "x": 540,
+    "y": 2228
+   }
+  },
+  {
+   "round": 8,
+   "node": "read",
+   "at_ms": 22755,
+   "took_ms": 3057,
+   "status": "ok",
+   "data": {
+    "picture": "08.jpg",
+    "reads": 4,
+    "changed": true,
+    "texts": [
+     "Date & time",
+     "Automatic date and time",
+     "Set automatically using your network and wireless signals",
+     "Date",
+     "December 28, 2026",
+     "Time",
+     "3:29 AM",
+     "Time zone",
+     "Automatic time zone",
+     "Set automatically based on mobile networks near you",
+     "Use location for time zone",
+     "If your device location is available, it may be used to set your time zone",
+     "GMT+01:00 Central European Standard Time",
+     "12-hour / 24-hour format",
+     "Use 24-hour format",
+     "1:00 PM",
+     "Notifications",
+     "Time zone change",
+     "Receive a notification when your time zone is automatically updated"
+    ]
+   }
+  },
+  {
+   "round": 8,
+   "node": "done",
+   "at_ms": 25812,
+   "took_ms": 0,
+   "status": "no",
+   "data": {
+    "done_when": {
+     "text": "Automatic date and time",
+     "checked": false
+    }
+   }
+  },
+  {
+   "round": 8,
+   "node": "list",
+   "at_ms": 25813,
+   "took_ms": 1,
+   "status": "ok",
+   "data": {
+    "choices": [
+     {
+      "number": 1,
+      "text": "tap Navigate up (ImageButton)",
+      "x": 116,
+      "y": 137
+     },
+     {
+      "number": 2,
+      "text": "tap Automatic date and time: Set automatically using your network and wireless signals (LinearLayout, checked)",
+      "x": 540,
+      "y": 328
+     },
+     {
+      "number": 3,
+      "text": "scroll down"
+     },
+     {
+      "number": 4,
+      "text": "scroll up"
+     },
+     {
+      "number": 5,
+      "text": "back"
+     },
+     {
+      "number": 6,
+      "text": "stuck"
+     }
+    ],
+    "left_out": [
+     {
+      "text": "tap Automatic time zone: Set automatically based on mobile networks near you (LinearLayout, checked)",
+      "why": "switch_not_asked_for"
+     },
+     {
+      "text": "tap Use location for time zone: If your device location is available, it may be used to set your time zone (LinearLayout, unchecked)",
+      "why": "switch_not_asked_for"
+     },
+     {
+      "text": "tap Use 24-hour format: 1:00 PM (LinearLayout, unchecked)",
+      "why": "switch_not_asked_for"
+     },
+     {
+      "text": "tap Time zone change: Receive a notification when your time zone is automatically updated (LinearLayout, checked)",
+      "why": "switch_not_asked_for"
+     },
+     {
+      "text": "done",
+      "why": "code_checks_done"
+     }
+    ]
+   }
+  },
+  {
+   "round": 8,
+   "node": "pick_fast",
+   "at_ms": 25814,
+   "took_ms": 308,
+   "status": "picked",
+   "data": {
+    "model": "d1-2B",
+    "needs": 0.5,
+    "top": [
+     {
+      "number": 2,
+      "probability": 0.522
+     },
+     {
+      "number": 3,
+      "probability": 0.251
+     },
+     {
+      "number": 6,
+      "probability": 0.096
+     },
+     {
+      "number": 4,
+      "probability": 0.053
+     },
+     {
+      "number": 1,
+      "probability": 0.045
+     }
+    ],
+    "number": 2
+   }
+  },
+  {
+   "round": 8,
+   "node": "act",
+   "at_ms": 26122,
+   "took_ms": 106,
+   "status": "ok",
+   "data": {
+    "kind": "tap",
+    "text": "tap Automatic date and time: Set automatically using your network and wireless signals (LinearLayout, checked)",
+    "x": 540,
+    "y": 328
+   }
+  },
+  {
+   "round": 9,
+   "node": "read",
+   "at_ms": 26228,
+   "took_ms": 1006,
+   "status": "ok",
+   "data": {
+    "picture": "09.jpg",
+    "reads": 2,
+    "changed": true,
+    "texts": [
+     "Date & time",
+     "Automatic date and time",
+     "Set automatically using your network and wireless signals",
+     "Date",
+     "December 28, 2026",
+     "Time",
+     "3:29 AM",
+     "Time zone",
+     "Automatic time zone",
+     "Set automatically based on mobile networks near you",
+     "Use location for time zone",
+     "If your device location is available, it may be used to set your time zone",
+     "GMT+01:00 Central European Standard Time",
+     "12-hour / 24-hour format",
+     "Use 24-hour format",
+     "1:00 PM",
+     "Notifications",
+     "Time zone change",
+     "Receive a notification when your time zone is automatically updated"
+    ]
+   }
+  },
+  {
+   "round": 9,
+   "node": "done",
+   "at_ms": 27234,
+   "took_ms": 0,
+   "status": "yes",
+   "data": {
+    "done_when": {
+     "text": "Automatic date and time",
+     "checked": false
+    }
+   }
+  }
+ ]
+}
