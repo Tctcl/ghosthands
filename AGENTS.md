@@ -94,9 +94,20 @@ site/           the project page on tctcl.de (Markdown only)
 
 ## Background workers
 
-- One task, one worktree outside the repo, one branch, one writer. At most three
-  at once.
-- Start `opencode run` with `</dev/null`. With its input open it hangs.
+These rules are mandatory for the agent that leads the work.
+
+- **The lead does only the critical part:** planning, hard design, anything that
+  touches safety or permissions, review and merging. **Everything else goes to a
+  worker:** code with a clear spec, tests, fixes, docs. The lead reads every diff
+  and runs the checks before merging it.
+- **Workers run only on `opencode-go/deepseek-v4.1-flash`.** No other model or
+  provider, and no other kind of subagent, unless Luke asks for it.
+- **At most five at once.** One task, one worktree outside the repo, one branch,
+  one writer.
+- **Start them only with `node scripts/worker.ts <worktree> <task.md>`.** It
+  enforces the model, the limit and the worktree. Never call `opencode run`
+  directly for a worker. The benchmarks in `bench/` start their own.
+- Workers never start workers, push or merge.
 - Never pipe `git commit` into `head` or anything else that stops reading. On
   Windows Git accepts the commit when the hook is killed that way.
 
