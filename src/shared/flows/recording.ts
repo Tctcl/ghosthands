@@ -138,7 +138,7 @@ const isoDateTimeSchema = z
     "Use an ISO date and time, such as 2026-12-28T10:30:00Z.",
   );
 
-const pictureNameSchema = z
+export const pictureNameSchema = z
   .string("Give the picture a file name.")
   .min(1, "Give the picture a file name.")
   .max(MAX_PICTURE_NAME_LENGTH, "Keep the picture file name to 200 characters or fewer.")

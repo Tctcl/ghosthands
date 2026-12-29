@@ -87,6 +87,10 @@ function Breadcrumb({
       icon = "macro";
       crumbs = ["Macros"];
       break;
+    case "flows":
+      icon = "code";
+      crumbs = ["Flow runs"];
+      break;
     case "rescue":
       icon = "plug";
       crumbs = ["Broken screen or touch"];

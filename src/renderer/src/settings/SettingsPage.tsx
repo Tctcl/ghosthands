@@ -48,6 +48,7 @@ export interface SettingsPageProps {
   readonly macros: readonly Macro[];
   readonly adbError: string | undefined;
   readonly onShowSetup: () => void;
+  readonly onOpenFlows: () => void;
 }
 
 /** Full-page settings: left section list, one section at a time on the right. */
@@ -64,6 +65,7 @@ export function SettingsPage({
   macros,
   adbError,
   onShowSetup,
+  onOpenFlows,
 }: SettingsPageProps) {
   const sharing = useUsage();
   const pages = settingsPagesFor({ sharing: sharing.state?.available === true });
@@ -153,7 +155,7 @@ export function SettingsPage({
         )}
         {current === "updates" && <UpdatesSection />}
         {current === "sharing" && <SharingSettings usage={sharing} />}
-        {current === "about" && <AboutSettings />}
+        {current === "about" && <AboutSettings onOpenFlows={onOpenFlows} />}
       </section>
     </div>
   );

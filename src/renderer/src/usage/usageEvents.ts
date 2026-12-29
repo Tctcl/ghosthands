@@ -22,6 +22,7 @@ export function usagePageForView(view: AppView): UsagePage {
       return "audio";
     case "macros":
       return "macros";
+    case "flows":
     case "settings":
       return "settings";
     case "setup":

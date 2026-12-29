@@ -1,0 +1,706 @@
+{
+ "format": 1,
+ "id": "airplane-wait",
+ "flow": {
+  "format": 1,
+  "id": "small-models-first",
+  "title": "Small models first",
+  "root": {
+   "id": "goal",
+   "piece": "first_that_works",
+   "title": "Reach the goal",
+   "about": "Tries each branch from top to bottom until one works.",
+   "settings": {},
+   "children": [
+    {
+     "id": "remembered",
+     "piece": "replay",
+     "title": "Remembered steps",
+     "about": "Repeats what worked before, checked against the screen.",
+     "settings": {}
+    },
+    {
+     "id": "small-models",
+     "piece": "repeat",
+     "title": "Small models",
+     "about": "Goes round until the goal is met, at most 12 times.",
+     "settings": {
+      "max_steps": 12
+     },
+     "children": [
+      {
+       "id": "read",
+       "piece": "read_screen",
+       "title": "Read the screen",
+       "about": "Lists what is on the screen as text.",
+       "settings": {
+        "wait_for_page": true
+       }
+      },
+      {
+       "id": "done",
+       "piece": "check_done",
+       "title": "Goal met?",
+       "about": "Code compares the screen with done_when. No model decides this.",
+       "settings": {}
+      },
+      {
+       "id": "list",
+       "piece": "list_choices",
+       "title": "List choices",
+       "about": "Everything that can be done here, without what was tried before.",
+       "settings": {}
+      },
+      {
+       "id": "pick",
+       "piece": "first_that_works",
+       "title": "Pick one",
+       "about": "Asks the fast model first.",
+       "settings": {},
+       "children": [
+        {
+         "id": "pick_fast",
+         "piece": "decision_model",
+         "title": "d1-2B",
+         "about": "Very fast. Says how sure it is.",
+         "settings": {
+          "needs": 0.5
+         }
+        },
+        {
+         "id": "pick_careful",
+         "piece": "chat_model",
+         "title": "Qwen3.5-4B",
+         "about": "Slower and more often right. Asked when d1 isn't sure.",
+         "settings": {}
+        }
+       ]
+      },
+      {
+       "id": "act",
+       "piece": "act",
+       "title": "Do it",
+       "about": "Taps, scrolls or goes back.",
+       "settings": {}
+      }
+     ]
+    },
+    {
+     "id": "agent",
+     "piece": "hand_back",
+     "title": "Hand back to the agent",
+     "about": "With what was tried, what is on the screen and why it stopped.",
+     "settings": {}
+    }
+   ]
+  }
+ },
+ "task": {
+  "goal": "Turn on airplane mode.",
+  "done_when": {
+   "text": "Airplane mode",
+   "checked": true
+  }
+ },
+ "device": {
+  "name": "Android 17 emulator",
+  "width": 1080,
+  "height": 2400
+ },
+ "recorded": "2026-12-28T00:00:00Z",
+ "result": {
+  "state": "done",
+  "steps": 3,
+  "took_ms": 14219
+ },
+ "events": [
+  {
+   "round": 1,
+   "node": "read",
+   "at_ms": 1,
+   "took_ms": 3779,
+   "status": "ok",
+   "piece": "read_screen",
+   "data": {
+    "picture": "01.jpg",
+    "reads": 1,
+    "changed": true,
+    "texts": [
+     "Search Settings",
+     "Google",
+     "Services & preferences",
+     "Network & internet",
+     "Mobile, Wi‐Fi, hotspot",
+     "Connected devices",
+     "Bluetooth, pairing",
+     "Apps",
+     "Assistant, recent apps, default apps",
+     "Notifications",
+     "Notification history, conversations",
+     "Sound & vibration",
+     "Volume and haptics",
+     "Modes",
+     "Do Not Disturb, Bedtime, Driving",
+     "Display & touch",
+     "Dark theme, font size, touch",
+     "Wallpaper & style",
+     "Colors, themed icons, app grid",
+     "Storage",
+     "52% used - 7.65 GB free"
+    ]
+   }
+  },
+  {
+   "round": 1,
+   "node": "done",
+   "at_ms": 3780,
+   "took_ms": 1,
+   "status": "no",
+   "piece": "check_done",
+   "data": {
+    "done_when": {
+     "text": "Airplane mode",
+     "checked": true
+    }
+   }
+  },
+  {
+   "round": 1,
+   "node": "list",
+   "at_ms": 3787,
+   "took_ms": 1,
+   "status": "ok",
+   "piece": "list_choices",
+   "data": {
+    "choices": [
+     {
+      "number": 1,
+      "text": "tap Search Settings (LinearLayout)",
+      "x": 540,
+      "y": 179
+     },
+     {
+      "number": 2,
+      "text": "tap Google: Services & preferences (LinearLayout)",
+      "x": 540,
+      "y": 406
+     },
+     {
+      "number": 3,
+      "text": "tap Network & internet: Mobile, Wi‐Fi, hotspot (LinearLayout)",
+      "x": 540,
+      "y": 640
+     },
+     {
+      "number": 4,
+      "text": "tap Connected devices: Bluetooth, pairing (LinearLayout)",
+      "x": 540,
+      "y": 837
+     },
+     {
+      "number": 5,
+      "text": "tap Apps: Assistant, recent apps, default apps (LinearLayout)",
+      "x": 540,
+      "y": 1071
+     },
+     {
+      "number": 6,
+      "text": "tap Notifications: Notification history, conversations (LinearLayout)",
+      "x": 540,
+      "y": 1268
+     },
+     {
+      "number": 7,
+      "text": "tap Sound & vibration: Volume and haptics (LinearLayout)",
+      "x": 540,
+      "y": 1465
+     },
+     {
+      "number": 8,
+      "text": "tap Modes: Do Not Disturb, Bedtime, Driving (LinearLayout)",
+      "x": 540,
+      "y": 1662
+     },
+     {
+      "number": 9,
+      "text": "tap Display & touch: Dark theme, font size, touch (LinearLayout)",
+      "x": 540,
+      "y": 1859
+     },
+     {
+      "number": 10,
+      "text": "tap Wallpaper & style: Colors, themed icons, app grid (LinearLayout)",
+      "x": 540,
+      "y": 2056
+     },
+     {
+      "number": 11,
+      "text": "tap Storage: 52% used - 7.65 GB free (LinearLayout)",
+      "x": 540,
+      "y": 2266
+     },
+     {
+      "number": 12,
+      "text": "scroll down"
+     },
+     {
+      "number": 13,
+      "text": "scroll up"
+     },
+     {
+      "number": 14,
+      "text": "stuck"
+     }
+    ],
+    "left_out": [
+     {
+      "text": "back",
+      "why": "nothing_to_go_back_to"
+     },
+     {
+      "text": "done",
+      "why": "code_checks_done"
+     }
+    ]
+   }
+  },
+  {
+   "round": 1,
+   "node": "pick_fast",
+   "at_ms": 3788,
+   "took_ms": 460,
+   "status": "unsure",
+   "piece": "decision_model",
+   "data": {
+    "model": "d1-2B",
+    "needs": 0.5,
+    "top": [
+     {
+      "number": 8,
+      "probability": 0.492
+     },
+     {
+      "number": 12,
+      "probability": 0.303
+     },
+     {
+      "number": 14,
+      "probability": 0.117
+     },
+     {
+      "number": 13,
+      "probability": 0.024
+     },
+     {
+      "number": 3,
+      "probability": 0.015
+     }
+    ],
+    "number": 8
+   }
+  },
+  {
+   "round": 1,
+   "node": "pick_careful",
+   "at_ms": 4248,
+   "took_ms": 650,
+   "status": "picked",
+   "piece": "chat_model",
+   "data": {
+    "model": "Qwen3.5-4B",
+    "number": 3
+   }
+  },
+  {
+   "round": 1,
+   "node": "act",
+   "at_ms": 4932,
+   "took_ms": 164,
+   "status": "ok",
+   "piece": "act",
+   "data": {
+    "kind": "tap",
+    "text": "tap Network & internet: Mobile, Wi‐Fi, hotspot (LinearLayout)",
+    "x": 540,
+    "y": 640
+   }
+  },
+  {
+   "round": 2,
+   "node": "read",
+   "at_ms": 5096,
+   "took_ms": 4242,
+   "status": "ok",
+   "piece": "read_screen",
+   "data": {
+    "picture": "02.jpg",
+    "reads": 1,
+    "changed": true,
+    "texts": [
+     "Search Settings",
+     "Google",
+     "Services & preferences"
+    ]
+   }
+  },
+  {
+   "round": 2,
+   "node": "done",
+   "at_ms": 9338,
+   "took_ms": 0,
+   "status": "no",
+   "piece": "check_done",
+   "data": {
+    "done_when": {
+     "text": "Airplane mode",
+     "checked": true
+    }
+   }
+  },
+  {
+   "round": 2,
+   "node": "list",
+   "at_ms": 9338,
+   "took_ms": 1,
+   "status": "ok",
+   "piece": "list_choices",
+   "data": {
+    "choices": [
+     {
+      "number": 1,
+      "text": "tap Search Settings (LinearLayout)",
+      "x": 540,
+      "y": 179
+     },
+     {
+      "number": 2,
+      "text": "tap Google: Services & preferences (LinearLayout)",
+      "x": 540,
+      "y": 406
+     },
+     {
+      "number": 3,
+      "text": "tap LinearLayout (LinearLayout)",
+      "x": 540,
+      "y": 640
+     },
+     {
+      "number": 4,
+      "text": "scroll down"
+     },
+     {
+      "number": 5,
+      "text": "scroll up"
+     },
+     {
+      "number": 6,
+      "text": "back"
+     },
+     {
+      "number": 7,
+      "text": "stuck"
+     }
+    ],
+    "left_out": [
+     {
+      "text": "done",
+      "why": "code_checks_done"
+     }
+    ]
+   }
+  },
+  {
+   "round": 2,
+   "node": "pick_fast",
+   "at_ms": 9339,
+   "took_ms": 336,
+   "status": "unsure",
+   "piece": "decision_model",
+   "data": {
+    "model": "d1-2B",
+    "needs": 0.5,
+    "top": [
+     {
+      "number": 2,
+      "probability": 0.397
+     },
+     {
+      "number": 4,
+      "probability": 0.191
+     },
+     {
+      "number": 1,
+      "probability": 0.176
+     },
+     {
+      "number": 7,
+      "probability": 0.127
+     },
+     {
+      "number": 6,
+      "probability": 0.054
+     }
+    ],
+    "number": 2
+   }
+  },
+  {
+   "round": 2,
+   "node": "pick_careful",
+   "at_ms": 9675,
+   "took_ms": 369,
+   "status": "picked",
+   "piece": "chat_model",
+   "data": {
+    "model": "Qwen3.5-4B",
+    "number": 4
+   }
+  },
+  {
+   "round": 2,
+   "node": "act",
+   "at_ms": 10044,
+   "took_ms": 601,
+   "status": "ok",
+   "piece": "act",
+   "data": {
+    "kind": "scroll",
+    "text": "scroll down"
+   }
+  },
+  {
+   "round": 3,
+   "node": "read",
+   "at_ms": 10645,
+   "took_ms": 1068,
+   "status": "ok",
+   "piece": "read_screen",
+   "data": {
+    "picture": "03.jpg",
+    "reads": 2,
+    "changed": true,
+    "texts": [
+     "Network & internet",
+     "Internet",
+     "AndroidWifi",
+     "SIMs",
+     "T-Mobile",
+     "Airplane mode",
+     "Hotspot & tethering",
+     "Off",
+     "Data Saver",
+     "VPN",
+     "None",
+     "Private DNS",
+     "Automatic",
+     "Adaptive connectivity",
+     "On",
+     "Mobile network security",
+     "Network type, encryption, notification controls"
+    ]
+   }
+  },
+  {
+   "round": 3,
+   "node": "done",
+   "at_ms": 11713,
+   "took_ms": 1,
+   "status": "no",
+   "piece": "check_done",
+   "data": {
+    "done_when": {
+     "text": "Airplane mode",
+     "checked": true
+    }
+   }
+  },
+  {
+   "round": 3,
+   "node": "list",
+   "at_ms": 11716,
+   "took_ms": 1,
+   "status": "ok",
+   "piece": "list_choices",
+   "data": {
+    "choices": [
+     {
+      "number": 1,
+      "text": "tap Navigate up (ImageButton)",
+      "x": 116,
+      "y": 137
+     },
+     {
+      "number": 2,
+      "text": "tap Internet: AndroidWifi (LinearLayout)",
+      "x": 540,
+      "y": 306
+     },
+     {
+      "number": 3,
+      "text": "tap SIMs: T-Mobile (LinearLayout)",
+      "x": 540,
+      "y": 503
+     },
+     {
+      "number": 4,
+      "text": "tap Airplane mode (LinearLayout, unchecked)",
+      "x": 540,
+      "y": 699
+     },
+     {
+      "number": 5,
+      "text": "tap Hotspot & tethering: Off (LinearLayout)",
+      "x": 540,
+      "y": 894
+     },
+     {
+      "number": 6,
+      "text": "tap Data Saver: Off (LinearLayout)",
+      "x": 540,
+      "y": 1091
+     },
+     {
+      "number": 7,
+      "text": "tap VPN: None (LinearLayout)",
+      "x": 540,
+      "y": 1288
+     },
+     {
+      "number": 8,
+      "text": "tap Private DNS: Automatic (LinearLayout)",
+      "x": 540,
+      "y": 1485
+     },
+     {
+      "number": 9,
+      "text": "tap Adaptive connectivity: On (LinearLayout)",
+      "x": 540,
+      "y": 1682
+     },
+     {
+      "number": 10,
+      "text": "tap Mobile network security: Network type, encryption, notification controls (LinearLayout)",
+      "x": 540,
+      "y": 1879
+     },
+     {
+      "number": 11,
+      "text": "scroll down"
+     },
+     {
+      "number": 12,
+      "text": "scroll up"
+     },
+     {
+      "number": 13,
+      "text": "back"
+     },
+     {
+      "number": 14,
+      "text": "stuck"
+     }
+    ],
+    "left_out": [
+     {
+      "text": "done",
+      "why": "code_checks_done"
+     }
+    ]
+   }
+  },
+  {
+   "round": 3,
+   "node": "pick_fast",
+   "at_ms": 11717,
+   "took_ms": 166,
+   "status": "picked",
+   "piece": "decision_model",
+   "data": {
+    "model": "d1-2B",
+    "needs": 0.5,
+    "top": [
+     {
+      "number": 4,
+      "probability": 0.747
+     },
+     {
+      "number": 11,
+      "probability": 0.103
+     },
+     {
+      "number": 12,
+      "probability": 0.042
+     },
+     {
+      "number": 14,
+      "probability": 0.036
+     },
+     {
+      "number": 3,
+      "probability": 0.014
+     }
+    ],
+    "number": 4
+   }
+  },
+  {
+   "round": 3,
+   "node": "act",
+   "at_ms": 11883,
+   "took_ms": 120,
+   "status": "ok",
+   "piece": "act",
+   "data": {
+    "kind": "tap",
+    "text": "tap Airplane mode (LinearLayout, unchecked)",
+    "x": 540,
+    "y": 699
+   }
+  },
+  {
+   "round": 4,
+   "node": "read",
+   "at_ms": 12003,
+   "took_ms": 2215,
+   "status": "ok",
+   "piece": "read_screen",
+   "data": {
+    "picture": "04.jpg",
+    "reads": 3,
+    "changed": true,
+    "texts": [
+     "Network & internet",
+     "Internet",
+     "Off",
+     "SIMs",
+     "T-Mobile",
+     "Airplane mode",
+     "Hotspot & tethering",
+     "Data Saver",
+     "VPN",
+     "None",
+     "Private DNS",
+     "Automatic",
+     "Adaptive connectivity",
+     "On",
+     "Mobile network security",
+     "Network type, encryption, notification controls"
+    ]
+   }
+  },
+  {
+   "round": 4,
+   "node": "done",
+   "at_ms": 14218,
+   "took_ms": 0,
+   "status": "yes",
+   "piece": "check_done",
+   "data": {
+    "done_when": {
+     "text": "Airplane mode",
+     "checked": true
+    }
+   }
+  }
+ ]
+}

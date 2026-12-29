@@ -77,6 +77,7 @@ import { browserStorage, forgetRoom, useCanvasRoom } from "./canvas/useCanvasRoo
 import { broadcastProblem, phoneScreens, screensInGroup } from "./canvas/many";
 import { useGridQuality } from "./canvas/useGridQuality";
 import { MacrosPage } from "./macros/MacrosPage";
+import { FlowsPage } from "./flows";
 import { RescuePage } from "./rescue/RescuePage";
 import { useAgentUses } from "./media/agentUse";
 import { combinedCamera, useCombinedCamera } from "./media/combined";
@@ -337,6 +338,7 @@ export function App() {
   );
 
   const openMacros = useCallback(() => dispatchRoute({ type: "open-macros" }), []);
+  const openFlows = useCallback(() => dispatchRoute({ type: "open-flows" }), []);
   const openAudio = useCallback((filter = "all") => dispatchRoute({ type: "open-audio", filter }), []);
   const openAgentSettings = useCallback(() => dispatchRoute({ type: "open-settings", section: "agents" }), []);
 
@@ -834,6 +836,7 @@ export function App() {
         onOpenSettings: openSettings,
         onOpenAudio: () => openAudio("all"),
         onOpenMacros: openMacros,
+        onOpenFlows: openFlows,
         onOpenAgent: openAgent,
         onOpenSetup: openSetupAgain,
         onOpenConnect: openConnect,
@@ -1024,6 +1027,11 @@ export function App() {
             <MacrosPage looks={looks} onBack={() => dispatchRoute({ type: "back" })} />
           </ErrorBoundary>
         )}
+        {route.kind === "flows" && (
+          <ErrorBoundary scope="page" label="flow runs">
+            <FlowsPage onBack={() => dispatchRoute({ type: "back" })} />
+          </ErrorBoundary>
+        )}
         {route.kind === "rescue" && (
           <ErrorBoundary scope="page" label="rescue">
             <div className="rescue-page">
@@ -1046,6 +1054,7 @@ export function App() {
               macros={macros.macros}
               adbError={result?.ok === false ? result.error : undefined}
               onShowSetup={openSetupAgain}
+              onOpenFlows={openFlows}
             />
           </ErrorBoundary>
         )}
