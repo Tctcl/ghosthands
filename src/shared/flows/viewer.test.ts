@@ -499,6 +499,9 @@ describe("event details, story, markers and compare", () => {
     const wait = describeRoundStory(noWait, oldRound?.round ?? 0, oldRound?.firstIndex ?? 0);
     expect(wait?.stale).toBe(true);
     expect(wait?.sections[0]?.stale).toBe(true);
+    const done = wait?.sections.find((section) => section.id === "done");
+    expect(done?.action?.wasted).toBe(true);
+    expect(done?.lines.some((line) => line.includes("Wasted:"))).toBe(false);
   });
 
   it("places phone markers as percentages using the run's device size", () => {

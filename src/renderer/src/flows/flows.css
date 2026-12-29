@@ -791,6 +791,10 @@
   justify-content: center;
 }
 
+.fr-tl-phone .fr-phone-wrap {
+  width: 100%;
+}
+
 .fr-tl-phone .fr-frame-slot {
   width: 100%;
   container-type: size;

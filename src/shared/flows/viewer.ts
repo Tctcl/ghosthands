@@ -1581,7 +1581,6 @@ export function describeRoundStory(
       point,
       wasted: round.oldPage,
     };
-    if (round.oldPage) doneLines.push("Wasted: chosen on the old page.");
   } else {
     const doneYes = doneEntry?.event.piece === "check_done" && doneEntry.event.status === "yes";
     doneLines.push(
