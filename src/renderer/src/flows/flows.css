@@ -442,6 +442,19 @@
   overflow-wrap: anywhere;
 }
 
+.fr-run-id {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  line-height: 13px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .fr-run-sub {
   width: 100%;
   display: flex;
@@ -486,7 +499,15 @@
   font-family: var(--font-mono);
   font-size: 10px;
   line-height: 14px;
-  overflow-wrap: anywhere;
+  overflow-wrap: normal;
+}
+
+.fr-run-meta > span {
+  white-space: nowrap;
+}
+
+.fr-run-date {
+  white-space: nowrap;
 }
 
 .fr-legend {
@@ -761,6 +782,26 @@
   overflow: hidden;
 }
 
+.fr-frame-slot {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.fr-tl-phone .fr-frame-slot {
+  width: 100%;
+  container-type: size;
+}
+
+.fr-tl-phone .fr-phone-frame.main {
+  width: min(100cqw, calc(100cqh * 432 / 960));
+  height: auto;
+  aspect-ratio: 432 / 960;
+}
+
 .fr-phone-frame.main {
   width: 156px;
   aspect-ratio: 432 / 960;
@@ -781,7 +822,7 @@
   display: block;
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  object-fit: contain;
   border-radius: inherit;
   background: var(--raised);
 }
@@ -850,23 +891,21 @@
   --marker-contrast: var(--on-lantern);
 }
 
-.fr-marker.is-dim {
-  opacity: 0.6;
-}
-
 .fr-marker.is-highlighted {
   z-index: 2;
 }
 
 .fr-marker-ring {
   position: absolute;
-  left: -11px;
-  top: -11px;
-  width: 22px;
-  height: 22px;
+  left: -7px;
+  top: -7px;
+  width: 14px;
+  height: 14px;
   border-radius: 50%;
-  border: 2px solid var(--marker-color);
-  box-shadow: 0 0 0 2px var(--marker-contrast), 0 0 12px color-mix(in srgb, var(--marker-color) 55%, transparent);
+  border: 1.5px solid color-mix(in srgb, var(--marker-color) 75%, transparent);
+  background: color-mix(in srgb, var(--marker-color) 10%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--marker-contrast) 40%, transparent);
+  opacity: 0.65;
 }
 
 .fr-marker-ring::after {
@@ -874,27 +913,48 @@
   position: absolute;
   left: 50%;
   top: 50%;
-  width: 5px;
-  height: 5px;
+  width: 4px;
+  height: 4px;
   transform: translate(-50%, -50%);
   border-radius: 50%;
   background: var(--marker-color);
 }
 
+.fr-marker.is-highlighted .fr-marker-ring {
+  left: -11px;
+  top: -11px;
+  width: 22px;
+  height: 22px;
+  border: 2px solid var(--marker-color);
+  background: transparent;
+  box-shadow: 0 0 0 2px var(--marker-contrast), 0 0 12px color-mix(in srgb, var(--marker-color) 55%, transparent);
+  opacity: 1;
+}
+
+.fr-marker.is-highlighted .fr-marker-ring::after {
+  width: 5px;
+  height: 5px;
+}
+
 .fr-marker-tag {
   position: absolute;
-  left: 12px;
-  top: -9px;
-  padding: 1px 5px;
+  left: 10px;
+  top: -8px;
+  padding: 1px 4px;
   border: 1px solid var(--marker-contrast);
   border-radius: var(--radius-pill);
   background: var(--marker-color);
   color: var(--marker-contrast);
   font-family: var(--font-mono);
-  font-size: 9.5px;
-  line-height: 13px;
+  font-size: 9px;
+  line-height: 12px;
   font-weight: 700;
   white-space: nowrap;
+}
+
+.fr-marker.is-highlighted .fr-marker-tag {
+  font-size: 9.5px;
+  line-height: 13px;
 }
 
 /* ---------- Event details (tree inspector) ---------- */
@@ -3396,6 +3456,29 @@ button.fr-choice-row:focus-visible .fr-choice-mark,
 
 /* ---------- Small windows ---------- */
 
+@media (max-width: 1500px), (max-height: 900px) {
+  .fr-decision-scroll {
+    overflow-y: auto;
+  }
+
+  .fr-story {
+    flex: none;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: none;
+    grid-auto-rows: auto;
+  }
+
+  .fr-story-section {
+    min-height: auto;
+    overflow: visible;
+  }
+
+  .fr-section-body {
+    overflow-y: visible;
+    overflow-x: hidden;
+  }
+}
+
 @media (max-width: 1100px) {
   .fr-top {
     gap: 8px;
@@ -3460,27 +3543,6 @@ button.fr-choice-row:focus-visible .fr-choice-mark,
     grid-template-columns: 230px minmax(0, 1fr);
     gap: var(--space-3);
     padding: 8px 10px;
-  }
-
-  .fr-decision-scroll {
-    overflow-y: auto;
-  }
-
-  .fr-story {
-    flex: none;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    grid-template-rows: none;
-    grid-auto-rows: auto;
-  }
-
-  .fr-story-section {
-    min-height: auto;
-    overflow: visible;
-  }
-
-  .fr-section-body {
-    overflow-y: visible;
-    overflow-x: hidden;
   }
 
   .fr-replay {
@@ -3573,10 +3635,6 @@ button.fr-choice-row:focus-visible .fr-choice-mark,
     display: none;
   }
 
-  .fr-tl-phone .fr-phone-frame.main {
-    width: 56px;
-  }
-
   .fr-tl-phone .fr-phone-frame.small {
     width: 28px;
   }
@@ -3587,10 +3645,20 @@ button.fr-choice-row:focus-visible .fr-choice-mark,
     width: 12px;
     height: 12px;
     border-width: 1px;
-    box-shadow: 0 0 0 1px var(--marker-contrast);
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--marker-contrast) 40%, transparent);
   }
 
-  .fr-marker-ring::after {
+  .fr-marker.is-highlighted .fr-marker-ring {
+    left: -8px;
+    top: -8px;
+    width: 16px;
+    height: 16px;
+    border-width: 1.5px;
+    box-shadow: 0 0 0 1.5px var(--marker-contrast), 0 0 8px color-mix(in srgb, var(--marker-color) 55%, transparent);
+  }
+
+  .fr-marker-ring::after,
+  .fr-marker.is-highlighted .fr-marker-ring::after {
     width: 3px;
     height: 3px;
   }
@@ -3601,6 +3669,11 @@ button.fr-choice-row:focus-visible .fr-choice-mark,
     padding: 0 3px;
     font-size: 8px;
     line-height: 11px;
+  }
+
+  .fr-marker.is-highlighted .fr-marker-tag {
+    font-size: 8.5px;
+    line-height: 12px;
   }
 
   .fr-phone-stage {

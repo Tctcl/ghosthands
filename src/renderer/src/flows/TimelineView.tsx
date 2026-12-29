@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import type { Recording } from "../../../shared/flows/recording.js";
 import {
   PLAYBACK_SPEEDS,
@@ -13,6 +13,7 @@ import {
   layoutTimeline,
   pieceColor,
   roundOf,
+  scrollOffsetToShow,
   timelineTracks,
   zoomFactor,
   type StorySection,
@@ -47,6 +48,7 @@ export function TimelineView({
   const rounds = useMemo(() => buildRounds(run), [run]);
   const tracks = useMemo(() => timelineTracks(run), [run]);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const decisionScrollRef = useRef<HTMLDivElement>(null);
   const size = useElementSize(scrollRef);
   const [zoomExp, setZoomExp] = useState(0);
   const layout = useMemo(
@@ -67,6 +69,25 @@ export function TimelineView({
     walk(run.flow.root);
     return map;
   }, [run]);
+
+  useEffect(() => {
+    if (selected === undefined) return;
+    const scroll = decisionScrollRef.current;
+    if (scroll === null) return;
+    const current = scroll.querySelector<HTMLElement>(".fr-story-section.is-current");
+    if (current === null) return;
+    const view = scroll.getBoundingClientRect();
+    const card = current.getBoundingClientRect();
+    const offset = scrollOffsetToShow(view.top, view.bottom, card.top, card.bottom);
+    if (offset === 0) return;
+    const reduced =
+      document.documentElement.dataset.motion === "reduced" ||
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    scroll.scrollTo({
+      top: Math.max(0, scroll.scrollTop + offset),
+      behavior: reduced ? "auto" : "smooth",
+    });
+  }, [selected]);
 
   const startScrub = (event: ReactPointerEvent<HTMLDivElement>): void => {
     if (event.pointerType === "mouse" && event.button !== 0) return;
@@ -149,7 +170,7 @@ export function TimelineView({
                     </div>
                   )}
                 </div>
-                <div className="fr-decision-scroll">
+                <div className="fr-decision-scroll" ref={decisionScrollRef}>
                   <div className="fr-story">
                     {story.sections.map((section) => (
                       <StorySectionView

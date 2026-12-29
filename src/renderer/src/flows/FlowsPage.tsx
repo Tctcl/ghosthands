@@ -24,9 +24,30 @@ function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+function runMetaParts(run: FlowRunSummary): readonly string[] {
+  if (run.broken) return [];
+  return [
+    `${run.steps} ${run.steps === 1 ? "step" : "steps"}`,
+    formatDuration(run.took_ms),
+    formatRunDate(run.recorded),
+  ];
+}
+
 function runMeta(run: FlowRunSummary): string {
   if (run.broken) return "Could not read this run";
-  return `${run.steps} ${run.steps === 1 ? "step" : "steps"} · ${formatDuration(run.took_ms)} · ${formatRunDate(run.recorded)}`;
+  return runMetaParts(run).join(" · ");
+}
+
+function RunMeta({ run }: { readonly run: FlowRunSummary }) {
+  if (run.broken) return <span className="fr-run-meta">Could not read this run</span>;
+  const [steps = "", duration = "", date = ""] = runMetaParts(run);
+  return (
+    <span className="fr-run-meta">
+      <span>{steps}</span>{" · "}
+      <span>{duration}</span>{" · "}
+      <span className="fr-run-date">{date}</span>
+    </span>
+  );
 }
 
 export function FlowsPage({ onBack }: { readonly onBack: () => void }) {
@@ -211,8 +232,8 @@ export function FlowsPage({ onBack }: { readonly onBack: () => void }) {
               onChange={(event) => selectRun(event.target.value)}
             >
               {list.runs.map((entry) => (
-                <option key={entry.id} value={entry.id}>
-                  {entry.broken ? `Broken run · ${entry.id}` : `${entry.goal} · ${runMeta(entry)}`}
+                <option key={entry.id} value={entry.id} title={entry.id}>
+                  {entry.broken ? `Broken run · ${entry.id}` : `${entry.goal} · ${entry.id} · ${runMeta(entry)}`}
                 </option>
               ))}
             </select>
@@ -251,12 +272,13 @@ export function FlowsPage({ onBack }: { readonly onBack: () => void }) {
                     onClick={() => selectRun(entry.id)}
                   >
                     <span className="fr-run-goal">{entry.broken ? "Broken run" : entry.goal}</span>
+                    <span className="fr-run-id" title={entry.id}>{entry.id}</span>
                     <span className="fr-run-sub">
                       <span className={`fr-run-state${entry.broken ? " is-broken" : ""}`}>
                         {entry.broken ? "Broken" : capitalize(entry.state.replaceAll("_", " "))}
                       </span>
                       {entry.source === "example" && <span className="fr-run-example">Example</span>}
-                      <span className="fr-run-meta">{runMeta(entry)}</span>
+                      <RunMeta run={entry} />
                     </span>
                   </button>
                 );
