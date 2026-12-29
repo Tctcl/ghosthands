@@ -10,12 +10,14 @@ import {
   type AudioSampleRate,
 } from "../../shared/camera.js";
 import {
+  FLOW_RUN_KEEP_DAYS,
   VIDEO_BITRATE_OPTIONS,
   VIDEO_CODEC_OPTIONS,
   VIDEO_FPS_OPTIONS,
   VIDEO_MAX_SIZE_OPTIONS,
   type AppSettings,
   type AudioDefaults,
+  type FlowRunSettings,
   type VideoDefaults,
 } from "../../shared/settings.js";
 import packageInfo from "../../../package.json";
@@ -713,7 +715,34 @@ export function PrivacySettings({
   );
 }
 
-export function AboutSettings({ onOpenFlows }: { readonly onOpenFlows: () => void }) {
+export function AboutSettings({
+  onOpenFlows,
+  appSettings,
+  onSaveSettings,
+}: {
+  readonly onOpenFlows: () => void;
+  readonly appSettings: AppSettings;
+  readonly onSaveSettings: (settings: AppSettings) => Promise<SettingsUpdateResult>;
+}) {
+  const [savingFlowRuns, setSavingFlowRuns] = useState(false);
+  const [flowRunError, setFlowRunError] = useState<string>();
+
+  const setFlowRuns = async (patch: Partial<FlowRunSettings>): Promise<void> => {
+    setSavingFlowRuns(true);
+    setFlowRunError(undefined);
+    try {
+      const result = await onSaveSettings({
+        ...appSettings,
+        flowRuns: { ...appSettings.flowRuns, ...patch },
+      });
+      if (!result.ok) setFlowRunError(result.error);
+    } catch (cause) {
+      setFlowRunError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setSavingFlowRuns(false);
+    }
+  };
+
   return (
     <div className="settings-section">
       <div className="settings-card">
@@ -726,6 +755,48 @@ export function AboutSettings({ onOpenFlows }: { readonly onOpenFlows: () => voi
             Open
           </button>
         </div>
+        <label className="switch-row">
+          <span className="switch-copy">
+            <span className="switch-title">Record runs</span>
+            <span className="switch-sub">
+              Saves what an agent did when it repeats a way it knows: the steps and the text on the screen. Text in input
+              fields is left out. Recordings stay on this PC.
+            </span>
+          </span>
+          <input
+            className="switch-input"
+            type="checkbox"
+            checked={appSettings.flowRuns.record}
+            disabled={savingFlowRuns}
+            onChange={(event) => void setFlowRuns({ record: event.target.checked })}
+          />
+          <span className="switch" />
+        </label>
+        <div className="field-grid settings-field-grid">
+          <label className="field">
+            <span className="small muted">Delete after</span>
+            <select
+              className="input"
+              value={String(appSettings.flowRuns.keepDays)}
+              disabled={savingFlowRuns}
+              onChange={(event) => {
+                const next = FLOW_RUN_KEEP_DAYS.find((value) => String(value) === event.target.value);
+                if (next !== undefined) void setFlowRuns({ keepDays: next });
+              }}
+            >
+              {FLOW_RUN_KEEP_DAYS.map((days) => (
+                <option key={days} value={String(days)}>
+                  {days} {days === 1 ? "day" : "days"}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+        {flowRunError !== undefined && (
+          <p className="small error-text" role="alert">
+            {flowRunError}
+          </p>
+        )}
       </div>
       <div className="settings-card about-card">
         <h3 className="heading">Ghosthands</h3>

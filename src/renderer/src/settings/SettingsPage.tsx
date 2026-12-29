@@ -155,7 +155,9 @@ export function SettingsPage({
         )}
         {current === "updates" && <UpdatesSection />}
         {current === "sharing" && <SharingSettings usage={sharing} />}
-        {current === "about" && <AboutSettings onOpenFlows={onOpenFlows} />}
+        {current === "about" && (
+          <AboutSettings appSettings={appSettings} onSaveSettings={onSaveSettings} onOpenFlows={onOpenFlows} />
+        )}
       </section>
     </div>
   );

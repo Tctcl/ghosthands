@@ -50,7 +50,13 @@ function RunMeta({ run }: { readonly run: FlowRunSummary }) {
   );
 }
 
-export function FlowsPage({ onBack }: { readonly onBack: () => void }) {
+export function FlowsPage({
+  onBack,
+  recordingRuns,
+}: {
+  readonly onBack: () => void;
+  readonly recordingRuns: boolean;
+}) {
   const list = useFlowRuns();
   const [selectedId, setSelectedId] = useState<string>();
   const [tab, setTab] = useState<"timeline" | "tree">("timeline");
@@ -219,10 +225,13 @@ export function FlowsPage({ onBack }: { readonly onBack: () => void }) {
       <div className="fr-root">
         <aside className="fr-runs-panel" aria-label="Recorded runs">
           <div className="fr-panel-head">
-            <h2 className="fr-panel-title">Runs</h2>
-            <button type="button" className="fr-btn-tiny" title="Refresh runs" onClick={() => void refreshAll()}>
-              Refresh
-            </button>
+            <div className="fr-panel-head-row">
+              <h2 className="fr-panel-title">Runs</h2>
+              <button type="button" className="fr-btn-tiny" title="Refresh runs" onClick={() => void refreshAll()}>
+                Refresh
+              </button>
+            </div>
+            {recordingRuns && <span className="fr-chip good fr-recording-chip">Recording runs is on</span>}
           </div>
           <label className="fr-run-select-wrap">
             <span className="fr-label">Run</span>
@@ -284,6 +293,9 @@ export function FlowsPage({ onBack }: { readonly onBack: () => void }) {
                 );
               })}
             </div>
+          )}
+          {!recordingRuns && !list.runs.some((entry) => entry.source === "local") && (
+            <p className="fr-record-hint fr-muted">Turn on Record runs in Settings to see your own runs here.</p>
           )}
           {actionError !== undefined && (
             <p className="fr-error" role="alert">
