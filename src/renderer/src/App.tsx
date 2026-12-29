@@ -1029,7 +1029,10 @@ export function App() {
         )}
         {route.kind === "flows" && (
           <ErrorBoundary scope="page" label="flow runs">
-            <FlowsPage onBack={() => dispatchRoute({ type: "back" })} />
+            <FlowsPage
+              onBack={() => dispatchRoute({ type: "back" })}
+              recordingRuns={appSettings.flowRuns.record}
+            />
           </ErrorBoundary>
         )}
         {route.kind === "rescue" && (

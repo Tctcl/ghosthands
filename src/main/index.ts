@@ -514,6 +514,7 @@ let presence: PresenceService | undefined;
 /** Set while an agent runs the app without its full window (LIVE_FLAG). */
 let liveWindow: BrowserWindow | undefined;
 let liveView: LiveView | undefined;
+let flowRunPruneTimer: ReturnType<typeof setInterval> | undefined;
 let quitting = false;
 app.on("before-quit", () => {
   quitting = true;
@@ -555,6 +556,10 @@ const core = createCore({
   pinCipher,
   tokenCipher: secureTokenCipher,
   helperRoom: new LockedRoom(),
+  saveRun: (recording) => {
+    const saved = flowRunStore.save(recording);
+    if (!saved.ok) console.warn(`[flow runs] ${saved.error}`);
+  },
   startTextReader: (folder) => utilityProcess.fork(textWorkerPath, [folder], { serviceName: "Ghosthands text reader", stdio: "ignore" }),
   usage: {
     endpoint: readUsageEndpointOverride(app.isPackaged) ?? USAGE_ENDPOINT,
@@ -1183,6 +1188,11 @@ ipcMain.on(IPC.gamesInput, (event, rawSerial: unknown, rawTouches: unknown) => {
 
 void app.whenReady().then(() => {
   core.start();
+  flowRunStore.prune(core.settings().flowRuns.keepDays, Date.now());
+  flowRunPruneTimer = setInterval(() => {
+    flowRunStore.prune(core.settings().flowRuns.keepDays, Date.now());
+  }, 24 * 60 * 60 * 1000);
+  flowRunPruneTimer.unref();
   if (process.argv.includes(LIVE_FLAG)) createLiveWindow();
   createWindow();
   presence?.start(hub.state());
@@ -1195,6 +1205,7 @@ void app.whenReady().then(() => {
 });
 
 app.on("will-quit", () => {
+  if (flowRunPruneTimer !== undefined) clearInterval(flowRunPruneTimer);
   presence?.dispose();
   updateService.stop();
   core.stop();
@@ -1222,7 +1233,12 @@ ipcMain.handle(IPC.settingsSet, (event, raw: unknown): SettingsUpdateResult => {
   const parsed = appSettingsSchema.safeParse(raw);
   if (!parsed.success) return { ok: false, error: firstIssue(parsed.error) };
   try {
-    return { ok: true, settings: core.applySettings(parsed.data) };
+    const previous = core.settings();
+    const settings = core.applySettings(parsed.data);
+    if (settings.flowRuns.keepDays !== previous.flowRuns.keepDays) {
+      flowRunStore.prune(settings.flowRuns.keepDays, Date.now());
+    }
+    return { ok: true, settings };
   } catch (error) {
     return { ok: false, error: `Could not save settings: ${errorText(error)}` };
   }

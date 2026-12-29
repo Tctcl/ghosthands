@@ -53,6 +53,10 @@ export type FlowRunPictureResult =
 
 export type FlowRunRemoveResult = { readonly ok: true } | { readonly ok: false; readonly error: string };
 
+export type FlowRunSaveResult =
+  | { readonly ok: true; readonly id: string }
+  | { readonly ok: false; readonly error: string };
+
 export function pictureMimeType(name: string): string {
   const lower = name.toLowerCase();
   if (lower.endsWith(".png")) return "image/png";

@@ -1,4 +1,5 @@
-import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync, rmSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { isAbsolute, join, relative } from "node:path";
 import type { Recording } from "../../shared/flows/recording.js";
 import { checkRecording } from "../../shared/flows/recording.js";
@@ -12,6 +13,7 @@ import {
   type FlowRunPictureResult,
   type FlowRunReadResult,
   type FlowRunRemoveResult,
+  type FlowRunSaveResult,
   type FlowRunSource,
   type FlowRunSummary,
 } from "../../shared/flows/runs.js";
@@ -21,6 +23,7 @@ export type FlowRunFileKind = "file" | "directory" | "symlink" | "other";
 export interface FlowRunFileStat {
   readonly kind: FlowRunFileKind;
   readonly size: number;
+  readonly mtimeMs?: number;
 }
 
 /** The file operations the run store needs, injected so tests can use an in-memory folder. */
@@ -32,7 +35,14 @@ export interface FlowRunFiles {
   lstat(path: string): FlowRunFileStat | undefined;
   realPath(path: string): string | undefined;
   remove(path: string): void;
+  makeDirectory(path: string): void;
+  writeText(path: string, text: string): void;
+  rename(from: string, to: string): void;
 }
+
+const TEMP_RUN_PREFIX = ".tmp-";
+const DAY_MS = 24 * 60 * 60 * 1000;
+const MAX_LOCAL_RUNS = 200;
 
 function statOf(path: string): FlowRunFileStat | undefined {
   try {
@@ -44,7 +54,7 @@ function statOf(path: string): FlowRunFileStat | undefined {
         : stat.isDirectory()
           ? "directory"
           : "other";
-    return { kind, size: stat.size };
+    return { kind, size: stat.size, mtimeMs: stat.mtimeMs };
   } catch {
     return undefined;
   }
@@ -75,6 +85,15 @@ export function nodeFlowRunFiles(): FlowRunFiles {
       }
     },
     remove: (path) => rmSync(path, { recursive: true, force: true }),
+    makeDirectory: (path) => {
+      mkdirSync(path, { recursive: true, mode: 0o700 });
+    },
+    writeText: (path, text) => {
+      writeFileSync(path, text, { encoding: "utf8", mode: 0o600 });
+    },
+    rename: (from, to) => {
+      renameSync(from, to);
+    },
   };
 }
 
@@ -224,6 +243,116 @@ export class RunStore {
     } catch (error) {
       return { ok: false, error: `Could not remove this run: ${errorText(error)} Check the folder and try again.` };
     }
+  }
+
+  save(recording: Recording): FlowRunSaveResult {
+    let tempFolder: string | undefined;
+    let committed = false;
+    try {
+      const checked = checkRecording(recording);
+      if (!checked.ok) {
+        const first = checked.problems[0]?.message ?? "The recording does not match the recording format.";
+        return { ok: false, error: `This run is broken: ${first} Run the flow again to make a new run.` };
+      }
+      const id = checked.recording.id;
+      const serialized = JSON.stringify(checked.recording);
+      if (Buffer.byteLength(serialized, "utf8") > MAX_FLOW_RUN_JSON_BYTES) {
+        return {
+          ok: false,
+          error: "This run is larger than 20 MB and cannot be saved. Run a shorter flow or turn off Record runs in Settings.",
+        };
+      }
+      const localStat = this.options.files.lstat(this.options.localFolder);
+      if (localStat?.kind === "symlink") {
+        return { ok: false, error: "The flow runs folder is a link. Replace it with a plain folder, then try again." };
+      }
+      if (localStat !== undefined && localStat.kind !== "directory") {
+        return { ok: false, error: "The flow runs path is not a folder. Move the file out of the way, then try again." };
+      }
+      if (
+        this.options.files.lstat(join(this.options.localFolder, id)) !== undefined ||
+        this.options.files.lstat(join(this.options.examplesFolder, id)) !== undefined
+      ) {
+        return { ok: false, error: "A run with this id already exists. Remove the old run or run the flow with a new id." };
+      }
+      if (localStat === undefined) this.options.files.makeDirectory(this.options.localFolder);
+      tempFolder = join(this.options.localFolder, `${TEMP_RUN_PREFIX}${randomUUID()}`);
+      this.options.files.makeDirectory(tempFolder);
+      this.options.files.writeText(join(tempFolder, "run.json"), serialized);
+      const target = join(this.options.localFolder, id);
+      if (this.options.files.lstat(target) !== undefined) {
+        return { ok: false, error: "A run with this id already exists. Remove the old run or run the flow with a new id." };
+      }
+      this.options.files.rename(tempFolder, target);
+      committed = true;
+      return { ok: true, id };
+    } catch (error) {
+      return {
+        ok: false,
+        error: `Could not save this run: ${errorText(error)} Check that the app's data folder is writable and has space, then try again.`,
+      };
+    } finally {
+      if (tempFolder !== undefined && !committed) {
+        try {
+          this.options.files.remove(tempFolder);
+        } catch {
+          // The temporary folder is cleaned up by a later prune if it cannot be removed now.
+        }
+      }
+    }
+  }
+
+  prune(keepDays: number, now: number): number {
+    let removed = 0;
+    const remaining: { readonly id: string; readonly recorded: number }[] = [];
+    try {
+      const rootStat = this.options.files.lstat(this.options.localFolder);
+      if (rootStat === undefined || rootStat.kind !== "directory") return 0;
+      const names = this.options.files.list(this.options.localFolder);
+      for (const name of names) {
+        try {
+          if (name.startsWith(TEMP_RUN_PREFIX)) {
+            const tempPath = join(this.options.localFolder, name);
+            const tempStat = this.options.files.lstat(tempPath);
+            if (tempStat === undefined || tempStat.kind !== "directory") continue;
+            if (tempStat.mtimeMs === undefined || now - tempStat.mtimeMs <= DAY_MS) continue;
+            try {
+              this.options.files.remove(tempPath);
+            } catch {
+              // One failed temporary folder does not stop the rest.
+            }
+            continue;
+          }
+          if (!flowRunIdSchema.safeParse(name).success) continue;
+          const folder = join(this.options.localFolder, name);
+          const stat = this.options.files.lstat(folder);
+          if (stat === undefined || stat.kind !== "directory") continue;
+          const loaded = this.readSource("local", name);
+          if (loaded.kind === "error") continue;
+          const recorded = Date.parse(loaded.run.recording.recorded);
+          if (Number.isNaN(recorded)) continue;
+          if (now - recorded > keepDays * DAY_MS) {
+            if (this.remove(name).ok) removed += 1;
+            continue;
+          }
+          remaining.push({ id: name, recorded });
+        } catch {
+          // A run that cannot be checked or read stays for the user to look at.
+        }
+      }
+    } catch {
+      return removed;
+    }
+    remaining.sort((a, b) => a.recorded - b.recorded || a.id.localeCompare(b.id));
+    let excess = remaining.length - MAX_LOCAL_RUNS;
+    for (const entry of remaining) {
+      if (excess <= 0) break;
+      if (this.remove(entry.id).ok) {
+        removed += 1;
+        excess -= 1;
+      }
+    }
+    return removed;
   }
 
   private listFolder(

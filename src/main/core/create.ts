@@ -23,6 +23,7 @@ import { resolveAdbPath } from "../adb-path.js";
 import { createRecognition } from "../recognition/create.js";
 import { MapStore } from "../adapters/maps.js";
 import { WaysStore } from "../adapters/ways.js";
+import type { Recording } from "../../shared/flows/recording.js";
 import { AdapterStore } from "../adapters/store.js";
 import { HelperStore } from "../helpers/helper-store.js";
 import { KnowledgeStore, nodeKnowledgeFiles } from "../knowledge/store.js";
@@ -114,6 +115,8 @@ export interface CorePane {
 
 /** What the core needs from the program it runs in. Nothing here is Electron's own. */
 export interface CoreDeps {
+  /** Saves the recording of a repeated way. Only called while the user has Record runs switched on. */
+  readonly saveRun?: ((recording: Recording) => void) | undefined;
   readonly config: Config;
   readonly dataDir: string;
   readonly paths: {
@@ -696,6 +699,7 @@ export function createCore(deps: CoreDeps) {
     writtenHelpers: { store: helperStore, room: deps.helperRoom },
     maps: mapStore,
     ways: wayStore,
+    recordRuns: () => (appSettings.flowRuns.record ? deps.saveRun : undefined),
     recognition,
     port: config.mcpPort,
     tokenStored: tokenStorage,

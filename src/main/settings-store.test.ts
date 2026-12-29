@@ -30,6 +30,7 @@ describe("SettingsStore app settings", () => {
       video: { maxSize: 1080, maxFps: 30, bitRate: 4_000_000, codec: "h264" },
       audio: { forwarding: true, sampleRate: 44_100, bufferMs: 160, cameraName: "My Phone", micName: "My Mic" },
       evidence: { keep: false },
+      flowRuns: { record: true, keepDays: 30 },
       shortcuts: { changed: { macros: null }, custom: [] },
       chatAgent: "opencode",
     });
