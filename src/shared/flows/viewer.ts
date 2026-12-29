@@ -774,6 +774,27 @@ export function keepTreeNodeVisible(
   return { scale: view.scale, tx, ty };
 }
 
+/** How far a scroll box must move to show an item, keeping a small margin and never leaving it. */
+export function scrollOffsetToShow(
+  viewTop: number,
+  viewBottom: number,
+  itemTop: number,
+  itemBottom: number,
+  margin = 8,
+): number {
+  const height = viewBottom - viewTop;
+  if (height <= 0) return 0;
+  const inset = Math.max(0, Math.min(margin, height / 2));
+  const top = viewTop + inset;
+  const bottom = viewBottom - inset;
+  if (itemBottom - itemTop >= bottom - top) {
+    return itemTop < top || itemTop > bottom ? itemTop - top : 0;
+  }
+  if (itemTop < top) return itemTop - top;
+  if (itemBottom > bottom) return itemBottom - bottom;
+  return 0;
+}
+
 export function playbackTimeAt(startTime: number, elapsedMs: number, speed: number, totalMs: number): number {
   const rate = speed > 0 ? speed : 1;
   return Math.max(0, Math.min(totalMs, startTime + elapsedMs * rate));
@@ -1560,7 +1581,6 @@ export function describeRoundStory(
       point,
       wasted: round.oldPage,
     };
-    if (round.oldPage) doneLines.push("Wasted: chosen on the old page.");
   } else {
     const doneYes = doneEntry?.event.piece === "check_done" && doneEntry.event.status === "yes";
     doneLines.push(

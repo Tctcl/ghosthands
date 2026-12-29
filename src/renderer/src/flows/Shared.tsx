@@ -205,12 +205,14 @@ export function PhonePicture({
         )}
         <div className="fr-main-col">
           {showPrev && <div className="fr-pic-label">Now · round {round.round}</div>}
-          <div className={`fr-phone-frame main${round.oldPage ? " stale" : ""}`}>
-            <PictureImage picture={main.picture} alt={`Screen picture for round ${round.round}: ${main.picture}`} pictures={pictures} />
-            <div className="fr-marker-layer">
-              {visibleMarkers.map((marker, index) => (
-                <Marker key={`${marker.label}-${index}`} marker={marker} />
-              ))}
+          <div className="fr-frame-slot">
+            <div className={`fr-phone-frame main${round.oldPage ? " stale" : ""}`}>
+              <PictureImage picture={main.picture} alt={`Screen picture for round ${round.round}: ${main.picture}`} pictures={pictures} />
+              <div className="fr-marker-layer">
+                {visibleMarkers.map((marker, index) => (
+                  <Marker key={`${marker.label}-${index}`} marker={marker} />
+                ))}
+              </div>
             </div>
           </div>
         </div>

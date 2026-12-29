@@ -45,6 +45,7 @@ import {
   roundCount,
   roundPicture,
   runStats,
+  scrollOffsetToShow,
   settingLabel,
   stepEventIndex,
   stepRunIndex,
@@ -239,6 +240,15 @@ describe("rounds and timing", () => {
     expect(activeEventIndexAt(run, 0)).toBe(0);
     expect(activeEventIndexAt(run, 25)).toBe(2);
     expect(activeEventIndexAt(run, 100)).toBe(5);
+  });
+
+  it("scrolls just enough to show an item inside its own scroll box", () => {
+    expect(scrollOffsetToShow(0, 200, 20, 80)).toBe(0);
+    expect(scrollOffsetToShow(0, 200, 180, 240)).toBe(48);
+    expect(scrollOffsetToShow(0, 200, -30, 30)).toBe(-38);
+    expect(scrollOffsetToShow(0, 200, 40, 360)).toBe(0);
+    expect(scrollOffsetToShow(0, 200, 220, 500)).toBe(212);
+    expect(scrollOffsetToShow(0, 0, 10, 20)).toBe(0);
   });
 
   it("computes playback, stepping and delay in pure functions", () => {
@@ -489,6 +499,9 @@ describe("event details, story, markers and compare", () => {
     const wait = describeRoundStory(noWait, oldRound?.round ?? 0, oldRound?.firstIndex ?? 0);
     expect(wait?.stale).toBe(true);
     expect(wait?.sections[0]?.stale).toBe(true);
+    const done = wait?.sections.find((section) => section.id === "done");
+    expect(done?.action?.wasted).toBe(true);
+    expect(done?.lines.some((line) => line.includes("Wasted:"))).toBe(false);
   });
 
   it("places phone markers as percentages using the run's device size", () => {
