@@ -69,6 +69,7 @@ export interface CommandCatalogInput {
   readonly onOpenSettings: (section: string) => void;
   readonly onOpenAudio: () => void;
   readonly onOpenMacros: () => void;
+  readonly onOpenFlows: () => void;
   readonly onOpenAgent: () => void;
   readonly onOpenSetup: () => void;
   readonly onOpenConnect: () => void;
@@ -186,6 +187,16 @@ export function buildCommandCatalog(input: CommandCatalogInput): CommandItem[] {
       keywords: ["macro", "automation", "schedule", "run macro"],
       hint: "Open macros",
       run: input.onOpenMacros,
+    },
+    {
+      id: "action:flows",
+      group: "action",
+      title: "Flow runs",
+      subtitle: "Replay recorded runs, see each decision and compare runs",
+      icon: "timeline",
+      keywords: ["flow", "flows", "run", "runs", "replay", "viewer", "timeline", "tree", "compare", "debug"],
+      hint: "Open flow runs",
+      run: input.onOpenFlows,
     },
     {
       id: "action:games",

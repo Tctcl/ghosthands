@@ -211,6 +211,8 @@ import {
   type RecordingStartResult,
 } from "../shared/recordings.js";
 import { Recordings } from "./recordings.js";
+import { RunStore, nodeFlowRunFiles } from "./flows/run-store.js";
+import { registerFlowRunsIpc } from "./flows/run-ipc.js";
 import { parseForegroundApp } from "./screen-state.js";
 import { fetchGitHubReleaseVersions } from "./updates/github.js";
 import { detectPackageManager } from "./updates/package-manager.js";
@@ -1308,6 +1310,13 @@ ipcMain.handle(IPC.recordingShow, async (event): Promise<void> => {
   const folder = recordings.newestFolder();
   if (isTrusted(event) && folder !== undefined) await shell.openPath(folder);
 });
+
+const flowRunStore = new RunStore({
+  localFolder: join(app.getPath("userData"), "flow-runs"),
+  examplesFolder: resourcePath("flow-examples"),
+  files: nodeFlowRunFiles(),
+});
+registerFlowRunsIpc({ ipcMain, isTrusted, store: flowRunStore });
 
 ipcMain.handle(IPC.logsInfo, (event): ActionLogInfo | undefined => {
   if (!isTrusted(event)) return undefined;

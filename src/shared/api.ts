@@ -101,6 +101,12 @@ import type { DeviceLook, LooksResult } from "./looks.js";
 import type { WifiDevice } from "./wifi.js";
 import type { AppSettings } from "./settings.js";
 import type { RecordingLayer, RecordingResult, RecordingStart, RecordingStartResult } from "./recordings.js";
+import type {
+  FlowRunListResult,
+  FlowRunPictureResult,
+  FlowRunReadResult,
+  FlowRunRemoveResult,
+} from "./flows/runs.js";
 import type { EvidencePictureResult, EvidenceSaveResult } from "./evidence.js";
 import type { OnboardingProgress } from "./onboarding.js";
 import type { AppNames } from "./app-names.js";
@@ -471,6 +477,13 @@ export interface GhosthandsApi {
   recordingStop(id: string): Promise<RecordingResult>;
   /** Opens the folder of the last recording. */
   recordingShow(): Promise<void>;
+  /** Recorded flow runs on this PC, plus the read-only examples. */
+  flowRuns: {
+    list(): Promise<FlowRunListResult>;
+    read(id: string): Promise<FlowRunReadResult>;
+    picture(id: string, name: string): Promise<FlowRunPictureResult>;
+    remove(id: string): Promise<FlowRunRemoveResult>;
+  };
   /** Remembered device looks by hardware id, mapped to connection serials. */
   looks: {
     list(): Promise<LooksResult>;
@@ -799,6 +812,10 @@ export const IPC = {
   recordingChunk: "recording:chunk",
   recordingStop: "recording:stop",
   recordingShow: "recording:show",
+  flowRunsList: "flow-runs:list",
+  flowRunsRead: "flow-runs:read",
+  flowRunsPicture: "flow-runs:picture",
+  flowRunsRemove: "flow-runs:remove",
   looksList: "looks:list",
   looksSet: "looks:set",
   looksForget: "looks:forget",

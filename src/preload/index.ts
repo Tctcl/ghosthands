@@ -90,6 +90,12 @@ import type { BroadcastInput, BroadcastOutcome, BroadcastTarget, ScreenEvent, Sc
 import type { WifiDevice } from "../shared/wifi.js";
 import type { AppSettings } from "../shared/settings.js";
 import type { RecordingResult, RecordingStartResult } from "../shared/recordings.js";
+import type {
+  FlowRunListResult,
+  FlowRunPictureResult,
+  FlowRunReadResult,
+  FlowRunRemoveResult,
+} from "../shared/flows/runs.js";
 import type { EvidencePictureResult, EvidenceSaveResult } from "../shared/evidence.js";
 import type { LooksResult } from "../shared/looks.js";
 import type { OnboardingProgress } from "../shared/onboarding.js";
@@ -320,6 +326,13 @@ const api: GhosthandsApi = {
   recordingStop: async (id: string) => (await ipcRenderer.invoke(IPC.recordingStop, id)) as RecordingResult,
   recordingShow: async () => {
     await ipcRenderer.invoke(IPC.recordingShow);
+  },
+  flowRuns: {
+    list: async () => (await ipcRenderer.invoke(IPC.flowRunsList)) as FlowRunListResult,
+    read: async (id: string) => (await ipcRenderer.invoke(IPC.flowRunsRead, id)) as FlowRunReadResult,
+    picture: async (id: string, name: string) =>
+      (await ipcRenderer.invoke(IPC.flowRunsPicture, { id, name })) as FlowRunPictureResult,
+    remove: async (id: string) => (await ipcRenderer.invoke(IPC.flowRunsRemove, id)) as FlowRunRemoveResult,
   },
   clearEvidencePictures: async () => {
     await ipcRenderer.invoke(IPC.evidenceClear);

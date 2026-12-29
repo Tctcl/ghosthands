@@ -713,9 +713,20 @@ export function PrivacySettings({
   );
 }
 
-export function AboutSettings() {
+export function AboutSettings({ onOpenFlows }: { readonly onOpenFlows: () => void }) {
   return (
     <div className="settings-section">
+      <div className="settings-card">
+        <div className="settings-card-head">
+          <div>
+            <h3 className="heading">Flow runs</h3>
+            <p className="small muted">Replay recorded runs, see each decision and compare two runs with the same goal.</p>
+          </div>
+          <button type="button" className="btn sm" onClick={onOpenFlows}>
+            Open
+          </button>
+        </div>
+      </div>
       <div className="settings-card about-card">
         <h3 className="heading">Ghosthands</h3>
         <p className="body">Use, automate and play your Android phone from your PC. See every touch.</p>
