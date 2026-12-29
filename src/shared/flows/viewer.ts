@@ -45,12 +45,22 @@ export function formatShare(part: number, total: number): string {
   return formatPercent(part / total);
 }
 
-/** Shows a recorded timestamp as a plain date, such as 2026-12-28. */
+/** Shows a recorded timestamp as its local plain date, such as 2026-12-28. */
 export function formatRunDate(isoDate: string): string {
-  const datePart = /^(\d{4}-\d{2}-\d{2})/.exec(isoDate)?.[1];
-  if (datePart !== undefined) return datePart;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) return isoDate;
   const parsed = new Date(isoDate);
-  return Number.isNaN(parsed.getTime()) ? isoDate : parsed.toISOString().slice(0, 10);
+  if (Number.isNaN(parsed.getTime())) return isoDate;
+  const year = String(parsed.getFullYear()).padStart(4, "0");
+  const month = String(parsed.getMonth() + 1).padStart(2, "0");
+  const day = String(parsed.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+/** Words what a done_when condition asks of the screen. */
+export function doneWhenNeed(doneWhen: { readonly text: string; readonly checked?: boolean | undefined }): string {
+  if (doneWhen.checked === true) return `“${doneWhen.text}” needs to be on`;
+  if (doneWhen.checked === false) return `“${doneWhen.text}” needs to be off`;
+  return `“${doneWhen.text}” needs to be on the screen`;
 }
 
 export function capitalize(text: string): string {
@@ -1075,7 +1085,7 @@ export interface EventDetails {
   readonly picked: DetailChoice | undefined;
   readonly action: { readonly clean: string; readonly raw: string; readonly kind: string; readonly point: { readonly x: number; readonly y: number } | undefined } | undefined;
   readonly verdict: { readonly met: boolean; readonly text: string; readonly status: string } | undefined;
-  readonly goal: { readonly text: string; readonly checked: boolean } | undefined;
+  readonly goal: { readonly text: string; readonly checked: boolean | undefined } | undefined;
   readonly markers: readonly PhoneMarker[];
 }
 
@@ -1227,16 +1237,15 @@ export function describeEvent(run: Recording, selectedIndex: number): EventDetai
       };
     }
     case "check_done": {
-      const doneWhen: DoneWhen =
-        event.data.done_when ?? run.task.done_when ?? { text: run.task.goal, checked: false };
+      const doneWhen: DoneWhen = event.data.done_when ?? run.task.done_when ?? { text: run.task.goal };
       const met = event.status === "yes";
       return {
         ...empty,
         facts: baseFacts,
-        lead: `Code checked the screen for “${doneWhen.text}” being ${doneWhen.checked === true ? "on" : "off"}.`,
+        lead: `Code checked the screen: ${doneWhenNeed(doneWhen)}.`,
         note: "No model decides this. The goal check is code.",
         verdict: { met, text: met ? "Goal met" : "Not met yet", status: capitalize(event.status) },
-        goal: { text: doneWhen.text, checked: doneWhen.checked === true },
+        goal: { text: doneWhen.text, checked: doneWhen.checked },
       };
     }
     case "list_choices": {
@@ -1381,7 +1390,7 @@ export interface StoryModelBlock {
 export interface StoryGoalCheck {
   readonly met: boolean;
   readonly text: string;
-  readonly checked: boolean;
+  readonly checked: boolean | undefined;
   readonly status: string;
 }
 
@@ -1468,8 +1477,8 @@ export function describeRoundStory(
   const seenLines: string[] = [];
   let readMeta: string | undefined;
   if (readData !== undefined) {
-    const picture = readData.data.picture ?? "no picture";
-    readMeta = `Picture ${picture} · read ${readData.data.reads} ${plural(readData.data.reads, "time")} · ${
+    const picturePart = readData.data.picture === undefined ? "" : `Picture ${readData.data.picture} · `;
+    readMeta = `${picturePart}read ${readData.data.reads} ${plural(readData.data.reads, "time")} · ${
       readData.data.changed ? "Got the new page" : "Still saw the old page"
     }`;
     if (!readData.data.changed) {
@@ -1480,13 +1489,12 @@ export function describeRoundStory(
   }
   let goalCheck: StoryGoalCheck | undefined;
   if (doneEntry?.event.piece === "check_done") {
-    const doneWhen: DoneWhen =
-      doneEntry.event.data.done_when ?? run.task.done_when ?? { text: run.task.goal, checked: false };
+    const doneWhen: DoneWhen = doneEntry.event.data.done_when ?? run.task.done_when ?? { text: run.task.goal };
     const met = doneEntry.event.status === "yes";
     goalCheck = {
       met,
       text: doneWhen.text,
-      checked: doneWhen.checked === true,
+      checked: doneWhen.checked,
       status: doneEntry.event.status,
     };
   }
