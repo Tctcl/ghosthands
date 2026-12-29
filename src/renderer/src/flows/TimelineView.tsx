@@ -5,6 +5,7 @@ import {
   ZOOM_MAX_EXP,
   buildRounds,
   describeRoundStory,
+  doneWhenNeed,
   eventStatus,
   eventStatusWord,
   flowPath,
@@ -446,8 +447,8 @@ function StorySectionView({
               <span className="fr-goal-check-label">code check</span>
             </div>
             <p>
-              Code compares the screen with done_when: “<strong>{section.goalCheck.text}</strong>” needs to be{" "}
-              {section.goalCheck.checked ? "on" : "off"}. Result: <strong>{section.goalCheck.met ? "yes" : "no"}</strong>.
+              Code compares the screen with done_when: {doneWhenNeed(section.goalCheck)}. Result:{" "}
+              <strong>{section.goalCheck.met ? "yes" : "no"}</strong>.
             </p>
           </div>
         )}

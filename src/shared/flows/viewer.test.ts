@@ -16,6 +16,7 @@ import {
   defaultComparePairFromSummaries,
   describeEvent,
   describeRoundStory,
+  doneWhenNeed,
   eventIsOldPage,
   eventPicture,
   eventStatus,
@@ -174,7 +175,8 @@ describe("viewer text helpers", () => {
     expect(formatPercent(0.5)).toBe("50%");
     expect(formatShare(25, 100)).toBe("25%");
     expect(formatShare(1, 0)).toBe("0%");
-    expect(formatRunDate("2026-12-28T00:00:00Z")).toBe("2026-12-28");
+    expect(formatRunDate(new Date(2026, 11, 28, 0, 38).toISOString())).toBe("2026-12-28");
+    expect(formatRunDate(new Date(2026, 0, 1, 23, 59).toISOString())).toBe("2026-01-01");
     expect(formatRunDate("2026-12-28")).toBe("2026-12-28");
     expect(formatRunDate("not a date")).toBe("not a date");
   });
@@ -502,6 +504,49 @@ describe("event details, story, markers and compare", () => {
     const done = wait?.sections.find((section) => section.id === "done");
     expect(done?.action?.wasted).toBe(true);
     expect(done?.lines.some((line) => line.includes("Wasted:"))).toBe(false);
+  });
+
+  it("words done_when with on, off or only on the screen", () => {
+    expect(doneWhenNeed({ text: "Dark theme", checked: true })).toBe("“Dark theme” needs to be on");
+    expect(doneWhenNeed({ text: "Dark theme", checked: false })).toBe("“Dark theme” needs to be off");
+    expect(doneWhenNeed({ text: "Dark theme" })).toBe("“Dark theme” needs to be on the screen");
+
+    const doneEvent = baseEvent({
+      piece: "check_done",
+      node: "done",
+      round: 1,
+      at_ms: 50,
+      status: "yes",
+      data: { done_when: { text: "Dark theme" } },
+    });
+    const run: Recording = {
+      ...customRun,
+      task: { goal: "Turn on dark theme", done_when: { text: "Dark theme" } },
+      events: [...customRun.events, doneEvent],
+    };
+    const details = describeEvent(run, run.events.length - 1);
+    expect(details.lead).toBe("Code checked the screen: “Dark theme” needs to be on the screen.");
+    expect(details.goal).toEqual({ text: "Dark theme", checked: undefined });
+    const story = describeRoundStory(run, 1, 0);
+    const goalCheck = story?.sections[0]?.goalCheck;
+    expect(goalCheck?.text).toBe("Dark theme");
+    expect(goalCheck?.checked).toBeUndefined();
+    expect(doneWhenNeed(goalCheck ?? { text: "" })).toBe("“Dark theme” needs to be on the screen");
+  });
+
+  it("leaves out the picture part of what was seen when a read has no picture", () => {
+    const noPictureRead = baseEvent({
+      piece: "read_screen",
+      node: "first",
+      round: 1,
+      at_ms: 0,
+      data: { reads: 1, changed: true, texts: ["Settings"] },
+    });
+    const run: Recording = { ...customRun, events: [noPictureRead] };
+    const story = describeRoundStory(run, 1, 0);
+    const readMeta = story?.sections[0]?.readMeta;
+    expect(readMeta).toBe("read 1 time · Got the new page");
+    expect(readMeta).not.toContain("Picture");
   });
 
   it("places phone markers as percentages using the run's device size", () => {
