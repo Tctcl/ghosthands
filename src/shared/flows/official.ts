@@ -83,3 +83,39 @@ export const smallModelsFirstFlow: Flow = {
 };
 
 export const officialFlows: readonly Flow[] = [smallModelsFirstFlow];
+
+/**
+ * How a remembered way is repeated today, for showing recordings of it. The hub does this in code of its own, so
+ * this flow describes it and can't be started. It becomes a real flow when `achieve` moves onto the engine.
+ */
+export const rememberedWayFlow: Flow = {
+  format: 1,
+  id: "remembered-way",
+  title: "Remembered way",
+  root: {
+    id: "goal",
+    piece: "first_that_works",
+    title: "Reach the goal",
+    about: "Repeats what worked before, or hands back.",
+    children: [
+      {
+        id: "way",
+        piece: "repeat",
+        title: "Remembered way",
+        about: "One step after the other, each checked against the screen.",
+        settings: { max_steps: 12 },
+        children: [
+          { id: "read", piece: "read_screen", title: "Read the screen", about: "Lists what is on the screen as text." },
+          { id: "done", piece: "check_done", title: "Goal met?", about: "Code compares the screen with done_when." },
+          { id: "act", piece: "act", title: "Next step", about: "Does the remembered step. No model is asked." },
+        ],
+      },
+      {
+        id: "agent",
+        piece: "hand_back",
+        title: "Hand back to the agent",
+        about: "When a step doesn't fit the screen, or would send or change something.",
+      },
+    ],
+  },
+};
