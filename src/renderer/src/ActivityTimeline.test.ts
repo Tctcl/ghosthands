@@ -59,6 +59,18 @@ describe("the activity list", () => {
     expect(html).not.toContain(">Browser 1<");
   });
 
+  it("groups several page reads into one row with short sites and full addresses in the tooltip", () => {
+    const html = render([
+      entry({ serial: "browser-1", deviceName: "Browser 1", tool: "browser_act", summary: "read https://www.example.com/a", time: "2026-12-21T09:41:05.000Z" }),
+      entry({ serial: "browser-1", deviceName: "Browser 1", tool: "browser_act", summary: "read https://other.example.org/b", time: "2026-12-21T09:41:04.000Z" }),
+    ]);
+    expect(html).toContain("Read 2 pages");
+    expect(html).toContain("example.com/a, other.example.org/b");
+    expect(html).not.toContain("Read https://");
+    expect(html).toContain("https://www.example.com/a");
+    expect(html).toContain("aria-expanded=\"false\"");
+  });
+
   it("uses the app icon and keeps phone look icons", () => {
     const html = render([
       entry({ serial: "desktop", deviceName: "notepad.exe", tool: "desktop_act", summary: "click button Add" }),

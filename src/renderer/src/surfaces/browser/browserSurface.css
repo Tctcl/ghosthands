@@ -32,7 +32,6 @@
   overflow-y: hidden;
   border-bottom: 1px solid var(--line);
   background: var(--ground);
-  scrollbar-width: thin;
 }
 
 .browser-tab {

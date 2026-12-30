@@ -48,7 +48,7 @@ import { SharingDialog } from "./usage/SharingDialog";
 import { useUsageEvents } from "./usage/useUsageEvents";
 import { QuestionDock } from "./questions/QuestionDock";
 import { useQuestions } from "./questions/useQuestions";
-import { Sidebar, deviceScreens, type DeviceScreenOption } from "./Sidebar";
+import { Sidebar, commandScreensForDevice, type DeviceScreenOption } from "./Sidebar";
 import { mergeTimeline, userActivityEntry } from "./timeline";
 import { TopBar } from "./TopBar";
 import { useAgents } from "./useAgents";
@@ -830,16 +830,25 @@ export function App() {
             onOpen: () => openDeviceWorkspace(device.serial),
           };
         }),
+        sessions: sessionRail.map((item) => ({
+          id: item.deviceKey,
+          title: item.name,
+          subtitle: item.subtitle === "" ? item.title : item.subtitle,
+          icon: item.icon,
+          keywords: [item.kind, item.subtitle, item.title],
+          run: () => openSessionPanel(item),
+        })),
         screens: visibleDevices.flatMap((device) => {
           const look = resolveDeviceLook(device, looks);
-          return deviceScreens(device, agents.rooms).map((screen) => ({
-            id: screen.id,
-            title: screen.label,
-            subtitle: look.nickname,
-            icon: screen.icon,
-            keywords: [look.nickname, device.serial, ...(screen.room === undefined ? [] : [screen.room.app])],
+          return commandScreensForDevice(device, look.nickname, agents.rooms).map((row) => ({
+            id: row.id,
+            title: row.title,
+            subtitle: row.subtitle,
+            icon: row.icon,
+            keywords: row.keywords,
+            ...(row.disabled === true ? { disabled: true } : {}),
             onAdd: () => {
-              void openDeviceScreen(screen);
+              if (row.screen !== undefined) void openDeviceScreen(row.screen);
             },
           }));
         }),
@@ -884,6 +893,8 @@ export function App() {
             onStepComplete={completeSetupStep}
             onSkip={skipSetup}
             onFinish={finishSetup}
+            appSettings={appSettings}
+            onSaveSettings={saveAppSettings}
           />
         </ErrorBoundary>
       )}
@@ -1024,6 +1035,7 @@ export function App() {
             active={canvasHost.active}
             onOpenAudio={(deviceKey) => openAudio(deviceKey ?? "all")}
             onOpenWorkspace={(deviceKey) => openDeviceWorkspace(deviceKey)}
+            onOpenConnect={() => openConnectTab("phone")}
           />
         </ErrorBoundary>
         {route.kind === "workspace" && (

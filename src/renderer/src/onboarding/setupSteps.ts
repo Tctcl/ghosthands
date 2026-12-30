@@ -11,15 +11,21 @@ export type SetupFlowStepId = (typeof ALL_SETUP_FLOW_STEPS)[number];
 export interface SetupFlowOptions {
   /** True when the sharing server is online (usageState().available). */
   readonly sharing: boolean;
+  /** False when adb was found; the ADB step only appears when it is missing. */
+  readonly adbMissing?: boolean;
 }
 
 /**
- * The steps shown for these options. Switch is gated out until its release, and sharing is gated out
- * while no server is set up. Audio and video, Agents and sharing are optional.
+ * The steps shown for these options. Switch is gated out until its release, sharing is gated out
+ * while no server is set up, and ADB only appears while adb is missing. Devices, audio and video,
+ * Agents and sharing are optional.
  */
 export function setupFlowSteps(options: SetupFlowOptions): readonly SetupFlowStepId[] {
   return ALL_SETUP_FLOW_STEPS.filter(
-    (step) => (step !== "switch" || SWITCH_ENABLED) && (step !== "sharing" || options.sharing),
+    (step) =>
+      (step !== "switch" || SWITCH_ENABLED) &&
+      (step !== "sharing" || options.sharing) &&
+      (step !== "adb" || options.adbMissing !== false),
   );
 }
 
@@ -58,10 +64,10 @@ export const SETUP_FLOW_STEP_INFO: Readonly<Record<SetupFlowStepId, SetupFlowSte
   },
   phone: {
     id: "phone",
-    label: "Phone",
-    title: "Set up your Android phone",
-    subtitle: "Turn on USB debugging, then connect the phone to this PC.",
-    optional: false,
+    label: "Devices",
+    title: "Set up your devices",
+    subtitle: "Phones, browsers and this computer. Each is optional.",
+    optional: true,
   },
   switch: {
     id: "switch",

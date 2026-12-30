@@ -258,7 +258,7 @@ describe("the switched-off computer tab", () => {
         desktop: { running: false, fixed: true, reason: "Fixed off by GHOSTHANDS_DESKTOP=0. Unset it to use the switch." },
       },
     });
-    expect(fixed).toContain("Off, fixed");
+    expect(fixed).toContain("Off");
     expect(fixed).toContain('title="Fixed off by GHOSTHANDS_DESKTOP=0. Unset it to use the switch."');
     expect(fixed).toContain("Set by how Ghosthands was started.");
     expect(fixed).not.toContain(">Fixed off by GHOSTHANDS_DESKTOP=0.");
@@ -271,7 +271,7 @@ describe("the switched-off computer tab", () => {
     expect(computerControlState(true, { ...supported.desktop, running: true }, false, false).checked).toBe(true);
     expect(computerControlState(false, { ...supported.desktop, running: true, fixed: true, reason: "Fixed on by GHOSTHANDS_DESKTOP=1." }, false, false)).toMatchObject({
       checked: true,
-      stateLabel: "On, fixed",
+      stateLabel: "On",
       switchDisabled: true,
       fixedReason: "Set by how Ghosthands was started.",
       fixedDetail: "Fixed on by GHOSTHANDS_DESKTOP=1.",

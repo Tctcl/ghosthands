@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { BrowserKind } from "../../shared/extension-protocol.js";
 import type { ExtensionFolder, OwnBrowsersCode, OwnBrowsersState } from "../../shared/browsers.js";
 import { Icon } from "./Icons";
+import "./connect/connect.css";
 
 const BROWSER_NAMES: Readonly<Record<BrowserKind, string>> = { chrome: "Chrome", edge: "Edge", firefox: "Firefox" };
 const DEFAULT_PORT = 47110;
@@ -105,11 +106,10 @@ export interface OwnBrowsersViewProps {
   readonly onConfirm: (id: string | undefined) => void;
   readonly onForget: (id: string) => void;
   readonly onOpenFolder: (folder: ExtensionFolder) => void;
-  /** The Connect tab folds each browser's install steps except the one being connected. */
-  readonly connect?: boolean;
 }
 
-function ConnectBrowserSteps({
+/** One browser's install steps, folded like every other browser guide in Settings and Connect. */
+export function BrowserGuideFolds({
   browsers,
   onOpenFolder,
 }: {
@@ -174,7 +174,6 @@ export function OwnBrowsersView({
   onConfirm,
   onForget,
   onOpenFolder,
-  connect = false,
 }: OwnBrowsersViewProps) {
   if (!enabled) return null;
   const activeCode = code !== undefined && now < code.until ? code : undefined;
@@ -264,42 +263,7 @@ export function OwnBrowsersView({
         {connected > 0 && (
           <p className="small">Open a page, click the Ghosthands icon, then choose "Hand this tab to agents".</p>
         )}
-        {connect ? (
-          <ConnectBrowserSteps browsers={browsers} onOpenFolder={onOpenFolder} />
-        ) : (
-          <div className="own-browser-steps">
-            <div className="own-browser-step">
-              <p className="small">
-                <strong>Chrome or Edge</strong>
-              </p>
-              <ol className="settings-list small">
-                <li>Open chrome://extensions (edge://extensions) and turn on Developer mode.</li>
-                <li>Choose "Load unpacked" and pick the folder.</li>
-                <li>Click the Ghosthands icon and type the code.</li>
-              </ol>
-              <div className="settings-inline-actions">
-                <button type="button" className="btn xs" onClick={() => onOpenFolder("chrome")}>
-                  Open the extension's folder
-                </button>
-              </div>
-            </div>
-            <div className="own-browser-step">
-              <p className="small">
-                <strong>Firefox</strong>
-              </p>
-              <ol className="settings-list small">
-                <li>Open about:debugging#/runtime/this-firefox.</li>
-                <li>Choose "Load Temporary Add-on" and pick manifest.json in the folder.</li>
-              </ol>
-              <p className="small muted">Firefox forgets it when it closes, until the extension is signed.</p>
-              <div className="settings-inline-actions">
-                <button type="button" className="btn xs" onClick={() => onOpenFolder("firefox")}>
-                  Open the extension's folder
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
+        <BrowserGuideFolds browsers={browsers} onOpenFolder={onOpenFolder} />
         <p className="small muted">
           While an agent works, Chrome shows a bar that Ghosthands "started debugging this browser". Cancel there takes every tab back.
         </p>
@@ -337,7 +301,7 @@ export function OwnBrowsersView({
   );
 }
 
-export function OwnBrowsersCard({ connect = false }: { readonly connect?: boolean } = {}) {
+export function OwnBrowsersCard() {
   const [loaded, setLoaded] = useState(false);
   const [enabled, setEnabled] = useState(false);
   const [port, setPort] = useState(DEFAULT_PORT);
@@ -498,7 +462,6 @@ export function OwnBrowsersCard({ connect = false }: { readonly connect?: boolea
       onConfirm={setConfirming}
       onForget={(id) => void forget(id)}
       onOpenFolder={(folder) => void openFolder(folder)}
-      connect={connect}
     />
   );
 }

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { FoldCard } from "../FoldCard";
 import {
   DEFAULT_UPDATE_SETTINGS,
   isStableChannelAvailable,
@@ -197,10 +198,9 @@ export function UpdatesSection() {
         </p>
       </div>
 
-      <details className="settings-card">
-        <summary className="label">{WHATS_NEW.title}</summary>
+      <FoldCard title={WHATS_NEW.title}>
         <WhatsNewList />
-      </details>
+      </FoldCard>
 
       <p className="small muted">
         Installed with winget, Scoop, AUR, deb or rpm? Ghosthands shows the package manager's update command instead of

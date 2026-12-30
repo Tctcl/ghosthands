@@ -61,6 +61,45 @@ export function deviceScreens(device: Device, rooms: readonly Room[]): DeviceScr
   return screens;
 }
 
+export interface CommandScreenRow {
+  readonly id: string;
+  readonly title: string;
+  readonly subtitle: string;
+  readonly icon: IconName;
+  readonly keywords: readonly string[];
+  readonly disabled?: boolean;
+  readonly screen?: DeviceScreenOption;
+}
+
+/** Screen rows for one phone in the command bar. A phone that is not ready only gets one Offline row. */
+export function commandScreensForDevice(
+  device: Device,
+  nickname: string,
+  rooms: readonly Room[],
+): CommandScreenRow[] {
+  if (!isReady(device)) {
+    const state = connectionLabel(device);
+    return [
+      {
+        id: `${device.serial}:not-ready`,
+        title: state,
+        subtitle: nickname,
+        icon: "phone",
+        keywords: [nickname, device.serial, state],
+        disabled: true,
+      },
+    ];
+  }
+  return deviceScreens(device, rooms).map((screen) => ({
+    id: screen.id,
+    title: screen.label,
+    subtitle: nickname,
+    icon: screen.icon,
+    keywords: [nickname, device.serial, ...(screen.room === undefined ? [] : [screen.room.app])],
+    screen,
+  }));
+}
+
 /** What pops out when a device is clicked: its screens, one click each, then its pages. */
 function DeviceFlyout({
   device,
@@ -122,11 +161,17 @@ function DeviceFlyout({
           </button>
         ))
       ) : (
-        <p className="flyout-note">
-          {device.state === "unauthorized"
-            ? "Unlock the phone and accept the USB debugging prompt."
-            : "This device is not ready. Reconnect it, or open its page for help."}
-        </p>
+        <>
+          <span className="flyout-item flyout-item-static" aria-disabled="true">
+            <Icon name="phone" size="sm" />
+            <span className="flyout-label">{connectionLabel(device)}</span>
+          </span>
+          <p className="flyout-note">
+            {device.state === "unauthorized"
+              ? "Unlock the phone and accept the USB debugging prompt."
+              : "This device is not ready. Reconnect it, or open its page for help."}
+          </p>
+        </>
       )}
       {error !== undefined && (
         <p className="flyout-note is-error" role="alert">
@@ -266,7 +311,9 @@ export function Sidebar({
                   <DeviceIconGlyph icon={look.icon} />
                   <span className={ready ? "rail-state" : "rail-state warn"} />
                 </span>
-                <span className="rail-label">{name}</span>
+                <span className="rail-label" data-long={name.length > 10 ? "true" : undefined}>
+                  {name}
+                </span>
               </button>
             );
           })}
@@ -284,7 +331,9 @@ export function Sidebar({
                 <Icon name={item.icon} />
                 <span className={item.state === "ready" ? "rail-state" : "rail-state warn"} />
               </span>
-              <span className="rail-label">{item.name}</span>
+              <span className="rail-label" data-long={item.name.length > 10 ? "true" : undefined}>
+                {item.name}
+              </span>
             </button>
           ))}
           {result?.ok === false ? (

@@ -123,6 +123,8 @@ function plainElement(raw: string): string {
 function plainBrowserAction(summary: string): string | undefined {
   let match = /^goto\s+(.+)$/i.exec(summary);
   if (match !== null) return `Open ${plainAddress(match[1] ?? "")}`;
+  match = /^read\s+(.+)$/i.exec(summary);
+  if (match !== null) return `Read ${plainAddress(match[1] ?? "")}`;
   if (/^back$/i.test(summary)) return "Go back";
   match = /^click\s+(.+)$/i.exec(summary);
   if (match !== null) return `Click ${plainElement(match[1] ?? "")}`;
@@ -199,9 +201,20 @@ export function readableAction(entry: ActivityEntry): string {
 export function activityTooltip(entry: ActivityEntry): string {
   const summary = entry.summary.trim();
   if (summary === "") return readableAction(entry);
-  const match = /^goto\s+(.+)$/i.exec(summary);
+  let match = /^goto\s+(.+)$/i.exec(summary);
+  if (match !== null) return match[1] ?? summary;
+  match = /^read\s+(.+)$/i.exec(summary);
   if (match !== null) return match[1] ?? summary;
   return summary;
+}
+
+/** The address a browser page read points at, or undefined for every other action. */
+export function pageReadAddress(entry: ActivityEntry): string | undefined {
+  if (entry.tool !== "browser_act") return undefined;
+  const match = /^read\s+(.+)$/i.exec(entry.summary.trim());
+  if (match === null) return undefined;
+  const address = (match[1] ?? "").trim();
+  return address === "" ? undefined : address;
 }
 
 export interface TimelineRow {
@@ -219,6 +232,62 @@ export function foldRepeats(entries: readonly ActivityEntry[]): TimelineRow[] {
     else rows.push({ entry, times: 1 });
   }
   return rows;
+}
+
+export type TimelineRowGroup =
+  | { readonly kind: "row"; readonly row: TimelineRow }
+  | {
+      readonly kind: "reads";
+      readonly rows: readonly TimelineRow[];
+      readonly addresses: readonly string[];
+      readonly fullAddresses: readonly string[];
+      readonly pages: number;
+    };
+
+/** Groups page reads done in one go into one row, with every address kept for opening and the tooltip. */
+export function groupTimelineReads(rows: readonly TimelineRow[]): TimelineRowGroup[] {
+  const groups: TimelineRowGroup[] = [];
+  let buffer: TimelineRow[] = [];
+  const flush = (): void => {
+    if (buffer.length === 0) return;
+    if (buffer.length === 1) {
+      const only = buffer[0];
+      if (only !== undefined) groups.push({ kind: "row", row: only });
+    } else {
+      groups.push({
+        kind: "reads",
+        rows: buffer,
+        addresses: buffer.map((row) => plainAddress(pageReadAddress(row.entry) ?? readableAction(row.entry))),
+        fullAddresses: buffer.map((row) => pageReadAddress(row.entry) ?? activityTooltip(row.entry)),
+        pages: buffer.reduce((total, row) => total + row.times, 0),
+      });
+    }
+    buffer = [];
+  };
+  for (const row of rows) {
+    if (pageReadAddress(row.entry) === undefined) {
+      flush();
+      groups.push({ kind: "row", row });
+      continue;
+    }
+    const previous = buffer.at(-1);
+    if (previous !== undefined && !sameReadGroup(previous.entry, row.entry)) flush();
+    buffer.push(row);
+  }
+  flush();
+  return groups;
+}
+
+function sameReadGroup(a: ActivityEntry, b: ActivityEntry): boolean {
+  return (
+    a.agentName === b.agentName &&
+    a.slot === b.slot &&
+    a.serial === b.serial &&
+    a.deviceName === b.deviceName &&
+    a.ok === b.ok &&
+    a.held === b.held &&
+    a.paused === b.paused
+  );
 }
 
 function sameAction(a: ActivityEntry, b: ActivityEntry): boolean {

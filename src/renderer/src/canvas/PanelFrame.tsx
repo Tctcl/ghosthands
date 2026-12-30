@@ -209,7 +209,16 @@ export function PanelFrame({ surface }: { readonly surface: Surface }) {
           >
             {panel.icon}
           </span>
-          <span className="panel-title" title={panel.titleTooltip}>{panel.title}</span>
+          <span
+            className="panel-title"
+            data-long={panel.title.length > 18 ? "true" : undefined}
+            title={
+              panel.titleTooltip ??
+              (panel.subtitle === undefined || panel.subtitle === "" ? panel.title : `${panel.title} · ${panel.subtitle}`)
+            }
+          >
+            {panel.title}
+          </span>
           {panel.subtitle !== undefined && panel.subtitle !== "" && (
             <span className="panel-subtitle">{panel.subtitle}</span>
           )}

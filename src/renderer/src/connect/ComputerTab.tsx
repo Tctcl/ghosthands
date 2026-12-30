@@ -44,8 +44,8 @@ export function computerControlState(
   const restartNeeded = !control.fixed && saved !== control.running;
   const stateLabel = control.fixed
     ? control.running
-      ? "On, fixed"
-      : "Off, fixed"
+      ? "On"
+      : "Off"
     : restartNeeded
       ? saved
         ? "On after restart"

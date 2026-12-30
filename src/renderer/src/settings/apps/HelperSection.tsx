@@ -153,7 +153,7 @@ export function HelperSection({ helper, run }: { readonly helper: WrittenHelper;
       {allowed !== undefined && (
         <>
           {waiting === undefined && <Details version={allowed} />}
-          <details>
+          <details className="helper-code-details">
             <summary className="small">{waiting === undefined ? "Show the code" : "Show the version you allowed"}</summary>
             <Code version={allowed} />
           </details>

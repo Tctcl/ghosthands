@@ -187,7 +187,11 @@ function AppView({ app, run }: { readonly app: AppEntry; readonly run: Run }) {
 }
 
 /** Everything Ghosthands knows about each app, website and program: what it reads, what agents learned and which helpers may run. */
-export function AppsSettings() {
+export function AppsSettings({
+  onDetailChange,
+}: {
+  readonly onDetailChange?: ((open: boolean) => void) | undefined;
+} = {}) {
   const [known, setKnown] = useState<Known>();
   const [open, setOpen] = useState<Open>();
   const [about, setAbout] = useState<SharedScope>("kind");
@@ -227,6 +231,15 @@ export function AppsSettings() {
   useEffect(() => {
     if (open !== undefined) back.current?.focus();
   }, [open]);
+  useEffect(() => {
+    onDetailChange?.(open !== undefined);
+  }, [open, onDetailChange]);
+  useEffect(
+    () => () => {
+      onDetailChange?.(false);
+    },
+    [onDetailChange],
+  );
 
   const run: Run = async (work, done) => {
     setError(undefined);
@@ -283,19 +296,24 @@ export function AppsSettings() {
   if (open !== undefined) {
     const app = open.kind === "app" ? apps.find((item) => item.scope === open.scope) : undefined;
     return (
-      <section className="settings-section" aria-label="App, website or program">
-        <div className="apps-head">
+      <section className="settings-section apps-detail" aria-label="App, website or program">
+        <div className="apps-back-row">
           <button ref={back} type="button" className="btn sm" onClick={() => show(undefined)}>
             <Icon name="chevron" size="sm" className="to-left" />
             All apps and websites
           </button>
-          {open.kind === "app" && (
-            <div>
-              <strong>{app === undefined ? scopeLabel(open.scope) : nameOf(app, names)}</strong>
+        </div>
+        {open.kind === "app" && (
+          <header className="apps-detail-head">
+            <span className="apps-letter apps-detail-icon" aria-hidden="true">
+              <Icon name={app === undefined ? "phone" : entryIcon(app)} size="sm" />
+            </span>
+            <div className="apps-detail-copy">
+              <h2 className="apps-detail-title">{app === undefined ? scopeLabel(open.scope) : nameOf(app, names)}</h2>
               <div className="small muted code">{app?.package ?? open.scope}</div>
             </div>
-          )}
-        </div>
+          </header>
+        )}
         {notices}
         {open.kind === "app" && app === undefined && <p className="small muted">Nothing is saved about this app, website or program any more.</p>}
         {app !== undefined && <AppView key={app.scope} app={app} run={run} />}

@@ -84,6 +84,7 @@ export interface CanvasProps {
   readonly onToggleMany: () => void;
   readonly onOpenAudio: (deviceKey?: string) => void;
   readonly onOpenWorkspace: (deviceKey: string) => void;
+  readonly onOpenConnect: () => void;
   /** False while the canvas is hidden behind another page; keyboard shortcuts must not run. */
   readonly active?: boolean;
 }
@@ -154,6 +155,7 @@ export function Canvas({
   onToggleMany,
   onOpenAudio,
   onOpenWorkspace,
+  onOpenConnect,
   active = true,
 }: CanvasProps) {
   const room = useCanvasRoom(roomId);
@@ -539,26 +541,34 @@ export function Canvas({
           gridTemplateRows: `repeat(${room.grid.rows}, minmax(0, 1fr))`,
         }}
       >
+        {isDragging &&
+          Array.from({ length: room.grid.rows }, (_rowIndex, rowIndex) =>
+            Array.from({ length: room.grid.cols }, (_columnIndex, columnIndex) => (
+              <div
+                key={`cell-${columnIndex}-${rowIndex}`}
+                className="canvas-cell"
+                style={{ gridColumn: `${columnIndex + 1}`, gridRow: `${rowIndex + 1}` }}
+                aria-hidden="true"
+              />
+            )),
+          )}
         {panelCount === 0 && (
-          <>
-            {Array.from({ length: room.grid.rows }, (_rowIndex, rowIndex) =>
-              Array.from({ length: room.grid.cols }, (_columnIndex, columnIndex) => (
-                <div
-                  key={`cell-${columnIndex}-${rowIndex}`}
-                  className="canvas-cell"
-                  style={{ gridColumn: `${columnIndex + 1}`, gridRow: `${rowIndex + 1}` }}
-                  aria-hidden="true"
-                />
-              )),
+          <div className="canvas-empty">
+            <span className="canvas-empty-icon" aria-hidden="true">
+              <MonitorIcon size={22} />
+            </span>
+            <h2 className="canvas-empty-title">No panels yet</h2>
+            <p className="small muted">
+              {devices.length === 0
+                ? "Connect a device to add its screen here."
+                : "Click a device on the left and pick a screen."}
+            </p>
+            {devices.length === 0 && (
+              <button type="button" className="btn primary" onClick={onOpenConnect}>
+                Connect a device
+              </button>
             )}
-            <div className="canvas-empty">
-              <span className="canvas-empty-icon" aria-hidden="true">
-                <MonitorIcon size={22} />
-              </span>
-              <h2 className="canvas-empty-title">No panels yet</h2>
-              <p className="small muted">Click a device on the left and pick a screen.</p>
-            </div>
-          </>
+          </div>
         )}
 
         {room.panels.map((panel) => {
