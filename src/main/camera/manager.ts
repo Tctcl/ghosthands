@@ -148,6 +148,7 @@ export class CameraManager {
   private skipConfigRestart = false;
   private currentOptions: CameraRunOptions = {};
   private audioSource: AudioSource | undefined;
+  private fallbackSettings: CameraSettings | undefined;
 
   constructor(private readonly deps: CameraManagerDeps) {
     this.cameraName = deps.cameraBaseName;
@@ -254,6 +255,7 @@ export class CameraManager {
     this.changingRestart = false;
     this.configDuringChange = false;
     this.skipConfigRestart = false;
+    this.fallbackSettings = undefined;
     const audioSource = resolveAudioSource(settings);
     this.audioSource = audioSource;
     this.proRequested = settings.pro !== undefined && !settings.audioOnly;
@@ -348,6 +350,10 @@ export class CameraManager {
       await this.startPlain(settings, options, audioSource);
       return;
     }
+    this.fallbackSettings = {
+      ...settings,
+      camera: { kind: "facing", facing: lens.facing === "front" ? "front" : "back" },
+    };
     const remembered = this.deps.proStore?.get(settings.serial, lens.id);
     let proSettings: ProSettings;
     try {
@@ -361,7 +367,7 @@ export class CameraManager {
     } catch (error) {
       this.deps.log?.(`Pro camera settings were not valid: ${error instanceof Error ? error.message : String(error)}; using the plain camera.`);
       this.proFallback = true;
-      await this.startPlain(settings, options, audioSource);
+      await this.startPlain(this.fallbackSettings ?? settings, options, audioSource);
       return;
     }
     this.proState = { lenses, settings: proSettings };
@@ -397,7 +403,7 @@ export class CameraManager {
       this.deps.log?.(`Pro camera could not start: ${error instanceof Error ? error.message : String(error)}; using the plain camera.`);
       this.proFallback = true;
       this.proState = undefined;
-      await this.startPlain(settings, options, audioSource);
+      await this.startPlain(this.fallbackSettings ?? settings, options, audioSource);
       return;
     }
     this.session = session;
@@ -604,6 +610,7 @@ export class CameraManager {
     this.skipConfigRestart = false;
     this.currentOptions = {};
     this.audioSource = undefined;
+    this.fallbackSettings = undefined;
     this.finishRecorder();
     session.stop();
     this.stopBackends();
@@ -834,7 +841,7 @@ export class CameraManager {
     this.stopBackends();
     this.converter = undefined;
     this.finishRecorder();
-    const settings = this.settings;
+    const settings = this.fallbackSettings ?? this.settings;
     if (settings === undefined) return;
     const options = this.currentOptions;
     const audioSource = this.audioSource;

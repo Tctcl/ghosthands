@@ -48,6 +48,7 @@ describe("friendly camera settings", () => {
     expect(parseFocus(0.5)).toBe(2);
     expect(parseFocus([0.25, 0.75])).toEqual({ x: 0.25, y: 0.75 });
     expect(parseBitrate(16)).toBe(16_000_000);
+    expect(parseBitrate(16_000_000)).toBe(16_000_000);
     expect(parseBitrate("8 Mbps")).toBe(8_000_000);
     expect(parseBitrate("16000000")).toBe(16_000_000);
   });

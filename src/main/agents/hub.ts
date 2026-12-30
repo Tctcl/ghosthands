@@ -2213,7 +2213,7 @@ export class AgentHub {
           throw new AgentError(error instanceof Error ? error.message : String(error));
         }
       }
-      if (options.width !== undefined || options.height !== undefined) {
+      if (options.size === undefined && (options.width !== undefined || options.height !== undefined)) {
         try {
           change = proChangeSchema.parse({
             ...change,

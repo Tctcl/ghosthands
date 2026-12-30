@@ -2366,7 +2366,7 @@ paths:
                   anyOf:
                     - type: number
                       exclusiveMinimum: 0
-                      maximum: 1000
+                      maximum: 200000000
                     - type: string
                       pattern: "^\\d+(?:\\.\\d+)?\\s*(?:kbps|kb\\/s|k|mbps|mb\\/s|mb|m|mbit\\/s|bps|b)?$"
                 locks:
@@ -2639,7 +2639,7 @@ paths:
                   anyOf:
                     - type: number
                       exclusiveMinimum: 0
-                      maximum: 1000
+                      maximum: 200000000
                     - type: string
                       pattern: "^\\d+(?:\\.\\d+)?\\s*(?:kbps|kb\\/s|k|mbps|mb\\/s|mb|m|mbit\\/s|bps|b)?$"
                 locks:

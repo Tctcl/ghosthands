@@ -54,7 +54,7 @@ export const sizeInputSchema = z
 
 export const bitrateInputSchema = z
   .union([
-    z.number().finite().positive().max(1_000),
+    z.number().finite().positive().max(200_000_000),
     z.string().trim().regex(/^\d+(?:\.\d+)?\s*(?:kbps|kb\/s|k|mbps|mb\/s|mb|m|mbit\/s|bps|b)?$/i),
   ])
   .refine((value) => {
@@ -189,7 +189,7 @@ export function parseSize(value: string): { readonly width: number; readonly hei
 export function parseBitrate(value: number | string): number | undefined {
   if (typeof value === "number") {
     if (!Number.isFinite(value) || value <= 0) return undefined;
-    return Math.round(value * 1_000_000);
+    return Math.round(value >= 500_000 ? value : value * 1_000_000);
   }
   const text = value.trim().toLowerCase();
   const match = /^(\d+(?:\.\d+)?)\s*([a-z/]*)$/.exec(text);
@@ -354,7 +354,7 @@ export function describeProSettings(settings: ProSettings, lenses: readonly Lens
   if (measured !== undefined) {
     const measuredLens = lenses.find((item) => item.id === measured.lens);
     lines.push(
-      `Measured: ${measuredLens === undefined ? `lens ${measured.lens}` : lensName(measuredLens, lenses)}, ISO ${Math.round(measured.iso)}, shutter ${measured.shutterNs > 0 ? shutterText(measured.shutterNs) : "unknown"}, f/${trimNumber(measured.aperture, 2)}, focus ${measured.focus > 0 ? `${trimNumber(1 / measured.focus, 2)} m` : "infinity"}, zoom ${trimNumber(measured.zoom, 2)}x, focus ${measured.focusState}.`,
+      `Measured: ${measuredLens === undefined ? `lens ${measured.lens}` : lensName(measuredLens, lenses)}, ISO ${Math.round(measured.iso)}, shutter ${measured.shutterNs > 0 ? shutterText(measured.shutterNs) : "unknown"}, f/${trimNumber(measured.aperture, 2)}, focus ${measured.focus > 0 ? `${trimNumber(1 / measured.focus, 2)} m` : "infinity"}, zoom ${trimNumber(measured.zoom, 2)}x, focus state ${measured.focusState}.`,
     );
   }
   return lines;
