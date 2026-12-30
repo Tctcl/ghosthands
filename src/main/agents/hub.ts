@@ -10,7 +10,14 @@ import {
 } from "../../shared/cursors.js";
 import type { GivenPhones } from "./given-phones.js";
 import type { ListedElement } from "./listed.js";
-import { AndroidDriver, type AndroidSession, type AndroidTree } from "../drivers/android/driver.js";
+import {
+  AndroidDriver,
+  type AndroidCursorEvent,
+  type AndroidHooks,
+  type AndroidScreen,
+  type AndroidSession,
+  type AndroidTree,
+} from "../drivers/android/driver.js";
 import type { AndroidUiSnapshot } from "../drivers/android/deps.js";
 import type { UiTreeElement } from "../drivers/android/nodes.js";
 import { randomUUID } from "node:crypto";
@@ -235,8 +242,6 @@ import {
   AGENT_KEYS,
   linePath,
   plainAsciiLines,
-  scrollGesture,
-  SCROLL_DURATION_MS,
   type AgentKey,
   type ScrollAmount,
   type ScrollDirection,
@@ -687,8 +692,6 @@ const SHOWN_CHECK_MS = 50;
 /** How often go_to looks again at a screen it doesn't know before it gives up. */
 const WALK_LOOKS = 6;
 const WAIT_DEVICE_CHECK_MS = 2_000;
-/** Long presses wait in slices this long so a pause or hold stops them promptly. */
-const LONG_PRESS_SLICE_MS = 100;
 
 /** By session, because several sessions of one named agent share the nickname. */
 function elementKey(sessionId: string, serial: string, display: string = MAIN_DISPLAY): string {
@@ -1142,6 +1145,16 @@ function lostScreen(device: Device): AgentError {
 }
 
 const MAPPED_TOOLS: ReadonlySet<string> = new Set(["tap", "tap_element", "key", "go_to"]);
+/** Tools whose map events come from the Android driver's callbacks. */
+const DRIVER_MAP_TOOLS: ReadonlySet<string> = new Set([
+  "tap",
+  "tap_element",
+  "long_press",
+  "swipe",
+  "scroll",
+  "type_text",
+  "clear_text",
+]);
 const MAX_WALK = 12;
 
 interface ScreenNodes {
@@ -5843,7 +5856,7 @@ export class AgentHub {
         await this.tapPoint(agent, device, activeDisplay, at);
         return device;
       },
-      display === undefined ? undefined : { display },
+      { ...(display === undefined ? {} : { display }), wake: false },
     );
   }
 
@@ -5874,10 +5887,21 @@ export class AgentHub {
           this.uiElements.set(elementKey(agent.id, device.serial, activeDisplay), now.elements);
           throw new AgentError(`The screen changed since your last ui_tree, so nothing was tapped. This is on it now:\n${now.text}`);
         }
-        await this.tapPoint(agent, device, activeDisplay, found, { nodes: now.nodes, size: now.deviceSize });
+        let screen: ScreenNow = { nodes: now.nodes, size: now.deviceSize };
+        const recheck = async (): Promise<{ readonly point: Point; readonly screen: ScreenNow }> => {
+          const fresh = await session.readTree();
+          const again = session.findAgain(elements, index, fresh);
+          if (again === undefined) {
+            this.uiElements.set(elementKey(agent.id, device.serial, activeDisplay), fresh.elements);
+            throw new AgentError(`The screen changed since your last ui_tree, so nothing was tapped. This is on it now:\n${fresh.text}`);
+          }
+          screen = { nodes: fresh.nodes, size: fresh.deviceSize };
+          return { point: again, screen };
+        };
+        await this.tapPoint(agent, device, activeDisplay, found, screen, recheck);
         return device;
       },
-      display === undefined ? undefined : { display },
+      { ...(display === undefined ? {} : { display }), wake: false },
     );
   }
 
@@ -5906,10 +5930,20 @@ export class AgentHub {
             `No element matching ${describeSelector(selector)} was found on ${displayName(device)}. Take a screenshot or call find_element to see what is on screen.`,
           );
         }
-        await this.tapPoint(agent, device, activeDisplay, first.center, { nodes: found.tree.nodes, size: found.tree.deviceSize });
+        const recheck = async (): Promise<{ readonly point: Point; readonly screen: ScreenNow }> => {
+          const again = await session.findElements(selector);
+          const next = again.elements[0];
+          if (next === undefined) {
+            throw new AgentError(
+              `No element matching ${describeSelector(selector)} was found on ${displayName(device)}. Take a screenshot or call find_element to see what is on screen.`,
+            );
+          }
+          return { point: next.center, screen: { nodes: again.tree.nodes, size: again.tree.deviceSize } };
+        };
+        await this.tapPoint(agent, device, activeDisplay, first.center, { nodes: found.tree.nodes, size: found.tree.deviceSize }, recheck);
         return device;
       },
-      display === undefined ? undefined : { display },
+      { ...(display === undefined ? {} : { display }), wake: false },
     );
   }
 
@@ -6284,13 +6318,31 @@ export class AgentHub {
     }
   }
 
-  private async tapPoint(agent: AgentSession, device: Device, display: string, at: Point, known?: ScreenNow): Promise<void> {
-    const p = this.toVideo(device.serial, display, at);
-    const screen = known ?? (await this.quickScreen(device.serial, display));
-    await this.askBeforeTap(agent, device, display, p, screen);
-    this.noteTapForMap(agent, device.serial, display, p, screen);
-    this.cursor(agent, device, display, "tap", [p], 0);
-    await this.tapOnScreen(agent, device, display, p);
+  private async tapPoint(
+    agent: AgentSession,
+    device: Device,
+    display: string,
+    at: Point,
+    known?: ScreenNow,
+    recheck?: () => Promise<{ readonly point: Point; readonly screen?: ScreenNow }>,
+  ): Promise<void> {
+    let point = at;
+    let screen = known ?? (await this.quickScreen(device.serial, display));
+    await this.askBeforeTap(agent, device, display, this.toVideo(device.serial, display, point), screen);
+    if (recheck !== undefined) {
+      const again = await recheck();
+      point = again.point;
+      if (again.screen !== undefined) screen = again.screen;
+    }
+    const session = await this.androidSession(device.serial, display);
+    await session.tapAt(
+      point,
+      this.androidHooks(agent, device, display, {
+        map: true,
+        way: true,
+        ...(screen === undefined ? {} : { screen: { nodes: screen.nodes, size: screen.size } }),
+      }),
+    );
   }
 
   async longPress(
@@ -6307,13 +6359,21 @@ export class AgentHub {
       "long_press",
       { ...at },
       async (device, activeDisplay) => {
+        const screen = await this.quickScreen(device.serial, activeDisplay);
         const p = this.toVideo(device.serial, activeDisplay, at);
-        await this.askBeforeTap(agent, device, activeDisplay, p, await this.quickScreen(device.serial, activeDisplay));
-        this.cursor(agent, device, activeDisplay, "long_press", [p], durationMs);
-        await this.longPressOn(agent, device, activeDisplay, p, durationMs);
+        await this.askBeforeTap(agent, device, activeDisplay, p, screen);
+        const session = await this.androidSession(device.serial, activeDisplay);
+        await session.longPressAt(
+          at,
+          durationMs,
+          this.androidHooks(agent, device, activeDisplay, {
+            map: true,
+            ...(screen === undefined ? {} : { screen: { nodes: screen.nodes, size: screen.size } }),
+          }),
+        );
         return device;
       },
-      display === undefined ? undefined : { display },
+      { ...(display === undefined ? {} : { display }), wake: false },
     );
   }
 
@@ -6333,10 +6393,11 @@ export class AgentHub {
       "swipe",
       args,
       async (device, activeDisplay) => {
-        await this.swipePoints(agent, device, activeDisplay, from, to, durationMs);
+        const session = await this.androidSession(device.serial, activeDisplay);
+        await session.swipeAt(from, to, durationMs, this.androidHooks(agent, device, activeDisplay, { map: true }));
         return device;
       },
-      display === undefined ? undefined : { display },
+      { ...(display === undefined ? {} : { display }), wake: false },
     );
   }
 
@@ -6356,29 +6417,17 @@ export class AgentHub {
       "scroll",
       args,
       async (device, activeDisplay) => {
-        const video = this.sizeOf(device.serial, activeDisplay);
-        if (video === undefined) throw new AgentError("Take a screenshot first, so the screen is open.");
-        const shot = shotSize(video, this.deps.screenshotMaxSide);
-        const { from, to } = scrollGesture(direction, amount, shot, at);
-        await this.swipePoints(agent, device, activeDisplay, from, to, SCROLL_DURATION_MS);
+        const session = await this.androidSession(device.serial, activeDisplay);
+        await session.scroll(
+          direction,
+          amount,
+          at,
+          this.androidHooks(agent, device, activeDisplay, { map: true }),
+        );
         return device;
       },
-      display === undefined ? undefined : { display },
+      { ...(display === undefined ? {} : { display }), wake: false },
     );
-  }
-
-  private async swipePoints(
-    agent: AgentSession,
-    device: Device,
-    display: string,
-    from: Point,
-    to: Point,
-    durationMs: number,
-  ): Promise<void> {
-    const a = this.toVideo(device.serial, display, from);
-    const b = this.toVideo(device.serial, display, to);
-    this.cursor(agent, device, display, "swipe", [a, b], durationMs);
-    await this.swipeOnScreen(agent, device, display, a, b, durationMs);
   }
 
   /** Throws when a running gesture should stop: pause always, user hold only for agents. */
@@ -6403,7 +6452,14 @@ export class AgentHub {
     }
   }
 
-  /** Sends a straight-line swipe, checking pause and holds before every point. */
+  /** A video point as a point in the pixels of the screen's latest picture. */
+  private videoToShot(serial: string, display: string, at: Point): Point {
+    const video = this.sizeOf(serial, display);
+    if (video === undefined) throw new AgentError("Take a screenshot first, so the screen is open.");
+    return mapPoint(at, video, shotSize(video, this.deps.screenshotMaxSide));
+  }
+
+  /** Sends a straight-line swipe in video pixels, checking pause and holds before every point. */
   private async swipeOnScreen(
     agent: AgentSession,
     device: Device,
@@ -6413,53 +6469,30 @@ export class AgentHub {
     durationMs: number,
     check: () => void = () => this.assertGestureAllowed(agent, device),
   ): Promise<void> {
-    const path = linePath(from, to, durationMs);
-    let elapsed = 0;
-    let downAt: Point | undefined;
-    try {
-      for (const [i, point] of path.entries()) {
-        await this.sleep(point.at - elapsed);
-        elapsed = point.at;
-        check();
-        const action = i === 0 ? "down" : i === path.length - 1 ? "up" : "move";
-        this.sendInput(device.serial, display, {
-          kind: "touch",
-          action,
-          x: point.x,
-          y: point.y,
-          pointerId: agent.slot,
-        });
-        downAt = action === "up" ? undefined : { x: point.x, y: point.y };
-      }
-    } catch (error) {
-      if (downAt !== undefined) this.liftTouch(device.serial, display, downAt, agent.slot);
-      throw error;
-    }
+    const session = await this.androidSession(device.serial, display);
+    await session.swipeAt(
+      this.videoToShot(device.serial, display, from),
+      this.videoToShot(device.serial, display, to),
+      durationMs,
+      this.androidHooks(agent, device, display, { cursor: false, check }),
+    );
   }
 
-  /** Sends a tap with pause and hold checks, lifting the finger if anything fails. */
+  /** Sends a tap in video pixels with pause and hold checks, lifting the finger if anything fails. */
   private async tapOnScreen(
     agent: AgentSession,
     device: Device,
     display: string,
     at: Point,
   ): Promise<void> {
-    let downAt: Point | undefined;
-    try {
-      this.assertGestureAllowed(agent, device);
-      this.sendInput(device.serial, display, { kind: "touch", action: "down", ...at, pointerId: agent.slot });
-      downAt = at;
-      await this.sleep(50);
-      this.assertGestureAllowed(agent, device);
-      this.sendInput(device.serial, display, { kind: "touch", action: "up", ...at, pointerId: agent.slot });
-      downAt = undefined;
-    } catch (error) {
-      if (downAt !== undefined) this.liftTouch(device.serial, display, downAt, agent.slot);
-      throw error;
-    }
+    const session = await this.androidSession(device.serial, display);
+    await session.tapAt(
+      this.videoToShot(device.serial, display, at),
+      this.androidHooks(agent, device, display, { cursor: false }),
+    );
   }
 
-  /** Holds a press in short slices so a pause or hold stops it within about 100 ms. */
+  /** Holds a press in video pixels in short slices so a pause or hold stops it within about 100 ms. */
   private async longPressOn(
     agent: AgentSession,
     device: Device,
@@ -6467,24 +6500,12 @@ export class AgentHub {
     at: Point,
     durationMs: number,
   ): Promise<void> {
-    let downAt: Point | undefined;
-    try {
-      this.assertGestureAllowed(agent, device);
-      this.sendInput(device.serial, display, { kind: "touch", action: "down", ...at, pointerId: agent.slot });
-      downAt = at;
-      let waited = 0;
-      while (waited < durationMs) {
-        const slice = Math.min(LONG_PRESS_SLICE_MS, durationMs - waited);
-        await this.sleep(slice);
-        waited += slice;
-        this.assertGestureAllowed(agent, device);
-      }
-      this.sendInput(device.serial, display, { kind: "touch", action: "up", ...at, pointerId: agent.slot });
-      downAt = undefined;
-    } catch (error) {
-      if (downAt !== undefined) this.liftTouch(device.serial, display, downAt, agent.slot);
-      throw error;
-    }
+    const session = await this.androidSession(device.serial, display);
+    await session.longPressAt(
+      this.videoToShot(device.serial, display, at),
+      durationMs,
+      this.androidHooks(agent, device, display, { cursor: false }),
+    );
   }
 
   /**
@@ -6957,8 +6978,10 @@ export class AgentHub {
     const device = await this.resolveDevice(serial, agent);
     const display = this.resolveDisplay(device.serial, options?.display);
     if (capability === "control") this.assertControlAvailable(agent, device);
-    if (capability === "control" && (tool === "scroll" || tool === "swipe")) this.mapRecorder?.scrolled(device.serial);
-    else if (capability === "control" && !MAPPED_TOOLS.has(tool)) this.mapRecorder?.interrupt(device.serial);
+    if (capability === "control" && !DRIVER_MAP_TOOLS.has(tool)) {
+      if (tool === "scroll" || tool === "swipe") this.mapRecorder?.scrolled(device.serial);
+      else if (!MAPPED_TOOLS.has(tool)) this.mapRecorder?.interrupt(device.serial);
+    }
     let ok = false;
     // Set once input is about to go out to a running screen.
     let sending = false;
@@ -7133,11 +7156,15 @@ export class AgentHub {
    * Remembers what the next tap or Back starts from, so the map can learn where it leads. Only
    * while the helper runs anyway: without it a read takes seconds, and that's not worth it.
    */
-  private noteTapForMap(agent: AgentSession, serial: string, display: string, at: Point, screen: ScreenNow | undefined): void {
+  private noteTapForMap(serial: string, display: string, at: Point, screen: AndroidScreen | undefined): void {
     const video = this.sizeOf(serial, display);
     const learn = display === MAIN_DISPLAY && this.deps.reader?.running?.(serial) === true;
     if (!learn || screen === undefined || video === undefined) this.mapRecorder?.interrupt(serial);
     else this.mapRecorder?.before(serial, screen.nodes, toDevicePoint(at, video, screen.size));
+  }
+
+  private noteTapForWay(agent: AgentSession, serial: string, display: string, at: Point, screen: AndroidScreen | undefined): void {
+    const video = this.sizeOf(serial, display);
     if (this.wayRecorder?.has(agent.id, serial) !== true) return;
     if (display !== MAIN_DISPLAY) {
       this.wayRecorder.markUnlearnable(agent.id, serial, "It acted on another screen while a way was being learned.");
@@ -7152,6 +7179,56 @@ export class AgentHub {
     const read = this.mapRecorder !== undefined && display === MAIN_DISPLAY && this.deps.reader?.running?.(serial) === true ? await this.quickScreen(serial, display) : undefined;
     if (read === undefined) this.mapRecorder?.interrupt(serial);
     else this.mapRecorder?.before(serial, read.nodes, "back");
+  }
+
+  /** The callbacks the driver uses for cursors, map learning and way learning. */
+  private androidHooks(
+    agent: AgentSession,
+    device: Device,
+    display: string,
+    options: {
+      readonly screen?: AndroidScreen;
+      readonly cursor?: boolean;
+      readonly map?: boolean;
+      readonly way?: boolean;
+      readonly check?: () => void;
+      readonly label?: string;
+    } = {},
+  ): AndroidHooks {
+    const screen = options.screen;
+    return {
+      pointerId: agent.slot,
+      check: options.check ?? (() => this.assertGestureAllowed(agent, device)),
+      ...(options.cursor === false
+        ? {}
+        : {
+            cursor: (event: AndroidCursorEvent) =>
+              this.cursor(agent, device, display, event.kind, [...event.points], event.durationMs, event.label),
+          }),
+      ...(options.map === true
+        ? {
+            map: {
+              beforeTap: (atScreen: AndroidScreen | undefined, point: Point) =>
+                this.noteTapForMap(device.serial, display, point, atScreen),
+              beforeBack: async () => {
+                await this.noteBackForMap(device.serial, display);
+              },
+              scrolled: () => this.mapRecorder?.scrolled(device.serial),
+              interrupt: () => this.mapRecorder?.interrupt(device.serial),
+            },
+          }
+        : {}),
+      ...(options.way === true
+        ? {
+            way: {
+              tap: (atScreen: AndroidScreen | undefined, point: Point) =>
+                this.noteTapForWay(agent, device.serial, display, point, atScreen),
+            },
+          }
+        : {}),
+      ...(screen === undefined ? {} : { screen }),
+      ...(options.label === undefined ? {} : { label: options.label }),
+    };
   }
 
   /** One read by the helper. A web page that is only starting to list its elements gets a second look. */
