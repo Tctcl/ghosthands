@@ -14,10 +14,15 @@ export function browserNumber(browser: Pick<OpenBrowser, "name">): string {
   return match?.[1] ?? browser.name;
 }
 
+/** A website name without "www.", as the dock and panel title show it. */
+export function shortSiteName(site: string): string {
+  return site.replace(/^www\./i, "");
+}
+
 export interface BrowserLabel {
   /** What the dock, the header and the activity list call it: the site, or "Empty browser". */
   readonly display: string;
-  /** The tooltip keeps the browser number, and the site when it has one. */
+  /** The tooltip keeps the browser number, and the full site when it has one. */
   readonly tooltip: string;
   readonly site: string | undefined;
 }
@@ -28,11 +33,15 @@ export function browserLabel(
   allBrowsers: readonly Pick<OpenBrowser, "name" | "own" | "site" | "tabs">[],
 ): BrowserLabel {
   const site = browserSite(browser);
-  const base = site ?? (browser.own === undefined ? "Empty browser" : `${browser.own === "edge" ? "Edge" : browser.own === "firefox" ? "Firefox" : "Chrome"} tab`);
+  const short = site === undefined ? undefined : shortSiteName(site);
+  const base = short ?? (browser.own === undefined ? "Empty browser" : `${browser.own === "edge" ? "Edge" : browser.own === "firefox" ? "Firefox" : "Chrome"} tab`);
   const sameSite =
-    site === undefined
+    short === undefined
       ? false
-      : allBrowsers.filter((other) => browserSite(other) === site).length > 1;
+      : allBrowsers.filter((other) => {
+          const otherSite = browserSite(other);
+          return otherSite !== undefined && shortSiteName(otherSite) === short;
+        }).length > 1;
   const display = sameSite ? `${base} (${browserNumber(browser)})` : base;
   return {
     display,

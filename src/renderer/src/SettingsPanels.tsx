@@ -67,7 +67,6 @@ export function GeneralSettings({
 }) {
   return (
     <div className="settings-section">
-      <p className="body muted">Appearance and motion.</p>
       <div className="settings-card">
         <h3 className="label">Theme</h3>
         <div className="segmented" role="group" aria-label="Theme">
@@ -190,10 +189,7 @@ export function AdbSettingsCard({ adbError }: { adbError: string | undefined }) 
       {adbSetupMissing(adbInfo, adbError) && (
         <AdbSetup error={adbError ?? adbInfo?.error} onDownloaded={() => void loadAdbInfo()} />
       )}
-      <p className="small muted">
-        Connecting phones lives in the Connect wizard. It has the wired steps, Wi-Fi pairing and a link back to these adb
-        details under Advanced options.
-      </p>
+      <p className="small muted">To connect another phone, press Connect.</p>
     </div>
   );
 }
@@ -1009,7 +1005,7 @@ export function AboutSettings() {
     <div className="settings-section">
       <div className="settings-card about-card">
         <h3 className="heading">Ghosthands</h3>
-        <p className="body">Use, automate and play connected devices from your PC. See every touch.</p>
+        <p className="body">Hands for AI agents on your phone, browser and PC. You see every touch.</p>
         <p className="body">{FIRST_RUN_TEXT}</p>
         <p className="small muted">
           Version {packageInfo.version}. Licensed under the MIT License. Fonts: Bricolage Grotesque, Geist and Geist Mono

@@ -127,7 +127,7 @@
 .fr-run-header-sub {
   flex: none;
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 11px;
   line-height: 14px;
   color: var(--muted);
   white-space: nowrap;
@@ -174,7 +174,7 @@
 
 .fr-label {
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 11px;
   line-height: 14px;
   font-weight: 600;
   letter-spacing: 0.06em;
@@ -192,7 +192,7 @@
   background: var(--raised);
   color: var(--ink);
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 11px;
   line-height: 14px;
   font-weight: 600;
   white-space: nowrap;
@@ -419,8 +419,6 @@
   padding: 1px;
   overflow-y: auto;
   overflow-x: hidden;
-  scrollbar-width: thin;
-  scrollbar-color: var(--line) transparent;
 }
 
 .fr-run-item {
@@ -465,7 +463,7 @@
   width: 100%;
   min-width: 0;
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 11px;
   line-height: 13px;
   color: var(--muted);
   overflow: hidden;
@@ -488,7 +486,7 @@
   padding: 1px 6px;
   border-radius: var(--radius-pill);
   font-family: var(--font-mono);
-  font-size: 9.5px;
+  font-size: 11px;
   line-height: 14px;
   white-space: nowrap;
 }
@@ -515,7 +513,7 @@
   min-width: 0;
   color: var(--muted);
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 11px;
   line-height: 14px;
   overflow-wrap: normal;
 }
@@ -549,7 +547,7 @@
   gap: 5px;
   min-width: 0;
   color: var(--muted);
-  font-size: 10px;
+  font-size: 11px;
   line-height: 14px;
 }
 
@@ -634,7 +632,7 @@
 
 .fr-always-title {
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 11px;
   line-height: 14px;
   font-weight: 600;
   letter-spacing: 0.05em;
@@ -646,7 +644,7 @@
 .fr-always-note {
   margin: 0;
   color: var(--muted);
-  font-size: 10.5px;
+  font-size: 11px;
   line-height: 15px;
 }
 
@@ -663,7 +661,7 @@
   border-radius: var(--radius-pill);
   background: var(--wash);
   color: var(--ink);
-  font-size: 10.5px;
+  font-size: 11px;
   line-height: 15px;
   white-space: nowrap;
 }
@@ -691,7 +689,7 @@
   border: 0;
   background: transparent;
   color: var(--muted);
-  font-size: 10px;
+  font-size: 11px;
 }
 
 .fr-always-compact .fr-always-chip + .fr-always-chip::before {
@@ -777,7 +775,7 @@
   margin-bottom: 4px;
   color: var(--muted);
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 11px;
   line-height: 13px;
   letter-spacing: 0.02em;
   text-align: center;
@@ -968,14 +966,14 @@
   background: var(--marker-color);
   color: var(--marker-contrast);
   font-family: var(--font-mono);
-  font-size: 9px;
+  font-size: 11px;
   line-height: 12px;
   font-weight: 700;
   white-space: nowrap;
 }
 
 .fr-marker.is-highlighted .fr-marker-tag {
-  font-size: 9.5px;
+  font-size: 11px;
   line-height: 13px;
 }
 
@@ -990,8 +988,6 @@
   padding: 10px 12px 16px;
   overflow-y: auto;
   overflow-x: hidden;
-  scrollbar-width: thin;
-  scrollbar-color: var(--line) transparent;
 }
 
 .fr-old-warning {
@@ -1009,7 +1005,7 @@
 
 .fr-old-warning-title {
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 11px;
   line-height: 14px;
   font-weight: 700;
   letter-spacing: 0.05em;
@@ -1034,7 +1030,7 @@
 .fr-detail-h {
   margin: 3px 0 0;
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 11px;
   line-height: 14px;
   font-weight: 600;
   letter-spacing: 0.06em;
@@ -1064,7 +1060,7 @@
 .fr-fact-k {
   display: block;
   font-family: var(--font-mono);
-  font-size: 9px;
+  font-size: 11px;
   line-height: 12px;
   letter-spacing: 0.05em;
   text-transform: uppercase;
@@ -1103,7 +1099,7 @@
 
 .fr-verdict small {
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 600;
   color: var(--muted);
   letter-spacing: 0.04em;
@@ -1167,7 +1163,7 @@ button.fr-choice-row:focus-visible,
   background: var(--wash-2);
   color: var(--ink);
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 600;
 }
 
@@ -1193,7 +1189,7 @@ button.fr-choice-row:focus-visible,
   background: color-mix(in srgb, var(--ecto) 22%, var(--surface));
   color: var(--ink);
   font-family: var(--font-mono);
-  font-size: 9.5px;
+  font-size: 11px;
   line-height: 13px;
   font-weight: 600;
 }
@@ -1226,7 +1222,7 @@ button.fr-choice-row:focus-visible .fr-choice-mark,
 
 .fr-left-out-title {
   font-family: var(--font-mono);
-  font-size: 9.5px;
+  font-size: 11px;
   line-height: 13px;
   font-weight: 600;
   letter-spacing: 0.06em;
@@ -1284,7 +1280,7 @@ button.fr-choice-row:focus-visible .fr-choice-mark,
   align-items: center;
   justify-content: space-between;
   gap: 6px;
-  font-size: 10.5px;
+  font-size: 11px;
   line-height: 15px;
   color: var(--muted);
 }
@@ -1332,7 +1328,7 @@ button.fr-choice-row:focus-visible .fr-choice-mark,
 .fr-prob-choice .fr-choice-num {
   min-width: 20px;
   height: 16px;
-  font-size: 9.5px;
+  font-size: 11px;
 }
 
 .fr-prob-row.is-pick .fr-choice-num {
@@ -1386,7 +1382,7 @@ button.fr-choice-row:focus-visible .fr-choice-mark,
 
 .fr-prob-pct {
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: 11px;
   text-align: right;
   color: var(--ink);
   font-variant-numeric: tabular-nums;
@@ -1426,7 +1422,7 @@ button.fr-choice-row:focus-visible .fr-choice-mark,
   background: var(--raised);
   color: var(--ink);
   font-family: var(--font-mono);
-  font-size: 9.5px;
+  font-size: 11px;
   line-height: 13px;
   font-weight: 600;
   letter-spacing: 0.05em;
@@ -1510,7 +1506,7 @@ button.fr-choice-row:focus-visible .fr-choice-mark,
 
 .fr-crumb-meta {
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: 11px;
   line-height: 15px;
   color: var(--muted);
 }
@@ -1554,7 +1550,7 @@ button.fr-choice-row:focus-visible .fr-choice-mark,
 
 .fr-stale-tag {
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 11px;
   line-height: 14px;
   font-weight: 600;
   letter-spacing: 0.06em;
@@ -1632,7 +1628,7 @@ button.fr-choice-row:focus-visible .fr-choice-mark,
   gap: 6px;
   margin: 0;
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 11px;
   line-height: 14px;
   font-weight: 600;
   letter-spacing: 0.07em;
@@ -1654,7 +1650,7 @@ button.fr-choice-row:focus-visible .fr-choice-mark,
   border-radius: var(--radius-pill);
   color: var(--muted);
   font-family: var(--font-mono);
-  font-size: 9px;
+  font-size: 11px;
   line-height: 13px;
   font-weight: 600;
   letter-spacing: 0.04em;
@@ -1674,8 +1670,6 @@ button.fr-choice-row:focus-visible .fr-choice-mark,
   color: var(--ink);
   overflow-y: auto;
   overflow-x: hidden;
-  scrollbar-width: thin;
-  scrollbar-color: var(--line) transparent;
 }
 
 .fr-section-body p {
@@ -1686,7 +1680,7 @@ button.fr-choice-row:focus-visible .fr-choice-mark,
 .fr-meta-line {
   margin: 0;
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: 11px;
   line-height: 15px;
   color: var(--muted);
 }
@@ -1722,7 +1716,7 @@ button.fr-choice-row:focus-visible .fr-choice-mark,
 
 .fr-goal-check-label {
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 11px;
   line-height: 14px;
   font-weight: 600;
   letter-spacing: 0.05em;
@@ -1787,7 +1781,7 @@ button.fr-choice-row:focus-visible .fr-choice-mark,
 .fr-choice .fr-choice-num {
   height: 16px;
   min-width: 20px;
-  font-size: 9.5px;
+  font-size: 11px;
 }
 
 .fr-choice.picked .fr-choice-num {
@@ -1804,7 +1798,7 @@ button.fr-choice-row:focus-visible .fr-choice-mark,
 
 .fr-choice .fr-choice-tag {
   padding: 1px 5px;
-  font-size: 9px;
+  font-size: 11px;
 }
 
 .fr-left-out-list {
@@ -1834,7 +1828,7 @@ button.fr-choice-row:focus-visible .fr-choice-mark,
   background: var(--raised);
   color: var(--muted);
   font-family: var(--font-mono);
-  font-size: 9.5px;
+  font-size: 11px;
   line-height: 13px;
   white-space: nowrap;
 }
@@ -1886,7 +1880,7 @@ button.fr-choice-row:focus-visible .fr-choice-mark,
 
 .fr-pick-needs {
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: 11px;
   line-height: 15px;
   color: var(--muted);
 }
@@ -1896,7 +1890,7 @@ button.fr-choice-row:focus-visible .fr-choice-mark,
   height: 15px;
   margin: 3px 0 2px;
   font-family: var(--font-mono);
-  font-size: 9.5px;
+  font-size: 11px;
   line-height: 13px;
   color: var(--muted);
 }
@@ -1947,7 +1941,7 @@ button.fr-choice-row:focus-visible .fr-choice-mark,
 .fr-pick-row-top .fr-choice-num {
   height: 16px;
   min-width: 20px;
-  font-size: 9.5px;
+  font-size: 11px;
 }
 
 .fr-pick-text {
@@ -1965,7 +1959,7 @@ button.fr-choice-row:focus-visible .fr-choice-mark,
 .fr-pick-pct {
   flex: none;
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: 11px;
   line-height: 14px;
   font-weight: 600;
   color: var(--ink);
@@ -1982,7 +1976,7 @@ button.fr-choice-row:focus-visible .fr-choice-mark,
   background: var(--ecto);
   color: var(--on-ecto);
   font-family: var(--font-mono);
-  font-size: 9px;
+  font-size: 11px;
   line-height: 13px;
   font-weight: 600;
 }
@@ -2015,7 +2009,7 @@ button.fr-choice-row:focus-visible .fr-choice-mark,
 .fr-tap-line {
   margin: 0;
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: 11px;
   line-height: 15px;
   color: var(--muted);
 }
@@ -2119,7 +2113,7 @@ button.fr-choice-row:focus-visible .fr-choice-mark,
 
 .fr-hint {
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 11px;
   color: var(--muted);
   white-space: nowrap;
 }
@@ -2160,7 +2154,7 @@ button.fr-choice-row:focus-visible .fr-choice-mark,
   display: flex;
   align-items: center;
   font-family: var(--font-mono);
-  font-size: 9px;
+  font-size: 11px;
   line-height: 12px;
   letter-spacing: 0.07em;
   text-transform: uppercase;
@@ -2198,7 +2192,7 @@ button.fr-choice-row:focus-visible .fr-choice-mark,
   margin-left: auto;
   color: var(--muted);
   font-family: var(--font-mono);
-  font-size: 9px;
+  font-size: 11px;
   line-height: 12px;
   white-space: nowrap;
 }
@@ -2216,8 +2210,6 @@ button.fr-choice-row:focus-visible .fr-choice-mark,
   overflow-x: auto;
   overflow-y: hidden;
   padding-bottom: 2px;
-  scrollbar-width: thin;
-  scrollbar-color: var(--line) transparent;
 }
 
 .fr-timeline-inner {
@@ -2244,7 +2236,7 @@ button.fr-choice-row:focus-visible .fr-choice-mark,
   white-space: nowrap;
   overflow: hidden;
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 11px;
   line-height: 16px;
   font-weight: 500;
   color: var(--ink);
@@ -2309,7 +2301,7 @@ button.fr-choice-row:focus-visible .fr-choice-mark,
   top: 1px;
   transform: translateX(-50%);
   font-family: var(--font-mono);
-  font-size: 9.5px;
+  font-size: 11px;
   line-height: 12px;
   color: var(--muted);
   white-space: nowrap;
@@ -2402,7 +2394,7 @@ button.fr-choice-row:focus-visible .fr-choice-mark,
   border-radius: var(--radius-sm);
   color: var(--on-agent);
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 11px;
   line-height: 18px;
   font-weight: 600;
   text-align: left;
@@ -2553,7 +2545,7 @@ button.fr-choice-row:focus-visible .fr-choice-mark,
 .fr-zoom-level {
   min-width: 38px;
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 11px;
   color: var(--muted);
   text-align: center;
 }
@@ -2579,7 +2571,7 @@ button.fr-choice-row:focus-visible .fr-choice-mark,
   background: var(--on-lantern);
   color: var(--lantern);
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 11px;
   line-height: 14px;
   font-weight: 700;
   letter-spacing: 0.05em;
@@ -2716,7 +2708,7 @@ button.fr-choice-row:focus-visible .fr-choice-mark,
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
-  font-size: 10.5px;
+  font-size: 11px;
   line-height: 13px;
   color: var(--muted);
   overflow-wrap: anywhere;
@@ -2730,7 +2722,7 @@ button.fr-choice-row:focus-visible .fr-choice-mark,
   border-radius: var(--radius-sm);
   background: var(--wash);
   color: var(--ink);
-  font-size: 10.5px;
+  font-size: 11px;
   line-height: 14px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
@@ -2817,7 +2809,7 @@ button.fr-choice-row:focus-visible .fr-choice-mark,
   border-radius: var(--radius-pill);
   background: var(--glass);
   color: var(--muted);
-  font-size: 10px;
+  font-size: 11px;
   pointer-events: none;
 }
 
@@ -2901,7 +2893,7 @@ button.fr-choice-row:focus-visible .fr-choice-mark,
   background: var(--wash);
   color: var(--muted);
   font-family: var(--font-mono);
-  font-size: 9.5px;
+  font-size: 11px;
   line-height: 14px;
   font-weight: 600;
   white-space: nowrap;
@@ -2998,7 +2990,7 @@ button.fr-choice-row:focus-visible .fr-choice-mark,
   margin-left: 4px;
   color: var(--muted);
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: 11px;
   line-height: 15px;
   white-space: nowrap;
 }
@@ -3045,7 +3037,7 @@ button.fr-choice-row:focus-visible .fr-choice-mark,
   white-space: nowrap;
   color: var(--muted);
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 11px;
   line-height: 13px;
   letter-spacing: 0.03em;
   text-transform: uppercase;
@@ -3058,7 +3050,7 @@ button.fr-choice-row:focus-visible .fr-choice-mark,
   background: var(--lantern);
   color: var(--on-lantern);
   font-family: var(--font-mono);
-  font-size: 9px;
+  font-size: 11px;
   line-height: 13px;
   font-weight: 700;
   letter-spacing: 0.03em;
@@ -3107,8 +3099,6 @@ button.fr-choice-row:focus-visible .fr-choice-mark,
   padding: 12px var(--space-4);
   overflow-y: auto;
   background: var(--ground);
-  scrollbar-width: thin;
-  scrollbar-color: var(--line) transparent;
 }
 
 .fr-compare-inner {
@@ -3293,7 +3283,7 @@ button.fr-choice-row:focus-visible .fr-choice-mark,
   margin-left: 6px;
   color: var(--muted);
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 400;
 }
 
@@ -3337,7 +3327,7 @@ button.fr-choice-row:focus-visible .fr-choice-mark,
   background: var(--lantern);
   color: var(--on-lantern);
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 11px;
   line-height: 14px;
   font-weight: 700;
   white-space: nowrap;
@@ -3429,7 +3419,7 @@ button.fr-choice-row:focus-visible .fr-choice-mark,
 .fr-compare-picture figcaption {
   color: var(--muted);
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 11px;
   line-height: 14px;
   text-align: center;
 }
@@ -3696,12 +3686,12 @@ button.fr-choice-row:focus-visible .fr-choice-mark,
     left: 7px;
     top: -6px;
     padding: 0 3px;
-    font-size: 8px;
+    font-size: 11px;
     line-height: 11px;
   }
 
   .fr-marker.is-highlighted .fr-marker-tag {
-    font-size: 8.5px;
+    font-size: 11px;
     line-height: 12px;
   }
 

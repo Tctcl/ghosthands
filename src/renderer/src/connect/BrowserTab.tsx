@@ -59,7 +59,7 @@ export function BrowserTab({
         <p className="small muted">Starts with nobody signed in and forgets everything.</p>
       </div>
       <SavedBrowserSessionsCard />
-      <OwnBrowsersCard connect />
+      <OwnBrowsersCard />
     </div>
   );
 }

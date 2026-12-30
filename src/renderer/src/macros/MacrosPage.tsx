@@ -347,6 +347,35 @@ export function MacrosPage({
           </p>
         )}
 
+        {macros.macros.length === 0 ? (
+          <div className="ma-empty-state">
+            <span className="ma-empty-icon" aria-hidden="true">
+              <Icon name="macro" size="sm" />
+            </span>
+            <p className="ma-empty-sentence">No macros saved yet. Record steps once, then run them on any phone or on a schedule.</p>
+            <div className="ma-actions ma-empty-actions">
+              <button
+                type="button"
+                className="btn primary"
+                disabled={readyDevices.length === 0}
+                title={
+                  readyDevices.length === 0
+                    ? "Connect an Android phone with USB debugging on to record a macro."
+                    : "Record taps, swipes and typing on a phone screen."
+                }
+                onClick={openRecorder}
+              >
+                Record a macro
+              </button>
+              <button type="button" className="btn" onClick={() => void importMacro()}>
+                Import
+              </button>
+            </div>
+            {readyDevices.length === 0 && (
+              <p className="ma-empty-note">Recording needs a connected phone. Connect an Android phone with USB debugging on.</p>
+            )}
+          </div>
+        ) : (
         <div className="ma-layout">
           <div className="ma-column">
             <div className="ma-section-head">
@@ -371,12 +400,7 @@ export function MacrosPage({
               </div>
             </div>
 
-            {macros.macros.length === 0 ? (
-              <div className="ma-empty">
-                <strong>No macros saved yet</strong>
-                <span>Press Record a macro, pick a phone and use its screen to capture a sequence of steps.</span>
-              </div>
-            ) : (
+            {macros.macros.length === 0 ? null : (
               <ul className="ma-list" aria-label="Macros">
                 {macros.macros.map((macro) => {
                   const selected = macro.id === selectedMacro?.id;
@@ -667,6 +691,7 @@ export function MacrosPage({
 
           </div>
         </div>
+        )}
       </div>
 
       {recorderOpen && (
@@ -784,10 +809,7 @@ export function MacrosPage({
                       Discard
                     </button>
                   </div>
-                  <p className="ma-hint">
-                    Each step stores the element under your finger when a UI tree is available, with the position as a
-                    fallback.
-                  </p>
+                  <p className="ma-hint">Each step remembers what you touched, so it still works if the screen moves.</p>
                 </div>
               </div>
             )}

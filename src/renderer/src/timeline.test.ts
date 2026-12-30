@@ -6,7 +6,9 @@ import {
   filterTimeline,
   foldRepeats,
   formatTimelineTime,
+  groupTimelineReads,
   mergeTimeline,
+  pageReadAddress,
   plainAddress,
   readableAction,
   timelineActorLabel,
@@ -40,6 +42,61 @@ describe("folding repeats", () => {
   it("keeps other agents, other phones, failures and pictures apart", () => {
     const rows = foldRepeats([tap(6), tap(5, { agentName: "claude" }), tap(4), tap(3, { serial: "SERIAL2" }), tap(2, { ok: false }), tap(1, { hasPicture: true }), tap(0, { hasPicture: true })]);
     expect(rows.map((row) => row.times)).toEqual([1, 1, 1, 1, 1, 1, 1]);
+  });
+});
+
+describe("grouping page reads", () => {
+  const base = {
+    agentName: "claude-code",
+    time: "2026-12-21T09:41:00.000Z",
+    serial: "browser-1",
+    tool: "browser_act",
+    ok: true,
+  };
+  const read = (address: string, index: number) =>
+    entry({ ...base, time: `2026-12-21T09:41:0${index}.000Z`, summary: `read ${address}` });
+
+  it("reads one page in plain words without the scheme and keeps the full address in the tooltip", () => {
+    const one = read("https://www.example.com/shop", 0);
+    expect(pageReadAddress(one)).toBe("https://www.example.com/shop");
+    expect(readableAction(one)).toBe("Read example.com/shop");
+    expect(activityTooltip(one)).toBe("https://www.example.com/shop");
+  });
+
+  it("groups five reads from one call into one row with each site and full tooltips", () => {
+    const rows = foldRepeats([
+      read("https://www.example.com/a", 5),
+      read("https://shop.example.org/b", 4),
+      read("https://third.example.net/", 3),
+      read("https://fourth.example.com/x", 2),
+      read("https://fifth.example.com/y?q=1", 1),
+    ]);
+    const groups = groupTimelineReads(rows);
+    expect(groups).toHaveLength(1);
+    const group = groups[0];
+    expect(group?.kind).toBe("reads");
+    if (group?.kind !== "reads") return;
+    expect(group.pages).toBe(5);
+    expect(group.addresses).toEqual([
+      "example.com/a",
+      "shop.example.org/b",
+      "third.example.net",
+      "fourth.example.com/x",
+      "fifth.example.com/y?q=1",
+    ]);
+    expect(group.fullAddresses[0]).toBe("https://www.example.com/a");
+    expect(group.rows).toHaveLength(5);
+  });
+
+  it("keeps other actions between reads as their own rows", () => {
+    const rows = foldRepeats([
+      read("https://example.com/a", 3),
+      read("https://example.com/b", 2),
+      entry({ ...base, time: "2026-12-21T09:41:01.500Z", summary: "goto https://example.com/c" }),
+      read("https://example.com/d", 0),
+    ]);
+    const groups = groupTimelineReads(rows);
+    expect(groups.map((group) => group.kind)).toEqual(["reads", "row", "row"]);
   });
 });
 

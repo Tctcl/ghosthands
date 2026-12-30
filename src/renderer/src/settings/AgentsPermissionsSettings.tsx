@@ -13,11 +13,11 @@ import { AgentClients } from "../AgentClients";
 import { McpServerSection, capabilityWords, presenceText } from "../AgentSections";
 import { LevelControl, AgentControlDetails, OwnPhoneControl, AgentPauseButton, StoredAgentControls } from "../agentcontrols";
 import { Icon } from "../Icons";
+import { FoldCard } from "../FoldCard";
 import { OwnBrowsersCard } from "../OwnBrowsersCard";
 import { SavedBrowserSessionsCard, ScriptApiSettings } from "../SettingsPanels";
 import type { AgentsView } from "../useAgents";
 import { DeviceIconGlyph } from "./DeviceIcon";
-import { HelpersYoloSetting } from "./HelpersYoloSetting";
 import type { DeviceLooksView } from "./useDeviceLooks";
 
 const CAPABILITY_ORDER: readonly AgentCapability[] = [
@@ -181,7 +181,6 @@ export function AgentsPermissionsSettings({
   const [copied, setCopied] = useState<string>();
   const [message, setMessage] = useState<string>();
   const [actionError, setActionError] = useState<string>();
-  const [helpersYoloBusy, setHelpersYoloBusy] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -221,21 +220,6 @@ export function AgentsPermissionsSettings({
       setActionError(errorText(cause));
     }
   }, []);
-
-  const setHelpersInYolo = async (on: boolean): Promise<void> => {
-    if (helpersYoloBusy) return;
-    setHelpersYoloBusy(true);
-    setActionError(undefined);
-    setMessage(undefined);
-    try {
-      await window.ghosthands.setHelpersInYolo(on);
-      setMessage(on ? "Agents in YOLO may now use helpers they write." : "Helpers allowed by YOLO wait for your OK again.");
-    } catch (cause) {
-      setActionError(errorText(cause));
-    } finally {
-      setHelpersYoloBusy(false);
-    }
-  };
 
   const copyNamed = async (id: string): Promise<void> => {
     try {
@@ -379,6 +363,7 @@ export function AgentsPermissionsSettings({
 
   return (
     <div className="settings-section agents-settings">
+      <h3 className="label">Outside agents</h3>
       <div className="settings-action-row">
         <p className="small muted">
           Agents connect over MCP with their own token. Under Questions you choose how often each token's agents
@@ -701,26 +686,14 @@ export function AgentsPermissionsSettings({
         grants; click one to ask again next time.
       </p>
 
-      <details className="settings-card settings-disclosure">
-        <summary>
-          <h3 className="label">MCP server and supported clients</h3>
-        </summary>
+      <FoldCard title="MCP server and supported clients">
         <McpServerSection state={state} />
         <AgentClients />
-      </details>
+      </FoldCard>
 
-      <details className="settings-card settings-disclosure">
-        <summary>
-          <h3 className="label">Script API and SDKs</h3>
-        </summary>
+      <FoldCard title="Script API and SDKs">
         <ScriptApiSettings port={state?.port} />
-      </details>
-
-      <HelpersYoloSetting
-        checked={state?.levels?.helpersInYolo === true}
-        disabled={state === undefined || helpersYoloBusy}
-        onChange={(on) => void setHelpersInYolo(on)}
-      />
+      </FoldCard>
 
       <div className="settings-card">
         <h3 className="label">Permission model</h3>

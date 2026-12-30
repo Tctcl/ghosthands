@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { OpenBrowser } from "../../shared/browsers.js";
-import { browserLabel, browserNumber, browserSite } from "./browserLabel";
+import { browserLabel, browserNumber, browserSite, shortSiteName } from "./browserLabel";
 
 function browser(name: string, site: string | undefined): Pick<OpenBrowser, "name" | "own" | "site" | "tabs"> {
   return { name, ...(site === undefined ? {} : { site }) };
@@ -28,6 +28,17 @@ describe("browser names", () => {
     expect(browserLabel(second, [first, second, third]).display).toBe("wikipedia.org (2)");
     expect(browserLabel(third, [first, second, third]).display).toBe("example.com");
     expect(browserLabel(third, [first, second, third]).tooltip).toBe("Browser 3 · example.com");
+  });
+
+  it("leaves out www. in the dock and panel name but keeps the full site in the tooltip", () => {
+    const site = browser("Browser 1", "www.idealo.de");
+    expect(shortSiteName("www.idealo.de")).toBe("idealo.de");
+    expect(shortSiteName("idealo.de")).toBe("idealo.de");
+    expect(browserLabel(site, [site])).toEqual({
+      display: "idealo.de",
+      tooltip: "Browser 1 · www.idealo.de",
+      site: "www.idealo.de",
+    });
   });
 
   it("names an empty browser without its number", () => {

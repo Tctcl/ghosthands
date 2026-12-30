@@ -44,25 +44,27 @@ describe("OwnBrowsersView", () => {
     expect(view({ enabled: false })).toBe("");
   });
 
-  it("explains own browsers, shows how to load the extension and offers the code", () => {
+  it("explains own browsers, folds the steps like Connect and offers the code", () => {
     const html = view({});
     expect(html).toContain("Your own browsers");
     expect(html).toContain(
       "Agents can use tabs in your own browser that you hand over, with your sign-ins. They never see other tabs.",
     );
-    expect(html).toContain("Chrome or Edge");
-    expect(html).toContain("chrome://extensions (edge://extensions)");
-    expect(html).toContain("Load unpacked");
+    expect(html).toContain("Chrome");
+    expect(html).toContain("Edge");
     expect(html).toContain("Firefox");
-    expect(html).toContain("about:debugging#/runtime/this-firefox");
-    expect(html).toContain("Load Temporary Add-on");
-    expect(html).toContain("Firefox forgets it when it closes, until the extension is signed.");
-    expect(html.match(/Open the extension&#x27;s folder/g)).toHaveLength(2);
+    expect(html).toContain("chrome://extensions");
+    expect(html).toContain("Load unpacked");
+    expect(html).not.toContain("edge://extensions");
+    expect(html).not.toContain("about:debugging#/runtime/this-firefox");
+    expect(html).not.toContain("Load Temporary Add-on");
+    expect(html.match(/Open the extension&#x27;s folder/g)).toHaveLength(1);
     expect(html).toContain("started debugging this browser");
     expect(html).toContain("Cancel there takes every tab back.");
     expect(html).toContain("Show the code");
     expect(html).not.toContain("Connect a browser");
     expect(html).not.toContain("47110");
+    expect(html).toContain('class="connect-browser-folds"');
   });
 
   it("shows the port when Ghosthands doesn't use the default one", () => {
@@ -140,9 +142,9 @@ describe("OwnBrowsersView", () => {
     expect(html).toContain("Not allowed.");
   });
 
-  it("folds Chrome, Edge and Firefox steps in Connect except for the browser being connected", () => {
+  it("folds Chrome, Edge and Firefox steps except for the browser being connected", () => {
     const firefox = { ...chrome, id: "22222222-2222-4222-8222-222222222222", browser: "firefox", connected: true, tabs: 0 } as const;
-    const html = view({ connect: true, browsers: [firefox] });
+    const html = view({ browsers: [firefox] });
     expect(html).toContain("Chrome");
     expect(html).toContain("Edge");
     expect(html).toContain("Firefox");
@@ -152,7 +154,7 @@ describe("OwnBrowsersView", () => {
     expect(html).toContain('aria-expanded="true"');
     expect(html.match(/aria-expanded="false"/g)?.length).toBe(2);
 
-    const chromeHtml = view({ connect: true, browsers: [chrome] });
+    const chromeHtml = view({ browsers: [chrome] });
     expect(chromeHtml).toContain("chrome://extensions");
     expect(chromeHtml).not.toContain("edge://extensions");
     expect(chromeHtml).not.toContain("about:debugging#/runtime/this-firefox");

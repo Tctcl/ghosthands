@@ -3,6 +3,7 @@ import type { OpenBrowser } from "../../shared/browsers.js";
 import type { OpenApp } from "../../shared/desktops.js";
 import { sessionRailItems } from "./sessionRail";
 
+
 const chrome: OpenBrowser = {
   id: "browser-2",
   name: "Browser 2",
@@ -47,6 +48,12 @@ describe("the dock's open sessions", () => {
     expect(items[2]?.state).toBe("ready");
     expect(items[2]?.screen.id).toBe("app-1#app");
     expect(items[1]?.screen.id).toBe("browser-3#browser");
+  });
+
+  it("leaves out www. in the dock name and keeps the full name in the tooltip", () => {
+    const items = sessionRailItems([{ ...chrome, site: "www.example.com", tabs: [{ id: 1, site: "www.example.com", front: true }] }], []);
+    expect(items[0]?.name).toBe("example.com");
+    expect(items[0]?.title).toContain("www.example.com");
   });
 
   it("names an empty browser and uses the agent line when an app has no title", () => {

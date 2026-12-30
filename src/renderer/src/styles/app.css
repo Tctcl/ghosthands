@@ -1,14 +1,13 @@
 * { box-sizing: border-box; }
+details > summary { list-style: none; }
+details > summary::-webkit-details-marker { display: none; }
 html, body, #root { height: 100%; margin: 0; }
 body { background: var(--ground); color: var(--ink); font-family: var(--font-sans); font-size: 15px; line-height: 22px; -webkit-font-smoothing: antialiased; }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 button { font: inherit; color: inherit; }
 
-/* Thin scrollbars in both themes, everywhere in the app. */
-* {
-  scrollbar-width: thin;
-  scrollbar-color: var(--line) transparent;
-}
+/* Thin scrollbars in both themes, everywhere in the app. No standard scrollbar properties:
+   Chromium turns off these webkit styles when they are set. */
 ::-webkit-scrollbar {
   width: 8px;
   height: 8px;
@@ -29,7 +28,9 @@ button { font: inherit; color: inherit; }
 ::-webkit-scrollbar-corner {
   background: transparent;
 }
-::-webkit-scrollbar-button {
+::-webkit-scrollbar-button,
+::-webkit-scrollbar-button:single-button,
+::-webkit-scrollbar-button:double-button {
   display: none;
   width: 0;
   height: 0;
@@ -159,7 +160,7 @@ button { font: inherit; color: inherit; }
 .activity li .swatch { transform: translateY(1px); }
 .activity li.failed { color: var(--muted); }
 
-.dialog-backdrop { position: fixed; inset: 0; display: grid; place-items: center; background: rgba(15, 17, 21, 0.72); z-index: 10; }
+.dialog-backdrop { position: fixed; inset: 0; display: grid; place-items: center; background: var(--scrim); z-index: 10; }
 .dialog { display: flex; flex-direction: column; gap: var(--space-3); width: min(560px, calc(100vw - 2 * var(--space-8))); max-height: calc(100vh - 2 * var(--space-8)); overflow-y: auto; padding: var(--space-6); background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-lg); box-shadow: var(--shadow-tile); }
 .dialog h2, .dialog h3, .dialog p { margin: 0; }
 .dialog-agent { display: flex; align-items: center; gap: var(--space-2); }
@@ -168,7 +169,7 @@ button { font: inherit; color: inherit; }
 
 .agent-cursor-body { flex: none; display: block; width: 24px; height: 32.5px; line-height: 0; transform-origin: 7px 2px; }
 .agent-cursor { position: absolute; left: 0; top: 0; z-index: 2; display: block; width: 24px; height: 32.5px; pointer-events: none; will-change: translate; transform: translate(-7px, -2px); transform-origin: 7px 2px; rotate: var(--turn-back, 0deg); }
-.agent-mark { width: 24px; height: 32.5px; overflow: visible; transform-origin: 30% 10%; animation: cursor-float 2.6s ease-in-out infinite alternate; filter: drop-shadow(0 0 6px rgba(15, 17, 21, 0.5)); }
+.agent-mark { width: 24px; height: 32.5px; overflow: visible; transform-origin: 30% 10%; animation: cursor-float 2.6s ease-in-out infinite alternate; filter: drop-shadow(0 0 6px var(--scrim)); }
 .agent-mark .outline { fill: var(--on-agent); stroke: var(--on-agent); stroke-width: 7; stroke-linejoin: round; }
 .agent-mark .eyes { fill: var(--on-agent); }
 .agent-mark .eyes .line { fill: none; stroke: var(--on-agent); stroke-width: 2.6; stroke-linecap: round; }
@@ -440,7 +441,7 @@ button { font: inherit; color: inherit; }
 /* ---- Connect wizard ---- */
 .topbar .connect-button { margin-left: auto; }
 .topbar .connect-button + .pause { margin-left: 0; }
-.connect-overlay { position: fixed; inset: 0; z-index: 30; display: grid; place-items: center; padding: var(--space-4); background: rgba(15, 17, 21, 0.72); overflow-y: auto; }
+.connect-overlay { position: fixed; inset: 0; z-index: 30; display: grid; place-items: center; padding: var(--space-4); background: var(--scrim); overflow-y: auto; }
 .connect-wizard { display: flex; flex-direction: column; gap: var(--space-4); width: min(980px, 100%); max-height: calc(100vh - 2 * var(--space-4)); padding: var(--space-6); overflow-y: auto; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-lg); box-shadow: var(--shadow-tile); outline: none; }
 .connect-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-3); }
 .connect-head h2, .connect-head p { margin: 0; }
@@ -545,12 +546,12 @@ button { font: inherit; color: inherit; }
 .rescue-step-button:hover { background: var(--raised); color: var(--ink); }
 .rescue-step-button.current { background: var(--ground); border-color: var(--line); color: var(--ink); font-weight: 600; box-shadow: inset 2px 0 0 var(--ecto); }
 .rescue-step-button.done { color: var(--ink); }
-.rescue-step-num { display: grid; place-items: center; flex: none; width: 22px; height: 22px; border: 1px solid var(--line); border-radius: 50%; background: var(--ground); color: var(--muted); font-family: var(--font-mono); font-size: 10px; }
+.rescue-step-num { display: grid; place-items: center; flex: none; width: 22px; height: 22px; border: 1px solid var(--line); border-radius: 50%; background: var(--ground); color: var(--muted); font-family: var(--font-mono); font-size: 11px; }
 .rescue-step-button.current .rescue-step-num { border-color: var(--ecto); background: var(--ecto); color: var(--on-ecto); }
 .rescue-step-button.done .rescue-step-num { border-color: var(--ecto); color: var(--ecto); }
 .rescue-check { width: 11px; height: 11px; }
 .rescue-step-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rescue-step-now { flex: none; color: var(--ecto); font-family: var(--font-mono); font-size: 9px; letter-spacing: 0.07em; text-transform: uppercase; }
+.rescue-step-now { flex: none; color: var(--ecto); font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.07em; text-transform: uppercase; }
 .rescue-current-card { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--ground); flex: none; }
 .rescue-current-card .section-head { padding: 0; }
 .rescue-current-title { margin: 0; font-family: var(--font-display); font-size: 16px; line-height: 20px; font-weight: 650; }

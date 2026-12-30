@@ -734,7 +734,7 @@ export function ConnectWizard({
                               ? "Paired and connected"
                               : "Pairing problem"}
                       </strong>
-                      <span className="small muted connect-watch-sub">adb mdns services · _adb-tls-pairing._tcp</span>
+                      <span className="small muted connect-watch-sub">On this network only</span>
                     </div>
                   </div>
                   <p className={qrStatus.kind === "error" ? "small error-text" : "small"}>{qrStatus.text}</p>

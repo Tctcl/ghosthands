@@ -16,6 +16,8 @@ import {
   filterTimeline,
   foldRepeats,
   formatTimelineTime,
+  groupTimelineReads,
+  pageReadAddress,
   readableAction,
   timelineActorLabel,
   timelineEmptyMessage,
@@ -58,8 +60,18 @@ export function ActivityTimeline({
   const [viewerEntry, setViewerEntry] = useState<ActivityEntry>();
   const [clearing, setClearing] = useState(false);
   const [clearStatus, setClearStatus] = useState<string>();
-  const rows = foldRepeats(filterTimeline(activity, filter));
+  const [expandedReads, setExpandedReads] = useState<ReadonlySet<string>>(new Set());
+  const rows = groupTimelineReads(foldRepeats(filterTimeline(activity, filter)));
   const hasPictures = activity.some((entry) => entry.hasPicture === true);
+
+  const toggleReads = (key: string): void => {
+    setExpandedReads((current) => {
+      const next = new Set(current);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
 
   const clearPictures = (): void => {
     if (clearing) return;
@@ -148,15 +160,70 @@ export function ActivityTimeline({
         {rows.length === 0 ? (
           <p className="small muted tl-empty">{timelineEmptyMessage(filter)}</p>
         ) : (
-          rows.slice(0, 60).map(({ entry, times }, index) => {
+          rows.slice(0, 60).map((group, index) => {
+            if (group.kind === "reads") {
+              const first = group.rows[0];
+              if (first === undefined) return null;
+              const entry = first.entry;
+              const look = deviceLook(entry);
+              const kind = activityDeviceKind(entry);
+              const waiting = entry.paused === true || entry.held === true;
+              const deviceLabel = labelFor?.(entry.serial) ?? (look.nickname === "" ? entry.deviceName : look.nickname);
+              const key = `reads-${entry.time}-${entry.agentName}-${index}`;
+              const expanded = expandedReads.has(key);
+              return (
+                <div key={key} className="tl-row tl-read-group">
+                  <button
+                    type="button"
+                    className="tl-read-toggle"
+                    aria-expanded={expanded}
+                    title={group.fullAddresses.join("\n")}
+                    onClick={() => toggleReads(key)}
+                  >
+                    <span className="tl-read-title">
+                      Read {group.pages} {group.pages === 1 ? "page" : "pages"}
+                    </span>
+                    <span className="tl-read-sites">{group.addresses.join(", ")}</span>
+                    <Icon name="chevron" size="xs" className="tl-read-chevron" />
+                  </button>
+                  <span className="tl-meta">
+                    <span className="tl-time">{formatTimelineTime(entry.time)}</span>
+                    <span className="tl-actor" style={{ color: actorColor(entry) }}>
+                      {timelineActorLabel(entry)}
+                    </span>
+                    <span
+                      className={`tl-device-icon is-${kind}`}
+                      style={kind === "phone" ? { color: deviceColorValue(look.color) } : undefined}
+                      title={entry.deviceName}
+                    >
+                      <Icon name={kind === "phone" ? lookIcon(look.icon) : kindIcon(kind)} size="xs" />
+                    </span>
+                    <span className="tl-device">{deviceLabel}</span>
+                    {(waiting || !entry.ok) && <span className={waiting ? "tl-result held" : "tl-result failed"}>{resultLabel(entry)}</span>}
+                  </span>
+                  {expanded && (
+                    <ul className="tl-read-list">
+                      {group.rows.map((row, subIndex) => (
+                        <li key={`${row.entry.time}-${subIndex}`} className="tl-read-item" title={activityTooltip(row.entry)}>
+                          <span>{withAppNames(readableAction(row.entry), appNames)}</span>
+                          <span className="tl-time">{formatTimelineTime(row.entry.time)}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              );
+            }
+            const { entry, times } = group.row;
             const look = deviceLook(entry);
             const kind = activityDeviceKind(entry);
             const waiting = entry.paused === true || entry.held === true;
             const readable = withAppNames(readableAction(entry), appNames);
             const deviceLabel = labelFor?.(entry.serial) ?? (look.nickname === "" ? entry.deviceName : look.nickname);
+            const readClass = pageReadAddress(entry) === undefined ? "tl-action" : "tl-action tl-read-action";
             return (
               <div key={`${entry.time}-${entry.agentName}-${index}`} className="tl-row">
-                <span className="tl-action" title={activityTooltip(entry)}>
+                <span className={readClass} title={activityTooltip(entry)}>
                   {readable}
                   {times > 1 && `, ${times} times`}
                   {entry.display !== undefined && entry.display !== "main" && entry.display !== "switch-screen" && (

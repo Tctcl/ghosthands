@@ -108,6 +108,17 @@ describe("the panel of a browser", () => {
     expect(panel.titleTooltip).toBe("Browser 1 · wikipedia.org");
   });
 
+  it("shows the site without www. in the panel title and keeps the full name in the tooltip", () => {
+    const withWww: OpenBrowser = {
+      ...browser,
+      site: "www.idealo.de",
+      tabs: [{ id: 1, site: "www.idealo.de", front: true }],
+    };
+    const panel = browserPanel(withWww, null, () => undefined);
+    expect(panel.title).toBe("idealo.de");
+    expect(panel.titleTooltip).toBe("Browser 1 · www.idealo.de");
+  });
+
   it("uses the one browser icon, not an external link icon", () => {
     const panel = browserPanel(browser, null, () => undefined);
     expect(renderToStaticMarkup(panel.icon)).toBe(

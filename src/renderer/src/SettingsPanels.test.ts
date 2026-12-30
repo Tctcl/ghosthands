@@ -90,7 +90,7 @@ describe("settings cards moved or merged", () => {
   it("keeps Flow runs out of About and offers its settings card for Agents", () => {
     const about = renderToStaticMarkup(createElement(AboutSettings));
     expect(about).not.toContain("Record runs");
-    expect(about).toContain("Use, automate and play connected devices from your PC.");
+    expect(about).toContain("Hands for AI agents on your phone, browser and PC. You see every touch.");
     expect(about).toContain("Report a problem");
     expect(about).not.toContain("Report an issue");
     const flows = renderToStaticMarkup(
