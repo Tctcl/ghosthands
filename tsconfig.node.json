@@ -5,5 +5,5 @@
     "lib": ["ES2024"],
     "types": ["node"]
   },
-  "include": ["src/main/**/*.ts", "src/preload/**/*.ts", "src/shared/**/*.ts", "scripts/**/*.ts", "bench/**/*.ts", "server/**/*.ts", "native/phone-audio/**/*.ts", "electron.vite.config.ts", "vitest.config.ts", "vitest.firefox.config.ts", "extension/src/page/**/*.firefox.ts"]
+  "include": ["src/main/**/*.ts", "src/preload/**/*.ts", "src/shared/**/*.ts", "scripts/**/*.ts", "bench/**/*.ts", "server/**/*.ts", "native/phone-audio/**/*.ts", "electron.vite.config.ts", "vitest.config.ts", "vitest.browser.config.ts", "vitest.firefox.config.ts", "extension/src/page/**/*.firefox.ts"]
 }

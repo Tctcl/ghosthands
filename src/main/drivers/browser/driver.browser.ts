@@ -1,16 +1,33 @@
 import { createSocket } from "node:dgram";
 import { networkInterfaces } from "node:os";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFailed, onTestFinished } from "vitest";
 import { placeOf } from "../../../shared/addresses.js";
+import { browserPage, startTake } from "../../../../scripts/take/take.ts";
 import type { Action, Observation } from "../contract.js";
 import { DriverHost, type ActionLogEntry, type HostRules } from "../host.js";
 import { BrowserDriver } from "./driver.js";
-import { launchBrowser } from "./launch.js";
+import { launchBrowser, type RunningBrowser } from "./launch.js";
 import type { BrowserTabs } from "./tabs.js";
 import { asked, csrfPosts, fetchPosts, page, path, port, posted, productPosts, profiles, searched, SECRET, startPages, stopPages } from "./test-pages.js";
 
 beforeAll(startPages);
 afterAll(stopPages);
+
+async function startTakeForBrowser(browser: RunningBrowser | undefined, title: string, id: string, caption: string, detail: string): Promise<void> {
+  const take = startTake({ title, area: "browser" });
+  const scene = take.scene(id, caption, { detail });
+  if (browser === undefined) throw new Error("No browser is running for the take.");
+  const recording = browserPage(browser.cdp);
+  await recording.start();
+  onTestFailed(() => scene.fail());
+  onTestFinished(async () => {
+    try {
+      take.clip(scene, await recording.stop(), { label: "Browser" });
+    } finally {
+      take.finish();
+    }
+  });
+}
 
 /** This computer's address in the home network, where the same pages can be reached. */
 const LAN = Object.values(networkInterfaces())
@@ -85,13 +102,17 @@ describe("the managed browser", () => {
   const ANNA = { id: "1", name: "anna" };
   const TAB = { kind: "browser", id: "browser-1" };
   let driver: BrowserDriver;
+  let browser: RunningBrowser | undefined;
   let rules: Partial<HostRules>;
   let host: DriverHost;
   let now: Observation;
   let log: ActionLogEntry[] = [];
 
   beforeAll(async () => {
-    driver = new BrowserDriver(() => launchBrowser(path, profiles, { thisComputer: true }));
+    driver = new BrowserDriver(async () => {
+      browser = await launchBrowser(path, profiles, { thisComputer: true });
+      return browser;
+    });
     host = new DriverHost({
       drivers: [driver],
       rules: {
@@ -135,6 +156,7 @@ describe("the managed browser", () => {
   }
 
   it("fills, picks, ticks and presses in one call and answers with the changes only", async () => {
+    await startTakeForBrowser(browser, "Fill a form in one call", "form-fill", "Fill a form in one call", "Select, tick, type and press without a round trip");
     await go("/form");
     const result = await act(
       { do: "select", element: ref("Size"), option: "Medium" },
@@ -229,6 +251,7 @@ describe("the managed browser", () => {
   });
 
   it("scrolls to a button and reaches into a frame from another site", async () => {
+    await startTakeForBrowser(browser, "Reach across a page", "scroll-frame", "Scroll to a button and click inside a frame", "One call reaches both");
     await go("/shop/1");
     expect(outcomes(await act({ do: "click", element: ref("Far down") }, { do: "click", element: ref("In frame") }))).toEqual(["done", "done"]);
     now = await look();
@@ -721,7 +744,12 @@ describe("the managed browser", () => {
 });
 
 it("goes through a shop in one call by name, however busy its pages are", async () => {
-  const session = await new BrowserDriver(() => launchBrowser(path, profiles, { thisComputer: true })).open("browser-1", "start");
+  let shopBrowser: RunningBrowser | undefined;
+  const session = await new BrowserDriver(async () => {
+    shopBrowser = await launchBrowser(path, profiles, { thisComputer: true });
+    return shopBrowser;
+  }).open("browser-1", "start");
+  await startTakeForBrowser(shopBrowser, "Go through a shop in one call", "shop", "Search, open and add to cart in one call", "Busy pages with ads that never stop");
   const { signal } = new AbortController();
   const act = (stateId: string, ...actions: Action[]) => session.act({ stateId, actions, onStep: async () => undefined }, signal);
   try {
