@@ -1,6 +1,6 @@
-import type { CameraFacing } from "../../../shared/camera.js";
-import { CameraStage } from "../CameraStage";
-import type { CameraView } from "../useCamera";
+import type { CameraFacing } from "../../../../shared/camera.js";
+import { CameraStage } from "../../CameraStage";
+import type { CameraView } from "../../useCamera";
 
 export function CanvasCameraView({
   serial,

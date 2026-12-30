@@ -32,7 +32,14 @@ import {
   type CellRect,
   type ResizeEdge,
 } from "./layout";
-import { PanelFrame, type PanelPrompt, type PanelSourceTarget } from "./PanelFrame";
+import { PanelFrame } from "./PanelFrame";
+import { missingSurface, surfaceFor } from "../surfaces";
+import {
+  SurfaceServicesProvider,
+  type PanelPrompt,
+  type PanelSourceTarget,
+  type SurfaceServices,
+} from "../surfaces/services";
 import {
   cameraScreenRef,
   displayForScreenRef,
@@ -189,21 +196,22 @@ export function Canvas({
   const gridButtonRef = useRef<HTMLButtonElement>(null);
   const gridPopoverRef = useRef<HTMLDivElement>(null);
 
+  const deviceByKey = useMemo(() => new Map(devices.map((device) => [device.serial, device] as const)), [devices]);
+
   const doctorTargets = useMemo<readonly DoctorTarget[]>(() => {
-    const targets: DoctorTarget[] = [];
+    const targets = new Map<string, DoctorTarget>();
     for (const device of devices) {
-      if (isReady(device)) targets.push({ kind: "android", id: device.serial });
+      if (!isReady(device)) continue;
+      const target: DoctorTarget = { kind: "android", id: device.serial };
+      targets.set(doctorTargetKey(target), target);
     }
     for (const panel of room.panels) {
-      if (panel.screen.kind !== "switch") continue;
-      if (targets.some((target) => target.kind === "switch" && target.id === panel.screen.deviceKey)) continue;
-      targets.push({ kind: "switch", id: panel.screen.deviceKey });
+      const target = surfaceFor(panel.screen)?.doctorTarget?.(panel.screen, deviceByKey.get(panel.screen.deviceKey));
+      if (target !== undefined) targets.set(doctorTargetKey(target), target);
     }
-    return targets;
-  }, [devices, room.panels]);
+    return [...targets.values()];
+  }, [devices, room.panels, deviceByKey]);
   const doctorWarnings = useDoctorWarnings(doctorTargets, active);
-
-  const deviceByKey = useMemo(() => new Map(devices.map((device) => [device.serial, device] as const)), [devices]);
 
   // Close the grid popover on an outside click or Escape.
   useEffect(() => {
@@ -382,14 +390,13 @@ export function Canvas({
         return;
       }
       const facing: CameraFacing = target === "front" ? "front" : "back";
-      const kind = target === "front" ? "front-cam" : "back-cam";
       if (isDualCameraScreenRef(panel.screen)) {
         const otherDualPanel = layout.panels.some(
           (item) => item.id !== panelId && item.screen.deviceKey === deviceKey && isDualCameraScreenRef(item.screen),
         );
         if (!otherDualPanel) stopDualCamera(deviceKey);
       }
-      if (panel.screen.kind !== kind) {
+      if (facingForScreenRef(panel.screen) !== facing || isDualCameraScreenRef(panel.screen)) {
         roomRef.current.setPanelScreen(panelId, cameraScreenRef(deviceKey, facing, name));
       }
       void startCamera(deviceKey, facing);
@@ -488,65 +495,63 @@ export function Canvas({
           const screen = panel.screen;
           const device = deviceByKey.get(screen.deviceKey);
           const deviceName =
-            screen.kind === "switch"
-              ? screen.title
-              : (looks[screen.deviceKey]?.nickname ?? (device === undefined ? screen.title : displayName(device)));
-          const target: DoctorTarget =
-            screen.kind === "switch"
-              ? { kind: "switch", id: screen.deviceKey }
-              : { kind: "android", id: screen.deviceKey };
-          const warnings = doctorWarnings[doctorTargetKey(target)] ?? 0;
+            looks[screen.deviceKey]?.nickname ?? (device === undefined ? screen.title : displayName(device));
+          const foundSurface = surfaceFor(screen);
+          const surface = foundSurface ?? missingSurface;
+          const target = foundSurface?.doctorTarget?.(screen, device);
+          const warnings = target === undefined ? 0 : (doctorWarnings[doctorTargetKey(target)] ?? 0);
+          const services: SurfaceServices = {
+            panel,
+            selected: room.selectedId === panel.id,
+            dragging: dragPreview?.panelId === panel.id,
+            style: {
+              gridColumn: `${panel.rect.x + 1} / span ${panel.rect.w}`,
+              gridRow: `${panel.rect.y + 1} / span ${panel.rect.h}`,
+            },
+            device,
+            deviceName,
+            look: looks[screen.deviceKey],
+            doctorWarnings: warnings,
+            dualCamera,
+            audio,
+            audioDefaults,
+            cameraProblem:
+              cameraProblem?.serial === screen.deviceKey && cameraProblem.facing === facingForScreenRef(screen)
+                ? cameraProblem.text
+                : undefined,
+            game: game?.panelId === panel.id ? game.controls : undefined,
+            many:
+              many === undefined || displayForScreenRef(screen) === undefined
+                ? undefined
+                : {
+                    picked: many.picked.has(screen.id),
+                    onToggle: () => many.onToggle(screen.id),
+                    onBroadcast: many.picked.has(screen.id) ? many.onBroadcast : undefined,
+                  },
+            inlinePrompts: pendingByPanel.get(panel.id) ?? [],
+            onClose: () => closePanel(panel.id),
+            onOpenGames,
+            onCombine,
+            control,
+            onAnswerPrompt: (id, answer) => agents.answer(id, answer),
+            onSwitchSource: switchSource,
+            onStartCamera: startCamera,
+            onStopCamera: stopCamera,
+            onStartDualCamera: startDualCamera,
+            onStopDualCamera: stopDualCamera,
+            onUnlock: pins.serials.includes(screen.deviceKey) ? unlock : undefined,
+            onOpenAudio: (deviceKey) => onOpenAudio(deviceKey),
+            onOpenWorkspace,
+            onUserInput,
+            onSelect: (panelId) => selectRef.current(panelId),
+            onMoveStart,
+            onResizeStart,
+          };
+          const key = `${panel.id}:${surface.kinds.join(",") || "missing"}`;
           return (
-            <PanelFrame
-              key={panel.id}
-              panel={panel}
-              selected={room.selectedId === panel.id}
-              device={device}
-              deviceName={deviceName}
-              look={looks[screen.deviceKey]}
-              onClose={() => closePanel(panel.id)}
-              doctorWarnings={warnings}
-              dualCamera={dualCamera}
-              audio={audio}
-              audioDefaults={audioDefaults}
-              cameraProblem={
-                cameraProblem?.serial === screen.deviceKey && cameraProblem.facing === facingForScreenRef(screen)
-                  ? cameraProblem.text
-                  : undefined
-              }
-              game={game?.panelId === panel.id ? game.controls : undefined}
-              many={
-                many === undefined || displayForScreenRef(screen) === undefined
-                  ? undefined
-                  : {
-                      picked: many.picked.has(screen.id),
-                      onToggle: () => many.onToggle(screen.id),
-                      onBroadcast: many.picked.has(screen.id) ? many.onBroadcast : undefined,
-                    }
-              }
-              onOpenGames={onOpenGames}
-              onCombine={onCombine}
-              control={control}
-              inlinePrompts={pendingByPanel.get(panel.id) ?? []}
-              dragging={dragPreview?.panelId === panel.id}
-              style={{
-                gridColumn: `${panel.rect.x + 1} / span ${panel.rect.w}`,
-                gridRow: `${panel.rect.y + 1} / span ${panel.rect.h}`,
-              }}
-              onSelect={(panelId) => selectRef.current(panelId)}
-              onAnswerPrompt={(id, answer) => agents.answer(id, answer)}
-              onSwitchSource={switchSource}
-              onStartCamera={startCamera}
-              onStopCamera={stopCamera}
-              onStartDualCamera={startDualCamera}
-              onStopDualCamera={stopDualCamera}
-              onUnlock={pins.serials.includes(screen.deviceKey) ? unlock : undefined}
-              onOpenAudio={(deviceKey) => onOpenAudio(deviceKey)}
-              onOpenWorkspace={onOpenWorkspace}
-              onUserInput={onUserInput}
-              onMoveStart={onMoveStart}
-              onResizeStart={onResizeStart}
-            />
+            <SurfaceServicesProvider key={key} value={services}>
+              <PanelFrame surface={surface} />
+            </SurfaceServicesProvider>
           );
         })}
 
