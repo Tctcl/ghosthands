@@ -201,6 +201,33 @@ describe("ghosthands-run macro options", () => {
     expect(harness.calls[1]?.body).toEqual({ name: "Morning", serial: "SERIAL1" });
   });
 
+  it("gives each of several macros only its own choices, and refuses an unknown slot for one alone", async () => {
+    const macro = (id: string, kind: string): unknown => ({
+      schemaVersion: 2,
+      id,
+      name: id,
+      createdBy: "user",
+      devices: [{ id: kind, kind }],
+      steps: [{ kind: "tap", target: { role: "button", name: "Go" } }],
+    });
+    const respond = (call: RecordedCall): unknown =>
+      call.url.endsWith("/macros")
+        ? { macros: [macro("app", "phone"), macro("site", "browser")] }
+        : { macroId: "x", macroName: "x", completed: true, stepsRun: 1, totalSteps: 1 };
+    const choices = ["--device", "phone=SERIAL1", "--device", "browser=saved:work"];
+
+    const both = runnerHarness({}, respond);
+    expect(await both.run(["--macro", "app", "--macro", "site", ...choices])).toBe(0);
+    expect(both.calls.filter((call) => call.url.endsWith("/run-macro")).map((call) => call.body)).toEqual([
+      { name: "app", devices: [{ slot: "phone", device: "SERIAL1" }] },
+      { name: "site", devices: [{ slot: "browser", device: "saved:work" }] },
+    ]);
+
+    const alone = runnerHarness({}, respond);
+    expect(await alone.run(["--macro", "site", ...choices])).toBe(1);
+    expect(alone.stdout.join("\n")).toContain('no device slot "phone"');
+  });
+
   it("uses new for a saved macro with one browser slot", async () => {
     const macro = {
       schemaVersion: 2,

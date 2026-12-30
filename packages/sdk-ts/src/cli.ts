@@ -343,10 +343,12 @@ function macroRunBody(
   name: string,
   devices: readonly MacroDeviceSlot[] | undefined,
   options: RunnerOptions,
+  alone: boolean,
 ): RunMacroRequest {
   const slots = macroSlots(devices);
   const known = new Set(slots.map((slot) => slot.id));
-  for (const slot of Object.keys(options.devices)) {
+  // With several macros, a choice may be meant for another one.
+  for (const slot of alone ? Object.keys(options.devices) : []) {
     if (!known.has(slot)) throw new Error(`Macro "${name}" has no device slot "${slot}".`);
   }
   const params = Object.keys(options.params).length === 0 ? {} : { params: options.params };
@@ -390,20 +392,26 @@ async function runNamedMacro(
   name: string,
   devices: readonly MacroDeviceSlot[] | undefined,
   options: RunnerOptions,
+  alone: boolean,
 ): Promise<void> {
-  const result = await client.runMacro(macroRunBody(name, devices, options));
+  const result = await client.runMacro(macroRunBody(name, devices, options, alone));
   const failure = macroFailure(result);
   if (failure !== undefined) throw new Error(failure);
 }
 
-async function runSavedMacro(client: Ghosthands, name: string, options: RunnerOptions): Promise<void> {
+async function runSavedMacro(
+  client: Ghosthands,
+  name: string,
+  options: RunnerOptions,
+  alone: boolean,
+): Promise<void> {
   const { macros } = await client.listMacros();
   const wanted = name.trim().toLowerCase();
   const found =
     macros.find((macro) => macro.id === name) ??
     macros.find((macro) => macro.name.trim().toLowerCase() === wanted);
   if (found === undefined) throw new Error(`Macro "${name}" was not found.`);
-  await runNamedMacro(client, name, found.devices, options);
+  await runNamedMacro(client, name, found.devices, options, alone);
 }
 
 function isMacroShape(value: unknown): value is Record<string, unknown> & { id: string; name: string } {
@@ -454,7 +462,7 @@ function addImportedMacroJob(
     run: async () => {
       const imported = await client.importMacro(macro);
       const slots = imported.macro.devices ?? macro.devices;
-      await runNamedMacro(client, imported.macro.id, slots, options);
+      await runNamedMacro(client, imported.macro.id, slots, options, jobs.length === 1);
     },
   });
 }
@@ -474,7 +482,7 @@ function addMacroListJobs(
       jobs.push({
         suite,
         name: `run macro ${name}`,
-        run: () => runSavedMacro(client, name, options),
+        run: () => runSavedMacro(client, name, options, jobs.length === 1),
       });
     } else if (isMacroShape(item)) {
       addImportedMacroJob(jobs, client, suite, `import and run macro ${item.name}`, item, options);
@@ -569,7 +577,7 @@ export async function runRunner(argv: readonly string[], deps: RunnerDeps = {}):
       jobs.push({
         suite: "macros",
         name: `run macro ${macro}`,
-        run: () => runSavedMacro(client, macro, options),
+        run: () => runSavedMacro(client, macro, options, jobs.length === 1),
       });
     }
     for (const file of options.files) {
