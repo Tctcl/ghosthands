@@ -92,3 +92,17 @@ export const AGENT_KEYS = {
 
 export type AgentKey = keyof typeof AGENT_KEYS;
 export const AGENT_KEY_NAMES = Object.keys(AGENT_KEYS) as [AgentKey, ...AgentKey[]];
+
+/** Plain printable ASCII (0x20-0x7E), which scrcpy text injection handles reliably. */
+function isPlainAscii(text: string): boolean {
+  return /^[\x20-\x7E]*$/.test(text);
+}
+
+/**
+ * Splits text on any line break when every line is plain ASCII, so it can be typed with
+ * Enter keys between lines. Returns undefined when the text still needs the clipboard.
+ */
+export function plainAsciiLines(text: string): string[] | undefined {
+  const lines = text.split(/\r\n|\r|\n/);
+  return lines.every((line) => isPlainAscii(line)) ? lines : undefined;
+}
