@@ -22,6 +22,8 @@ import {
   type ActionLogInfo,
   type AdbDownloadResult,
   type AdbSetupInfo,
+  type BrowserSessionForgetResult,
+  type BrowserSessionsResult,
   type ClientConfigAction,
   type ClientConfigPreview,
   type ClientInfo,
@@ -309,6 +311,9 @@ const api: GhosthandsApi = {
   browserClose: async (id) => {
     await ipcRenderer.invoke(IPC.browserClose, id);
   },
+  browserSessions: async () => (await ipcRenderer.invoke(IPC.browserSessions)) as BrowserSessionsResult,
+  browserSessionForget: async (name) =>
+    (await ipcRenderer.invoke(IPC.browserSessionForget, name)) as BrowserSessionForgetResult,
   browserInput: (id, input) => ipcRenderer.send(IPC.browserInput, id, input),
   browserKeep: async (id, kept) => {
     await ipcRenderer.invoke(IPC.browserKeep, id, kept);

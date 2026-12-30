@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { ActionLogInfo, SettingsUpdateResult } from "../../shared/api.js";
+import type { SavedSession } from "../../shared/browsers.js";
 import {
   AUDIO_BUFFER_OPTIONS,
   AUDIO_SAMPLE_RATE_OPTIONS,
@@ -429,6 +430,169 @@ export function AudioVideoSettings({
   );
 }
 
+function errorText(cause: unknown): string {
+  return cause instanceof Error ? cause.message : String(cause);
+}
+
+export function SavedBrowserSessionsView({
+  enabled,
+  sessions,
+  confirming,
+  busy,
+  error,
+  onConfirm,
+  onDelete,
+}: {
+  readonly enabled: boolean;
+  readonly sessions: readonly SavedSession[];
+  readonly confirming: string | undefined;
+  readonly busy: string | undefined;
+  readonly error: string | undefined;
+  readonly onConfirm: (name: string | undefined) => void;
+  readonly onDelete: (name: string) => void;
+}) {
+  if (!enabled && error === undefined) return null;
+  return (
+    <div className="settings-card">
+      <section className="panel-section">
+        <div className="section-label">
+          <span>Saved browser sessions</span>
+          {enabled && <span className="label-extra">{sessions.length}</span>}
+        </div>
+        <p className="small muted">
+          Browsers that keep their sign-ins for agents. They are separate from your own browser.
+        </p>
+        {error !== undefined && (
+          <p className="small error-text" role="alert">
+            {error}
+          </p>
+        )}
+        {sessions.length === 0 ? (
+          <p className="small muted">
+            No saved sessions yet. An agent creates one when it asks for it by name and you allow it.
+          </p>
+        ) : (
+          <ul className="permission-list">
+            {sessions.map((session) => (
+              <li key={session.name} className="permission-row">
+                {confirming === session.name ? (
+                  <div className="confirm-row">
+                    <p className="small muted">
+                      {`Delete ${session.name}? Everything signed in there is signed out on this PC.`}
+                    </p>
+                    <div className="confirm-actions">
+                      <button
+                        type="button"
+                        className="btn xs"
+                        disabled={busy === session.name}
+                        onClick={() => onConfirm(undefined)}
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        className="btn xs danger"
+                        disabled={busy === session.name}
+                        onClick={() => onDelete(session.name)}
+                      >
+                        {busy === session.name ? "Deleting" : "Delete"}
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <>
+                    <div className="permission-text">
+                      <span className="code agent-name">{session.name}</span>
+                      {session.usedBy !== undefined && (
+                        <span className="small muted">{`In use by ${session.usedBy}`}</span>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      className="btn xs"
+                      disabled={session.usedBy !== undefined || busy === session.name}
+                      onClick={() => onConfirm(session.name)}
+                    >
+                      Delete
+                    </button>
+                  </>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </div>
+  );
+}
+
+export function SavedBrowserSessionsCard() {
+  const [enabled, setEnabled] = useState(false);
+  const [sessions, setSessions] = useState<readonly SavedSession[]>([]);
+  const [confirming, setConfirming] = useState<string>();
+  const [busy, setBusy] = useState<string>();
+  const [error, setError] = useState<string>();
+  const mounted = useRef(false);
+
+  const load = useCallback(
+    (): Promise<void> =>
+      window.ghosthands.browserSessions().then(
+        (result) => {
+          if (!mounted.current) return;
+          setEnabled(result.enabled);
+          setSessions(result.sessions);
+          setError(undefined);
+        },
+        (cause: unknown) => {
+          if (mounted.current) setError(errorText(cause));
+        },
+      ),
+    [],
+  );
+
+  useEffect(() => {
+    mounted.current = true;
+    void load();
+    const unsubscribe = window.ghosthands.onBrowsersEvent((event) => {
+      if (event.kind === "open" || event.kind === "closed") void load();
+    });
+    return () => {
+      mounted.current = false;
+      unsubscribe();
+    };
+  }, [load]);
+
+  const forget = async (name: string): Promise<void> => {
+    setBusy(name);
+    setError(undefined);
+    try {
+      const result = await window.ghosthands.browserSessionForget(name);
+      if (!result.ok) {
+        setError(result.error);
+        return;
+      }
+      setConfirming(undefined);
+      await load();
+    } catch (cause) {
+      setError(errorText(cause));
+    } finally {
+      setBusy(undefined);
+    }
+  };
+
+  return (
+    <SavedBrowserSessionsView
+      enabled={enabled}
+      sessions={sessions}
+      confirming={confirming}
+      busy={busy}
+      error={error}
+      onConfirm={setConfirming}
+      onDelete={(name) => void forget(name)}
+    />
+  );
+}
+
 export function AgentsSettings({ agents, now }: { agents: AgentsView; now: number }) {
   return (
     <div className="settings-section">
@@ -454,6 +618,7 @@ export function AgentsSettings({ agents, now }: { agents: AgentsView; now: numbe
       <div className="settings-card">
         <SavedPermissionsSection permissions={agents.state?.permissions ?? []} />
       </div>
+      <SavedBrowserSessionsCard />
     </div>
   );
 }
