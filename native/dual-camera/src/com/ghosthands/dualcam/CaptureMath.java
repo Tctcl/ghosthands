@@ -4,6 +4,11 @@ package com.ghosthands.dualcam;
 public final class CaptureMath {
   private CaptureMath() {}
 
+  /** Whether an output with this shortest time between frames is fast enough for a frame rate. */
+  public static boolean keepsUp(long frameNs, int fps) {
+    return frameNs <= Math.round(1.02e9 / Math.max(1, fps));
+  }
+
   /** Picks the closest available target frame rate range for a requested fps. */
   public static int[] chooseFpsRange(int fps, int[][] ranges) {
     if (ranges == null || ranges.length == 0) return null;

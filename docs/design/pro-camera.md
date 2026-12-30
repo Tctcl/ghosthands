@@ -42,3 +42,6 @@ can save photos and videos only into the user's Ghosthands folder. Photos carry 
 - ISO includes the brightening after the sensor (`CONTROL_POST_RAW_SENSITIVITY_BOOST`), measured and set. RAW files don't have it.
 - The video comes as the sensor sees it. `measured.rotation` says how far to turn it clockwise. Focus points are always fractions of
   the upright picture; the phone turns them back.
+- A full size photo output that is slower than the frame rate (tele and front: 33 ms) holds the whole camera at 30 fps. It is only kept
+  ready when it keeps up; otherwise a photo gets a session of its own and the video pauses for about half a second.
+- Wi-Fi (2.4 GHz) carried about 40 Mbit/s. 4K at 60 fps with 35 Mbit/s runs smoothly, 80 Mbit/s doesn't.

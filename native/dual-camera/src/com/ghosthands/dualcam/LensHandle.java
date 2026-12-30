@@ -43,6 +43,9 @@ final class LensHandle {
   Size photoSize;
   boolean photoNeedsMaxResolution;
   Size rawSize;
+  /** Shortest time between frames while an output of this size is ready. Zero when the phone doesn't say. */
+  long photoFrameNs;
+  long rawFrameNs;
   Size maxResolutionRawSize;
   boolean maxResolutionSupported;
   Size normalMaxJpegSize;

@@ -17,6 +17,7 @@ import android.hardware.camera2.params.ColorSpaceTransform;
 import android.hardware.camera2.params.MeteringRectangle;
 import android.hardware.camera2.params.OutputConfiguration;
 import android.hardware.camera2.params.RggbChannelVector;
+import android.hardware.camera2.params.SessionConfiguration;
 import android.hardware.camera2.params.StreamConfigurationMap;
 import android.hardware.display.DisplayManager;
 import android.media.Image;
@@ -86,6 +87,8 @@ final class CameraWorker {
   private volatile Surface encoderSurface;
   private volatile boolean haveMeasurement;
   private volatile LensHandle learningLens;
+  /** While a flash photo is taken the video meters for the flash too, or the phone would forget its measurement. */
+  private volatile boolean flashing;
   private volatile double lastMeasuredIso;
   private volatile double lastMeasuredShutterNs;
   private volatile boolean halfPending;
@@ -301,9 +304,11 @@ final class CameraWorker {
     EncoderState created = createEncoder(settings);
     encoderState = created;
     encoderSurface = created.surface;
-    if (handle.photoSize != null) {
-      if (tryConfigureStreamSession(true, handle.rawAvailable)) return;
-      if (handle.rawAvailable && tryConfigureStreamSession(true, false)) return;
+    // A slow photo output slows the video down even while no photo is taken. Then photos get a session of their own.
+    if (handle.photoSize != null && CaptureMath.keepsUp(handle.photoFrameNs, settings.fps)) {
+      boolean raw = handle.rawAvailable && CaptureMath.keepsUp(handle.rawFrameNs, settings.fps);
+      if (tryConfigureStreamSession(true, raw)) return;
+      if (raw && tryConfigureStreamSession(true, false)) return;
     }
     if (tryConfigureStreamSession(false, false)) return;
     stopStreamResources();
@@ -405,7 +410,14 @@ final class CameraWorker {
       }
     };
     try {
-      device.createCaptureSessionByOutputConfigurations(configurations, callback, cameraHandler);
+      SessionConfiguration wanted = new SessionConfiguration(
+          SessionConfiguration.SESSION_REGULAR, configurations, cameraHandler::post, callback);
+      // Phones choose the sensor's speed when the session starts, so 60 pictures a second must be asked for here.
+      CaptureRequest.Builder first = newBuilder(device, handle, CameraDevice.TEMPLATE_RECORD);
+      int[] range = CaptureMath.chooseFpsRange(settings.fps, handle.fpsRanges);
+      if (range != null) first.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, new Range<>(range[0], range[1]));
+      wanted.setSessionParameters(first.build());
+      device.createCaptureSession(wanted);
     } catch (Throwable errorCreate) {
       throw new IOException("Could not configure " + what + ": " + errorCreate.getMessage(), errorCreate);
     }
@@ -752,7 +764,8 @@ final class CameraWorker {
     if (exposure != null && lens.model.manualSensor()) {
       applyManualExposure(builder, model, lens, exposure);
     } else {
-      builder.set(CaptureRequest.CONTROL_AE_MODE, CameraMetadata.CONTROL_AE_MODE_ON);
+      builder.set(CaptureRequest.CONTROL_AE_MODE,
+          flashing ? CameraMetadata.CONTROL_AE_MODE_ON_ALWAYS_FLASH : CameraMetadata.CONTROL_AE_MODE_ON);
       builder.set(CaptureRequest.CONTROL_AE_EXPOSURE_COMPENSATION, ExposureMath.compensationSteps(model.ev, lens.model));
       builder.set(CaptureRequest.CONTROL_AE_LOCK, model.lockExposure);
       int[] range = CaptureMath.chooseFpsRange(model.fps, lens.fpsRanges);
@@ -1207,6 +1220,8 @@ final class CameraWorker {
     try {
       checkUsable();
       if (request.flash) {
+        flashing = true;
+        pushRepeatingWith(model, lens, false);
         runPrecapture(true, encoderSurface, null, false);
       }
       Surface jpegSurface = streamJpegReader != null ? streamJpegReader.getSurface() : null;
@@ -1257,6 +1272,10 @@ final class CameraWorker {
     } finally {
       job.acceptingImages = false;
       if (activeJob == job) activeJob = null;
+      if (flashing) {
+        flashing = false;
+        if (!closing && !stopRequested) pushRepeatingWith(settings, handle, false);
+      }
     }
     if (job.error != null) throw new IOException(job.error);
     job.finish();
@@ -1559,7 +1578,7 @@ final class CameraWorker {
     builder.set(CaptureRequest.FLASH_MODE, CameraMetadata.FLASH_MODE_OFF);
     Integer aeMode = builder.get(CaptureRequest.CONTROL_AE_MODE);
     if (aeMode != null && aeMode == CameraMetadata.CONTROL_AE_MODE_ON) {
-      builder.set(CaptureRequest.CONTROL_AE_MODE, CameraMetadata.CONTROL_AE_MODE_ON_AUTO_FLASH);
+      builder.set(CaptureRequest.CONTROL_AE_MODE, CameraMetadata.CONTROL_AE_MODE_ON_ALWAYS_FLASH);
     }
     builder.set(CaptureRequest.CONTROL_AE_PRECAPTURE_TRIGGER,
         start ? CameraMetadata.CONTROL_AE_PRECAPTURE_TRIGGER_START : CameraMetadata.CONTROL_AE_PRECAPTURE_TRIGGER_IDLE);
@@ -1592,7 +1611,7 @@ final class CameraWorker {
       builder.set(CaptureRequest.FLASH_MODE, CameraMetadata.FLASH_MODE_SINGLE);
       Integer aeMode = builder.get(CaptureRequest.CONTROL_AE_MODE);
       if (aeMode != null && aeMode == CameraMetadata.CONTROL_AE_MODE_ON) {
-        builder.set(CaptureRequest.CONTROL_AE_MODE, CameraMetadata.CONTROL_AE_MODE_ON_AUTO_FLASH);
+        builder.set(CaptureRequest.CONTROL_AE_MODE, CameraMetadata.CONTROL_AE_MODE_ON_ALWAYS_FLASH);
       }
     }
     builder.setTag(new StillTag(job, reportedEv));

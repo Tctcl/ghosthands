@@ -241,6 +241,10 @@ final class LensScanner {
       }
     }
 
+    handle.fpsRanges = fpsRanges(firstNonNull(
+        lens.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES),
+        logical.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES)));
+
     Range<Integer> compensation = firstNonNull(
         lens.get(CameraCharacteristics.CONTROL_AE_COMPENSATION_RANGE),
         logical.get(CameraCharacteristics.CONTROL_AE_COMPENSATION_RANGE));
@@ -374,6 +378,7 @@ final class LensScanner {
       handle.rawSize = rawLargest;
       handle.rawAvailable = handle.hasRawCapability && rawLargest != null;
       model.raw = handle.rawAvailable;
+      if (rawLargest != null) handle.rawFrameNs = streamMap.getOutputMinFrameDuration(ImageFormat.RAW_SENSOR, rawLargest);
 
       Set<String> defaultJpegKeys = new LinkedHashSet<>();
       List<LensModel.Size> photoCandidates = new ArrayList<>();
@@ -403,32 +408,35 @@ final class LensScanner {
         LensModel.Size first = model.photo.get(0);
         handle.photoSize = new Size(first.width, first.height);
         handle.photoNeedsMaxResolution = !defaultJpegKeys.contains(first.width + "x" + first.height);
+        if (!handle.photoNeedsMaxResolution) {
+          handle.photoFrameNs = streamMap.getOutputMinFrameDuration(ImageFormat.JPEG, handle.photoSize);
+        }
       }
 
-      model.video = buildVideo(streamMap, lens, logical, encoderFps);
+      model.video = buildVideo(streamMap, handle.fpsRanges, encoderFps);
     }
 
     readCalibration(handle, lens, logical);
     return handle;
   }
 
+  private static int[][] fpsRanges(Range<Integer>[] ranges) {
+    if (ranges == null) return new int[0][];
+    int[][] out = new int[ranges.length][];
+    for (int index = 0; index < ranges.length; index++) out[index] = new int[] {ranges[index].getLower(), ranges[index].getUpper()};
+    return out;
+  }
+
   private static List<LensModel.Video> buildVideo(
-      android.hardware.camera2.params.StreamConfigurationMap streamMap, CameraCharacteristics lens,
-      CameraCharacteristics logical, Map<String, Integer> encoderFps) {
+      android.hardware.camera2.params.StreamConfigurationMap streamMap, int[][] fpsRanges,
+      Map<String, Integer> encoderFps) {
     Size[] mediaCodecSizes = streamMap.getOutputSizes(android.media.MediaCodec.class);
     Set<String> present = new HashSet<>();
     if (mediaCodecSizes != null) {
       for (Size size : mediaCodecSizes) present.add(size.getWidth() + "x" + size.getHeight());
     }
-    Range<Integer>[] ranges = firstNonNull(
-        lens.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES),
-        logical.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES));
     int maxUpper = 0;
-    if (ranges != null) {
-      for (Range<Integer> range : ranges) {
-        if (range != null && range.getUpper() > maxUpper) maxUpper = range.getUpper();
-      }
-    }
+    for (int[] range : fpsRanges) maxUpper = Math.max(maxUpper, range[1]);
     if (maxUpper <= 0) maxUpper = 30;
     List<MediaMath.VideoInput> inputs = new ArrayList<>();
     for (int[] candidate : MediaMath.COMMON_VIDEO_SIZES) {

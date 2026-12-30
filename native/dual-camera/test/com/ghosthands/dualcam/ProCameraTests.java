@@ -19,6 +19,7 @@ public final class ProCameraTests {
     testExposureMath();
     testFocusMath();
     testUprightPoint();
+    testKeepsUp();
     testKelvinMath();
     testAvcMath();
     testCaptureMath();
@@ -451,6 +452,13 @@ public final class ProCameraTests {
     close(back[1], 0, 1e-9, "three quarter turn y");
     double[] same = FocusMath.uprightToSensor(0.2, 0.7, 0);
     close(same[0], 0.2, 1e-9, "no turn x");
+  }
+
+  private static void testKeepsUp() {
+    check(CaptureMath.keepsUp(33_333_333, 30), "a 33 ms photo output is fine at 30 fps");
+    check(!CaptureMath.keepsUp(33_333_333, 60), "a 33 ms photo output is too slow at 60 fps");
+    check(CaptureMath.keepsUp(16_666_667, 60), "a 17 ms photo output is fine at 60 fps");
+    check(CaptureMath.keepsUp(0, 60), "an unknown time doesn't stop photos while filming");
   }
 
   private static void testKelvinMath() {
