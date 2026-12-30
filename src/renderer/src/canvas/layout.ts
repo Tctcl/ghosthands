@@ -386,6 +386,136 @@ export function setPanelRect(layout: RoomLayout, panelId: string, rect: CellRect
   return replacePanel(layout, panelId, { ...panel, rect: clamped, pinned: true });
 }
 
+/** The pixel sizes needed to keep a panel's content at the picture's shape. */
+export interface PanelPixelMetrics {
+  readonly cellWidth: number;
+  readonly cellHeight: number;
+  readonly gapX: number;
+  readonly gapY: number;
+  readonly chromeHeight: number;
+  /** Content width divided by content height. */
+  readonly aspect: number;
+}
+
+export interface GridCellSize {
+  readonly cellWidth: number;
+  readonly cellHeight: number;
+}
+
+export interface GridArea {
+  readonly width: number;
+  readonly height: number;
+}
+
+/** The size of one grid cell in pixels, from the area the grid fills and the gaps between cells. */
+export function gridCellSize(area: GridArea, grid: GridSize, gapX: number, gapY: number): GridCellSize {
+  const cols = Math.max(1, grid.cols);
+  const rows = Math.max(1, grid.rows);
+  return {
+    cellWidth: Math.max(0, (area.width - gapX * (cols - 1)) / cols),
+    cellHeight: Math.max(0, (area.height - gapY * (rows - 1)) / rows),
+  };
+}
+
+/** The width divided by height of the area a panel leaves for its picture. */
+export function panelContentAspect(rect: CellRect, metrics: PanelPixelMetrics): number {
+  const width = rect.w * metrics.cellWidth + Math.max(0, rect.w - 1) * metrics.gapX;
+  const height = rect.h * metrics.cellHeight + Math.max(0, rect.h - 1) * metrics.gapY - metrics.chromeHeight;
+  return height > 0 ? width / height : width <= 0 ? 0 : Number.POSITIVE_INFINITY;
+}
+
+function aspectError(rect: CellRect, metrics: PanelPixelMetrics): number {
+  const ratio = panelContentAspect(rect, metrics);
+  if (!Number.isFinite(ratio) || metrics.aspect <= 0) return Number.POSITIVE_INFINITY;
+  return Math.abs(ratio / metrics.aspect - 1);
+}
+
+function freeRect(rect: CellRect, grid: GridSize, others: readonly CellRect[]): boolean {
+  if (!rectFits(rect, grid)) return false;
+  return others.every((other) => !rectsOverlap(rect, other));
+}
+
+/**
+ * Resizes a panel whose content must keep its own shape (a browser page or an app window). The dragged edge
+ * leads, the other side follows the page's shape, and the panel stays inside the grid and clear of the others.
+ */
+export function aspectResizeRect(
+  origin: CellRect,
+  edge: ResizeEdge,
+  dCols: number,
+  dRows: number,
+  grid: GridSize,
+  others: readonly CellRect[],
+  metrics: PanelPixelMetrics,
+): CellRect {
+  const wanted = resizeRectByEdge(origin, edge, dCols, dRows, grid);
+  const horizontal = edge.includes("e") || edge.includes("w");
+  const vertical = edge.includes("n") || edge.includes("s");
+  const leadWidth =
+    (horizontal && !vertical) || (horizontal && vertical && dCols !== 0 && dRows === 0);
+  const leadHeight =
+    (vertical && !horizontal) || (horizontal && vertical && dRows !== 0 && dCols === 0);
+
+  const candidatesFor = (
+    fixedWidth: number | undefined,
+    fixedHeight: number | undefined,
+  ): CellRect[] => {
+    const result: CellRect[] = [];
+    const widths = fixedWidth === undefined ? Array.from({ length: grid.cols }, (_, i) => i + 1) : [fixedWidth];
+    const heights = fixedHeight === undefined ? Array.from({ length: grid.rows }, (_, i) => i + 1) : [fixedHeight];
+    for (const w of widths) {
+      for (const h of heights) {
+        const x = edge.includes("w") ? origin.x + origin.w - w : origin.x;
+        const y = edge.includes("n") ? origin.y + origin.h - h : origin.y;
+        const rect: CellRect = { x, y, w, h };
+        if (freeRect(rect, grid, others)) result.push(rect);
+      }
+    }
+    return result;
+  };
+
+  const pick = (candidates: readonly CellRect[], mode: "lead-width" | "lead-height" | "both"): CellRect | undefined => {
+    let best: { readonly rect: CellRect; readonly score: number } | undefined;
+    for (const rect of candidates) {
+      const error = aspectError(rect, metrics);
+      const distance =
+        mode === "lead-width"
+          ? Math.abs(rect.w - wanted.w) * 0.01 + Math.abs(rect.h - wanted.h) * 0.001
+          : mode === "lead-height"
+            ? Math.abs(rect.h - wanted.h) * 0.01 + Math.abs(rect.w - wanted.w) * 0.001
+            : Math.abs(rect.w - wanted.w) + Math.abs(rect.h - wanted.h);
+      const score = error * 10000 + distance;
+      if (best === undefined || score < best.score) best = { rect, score };
+    }
+    return best?.rect;
+  };
+
+  if (leadWidth) {
+    const width = clamp(toInt(wanted.w, origin.w), 1, Math.max(1, grid.cols - (edge.includes("w") ? 0 : origin.x)));
+    const candidateWidth = edge.includes("w")
+      ? Math.min(width, origin.x + origin.w)
+      : Math.min(width, grid.cols - origin.x);
+    const leading = candidatesFor(candidateWidth, undefined);
+    const picked = pick(leading, "lead-width");
+    if (picked !== undefined) return picked;
+  } else if (leadHeight) {
+    const height = clamp(toInt(wanted.h, origin.h), 1, Math.max(1, grid.rows - (edge.includes("n") ? 0 : origin.y)));
+    const candidateHeight = edge.includes("n")
+      ? Math.min(height, origin.y + origin.h)
+      : Math.min(height, grid.rows - origin.y);
+    const leading = candidatesFor(undefined, candidateHeight);
+    const picked = pick(leading, "lead-height");
+    if (picked !== undefined) return picked;
+  } else {
+    const candidates = candidatesFor(undefined, undefined);
+    const picked = pick(candidates, "both");
+    if (picked !== undefined) return picked;
+  }
+
+  const fallback = pick(candidatesFor(undefined, undefined), "both");
+  return fallback ?? origin;
+}
+
 /** Changes the grid size and reflows only auto-placed panels; pinned panels stay where the user put them. */
 export function setGridSize(layout: RoomLayout, cols: number, rows: number): RoomLayout {
   const grid = clampGrid({ cols, rows });

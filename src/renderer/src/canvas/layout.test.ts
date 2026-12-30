@@ -1,13 +1,16 @@
 import { describe, expect, it } from "vitest";
 import {
   addPanel,
+  aspectResizeRect,
   clampGrid,
   followConnection,
   DEFAULT_GRID,
   DEFAULT_ROOM_LAYOUT,
+  gridCellSize,
   loadRoomLayout,
   movePanel,
   nextPanelSelection,
+  panelContentAspect,
   parseRoomLayout,
   preferredPanelSize,
   rectsOverlap,
@@ -25,9 +28,10 @@ import {
   type CanvasPanel,
   type CanvasStorage,
   type GridSize,
+  type PanelPixelMetrics,
   type RoomLayout,
 } from "./layout";
-import { displayScreenRef, cameraScreenRef, switchScreenRef, type ScreenRef } from "./screens";
+import { appScreenRef, browserScreenRef, displayScreenRef, cameraScreenRef, switchScreenRef, type ScreenRef } from "./screens";
 
 const PIXEL = displayScreenRef("PIXEL", "main", "Pixel 7 Pro");
 const PIXEL_VIRTUAL = displayScreenRef("PIXEL", "virtual-1", "Pixel 7 Pro");
@@ -78,12 +82,57 @@ describe("grid basics", () => {
     expect(clampGrid({ cols: Number.NaN, rows: 2 })).toEqual({ cols: DEFAULT_GRID.cols, rows: 2 });
   });
 
-  it("gives phone screens a taller preferred size and virtual screens a wide one", () => {
+  it("gives phone screens a taller preferred size and browser and app panels a wide one", () => {
     expect(preferredPanelSize(PIXEL)).toEqual({ w: 1, h: 2 });
     expect(preferredPanelSize(PIXEL_VIRTUAL)).toEqual({ w: 2, h: 1 });
     expect(preferredPanelSize(PIXEL_FRONT)).toEqual({ w: 1, h: 2 });
     expect(preferredPanelSize(PIXEL_BACK)).toEqual({ w: 1, h: 2 });
     expect(preferredPanelSize(SWITCH)).toEqual({ w: 2, h: 2 });
+    expect(preferredPanelSize(browserScreenRef({ id: "browser-1", name: "Browser 1" }))).toEqual({ w: 3, h: 2 });
+    expect(preferredPanelSize(browserScreenRef({ id: "browser-2", name: "Browser 2", own: "chrome" }))).toEqual({ w: 2, h: 1 });
+    expect(preferredPanelSize(appScreenRef({ id: "app-1", name: "Notes" }))).toEqual({ w: 3, h: 2 });
+  });
+});
+
+describe("keeping a picture panel's shape when resized", () => {
+  const area = { width: 1048, height: 806 };
+  const grid: GridSize = { cols: 4, rows: 3 };
+  const gap = 16;
+  const cells = gridCellSize(area, grid, gap, gap);
+  const metrics: PanelPixelMetrics = {
+    ...cells,
+    gapX: gap,
+    gapY: gap,
+    chromeHeight: 42,
+    aspect: 1280 / 800,
+  };
+
+  it("measures the pixels of a grid cell and the shape of a panel's content", () => {
+    expect(cells).toEqual({ cellWidth: 250, cellHeight: 258 });
+    const shape = panelContentAspect({ x: 0, y: 0, w: 3, h: 2 }, metrics);
+    expect(shape).toBeCloseTo(1.6, 1);
+  });
+
+  it("keeps the shape when one edge is dragged", () => {
+    const origin = { x: 0, y: 0, w: 3, h: 2 };
+    expect(aspectResizeRect(origin, "e", 1, 0, grid, [], metrics)).toEqual({ x: 0, y: 0, w: 4, h: 3 });
+    expect(aspectResizeRect(origin, "s", 0, 1, grid, [], metrics)).toEqual({ x: 0, y: 0, w: 4, h: 3 });
+    expect(aspectResizeRect(origin, "se", 1, 0, grid, [], metrics)).toEqual({ x: 0, y: 0, w: 4, h: 3 });
+  });
+
+  it("stops before another panel and stays inside the grid", () => {
+    const origin = { x: 0, y: 0, w: 3, h: 2 };
+    const other = { x: 3, y: 0, w: 1, h: 3 };
+    expect(aspectResizeRect(origin, "e", 1, 0, grid, [other], metrics)).toEqual(origin);
+  });
+
+  it("keeps the opposite edge fixed when pulling a west or north edge", () => {
+    const origin = { x: 1, y: 1, w: 2, h: 1 };
+    const pulled = aspectResizeRect(origin, "nw", -1, -1, grid, [], metrics);
+    expect(pulled.x + pulled.w).toBe(origin.x + origin.w);
+    expect(pulled.y + pulled.h).toBe(origin.y + origin.h);
+    expect(pulled.x).toBeGreaterThanOrEqual(0);
+    expect(pulled.y).toBeGreaterThanOrEqual(0);
   });
 });
 

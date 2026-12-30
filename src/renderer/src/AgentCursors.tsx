@@ -3,6 +3,7 @@ import type { AgentAction, ConnectedAgent } from "../../shared/agents.js";
 import { DEFAULT_CURSOR_LOOK, type CursorLook } from "../../shared/cursors.js";
 import { MAIN_DISPLAY } from "../../shared/screen.js";
 import { CursorMark } from "./CursorMark";
+import { placeCursor, type CursorBounds } from "./cursorPlacement";
 import { parseTranslate, planMove } from "./cursorMotion";
 import "./agentcontrols/agentcontrols.css";
 
@@ -158,6 +159,7 @@ export function AgentCursors({
     left: box.left + (x / box.videoWidth) * box.width,
     top: box.top + (y / box.videoHeight) * box.height,
   });
+  const bounds: CursorBounds = { width: box.width, height: box.height };
 
   return (
     <>
@@ -168,6 +170,7 @@ export function AgentCursors({
           slot={styles.get(cursor.agentName)?.slot ?? cursor.slot}
           look={styles.get(cursor.agentName)?.look ?? DEFAULT_CURSOR_LOOK}
           place={place}
+          bounds={bounds}
           exit={cursor.x < box.videoWidth / 2 ? box.left - EXIT_PX : box.left + box.width + EXIT_PX}
           away={time - cursor.until > IDLE_MS || (present.ever.has(cursor.agentName) && !present.now.has(cursor.agentName))}
           paused={pausedAgents.has(cursor.agentName)}
@@ -182,6 +185,7 @@ function Cursor({
   slot,
   look,
   place,
+  bounds,
   exit,
   away,
   paused,
@@ -190,6 +194,7 @@ function Cursor({
   slot: number;
   look: CursorLook;
   place: (x: number, y: number) => { left: number; top: number };
+  bounds: CursorBounds;
   /** Where the cursor goes when it leaves, on the nearer side of the screen. */
   exit: number;
   away: boolean;
@@ -197,11 +202,30 @@ function Cursor({
 }) {
   const elementRef = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLSpanElement>(null);
+  const labelRef = useRef<HTMLSpanElement>(null);
   const drawnSeq = useRef<number>(undefined);
-  const { left, top } = place(cursor.x, cursor.y);
-  const start = cursor.from === undefined ? undefined : place(cursor.from.x, cursor.from.y);
-  const startLeft = start?.left;
-  const startTop = start?.top;
+  const labelText = `${cursor.agentName}${paused ? " · paused" : ""}${cursor.label === undefined ? "" : ` · ${cursor.label}`}`;
+  const [labelSize, setLabelSize] = useState({ width: 0, height: 18 });
+  useLayoutEffect(() => {
+    const label = labelRef.current;
+    if (label === null) return;
+    const measure = (): void => {
+      const width = label.offsetWidth;
+      const height = label.offsetHeight;
+      setLabelSize((previous) => (previous.width === width && previous.height === height ? previous : { width, height }));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(label);
+    return () => observer.disconnect();
+  }, []);
+  const raw = place(cursor.x, cursor.y);
+  const placement = placeCursor(raw, bounds, labelSize);
+  const { left, top, labelSide, labelMaxWidth } = placement;
+  const startRaw = cursor.from === undefined ? undefined : place(cursor.from.x, cursor.from.y);
+  const startPlacement = startRaw === undefined ? undefined : placeCursor(startRaw, bounds, labelSize);
+  const startLeft = startPlacement?.left;
+  const startTop = startPlacement?.top;
   const { seq, durationMs, ripple } = cursor;
 
   // Always moves on from where the cursor is right now, even in the middle of another move.
@@ -252,14 +276,19 @@ function Cursor({
       {ripple && !away && !reducedMotion() && (
         <span key={`ripple-${seq}`} className="agent-ripple" style={{ left, top, borderColor: `var(--agent-${slot})` }} />
       )}
-      <div ref={elementRef} className={`agent-cursor${paused ? " agent-cursor-paused" : ""}`}>
+      <div
+        ref={elementRef}
+        className={`agent-cursor${paused ? " agent-cursor-paused" : ""}${labelSide === "left" ? " label-left" : ""}`}
+      >
         <span ref={bodyRef} className="agent-cursor-body">
           <CursorMark slot={slot} look={look} />
         </span>
-        <span className="label agent-label" style={{ background: `var(--agent-${slot})` }}>
-          {cursor.agentName}
-          {paused ? " · paused" : ""}
-          {cursor.label === undefined ? "" : ` · ${cursor.label}`}
+        <span
+          ref={labelRef}
+          className="label agent-label"
+          style={{ background: `var(--agent-${slot})`, maxWidth: labelMaxWidth }}
+        >
+          {labelText}
         </span>
       </div>
     </>

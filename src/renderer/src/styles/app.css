@@ -4,6 +4,32 @@ body { background: var(--ground); color: var(--ink); font-family: var(--font-san
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 button { font: inherit; color: inherit; }
 
+/* Thin scrollbars in both themes, everywhere in the app. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+}
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: var(--radius-pill);
+  background: var(--line);
+  background-clip: content-box;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--muted);
+  background-clip: content-box;
+}
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
 .app { display: flex; flex-direction: column; height: 100%; overflow: hidden; }
 .topbar { display: flex; align-items: center; gap: var(--space-6); padding: var(--space-3) var(--space-4); background: var(--surface); border-bottom: 1px solid var(--line); }
 .workspace { flex: 1; display: grid; grid-template-columns: 280px minmax(0, 1fr); min-height: 0; overflow: hidden; }
@@ -135,8 +161,8 @@ button { font: inherit; color: inherit; }
 .dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); margin-top: var(--space-2); }
 .snippet { margin: 0; padding: var(--space-3); background: var(--ground); border: 1px solid var(--line); border-radius: var(--radius-sm); white-space: pre-wrap; word-break: break-all; }
 
-.agent-cursor-body { flex: none; display: block; line-height: 0; transform-origin: 7px 2px; }
-.agent-cursor { position: absolute; left: 0; top: 0; z-index: 2; display: flex; align-items: flex-start; gap: var(--space-1); pointer-events: none; will-change: translate; transform: translate(-7px, -2px); transform-origin: 7px 2px; rotate: var(--turn-back, 0deg); }
+.agent-cursor-body { flex: none; display: block; width: 24px; height: 32.5px; line-height: 0; transform-origin: 7px 2px; }
+.agent-cursor { position: absolute; left: 0; top: 0; z-index: 2; display: block; width: 24px; height: 32.5px; pointer-events: none; will-change: translate; transform: translate(-7px, -2px); transform-origin: 7px 2px; rotate: var(--turn-back, 0deg); }
 .agent-mark { width: 24px; height: 32.5px; overflow: visible; transform-origin: 30% 10%; animation: cursor-float 2.6s ease-in-out infinite alternate; filter: drop-shadow(0 0 6px rgba(15, 17, 21, 0.5)); }
 .agent-mark .outline { fill: var(--on-agent); stroke: var(--on-agent); stroke-width: 7; stroke-linejoin: round; }
 .agent-mark .eyes { fill: var(--on-agent); }
@@ -145,7 +171,8 @@ button { font: inherit; color: inherit; }
 .agent-mark .hat { transform: rotate(14deg); transform-box: fill-box; transform-origin: center bottom; stroke: var(--on-agent); stroke-width: 2; stroke-linejoin: round; }
 @keyframes cursor-float { from { translate: 0 0; } to { translate: 0 1.5px; } }
 @keyframes cursor-blink { 0%, 95%, 100% { transform: scaleY(1); } 97.5% { transform: scaleY(0.1); } }
-.agent-label { margin-top: 12px; padding: 1px var(--space-2); border-radius: var(--radius-pill); color: var(--on-agent); white-space: nowrap; box-shadow: 0 0 0 1px var(--on-agent); }
+.agent-label { position: absolute; top: 12px; left: 28px; padding: 1px var(--space-2); border-radius: var(--radius-pill); color: var(--on-agent); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; box-shadow: 0 0 0 1px var(--on-agent); }
+.agent-cursor.label-left .agent-label { left: auto; right: 28px; }
 .agent-ripple { position: absolute; z-index: 1; width: 36px; height: 36px; margin: -18px 0 0 -18px; border: 2px solid; border-radius: 50%; pointer-events: none; animation: ripple 500ms ease-out forwards; }
 @keyframes ripple { from { transform: scale(0.3); opacity: 1; } to { transform: scale(1.4); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .agent-ripple { display: none; } .agent-mark, .agent-mark .blink { animation: none; } }
