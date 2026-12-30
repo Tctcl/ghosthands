@@ -4,7 +4,7 @@ import type { NormalizedPoint } from "../../shared/macros.js";
 import { MacroStepError, type MacroDevice, type MacroElement, type MacroLook, type MacroSpecialStep } from "./device.js";
 import { runPhoneAct } from "./phone-act.js";
 
-function setup(options: { readonly failFill?: boolean } = {}) {
+function setup(options: { readonly failFill?: boolean; readonly fillError?: MacroStepError } = {}) {
   const calls: string[] = [];
   const element: MacroElement = {
     ref: 1,
@@ -34,6 +34,7 @@ function setup(options: { readonly failFill?: boolean } = {}) {
     },
     async fill(_look, item, text): Promise<void> {
       calls.push(`fill:${item.name}:${text}`);
+      if (options.fillError !== undefined) throw options.fillError;
       if (options.failFill === true) {
         throw new MacroStepError("The connection dropped during this, so it may or may not have worked.", "maybe");
       }
@@ -125,6 +126,31 @@ describe("phone_act runner", () => {
     expect(result.steps).toEqual([
       expect.objectContaining({ do: "fill", outcome: "unknown", message: expect.stringContaining("may or may not") }),
     ]);
+  });
+
+  it("uses error fields for outcomes, not the words of the message", async () => {
+    const attempt = async (fillError: MacroStepError) => {
+      const { device } = setup({ fillError });
+      const result = await runPhoneAct(device, [{ do: "fill", element: 1, text: "x" }], {
+        listed: [{ text: "Go", desc: "", id: "com.example:id/go", class: "android.widget.Button", center: { x: 288, y: 640 } }],
+        now: () => 0,
+        sleep: async () => undefined,
+      });
+      return result.steps[0];
+    };
+    expect(await attempt(new MacroStepError("It may or may not have worked.", false, false, "failed"))).toMatchObject({
+      outcome: "failed",
+      message: "It may or may not have worked.",
+    });
+    expect(await attempt(new MacroStepError("The screen moved on.", false, false, "stale"))).toMatchObject({
+      outcome: "stale",
+    });
+    expect(await attempt(new MacroStepError("Everything stopped.", false, true, "held"))).toMatchObject({
+      outcome: "held",
+    });
+    expect(await attempt(new MacroStepError("The wire broke.", "maybe", false, "failed"))).toMatchObject({
+      outcome: "unknown",
+    });
   });
 
   it("stops before a step whose element number is gone and never taps something else", async () => {

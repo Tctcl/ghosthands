@@ -420,6 +420,7 @@ const LEARNABLE_TOOLS: ReadonlySet<string> = new Set([
   "type_text",
   "scroll",
   "launch_app",
+  "phone_act",
 ]);
 
 const OTHER_ACTOR_REASON = "Another agent or the user acted on the device while the way was being learned.";

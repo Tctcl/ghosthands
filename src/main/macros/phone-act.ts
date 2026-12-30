@@ -16,6 +16,7 @@ export interface PhoneActStepResult {
 }
 
 export interface PhoneActDone {
+  readonly index: number;
   readonly action: PhoneActAction;
   readonly element?: MacroElement | undefined;
   readonly look?: MacroLook | undefined;
@@ -223,19 +224,16 @@ function failureOf(action: PhoneActAction, error: unknown): PhoneActStepResult {
   let outcome: Exclude<PhoneActOutcome, "done">;
   if (error instanceof PhoneActFailure) outcome = error.outcome;
   else if (error instanceof MacroStepError) {
-    if (error.sent === true || error.sent === "maybe" || /may or may not have worked|dropped during this/i.test(raw)) {
-      outcome = "unknown";
-    } else if (error.stops) {
-      outcome = /paused|held by user|user-only|took over|used this phone|using this phone/i.test(raw) ? "held" : "refused";
-    } else {
-      outcome = /changed|stale|no longer|not in your last ui_tree/i.test(raw) ? "stale" : "failed";
-    }
+    if (error.sent === true || error.sent === "maybe") outcome = "unknown";
+    else if (error.reason !== undefined) outcome = error.reason;
+    else if (error.stops) outcome = "refused";
+    else outcome = "failed";
   } else {
     outcome = "failed";
   }
   const message =
-    outcome === "unknown" && !/may or may not|dropped during this/i.test(raw)
-      ? `${raw} It may or may not have happened. Look at the screen with ui_tree before you do it again.`
+    outcome === "unknown" && raw.trim() === ""
+      ? "It may or may not have happened. Look at the screen with ui_tree before you do it again."
       : raw;
   return { do: action.do, outcome, message };
 }
@@ -245,7 +243,7 @@ async function runAction(
   action: PhoneActAction,
   signal: AbortSignal,
   options: PhoneActRunOptions,
-): Promise<PhoneActDone> {
+): Promise<Omit<PhoneActDone, "index">> {
   switch (action.do) {
     case "click": {
       const found = await locateElement(device, action.element, "click", signal, options);
@@ -311,11 +309,11 @@ export async function runPhoneAct(
 ): Promise<PhoneActRunResult> {
   const signal = new AbortController().signal;
   const steps: PhoneActStepResult[] = [];
-  for (const action of actions) {
+  for (const [index, action] of actions.entries()) {
     try {
       device.check();
       const done = await runAction(device, action, signal, options);
-      options.onDone?.(done);
+      options.onDone?.({ ...done, index });
       steps.push({ do: action.do, outcome: "done" });
     } catch (error) {
       steps.push(failureOf(action, error));

@@ -35,6 +35,9 @@ export interface MacroLook {
   readonly shot?: Size | undefined;
 }
 
+/** Why a macro step did not work, when the code knows it. */
+export type MacroStepReason = "stale" | "refused" | "held" | "failed";
+
 /** An action a device did not do. `sent` says whether anything may have reached the device. */
 export class MacroStepError extends Error {
   constructor(
@@ -43,6 +46,8 @@ export class MacroStepError extends Error {
     readonly sent: boolean | "maybe" = false,
     /** The user paused, took over or declined, so the whole macro ends. */
     readonly stops = false,
+    /** Why it stopped, when known, so callers never have to read the message. */
+    readonly reason?: MacroStepReason,
   ) {
     super(message);
     this.name = "MacroStepError";
