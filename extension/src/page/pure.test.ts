@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { optionIndex, parsePress, tidy } from "./pure.js";
+import { heldValue, optionIndex, parsePress, tidy } from "./pure.js";
 
 describe("page pure helpers", () => {
+  it("says how long a cut value really is", () => {
+    expect(heldValue(" Ada ")).toEqual({ value: "Ada" });
+    expect(heldValue("")).toEqual({});
+    expect(heldValue("x".repeat(231))).toEqual({ value: "x".repeat(200), length: 231 });
+  });
+
   it("collapses whitespace and cuts names like Chrome's snapshot", () => {
     expect(tidy("  Ada \n  Lovelace  ")).toBe("Ada Lovelace");
     expect(tidy("x".repeat(300))).toHaveLength(200);
