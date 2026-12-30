@@ -15,14 +15,14 @@ import { ExtensionPairing } from "../src/main/extension/pairing.js";
 
 /** The real extension in a real Chrome with an empty profile, against the app's own side of the link. */
 /** A busy computer needs longer than the usual second for a tab to load. */
-const until = <T>(check: () => T | Promise<T>, timeout = 10_000) => vi.waitUntil(check, timeout);
+const until = <T>(check: () => T | Promise<T>, timeout = 60_000) => vi.waitUntil(check, timeout);
 const folder = mkdtempSync(join(tmpdir(), "ghosthands-extension-test-"));
 const chrome = spawn(
   path,
   ["--remote-debugging-pipe", "--enable-unsafe-extension-debugging", `--user-data-dir=${folder}`, "--headless=new", "--window-size=1000,800", "--no-first-run", "about:blank"],
   { stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"], windowsHide: true },
 );
-const pipe = new CdpPipe(chrome.stdio[3] as Writable, chrome.stdio[4] as Readable);
+const pipe = new CdpPipe(chrome.stdio[3] as Writable, chrome.stdio[4] as Readable, 120_000);
 const pairing = new ExtensionPairing({ read: () => undefined, write: () => undefined }, undefined);
 let served: Awaited<ReturnType<typeof serveLink>>;
 let popup = "";
@@ -58,20 +58,31 @@ beforeAll(async () => {
   await until(async () => (await ask({ ghosthandsPopup: "get" }).catch(() => undefined)) !== undefined);
   await ask({ ghosthandsPopup: "setPort", port: served.port });
   await ask({ ghosthandsPopup: "pair", code: pairing.newCode().code.toLowerCase() });
-  await until(() => served.link.list().length === 1, 10_000);
+  await until(async () => {
+    const state = await ask<{ link?: { connected?: boolean } }>({ ghosthandsPopup: "get" }).catch(() => undefined);
+    return state?.link?.connected === true && served.link.list().length === 1;
+  }, 60_000);
   const own = new OwnBrowsers(() => served.link.list());
   driver = new BrowserDriver((start) => {
     if (start === undefined || !("own" in start)) throw new Error("Only the user's own browser here.");
     return own.open(start.own, start.handed);
   });
-});
+}, 180_000);
 afterAll(async () => {
   served.stop();
   stopPages();
   void pipe.send("Browser.close").catch(() => undefined);
-  await new Promise((resolve) => void chrome.once("exit", resolve));
-  rmSync(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
-});
+  if (chrome.exitCode === null) {
+    await Promise.race([new Promise<void>((resolve) => void chrome.once("exit", () => resolve())), new Promise<void>((resolve) => void setTimeout(resolve, 10_000))]);
+  }
+  if (chrome.exitCode === null) chrome.kill();
+  await Promise.race([new Promise<void>((resolve) => void chrome.once("exit", () => resolve())), new Promise<void>((resolve) => void setTimeout(resolve, 5_000))]);
+  try {
+    rmSync(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  } catch {
+    // Windows can keep a temp folder for a moment after Chrome ended.
+  }
+}, 60_000);
 
 it("works in a tab the user hands over, sees no other, and gives it back", async () => {
   const secret = await userTab(page("/card"));
@@ -91,7 +102,7 @@ it("works in a tab the user hands over, sees no other, and gives it back", async
   await session.close();
   await until(() => served.link.list()[0]?.tabs.length === 0);
   expect((await pipe.send<{ targetInfos: { url: string }[] }>("Target.getTargets")).targetInfos.some(({ url }) => url.startsWith(page("/form")))).toBe(true);
-});
+}, 180_000);
 
 it("uses a frame of another website in the page", async () => {
   const { tab } = await userTab(page("/shop/1"));
@@ -102,12 +113,12 @@ it("uses a frame of another website in the page", async () => {
   const seen = await until(async () => {
     const now = await session.observe({ all: true }, signal);
     return now.elements.some(({ name }) => name === "In frame") ? now : undefined;
-  }, 5_000);
+  }, 60_000);
   const button = seen.elements.find(({ name }) => name === "In frame");
   expect((await act(session, seen.stateId, { do: "click", element: button?.ref ?? 0 })).steps[0]?.outcome).toBe("done");
   expect((await session.observe({ all: true }, signal)).text).toContain("Frame clicked");
   await session.close();
-});
+}, 180_000);
 
 it("tells the user's own clicks from the agent's, and ends when they take the tab back", async () => {
   const { tab, session: raw } = await userTab(page("/form"));
@@ -126,7 +137,7 @@ it("tells the user's own clicks from the agent's, and ends when they take the ta
   await ask({ ghosthandsPopup: "takeBack", tabId: tab });
   await until(() => !session.connected());
   expect(served.link.list()[0]?.tabs).toEqual([]);
-});
+}, 180_000);
 
 it("opens a tab of its own and closes it again", async () => {
   driver.choose("browser-1", { own: "chrome", handed: false });
@@ -136,4 +147,4 @@ it("opens a tab of its own and closes it again", async () => {
   expect(result.observation?.text).toContain("nothing yet");
   await session.close();
   await until(() => served.link.list()[0]?.tabs.length === 0);
-});
+}, 180_000);

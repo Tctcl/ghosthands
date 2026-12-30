@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import type { Action, ActResult, Driver, Observation, Target } from "../contract.js";
 import { DriverHost } from "../host.js";
 import { BrowserDriver } from "./driver.js";
@@ -91,7 +91,11 @@ it("asks the page for its console only when first needed, then replays what it s
 });
 
 it("lists requests with status, type and duration, without headers, cookies, bodies or query values", async () => {
-  const lines = (await tabs.observe({ log: "requests" })).log ?? [];
+  const lines = await vi.waitUntil(async () => {
+    const seen = (await tabs.observe({ log: "requests" })).log ?? [];
+    const finished = seen.every((line) => /\s\d+ ms$/u.test(line) || /\bnet::ERR_/u.test(line));
+    return seen.length > 0 && !seen.some((line) => /\spending\b/u.test(line)) && finished ? seen : undefined;
+  }, 30_000);
   const text = lines.join("\n");
   expect(text).toMatch(new RegExp(`GET http://127\\.0\\.0\\.1:${port}/log-a\\?token=… 200 Document \\d+ ms`));
   expect(text).toMatch(new RegExp(`GET http://127\\.0\\.0\\.1:${port}/api\\?token=…&view=… 200 Fetch \\d+ ms`));
@@ -102,7 +106,7 @@ it("lists requests with status, type and duration, without headers, cookies, bod
   expect(text).not.toContain("super-cookie");
   expect(text.toLowerCase()).not.toContain("cookie");
   expect(text.toLowerCase()).not.toContain("header");
-});
+}, 60_000);
 
 it("forgets the last document's log on a navigation, except the new document's request", async () => {
   await tabs.observe({ log: "console" });
