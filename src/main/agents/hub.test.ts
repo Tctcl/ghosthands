@@ -1011,6 +1011,7 @@ describe("AgentHub", () => {
       audioSampleRate: 44_100,
       audioChannels: 1,
       audioBufferMs: 160,
+      pro: {},
     });
     expect(result.state.startedBy).toBe("claude-code");
     expect(fixture.events.filter((event) => event.kind === "permission").map((event) => event.prompt.capability)).toEqual(
@@ -1044,6 +1045,7 @@ describe("AgentHub", () => {
     const fixture = setup({ camera });
     await fixture.hub.startCamera(fixture.agent, "SERIAL1", { audioOnly: true, audioSource: "output" });
     expect(started[0]).toMatchObject({ audioOnly: true, mic: false, phoneSpeaker: true });
+    expect(started[0]?.pro).toBeUndefined();
     const prompts = fixture.events
       .filter((event) => event.kind === "permission")
       .map((event) => event.prompt.capability);
@@ -1154,6 +1156,7 @@ describe("AgentHub", () => {
     const fixture = setup({ camera });
     const lenses = await fixture.hub.cameraLenses(fixture.agent, "SERIAL1");
     expect(lenses.lenses.map((lens) => lens.id)).toEqual(["0", "1"]);
+    expect(lenses.lenses[0]?.closest_focus_m).toBe(0.11);
 
     const changed = await fixture.hub.setCamera(fixture.agent, "SERIAL1", { lens: "front", iso: 200 });
     expect(changes).toEqual([{ lens: "1", iso: 200 }]);
@@ -1162,10 +1165,16 @@ describe("AgentHub", () => {
       fixture.events.filter((event) => event.kind === "permission").map((event) => event.prompt.capability),
     ).toEqual(["front_camera"]);
 
-    await fixture.hub.startCamera(fixture.agent, "SERIAL1", { lens: "front", iso: 400 });
+    await fixture.hub.startCamera(fixture.agent, "SERIAL1", {
+      lens: "front",
+      iso: 400,
+      width: 1920,
+      height: 1080,
+      fps: 60,
+    });
     expect(startedSettings[0]).toMatchObject({
       camera: { kind: "facing", facing: "front" },
-      pro: { lens: "1", iso: 400 },
+      pro: { lens: "1", iso: 400, width: 1920, height: 1080, fps: 60 },
     });
 
     const taken = await fixture.hub.takePhoto(fixture.agent, "SERIAL1", {

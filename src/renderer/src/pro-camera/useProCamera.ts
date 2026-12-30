@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CameraFacing } from "../../../shared/camera.js";
 import type { Lens, Measured, ProChange, ProSettings } from "../../../shared/pro-camera.js";
+import { loadCameraPrefs, saveCameraPrefs } from "../cameraPrefs";
 import { browserStorage } from "../canvas/useCanvasRoom";
 import type { CameraView } from "../useCamera";
 import {
@@ -91,6 +92,7 @@ export function useProCamera(camera: CameraView, serial: string | undefined, fac
   const [changeError, setChangeError] = useState<string>();
   const [photoError, setPhotoError] = useState<string>();
   const [recordError, setRecordError] = useState<string>();
+  const stateRecordError = camera.state?.recordError;
   const [photoOptionsState, setPhotoOptionsState] = useState<PhotoOptions>(DEFAULT_PHOTO_OPTIONS);
   const [preview, setPreview] = useState<PhotoPreview>();
   const [photoBusy, setPhotoBusy] = useState(false);
@@ -130,6 +132,21 @@ export function useProCamera(camera: CameraView, serial: string | undefined, fac
       if (result.ok) {
         setAnswered({ serial, base, value: result.settings });
         setChangeError(undefined);
+        if (change.width !== undefined || change.height !== undefined || change.fps !== undefined) {
+          const prefs = loadCameraPrefs(browserStorage());
+          if (
+            prefs.width !== result.settings.width ||
+            prefs.height !== result.settings.height ||
+            prefs.fps !== result.settings.fps
+          ) {
+            saveCameraPrefs(browserStorage(), {
+              ...prefs,
+              width: result.settings.width,
+              height: result.settings.height,
+              fps: result.settings.fps,
+            });
+          }
+        }
       } else {
         setChangeError(result.error);
       }
@@ -284,7 +301,7 @@ export function useProCamera(camera: CameraView, serial: string | undefined, fac
     photoOptions,
     changeError,
     photoError,
-    recordError,
+    recordError: recordError ?? stateRecordError,
     preview,
     photoBusy,
     countdown,

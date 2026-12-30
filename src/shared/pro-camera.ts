@@ -192,7 +192,7 @@ export function fitSettings(settings: ProSettings, lens: Lens): ProSettings {
     lens: lens.id,
     width: known?.width ?? settings.width,
     height: known?.height ?? settings.height,
-    fps: known === undefined ? settings.fps : Math.min(settings.fps, known.maxFps),
+    fps: known === undefined ? settings.fps : Math.max(1, Math.min(settings.fps, Math.floor(known.maxFps))),
     zoom: clamp(settings.zoom, lens.zoom),
     iso: settings.iso === "auto" || lens.iso === undefined ? "auto" : Math.round(clamp(settings.iso, lens.iso)),
     shutterNs: settings.shutterNs === "auto" || lens.shutterNs === undefined ? "auto" : Math.round(clamp(settings.shutterNs, lens.shutterNs)),
@@ -211,6 +211,26 @@ export function fitSettings(settings: ProSettings, lens: Lens): ProSettings {
     noiseReduction: lens.processing.includes(settings.noiseReduction) ? settings.noiseReduction : "fast",
     sharpening: lens.processing.includes(settings.sharpening) ? settings.sharpening : "fast",
   };
+}
+
+/** Limits a partial change to the lens, including the frame rate that fits its size. */
+export function fitChange(change: ProChange, current: ProSettings, lens: Lens): ProChange {
+  const defined = Object.fromEntries(Object.entries(change).filter(([, value]) => value !== undefined));
+  const merged = proSettingsSchema.parse({ ...current, ...defined, lens: change.lens ?? current.lens });
+  const fitted = fitSettings(merged, lens);
+  const next: Record<string, unknown> = {};
+  for (const key of Object.keys(change) as (keyof ProChange)[]) {
+    if (change[key] !== undefined) next[key] = fitted[key];
+  }
+  if (change.lens !== undefined || change.width !== undefined || change.height !== undefined) {
+    next["lens"] = fitted.lens;
+    next["width"] = fitted.width;
+    next["height"] = fitted.height;
+    next["fps"] = fitted.fps;
+  } else if (change.fps !== undefined) {
+    next["fps"] = fitted.fps;
+  }
+  return proChangeSchema.parse(next);
 }
 
 /** "1/250 s", "0.5 s" or "2 s". */

@@ -32,6 +32,63 @@ function memoryFiles(): CameraFileSystem & { readonly written: Map<string, Uint8
   };
 }
 
+function openFiles(options: { readonly failWrite?: (writeCount: number, path: string) => boolean } = {}) {
+  const written = new Map<string, Uint8Array>();
+  const opened: string[] = [];
+  const closed: string[] = [];
+  let appends = 0;
+  let writes = 0;
+  const files: CameraFileSystem = {
+    exists: (path) => written.has(path),
+    createFolder: () => undefined,
+    writeNew: () => {
+      throw new Error("writeNew should not be used when files can be kept open.");
+    },
+    append: () => {
+      appends += 1;
+    },
+    open: (path) => {
+      if (written.has(path)) {
+        const error = new Error("exists") as Error & { code?: string };
+        error.code = "EEXIST";
+        throw error;
+      }
+      written.set(path, new Uint8Array(0));
+      opened.push(path);
+      let isClosed = false;
+      return {
+        write: (data) => {
+          writes += 1;
+          if (options.failWrite?.(writes, path) === true) {
+            const error = new Error("ENOSPC: no space left on device") as Error & { code?: string };
+            error.code = "ENOSPC";
+            throw error;
+          }
+          if (isClosed) throw new Error("write after close");
+          const previous = written.get(path) ?? new Uint8Array(0);
+          const merged = new Uint8Array(previous.length + data.length);
+          merged.set(previous);
+          merged.set(data, previous.length);
+          written.set(path, merged);
+        },
+        close: () => {
+          if (isClosed) throw new Error("closed twice");
+          isClosed = true;
+          closed.push(path);
+        },
+      };
+    },
+  };
+  return {
+    files,
+    written,
+    opened,
+    closed,
+    appends: () => appends,
+    writes: () => writes,
+  };
+}
+
 function has(data: Uint8Array, text: string): boolean {
   return Buffer.from(data).includes(Buffer.from(text, "ascii"));
 }
@@ -108,6 +165,74 @@ describe("CameraRecorder", () => {
     expect(stopped).toHaveLength(2);
     expect(stopped[1]).toBe(join("/videos/Ghosthands/Camera", "2026-12-30 14.30.12 Pixel 7 Pro 1x.mp4"));
     expect(recorder.recording).toBe(false);
+  });
+
+  it("keeps one open file per part and closes it on restart and stop", () => {
+    const files = openFiles();
+    const recorder = new CameraRecorder({
+      folder: "/videos/Ghosthands/Camera",
+      files: files.files,
+      now: () => new Date(2026, 11, 30, 14, 30, 12),
+    });
+    recorder.start({
+      deviceName: "Pixel 7 Pro",
+      lensLabel: "1x",
+      width: 1920,
+      height: 1080,
+      fps: 30,
+    });
+    recorder.pushFrame({ key: true, pts: 0, data: Uint8Array.from([...SPS, ...PPS, ...IDR]) });
+    for (let index = 1; index <= 30; index += 1) {
+      recorder.pushFrame({ key: false, pts: index * 33_333, data: Uint8Array.from(PFRAME) });
+    }
+    expect(files.opened).toHaveLength(1);
+    expect(files.closed).toEqual([]);
+    expect(files.appends()).toBe(0);
+    recorder.streamRestarted({ lensLabel: "2x" });
+    expect(files.closed).toEqual([files.opened[0]]);
+    recorder.pushFrame({ key: true, pts: 2_000_000, data: Uint8Array.from([...SPS, ...PPS, ...IDR]) });
+    recorder.pushFrame({ key: false, pts: 2_033_333, data: Uint8Array.from(PFRAME) });
+    expect(files.opened).toHaveLength(2);
+    const stopped = recorder.stop();
+    expect(stopped).toEqual(files.opened);
+    expect(files.closed).toEqual(files.opened);
+    expect(recorder.recording).toBe(false);
+    expect(files.appends()).toBe(0);
+  });
+
+  it("stops once with a clear message when a write fails and keeps the parts already written", () => {
+    const files = openFiles({ failWrite: (count) => count >= 2 });
+    const errors: string[] = [];
+    const recorder = new CameraRecorder({
+      folder: "/videos/Ghosthands/Camera",
+      files: files.files,
+      now: () => new Date(2026, 11, 30, 14, 30, 12),
+      onError: (message) => errors.push(message),
+    });
+    recorder.start({
+      deviceName: "Pixel 7 Pro",
+      lensLabel: "1x",
+      width: 1920,
+      height: 1080,
+      fps: 30,
+    });
+    recorder.streamRestarted({ lensLabel: "2x" });
+    recorder.pushFrame({ key: true, pts: 0, data: Uint8Array.from([...SPS, ...PPS, ...IDR]) });
+    recorder.pushFrame({ key: false, pts: 33_333, data: Uint8Array.from(PFRAME) });
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain("could not be written");
+    expect(errors[0]).toContain("ENOSPC");
+    expect(errors[0]).toContain("parts already saved are kept");
+    expect(recorder.recording).toBe(false);
+    expect(files.closed).toEqual(files.opened);
+    const writesAtFailure = files.writes();
+    recorder.pushFrame({ key: false, pts: 66_666, data: Uint8Array.from(PFRAME) });
+    recorder.pushAudio(Uint8Array.from([1, 0, 2, 0]));
+    recorder.streamRestarted({ lensLabel: "5x" });
+    expect(errors).toHaveLength(1);
+    expect(files.writes()).toBe(writesAtFailure);
+    expect(recorder.stop()).toEqual(files.opened);
+    expect(files.closed).toEqual(files.opened);
   });
 
   it("never overwrites an earlier recording of the same second", () => {

@@ -69,11 +69,12 @@ import {
   type ProSettings,
 } from "../../shared/pro-camera.js";
 import {
+  agentLens,
   capabilityForFacing,
   friendlyToProChange,
-  hasProSettings,
   lensFacing,
   parseSize,
+  type AgentLens,
   type FriendlyCameraSettings,
 } from "../../shared/actions/camera.js";
 import {
@@ -437,7 +438,7 @@ export interface CameraStatusResult {
 
 export interface CameraLensesAnswer {
   readonly device: Device;
-  readonly lenses: readonly Lens[];
+  readonly lenses: readonly AgentLens[];
 }
 
 export interface CameraChangeAnswer {
@@ -2167,7 +2168,7 @@ export class AgentHub {
     }
     const facing = options.camera ?? "back";
     const device = await this.resolveDevice(serial, agent);
-    const proRequested = !audioOnly && hasProSettings(options);
+    const proRequested = !audioOnly;
     let change: ProChange | undefined;
     let effectiveFacing = facing;
     if (proRequested) {
@@ -2240,7 +2241,7 @@ export class AgentHub {
       audioSampleRate: options.audioSampleRate ?? DEFAULT_CAMERA_SETTINGS.audioSampleRate,
       audioChannels: options.audioChannels ?? DEFAULT_CAMERA_SETTINGS.audioChannels,
       audioBufferMs: options.audioBufferMs ?? DEFAULT_CAMERA_SETTINGS.audioBufferMs,
-      ...(change === undefined ? {} : { pro: change }),
+      ...(proRequested ? { pro: change ?? {} } : {}),
     };
     let ok = false;
     try {
@@ -2295,10 +2296,10 @@ export class AgentHub {
     const camera = this.deps.camera;
     if (camera?.lenses === undefined) throw new AgentError("Camera lenses aren't available in this Ghosthands build.");
     const device = await this.resolveDevice(serial, agent);
-    let lenses: readonly Lens[] = [];
+    let lenses: readonly AgentLens[] = [];
     let ok = false;
     try {
-      lenses = await camera.lenses(device.serial);
+      lenses = (await camera.lenses(device.serial)).map(agentLens);
       this.assertNotPaused(agent);
       ok = true;
       return { device, lenses };

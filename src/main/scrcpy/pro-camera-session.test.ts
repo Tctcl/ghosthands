@@ -3,7 +3,10 @@ import { describe, expect, it, vi } from "vitest";
 import { DEFAULT_PRO_SETTINGS, photoRequestSchema, type ProSettings } from "../../shared/pro-camera.js";
 import type { AdbProcess, AdbRunner, AdbSpawner } from "../adb.js";
 import {
+  PRO_FIRST_FRAME_TIMEOUT_MS,
+  PRO_PHOTO_TIMEOUT_MS,
   ProCameraSession,
+  proPhotoTimeoutMs,
   type ManagedSoundSession,
   type ProCameraSessionDeps,
   type ProCameraSessionEvent,
@@ -231,6 +234,112 @@ describe("ProCameraSession", () => {
       expect(await Promise.race([photoRejected, Promise.resolve("pending")])).toBe("pending");
       await vi.advanceTimersByTimeAsync(1);
       expect(await photoRejected).toContain("did not take the picture in time");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("gives bursts, brackets and RAW photos more time", () => {
+    const single = proPhotoTimeoutMs(photoRequestSchema.parse({}));
+    const burst = proPhotoTimeoutMs(photoRequestSchema.parse({ count: 10 }));
+    const raw = proPhotoTimeoutMs(photoRequestSchema.parse({ format: "raw" }));
+    const rawBurst = proPhotoTimeoutMs(photoRequestSchema.parse({ format: "both", count: 10 }));
+    const bracket = proPhotoTimeoutMs(photoRequestSchema.parse({ bracket: [-2, 0, 2] }));
+    const rawBracket = proPhotoTimeoutMs(photoRequestSchema.parse({ format: "raw", bracket: [-3, -1, 1, 3] }));
+    expect(single).toBe(PRO_PHOTO_TIMEOUT_MS);
+    expect(burst).toBeGreaterThan(single);
+    expect(raw).toBeGreaterThan(single);
+    expect(rawBurst).toBeGreaterThan(burst);
+    expect(rawBurst).toBeGreaterThan(raw);
+    expect(bracket).toBeGreaterThan(single);
+    expect(rawBracket).toBeGreaterThan(bracket);
+    expect(rawBracket).toBeGreaterThan(raw);
+  });
+
+  it("handles measured values and changes while a photo is still coming", async () => {
+    const { session, events, control, controlWritten } = setup();
+    await session.start();
+    const photo = session.photo(photoRequestSchema.parse({ format: "raw", count: 2 }));
+    const photoCommand = JSON.parse((controlWritten[0] ?? Buffer.alloc(0)).subarray(5).toString("utf8")) as { id: number };
+    control.push(
+      jsonFrame({
+        event: "measured",
+        measured: { lens: "0", iso: 200, shutterNs: 4_000_000, aperture: 1.85, focus: 2, focusState: "focused", zoom: 1, rotation: 0 },
+      }),
+    );
+    await flush();
+    expect(events.some((event) => event.type === "measured" && event.measured.iso === 200)).toBe(true);
+
+    const changed = session.change({ iso: 400 });
+    const setCommand = JSON.parse((controlWritten[1] ?? Buffer.alloc(0)).subarray(5).toString("utf8")) as { id: number; do: string };
+    expect(setCommand.do).toBe("set");
+    const settings = { ...DEFAULT_PRO_SETTINGS, iso: 400 };
+    control.push(jsonFrame({ id: setCommand.id, ok: true, settings }));
+    expect(await changed).toEqual(settings);
+
+    const taken = {
+      format: "raw",
+      width: 4080,
+      height: 3072,
+      iso: 400,
+      shutterNs: 4_000_000,
+      aperture: 1.85,
+      equivalentMm: 24,
+      ev: 0,
+      bytes: 3,
+    };
+    control.push(jsonFrame({ event: "photo", id: photoCommand.id, index: 0, of: 2, photo: taken }));
+    control.push(pictureFrame(Uint8Array.from([7, 8, 9])));
+    control.push(jsonFrame({ event: "photo", id: photoCommand.id, index: 1, of: 2, photo: { ...taken, bytes: 2 } }));
+    control.push(pictureFrame(Uint8Array.from([4, 5])));
+    control.push(jsonFrame({ id: photoCommand.id, ok: true }));
+    const pictures = await photo;
+    expect(pictures.map((picture) => [...picture.data])).toEqual([[7, 8, 9], [4, 5]]);
+  });
+
+  it("gives a change more time while a photo is still coming, and the usual time otherwise", async () => {
+    const { session, control, controlWritten } = setup();
+    await session.start();
+    vi.useFakeTimers();
+    try {
+      const outcomes: string[] = [];
+      const watch = (name: string, work: Promise<unknown>): void =>
+        void work.then(() => outcomes.push(`${name} ok`), () => outcomes.push(`${name} late`));
+      watch("photo", session.photo(photoRequestSchema.parse({ format: "raw" })));
+      watch("change", session.change({ iso: 400 }));
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(outcomes).toEqual([]);
+      const id = (index: number): number =>
+        (JSON.parse((controlWritten[index] ?? Buffer.alloc(0)).subarray(5).toString("utf8")) as { id: number }).id;
+      control.push(jsonFrame({ id: id(0), ok: false, error: "No." }));
+      control.push(jsonFrame({ id: id(1), ok: true, settings: { ...DEFAULT_PRO_SETTINGS, iso: 400 } }));
+      await vi.advanceTimersByTimeAsync(10);
+      expect(outcomes.toSorted()).toEqual(["change ok", "photo late"]);
+      watch("second", session.change({ iso: 500 }));
+      await vi.advanceTimersByTimeAsync(6_000);
+      expect(outcomes.at(-1)).toBe("second late");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("fails when the program connects but never sends a picture", async () => {
+    vi.useFakeTimers();
+    try {
+      const { session, events, video } = setup({ emptyVideo: true });
+      const started = session.start();
+      video.push(Buffer.from(CONFIG));
+      await vi.advanceTimersByTimeAsync(0);
+      await started;
+      expect(events.some((event) => event.type === "frame")).toBe(false);
+      await vi.advanceTimersByTimeAsync(PRO_FIRST_FRAME_TIMEOUT_MS - 1);
+      expect(events.some((event) => event.type === "status" && event.status === "error")).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(events).toContainEqual({
+        type: "status",
+        status: "error",
+        message: "The camera program sent no picture in time.",
+      });
     } finally {
       vi.useRealTimers();
     }

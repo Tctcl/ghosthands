@@ -5,7 +5,7 @@ export const EXPERT_SHOTS_GUIDE = `Photographing with the phone camera: look, se
 
 Use the running camera and these tools:
 - camera_status: check the lens and settings in use.
-- camera_lenses: see each lens's zoom, aperture, ISO and shutter range, focus and RAW.
+- camera_lenses: see each lens's zoom, aperture, ISO and shutter range, closest_focus_m, focus and RAW.
 - start_camera: start the camera, optionally with lens and settings.
 - set_camera: change lens, zoom, ISO, shutter, EV, focus, white balance, torch, stabilization, size, fps or bitrate.
 - camera_picture: a quick JPEG of the live view to judge the scene.
@@ -14,15 +14,17 @@ Use the running camera and these tools:
 
 Work in this order every time:
 1. Look at the scene with camera_picture. Check what is in frame, what is brightest, what moves and where shadows fall.
-2. Pick the lens with camera_lenses, then set_camera lens. Use 0.5x ultrawide for a whole room or sky, 1x main for general and low light, 5x tele for products, portraits and detail without walking closer. Prefer changing lens over digital zoom.
+2. Pick the lens with camera_lenses (check closest_focus_m), then set_camera lens. Use 0.5x ultrawide for a whole room or sky, 1x main for general and low light, 5x tele for products, portraits and detail without walking closer. A tele lens can't focus near: if the subject is closer than closest_focus_m, use 1x or 2x and go closer. Prefer changing lens over digital zoom.
 3. Set light first with ISO, shutter, EV, white balance and torch before touching focus.
    - Leave ISO and shutter auto with EV for snapshots. With one fixed, the phone follows the other to keep brightness; set both only for full manual.
    - Keep ISO as low as the light allows for clean detail; raise shutter speed before ISO for moving subjects.
+   - ISO includes the brightening after the sensor, up to 12800, but RAW files don't include it.
+   - Auto exposure never uses a shutter longer than one video frame; for still scenes in low light set a longer shutter and low ISO by hand.
    - Handheld: at least 1/60 s on 1x, 1/125 s on 5x. Longer shutter needs a still phone or support; tell the user if they must hold still.
    - Use EV to brighten or darken; check the preview for clipped highlights (pure white) and blocked shadows (pure black).
    - Set white balance to a preset or kelvin when auto shifts colour between shots. Keep it the same across a series.
-4. Focus last: focus "auto" for most shots, a distance in metres for a set subject, or [x, y] as a fraction of the picture (0,0 top left) to focus on a point. For macro move closer until sharp, then fine focus. Lock exposure and white balance when the framing or light must not change between shots.
-5. Take the photo with take_photo. Use count for a burst, bracket for HDR exposure steps, flash only for nearby subjects or fill, raw when the user needs to edit, both for a JPEG plus DNG. Saving is automatic.
+4. Focus last: focus "auto" for most shots, a distance in metres for a set subject, or [x, y] as a fraction of the upright picture (0,0 top left) to focus on a point. For macro move closer until sharp, then fine focus. Lock exposure and white balance when the framing or light must not change between shots.
+5. Take the photo with take_photo. Use count for a burst, bracket for HDR exposure steps, flash only for nearby subjects or fill, raw when the user needs to edit (RAW takes several seconds over Wi-Fi; a burst of RAW can take a minute), both for a JPEG plus DNG. Saving is automatic.
 6. Zoom into the result: take_photo with size 2560 or look at the preview closely. Check focus on the subject's eye, edge or label, motion blur, noise, and clipped highlights. If it is wrong, correct one setting and take again. Do not guess that it is sharp.
 
 Subjects:

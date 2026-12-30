@@ -1,11 +1,13 @@
 import type { PictureTurn } from "../../shared/pro-camera.js";
-import { cameraBaseName, uniqueCameraPath, type CameraFileSystem } from "./camera-files.js";
+import { cameraBaseName, uniqueCameraPath, type CameraFileSystem, type CameraFileWriter } from "./camera-files.js";
 import { FragmentedMp4Muxer, extractParameterSets, type Mp4AudioConfig } from "./mp4.js";
 
 export interface CameraRecorderDeps {
   readonly folder: string;
   readonly files: CameraFileSystem;
   readonly now?: (() => Date) | undefined;
+  /** Called once when the video can't be written any more. The recording has stopped by then. */
+  readonly onError?: ((message: string) => void) | undefined;
 }
 
 export interface CameraRecorderStart {
@@ -34,6 +36,7 @@ interface Part {
   lensLabel: string;
   audio: Mp4AudioConfig | undefined;
   path: string | undefined;
+  writer: CameraFileWriter | undefined;
   muxer: FragmentedMp4Muxer | undefined;
   sps: readonly Uint8Array[] | undefined;
   pps: readonly Uint8Array[] | undefined;
@@ -42,12 +45,24 @@ interface Part {
   audioFrames: number;
 }
 
+function errorCode(error: unknown): string | undefined {
+  return typeof error === "object" && error !== null && "code" in error
+    ? String((error as { readonly code?: unknown }).code)
+    : undefined;
+}
+
+function errorText(error: unknown): string {
+  if (error instanceof Error && error.message.trim() !== "") return error.message;
+  return String(error);
+}
+
 /** Records the phone's H.264 stream and optional PCM sound into fragmented MP4 files. */
 export class CameraRecorder {
   private active = false;
   private deviceName: string | undefined;
   private current: Part | undefined;
   private readonly filesWritten: string[] = [];
+  private failureReported = false;
 
   constructor(private readonly deps: CameraRecorderDeps) {}
 
@@ -58,6 +73,7 @@ export class CameraRecorder {
   start(options: CameraRecorderStart): void {
     if (this.active) throw new Error("A camera recording is already running.");
     this.active = true;
+    this.failureReported = false;
     this.deviceName = options.deviceName;
     this.filesWritten.length = 0;
     const sets = options.parameterSets;
@@ -82,9 +98,13 @@ export class CameraRecorder {
     readonly turn?: PictureTurn | undefined;
     readonly lensLabel?: string | undefined;
   }): void {
-    if (!this.active || this.current === undefined) return;
-    this.flushPending(this.current);
     const previous = this.current;
+    if (!this.active || previous === undefined) return;
+    this.flushPending(previous);
+    if (!this.active || this.current !== previous) return;
+    this.current = undefined;
+    this.closeWriter(previous, true);
+    if (!this.active) return;
     this.current = this.newPart(
       {
         width: options?.width ?? previous.width,
@@ -108,7 +128,7 @@ export class CameraRecorder {
         part.pps = sets.pps;
       }
       if (!frame.key || part.sps === undefined || part.pps === undefined) return;
-      this.openPart(part);
+      if (!this.openPart(part)) return;
       part.timeBaseUs = frame.pts;
       part.pending = frame;
       return;
@@ -116,6 +136,7 @@ export class CameraRecorder {
     const previous = part.pending;
     if (previous !== undefined) {
       this.writeSample(part, previous, frame.pts - previous.pts);
+      if (!this.active || this.current !== part) return;
     }
     part.pending = frame;
   }
@@ -132,14 +153,21 @@ export class CameraRecorder {
     const data = pcm.subarray(0, usable);
     const fragment = part.muxer.audioFragment(data, part.audioFrames, frames);
     part.audioFrames += frames;
-    this.deps.files.append(part.path, fragment);
+    this.appendPart(part, fragment);
   }
 
   stop(): readonly string[] {
     if (!this.active) return this.filesWritten;
+    const part = this.current;
+    if (part === undefined) {
+      this.active = false;
+      return this.filesWritten;
+    }
+    this.flushPending(part);
+    if (!this.active || this.current !== part) return this.filesWritten;
     this.active = false;
-    if (this.current !== undefined) this.flushPending(this.current);
     this.current = undefined;
+    this.closeWriter(part, true);
     return this.filesWritten;
   }
 
@@ -164,6 +192,7 @@ export class CameraRecorder {
       lensLabel: options.lensLabel,
       audio: options.audio,
       path: undefined,
+      writer: undefined,
       muxer: undefined,
       sps: sets?.sps,
       pps: sets?.pps,
@@ -173,8 +202,8 @@ export class CameraRecorder {
     };
   }
 
-  private openPart(part: Part): void {
-    if (part.sps === undefined || part.pps === undefined) return;
+  private openPart(part: Part): boolean {
+    if (part.sps === undefined || part.pps === undefined) return false;
     const muxer = new FragmentedMp4Muxer({
       width: part.width,
       height: part.height,
@@ -184,18 +213,42 @@ export class CameraRecorder {
       ...(part.audio === undefined ? {} : { audio: part.audio }),
     });
     const init = muxer.initSegment();
-    this.deps.files.createFolder(this.deps.folder);
+    try {
+      this.deps.files.createFolder(this.deps.folder);
+    } catch (error) {
+      this.fail(error);
+      return false;
+    }
     for (let copy = 1; ; copy++) {
       const path = uniqueCameraPath(this.deps.folder, part.baseName, "mp4", this.deps.files.exists);
       try {
+        if (this.deps.files.open !== undefined) {
+          const writer = this.deps.files.open(path);
+          try {
+            writer.write(init);
+          } catch (error) {
+            try {
+              writer.close();
+            } catch {
+              // The file is already failing.
+            }
+            throw error;
+          }
+          part.writer = writer;
+          part.path = path;
+          part.muxer = muxer;
+          this.filesWritten.push(path);
+          return true;
+        }
         this.deps.files.writeNew(path, init);
         part.path = path;
         part.muxer = muxer;
         this.filesWritten.push(path);
-        return;
+        return true;
       } catch (error) {
-        if ((error as { code?: string }).code === "EEXIST") continue;
-        throw error;
+        if (errorCode(error) === "EEXIST") continue;
+        this.fail(error);
+        return false;
       }
     }
   }
@@ -215,6 +268,41 @@ export class CameraRecorder {
       ptsUs: Math.max(0, sample.pts - part.timeBaseUs),
       durationUs: Math.max(1, durationUs),
     });
-    if (fragment !== undefined) this.deps.files.append(part.path, fragment);
+    if (fragment !== undefined) this.appendPart(part, fragment);
+  }
+
+  private appendPart(part: Part, data: Uint8Array): boolean {
+    if (part.path === undefined) return false;
+    try {
+      if (part.writer !== undefined) part.writer.write(data);
+      else this.deps.files.append(part.path, data);
+      return true;
+    } catch (error) {
+      this.fail(error);
+      return false;
+    }
+  }
+
+  private closeWriter(part: Part, report: boolean): void {
+    const writer = part.writer;
+    part.writer = undefined;
+    if (writer === undefined) return;
+    try {
+      writer.close();
+    } catch (error) {
+      if (report) this.fail(error);
+    }
+  }
+
+  private fail(error: unknown): void {
+    if (this.failureReported) return;
+    this.failureReported = true;
+    this.active = false;
+    const part = this.current;
+    this.current = undefined;
+    if (part !== undefined) this.closeWriter(part, false);
+    this.deps.onError?.(
+      `Recording stopped because the video file could not be written (${errorText(error)}). The parts already saved are kept.`,
+    );
   }
 }

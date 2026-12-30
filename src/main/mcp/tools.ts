@@ -566,7 +566,10 @@ async function formatResult(
       return text(lines.join("\n"));
     }
     case "camera_lenses": {
-      const data = result as { readonly device: Device; readonly lenses: readonly Lens[] };
+      const data = result as {
+        readonly device: Device;
+        readonly lenses: readonly (Lens & { readonly closest_focus_m?: number | null | undefined })[];
+      };
       const lines = [`Lenses of ${displayName(data.device)} (${data.device.serial}):`];
       for (const lens of data.lenses) lines.push(`- ${describeLens(lens, data.lenses)}`);
       return text(lines.join("\n"));

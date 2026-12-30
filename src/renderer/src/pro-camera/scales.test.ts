@@ -15,6 +15,7 @@ import {
   frameRatesFor,
   isoStops,
   lensButtonLabel,
+  lensButtonTitle,
   nearestStopIndex,
   shutterStops,
   stopAtIndex,
@@ -71,6 +72,12 @@ describe("stop scales", () => {
     expect(stopAtIndex(stops, stops.indexOf(333))).toBe(333);
   });
 
+  it("stops the ISO scale at 12800 with the phone's brightening included", () => {
+    const stops = isoStops(makeLens({ iso: [50, 12800] }));
+    expect(stops.at(-1)).toBe(12800);
+    expect(stops).toContain(12800);
+  });
+
   it("shows measured values while automatic and formats units", () => {
     const lens = makeLens();
     const settings = makeSettings();
@@ -100,6 +107,9 @@ describe("lens helpers", () => {
     expect(lensButtonLabel(tele, BACK_LENSES)).toBe("2x");
     expect(lensButtonLabel(periscope, BACK_LENSES)).toBe("5x");
     expect(lensButtonLabel(makeLens({ id: "0:8", automatic: false, equivalentMm: 24 }), BACK_LENSES)).toBe("1x");
+    const close = makeLens({ id: "0:7", automatic: false, equivalentMm: 120, nearestFocus: 1.25 });
+    expect(lensButtonTitle(close, BACK_LENSES)).toBe("5x, sharp from 80 cm");
+    expect(lensButtonTitle(makeLens({ nearestFocus: 0 }), BACK_LENSES)).toBe("Auto");
   });
 
   it("keeps the lenses of the shown side", () => {

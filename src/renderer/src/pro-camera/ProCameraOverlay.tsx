@@ -31,6 +31,7 @@ import {
   focusOutcomeAfterClick,
   focusOutcomeLabel,
   lensButtonLabel,
+  lensButtonTitle,
   zoomForWheel,
 } from "./scales";
 import { useHistogram } from "./useHistogram";
@@ -39,6 +40,75 @@ import "./proCamera.css";
 
 function rectStyle(rect: PictureRect): CSSProperties {
   return { left: rect.left, top: rect.top, width: rect.width, height: rect.height };
+}
+
+export function PhotoPreviewThumb({
+  preview,
+  onOpen,
+}: {
+  readonly preview: { readonly files: readonly string[]; readonly preview: string | undefined; readonly key: number };
+  readonly onOpen: () => void;
+}) {
+  return (
+    <button
+      key={preview.key}
+      type="button"
+      className="pro-cam-preview-thumb"
+      aria-label={
+        preview.preview === undefined
+          ? `Open photo folder, ${preview.files.length} DNG ${preview.files.length === 1 ? "file" : "files"} saved`
+          : "Open photo folder"
+      }
+      title="Open photo folder"
+      onClick={onOpen}
+    >
+      {preview.preview === undefined ? (
+        <>
+          <span className="pro-cam-preview-type">DNG</span>
+          <span className="pro-cam-preview-count">{preview.files.length}</span>
+        </>
+      ) : (
+        <>
+          <img src={preview.preview} alt="" />
+          {preview.files.length > 1 && (
+            <span className="pro-cam-preview-count" aria-hidden="true">
+              {preview.files.length}
+            </span>
+          )}
+        </>
+      )}
+    </button>
+  );
+}
+
+export function PhotoButton({
+  photoBusy,
+  countdown,
+  onTakePhoto,
+  onCancelCountdown,
+}: {
+  readonly photoBusy: boolean;
+  readonly countdown: number | undefined;
+  readonly onTakePhoto: () => void;
+  readonly onCancelCountdown: () => void;
+}) {
+  const label = photoBusy ? "Taking photo" : countdown !== undefined ? "Cancel self timer" : "Take photo";
+  return (
+    <button
+      type="button"
+      className={photoBusy ? "pro-cam-shutter is-busy" : "pro-cam-shutter"}
+      aria-label={label}
+      title={label}
+      aria-busy={photoBusy}
+      disabled={photoBusy}
+      onClick={() => {
+        if (countdown !== undefined) onCancelCountdown();
+        else onTakePhoto();
+      }}
+    >
+      <span className="pro-cam-shutter-ring" aria-hidden="true" />
+    </button>
+  );
 }
 
 export interface ProCameraOverlayProps {
@@ -214,21 +284,7 @@ function ProCameraOverlayContent({
         </div>
       )}
       {control.preview !== undefined && (
-        <button
-          key={control.preview.key}
-          type="button"
-          className="pro-cam-preview-thumb"
-          aria-label="Open photo folder"
-          title="Open photo folder"
-          onClick={control.openFolder}
-        >
-          <img src={control.preview.preview} alt="" />
-          {control.preview.files.length > 1 && (
-            <span className="pro-cam-preview-count" aria-hidden="true">
-              {control.preview.files.length}
-            </span>
-          )}
-        </button>
+        <PhotoPreviewThumb preview={control.preview} onOpen={control.openFolder} />
       )}
       {panelOpen && (
         <ProCameraSettings
@@ -257,6 +313,7 @@ function ProCameraOverlayContent({
                 type="button"
                 className={entry.id === settings.lens ? "pro-cam-lens is-active" : "pro-cam-lens"}
                 aria-pressed={entry.id === settings.lens}
+                title={lensButtonTitle(entry, control.lenses)}
                 onClick={() => change({ lens: entry.id })}
               >
                 {lensButtonLabel(entry, control.lenses)}
@@ -265,19 +322,12 @@ function ProCameraOverlayContent({
           </div>
         )}
         <div className="pro-cam-actions">
-          <button
-            type="button"
-            className="pro-cam-shutter"
-            aria-label={control.countdown !== undefined ? "Cancel self timer" : "Take photo"}
-            title={control.countdown !== undefined ? "Cancel self timer" : "Take photo"}
-            disabled={control.photoBusy}
-            onClick={() => {
-              if (control.countdown !== undefined) control.cancelCountdown();
-              else control.takePhoto();
-            }}
-          >
-            <span className="pro-cam-shutter-ring" aria-hidden="true" />
-          </button>
+          <PhotoButton
+            photoBusy={control.photoBusy}
+            countdown={control.countdown}
+            onTakePhoto={control.takePhoto}
+            onCancelCountdown={control.cancelCountdown}
+          />
           <button
             type="button"
             className={control.recording ? "pro-cam-record is-recording" : "pro-cam-record"}

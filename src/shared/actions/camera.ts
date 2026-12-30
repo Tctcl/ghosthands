@@ -315,6 +315,18 @@ export function lensCameraLabel(lens: Lens, lenses: readonly Lens[]): string {
   return `${lensName(lens, lenses)} (${lens.facing})`;
 }
 
+export type AgentLens = Lens & { readonly closest_focus_m: number | null };
+
+/** The nearest focus in metres for agents, or null when the lens doesn't say. */
+export function closestFocusMetres(lens: Lens): number | null {
+  return lens.nearestFocus > 0 ? Number((1 / lens.nearestFocus).toFixed(2)) : null;
+}
+
+/** The lens as agents see it in camera_lenses: all lens data plus nearest focus in metres. */
+export function agentLens(lens: Lens): AgentLens {
+  return { ...lens, closest_focus_m: closestFocusMetres(lens) };
+}
+
 export function describeLens(lens: Lens, lenses: readonly Lens[]): string {
   const parts = [`${lensName(lens, lenses)} (${lens.id}, ${lens.facing})`];
   if (lens.equivalentMm > 0) parts.push(`${Math.round(lens.equivalentMm)} mm`);
@@ -324,7 +336,12 @@ export function describeLens(lens: Lens, lenses: readonly Lens[]): string {
   if (lens.shutterNs !== undefined) parts.push(`${shutterText(lens.shutterNs[0])} to ${shutterText(lens.shutterNs[1])}`);
   else parts.push("no manual exposure");
   if (lens.ev !== undefined) parts.push(`EV ${trimNumber(lens.ev.min)} to ${trimNumber(lens.ev.max)}`);
-  parts.push(lens.nearestFocus > 0 ? `focus to ${trimNumber(1 / lens.nearestFocus, 2)} m` : "fixed focus");
+  const closest = closestFocusMetres(lens);
+  parts.push(
+    closest === null
+      ? "fixed focus"
+      : `focus to ${trimNumber(1 / lens.nearestFocus, 2)} m (closest_focus_m ${closest})`,
+  );
   if (lens.focusPoint) parts.push("focus point");
   if (lens.torchLevels > 0) parts.push(lens.torchLevels === 1 ? "torch" : `torch ${lens.torchLevels} levels`);
   if (lens.kelvin) parts.push("kelvin");

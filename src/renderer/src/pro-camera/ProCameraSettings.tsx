@@ -16,12 +16,14 @@ import {
   focusValueText,
   formatBitrateValue,
   formatEv,
+  formatFocusDistance,
   formatResolution,
   formatZoom,
   frameRatesFor,
   isoStops,
   isoValueText,
   lensButtonLabel,
+  lensButtonTitle,
   nearestStopIndex,
   processingLabel,
   shutterStops,
@@ -328,6 +330,7 @@ export function ProCameraSettings({
                 type="button"
                 className={entry.id === settings.lens ? "pro-cam-chip is-active" : "pro-cam-chip"}
                 aria-pressed={entry.id === settings.lens}
+                title={lensButtonTitle(entry, controller.lenses)}
                 onClick={() => change({ lens: entry.id })}
               >
                 {lensButtonLabel(entry, controller.lenses)}
@@ -339,21 +342,24 @@ export function ProCameraSettings({
         {exposureShown && (
           <Group title="Exposure">
             {lens.iso !== undefined && isoScale.length > 0 && (
-              <SliderControl
-                id={`${prefix}-iso`}
-                label="ISO"
-                valueText={isoValueText(settings.iso, measured)}
-                min={0}
-                max={isoScale.length - 1}
-                step={1}
-                value={nearestStopIndex(isoScale, isoValue)}
-                auto={settings.iso === "auto"}
-                onAuto={() => change({ iso: "auto" })}
-                onChange={(index) => {
-                  const next = stopAtIndex(isoScale, index);
-                  if (next !== undefined) change({ iso: Math.round(next) });
-                }}
-              />
+              <>
+                <SliderControl
+                  id={`${prefix}-iso`}
+                  label="ISO"
+                  valueText={isoValueText(settings.iso, measured)}
+                  min={0}
+                  max={isoScale.length - 1}
+                  step={1}
+                  value={nearestStopIndex(isoScale, isoValue)}
+                  auto={settings.iso === "auto"}
+                  onAuto={() => change({ iso: "auto" })}
+                  onChange={(index) => {
+                    const next = stopAtIndex(isoScale, index);
+                    if (next !== undefined) change({ iso: Math.round(next) });
+                  }}
+                />
+                <p className="small muted pro-cam-note">Includes the phone's brightening after the sensor.</p>
+              </>
             )}
             {lens.shutterNs !== undefined && shutterScale.length > 0 && (
               <SliderControl
@@ -421,6 +427,9 @@ export function ProCameraSettings({
                   </div>
                 )}
               </>
+            )}
+            {lens.nearestFocus > 0 && (
+              <p className="small muted pro-cam-note">Sharp from {formatFocusDistance(lens.nearestFocus)}</p>
             )}
             {typeof settings.focus === "object" && (
               <p className="small muted pro-cam-note">Tap the picture to pick a focus point.</p>

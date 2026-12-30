@@ -1,6 +1,12 @@
-import { appendFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, writeFileSync, writeSync } from "node:fs";
 import { join } from "node:path";
 import { sanitizeDeviceName } from "../../shared/camera.js";
+
+/** One open file that stays open while a recording part grows. */
+export interface CameraFileWriter {
+  write(data: Uint8Array): void;
+  close(): void;
+}
 
 export interface CameraFileSystem {
   exists(path: string): boolean;
@@ -9,6 +15,8 @@ export interface CameraFileSystem {
   writeNew(path: string, data: Uint8Array): void;
   /** Adds bytes to an existing file. */
   append(path: string, data: Uint8Array): void;
+  /** Creates a new file and keeps it open until close. Throws when it already exists. */
+  open?(path: string): CameraFileWriter;
 }
 
 export const nodeCameraFileSystem: CameraFileSystem = {
@@ -16,6 +24,16 @@ export const nodeCameraFileSystem: CameraFileSystem = {
   createFolder: (path) => void mkdirSync(path, { recursive: true }),
   writeNew: (path, data) => void writeFileSync(path, data, { flag: "wx" }),
   append: (path, data) => void appendFileSync(path, data),
+  open: (path) => {
+    const fd = openSync(path, "wx");
+    return {
+      write: (data) => {
+        let offset = 0;
+        while (offset < data.length) offset += writeSync(fd, data, offset, data.length - offset);
+      },
+      close: () => closeSync(fd),
+    };
+  },
 };
 
 /** "2026-12-30 14.30.12 Pixel 7 Pro 5x": a name that works on Windows, macOS and Linux. */
@@ -38,7 +56,7 @@ export function uniqueCameraPath(
   extension: string,
   exists: (path: string) => boolean,
 ): string {
-  for (let copy = 1; ; copy++) {
+  for (let copy = 1; ; copy += 1) {
     const suffix = copy === 1 ? "" : ` (${copy})`;
     const path = join(folder, `${baseName}${suffix}.${extension}`);
     if (!exists(path)) return path;
@@ -54,14 +72,14 @@ export function writeUniqueCameraFile(
   files: CameraFileSystem,
 ): string {
   files.createFolder(folder);
-  for (let copy = 1; ; copy++) {
+  for (let copy = 1; ; copy += 1) {
     const suffix = copy === 1 ? "" : ` (${copy})`;
     const path = join(folder, `${baseName}${suffix}.${extension}`);
     try {
       files.writeNew(path, data);
       return path;
     } catch (error) {
-      if ((error as { code?: string }).code === "EEXIST") continue;
+      if ((error as { readonly code?: string }).code === "EEXIST") continue;
       throw error;
     }
   }

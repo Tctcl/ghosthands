@@ -8,11 +8,10 @@ import {
   type ProSettings,
 } from "../../../shared/pro-camera.js";
 
-/** Every third of a stop from ISO 50 to ISO 1,024,000. */
+/** Every third of a stop from ISO 50 to ISO 12,800, the highest the phone offers including brightening. */
 export const ISO_STOPS: readonly number[] = [
   50, 64, 80, 100, 125, 160, 200, 250, 320, 400, 500, 640, 800, 1000, 1250, 1600, 2000, 2500, 3200, 4000,
-  5000, 6400, 8000, 10000, 12800, 16000, 20000, 25600, 32000, 40000, 51200, 64000, 80000, 102400, 128000,
-  256000, 512000, 1024000,
+  5000, 6400, 8000, 10000, 12800,
 ];
 
 const SHUTTER_SECONDS: readonly number[] = [
@@ -100,6 +99,11 @@ export function stopAtIndex(stops: readonly number[], index: number): number | u
 
 export function lensButtonLabel(lens: Lens, lenses: readonly Lens[]): string {
   return lens.automatic ? "Auto" : `${lensFactor(lens, lenses)}x`;
+}
+
+export function lensButtonTitle(lens: Lens, lenses: readonly Lens[]): string {
+  const label = lensButtonLabel(lens, lenses);
+  return lens.nearestFocus > 0 ? `${label}, sharp from ${formatFocusDistance(lens.nearestFocus)}` : label;
 }
 
 export function visibleLenses(lenses: readonly Lens[], facing: CameraFacing): readonly Lens[] {

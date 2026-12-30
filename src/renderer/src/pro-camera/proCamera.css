@@ -171,6 +171,18 @@
   object-fit: cover;
 }
 
+.pro-cam-preview-type {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  padding-bottom: var(--space-3);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  letter-spacing: 0.04em;
+}
+
 .pro-cam-preview-count {
   position: absolute;
   right: var(--space-1);
@@ -283,6 +295,26 @@
 .pro-cam-shutter:disabled {
   opacity: 0.5;
   cursor: default;
+}
+
+.pro-cam-shutter.is-busy:disabled {
+  opacity: 1;
+  cursor: progress;
+}
+
+.pro-cam-shutter.is-busy .pro-cam-shutter-ring {
+  animation: pro-cam-busy 700ms ease-in-out infinite alternate;
+}
+
+@keyframes pro-cam-busy {
+  from {
+    transform: scale(0.68);
+    opacity: 0.5;
+  }
+  to {
+    transform: scale(1);
+    opacity: 1;
+  }
 }
 
 .pro-cam-record {
@@ -626,7 +658,8 @@
     transition: none;
   }
   .pro-cam-focus.is-searching,
-  .pro-cam-preview-thumb {
+  .pro-cam-preview-thumb,
+  .pro-cam-shutter.is-busy .pro-cam-shutter-ring {
     animation: none;
   }
 }
@@ -639,6 +672,7 @@
 }
 
 [data-motion="reduced"] .pro-cam-focus.is-searching,
-[data-motion="reduced"] .pro-cam-preview-thumb {
+[data-motion="reduced"] .pro-cam-preview-thumb,
+[data-motion="reduced"] .pro-cam-shutter.is-busy .pro-cam-shutter-ring {
   animation: none;
 }

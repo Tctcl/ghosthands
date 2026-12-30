@@ -17,6 +17,7 @@ import {
 import {
   DEFAULT_PRO_SETTINGS,
   RESTART_SETTINGS,
+  fitChange,
   fitSettings,
   lensFactor,
   proChangeSchema,
@@ -34,6 +35,7 @@ import type { AdbRunner, AdbSpawner } from "../adb.js";
 import type { ForwardTracker } from "../forwards.js";
 import { CameraSession, type CameraSessionDeps, type CameraSessionEvent, type CameraSessionOptions } from "../scrcpy/camera-session.js";
 import {
+  PRO_FIRST_FRAME_TIMEOUT_MS,
   ProCameraSession,
   type ManagedProCameraSession,
   type ProCameraSessionDeps,
@@ -148,7 +150,9 @@ export class CameraManager {
   private parameterSets: { readonly sps: readonly Uint8Array[]; readonly pps: readonly Uint8Array[] } | undefined;
   private recorder: CameraRecorder | undefined;
   private recordingSince = 0;
+  private recordError: string | undefined;
   private lastRecordingFiles: readonly string[] = [];
+  private proFirstFrameTimer: ReturnType<typeof setTimeout> | undefined;
   private changingRestart = false;
   private configDuringChange = false;
   private skipConfigRestart = false;
@@ -218,6 +222,7 @@ export class CameraManager {
       ...(pro === undefined ? {} : { pro }),
       ...(this.proState !== undefined && this.currentTurn !== undefined ? { turn: this.currentTurn } : {}),
       ...(this.recorder?.recording === true ? { recording: { since: this.recordingSince } } : {}),
+      ...(this.recordError === undefined ? {} : { recordError: this.recordError }),
     };
   }
 
@@ -262,7 +267,10 @@ export class CameraManager {
     this.proSeenVideo = false;
     this.fallbackPromise = undefined;
     this.parameterSets = undefined;
+    this.clearProFirstFrameTimer();
     this.recorder = undefined;
+    this.recordingSince = 0;
+    this.recordError = undefined;
     this.lastRecordingFiles = [];
     this.changingRestart = false;
     this.configDuringChange = false;
@@ -343,17 +351,21 @@ export class CameraManager {
     options: CameraRunOptions,
     audioSource: AudioSource | undefined,
   ): Promise<void> {
+    const fallbackFacing = settings.camera.kind === "facing" ? settings.camera.facing : settings.camera.facing ?? "back";
+    this.fallbackSettings = {
+      ...settings,
+      camera: { kind: "facing", facing: fallbackFacing },
+    };
     let lenses: readonly Lens[];
     try {
       lenses = await this.requireLenses(settings.serial);
     } catch (error) {
       this.deps.log?.(`Pro camera unavailable: ${error instanceof Error ? error.message : String(error)}; using the plain camera.`);
       this.proFallback = true;
-      await this.startPlain(settings, options, audioSource);
+      await this.startPlain(this.fallbackSettings, options, audioSource);
       return;
     }
     const change = settings.pro ?? {};
-    const fallbackFacing = settings.camera.kind === "facing" ? settings.camera.facing : settings.camera.facing ?? "back";
     const lens =
       change.lens === undefined
         ? defaultLensForFacing(lenses, fallbackFacing)
@@ -361,11 +373,11 @@ export class CameraManager {
     if (lens === undefined) {
       this.deps.log?.(`Pro camera lens ${change.lens ?? "default"} is not on this phone; using the plain camera.`);
       this.proFallback = true;
-      await this.startPlain(settings, options, audioSource);
+      await this.startPlain(this.fallbackSettings, options, audioSource);
       return;
     }
     this.fallbackSettings = {
-      ...settings,
+      ...this.fallbackSettings,
       camera: { kind: "facing", facing: lens.facing === "front" ? "front" : "back" },
     };
     const remembered = this.deps.proStore?.get(settings.serial, lens.id);
@@ -381,7 +393,7 @@ export class CameraManager {
     } catch (error) {
       this.deps.log?.(`Pro camera settings were not valid: ${error instanceof Error ? error.message : String(error)}; using the plain camera.`);
       this.proFallback = true;
-      await this.startPlain(this.fallbackSettings ?? settings, options, audioSource);
+      await this.startPlain(this.fallbackSettings, options, audioSource);
       return;
     }
     this.proState = { lenses, settings: proSettings };
@@ -419,7 +431,7 @@ export class CameraManager {
       this.proFallback = true;
       this.proState = undefined;
       this.resetTurn();
-      await this.startPlain(this.fallbackSettings ?? settings, options, audioSource);
+      await this.startPlain(this.fallbackSettings, options, audioSource);
       return;
     }
     this.session = session;
@@ -454,6 +466,7 @@ export class CameraManager {
       await this.fallbackPromise;
       return;
     }
+    if (!this.proSeenVideo) this.startProFirstFrameTimer(session);
     this.deps.proStore?.set(settings.serial, proSettings.lens, proSettings);
   }
 
@@ -472,6 +485,10 @@ export class CameraManager {
     }
     const parsed = proChangeSchema.parse(change);
     const previous = this.proState.settings;
+    const targetLens =
+      this.proState.lenses.find((lens) => lens.id === (parsed.lens ?? previous.lens)) ??
+      this.proState.lenses.find((lens) => lens.id === previous.lens);
+    const fitted = targetLens === undefined ? parsed : fitChange(parsed, previous, targetLens);
     const restarts = RESTART_SETTINGS.some((key) => parsed[key] !== undefined);
     const recording = this.recorder?.recording === true;
     if (restarts && recording) {
@@ -481,7 +498,7 @@ export class CameraManager {
     }
     let settings: ProSettings;
     try {
-      settings = await session.change(parsed);
+      settings = await session.change(fitted);
     } catch (error) {
       if (restarts && recording) {
         this.changingRestart = false;
@@ -573,6 +590,8 @@ export class CameraManager {
       throw new Error("This phone uses the plain camera. Video recording isn't available.");
     }
     if (this.recorder?.recording === true) throw new Error("A camera recording is already running.");
+    if (this.recorder !== undefined) this.finishRecorder();
+    this.recordError = undefined;
     const folder = this.deps.cameraFolder;
     if (folder === undefined) throw new Error("The camera folder is not set.");
     const settings = this.proState.settings;
@@ -584,10 +603,14 @@ export class CameraManager {
         if (sets.sps.length > 0 && sets.pps.length > 0) parameterSets = { sps: sets.sps, pps: sets.pps };
       }
     }
-    const recorder = new CameraRecorder({
+    let recorder: CameraRecorder | undefined;
+    recorder = new CameraRecorder({
       folder,
       files: this.deps.cameraFiles ?? nodeCameraFileSystem,
       ...(this.deps.now === undefined ? {} : { now: this.deps.now }),
+      onError: (message) => {
+        if (recorder !== undefined) this.recorderFailed(recorder, message);
+      },
     });
     recorder.start({
       deviceName: this.deviceName,
@@ -600,7 +623,8 @@ export class CameraManager {
       ...(parameterSets === undefined ? {} : { parameterSets }),
     });
     this.recorder = recorder;
-    this.recordingSince = Date.now();
+    this.recordingSince = (this.deps.now?.() ?? new Date()).getTime();
+    this.recordError = undefined;
     this.emitState();
     return { folder };
   }
@@ -612,12 +636,13 @@ export class CameraManager {
       if (this.lastRecordingFiles.length > 0) {
         const files = this.lastRecordingFiles;
         this.lastRecordingFiles = [];
+        this.emitState();
         return { files };
       }
       throw new Error("No camera recording is running.");
     }
     const files = [...recorder.stop()];
-    this.recorder = undefined;
+    if (this.recorder === recorder) this.recorder = undefined;
     this.emitState();
     return { files };
   }
@@ -635,6 +660,8 @@ export class CameraManager {
     this.proFallback = false;
     this.proSeenVideo = false;
     this.parameterSets = undefined;
+    this.clearProFirstFrameTimer();
+    this.recordError = undefined;
     this.changingRestart = false;
     this.configDuringChange = false;
     this.skipConfigRestart = false;
@@ -815,12 +842,13 @@ export class CameraManager {
       }
       case "frame": {
         this.proSeenVideo = true;
+        this.clearProFirstFrameTimer();
         const sets = extractParameterSets(event.data);
         if (sets.sps.length > 0 && sets.pps.length > 0) this.parameterSets = { sps: sets.sps, pps: sets.pps };
         try {
           if (!this.changingRestart) this.recorder?.pushFrame({ key: event.key, pts: event.pts, data: event.data });
         } catch (error) {
-          this.deps.log?.(`Camera recording failed: ${error instanceof Error ? error.message : String(error)}`);
+          this.recorderThrew(error);
         }
         this.forwardFrame(event);
         return;
@@ -829,7 +857,7 @@ export class CameraManager {
         try {
           if (!this.changingRestart) this.recorder?.pushAudio(event.pcm);
         } catch (error) {
-          this.deps.log?.(`Camera recording sound failed: ${error instanceof Error ? error.message : String(error)}`);
+          this.recorderThrew(error);
         }
         this.forwardAudio(event);
         return;
@@ -884,6 +912,7 @@ export class CameraManager {
   private handleProFailure(session: ManagedCameraSession, message: string): void {
     if (this.session !== session || this.stopping || this.fallbackPromise !== undefined) return;
     this.deps.log?.(`Pro camera fell back to the plain camera: ${message}`);
+    this.clearProFirstFrameTimer();
     this.proFallback = true;
     this.proState = undefined;
     this.proSeenVideo = false;
@@ -897,7 +926,7 @@ export class CameraManager {
     this.stopBackends();
     this.converter = undefined;
     this.finishRecorder();
-    const settings = this.fallbackSettings ?? this.settings;
+    const settings = this.fallbackSettings;
     if (settings === undefined) return;
     const options = this.currentOptions;
     const audioSource = this.audioSource;
@@ -910,16 +939,51 @@ export class CameraManager {
     })();
   }
 
+  private startProFirstFrameTimer(session: ManagedProCameraSession): void {
+    this.clearProFirstFrameTimer();
+    this.proFirstFrameTimer = setTimeout(() => {
+      this.proFirstFrameTimer = undefined;
+      if (this.session !== session || this.proSeenVideo || this.stopping) return;
+      this.handleProFailure(session, "The camera program sent no picture in time.");
+    }, PRO_FIRST_FRAME_TIMEOUT_MS);
+  }
+
+  private clearProFirstFrameTimer(): void {
+    if (this.proFirstFrameTimer === undefined) return;
+    clearTimeout(this.proFirstFrameTimer);
+    this.proFirstFrameTimer = undefined;
+  }
+
+  private recorderFailed(recorder: CameraRecorder, message: string): void {
+    if (this.recorder !== recorder) return;
+    this.recorder = undefined;
+    const files = [...recorder.stop()];
+    if (files.length > 0) this.lastRecordingFiles = files;
+    this.recordError = message;
+    this.emitState();
+  }
+
+  private recorderThrew(error: unknown): void {
+    const recorder = this.recorder;
+    if (recorder === undefined) return;
+    const detail = error instanceof Error && error.message.trim() !== "" ? error.message : String(error);
+    this.recorderFailed(
+      recorder,
+      `Recording stopped because the video file could not be written (${detail}). The parts already saved are kept.`,
+    );
+  }
+
   private finishRecorder(): void {
     const recorder = this.recorder;
     if (recorder === undefined) return;
     const files = [...recorder.stop()];
-    this.recorder = undefined;
+    if (this.recorder === recorder) this.recorder = undefined;
     if (files.length > 0) this.lastRecordingFiles = files;
   }
 
   private onStatus(session: ManagedCameraSession, status: CameraStreamStatus, message?: string): void {
     if (status === "error") {
+      this.clearProFirstFrameTimer();
       this.session = undefined;
       this.proState = undefined;
       this.resetTurn();
@@ -932,6 +996,7 @@ export class CameraManager {
     }
     if (status === "stopped") {
       if (this.stopping) return;
+      this.clearProFirstFrameTimer();
       this.session = undefined;
       this.proState = undefined;
       this.resetTurn();

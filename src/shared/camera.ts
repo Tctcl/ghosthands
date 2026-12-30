@@ -290,6 +290,8 @@ export interface CameraModeState {
   readonly recording?: { readonly since: number } | undefined;
   /** How far the live video has to be turned clockwise to stand upright. */
   readonly turn?: PictureTurn | undefined;
+  /** Why the last recording stopped by itself, such as a full disk. Kept until the next recording starts. */
+  readonly recordError?: string | undefined;
 }
 
 /** What one phone's camera session reports. */
