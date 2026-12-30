@@ -1,6 +1,6 @@
 import { describeGameMoves } from "../../../shared/game-play.js";
 import { formatMacroTarget, macroStepSchema, type MacroStep } from "../../../shared/macros.js";
-import { keyStepLabel } from "../../../shared/rescue.js";
+import { keyStepLabel, macroStepInstruction } from "../../../shared/rescue.js";
 
 function percent(value: number): string {
   return `${Math.round(value * 100)}%`;
@@ -11,9 +11,11 @@ export function describeMacroStep(step: MacroStep): string {
   switch (step.kind) {
     case "tap": {
       const where =
-        step.target === undefined
-          ? `at ${percent(step.position.x)}, ${percent(step.position.y)}`
-          : formatMacroTarget(step.target);
+        step.target !== undefined
+          ? formatMacroTarget(step.target)
+          : step.position === undefined
+            ? "the screen"
+            : `at ${percent(step.position.x)}, ${percent(step.position.y)}`;
       return `Tap ${where}`;
     }
     case "swipe": {
@@ -51,6 +53,8 @@ export function describeMacroStep(step: MacroStep): string {
     }
     case "game":
       return `Game controls: ${describeGameMoves(step.moves)}`;
+    default:
+      return macroStepInstruction(step).replace(/\.$/, "");
   }
 }
 

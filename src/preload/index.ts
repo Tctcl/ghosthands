@@ -83,9 +83,13 @@ import type {
   Macro,
   MacroBulkOutcome,
   MacroDeleteResult,
+  MacroDraft,
   MacroExportResult,
+  MacroRecordingState,
   MacroResult,
   MacroRunOutcome,
+  MacroRunProgress,
+  MacroStartResult,
   MacroTarget,
 } from "../shared/macros.js";
 import type { DeviceHealth } from "../shared/health.js";
@@ -412,6 +416,21 @@ const api: GhosthandsApi = {
   macroTargetAt: async (serial, point) =>
     (await ipcRenderer.invoke(IPC.macrosTargetAt, serial, point)) as MacroTarget | undefined,
   importMacro: async () => (await ipcRenderer.invoke(IPC.macrosImport)) as MacroResult,
+  startMacro: async (input) => (await ipcRenderer.invoke(IPC.macrosStart, input)) as MacroStartResult,
+  stopMacro: async (runId) => {
+    await ipcRenderer.invoke(IPC.macrosStop, runId);
+  },
+  macroRuns: async () => (await ipcRenderer.invoke(IPC.macrosRuns)) as MacroRunProgress[],
+  onMacroProgress: (listener) => subscribe(IPC.macrosProgress, listener),
+  startMacroRecording: async () => {
+    await ipcRenderer.invoke(IPC.macrosRecord);
+  },
+  stopMacroRecording: async () => (await ipcRenderer.invoke(IPC.macrosRecordStop)) as MacroRecordingState,
+  discardMacroRecording: async () => {
+    await ipcRenderer.invoke(IPC.macrosRecordDiscard);
+  },
+  onMacroRecording: (listener) => subscribe(IPC.macrosRecording, listener),
+  lastMacroSteps: async (device) => (await ipcRenderer.invoke(IPC.macrosLastSteps, device)) as MacroDraft,
   exportMacro: async (id) => (await ipcRenderer.invoke(IPC.macrosExport, id)) as MacroExportResult,
 
   listSchedules: async () => (await ipcRenderer.invoke(IPC.schedulesList)) as Schedule[],

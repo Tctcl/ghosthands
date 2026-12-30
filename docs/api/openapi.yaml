@@ -4433,6 +4433,14 @@ paths:
                                 type: string
                                 minLength: 1
                                 maxLength: 200
+                              role:
+                                type: string
+                                minLength: 1
+                                maxLength: 100
+                              name:
+                                type: string
+                                minLength: 1
+                                maxLength: 500
                             additionalProperties: false
                           position:
                             type: object
@@ -4447,8 +4455,14 @@ paths:
                                 maximum: 1
                             required: [x, y]
                             additionalProperties: false
+                          how:
+                            type: string
+                            enum: [double, right, long]
                           allowPositionFallback:
                             type: boolean
+                          on:
+                            type: string
+                            pattern: "^[a-z0-9][a-z0-9-]{0,30}$"
                           retries:
                             type: integer
                             minimum: 0
@@ -4457,7 +4471,7 @@ paths:
                             type: integer
                             minimum: 1
                             maximum: 300000
-                        required: [kind, position]
+                        required: [kind]
                         additionalProperties: false
                       - type: object
                         properties:
@@ -4483,6 +4497,14 @@ paths:
                                 type: string
                                 minLength: 1
                                 maxLength: 200
+                              role:
+                                type: string
+                                minLength: 1
+                                maxLength: 100
+                              name:
+                                type: string
+                                minLength: 1
+                                maxLength: 500
                             additionalProperties: false
                           from:
                             type: object
@@ -4517,6 +4539,9 @@ paths:
                             maximum: 10000
                           allowPositionFallback:
                             type: boolean
+                          on:
+                            type: string
+                            pattern: "^[a-z0-9][a-z0-9-]{0,30}$"
                           retries:
                             type: integer
                             minimum: 0
@@ -4536,6 +4561,9 @@ paths:
                             type: string
                             minLength: 1
                             maxLength: 2000
+                          on:
+                            type: string
+                            pattern: "^[a-z0-9][a-z0-9-]{0,30}$"
                           retries:
                             type: integer
                             minimum: 0
@@ -4564,6 +4592,9 @@ paths:
                               shift:
                                 type: boolean
                             additionalProperties: false
+                          on:
+                            type: string
+                            pattern: "^[a-z0-9][a-z0-9-]{0,30}$"
                           retries:
                             type: integer
                             minimum: 0
@@ -4583,6 +4614,9 @@ paths:
                             type: integer
                             minimum: 1
                             maximum: 60000
+                          on:
+                            type: string
+                            pattern: "^[a-z0-9][a-z0-9-]{0,30}$"
                           retries:
                             type: integer
                             minimum: 0
@@ -4601,6 +4635,9 @@ paths:
                           package:
                             type: string
                             pattern: "^[A-Za-z][\\w]*(\\.[A-Za-z][\\w]*)+$"
+                          on:
+                            type: string
+                            pattern: "^[a-z0-9][a-z0-9-]{0,30}$"
                           retries:
                             type: integer
                             minimum: 0
@@ -4620,6 +4657,9 @@ paths:
                             type: string
                             minLength: 1
                             maxLength: 500
+                          on:
+                            type: string
+                            pattern: "^[a-z0-9][a-z0-9-]{0,30}$"
                           retries:
                             type: integer
                             minimum: 0
@@ -4639,6 +4679,9 @@ paths:
                             type: string
                             minLength: 1
                             maxLength: 500
+                          on:
+                            type: string
+                            pattern: "^[a-z0-9][a-z0-9-]{0,30}$"
                           retries:
                             type: integer
                             minimum: 0
@@ -4673,7 +4716,18 @@ paths:
                                 type: string
                                 minLength: 1
                                 maxLength: 200
+                              role:
+                                type: string
+                                minLength: 1
+                                maxLength: 100
+                              name:
+                                type: string
+                                minLength: 1
+                                maxLength: 500
                             additionalProperties: false
+                          on:
+                            type: string
+                            pattern: "^[a-z0-9][a-z0-9-]{0,30}$"
                           retries:
                             type: integer
                             minimum: 0
@@ -4708,11 +4762,22 @@ paths:
                                 type: string
                                 minLength: 1
                                 maxLength: 200
+                              role:
+                                type: string
+                                minLength: 1
+                                maxLength: 100
+                              name:
+                                type: string
+                                minLength: 1
+                                maxLength: 500
                             additionalProperties: false
                           text:
                             type: string
                             minLength: 1
                             maxLength: 500
+                          on:
+                            type: string
+                            pattern: "^[a-z0-9][a-z0-9-]{0,30}$"
                           retries:
                             type: integer
                             minimum: 0
@@ -4768,6 +4833,9 @@ paths:
                                   maximum: 30000
                               required: [control]
                               additionalProperties: false
+                          on:
+                            type: string
+                            pattern: "^[a-z0-9][a-z0-9-]{0,30}$"
                           retries:
                             type: integer
                             minimum: 0
@@ -4777,6 +4845,297 @@ paths:
                             minimum: 1
                             maximum: 300000
                         required: [kind, package, moves]
+                        additionalProperties: false
+                      - type: object
+                        properties:
+                          kind:
+                            type: string
+                            const: fill
+                          target:
+                            type: object
+                            properties:
+                              resourceId:
+                                type: string
+                                minLength: 1
+                                maxLength: 300
+                              text:
+                                type: string
+                                minLength: 1
+                                maxLength: 500
+                              desc:
+                                type: string
+                                minLength: 1
+                                maxLength: 500
+                              className:
+                                type: string
+                                minLength: 1
+                                maxLength: 200
+                              role:
+                                type: string
+                                minLength: 1
+                                maxLength: 100
+                              name:
+                                type: string
+                                minLength: 1
+                                maxLength: 500
+                            additionalProperties: false
+                          text:
+                            type: string
+                            maxLength: 2000
+                          on:
+                            type: string
+                            pattern: "^[a-z0-9][a-z0-9-]{0,30}$"
+                          retries:
+                            type: integer
+                            minimum: 0
+                            maximum: 10
+                          timeoutMs:
+                            type: integer
+                            minimum: 1
+                            maximum: 300000
+                        required: [kind, target, text]
+                        additionalProperties: false
+                      - type: object
+                        properties:
+                          kind:
+                            type: string
+                            const: select
+                          target:
+                            type: object
+                            properties:
+                              resourceId:
+                                type: string
+                                minLength: 1
+                                maxLength: 300
+                              text:
+                                type: string
+                                minLength: 1
+                                maxLength: 500
+                              desc:
+                                type: string
+                                minLength: 1
+                                maxLength: 500
+                              className:
+                                type: string
+                                minLength: 1
+                                maxLength: 200
+                              role:
+                                type: string
+                                minLength: 1
+                                maxLength: 100
+                              name:
+                                type: string
+                                minLength: 1
+                                maxLength: 500
+                            additionalProperties: false
+                          option:
+                            type: string
+                            minLength: 1
+                            maxLength: 500
+                          on:
+                            type: string
+                            pattern: "^[a-z0-9][a-z0-9-]{0,30}$"
+                          retries:
+                            type: integer
+                            minimum: 0
+                            maximum: 10
+                          timeoutMs:
+                            type: integer
+                            minimum: 1
+                            maximum: 300000
+                        required: [kind, target, option]
+                        additionalProperties: false
+                      - type: object
+                        properties:
+                          kind:
+                            type: string
+                            const: press
+                          key:
+                            type: string
+                            minLength: 1
+                            maxLength: 60
+                          on:
+                            type: string
+                            pattern: "^[a-z0-9][a-z0-9-]{0,30}$"
+                          retries:
+                            type: integer
+                            minimum: 0
+                            maximum: 10
+                          timeoutMs:
+                            type: integer
+                            minimum: 1
+                            maximum: 300000
+                        required: [kind, key]
+                        additionalProperties: false
+                      - type: object
+                        properties:
+                          kind:
+                            type: string
+                            const: scroll
+                          direction:
+                            type: string
+                            enum: [up, down, left, right]
+                          amount:
+                            default: 1
+                            type: number
+                            minimum: 0.1
+                            maximum: 20
+                          on:
+                            type: string
+                            pattern: "^[a-z0-9][a-z0-9-]{0,30}$"
+                          retries:
+                            type: integer
+                            minimum: 0
+                            maximum: 10
+                          timeoutMs:
+                            type: integer
+                            minimum: 1
+                            maximum: 300000
+                        required: [kind, direction, amount]
+                        additionalProperties: false
+                      - type: object
+                        properties:
+                          kind:
+                            type: string
+                            const: open
+                          what:
+                            type: string
+                            minLength: 1
+                            maxLength: 2000
+                          on:
+                            type: string
+                            pattern: "^[a-z0-9][a-z0-9-]{0,30}$"
+                          retries:
+                            type: integer
+                            minimum: 0
+                            maximum: 10
+                          timeoutMs:
+                            type: integer
+                            minimum: 1
+                            maximum: 300000
+                        required: [kind, what]
+                        additionalProperties: false
+                      - type: object
+                        properties:
+                          kind:
+                            type: string
+                            const: helper
+                          do:
+                            type: string
+                            minLength: 1
+                            maxLength: 300
+                          when:
+                            type: string
+                            minLength: 1
+                            maxLength: 500
+                          on:
+                            type: string
+                            pattern: "^[a-z0-9][a-z0-9-]{0,30}$"
+                          retries:
+                            type: integer
+                            minimum: 0
+                            maximum: 10
+                          timeoutMs:
+                            type: integer
+                            minimum: 1
+                            maximum: 300000
+                        required: [kind, do]
+                        additionalProperties: false
+                      - type: object
+                        properties:
+                          kind:
+                            type: string
+                            const: goal
+                          goal:
+                            type: string
+                            minLength: 1
+                            maxLength: 300
+                          doneWhen:
+                            type: string
+                            minLength: 1
+                            maxLength: 500
+                          on:
+                            type: string
+                            pattern: "^[a-z0-9][a-z0-9-]{0,30}$"
+                          retries:
+                            type: integer
+                            minimum: 0
+                            maximum: 10
+                          timeoutMs:
+                            type: integer
+                            minimum: 1
+                            maximum: 300000
+                        required: [kind, goal, doneWhen]
+                        additionalProperties: false
+                      - type: object
+                        properties:
+                          kind:
+                            type: string
+                            const: go_to
+                          place:
+                            type: string
+                            minLength: 1
+                            maxLength: 200
+                          on:
+                            type: string
+                            pattern: "^[a-z0-9][a-z0-9-]{0,30}$"
+                          retries:
+                            type: integer
+                            minimum: 0
+                            maximum: 10
+                          timeoutMs:
+                            type: integer
+                            minimum: 1
+                            maximum: 300000
+                        required: [kind, place]
+                        additionalProperties: false
+                      - type: object
+                        properties:
+                          kind:
+                            type: string
+                            const: photo
+                          camera:
+                            default: back
+                            type: string
+                            enum: [front, back]
+                          lens:
+                            type: string
+                            minLength: 1
+                            maxLength: 40
+                          on:
+                            type: string
+                            pattern: "^[a-z0-9][a-z0-9-]{0,30}$"
+                          retries:
+                            type: integer
+                            minimum: 0
+                            maximum: 10
+                          timeoutMs:
+                            type: integer
+                            minimum: 1
+                            maximum: 300000
+                        required: [kind, camera]
+                        additionalProperties: false
+                      - type: object
+                        properties:
+                          kind:
+                            type: string
+                            const: macro
+                          macro:
+                            type: string
+                            minLength: 1
+                            maxLength: 100
+                          on:
+                            type: string
+                            pattern: "^[a-z0-9][a-z0-9-]{0,30}$"
+                          retries:
+                            type: integer
+                            minimum: 0
+                            maximum: 10
+                          timeoutMs:
+                            type: integer
+                            minimum: 1
+                            maximum: 300000
+                        required: [kind, macro]
                         additionalProperties: false
               required: [name, steps]
               additionalProperties: false
@@ -4850,6 +5209,14 @@ paths:
                                 type: string
                                 minLength: 1
                                 maxLength: 200
+                              role:
+                                type: string
+                                minLength: 1
+                                maxLength: 100
+                              name:
+                                type: string
+                                minLength: 1
+                                maxLength: 500
                             additionalProperties: false
                           position:
                             type: object
@@ -4864,8 +5231,14 @@ paths:
                                 maximum: 1
                             required: [x, y]
                             additionalProperties: false
+                          how:
+                            type: string
+                            enum: [double, right, long]
                           allowPositionFallback:
                             type: boolean
+                          on:
+                            type: string
+                            pattern: "^[a-z0-9][a-z0-9-]{0,30}$"
                           retries:
                             type: integer
                             minimum: 0
@@ -4874,7 +5247,7 @@ paths:
                             type: integer
                             minimum: 1
                             maximum: 300000
-                        required: [kind, position]
+                        required: [kind]
                         additionalProperties: false
                       - type: object
                         properties:
@@ -4900,6 +5273,14 @@ paths:
                                 type: string
                                 minLength: 1
                                 maxLength: 200
+                              role:
+                                type: string
+                                minLength: 1
+                                maxLength: 100
+                              name:
+                                type: string
+                                minLength: 1
+                                maxLength: 500
                             additionalProperties: false
                           from:
                             type: object
@@ -4934,6 +5315,9 @@ paths:
                             maximum: 10000
                           allowPositionFallback:
                             type: boolean
+                          on:
+                            type: string
+                            pattern: "^[a-z0-9][a-z0-9-]{0,30}$"
                           retries:
                             type: integer
                             minimum: 0
@@ -4953,6 +5337,9 @@ paths:
                             type: string
                             minLength: 1
                             maxLength: 2000
+                          on:
+                            type: string
+                            pattern: "^[a-z0-9][a-z0-9-]{0,30}$"
                           retries:
                             type: integer
                             minimum: 0
@@ -4981,6 +5368,9 @@ paths:
                               shift:
                                 type: boolean
                             additionalProperties: false
+                          on:
+                            type: string
+                            pattern: "^[a-z0-9][a-z0-9-]{0,30}$"
                           retries:
                             type: integer
                             minimum: 0
@@ -5000,6 +5390,9 @@ paths:
                             type: integer
                             minimum: 1
                             maximum: 60000
+                          on:
+                            type: string
+                            pattern: "^[a-z0-9][a-z0-9-]{0,30}$"
                           retries:
                             type: integer
                             minimum: 0
@@ -5018,6 +5411,9 @@ paths:
                           package:
                             type: string
                             pattern: "^[A-Za-z][\\w]*(\\.[A-Za-z][\\w]*)+$"
+                          on:
+                            type: string
+                            pattern: "^[a-z0-9][a-z0-9-]{0,30}$"
                           retries:
                             type: integer
                             minimum: 0
@@ -5037,6 +5433,9 @@ paths:
                             type: string
                             minLength: 1
                             maxLength: 500
+                          on:
+                            type: string
+                            pattern: "^[a-z0-9][a-z0-9-]{0,30}$"
                           retries:
                             type: integer
                             minimum: 0
@@ -5056,6 +5455,9 @@ paths:
                             type: string
                             minLength: 1
                             maxLength: 500
+                          on:
+                            type: string
+                            pattern: "^[a-z0-9][a-z0-9-]{0,30}$"
                           retries:
                             type: integer
                             minimum: 0
@@ -5090,7 +5492,18 @@ paths:
                                 type: string
                                 minLength: 1
                                 maxLength: 200
+                              role:
+                                type: string
+                                minLength: 1
+                                maxLength: 100
+                              name:
+                                type: string
+                                minLength: 1
+                                maxLength: 500
                             additionalProperties: false
+                          on:
+                            type: string
+                            pattern: "^[a-z0-9][a-z0-9-]{0,30}$"
                           retries:
                             type: integer
                             minimum: 0
@@ -5125,11 +5538,22 @@ paths:
                                 type: string
                                 minLength: 1
                                 maxLength: 200
+                              role:
+                                type: string
+                                minLength: 1
+                                maxLength: 100
+                              name:
+                                type: string
+                                minLength: 1
+                                maxLength: 500
                             additionalProperties: false
                           text:
                             type: string
                             minLength: 1
                             maxLength: 500
+                          on:
+                            type: string
+                            pattern: "^[a-z0-9][a-z0-9-]{0,30}$"
                           retries:
                             type: integer
                             minimum: 0
@@ -5185,6 +5609,9 @@ paths:
                                   maximum: 30000
                               required: [control]
                               additionalProperties: false
+                          on:
+                            type: string
+                            pattern: "^[a-z0-9][a-z0-9-]{0,30}$"
                           retries:
                             type: integer
                             minimum: 0
@@ -5194,6 +5621,297 @@ paths:
                             minimum: 1
                             maximum: 300000
                         required: [kind, package, moves]
+                        additionalProperties: false
+                      - type: object
+                        properties:
+                          kind:
+                            type: string
+                            const: fill
+                          target:
+                            type: object
+                            properties:
+                              resourceId:
+                                type: string
+                                minLength: 1
+                                maxLength: 300
+                              text:
+                                type: string
+                                minLength: 1
+                                maxLength: 500
+                              desc:
+                                type: string
+                                minLength: 1
+                                maxLength: 500
+                              className:
+                                type: string
+                                minLength: 1
+                                maxLength: 200
+                              role:
+                                type: string
+                                minLength: 1
+                                maxLength: 100
+                              name:
+                                type: string
+                                minLength: 1
+                                maxLength: 500
+                            additionalProperties: false
+                          text:
+                            type: string
+                            maxLength: 2000
+                          on:
+                            type: string
+                            pattern: "^[a-z0-9][a-z0-9-]{0,30}$"
+                          retries:
+                            type: integer
+                            minimum: 0
+                            maximum: 10
+                          timeoutMs:
+                            type: integer
+                            minimum: 1
+                            maximum: 300000
+                        required: [kind, target, text]
+                        additionalProperties: false
+                      - type: object
+                        properties:
+                          kind:
+                            type: string
+                            const: select
+                          target:
+                            type: object
+                            properties:
+                              resourceId:
+                                type: string
+                                minLength: 1
+                                maxLength: 300
+                              text:
+                                type: string
+                                minLength: 1
+                                maxLength: 500
+                              desc:
+                                type: string
+                                minLength: 1
+                                maxLength: 500
+                              className:
+                                type: string
+                                minLength: 1
+                                maxLength: 200
+                              role:
+                                type: string
+                                minLength: 1
+                                maxLength: 100
+                              name:
+                                type: string
+                                minLength: 1
+                                maxLength: 500
+                            additionalProperties: false
+                          option:
+                            type: string
+                            minLength: 1
+                            maxLength: 500
+                          on:
+                            type: string
+                            pattern: "^[a-z0-9][a-z0-9-]{0,30}$"
+                          retries:
+                            type: integer
+                            minimum: 0
+                            maximum: 10
+                          timeoutMs:
+                            type: integer
+                            minimum: 1
+                            maximum: 300000
+                        required: [kind, target, option]
+                        additionalProperties: false
+                      - type: object
+                        properties:
+                          kind:
+                            type: string
+                            const: press
+                          key:
+                            type: string
+                            minLength: 1
+                            maxLength: 60
+                          on:
+                            type: string
+                            pattern: "^[a-z0-9][a-z0-9-]{0,30}$"
+                          retries:
+                            type: integer
+                            minimum: 0
+                            maximum: 10
+                          timeoutMs:
+                            type: integer
+                            minimum: 1
+                            maximum: 300000
+                        required: [kind, key]
+                        additionalProperties: false
+                      - type: object
+                        properties:
+                          kind:
+                            type: string
+                            const: scroll
+                          direction:
+                            type: string
+                            enum: [up, down, left, right]
+                          amount:
+                            default: 1
+                            type: number
+                            minimum: 0.1
+                            maximum: 20
+                          on:
+                            type: string
+                            pattern: "^[a-z0-9][a-z0-9-]{0,30}$"
+                          retries:
+                            type: integer
+                            minimum: 0
+                            maximum: 10
+                          timeoutMs:
+                            type: integer
+                            minimum: 1
+                            maximum: 300000
+                        required: [kind, direction, amount]
+                        additionalProperties: false
+                      - type: object
+                        properties:
+                          kind:
+                            type: string
+                            const: open
+                          what:
+                            type: string
+                            minLength: 1
+                            maxLength: 2000
+                          on:
+                            type: string
+                            pattern: "^[a-z0-9][a-z0-9-]{0,30}$"
+                          retries:
+                            type: integer
+                            minimum: 0
+                            maximum: 10
+                          timeoutMs:
+                            type: integer
+                            minimum: 1
+                            maximum: 300000
+                        required: [kind, what]
+                        additionalProperties: false
+                      - type: object
+                        properties:
+                          kind:
+                            type: string
+                            const: helper
+                          do:
+                            type: string
+                            minLength: 1
+                            maxLength: 300
+                          when:
+                            type: string
+                            minLength: 1
+                            maxLength: 500
+                          on:
+                            type: string
+                            pattern: "^[a-z0-9][a-z0-9-]{0,30}$"
+                          retries:
+                            type: integer
+                            minimum: 0
+                            maximum: 10
+                          timeoutMs:
+                            type: integer
+                            minimum: 1
+                            maximum: 300000
+                        required: [kind, do]
+                        additionalProperties: false
+                      - type: object
+                        properties:
+                          kind:
+                            type: string
+                            const: goal
+                          goal:
+                            type: string
+                            minLength: 1
+                            maxLength: 300
+                          doneWhen:
+                            type: string
+                            minLength: 1
+                            maxLength: 500
+                          on:
+                            type: string
+                            pattern: "^[a-z0-9][a-z0-9-]{0,30}$"
+                          retries:
+                            type: integer
+                            minimum: 0
+                            maximum: 10
+                          timeoutMs:
+                            type: integer
+                            minimum: 1
+                            maximum: 300000
+                        required: [kind, goal, doneWhen]
+                        additionalProperties: false
+                      - type: object
+                        properties:
+                          kind:
+                            type: string
+                            const: go_to
+                          place:
+                            type: string
+                            minLength: 1
+                            maxLength: 200
+                          on:
+                            type: string
+                            pattern: "^[a-z0-9][a-z0-9-]{0,30}$"
+                          retries:
+                            type: integer
+                            minimum: 0
+                            maximum: 10
+                          timeoutMs:
+                            type: integer
+                            minimum: 1
+                            maximum: 300000
+                        required: [kind, place]
+                        additionalProperties: false
+                      - type: object
+                        properties:
+                          kind:
+                            type: string
+                            const: photo
+                          camera:
+                            default: back
+                            type: string
+                            enum: [front, back]
+                          lens:
+                            type: string
+                            minLength: 1
+                            maxLength: 40
+                          on:
+                            type: string
+                            pattern: "^[a-z0-9][a-z0-9-]{0,30}$"
+                          retries:
+                            type: integer
+                            minimum: 0
+                            maximum: 10
+                          timeoutMs:
+                            type: integer
+                            minimum: 1
+                            maximum: 300000
+                        required: [kind, camera]
+                        additionalProperties: false
+                      - type: object
+                        properties:
+                          kind:
+                            type: string
+                            const: macro
+                          macro:
+                            type: string
+                            minLength: 1
+                            maxLength: 100
+                          on:
+                            type: string
+                            pattern: "^[a-z0-9][a-z0-9-]{0,30}$"
+                          retries:
+                            type: integer
+                            minimum: 0
+                            maximum: 10
+                          timeoutMs:
+                            type: integer
+                            minimum: 1
+                            maximum: 300000
+                        required: [kind, macro]
                         additionalProperties: false
               required: [id]
               additionalProperties: false
@@ -5308,9 +6026,12 @@ paths:
               type: object
               properties:
                 schemaVersion:
-                  default: 1
-                  type: number
-                  const: 1
+                  default: 2
+                  anyOf:
+                    - type: number
+                      const: 1
+                    - type: number
+                      const: 2
                 id:
                   type: string
                   pattern: "^[A-Za-z0-9_-]{1,64}$"
@@ -5318,10 +6039,42 @@ paths:
                   type: string
                   minLength: 1
                   maxLength: 100
+                about:
+                  type: string
+                  minLength: 1
+                  maxLength: 300
                 createdBy:
                   type: string
                   minLength: 1
                   maxLength: 64
+                changedBy:
+                  maxItems: 20
+                  type: array
+                  items:
+                    type: string
+                    minLength: 1
+                    maxLength: 64
+                devices:
+                  default:
+                    - id: phone
+                      kind: phone
+                  minItems: 1
+                  maxItems: 6
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      id:
+                        type: string
+                        pattern: "^[a-z0-9][a-z0-9-]{0,30}$"
+                      kind:
+                        type: string
+                        enum: [phone, browser, desktop]
+                      scope:
+                        type: string
+                        maxLength: 300
+                    required: [id, kind]
+                    additionalProperties: false
                 steps:
                   minItems: 1
                   maxItems: 200
@@ -5352,6 +6105,14 @@ paths:
                                 type: string
                                 minLength: 1
                                 maxLength: 200
+                              role:
+                                type: string
+                                minLength: 1
+                                maxLength: 100
+                              name:
+                                type: string
+                                minLength: 1
+                                maxLength: 500
                             additionalProperties: false
                           position:
                             type: object
@@ -5366,8 +6127,14 @@ paths:
                                 maximum: 1
                             required: [x, y]
                             additionalProperties: false
+                          how:
+                            type: string
+                            enum: [double, right, long]
                           allowPositionFallback:
                             type: boolean
+                          on:
+                            type: string
+                            pattern: "^[a-z0-9][a-z0-9-]{0,30}$"
                           retries:
                             type: integer
                             minimum: 0
@@ -5376,7 +6143,7 @@ paths:
                             type: integer
                             minimum: 1
                             maximum: 300000
-                        required: [kind, position]
+                        required: [kind]
                         additionalProperties: false
                       - type: object
                         properties:
@@ -5402,6 +6169,14 @@ paths:
                                 type: string
                                 minLength: 1
                                 maxLength: 200
+                              role:
+                                type: string
+                                minLength: 1
+                                maxLength: 100
+                              name:
+                                type: string
+                                minLength: 1
+                                maxLength: 500
                             additionalProperties: false
                           from:
                             type: object
@@ -5436,6 +6211,9 @@ paths:
                             maximum: 10000
                           allowPositionFallback:
                             type: boolean
+                          on:
+                            type: string
+                            pattern: "^[a-z0-9][a-z0-9-]{0,30}$"
                           retries:
                             type: integer
                             minimum: 0
@@ -5455,6 +6233,9 @@ paths:
                             type: string
                             minLength: 1
                             maxLength: 2000
+                          on:
+                            type: string
+                            pattern: "^[a-z0-9][a-z0-9-]{0,30}$"
                           retries:
                             type: integer
                             minimum: 0
@@ -5483,6 +6264,9 @@ paths:
                               shift:
                                 type: boolean
                             additionalProperties: false
+                          on:
+                            type: string
+                            pattern: "^[a-z0-9][a-z0-9-]{0,30}$"
                           retries:
                             type: integer
                             minimum: 0
@@ -5502,6 +6286,9 @@ paths:
                             type: integer
                             minimum: 1
                             maximum: 60000
+                          on:
+                            type: string
+                            pattern: "^[a-z0-9][a-z0-9-]{0,30}$"
                           retries:
                             type: integer
                             minimum: 0
@@ -5520,6 +6307,9 @@ paths:
                           package:
                             type: string
                             pattern: "^[A-Za-z][\\w]*(\\.[A-Za-z][\\w]*)+$"
+                          on:
+                            type: string
+                            pattern: "^[a-z0-9][a-z0-9-]{0,30}$"
                           retries:
                             type: integer
                             minimum: 0
@@ -5539,6 +6329,9 @@ paths:
                             type: string
                             minLength: 1
                             maxLength: 500
+                          on:
+                            type: string
+                            pattern: "^[a-z0-9][a-z0-9-]{0,30}$"
                           retries:
                             type: integer
                             minimum: 0
@@ -5558,6 +6351,9 @@ paths:
                             type: string
                             minLength: 1
                             maxLength: 500
+                          on:
+                            type: string
+                            pattern: "^[a-z0-9][a-z0-9-]{0,30}$"
                           retries:
                             type: integer
                             minimum: 0
@@ -5592,7 +6388,18 @@ paths:
                                 type: string
                                 minLength: 1
                                 maxLength: 200
+                              role:
+                                type: string
+                                minLength: 1
+                                maxLength: 100
+                              name:
+                                type: string
+                                minLength: 1
+                                maxLength: 500
                             additionalProperties: false
+                          on:
+                            type: string
+                            pattern: "^[a-z0-9][a-z0-9-]{0,30}$"
                           retries:
                             type: integer
                             minimum: 0
@@ -5627,11 +6434,22 @@ paths:
                                 type: string
                                 minLength: 1
                                 maxLength: 200
+                              role:
+                                type: string
+                                minLength: 1
+                                maxLength: 100
+                              name:
+                                type: string
+                                minLength: 1
+                                maxLength: 500
                             additionalProperties: false
                           text:
                             type: string
                             minLength: 1
                             maxLength: 500
+                          on:
+                            type: string
+                            pattern: "^[a-z0-9][a-z0-9-]{0,30}$"
                           retries:
                             type: integer
                             minimum: 0
@@ -5687,6 +6505,9 @@ paths:
                                   maximum: 30000
                               required: [control]
                               additionalProperties: false
+                          on:
+                            type: string
+                            pattern: "^[a-z0-9][a-z0-9-]{0,30}$"
                           retries:
                             type: integer
                             minimum: 0
@@ -5697,7 +6518,298 @@ paths:
                             maximum: 300000
                         required: [kind, package, moves]
                         additionalProperties: false
-              required: [schemaVersion, id, name, createdBy, steps]
+                      - type: object
+                        properties:
+                          kind:
+                            type: string
+                            const: fill
+                          target:
+                            type: object
+                            properties:
+                              resourceId:
+                                type: string
+                                minLength: 1
+                                maxLength: 300
+                              text:
+                                type: string
+                                minLength: 1
+                                maxLength: 500
+                              desc:
+                                type: string
+                                minLength: 1
+                                maxLength: 500
+                              className:
+                                type: string
+                                minLength: 1
+                                maxLength: 200
+                              role:
+                                type: string
+                                minLength: 1
+                                maxLength: 100
+                              name:
+                                type: string
+                                minLength: 1
+                                maxLength: 500
+                            additionalProperties: false
+                          text:
+                            type: string
+                            maxLength: 2000
+                          on:
+                            type: string
+                            pattern: "^[a-z0-9][a-z0-9-]{0,30}$"
+                          retries:
+                            type: integer
+                            minimum: 0
+                            maximum: 10
+                          timeoutMs:
+                            type: integer
+                            minimum: 1
+                            maximum: 300000
+                        required: [kind, target, text]
+                        additionalProperties: false
+                      - type: object
+                        properties:
+                          kind:
+                            type: string
+                            const: select
+                          target:
+                            type: object
+                            properties:
+                              resourceId:
+                                type: string
+                                minLength: 1
+                                maxLength: 300
+                              text:
+                                type: string
+                                minLength: 1
+                                maxLength: 500
+                              desc:
+                                type: string
+                                minLength: 1
+                                maxLength: 500
+                              className:
+                                type: string
+                                minLength: 1
+                                maxLength: 200
+                              role:
+                                type: string
+                                minLength: 1
+                                maxLength: 100
+                              name:
+                                type: string
+                                minLength: 1
+                                maxLength: 500
+                            additionalProperties: false
+                          option:
+                            type: string
+                            minLength: 1
+                            maxLength: 500
+                          on:
+                            type: string
+                            pattern: "^[a-z0-9][a-z0-9-]{0,30}$"
+                          retries:
+                            type: integer
+                            minimum: 0
+                            maximum: 10
+                          timeoutMs:
+                            type: integer
+                            minimum: 1
+                            maximum: 300000
+                        required: [kind, target, option]
+                        additionalProperties: false
+                      - type: object
+                        properties:
+                          kind:
+                            type: string
+                            const: press
+                          key:
+                            type: string
+                            minLength: 1
+                            maxLength: 60
+                          on:
+                            type: string
+                            pattern: "^[a-z0-9][a-z0-9-]{0,30}$"
+                          retries:
+                            type: integer
+                            minimum: 0
+                            maximum: 10
+                          timeoutMs:
+                            type: integer
+                            minimum: 1
+                            maximum: 300000
+                        required: [kind, key]
+                        additionalProperties: false
+                      - type: object
+                        properties:
+                          kind:
+                            type: string
+                            const: scroll
+                          direction:
+                            type: string
+                            enum: [up, down, left, right]
+                          amount:
+                            default: 1
+                            type: number
+                            minimum: 0.1
+                            maximum: 20
+                          on:
+                            type: string
+                            pattern: "^[a-z0-9][a-z0-9-]{0,30}$"
+                          retries:
+                            type: integer
+                            minimum: 0
+                            maximum: 10
+                          timeoutMs:
+                            type: integer
+                            minimum: 1
+                            maximum: 300000
+                        required: [kind, direction, amount]
+                        additionalProperties: false
+                      - type: object
+                        properties:
+                          kind:
+                            type: string
+                            const: open
+                          what:
+                            type: string
+                            minLength: 1
+                            maxLength: 2000
+                          on:
+                            type: string
+                            pattern: "^[a-z0-9][a-z0-9-]{0,30}$"
+                          retries:
+                            type: integer
+                            minimum: 0
+                            maximum: 10
+                          timeoutMs:
+                            type: integer
+                            minimum: 1
+                            maximum: 300000
+                        required: [kind, what]
+                        additionalProperties: false
+                      - type: object
+                        properties:
+                          kind:
+                            type: string
+                            const: helper
+                          do:
+                            type: string
+                            minLength: 1
+                            maxLength: 300
+                          when:
+                            type: string
+                            minLength: 1
+                            maxLength: 500
+                          on:
+                            type: string
+                            pattern: "^[a-z0-9][a-z0-9-]{0,30}$"
+                          retries:
+                            type: integer
+                            minimum: 0
+                            maximum: 10
+                          timeoutMs:
+                            type: integer
+                            minimum: 1
+                            maximum: 300000
+                        required: [kind, do]
+                        additionalProperties: false
+                      - type: object
+                        properties:
+                          kind:
+                            type: string
+                            const: goal
+                          goal:
+                            type: string
+                            minLength: 1
+                            maxLength: 300
+                          doneWhen:
+                            type: string
+                            minLength: 1
+                            maxLength: 500
+                          on:
+                            type: string
+                            pattern: "^[a-z0-9][a-z0-9-]{0,30}$"
+                          retries:
+                            type: integer
+                            minimum: 0
+                            maximum: 10
+                          timeoutMs:
+                            type: integer
+                            minimum: 1
+                            maximum: 300000
+                        required: [kind, goal, doneWhen]
+                        additionalProperties: false
+                      - type: object
+                        properties:
+                          kind:
+                            type: string
+                            const: go_to
+                          place:
+                            type: string
+                            minLength: 1
+                            maxLength: 200
+                          on:
+                            type: string
+                            pattern: "^[a-z0-9][a-z0-9-]{0,30}$"
+                          retries:
+                            type: integer
+                            minimum: 0
+                            maximum: 10
+                          timeoutMs:
+                            type: integer
+                            minimum: 1
+                            maximum: 300000
+                        required: [kind, place]
+                        additionalProperties: false
+                      - type: object
+                        properties:
+                          kind:
+                            type: string
+                            const: photo
+                          camera:
+                            default: back
+                            type: string
+                            enum: [front, back]
+                          lens:
+                            type: string
+                            minLength: 1
+                            maxLength: 40
+                          on:
+                            type: string
+                            pattern: "^[a-z0-9][a-z0-9-]{0,30}$"
+                          retries:
+                            type: integer
+                            minimum: 0
+                            maximum: 10
+                          timeoutMs:
+                            type: integer
+                            minimum: 1
+                            maximum: 300000
+                        required: [kind, camera]
+                        additionalProperties: false
+                      - type: object
+                        properties:
+                          kind:
+                            type: string
+                            const: macro
+                          macro:
+                            type: string
+                            minLength: 1
+                            maxLength: 100
+                          on:
+                            type: string
+                            pattern: "^[a-z0-9][a-z0-9-]{0,30}$"
+                          retries:
+                            type: integer
+                            minimum: 0
+                            maximum: 10
+                          timeoutMs:
+                            type: integer
+                            minimum: 1
+                            maximum: 300000
+                        required: [kind, macro]
+                        additionalProperties: false
+              required: [schemaVersion, id, name, createdBy, devices, steps]
               additionalProperties: false
       responses:
         '200':
@@ -6906,6 +8018,14 @@ paths:
                                 type: string
                                 minLength: 1
                                 maxLength: 200
+                              role:
+                                type: string
+                                minLength: 1
+                                maxLength: 100
+                              name:
+                                type: string
+                                minLength: 1
+                                maxLength: 500
                             additionalProperties: false
                           position:
                             type: object
@@ -6920,8 +8040,14 @@ paths:
                                 maximum: 1
                             required: [x, y]
                             additionalProperties: false
+                          how:
+                            type: string
+                            enum: [double, right, long]
                           allowPositionFallback:
                             type: boolean
+                          on:
+                            type: string
+                            pattern: "^[a-z0-9][a-z0-9-]{0,30}$"
                           retries:
                             type: integer
                             minimum: 0
@@ -6930,7 +8056,7 @@ paths:
                             type: integer
                             minimum: 1
                             maximum: 300000
-                        required: [kind, position]
+                        required: [kind]
                         additionalProperties: false
                       - type: object
                         properties:
@@ -6956,6 +8082,14 @@ paths:
                                 type: string
                                 minLength: 1
                                 maxLength: 200
+                              role:
+                                type: string
+                                minLength: 1
+                                maxLength: 100
+                              name:
+                                type: string
+                                minLength: 1
+                                maxLength: 500
                             additionalProperties: false
                           from:
                             type: object
@@ -6990,6 +8124,9 @@ paths:
                             maximum: 10000
                           allowPositionFallback:
                             type: boolean
+                          on:
+                            type: string
+                            pattern: "^[a-z0-9][a-z0-9-]{0,30}$"
                           retries:
                             type: integer
                             minimum: 0
@@ -7009,6 +8146,9 @@ paths:
                             type: string
                             minLength: 1
                             maxLength: 2000
+                          on:
+                            type: string
+                            pattern: "^[a-z0-9][a-z0-9-]{0,30}$"
                           retries:
                             type: integer
                             minimum: 0
@@ -7037,6 +8177,9 @@ paths:
                               shift:
                                 type: boolean
                             additionalProperties: false
+                          on:
+                            type: string
+                            pattern: "^[a-z0-9][a-z0-9-]{0,30}$"
                           retries:
                             type: integer
                             minimum: 0
@@ -7056,6 +8199,9 @@ paths:
                             type: integer
                             minimum: 1
                             maximum: 60000
+                          on:
+                            type: string
+                            pattern: "^[a-z0-9][a-z0-9-]{0,30}$"
                           retries:
                             type: integer
                             minimum: 0
@@ -7074,6 +8220,9 @@ paths:
                           package:
                             type: string
                             pattern: "^[A-Za-z][\\w]*(\\.[A-Za-z][\\w]*)+$"
+                          on:
+                            type: string
+                            pattern: "^[a-z0-9][a-z0-9-]{0,30}$"
                           retries:
                             type: integer
                             minimum: 0
@@ -7093,6 +8242,9 @@ paths:
                             type: string
                             minLength: 1
                             maxLength: 500
+                          on:
+                            type: string
+                            pattern: "^[a-z0-9][a-z0-9-]{0,30}$"
                           retries:
                             type: integer
                             minimum: 0
@@ -7112,6 +8264,9 @@ paths:
                             type: string
                             minLength: 1
                             maxLength: 500
+                          on:
+                            type: string
+                            pattern: "^[a-z0-9][a-z0-9-]{0,30}$"
                           retries:
                             type: integer
                             minimum: 0
@@ -7146,7 +8301,18 @@ paths:
                                 type: string
                                 minLength: 1
                                 maxLength: 200
+                              role:
+                                type: string
+                                minLength: 1
+                                maxLength: 100
+                              name:
+                                type: string
+                                minLength: 1
+                                maxLength: 500
                             additionalProperties: false
+                          on:
+                            type: string
+                            pattern: "^[a-z0-9][a-z0-9-]{0,30}$"
                           retries:
                             type: integer
                             minimum: 0
@@ -7181,11 +8347,22 @@ paths:
                                 type: string
                                 minLength: 1
                                 maxLength: 200
+                              role:
+                                type: string
+                                minLength: 1
+                                maxLength: 100
+                              name:
+                                type: string
+                                minLength: 1
+                                maxLength: 500
                             additionalProperties: false
                           text:
                             type: string
                             minLength: 1
                             maxLength: 500
+                          on:
+                            type: string
+                            pattern: "^[a-z0-9][a-z0-9-]{0,30}$"
                           retries:
                             type: integer
                             minimum: 0
@@ -7241,6 +8418,9 @@ paths:
                                   maximum: 30000
                               required: [control]
                               additionalProperties: false
+                          on:
+                            type: string
+                            pattern: "^[a-z0-9][a-z0-9-]{0,30}$"
                           retries:
                             type: integer
                             minimum: 0
@@ -7250,6 +8430,297 @@ paths:
                             minimum: 1
                             maximum: 300000
                         required: [kind, package, moves]
+                        additionalProperties: false
+                      - type: object
+                        properties:
+                          kind:
+                            type: string
+                            const: fill
+                          target:
+                            type: object
+                            properties:
+                              resourceId:
+                                type: string
+                                minLength: 1
+                                maxLength: 300
+                              text:
+                                type: string
+                                minLength: 1
+                                maxLength: 500
+                              desc:
+                                type: string
+                                minLength: 1
+                                maxLength: 500
+                              className:
+                                type: string
+                                minLength: 1
+                                maxLength: 200
+                              role:
+                                type: string
+                                minLength: 1
+                                maxLength: 100
+                              name:
+                                type: string
+                                minLength: 1
+                                maxLength: 500
+                            additionalProperties: false
+                          text:
+                            type: string
+                            maxLength: 2000
+                          on:
+                            type: string
+                            pattern: "^[a-z0-9][a-z0-9-]{0,30}$"
+                          retries:
+                            type: integer
+                            minimum: 0
+                            maximum: 10
+                          timeoutMs:
+                            type: integer
+                            minimum: 1
+                            maximum: 300000
+                        required: [kind, target, text]
+                        additionalProperties: false
+                      - type: object
+                        properties:
+                          kind:
+                            type: string
+                            const: select
+                          target:
+                            type: object
+                            properties:
+                              resourceId:
+                                type: string
+                                minLength: 1
+                                maxLength: 300
+                              text:
+                                type: string
+                                minLength: 1
+                                maxLength: 500
+                              desc:
+                                type: string
+                                minLength: 1
+                                maxLength: 500
+                              className:
+                                type: string
+                                minLength: 1
+                                maxLength: 200
+                              role:
+                                type: string
+                                minLength: 1
+                                maxLength: 100
+                              name:
+                                type: string
+                                minLength: 1
+                                maxLength: 500
+                            additionalProperties: false
+                          option:
+                            type: string
+                            minLength: 1
+                            maxLength: 500
+                          on:
+                            type: string
+                            pattern: "^[a-z0-9][a-z0-9-]{0,30}$"
+                          retries:
+                            type: integer
+                            minimum: 0
+                            maximum: 10
+                          timeoutMs:
+                            type: integer
+                            minimum: 1
+                            maximum: 300000
+                        required: [kind, target, option]
+                        additionalProperties: false
+                      - type: object
+                        properties:
+                          kind:
+                            type: string
+                            const: press
+                          key:
+                            type: string
+                            minLength: 1
+                            maxLength: 60
+                          on:
+                            type: string
+                            pattern: "^[a-z0-9][a-z0-9-]{0,30}$"
+                          retries:
+                            type: integer
+                            minimum: 0
+                            maximum: 10
+                          timeoutMs:
+                            type: integer
+                            minimum: 1
+                            maximum: 300000
+                        required: [kind, key]
+                        additionalProperties: false
+                      - type: object
+                        properties:
+                          kind:
+                            type: string
+                            const: scroll
+                          direction:
+                            type: string
+                            enum: [up, down, left, right]
+                          amount:
+                            default: 1
+                            type: number
+                            minimum: 0.1
+                            maximum: 20
+                          on:
+                            type: string
+                            pattern: "^[a-z0-9][a-z0-9-]{0,30}$"
+                          retries:
+                            type: integer
+                            minimum: 0
+                            maximum: 10
+                          timeoutMs:
+                            type: integer
+                            minimum: 1
+                            maximum: 300000
+                        required: [kind, direction, amount]
+                        additionalProperties: false
+                      - type: object
+                        properties:
+                          kind:
+                            type: string
+                            const: open
+                          what:
+                            type: string
+                            minLength: 1
+                            maxLength: 2000
+                          on:
+                            type: string
+                            pattern: "^[a-z0-9][a-z0-9-]{0,30}$"
+                          retries:
+                            type: integer
+                            minimum: 0
+                            maximum: 10
+                          timeoutMs:
+                            type: integer
+                            minimum: 1
+                            maximum: 300000
+                        required: [kind, what]
+                        additionalProperties: false
+                      - type: object
+                        properties:
+                          kind:
+                            type: string
+                            const: helper
+                          do:
+                            type: string
+                            minLength: 1
+                            maxLength: 300
+                          when:
+                            type: string
+                            minLength: 1
+                            maxLength: 500
+                          on:
+                            type: string
+                            pattern: "^[a-z0-9][a-z0-9-]{0,30}$"
+                          retries:
+                            type: integer
+                            minimum: 0
+                            maximum: 10
+                          timeoutMs:
+                            type: integer
+                            minimum: 1
+                            maximum: 300000
+                        required: [kind, do]
+                        additionalProperties: false
+                      - type: object
+                        properties:
+                          kind:
+                            type: string
+                            const: goal
+                          goal:
+                            type: string
+                            minLength: 1
+                            maxLength: 300
+                          doneWhen:
+                            type: string
+                            minLength: 1
+                            maxLength: 500
+                          on:
+                            type: string
+                            pattern: "^[a-z0-9][a-z0-9-]{0,30}$"
+                          retries:
+                            type: integer
+                            minimum: 0
+                            maximum: 10
+                          timeoutMs:
+                            type: integer
+                            minimum: 1
+                            maximum: 300000
+                        required: [kind, goal, doneWhen]
+                        additionalProperties: false
+                      - type: object
+                        properties:
+                          kind:
+                            type: string
+                            const: go_to
+                          place:
+                            type: string
+                            minLength: 1
+                            maxLength: 200
+                          on:
+                            type: string
+                            pattern: "^[a-z0-9][a-z0-9-]{0,30}$"
+                          retries:
+                            type: integer
+                            minimum: 0
+                            maximum: 10
+                          timeoutMs:
+                            type: integer
+                            minimum: 1
+                            maximum: 300000
+                        required: [kind, place]
+                        additionalProperties: false
+                      - type: object
+                        properties:
+                          kind:
+                            type: string
+                            const: photo
+                          camera:
+                            default: back
+                            type: string
+                            enum: [front, back]
+                          lens:
+                            type: string
+                            minLength: 1
+                            maxLength: 40
+                          on:
+                            type: string
+                            pattern: "^[a-z0-9][a-z0-9-]{0,30}$"
+                          retries:
+                            type: integer
+                            minimum: 0
+                            maximum: 10
+                          timeoutMs:
+                            type: integer
+                            minimum: 1
+                            maximum: 300000
+                        required: [kind, camera]
+                        additionalProperties: false
+                      - type: object
+                        properties:
+                          kind:
+                            type: string
+                            const: macro
+                          macro:
+                            type: string
+                            minLength: 1
+                            maxLength: 100
+                          on:
+                            type: string
+                            pattern: "^[a-z0-9][a-z0-9-]{0,30}$"
+                          retries:
+                            type: integer
+                            minimum: 0
+                            maximum: 10
+                          timeoutMs:
+                            type: integer
+                            minimum: 1
+                            maximum: 300000
+                        required: [kind, macro]
                         additionalProperties: false
               required: [name, steps]
               additionalProperties: false

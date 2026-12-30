@@ -1,9 +1,33 @@
 import { z } from "zod";
 import { gameMoveListSchema } from "./game-play.js";
 import type { Point, Size } from "./geometry.js";
+import { canonicalScope } from "./scope.js";
 
 /** Version written into every macro file. */
-export const MACRO_SCHEMA_VERSION = 1 as const;
+export const MACRO_SCHEMA_VERSION = 2 as const;
+
+/** The kinds of device a macro can use. */
+export const MACRO_DEVICE_KINDS = ["phone", "browser", "desktop"] as const;
+export type MacroDeviceKind = (typeof MACRO_DEVICE_KINDS)[number];
+
+const deviceSlotSchema = z.string().regex(/^[a-z0-9][a-z0-9-]{0,30}$/, "a short name such as phone or shop-tab");
+
+/** One device a macro uses. Which one it really is gets chosen when the macro starts. */
+export const macroDeviceSchema = z
+  .object({
+    id: deviceSlotSchema,
+    kind: z.enum(MACRO_DEVICE_KINDS),
+    /** The app, website or program it is for, such as web:example.com. */
+    scope: z
+      .string()
+      .max(300)
+      .refine((value) => canonicalScope(value) !== undefined, { message: "a scope such as web:example.com" })
+      .optional(),
+  })
+  .strict();
+export type MacroDeviceSlot = z.infer<typeof macroDeviceSchema>;
+
+export const DEFAULT_MACRO_DEVICES: readonly MacroDeviceSlot[] = [{ id: "phone", kind: "phone" }];
 
 /** Android keys a macro step may press. */
 export const MACRO_KEYS = [
@@ -75,10 +99,13 @@ export const macroTargetSchema = z
     text: z.string().min(1).max(500).optional(),
     desc: z.string().min(1).max(500).optional(),
     className: z.string().min(1).max(200).optional(),
+    /** What agents see on every device: the role and the visible name. On a phone the name is the text or description. */
+    role: z.string().min(1).max(100).optional(),
+    name: z.string().min(1).max(500).optional(),
   })
   .strict()
   .refine((target) => Object.values(target).some((value) => value !== undefined), {
-    message: "Give at least one of resourceId, text, desc or className.",
+    message: "Give at least one of name, role, resourceId, text, desc or className.",
   });
 export type MacroTarget = z.infer<typeof macroTargetSchema>;
 
@@ -104,6 +131,8 @@ export type MacroKeyModifiers = z.infer<typeof macroKeyModifiersSchema>;
 
 /** Per-step options: how often to retry and how long one attempt may take. */
 const stepOptions = {
+  /** Which of the macro's devices the step is for. The first one when missing. */
+  on: deviceSlotSchema.optional(),
   retries: z.number().int().min(0).max(10).optional(),
   timeoutMs: z.number().int().min(1).max(300_000).optional(),
 };
@@ -112,11 +141,82 @@ const tapStepSchema = z
   .object({
     kind: z.literal("tap"),
     target: macroTargetSchema.optional(),
-    position: normalizedPointSchema,
+    position: normalizedPointSchema.optional(),
+    how: z.enum(["double", "right", "long"]).optional(),
     /** Only use position when the target selector doesn't match if this is true. Default is to fail hard. */
     allowPositionFallback: z.boolean().optional(),
     ...stepOptions,
   })
+  .strict()
+  .refine((step) => step.target !== undefined || step.position !== undefined, { message: "Give a target or a position." });
+
+/** Replaces the text of a field that is found by name. */
+const fillStepSchema = z
+  .object({ kind: z.literal("fill"), target: macroTargetSchema, text: z.string().max(2000), ...stepOptions })
+  .strict();
+
+const selectStepSchema = z
+  .object({ kind: z.literal("select"), target: macroTargetSchema, option: z.string().min(1).max(500), ...stepOptions })
+  .strict();
+
+/** A key or combination by name, such as Enter, Escape or Ctrl+A. On a phone: the names in MACRO_KEYS. */
+const pressStepSchema = z
+  .object({ kind: z.literal("press"), key: z.string().trim().min(1).max(60), ...stepOptions })
+  .strict();
+
+const scrollStepSchema = z
+  .object({
+    kind: z.literal("scroll"),
+    direction: z.enum(["up", "down", "left", "right"]),
+    /** In screens or pages. */
+    amount: z.number().min(0.1).max(20).default(1),
+    ...stepOptions,
+  })
+  .strict();
+
+/** Opens an app by package, a website by address or a program by name. */
+const openStepSchema = z
+  .object({ kind: z.literal("open"), what: z.string().trim().min(1).max(2000), ...stepOptions })
+  .strict();
+
+/** An action of the helper or adapter that belongs to the app, website or program in front. */
+const helperStepSchema = z
+  .object({
+    kind: z.literal("helper"),
+    do: z.string().trim().min(1).max(300),
+    when: z.string().trim().min(1).max(500).optional(),
+    ...stepOptions,
+  })
+  .strict();
+
+/** Something Ghosthands already knows how to reach. Never uses a model. */
+const goalStepSchema = z
+  .object({
+    kind: z.literal("goal"),
+    goal: z.string().trim().min(1).max(300),
+    doneWhen: z.string().trim().min(1).max(500),
+    ...stepOptions,
+  })
+  .strict();
+
+/** A page on the app's map. */
+const goToStepSchema = z
+  .object({ kind: z.literal("go_to"), place: z.string().trim().min(1).max(200), ...stepOptions })
+  .strict();
+
+const photoStepSchema = z
+  .object({
+    kind: z.literal("photo"),
+    camera: z.enum(["front", "back"]).default("back"),
+    /** A lens as agents name it, such as 5x or auto. */
+    lens: z.string().trim().min(1).max(40).optional(),
+    ...stepOptions,
+  })
+  .strict();
+
+/** Runs another saved macro on the same devices. */
+const macroStepRefSchema = z
+  .object({ kind: z.literal("macro"), macro: z.string().trim().min(1).max(100), ...stepOptions })
   .strict();
 
 const swipeStepSchema = z
@@ -227,12 +327,61 @@ export const macroStepSchema = z.discriminatedUnion("kind", [
   waitForElementStepSchema,
   assertStepSchema,
   gameStepSchema,
+  fillStepSchema,
+  selectStepSchema,
+  pressStepSchema,
+  scrollStepSchema,
+  openStepSchema,
+  helperStepSchema,
+  goalStepSchema,
+  goToStepSchema,
+  photoStepSchema,
+  macroStepRefSchema,
 ]);
 export type MacroStep = z.infer<typeof macroStepSchema>;
+export type MacroStepKind = MacroStep["kind"];
+
+const PHONE_ONLY: ReadonlySet<MacroStepKind> = new Set([
+  "type",
+  "key",
+  "swipe",
+  "voice",
+  "game",
+  "goal",
+  "go_to",
+  "photo",
+  "launch_app",
+]);
+
+const KIND_WORDS: Readonly<Record<MacroDeviceKind, string>> = { phone: "phones", browser: "browsers", desktop: "programs" };
+
+/** Why a step can't run on this kind of device, or undefined when it can. */
+export function stepProblem(step: MacroStep, kind: MacroDeviceKind): string | undefined {
+  if (kind === "phone") {
+    if (step.kind === "select") return "Phones have no select step. Tap the list and then the entry.";
+    if (step.kind === "press" && !MACRO_KEYS.some((key) => key === step.key)) {
+      return `Phones don't know the key ${step.key}. Use one of: ${MACRO_KEYS.join(", ")}.`;
+    }
+    if (step.kind === "tap" && step.how === "right") return "Phones have no right click.";
+    return undefined;
+  }
+  if (PHONE_ONLY.has(step.kind)) return `The step ${step.kind} works on phones, not on ${KIND_WORDS[kind]}.`;
+  if (step.kind === "tap") {
+    if (step.target === undefined) return `On ${KIND_WORDS[kind]} a click needs the name of what to click.`;
+    if (step.how === "long") return "A long press works only on phones.";
+    if (step.how !== undefined && kind === "browser") return "Browsers have only the plain click.";
+  }
+  if ("target" in step && step.target !== undefined && step.target.name === undefined && step.target.role === undefined) {
+    return `On ${KIND_WORDS[kind]} things are found by role and name.`;
+  }
+  return undefined;
+}
 
 /** Human-readable summary of a target selector for error messages and the editor. */
 export function formatMacroTarget(target: MacroTarget): string {
   const parts: string[] = [];
+  if (target.role !== undefined) parts.push(target.role);
+  if (target.name !== undefined) parts.push(JSON.stringify(target.name));
   if (target.resourceId !== undefined) parts.push(`resource id ${target.resourceId}`);
   if (target.text !== undefined) parts.push(`text ${JSON.stringify(target.text)}`);
   if (target.desc !== undefined) parts.push(`description ${JSON.stringify(target.desc)}`);
@@ -245,14 +394,59 @@ export const macroStepListSchema = z.array(macroStepSchema).min(1).max(200);
 /** A saved macro, as stored in its JSON file. */
 export const macroSchema = z
   .object({
-    schemaVersion: z.literal(MACRO_SCHEMA_VERSION).default(MACRO_SCHEMA_VERSION),
+    /** Version 1 had phones only. It reads the same, and the store writes the current version. */
+    schemaVersion: z.union([z.literal(1), z.literal(MACRO_SCHEMA_VERSION)]).default(MACRO_SCHEMA_VERSION),
     id: macroIdSchema,
     name: macroNameSchema,
+    about: z.string().trim().min(1).max(300).optional(),
     createdBy: macroCreatedBySchema,
+    /** Everyone who changed the steps later, without repeats. */
+    changedBy: z.array(macroCreatedBySchema).max(20).optional(),
+    devices: z.array(macroDeviceSchema).min(1).max(6).default([...DEFAULT_MACRO_DEVICES]),
     steps: macroStepListSchema,
   })
-  .strict();
+  .strict()
+  .superRefine((macro, context) => {
+    const slots = new Map(macro.devices.map((device) => [device.id, device]));
+    if (slots.size !== macro.devices.length) {
+      context.addIssue({ code: "custom", path: ["devices"], message: "Give every device its own id." });
+    }
+    for (const [index, step] of macro.steps.entries()) {
+      const slot = step.on === undefined ? macro.devices[0] : slots.get(step.on);
+      const problem = slot === undefined ? `There is no device named ${step.on ?? ""}.` : stepProblem(step, slot.kind);
+      if (problem !== undefined) {
+        context.addIssue({ code: "custom", path: ["steps", index], message: `Step ${index + 1}: ${problem}` });
+      }
+    }
+  });
 export type Macro = z.infer<typeof macroSchema>;
+
+/** Only the user made and changed it, so their Run is also the OK for its risky steps. */
+export function isUsersOwn(macro: Pick<Macro, "createdBy" | "changedBy">): boolean {
+  return macro.createdBy === "user" && (macro.changedBy ?? []).every((name) => name === "user");
+}
+
+/** The device each of the macro's slots stands for in one run: a phone's serial, an open browser or an app. */
+export interface MacroDeviceChoice {
+  readonly slot: string;
+  readonly device: string;
+  /** Room id or "main", for phones. */
+  readonly display?: string | undefined;
+}
+
+export interface MacroRunProgress {
+  readonly runId: string;
+  readonly macroId: string;
+  readonly macroName: string;
+  /** Who started it: "user", "schedule" or the agent's name. */
+  readonly startedBy: string;
+  readonly devices: readonly MacroDeviceChoice[];
+  /** 1-based number of the step that runs or ran last. */
+  readonly step: number;
+  readonly totalSteps: number;
+  readonly state: "running" | "done" | "failed" | "stopped";
+  readonly error?: string | undefined;
+}
 
 /** Parameter values used to fill {{name}} placeholders in type steps. */
 export type MacroParams = Readonly<Record<string, string>>;
@@ -277,14 +471,23 @@ export function appendRecordedStep(steps: readonly MacroStep[], step: MacroStep)
   return [...steps, step];
 }
 
-/** The parameter names referenced by type steps, in order of first use. */
+/** The texts of a step that may hold blanks. */
+function stepTexts(step: MacroStep): readonly string[] {
+  if (step.kind === "type" || step.kind === "fill") return [step.text];
+  if (step.kind === "select") return [step.option];
+  if (step.kind === "open") return [step.what];
+  return [];
+}
+
+/** The names of the blanks in a macro's texts, in order of first use. */
 export function macroParameterNames(steps: readonly MacroStep[]): string[] {
   const names: string[] = [];
   for (const step of steps) {
-    if (step.kind !== "type") continue;
-    for (const match of step.text.matchAll(/\{\{\s*([A-Za-z0-9_-]+)\s*\}\}/g)) {
-      const name = match[1];
-      if (name !== undefined && !names.includes(name)) names.push(name);
+    for (const text of stepTexts(step)) {
+      for (const match of text.matchAll(/\{\{\s*([A-Za-z0-9_-]+)\s*\}\}/g)) {
+        const name = match[1];
+        if (name !== undefined && !names.includes(name)) names.push(name);
+      }
     }
   }
   return names;
@@ -366,3 +569,47 @@ export interface BulkMacroResult {
 export type MacroBulkOutcome =
   | { readonly ok: true; readonly results: readonly BulkMacroResult[] }
   | { readonly ok: false; readonly error: string };
+
+export interface MacroStartInput {
+  readonly macroId: string;
+  /**
+   * One choice per device of the macro. `device` is a phone's serial, an open browser's id or a program's id. For a
+   * browser it can also be "new" for an empty one or "saved:<name>" for a saved session, which the run opens.
+   */
+  readonly devices: readonly MacroDeviceChoice[];
+  readonly params?: MacroParams | undefined;
+}
+export type MacroStartResult = { readonly ok: true; readonly runId: string } | { readonly ok: false; readonly error: string };
+
+/** Steps that were recorded or remembered, before they are saved under a name. */
+export interface MacroDraft {
+  readonly devices: readonly MacroDeviceSlot[];
+  readonly steps: readonly MacroStep[];
+  /** What the steps were done on, so the window can offer the same devices for a first run. */
+  readonly choices: readonly MacroDeviceChoice[];
+  /** Such as "Your password was left out. It is a blank now." */
+  readonly notes: readonly string[];
+}
+
+export interface MacroRecordingState {
+  readonly recording: boolean;
+  /** Grows while the user records, and stays until it is saved or discarded. */
+  readonly draft?: MacroDraft | undefined;
+}
+
+/** What the window can do with macros beyond keeping the files. */
+export interface MacroWindowApi {
+  /** Starts a run and answers at once. Its steps arrive through onMacroProgress. */
+  startMacro(input: MacroStartInput): Promise<MacroStartResult>;
+  stopMacro(runId: string): Promise<void>;
+  /** Running macros and the last 20 finished ones, newest first. */
+  macroRuns(): Promise<readonly MacroRunProgress[]>;
+  onMacroProgress(listener: (run: MacroRunProgress) => void): () => void;
+  /** Records what the user and agents do on every device until it is stopped. */
+  startMacroRecording(): Promise<void>;
+  stopMacroRecording(): Promise<MacroRecordingState>;
+  discardMacroRecording(): Promise<void>;
+  onMacroRecording(listener: (state: MacroRecordingState) => void): () => void;
+  /** The last steps that worked on one device, oldest first, at most 100. */
+  lastMacroSteps(device: string): Promise<MacroDraft>;
+}

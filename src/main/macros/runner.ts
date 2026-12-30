@@ -141,6 +141,7 @@ export class MacroRunner {
   private async runStep(step: MacroStep, params: MacroParams): Promise<void> {
     switch (step.kind) {
       case "tap": {
+        if (step.position === undefined) throw new Error("This tap has no position.");
         const point = await this.resolvePoint(step.target, step.position, step.allowPositionFallback === true);
         await this.host.tap(point);
         return;

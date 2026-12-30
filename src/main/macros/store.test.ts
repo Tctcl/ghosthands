@@ -36,7 +36,7 @@ describe("MacroStore", () => {
 
     expect([...files.entries.keys()]).toEqual(["b.json", "a.json"]);
     expect(store.list().map((item) => item.name)).toEqual(["Alpha", "Zeta"]);
-    expect(files.entries.get("a.json")).toContain('"schemaVersion": 1');
+    expect(files.entries.get("a.json")).toContain('"schemaVersion": 2');
   });
 
   it("finds by id or name, ignoring name case and surrounding spaces", () => {

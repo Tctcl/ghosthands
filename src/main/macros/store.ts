@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { macroSchema, type Macro, type MacroStep } from "../../shared/macros.js";
+import { MACRO_SCHEMA_VERSION, macroSchema, type Macro, type MacroStep } from "../../shared/macros.js";
 
 /** The file operations MacroStore needs, injected so tests can use an in-memory store. */
 export interface MacroFiles {
@@ -80,7 +80,8 @@ export class MacroStore {
     );
   }
 
-  save(macro: Macro): Macro {
+  save(given: Macro): Macro {
+    const macro: Macro = { ...given, schemaVersion: MACRO_SCHEMA_VERSION };
     const parsed = macroSchema.parse(macro);
     this.files.write(fileNameFor(parsed.id), `${JSON.stringify(parsed, null, 2)}\n`);
     return parsed;

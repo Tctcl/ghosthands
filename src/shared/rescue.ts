@@ -6,6 +6,7 @@ import type {
   MacroKeyModifiers,
   MacroRunResult,
   MacroStep,
+  MacroTarget,
 } from "./macros.js";
 
 /** A request to pair with a phone over Wi-Fi and then connect to it. */
@@ -196,6 +197,10 @@ function percent(value: number): string {
   return `${Math.round(value * 100)}%`;
 }
 
+function targetWord(target: MacroTarget): string {
+  return target.name ?? target.text ?? target.desc ?? target.resourceId ?? target.role ?? target.className ?? "element";
+}
+
 /** Plain-words instruction for one macro step, used in the printable rescue guide. */
 export function macroStepInstruction(step: MacroStep): string {
   switch (step.kind) {
@@ -212,25 +217,46 @@ export function macroStepInstruction(step: MacroStep): string {
     case "launch_app":
       return `Open the app ${step.package}.`;
     case "tap":
-      return step.target === undefined
-        ? `Tap the screen at ${percent(step.position.x)} from the left and ${percent(step.position.y)} from the top.`
-        : `Tap "${step.target.text ?? step.target.desc ?? step.target.resourceId ?? step.target.className ?? "element"}".`;
+      if (step.target !== undefined) return `Tap "${targetWord(step.target)}".`;
+      return step.position === undefined
+        ? "Tap the screen."
+        : `Tap the screen at ${percent(step.position.x)} from the left and ${percent(step.position.y)} from the top.`;
     case "swipe":
       return `Swipe from ${percent(step.from.x)}, ${percent(step.from.y)} to ${percent(step.to.x)}, ${percent(step.to.y)}.`;
     case "wait_for_element": {
-      const target = step.target.text ?? step.target.desc ?? step.target.resourceId ?? step.target.className ?? "element";
+      const target = targetWord(step.target);
       return `Wait for "${target}" to appear.`;
     }
     case "assert": {
       if (step.text !== undefined) return `Check that the phone shows "${step.text}".`;
       if (step.target !== undefined) {
-        const target = step.target.text ?? step.target.desc ?? step.target.resourceId ?? step.target.className ?? "element";
+        const target = targetWord(step.target);
         return `Check that "${target}" is on screen.`;
       }
       return "Check the screen.";
     }
     case "game":
       return `Use the game controls: ${describeGameMoves(step.moves)}.`;
+    case "fill":
+      return `Write "${step.text}" into "${targetWord(step.target)}".`;
+    case "select":
+      return `Choose "${step.option}" in "${targetWord(step.target)}".`;
+    case "press":
+      return `Press ${step.key}.`;
+    case "scroll":
+      return `Scroll ${step.direction}.`;
+    case "open":
+      return `Open ${step.what}.`;
+    case "helper":
+      return `Use the helper: ${step.do}.`;
+    case "goal":
+      return `Reach: ${step.goal}.`;
+    case "go_to":
+      return `Go to ${step.place}.`;
+    case "photo":
+      return step.lens === undefined ? "Take a photo." : `Take a photo with the ${step.lens} lens.`;
+    case "macro":
+      return `Run the macro ${step.macro}.`;
   }
 }
 

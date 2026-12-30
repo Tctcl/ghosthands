@@ -178,9 +178,9 @@ export function MacrosPage({
         if (recordSession.current !== session) return;
         let finalStep = step;
         if (step.kind === "tap" || step.kind === "swipe") {
-          const point: NormalizedPoint = step.kind === "tap" ? step.position : step.from;
+          const point: NormalizedPoint | undefined = step.kind === "tap" ? step.position : step.from;
           try {
-            const target = await window.ghosthands.macroTargetAt(serial, point);
+            const target = point === undefined ? undefined : await window.ghosthands.macroTargetAt(serial, point);
             if (target !== undefined) finalStep = { ...step, target };
           } catch {
             // Keep the stored position when no target is available.

@@ -68,11 +68,13 @@ import type {
   Macro,
   MacroBulkOutcome,
   MacroDeleteResult,
+  MacroDeviceSlot,
   MacroExportResult,
   MacroResult,
   MacroRunOutcome,
   MacroStep,
   MacroTarget,
+  MacroWindowApi,
   NormalizedPoint,
 } from "./macros.js";
 import type {
@@ -229,12 +231,17 @@ export type SettingsUpdateResult =
 export interface CreateMacroInput {
   readonly name: string;
   readonly steps: readonly MacroStep[];
+  readonly about?: string | undefined;
+  /** One phone when missing. */
+  readonly devices?: readonly MacroDeviceSlot[] | undefined;
 }
 
 export interface UpdateMacroInput {
   readonly id: string;
   readonly name?: string;
   readonly steps?: readonly MacroStep[];
+  readonly about?: string | undefined;
+  readonly devices?: readonly MacroDeviceSlot[] | undefined;
 }
 
 export interface PopoutStageRequest {
@@ -337,7 +344,7 @@ export interface AcpApi {
   onUpdate(listener: (event: AcpEvent) => void): () => void;
 }
 
-export interface GhosthandsApi {
+export interface GhosthandsApi extends MacroWindowApi {
   /** In-app agents over the Agent Client Protocol (ACP). */
   acp: AcpApi;
   listDevices(): Promise<DeviceListResult>;
@@ -918,6 +925,15 @@ export const IPC = {
   macrosTargetAt: "macros:target-at",
   macrosImport: "macros:import",
   macrosExport: "macros:export",
+  macrosStart: "macros:start",
+  macrosStop: "macros:stop",
+  macrosRuns: "macros:runs",
+  macrosProgress: "macros:progress",
+  macrosRecord: "macros:record",
+  macrosRecordStop: "macros:record-stop",
+  macrosRecordDiscard: "macros:record-discard",
+  macrosRecording: "macros:recording",
+  macrosLastSteps: "macros:last-steps",
   schedulesList: "schedules:list",
   schedulesCreate: "schedules:create",
   schedulesUpdate: "schedules:update",
