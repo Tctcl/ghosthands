@@ -413,6 +413,13 @@ function resizeJpegPreview(jpeg: Uint8Array, maxSide: number): { jpeg: Uint8Arra
   return { jpeg: new Uint8Array(resized.toJPEG(85)), width: finalSize.width, height: finalSize.height };
 }
 
+/** Browsers and programs are shown in the app and in the small live window. */
+function sendToMainAndLive(channel: string, event: unknown): void {
+  for (const window of [mainWindow, liveWindow]) {
+    if (window !== undefined && !window.isDestroyed()) window.webContents.send(channel, event);
+  }
+}
+
 function sendToWindows(event: ScreenEvent): void {
   for (const window of BrowserWindow.getAllWindows()) {
     if (!window.isDestroyed()) window.webContents.send(IPC.screenEvent, event);
@@ -679,12 +686,8 @@ const core = createCore({
     ownBrowsers: (state) => {
       if (mainWindow !== undefined && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.ownBrowsersEvent, state);
     },
-    browsers: (event) => {
-      if (mainWindow !== undefined && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.browsersEvent, event);
-    },
-    apps: (event) => {
-      if (mainWindow !== undefined && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.appsEvent, event);
-    },
+    browsers: (event) => sendToMainAndLive(IPC.browsersEvent, event),
+    apps: (event) => sendToMainAndLive(IPC.appsEvent, event),
     clipboard: { read: () => clipboard.readText(), write: (text) => clipboard.writeText(text) },
     copyText: (text) => {
       clipboard.writeText(text).catch((error: unknown) => logError("window", "Could not write the PC clipboard:", error));
