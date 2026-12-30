@@ -4,6 +4,8 @@ import { z } from "zod";
 import type { AgentSession } from "../agents/identity.js";
 import { isOwnBrowser, sessionChoiceSchema, type PageDialog } from "../../shared/browsers.js";
 import type { Browsers } from "../core/browsers.js";
+import { formatReadPages } from "../../shared/extract/format.js";
+import type { ReadResult } from "../../shared/extract/types.js";
 import { MAX_UPLOADS } from "../drivers/browser/uploads.js";
 import { MAX_ACTIONS, type Action, type Observation } from "../drivers/contract.js";
 import type { HostActResult } from "../drivers/host.js";
@@ -64,6 +66,22 @@ const schemas = {
       picture: z.boolean().optional().describe("A picture too. Costs far more than the list."),
     })
     .strict(),
+  browser_read: z
+    .object({
+      browser: id,
+      addresses: z
+        .array(address)
+        .min(1)
+        .max(10)
+        .optional()
+        .describe("Up to 10 addresses to read one after the other in this tab. Leave it out to read the page in front."),
+      what: z
+        .enum(["text", "product", "links", "find"])
+        .optional()
+        .describe("text (default): the main text as short Markdown. product: structured offer fields. links: links in the main part. find: only the parts around the words in find."),
+      find: z.string().min(1).max(200).optional().describe("For what find: the words to look for."),
+    })
+    .strict(),
   browser_log: z
     .object({
       browser: id,
@@ -79,6 +97,8 @@ const DESCRIPTIONS: Record<keyof typeof schemas, string> = {
   browser_open: "Opens a browser of your own at this address: an empty one, a saved session when the task needs a sign-in, or a tab in the user's own browser. The user watches it, and can sign in there themselves. Returns its id, its state and what is on the page.",
   browser_look:
     "Lists what is on the page, numbered. Not needed after browser_open or browser_act: their answers already show it. For something on a long page use find.",
+  browser_read:
+    "Reads up to 10 pages in one call, one after the other in this tab, or the page in front when no address is given. Answers only with what matters of each page: final address, title, site, dates when the page gives them, when it was read, and the text, product data, links or matching parts you ask for. A failed page gives its reason and the others go on. Captchas, sign-in walls and blocks are named and never worked around. Only http and https pages can be read.",
   browser_log:
     "Reads the page's console messages or its network requests for the current page in the front tab. Never headers, cookies or bodies; query values are replaced by …. The newest lines are kept and older ones are counted as left out. Use find to narrow them.",
   browser_act:
@@ -92,7 +112,7 @@ export const BROWSER_TOOLS: readonly Tool[] = Object.entries(schemas).map(([name
     name,
     description: DESCRIPTIONS[name as keyof typeof schemas],
     inputSchema: json as Tool["inputSchema"],
-    ...(name === "browser_look" || name === "browser_log" ? { annotations: { readOnlyHint: true } } : {}),
+    ...(name === "browser_look" || name === "browser_log" || name === "browser_read" ? { annotations: { readOnlyHint: true } } : {}),
   };
 });
 
@@ -155,6 +175,11 @@ export function logText(browser: string, what: "console" | "requests", seen: Obs
   return lines.join("\n");
 }
 
+export function readText(result: ReadResult): string {
+  const answer = formatReadPages(result.pages);
+  return result.stopped === undefined ? answer : `${answer}\n\nStopped: ${result.stopped}`;
+}
+
 export function actText(browser: string, result: HostActResult): string {
   const done = result.steps.filter((step) => step.outcome === "done").length;
   const bad = result.steps.find((step) => step.outcome !== "done");
@@ -212,6 +237,19 @@ export function registerBrowserTools(
         ...(picture === undefined ? {} : { picture }),
       };
       return lookResult(browser, await browsers.look(agent, browser, request));
+    }),
+  );
+  server.registerTool("browser_read", { inputSchema: schemas.browser_read }, (args) =>
+    answer(args, async () => {
+      const { browser, addresses, find } = args;
+      const what = args.what ?? (find === undefined ? "text" : "find");
+      if (what === "find" && find === undefined) throw new Error("For what find, give find with the words to look for.");
+      const result = await browsers.read(agent, browser, {
+        ...(addresses === undefined ? {} : { addresses }),
+        what,
+        ...(find === undefined ? {} : { find }),
+      });
+      return text(readText(result));
     }),
   );
   server.registerTool("browser_log", { inputSchema: schemas.browser_log }, (args) =>

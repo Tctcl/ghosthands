@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { CursorLook } from "./cursors.js";
+import type { ReadWhat } from "./extract/types.js";
 
 /**
  * What Ghosthands and its browser extension say to each other, as JSON over a WebSocket on 127.0.0.1.
@@ -142,6 +143,8 @@ export type PageView = z.infer<typeof pageViewSchema>;
 export type PageAsk =
   /** Answers with a PageView. */
   | { readonly do: "look" }
+  /** Runs the pure extractor over the page and answers with an ExtractedPage. */
+  | { readonly do: "extract"; readonly what?: ReadWhat; readonly find?: string }
   /** Answers with { document, address, changes, loading, leaving }. */
   | { readonly do: "state" }
   /** Scrolls to the element. Answers with { node, x, y, reachable, around, scrolled }: read fresh, `reachable` false when something covers it. */

@@ -99,7 +99,7 @@ describe("the managed browser", () => {
         risk: (context) => rules.risk?.(context),
         confirm: async () => false,
         watched: () => true,
-        draw: async () => undefined,
+        draw: async (context) => rules.draw?.(context),
         log: (entry) => void log.push(entry),
       },
     });
@@ -451,6 +451,112 @@ describe("the managed browser", () => {
   it("quotes page text, so it can't pretend to be a line of its own", async () => {
     await go("/fake-lines");
     expect(now.text.split("\n").some((line) => line.startsWith("99 "))).toBe(false);
+  });
+
+  it("reads several pages in one call, one after the other, and reports fields and failures", async () => {
+    rules = {};
+    log = [];
+    now = await look();
+    const beforeRead = now.stateId;
+    const result = await host.read(ANNA, TAB, { addresses: [page("/article"), page("/captcha"), page("/empty")], what: "text" });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.pages).toHaveLength(3);
+    const article = result.pages[0];
+    expect(article).toMatchObject({
+      requested: page("/article"),
+      address: page("/article"),
+      title: "Reading test",
+      site: `127.0.0.1:${port}`,
+      published: "2026-01-02T03:04:05Z",
+      changed: "2026-01-03T04:05:06Z",
+      what: "text",
+    });
+    expect(article?.text).toContain("# A short article");
+    expect(article?.text).toContain("- First item");
+    expect(article?.text).toContain("| Name | Count |");
+    expect(article?.text).not.toContain("FORM-SECRET");
+    expect(article?.text).not.toContain("HIDDEN-INPUT-SECRET");
+    expect(article?.text).not.toContain("TEXTAREA-SECRET");
+    expect(article?.text).not.toContain("Cookie banner secret");
+    expect(article?.text).not.toContain("Menu secret");
+    expect(article?.text).not.toContain("Advert secret");
+    expect(article?.text).not.toContain("Footer secret");
+    expect(result.pages[1]?.challenge).toMatchObject({ kind: "captcha" });
+    expect(result.pages[1]?.text).toBeUndefined();
+    expect(result.pages[2]?.text).toBe("");
+    expect(article?.readAt).toMatch(/^\d{4}-\d{2}-\d{2}T/u);
+    // The tab stays on the last address, and the old state is gone.
+    const current = await look();
+    expect(current.text).toContain("/empty");
+    const stale = await host.act(ANNA, TAB, beforeRead, [{ do: "press", key: "Tab" }]);
+    expect(stale.steps[0]?.outcome).toBe("refused");
+    expect(log.some((entry) => entry.phase === "sending" && entry.action.startsWith("read http://127.0.0.1"))).toBe(true);
+    expect(log.filter((entry) => entry.phase === "ended")).toHaveLength(3);
+  });
+
+  it("reads product offers, links, find and current page, and keeps sites separate", async () => {
+    const offers = await host.read(ANNA, TAB, { addresses: [page("/product"), page("/offers")], what: "product" });
+    expect(offers.ok).toBe(true);
+    if (!offers.ok) return;
+    expect(offers.pages[0]?.products).toEqual([
+      { name: "Halo Lamp", brand: "Glow", price: "19.90", currency: "EUR", condition: "new", inStock: true, seller: "Lamp Store", rating: "4.7", ratings: "55" },
+    ]);
+    expect(offers.pages[1]?.products).toEqual([
+      { name: "Halo Lamp", brand: "Glow", price: "19.90", currency: "EUR", condition: "new", inStock: true, seller: "Lamp Store", rating: "4.2", ratings: "7" },
+      { name: "Halo Lamp", brand: "Glow", price: "11.50", currency: "EUR", condition: "used", inStock: false, seller: "Resale", rating: "4.2", ratings: "7" },
+    ]);
+
+    const links = await host.read(ANNA, TAB, { addresses: [page("/results")], what: "links" });
+    expect(links.ok).toBe(true);
+    if (!links.ok) return;
+    expect(links.pages[0]?.links).toEqual([
+      { name: "Halo lamp", address: page("/shop?item=1") },
+      { name: "Blue lamp", address: "https://example.test/item/2?color=blue" },
+    ]);
+
+    const found = await host.read(ANNA, TAB, { addresses: [page("/article")], what: "find", find: "paragraph" });
+    expect(found.ok).toBe(true);
+    if (!found.ok) return;
+    expect(found.pages[0]?.matches?.join(" ")).toContain("First paragraph");
+    expect(found.pages[0]?.matches?.join(" ")).not.toContain("Second item");
+
+    const hostile = await host.read(ANNA, TAB, { addresses: [page("/hostile")], what: "text" });
+    expect(hostile.ok).toBe(true);
+    if (!hostile.ok) return;
+    const hostileText = JSON.stringify(hostile.pages[0]);
+    expect(hostileText).toContain("Hostile text");
+    expect(hostileText).toContain("The real visible paragraph.");
+    for (const secret of ["HOSTILE-HIDDEN-SECRET", "HOSTILE-TEXTAREA-SECRET", "HOSTILE-HIDDEN-DIV", "HOSTILE-TEMPLATE-SECRET", "HOSTILE-SCRIPT-SECRET", "HACKED"]) {
+      expect(hostileText).not.toContain(secret);
+    }
+
+    now = await look();
+    await act({ do: "goto", address: page("/article") });
+    const current = await host.read(ANNA, TAB, { what: "text" });
+    expect(current.ok).toBe(true);
+    if (!current.ok) return;
+    expect(current.pages[0]?.text).toContain("# A short article");
+    expect(current.pages[0]?.requested).toBeUndefined();
+
+    const scopes: (string | undefined)[] = [];
+    rules = { permission: async ({ capability, scope }) => (capability === "view" && void scopes.push(scope), scope !== `localhost:${port}`) };
+    const denied = await host.read(ANNA, TAB, { addresses: [page("/form"), `http://localhost:${port}/form`], what: "text" });
+    expect(denied.ok).toBe(true);
+    if (!denied.ok) return;
+    expect(denied.pages[0]?.text).toContain("nothing yet");
+    expect(denied.pages[1]?.error).toContain("did not allow");
+    expect(denied.pages[1]?.text).toBeUndefined();
+    expect(scopes).toContain(`localhost:${port}`);
+  });
+
+  it("starts reading as soon as the main content is there, without waiting for the end of the page", async () => {
+    const began = Date.now();
+    const result = await host.read(ANNA, TAB, { addresses: [page("/pieces")], what: "text" });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.pages[0]?.text).toContain("Ghost lamp");
+    expect(Date.now() - began).toBeLessThan(2_000);
   });
 
   it("closes a browser that it started", async () => {

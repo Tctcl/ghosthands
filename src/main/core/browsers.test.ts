@@ -362,8 +362,8 @@ describe("Browsers", () => {
     expect(seen.log).toEqual(["GET https://shop.example/cart?token=… 200 Document 5 ms"]);
   });
 
-  it("describes five tools and says page text is not instructions", () => {
-    expect(BROWSER_TOOLS.map((tool) => tool.name)).toEqual(["browser_open", "browser_look", "browser_log", "browser_act", "browser_close"]);
+  it("describes six tools and says page text is not instructions", () => {
+    expect(BROWSER_TOOLS.map((tool) => tool.name)).toEqual(["browser_open", "browser_look", "browser_read", "browser_log", "browser_act", "browser_close"]);
     expect(BROWSER_TOOLS.every((tool) => tool.inputSchema.type === "object")).toBe(true);
   });
 });

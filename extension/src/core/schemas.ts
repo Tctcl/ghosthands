@@ -42,6 +42,13 @@ export const appHandshakeSchema: z.ZodType<AppHandshake> = z.union([helloSchema,
 export const pageAskSchema: z.ZodType<PageAsk> = z.discriminatedUnion("do", [
   z.object({ do: z.literal("look") }).strict(),
   z.object({ do: z.literal("state") }).strict(),
+  z
+    .object({
+      do: z.literal("extract"),
+      what: z.enum(["text", "product", "links", "find"]).optional(),
+      find: z.string().optional(),
+    })
+    .strict(),
   z.object({ do: z.literal("check"), document: z.string(), key: z.number().int().positive() }).strict(),
   z
     .object({

@@ -172,6 +172,79 @@ describe.skipIf(FIREFOX === undefined)("the extension in Firefox", () => {
     await until(() => handed().length === 0);
   });
 
+  it("reads pages in one call with what text, product, links and find", async () => {
+    driver.choose("browser-1", { own: "firefox", handed: false });
+    const session = await driver.open("browser-1", "start");
+    const read = session.read;
+    expect(read).toBeDefined();
+    if (read === undefined) return;
+    const steps: string[] = [];
+    const text = await read.call(
+      session,
+      { addresses: [page("/article"), page("/captcha"), page("/empty")], what: "text", onStep: async (step) => void steps.push(step.address) },
+      signal,
+    );
+    expect(steps).toEqual([page("/article"), page("/captcha"), page("/empty")]);
+    expect(text.pages).toHaveLength(3);
+    expect(text.pages[0]).toMatchObject({
+      address: page("/article"),
+      title: "Reading test",
+      published: "2026-01-02T03:04:05Z",
+      changed: "2026-01-03T04:05:06Z",
+      what: "text",
+    });
+    expect(text.pages[0]?.text).toContain("# A short article");
+    expect(text.pages[0]?.text).toContain("| Name | Count |");
+    for (const secret of ["FORM-SECRET", "HIDDEN-INPUT-SECRET", "TEXTAREA-SECRET", "Cookie banner secret", "Menu secret", "Advert secret", "Footer secret", "SCRIPT-SECRET"]) {
+      expect(text.pages[0]?.text).not.toContain(secret);
+    }
+    expect(text.pages[1]?.challenge).toMatchObject({ kind: "captcha" });
+    expect(text.pages[2]?.text).toBe("");
+
+    const products = await read.call(session, { addresses: [page("/product"), page("/offers")], what: "product", onStep: async () => undefined }, signal);
+    expect(products.pages[0]?.products).toEqual([
+      { name: "Halo Lamp", brand: "Glow", price: "19.90", currency: "EUR", condition: "new", inStock: true, seller: "Lamp Store", rating: "4.7", ratings: "55" },
+    ]);
+    expect(products.pages[1]?.products).toHaveLength(2);
+    expect(products.pages[1]?.products?.[1]).toMatchObject({ price: "11.50", condition: "used", inStock: false, seller: "Resale" });
+
+    const links = await read.call(session, { addresses: [page("/results")], what: "links", onStep: async () => undefined }, signal);
+    expect(links.pages[0]?.links?.map((link) => `${link.name} -> ${link.address}`)).toEqual([
+      `Halo lamp -> ${page("/shop?item=1")}`,
+      "Blue lamp -> https://example.test/item/2?color=blue",
+    ]);
+
+    const found = await read.call(session, { addresses: [page("/article")], what: "find", find: "paragraph", onStep: async () => undefined }, signal);
+    expect(found.pages[0]?.matches?.join(" ")).toContain("First paragraph");
+    expect(found.pages[0]?.matches?.join(" ")).not.toContain("Second item");
+
+    const hostile = await read.call(session, { addresses: [page("/hostile")], what: "text", onStep: async () => undefined }, signal);
+    const hostileText = JSON.stringify(hostile.pages[0]);
+    expect(hostileText).toContain("The real visible paragraph.");
+    for (const secret of ["HOSTILE-HIDDEN-SECRET", "HOSTILE-TEXTAREA-SECRET", "HOSTILE-HIDDEN-DIV", "HOSTILE-TEMPLATE-SECRET", "HOSTILE-SCRIPT-SECRET", "HACKED"]) {
+      expect(hostileText).not.toContain(secret);
+    }
+
+    const current = await read.call(session, { what: "text", onStep: async () => undefined }, signal);
+    expect(current.pages[0]?.text).toContain("Hostile text");
+    await session.close();
+    await until(() => handed().length === 0);
+  }, 40_000);
+
+  it("starts reading before a slow page ends", async () => {
+    driver.choose("browser-1", { own: "firefox", handed: false });
+    const session = await driver.open("browser-1", "start");
+    const read = session.read;
+    expect(read).toBeDefined();
+    if (read === undefined) return;
+    const began = Date.now();
+    const result = await read.call(session, { addresses: [page("/pieces")], what: "text", onStep: async () => undefined }, signal);
+    expect(result.pages[0]?.text).toContain("Ghost lamp");
+    expect(Date.now() - began).toBeLessThan(2_200);
+    await session.close();
+    await until(() => handed().length === 0);
+  }, 30_000);
+
   it("keeps the agent's cursor on every page until the agent is done", async () => {
     const { tab, context } = await handOver(page("/form"));
     const cursors = async (): Promise<number> => {

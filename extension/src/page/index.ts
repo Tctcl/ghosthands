@@ -1,4 +1,6 @@
 import type { PageAsk, PageNode, PageView } from "../../../src/shared/extension-protocol.js";
+import { extractPage } from "../../../src/shared/extract/extract.js";
+import type { DocLike, ReadWhat } from "../../../src/shared/extract/types.js";
 import { FIELDS } from "../../../src/main/drivers/browser/snapshot.js";
 import { clickElement, fillElement, locate, PageError, pressKeyText, scrollBy, selectOption } from "./actions.js";
 import { KeyBook, readNode, scanPage } from "./look.js";
@@ -44,6 +46,17 @@ const parseAsk = (raw: unknown): PageAsk | undefined => {
     case "look":
     case "state":
       return { do: doName };
+    case "extract": {
+      const what = raw["what"];
+      const find = raw["find"];
+      if (what !== undefined && what !== "text" && what !== "product" && what !== "links" && what !== "find") return undefined;
+      if (find !== undefined && typeof find !== "string") return undefined;
+      return {
+        do: "extract",
+        ...(what === undefined ? {} : { what: what as ReadWhat }),
+        ...(find === undefined ? {} : { find }),
+      };
+    }
     case "check":
     case "click":
     case "fill":
@@ -208,6 +221,45 @@ export function installPage(): void {
     return nodes;
   };
 
+  const readTextOf = (node: Element | null): string => {
+    if (node === null) return "";
+    try {
+      const value = Reflect.get(node, "innerText") ?? node.textContent;
+      return String(value ?? "").replace(/\s+/gu, " ").trim();
+    } catch {
+      return "";
+    }
+  };
+
+  /** True as soon as the main content is there, without waiting for slow ads or the end of the response. */
+  const mainContentReady = (): boolean => {
+    const body = document.body;
+    if (body === null) return false;
+    const text = readTextOf(body);
+    const main = document.querySelector("main, article, [role=main]");
+    const mainText = readTextOf(main);
+    const loadingLike = /^(?:loading|please wait|just a moment|redirecting|one moment|checking your browser)\b/iu.test(text);
+    const mainLoading = /^(?:loading|please wait|just a moment|redirecting|one moment)\b/iu.test(mainText);
+    return (
+      (main !== null && mainText.length > 0 && !mainLoading) ||
+      (text.length >= 15 && !loadingLike) ||
+      (document.readyState === "complete" && !loadingLike)
+    );
+  };
+
+  const waitForMainContent = (timeoutMs: number): Promise<void> =>
+    new Promise((resolve) => {
+      const end = performance.now() + timeoutMs;
+      const tick = (): void => {
+        if (mainContentReady() || performance.now() >= end) {
+          resolve();
+          return;
+        }
+        setTimeout(tick, 40);
+      };
+      tick();
+    });
+
   const handle = (ask: PageAsk): unknown => {
     if (ask.do !== "look" && ask.do !== "state" && ask.do !== "check") leaving = false;
     switch (ask.do) {
@@ -219,6 +271,17 @@ export function installPage(): void {
           nodes,
         };
         return view;
+      }
+      case "extract": {
+        const what = ask.what ?? "text";
+        const find = ask.find;
+        return waitForMainContent(5_000).then(() =>
+          extractPage(document as unknown as DocLike, {
+            what,
+            ...(find === undefined ? {} : { find }),
+            address: String(document.location.href),
+          }),
+        );
       }
       case "state":
         return state();

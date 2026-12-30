@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { BrowserInput, PageDialog } from "../../../shared/browsers.js";
+import type { ExtractOptions, ReadBatch, ReadPage, ReadResult, ReadWhat } from "../../../shared/extract/types.js";
 import type { Point, Size } from "../../../shared/geometry.js";
 import { riskyButton, sendButton } from "../../agents/risky.js";
 import type {
@@ -35,6 +36,15 @@ import {
 } from "./logs.js";
 import { ADDRESS_MS, Early, missingText, NAMED_MS, pickNamed, severalText, STAYED } from "./named.js";
 import { ConnectionLost, type CdpEvent } from "./pipe.js";
+import {
+  extractionExpression,
+  failedPage,
+  pageFromExtraction,
+  parseExtracted,
+  READY_EXPRESSION,
+  readyStateSchema,
+  type ReadyState,
+} from "./read.js";
 import {
   changesText,
   describeAx,
@@ -465,6 +475,212 @@ export class BrowserSession implements Session {
     }
     const { data } = await this.ask<{ data: string }>("Page.captureScreenshot", { format: "jpeg", quality: 60 });
     return { ...seen.observation, picture: { data: Buffer.from(data, "base64"), type: "image/jpeg" } };
+  }
+
+  async read(batch: ReadBatch, signal: AbortSignal): Promise<ReadResult> {
+    const what: ReadWhat = batch.what ?? "text";
+    const find = batch.find;
+    const targets: (string | undefined)[] = batch.addresses !== undefined && batch.addresses.length > 0 ? [...batch.addresses] : [undefined];
+    const pages: ReadPage[] = [];
+    const record = (page: ReadPage): void => {
+      pages.push(page);
+      batch.onResult?.(pages.length - 1, page);
+    };
+    for (let index = 0; index < targets.length; index += 1) {
+      if (signal.aborted) break;
+      const target = targets[index];
+      let readAt = new Date().toISOString();
+      if (!this.connected()) {
+        record(failedPage(target, readAt, "The connection to the browser is gone.", what));
+        continue;
+      }
+      try {
+        if (target === undefined) {
+          const main = this.main();
+          if (main.url === "" || main.url === "about:blank") {
+            record(failedPage(undefined, readAt, "There is no page to read. Give an address.", what));
+            continue;
+          }
+          if (refusedAddress(main.url, this.browser.thisComputer) !== undefined) {
+            record(failedPage(undefined, readAt, "This page can't be shown to agents. Give an http or https address.", what));
+            continue;
+          }
+          if (this.dialog !== undefined) {
+            record(failedPage(undefined, readAt, "The page asks something and waits. Answer the dialog first.", what));
+            continue;
+          }
+          const scope = siteOf(main.url);
+          await batch.onStep({ index, address: main.url, ...(scope === undefined ? {} : { scope }) });
+          if (signal.aborted) break;
+          const ready = await this.waitForRead(main, signal);
+          if (signal.aborted) break;
+          const frame = this.main();
+          const address = ready?.address ?? frame.url;
+          readAt = new Date().toISOString();
+          const extracted = await this.extractFromFrame(frame, {
+            what,
+            ...(find === undefined ? {} : { find }),
+            address,
+          });
+          record(pageFromExtraction(extracted, what, readAt));
+          continue;
+        }
+        const refused = refusedAddress(target, this.browser.thisComputer);
+        if (refused !== undefined) {
+          record(failedPage(target, readAt, refused, what));
+          continue;
+        }
+        const scope = siteOf(target);
+        if (scope === undefined) {
+          record(failedPage(target, readAt, "Only http and https pages can be read.", what));
+          continue;
+        }
+        await batch.onStep({ index, address: target, scope });
+        if (signal.aborted) break;
+        if (!this.connected()) {
+          record(failedPage(target, readAt, "The connection to the browser is gone.", what));
+          continue;
+        }
+        if (!this.inFront) {
+          record(failedPage(target, readAt, "Another tab is in front now. Look at the new state.", what));
+          continue;
+        }
+        await this.endDialog(false, "left");
+        const before = this.main();
+        const failures = this.browser.gate.failures;
+        if (scope !== undefined) this.browser.gate.allow(target);
+        this.loading = true;
+        let errorText: string | undefined;
+        try {
+          ({ errorText } = await this.ask<{ errorText?: string }>("Page.navigate", { url: target }));
+        } catch (error) {
+          if (error instanceof DialogOpen) {
+            record(failedPage(target, readAt, ANSWER_FIRST, what));
+            continue;
+          }
+          throw error;
+        }
+        if (errorText !== undefined && errorText !== "" && errorText !== "net::ERR_ABORTED") {
+          this.loading = false;
+          const lost = this.browser.gate.problemSince(failures);
+          record(failedPage(target, readAt, `The page couldn't be loaded. ${lost ?? errorText}`, what));
+          continue;
+        }
+        const ready = await this.waitForNavigation(before, signal);
+        if (signal.aborted) break;
+        if (!this.connected()) {
+          record(failedPage(target, readAt, "The connection to the browser is gone.", what));
+          continue;
+        }
+        const frame = this.main();
+        if (frame.url.startsWith("chrome-error:")) {
+          const lost = this.browser.gate.problemSince(failures);
+          record(failedPage(target, readAt, `The page couldn't be loaded.${lost === undefined ? "" : ` ${lost}`}`, what));
+          continue;
+        }
+        if (ready === undefined && frame.loaderId === before.loaderId && frame.url === before.url) {
+          record(failedPage(target, readAt, "The page didn't load in time.", what));
+          continue;
+        }
+        const address = ready?.address ?? frame.url;
+        readAt = new Date().toISOString();
+        const extracted = await this.extractFromFrame(frame, {
+          what,
+          ...(find === undefined ? {} : { find }),
+          address,
+        });
+        record(pageFromExtraction(extracted, what, readAt, target));
+      } catch (error) {
+        if (signal.aborted) break;
+        const message = error instanceof Error ? error.message : String(error);
+        record(failedPage(target, readAt, error instanceof ConnectionLost ? "The connection to the browser is gone." : message, what));
+        if (error instanceof ConnectionLost) {
+          for (let rest = index + 1; rest < targets.length; rest += 1) {
+            const next = targets[rest];
+            if (next !== undefined) record(failedPage(next, new Date().toISOString(), "The connection to the browser is gone.", what));
+          }
+          break;
+        }
+      }
+    }
+    return { pages };
+  }
+
+  private async readyInFrame(frame: FrameInfo): Promise<ReadyState | undefined> {
+    try {
+      const contextId = await this.world(frame);
+      const { result, exceptionDetails } = await this.send<{ result: { value?: unknown }; exceptionDetails?: unknown }>(
+        "Runtime.evaluate",
+        { expression: READY_EXPRESSION, contextId, returnByValue: true },
+        frame.sessionId,
+      );
+      if (exceptionDetails !== undefined) return undefined;
+      const parsed = readyStateSchema.safeParse(result.value);
+      return parsed.success ? parsed.data : undefined;
+    } catch (error) {
+      if (error instanceof DialogOpen) return undefined;
+      this.worlds.delete(frame.id);
+      return undefined;
+    }
+  }
+
+  private async waitForRead(frame: FrameInfo, signal: AbortSignal): Promise<ReadyState | undefined> {
+    const deadline = Date.now() + LOAD_MS;
+    let last: ReadyState | undefined;
+    while (this.connected() && !signal.aborted && Date.now() < deadline) {
+      if (this.dialog !== undefined) return last;
+      const main = this.frames.get(this.targetId);
+      if (main === undefined) return undefined;
+      if (main.loaderId !== frame.loaderId || main.url !== frame.url) frame = main;
+      const ready = await this.readyInFrame(frame);
+      if (ready !== undefined) {
+        last = ready;
+        if (ready.ready) return ready;
+      }
+      await sleep(40);
+    }
+    return last;
+  }
+
+  private async waitForNavigation(before: FrameInfo, signal: AbortSignal): Promise<ReadyState | undefined> {
+    const deadline = Date.now() + LOAD_MS;
+    let last: ReadyState | undefined;
+    while (this.connected() && !signal.aborted && Date.now() < deadline) {
+      if (this.dialog !== undefined) return last;
+      const main = this.frames.get(this.targetId);
+      if (main === undefined) return undefined;
+      if (main.loaderId !== before.loaderId || main.url !== before.url) {
+        if (main.url.startsWith("chrome-error:")) return undefined;
+        const ready = await this.readyInFrame(main);
+        if (ready !== undefined) {
+          last = ready;
+          if (ready.ready) return ready;
+        }
+      }
+      await sleep(40);
+    }
+    return last;
+  }
+
+  private async extractFromFrame(frame: FrameInfo, options: ExtractOptions): Promise<ReturnType<typeof parseExtracted>> {
+    let contextId: number;
+    try {
+      contextId = await this.world(frame);
+    } catch (error) {
+      if (error instanceof DialogOpen) throw new Error(ANSWER_FIRST);
+      throw error;
+    }
+    const { result, exceptionDetails } = await this.send<{ result: { value?: unknown }; exceptionDetails?: unknown }>(
+      "Runtime.evaluate",
+      { expression: extractionExpression(options), contextId, returnByValue: true },
+      frame.sessionId,
+    );
+    if (exceptionDetails !== undefined) throw new Error("The page couldn't be read.");
+    try {
+      return parseExtracted(result.value);
+    } catch {
+      throw new Error("The page couldn't be read.");
+    }
   }
 
   async act(batch: ActionBatch, signal: AbortSignal): Promise<ActResult> {
@@ -1159,7 +1375,7 @@ export class BrowserSession implements Session {
     for (;;) {
       if (this.dialog !== undefined) return { observation: await this.waiting(this.dialog, since), items: [] };
       try {
-        return await this.read(since, find, whole);
+        return await this.readPageState(since, find, whole);
       } catch (error) {
         if (!(error instanceof DialogOpen)) throw error;
       }
@@ -1206,12 +1422,12 @@ export class BrowserSession implements Session {
     };
   }
 
-  private async read(since?: string, find?: string, whole?: boolean): Promise<{ readonly observation: Observation; readonly items: readonly Item[] }> {
+  private async readPageState(since?: string, find?: string, whole?: boolean): Promise<{ readonly observation: Observation; readonly items: readonly Item[] }> {
     const main = this.main();
     this.checkShown(main);
     const items = await this.items();
     const now = this.main();
-    if (now.loaderId !== main.loaderId) return this.read(since, find, whole);
+    if (now.loaderId !== main.loaderId) return this.readPageState(since, find, whole);
     const known = since === undefined ? undefined : this.states.get(since);
     // On another page everything is new.
     const before = known?.loaderId === main.loaderId ? known : undefined;

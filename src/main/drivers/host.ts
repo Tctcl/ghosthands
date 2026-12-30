@@ -19,6 +19,7 @@ import {
   type TargetId,
 } from "./contract.js";
 import type { PageDialog } from "../../shared/browsers.js";
+import type { ReadBatch, ReadPage, ReadRequest, ReadResult, ReadStep } from "../../shared/extract/types.js";
 import { FormLedger, countsAsSent, formHash, newFormSalt, repeatMessage } from "../core/form-ledger.js";
 import { WriteLeases } from "./leases.js";
 
@@ -144,6 +145,10 @@ export interface Stop {
 }
 
 export type ObserveResult = { readonly ok: true; readonly observation: Observation } | ({ readonly ok: false } & Stop);
+
+export type HostReadResult =
+  | { readonly ok: true; readonly pages: readonly ReadPage[]; readonly stopped?: { readonly reason: StopReason; readonly message: string } }
+  | ({ readonly ok: false } & Stop);
 
 export interface HostActResult extends Omit<ActResult, "stopped"> {
   /** Missing when every action is "done". */
@@ -318,6 +323,42 @@ export class DriverHost {
     }
   }
 
+  /**
+   * Reads up to 10 pages in the target's tab, one after the other, or the page in front. Permission is asked
+   * per website, every page is drawn and written down, and pause stops the rest. A failed page carries its reason.
+   */
+  async read(agent: HostAgent, target: TargetRef, request: ReadRequest = {}): Promise<HostReadResult> {
+    const blocked = this.blocked(agent, target);
+    if (blocked !== undefined) return { ok: false, ...blocked };
+    if (request.addresses !== undefined && request.addresses.length > 10) {
+      return { ok: false, outcome: "refused", reason: "limit", message: "Read up to 10 addresses at once." };
+    }
+    const signal = this.reading.signal;
+    try {
+      const no = await this.notAllowed(agent, target, "view", undefined, signal);
+      if (no !== undefined) return { ok: false, ...no };
+      const open = await unlessAborted(this.session(target), signal);
+      const wrong = open.session.read === undefined ? { outcome: "refused" as const, reason: "driver" as const, message: "This target can't read pages. Use a browser with the extension, or a browser Ghosthands started." } : undefined;
+      if (wrong !== undefined) return { ok: false, ...wrong };
+      const key = keyOf(target);
+      if (!this.leases.take(key, agent.id)) return { ok: false, ...NOT_YOURS };
+      if (open.running !== undefined) {
+        return { ok: false, outcome: "refused", reason: "driver", message: "The last actions on this target haven't ended yet. Wait a moment, then read it." };
+      }
+      const batch: Batch = { agent, abort: new AbortController(), work: Promise.resolve() };
+      open.running = batch;
+      this.leases.setBusy(key, agent.id, true);
+      try {
+        return await this.runRead(open, batch, request);
+      } finally {
+        this.leases.setBusy(key, agent.id, false);
+      }
+    } catch (error) {
+      if (error instanceof Aborted || signal.aborted) return { ok: false, ...(this.blocked(agent, target) ?? PAUSED) };
+      return { ok: false, ...(this.blocked(agent, target) ?? { outcome: "failed", reason: "driver", message: errorText(error) }) };
+    }
+  }
+
   /** Runs up to 20 actions. Taking the write lease is part of it. */
   async act(agent: HostAgent, target: TargetRef, stateId: string, actions: readonly Action[]): Promise<HostActResult> {
     const no = ({ outcome, reason, message }: Stop): HostActResult => {
@@ -484,6 +525,143 @@ export class DriverHost {
       return { kind, id };
     });
     await Promise.allSettled(targets.map((target) => this.close(target)));
+  }
+
+  private async runRead(open: Open, batch: Batch, request: ReadRequest): Promise<HostReadResult> {
+    const { signal } = batch.abort;
+    const { agent } = batch;
+    const { target } = open;
+    const sent = new Map<number, { readonly id: string; readonly scope?: string }>();
+    let refusal: Stop | undefined;
+    let checking = false;
+    const stopFor = (stop: Stop): void => {
+      refusal = stop;
+      throw new Error(stop.message);
+    };
+    const onStep = async (step: ReadStep): Promise<void> => {
+      if (checking) stopFor({ outcome: "refused", reason: "driver", message: "This read step must not run." });
+      checking = true;
+      try {
+        if (signal.aborted) stopFor(this.blocked(agent, target) ?? PAUSED);
+        const no = await this.notAllowed(agent, target, "view", step.scope, signal);
+        if (no !== undefined) stopFor(no);
+        const where = this.blocked(agent, target);
+        if (where !== undefined) stopFor(where);
+        const action = { do: "goto", address: step.address } as const satisfies Action;
+        const context: StepContext = {
+          agent,
+          target,
+          action,
+          step: { index: step.index, ...(step.scope === undefined ? {} : { scope: step.scope }) },
+          signal,
+        };
+        await unlessAborted(this.rules.draw(context), signal);
+        const after = this.blocked(agent, target);
+        if (after !== undefined) stopFor(after);
+        try {
+          const id = randomUUID();
+          this.rules.log({
+            phase: "sending",
+            id,
+            time: this.time(),
+            agent: agent.name,
+            kind: target.kind,
+            target: target.id,
+            action: `read ${step.address.replace(/[?#].*$/s, "").replace(/\/\/[^/@]*@/, "//")}`,
+          });
+          sent.set(step.index, { id, ...(step.scope === undefined ? {} : { scope: step.scope }) });
+        } catch {
+          stopFor({ outcome: "failed", reason: "watcher", message: "Ghosthands couldn't write down the read, so it was not done." });
+        }
+      } catch (error) {
+        if (error instanceof Aborted) stopFor(this.blocked(agent, target) ?? PAUSED);
+        throw error;
+      } finally {
+        checking = false;
+      }
+    };
+    const input: ReadBatch = {
+      ...(request.addresses === undefined ? {} : { addresses: request.addresses }),
+      ...(request.what === undefined ? {} : { what: request.what }),
+      ...(request.find === undefined ? {} : { find: request.find }),
+      onStep,
+    };
+    const session = open.session;
+    const read = session.read;
+    if (read === undefined) return { ok: false, outcome: "refused", reason: "driver", message: "This target can't read pages." };
+    const working = Promise.resolve()
+      .then(() => read.call(session, input, signal))
+      .finally(() => {
+        if (open.running === batch) open.running = undefined;
+      });
+    batch.work = working;
+    let result: ReadResult | undefined;
+    try {
+      result = await this.withPatience(working, signal);
+    } catch (error) {
+      result = undefined;
+      if (!(error instanceof Aborted) && !signal.aborted) refusal ??= { outcome: "failed", reason: "driver", message: errorText(error) };
+    }
+    if (signal.aborted) {
+      for (const { id } of sent.values()) {
+        try {
+          this.rules.log({ phase: "ended", id, time: this.time(), outcome: "held" });
+        } catch {
+          // The read already stopped.
+        }
+      }
+      return { ok: false, ...(this.blocked(agent, target) ?? PAUSED) };
+    }
+    if (result === undefined) {
+      for (const { id } of sent.values()) {
+        try {
+          this.rules.log({ phase: "ended", id, time: this.time(), outcome: "failed" });
+        } catch {
+          // Nothing more to write.
+        }
+      }
+      return { ok: false, ...(refusal ?? { outcome: "failed", reason: "driver", message: "The page couldn't be read." }) };
+    }
+    const pages: ReadPage[] = [];
+    for (let index = 0; index < result.pages.length; index += 1) {
+      const page = result.pages[index];
+      if (page === undefined) continue;
+      let finalPage = page;
+      if (page.site !== undefined && page.error === undefined) {
+        const scope = sent.get(index)?.scope;
+        if (page.site !== scope) {
+          const no = await this.notAllowed(agent, target, "view", page.site, signal);
+          if (no !== undefined) {
+            if (no.outcome === "held" && no.reason === "permission" && no.message === PENDING.message) return { ok: false, ...PENDING };
+            finalPage = {
+              ...(page.requested === undefined ? {} : { requested: page.requested }),
+              ...(page.address === undefined ? {} : { address: page.address }),
+              ...(page.title === undefined ? {} : { title: page.title }),
+              ...(page.site === undefined ? {} : { site: page.site }),
+              readAt: page.readAt,
+              ...(page.what === undefined ? {} : { what: page.what }),
+              error: `You can't see ${page.site}: ${no.message}`,
+            };
+          }
+        }
+      }
+      pages.push(finalPage);
+    }
+    for (const [index, entry] of sent) {
+      const page = pages[index];
+      try {
+        this.rules.log({ phase: "ended", id: entry.id, time: this.time(), outcome: page !== undefined && page.error === undefined ? "done" : "failed" });
+      } catch {
+        // The read already ran; the log keeps the sending line.
+      }
+    }
+    if (request.addresses !== undefined && request.addresses.length > 0) this.forgetStates(open);
+    let stopped: { readonly reason: StopReason; readonly message: string } | undefined;
+    if (result.stopped !== undefined) {
+      stopped = { reason: "driver", message: result.stopped };
+      this.logStop(agent, target, "driver");
+    }
+    return { ok: true, pages, ...(stopped === undefined ? {} : { stopped }) };
   }
 
   private async run(open: Open, batch: Batch, stateId: string, actions: readonly Action[]): Promise<HostActResult> {
