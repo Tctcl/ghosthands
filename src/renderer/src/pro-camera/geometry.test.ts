@@ -37,6 +37,21 @@ describe("picture geometry", () => {
     expect(mapToPicture({ left: 0, top: 0, width: 100, height: 100 }, { width: 0, height: 0 }, 50, 50)).toBeUndefined();
   });
 
+  it("maps clicks against the displayed upright size of a turned picture", () => {
+    const box = { left: 0, top: 0, width: 400, height: 400 };
+    // A 320 x 180 sensor frame turned 90 degrees is shown as 180 x 320, centred in the box.
+    const turned = { width: 180, height: 320 };
+    const picture = containRect(box, turned);
+    expect(picture).toEqual({ left: 87.5, top: 0, width: 225, height: 400 });
+    const topLeft = mapToPicture(box, turned, picture.left, picture.top);
+    expect(topLeft?.x).toBeCloseTo(0, 5);
+    expect(topLeft?.y).toBeCloseTo(0, 5);
+    const bottomRight = mapToPicture(box, turned, picture.left + picture.width, picture.top + picture.height);
+    expect(bottomRight?.x).toBeCloseTo(1, 5);
+    expect(bottomRight?.y).toBeCloseTo(1, 5);
+    expect(mapToPicture(box, turned, 20, 200)).toBeUndefined();
+  });
+
   it("moves rectangles and points relative to the overlay", () => {
     expect(relativeRect({ left: 10, top: 20, width: 100, height: 80 }, { left: 30, top: 40, width: 50, height: 30 })).toEqual({
       left: 20,

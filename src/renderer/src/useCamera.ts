@@ -5,12 +5,17 @@ import type {
   CameraModeState,
   CameraSettings,
   CameraStreamStatus,
+  PictureTurn,
 } from "../../shared/camera.js";
+import { turnedSize } from "../../shared/pro-camera.js";
 
 export interface CameraStream {
   readonly status: CameraStreamStatus | "idle";
+  /** The upright picture width; swapped for a sideways turn. */
   readonly width?: number | undefined;
+  /** The upright picture height; swapped for a sideways turn. */
   readonly height?: number | undefined;
+  readonly turn?: PictureTurn | undefined;
   readonly fps?: number | undefined;
   readonly bitrateKbps?: number | undefined;
   readonly message?: string | undefined;
@@ -46,10 +51,33 @@ export function useCamera(serial?: string): CameraView {
     let cancelled = false;
     let frames = 0;
     let bytes = 0;
+    let turn: PictureTurn = 0;
+    let coded: { readonly width: number; readonly height: number } | undefined;
+    const clear = (): void => {
+      frames = 0;
+      bytes = 0;
+      turn = 0;
+      coded = undefined;
+      setStream({ status: "stopped" });
+    };
+    const changeTurn = (next: PictureTurn): void => {
+      if (next === turn) return;
+      turn = next;
+      setStream((current) => ({
+        ...current,
+        turn,
+        ...(coded === undefined ? {} : turnedSize(coded.width, coded.height, turn)),
+      }));
+    };
     const readState = (): void => {
       window.ghosthands.cameraState(serial).then(
         (next) => {
-          if (!cancelled) setState(next);
+          if (cancelled) return;
+          setState(next);
+          if (serial !== undefined) {
+            if (!next.running) clear();
+            else changeTurn(next.turn ?? 0);
+          }
         },
         () => undefined,
       );
@@ -71,30 +99,35 @@ export function useCamera(serial?: string): CameraView {
         case "state":
           setState(event.state);
           if (!event.state.running) {
-            frames = 0;
-            bytes = 0;
-            setStream({ status: "stopped" });
+            clear();
+          } else {
+            changeTurn(event.state.turn ?? 0);
           }
           break;
         case "status":
           if (event.status === "error") {
             setStream((current) => ({ ...current, status: "error", message: event.message ?? "The camera stopped." }));
           } else if (event.status === "stopped") {
-            frames = 0;
-            bytes = 0;
-            setStream({ status: "stopped" });
+            clear();
           } else {
             setStream((current) => ({ ...current, status: event.status }));
           }
           break;
-        case "config":
+        case "config": {
+          const size = turnedSize(event.width, event.height, turn);
+          coded = { width: event.width, height: event.height };
           setStream((current) => ({
             ...current,
             status: "running",
-            width: event.width,
-            height: event.height,
+            ...size,
+            turn,
             message: undefined,
           }));
+          break;
+        }
+        case "turn":
+          changeTurn(event.turn);
+          setState((current) => (current === undefined ? current : { ...current, turn: event.turn }));
           break;
         case "frame":
           frames += 1;
