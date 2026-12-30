@@ -1968,23 +1968,14 @@ export function extractPage(document: DocLike, options: ExtractOptions): Extract
       const stats = candidateStats(rows);
       activeCandidates.push({ rows, ...stats });
     }
-    let bestCandidate: (typeof activeCandidates)[number] | undefined;
-    for (const candidate of activeCandidates) {
-      if (bestCandidate === undefined) {
-        bestCandidate = candidate;
-        continue;
-      }
-      const better =
-        candidate.linkedWithText !== bestCandidate.linkedWithText
-          ? candidate.linkedWithText > bestCandidate.linkedWithText
-          : candidate.textTotal !== bestCandidate.textTotal
-            ? candidate.textTotal > bestCandidate.textTotal
-            : candidate.rows.length > bestCandidate.rows.length;
-      if (better) bestCandidate = candidate;
-    }
-    if (bestCandidate !== undefined) {
+    const ordered = activeCandidates.toSorted(
+      (a, b) => b.linkedWithText - a.linkedWithText || b.textTotal - a.textTotal || b.rows.length - a.rows.length,
+    );
+    // A row of advertisements can be longer than the results, so it is only taken when there is nothing else.
+    let chosen: ExtractedListItem[] | undefined;
+    for (const candidate of ordered.slice(0, 6)) {
       const rowsOut: ExtractedListItem[] = [];
-      for (const row of bestCandidate.rows) {
+      for (const row of candidate.rows) {
         const full = rowTextOf(row);
         const linksIn: { readonly address?: string | undefined; readonly label: string; readonly aria: string; readonly ad: boolean }[] = [];
         const headings: string[] = [];
@@ -2077,14 +2068,16 @@ export function extractPage(document: DocLike, options: ExtractOptions): Extract
           ...(ad ? { ad: true } : {}),
         });
       }
-      if (rowsOut.length >= 3) {
-        if (rowsOut.length > MAX_LIST_ITEMS) {
-          listCut = { count: rowsOut.length - MAX_LIST_ITEMS, unit: "rows" };
-          list = rowsOut.slice(0, MAX_LIST_ITEMS);
-        } else {
-          list = rowsOut;
-        }
+      if (rowsOut.length < 3) continue;
+      if (rowsOut.filter((row) => row.ad === true).length < rowsOut.length * 0.8) {
+        chosen = rowsOut;
+        break;
       }
+      chosen ??= rowsOut;
+    }
+    if (chosen !== undefined) {
+      if (chosen.length > MAX_LIST_ITEMS) listCut = { count: chosen.length - MAX_LIST_ITEMS, unit: "rows" };
+      list = chosen.slice(0, MAX_LIST_ITEMS);
     }
   }
 

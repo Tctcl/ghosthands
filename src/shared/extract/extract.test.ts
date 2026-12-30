@@ -112,6 +112,14 @@ describe("extractPage", () => {
     expect(others.some((product) => product.name === "Camping Lamp")).toBe(false);
   });
 
+  it("takes the results and not a longer row of advertisements", () => {
+    const ads = Array.from({ length: 9 }, (_, index) => `<li><a href="https://shop.test/a${index}">Lamp number ${index} with a long name</a> <span>Sponsored</span> <b>${index}9,00 €</b> free shipping</li>`).join("");
+    const results = Array.from({ length: 5 }, (_, index) => `<li><h2><a href="https://test${index}.example/lamps">Lamp test ${index}</a></h2><p>We measured lamps.</p></li>`).join("");
+    const read = (body: string): ExtractedPage => extractPage(parseHtml(`<html><head><title>lamps</title></head><body><main>${body}</main></body></html>`), { what: "list", address: "https://search.test/?q=lamps" });
+    expect(read(`<ul>${ads}</ul><ol>${results}</ol>`).list?.map((row) => row.name)).toEqual([0, 1, 2, 3, 4].map((index) => `Lamp test ${index}`));
+    expect(read(`<ul>${ads}</ul>`).list).toHaveLength(9);
+  });
+
   it("doesn't take measurements for prices, and leaves out edit links and other languages", () => {
     const html = `<html><head><title>Phone</title></head><body><main><h1>Phone</h1>
       <ul><li class="interlanguage-link"><a href="https://de.example.test/phone">Phone – German</a></li></ul>
