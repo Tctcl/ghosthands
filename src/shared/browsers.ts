@@ -23,6 +23,22 @@ export interface DialogQuestion {
   readonly risk?: RiskyKind;
 }
 
+/** Mean something else than a saved session, now or later. */
+const RESERVED = new Set(["fresh", "mine", "chrome", "edge", "firefox", "chromium"]);
+
+/** The name of a saved session: a browser profile that stays, with what is signed in there. Also a folder name. */
+export const sessionNameSchema = z
+  .string()
+  .regex(/^[a-z0-9](?:[a-z0-9-]{0,28}[a-z0-9])?$/, "Use 1 to 30 small letters, digits and hyphens, such as work.")
+  .refine((name) => !RESERVED.has(name), "This name is reserved. Use another one, such as work.");
+
+/** A saved session, as the settings show it. */
+export interface SavedSession {
+  readonly name: string;
+  /** The agent that has it open right now. */
+  readonly usedBy?: string;
+}
+
 /** A browser that Ghosthands started for an agent, as the window shows it. */
 export interface OpenBrowser {
   /** "browser-1" */
@@ -30,6 +46,8 @@ export interface OpenBrowser {
   readonly name: string;
   readonly agentName: string;
   readonly slot: number;
+  /** The saved session it uses. Without one it started empty and forgets everything. */
+  readonly session?: string;
   /** The user uses it right now and its agent waits. "kept" until they hand it back, "now" until a moment after their last input. */
   readonly yours?: "now" | "kept";
   readonly dialog?: PageDialog;

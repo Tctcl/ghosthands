@@ -2,7 +2,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult, Tool } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import type { AgentSession } from "../agents/identity.js";
-import type { PageDialog } from "../../shared/browsers.js";
+import { sessionNameSchema, type PageDialog } from "../../shared/browsers.js";
 import type { Browsers } from "../core/browsers.js";
 import { MAX_ACTIONS, type Action, type Observation } from "../drivers/contract.js";
 import type { HostActResult } from "../drivers/host.js";
@@ -40,7 +40,9 @@ const action = z.discriminatedUnion("do", [
 ]);
 
 const schemas = {
-  browser_open: z.object({ address: address.optional().describe("The page to start with.") }).strict(),
+  browser_open: z.object({ address: address.optional().describe("The page to start with."),
+      session: sessionNameSchema.optional().describe("A saved session, such as work: it keeps its sign-ins for next time. Created if there is none with this name. Leave it out for an empty browser that forgets everything."),
+    }).strict(),
   browser_look: z
     .object({
       browser: id,
@@ -55,12 +57,12 @@ const schemas = {
 } as const;
 
 const DESCRIPTIONS: Record<keyof typeof schemas, string> = {
-  browser_open: "Opens a browser of your own, with nobody signed in, at this address. The user watches it. Returns its id, its state and what is on the page.",
+  browser_open: "Opens a browser of your own at this address: an empty one, or a saved session when the task needs a sign-in. The user watches it, and can sign in there themselves. Returns its id, its state and what is on the page.",
   browser_look:
     "Lists what is on the page, numbered. Not needed after browser_open or browser_act: their answers already show it. For something on a long page use find.",
   browser_act:
     `Does up to 20 actions in order, with the numbers and the state of your last look. Put every step you can already see into one call, up to and including the click that saves or sends: [{"do":"fill","element":4,"text":"Paris"},{"do":"click","element":6},{"do":"click","element":7,"expect":"navigation"}]. Stops at the first that doesn't work. Returns the new state and what changed. Trust that answer: "done" means it happened, so don't look or take a picture to check, and don't repeat it. When the page shows what was asked for, you are finished. If a click or Enter is refused because the same form was already sent with the same content, look at the page before sending it again; to send it once more on purpose, repeat that step with "again": true.`,
-  browser_close: "Closes the browser and deletes everything in it.",
+  browser_close: "Closes the browser. Deletes everything in it, unless it is a saved session.",
 };
 
 export const BROWSER_TOOLS: readonly Tool[] = Object.entries(schemas).map(([name, schema]) => {
@@ -124,12 +126,17 @@ export function registerBrowserTools(
 ): void {
   server.registerTool("browser_open", { inputSchema: schemas.browser_open }, (args) =>
     answer(args, async () => {
-      const { id: browser, observation } = await browsers.open(agent);
-      if (args.address === undefined) return lookResult(browser, observation);
+      const { id: browser, observation } = await browsers.open(agent, args.session);
+      const saved = browsers.savedSessions().map(({ name }) => name);
+      const opened = args.session !== undefined ? `Opened ${browser} with the saved session ${args.session}.` : `Opened ${browser}, empty.${saved.length === 0 ? "" : ` Saved sessions: ${saved.join(", ")}.`}`;
+      if (args.address === undefined) {
+        const seen = lookResult(browser, observation);
+        return { ...seen, content: [...text(opened).content, ...seen.content] };
+      }
       const result = await browsers.act(agent, browser, observation.stateId, [{ do: "goto", address: args.address }]);
       const { content, ...rest } = actResult(browser, result);
       // It is open also when the page isn't, so the agent goes on there instead of opening another.
-      return { content: [...text(`Opened ${browser}.`).content, ...content], ...rest };
+      return { content: [...text(opened).content, ...content], ...rest };
     }),
   );
   server.registerTool("browser_look", { inputSchema: schemas.browser_look }, (args) =>

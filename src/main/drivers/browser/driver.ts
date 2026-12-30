@@ -12,7 +12,7 @@ interface Running {
   session: BrowserSession | undefined;
 }
 
-/** Browsers that Ghosthands starts, each with one tab and an empty profile of its own. Nobody is signed in there. */
+/** Browsers that Ghosthands starts, each with one tab and a profile of its own: an empty one, or a saved session. */
 export class BrowserDriver implements Driver {
   readonly kind = "browser";
   readonly capabilities: Capabilities = {
@@ -22,7 +22,17 @@ export class BrowserDriver implements Driver {
   };
   private readonly running = new Map<string, Running>();
 
-  constructor(private readonly launch: () => Promise<RunningBrowser>) {}
+  /** Stays after a crash, so the browser comes back with the same session. */
+  private readonly chosen = new Map<string, string>();
+
+  constructor(private readonly launch: (session?: string) => Promise<RunningBrowser>) {}
+
+  /** The saved session this browser starts with next. Without one it starts empty. */
+  choose(target: string, session: string | undefined): void {
+    if (this.running.has(target)) throw new Error("This browser is still running. Try again.");
+    if (session === undefined) this.chosen.delete(target);
+    else this.chosen.set(target, session);
+  }
 
   async discover(): Promise<readonly Target[]> {
     return Array.from({ length: MAX_BROWSERS }, (_, index) => {
@@ -62,7 +72,7 @@ export class BrowserDriver implements Driver {
   }
 
   private async start(target: string): Promise<Running> {
-    const browser = await this.launch();
+    const browser = await this.launch(this.chosen.get(target));
     const { cdp } = browser;
     const { targetInfos } = await cdp.send<{ targetInfos: readonly { targetId: string; type: string }[] }>("Target.getTargets");
     const page = targetInfos.find((info) => info.type === "page")?.targetId;

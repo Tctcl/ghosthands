@@ -56,6 +56,7 @@ beforeAll(async () => {
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   browsers = new Browsers({
     driver: new BrowserDriver(() => launchBrowser(path, profiles, { thisComputer: true })),
+    saved: { list: () => [], remove: async () => undefined },
     hub: {
       assertAgentCanAct: () => undefined,
       hasSession: () => true,
@@ -157,6 +158,7 @@ describe("a browser the user uses too", () => {
     await startPages();
     mine = new Browsers({
       driver: new BrowserDriver(() => launchBrowser(path, profiles, { thisComputer: true })),
+      saved: { list: () => [], remove: async () => undefined },
       hub: {
         assertAgentCanAct: () => undefined,
         hasSession: () => true,

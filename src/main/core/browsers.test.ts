@@ -31,6 +31,7 @@ function setup(options: { readonly shows?: boolean } = {}) {
       for (const device of devices) if (device.id === id) device.running = false;
     }),
     killAll: vi.fn<() => void>(),
+    choose: vi.fn<(id: string, session: string | undefined) => void>(),
   });
   const events: BrowsersEvent[] = [];
   const left = new Set<string>();
@@ -42,10 +43,12 @@ function setup(options: { readonly shows?: boolean } = {}) {
     askForBrowserDialog: vi.fn<BrowsersDeps["hub"]["askForBrowserDialog"]>(async () => "deny"),
     noteBrowser: vi.fn<BrowsersDeps["hub"]["noteBrowser"]>(),
   };
+  const saved = { list: vi.fn<() => string[]>(() => ["work"]), remove: vi.fn<(name: string) => Promise<void>>(async () => undefined) };
   const log: string[] = [];
   const draw = vi.fn<BrowsersDeps["draw"]>();
   const browsers: Browsers = new Browsers({
     driver: driver as unknown as BrowserDriver,
+    saved,
     hub,
     draw,
     clipboard: { read: async () => "", write: async () => undefined },
@@ -58,7 +61,7 @@ function setup(options: { readonly shows?: boolean } = {}) {
     },
   });
   const state = (paused: boolean, connected: readonly { nickname: string; paused?: boolean }[] = []) => ({ paused, connected }) as unknown as AgentsState;
-  return { browsers, driver, devices, events, hub, left, log, draw, state };
+  return { browsers, saved, driver, devices, events, hub, left, log, draw, state };
 }
 
 describe("Browsers", () => {
@@ -118,6 +121,47 @@ describe("Browsers", () => {
     browsers.sync(state(false));
     await vi.waitFor(() => expect(events.at(-1)).toEqual({ kind: "closed", id: "browser-1" }));
     expect(driver.quit).toHaveBeenCalledWith("browser-1");
+  });
+
+  it("opens a saved session for one agent at a time and asks about it by name", async () => {
+    const { browsers, driver, hub, events } = setup();
+    const [anna, ben] = [agent("anna"), agent("ben")];
+    const { id } = await browsers.open(anna, "work");
+    expect(driver.choose).toHaveBeenCalledWith(id, "work");
+    expect(hub.askForBrowser).toHaveBeenCalledWith(anna, "control", undefined, "work");
+    expect(events[0]).toMatchObject({ kind: "open", browser: { session: "work" } });
+    expect(browsers.savedSessions()).toEqual([{ name: "work", usedBy: "anna" }]);
+    await expect(browsers.open(ben, "work")).rejects.toThrow("work is in use");
+    await expect(browsers.forgetSession("work")).rejects.toThrow("work is in use");
+    const other = await browsers.open(ben);
+    expect(driver.choose).toHaveBeenLastCalledWith(other.id, undefined);
+    expect(hub.askForBrowser).toHaveBeenCalledWith(ben, "control", undefined, undefined);
+    await browsers.close(anna, id);
+    await expect(browsers.open(ben, "work")).resolves.toBeDefined();
+  });
+
+  it("lets only one of two agents have a saved session when both ask at once", async () => {
+    const { browsers } = setup();
+    const both = await Promise.allSettled([browsers.open(agent("anna"), "work"), browsers.open(agent("ben"), "work")]);
+    expect(both.map(({ status }) => status).toSorted()).toEqual(["fulfilled", "rejected"]);
+  });
+
+  it("closes a browser that didn't open completely, and frees its saved session", async () => {
+    const { browsers, driver, hub } = setup();
+    hub.askForBrowser.mockResolvedValueOnce("deny");
+    await expect(browsers.open(agent("anna"), "work")).rejects.toThrow("did not allow");
+    expect(driver.quit).toHaveBeenCalledWith("browser-1");
+    expect(browsers.savedSessions()).toEqual([{ name: "work" }]);
+    await expect(browsers.open(agent("ben"), "work")).resolves.toBeDefined();
+  });
+
+  it("deletes a saved session only when nobody uses it", async () => {
+    const { browsers, saved } = setup();
+    await browsers.forgetSession("work");
+    expect(saved.remove).toHaveBeenCalledWith("work");
+    saved.remove.mockRejectedValueOnce(new Error("busy"));
+    await expect(browsers.forgetSession("work")).rejects.toThrow("busy");
+    await expect(browsers.open(agent("anna"), "work")).resolves.toBeDefined();
   });
 
   it("stops one agent or all of them with the hub", async () => {

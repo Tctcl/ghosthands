@@ -165,6 +165,7 @@ export async function ghosthands(path: string, folder: string): Promise<Connecte
   const agent = Object.assign(createSession("bench"), { nickname: "bench" });
   const browsers: Browsers = new Browsers({
     driver,
+    saved: { list: () => [], remove: async () => undefined },
     hub: {
       assertAgentCanAct: () => undefined,
       hasSession: () => true,

@@ -190,6 +190,8 @@ export interface PermissionPrompt {
   readonly capability: AgentCapability;
   /** Set when this is about a browser that Ghosthands started: the website, or "" for browsers at all. */
   readonly site?: string;
+  /** Set with `site` when the browser uses this saved session, where the user may be signed in. */
+  readonly session?: string;
   /** True for one-shot actions that need a click from the user every time (pairing, file copy). */
   readonly needsUserClick?: boolean;
   /** Plain title of the action when needsUserClick is true. */

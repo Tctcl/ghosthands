@@ -82,6 +82,12 @@ export function PermissionDialog({
 function promptCopy(prompt: PermissionPrompt): { readonly title: string; readonly body: string } {
   if (prompt.site !== undefined) {
     const verb = prompt.capability === "view" ? "see" : "use";
+    if (prompt.site === "" && prompt.session !== undefined) {
+      return {
+        title: `${prompt.agentName} wants to use the saved session "${prompt.session}"`,
+        body: "This browser keeps its sign-ins and history when it closes. It is separate from your own browser, and is created if there is none with this name yet. It is asked again for each website. Allow lasts until Ghosthands quits. You'll see the page and its cursor the whole time.",
+      };
+    }
     return prompt.site === ""
       ? {
           title: `${prompt.agentName} wants to ${verb} browsers that Ghosthands starts`,
@@ -89,7 +95,7 @@ function promptCopy(prompt: PermissionPrompt): { readonly title: string; readonl
         }
       : {
           title: `${prompt.agentName} wants to ${verb} ${prompt.site}`,
-          body: `In a browser that Ghosthands started. It can ${verb === "see" ? "read" : "read, click and type on"} this website.${placeOf(prompt.site.replace(/:\d+$/, "")) === "home-network" ? " The address is in your own network, such as a router or another device at home." : ""} Allow lasts until Ghosthands quits.`,
+          body: `${prompt.session === undefined ? "In a browser that Ghosthands started." : `In the saved session "${prompt.session}", where you may be signed in.`} It can ${verb === "see" ? "read" : "read, click and type on"} this website.${placeOf(prompt.site.replace(/:\d+$/, "")) === "home-network" ? " The address is in your own network, such as a router or another device at home." : ""} Allow lasts until Ghosthands quits.`,
         };
   }
   switch (prompt.capability) {

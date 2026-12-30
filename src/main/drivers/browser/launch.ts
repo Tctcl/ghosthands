@@ -84,10 +84,10 @@ export async function removeOldProfiles(folder: string): Promise<void> {
   await Promise.all(readdirSync(folder).filter((name) => name.startsWith("profile-")).map((name) => removeProfile(join(folder, name))));
 }
 
-/** Starts a browser with an empty profile of its own, which is deleted when it closes. */
-export async function launchBrowser(path: string, profiles: string, allowance: TestAllowance = {}): Promise<RunningBrowser> {
-  mkdirSync(profiles, { recursive: true });
-  const profile = mkdtempSync(join(profiles, "profile-"));
+/** Starts a browser with an empty profile of its own, which is deleted when it closes, or with the one in `kept`, which stays. */
+export async function launchBrowser(path: string, profiles: string, allowance: TestAllowance = {}, kept?: string): Promise<RunningBrowser> {
+  mkdirSync(kept ?? profiles, { recursive: true });
+  const profile = kept ?? mkdtempSync(join(profiles, "profile-"));
   const gate = await Gate.open(allowance);
   const child = spawn(path, browserArgs(profile, gate.port), { stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"], windowsHide: true });
   const exited = new Promise<void>((resolve) => {
@@ -98,14 +98,18 @@ export async function launchBrowser(path: string, profiles: string, allowance: T
   const gone = exited.then(async () => {
     cdp.end();
     gate.close();
-    await removeProfile(profile);
+    if (kept === undefined) await removeProfile(profile);
   });
   const within = (ms: number): Promise<unknown> => new Promise((resolve) => void setTimeout(resolve, ms).unref());
   const browser: RunningBrowser = {
     cdp,
     gate,
     thisComputer: allowance.thisComputer === true,
-    kill: () => void child.kill(),
+    kill: () => {
+      // Ended the hard way, the browser loses the last sign-ins. It also quits by itself once the pipe is gone.
+      if (kept === undefined) child.kill();
+      else void cdp.send("Browser.close").catch(() => undefined);
+    },
     close: async () => {
       void cdp.send("Browser.close").catch(() => undefined);
       await Promise.race([exited, within(STOP_MS)]);

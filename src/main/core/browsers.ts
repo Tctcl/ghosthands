@@ -1,18 +1,20 @@
 import type { AgentAction, AgentsState } from "../../shared/agents.js";
-import type { BrowserInput, BrowsersEvent, DialogQuestion, OpenBrowser, PageDialog } from "../../shared/browsers.js";
+import type { BrowserInput, BrowsersEvent, DialogQuestion, OpenBrowser, PageDialog, SavedSession } from "../../shared/browsers.js";
 import { HOLD_MS } from "../../shared/control.js";
 import type { RiskyKind } from "../../shared/levels.js";
 import type { AgentHub } from "../agents/hub.js";
 import type { AgentSession } from "../agents/identity.js";
 import { riskyButton, sendButton } from "../agents/risky.js";
-import type { Action, Observation, ObserveRequest, StopStream } from "../drivers/contract.js";
+import type { Action, Observation, ObserveRequest, StopStream, Target } from "../drivers/contract.js";
 import type { BrowserDriver } from "../drivers/browser/driver.js";
+import type { SavedSessions } from "../drivers/browser/saved.js";
 import { shortAddress } from "../drivers/browser/address.js";
 import { FIELDS } from "../drivers/browser/snapshot.js";
 import { describeAction, DriverHost, type ActionLogEntry, type HostActResult, type StepContext, type TargetRef } from "../drivers/host.js";
 
 export interface BrowsersDeps {
   readonly driver: BrowserDriver;
+  readonly saved: Pick<SavedSessions, "list" | "remove">;
   readonly hub: Pick<AgentHub, "assertAgentCanAct" | "hasSession" | "askForBrowser" | "askForBrowserClick" | "askForBrowserDialog" | "noteBrowser">;
   readonly send: (event: BrowsersEvent) => void;
   readonly draw: (action: AgentAction) => void;
@@ -66,6 +68,12 @@ export class Browsers {
   private readonly agents = new Map<string, AgentSession>();
   /** Each browser belongs to the agent that opened it. Another one never gets it with what is signed in there. */
   private readonly owners = new Map<string, { readonly agentId: string; readonly browser: OpenBrowser }>();
+  /** The saved session of each browser that has one, from before it starts until it is closed. */
+  private readonly sessions = new Map<string, string>();
+  /** Saved sessions that are open, opening or being deleted. Two browsers can't share a profile. */
+  private readonly busySessions = new Set<string>();
+  /** Browsers that didn't open completely and aren't gone yet. */
+  private readonly leaving = new Set<string>();
   /** The windows that show a browser right now. */
   private readonly shown = new Map<string, Set<number>>();
   private readonly streams = new Map<string, StopStream>();
@@ -83,7 +91,7 @@ export class Browsers {
       onSession: ({ id }) => this.stream(id),
       onDialog: ({ id }, event) => this.update(id, { dialog: event.phase === "opened" ? event.dialog : undefined }),
       rules: {
-        permission: ({ agent, capability, scope }) => this.permission(agent.id, capability, scope),
+        permission: ({ agent, target, capability, scope }) => this.permission(agent.id, target.id, capability, scope),
         risk: (context) => {
           const question = this.dialogQuestion(context);
           if (question !== undefined) return question.risk === undefined ? "it enters text in a dialog" : RISKS[question.risk];
@@ -106,11 +114,30 @@ export class Browsers {
     return [...this.owners.values()].map(({ browser }) => browser);
   }
 
-  async open(agent: AgentSession): Promise<{ readonly id: string; readonly observation: Observation }> {
-    const result = await this.host.pool(this.known(agent), KIND, ({ id }) => (this.owners.get(id)?.agentId ?? agent.id) === agent.id);
-    if (!result.ok) throw new Error(result.message);
-    const { id, name } = result.target;
-    const browser: OpenBrowser = { id, name, agentName: agent.nickname, slot: agent.slot };
+  savedSessions(): SavedSession[] {
+    return this.deps.saved.list().map((name) => {
+      const id = [...this.sessions].find(([, session]) => session === name)?.[0];
+      const usedBy = id === undefined ? undefined : this.owners.get(id)?.browser.agentName;
+      return { name, ...(usedBy === undefined ? {} : { usedBy }) };
+    });
+  }
+
+  /** Deletes a saved session with everything that is signed in there. Only the user does this. */
+  async forgetSession(name: string): Promise<void> {
+    this.reserve(name);
+    try {
+      await this.deps.saved.remove(name);
+    } finally {
+      this.busySessions.delete(name);
+    }
+  }
+
+  /** Opens an empty browser, or a saved session, which is created when there is none with this name. */
+  async open(agent: AgentSession, session?: string): Promise<{ readonly id: string; readonly observation: Observation }> {
+    const known = this.known(agent);
+    if (session !== undefined) this.reserve(session);
+    const { id, name } = await this.start(known, session);
+    const browser: OpenBrowser = { id, name, agentName: agent.nickname, slot: agent.slot, ...(session === undefined ? {} : { session }) };
     this.owners.set(id, { agentId: agent.id, browser });
     this.deps.send({ kind: "open", browser });
     const until = Date.now() + (this.deps.showMs ?? 5_000);
@@ -121,6 +148,38 @@ export class Browsers {
       const reason = error instanceof Error ? error.message : String(error);
       throw new Error(`${id} is open, but you can't see it yet. ${reason} Then use browser_look with ${id}.`, { cause: error });
     }
+  }
+
+  private reserve(session: string): void {
+    if (this.busySessions.has(session)) throw new Error(`The saved session ${session} is in use. Use another one, or wait until it is closed.`);
+    this.busySessions.add(session);
+  }
+
+  private async start(agent: { readonly id: string; readonly name: string }, session: string | undefined): Promise<Target> {
+    let picked: string | undefined;
+    const usable = ({ id }: Target): boolean => !this.leaving.has(id) && (this.owners.get(id)?.agentId ?? agent.id) === agent.id;
+    const result = await this.host.pool(agent, KIND, usable, ({ id }) => {
+      this.deps.driver.choose(id, session);
+      picked = id;
+      if (session !== undefined) this.sessions.set(id, session);
+    });
+    if (result.ok) return result.target;
+    // It may be running already, with someone signed in. The next agent must not get it.
+    if (picked !== undefined) {
+      this.leaving.add(picked);
+      await this.shut(picked);
+      this.leaving.delete(picked);
+    } else if (session !== undefined) this.busySessions.delete(session);
+    throw new Error(result.message);
+  }
+
+  /** Ends the browser, then frees its saved session. */
+  private async shut(id: string): Promise<void> {
+    await this.host.close(ref(id)).catch(() => undefined);
+    await this.deps.driver.quit(id).catch(() => undefined);
+    const session = this.sessions.get(id);
+    this.sessions.delete(id);
+    if (session !== undefined) this.busySessions.delete(session);
   }
 
   async look(agent: AgentSession, id: string, request: ObserveRequest = {}): Promise<Observation> {
@@ -154,8 +213,7 @@ export class Browsers {
     this.yours.delete(id);
     this.queues.delete(id);
     this.lastPress.delete(id);
-    await this.host.close(ref(id)).catch(() => undefined);
-    await this.deps.driver.quit(id).catch(() => undefined);
+    await this.shut(id);
     // Only now can the next agent get this number.
     this.owners.delete(id);
     this.deps.send({ kind: "closed", id });
@@ -316,10 +374,10 @@ export class Browsers {
     if (stop !== undefined) this.streams.set(id, stop);
   }
 
-  private async permission(agentId: string, capability: "view" | "control", site: string | undefined): Promise<boolean | "pending"> {
+  private async permission(agentId: string, id: string, capability: "view" | "control", site: string | undefined): Promise<boolean | "pending"> {
     const agent = this.agents.get(agentId);
     if (agent === undefined) return false;
-    const answer = await this.deps.hub.askForBrowser(agent, capability, site);
+    const answer = await this.deps.hub.askForBrowser(agent, capability, site, this.sessions.get(id));
     return answer === "pending" ? "pending" : answer === "allow";
   }
 

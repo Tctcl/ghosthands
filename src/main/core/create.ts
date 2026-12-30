@@ -90,6 +90,7 @@ import type { Config } from "../config.js";
 import type { BrowsersEvent } from "../../shared/browsers.js";
 import { BrowserDriver } from "../drivers/browser/driver.js";
 import { findBrowser, launchBrowser, removeOldProfiles } from "../drivers/browser/launch.js";
+import { SavedSessions } from "../drivers/browser/saved.js";
 import { Browsers } from "./browsers.js";
 
 /** Longest side of screenshots agents get, in pixels. */
@@ -867,14 +868,16 @@ export function createCore(deps: CoreDeps) {
 
   function createBrowsers(): Browsers {
     const profiles = join(dataDir, "browser-profiles");
+    const saved = new SavedSessions(join(dataDir, "browser-sessions"));
     const cleaned = removeOldProfiles(profiles);
     const logFile = join(logDir, "browser-actions.jsonl");
     return new Browsers({
-      driver: new BrowserDriver(async () => {
+      saved,
+      driver: new BrowserDriver(async (session) => {
         const path = findBrowser({ platform: process.platform, chosen: config.browser.path, programFolders: config.browser.programFolders });
         if (path === undefined) throw new Error("No Chrome, Edge or Chromium was found. Install one, or set GHOSTHANDS_BROWSER_PATH.");
         await cleaned;
-        return launchBrowser(path, profiles);
+        return launchBrowser(path, profiles, {}, session === undefined ? undefined : saved.profile(session));
       }),
       hub,
       send: (event) => pane.browsers(event),

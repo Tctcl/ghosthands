@@ -1285,3 +1285,21 @@ describe("QA tools through the hub", () => {
     await expect(hub.setClipboard(agent, undefined, "x")).rejects.toThrow(/paused/);
   });
 });
+
+it("keeps a yes for an empty browser apart from a saved session, where someone is signed in", async () => {
+  const { hub, events } = setup();
+  const agent = createSession("navigator");
+  hub.openSession(agent, "navigator");
+  const asked = () => events.flatMap((event) => (event.kind === "permission" ? [{ site: event.prompt.site, session: event.prompt.session }] : []));
+  await hub.askForBrowser(agent, "control", "https://shop.example:8443");
+  await hub.askForBrowser(agent, "control", "https://shop.example:8443");
+  expect(asked()).toEqual([{ site: "https://shop.example:8443", session: undefined }]);
+  await hub.askForBrowser(agent, "control", "https://shop.example:8443", "work");
+  await hub.askForBrowser(agent, "control", "https://shop.example:8443", "home");
+  await hub.askForBrowser(agent, "control", undefined, "work");
+  expect(asked().slice(1)).toEqual([
+    { site: "https://shop.example:8443", session: "work" },
+    { site: "https://shop.example:8443", session: "home" },
+    { site: "", session: "work" },
+  ]);
+});

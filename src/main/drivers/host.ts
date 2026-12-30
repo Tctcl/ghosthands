@@ -340,7 +340,13 @@ export class DriverHost {
   }
 
   /** Any free target of a kind, with its write lease. When all are busy the agent hears so at once. */
-  async pool(agent: HostAgent, kind: string, usable: (target: Target) => boolean = () => true): Promise<PoolResult> {
+  async pool(
+    agent: HostAgent,
+    kind: string,
+    usable: (target: Target) => boolean = () => true,
+    /** Told which one it is, before the user is asked and before it opens. */
+    chosen: (target: Target) => void = () => undefined,
+  ): Promise<PoolResult> {
     const driver = this.drivers.get(kind);
     if (driver === undefined) return { ok: false, outcome: "refused", reason: "driver", message: `There is no driver for ${kind}.` };
     const held = this.heldFor(agent);
@@ -366,6 +372,7 @@ export class DriverHost {
       mine = keyOf(ref(target));
       this.leases.take(mine, agent.id);
       this.leases.leaveLine(kind, agent.id);
+      chosen(target);
       const no = await this.notAllowed(agent, ref(target), "control", undefined, signal);
       if (no !== undefined) {
         if (this.leases.holder(mine) === agent.id) this.leases.end(mine);

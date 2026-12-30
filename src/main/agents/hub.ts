@@ -649,9 +649,17 @@ export interface AchieveResult {
 
 const PAUSED_ALL_MESSAGE = "The user paused all agents in Ghosthands. Wait until they resume.";
 const PAUSED_AGENT_MESSAGE = "The user paused you in Ghosthands. Wait until they resume.";
-/** Stands for a phone's serial where permissions are kept: "browser", or "browser:" and the website. */
-const BROWSER_SERIAL = "browser";
-const isBrowserSerial = (serial: string): boolean => serial === BROWSER_SERIAL || serial.startsWith(`${BROWSER_SERIAL}:`);
+/**
+ * Stands for a phone's serial where permissions are kept: "browser", or "browser:" and the website. A saved session
+ * has its own, such as "browser@work:shop.example", so a yes for an empty browser never counts where someone is signed in.
+ */
+const browserSerial = (site: string | undefined, session: string | undefined): string =>
+  `browser${session === undefined ? "" : `@${session}`}${site === undefined ? "" : `:${site}`}`;
+function browserOfSerial(serial: string): { readonly site: string; readonly session?: string } | undefined {
+  const parts = /^browser(?:@([a-z0-9-]+))?(?::(.*))?$/.exec(serial);
+  if (parts === null) return undefined;
+  return { site: parts[2] ?? "", ...(parts[1] === undefined ? {} : { session: parts[1] }) };
+}
 const SESSION_ENDED_MESSAGE = "This agent was disconnected in Ghosthands. Connect again to continue.";
 
 const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -1304,7 +1312,7 @@ export class AgentHub {
               serial: request.serial,
               deviceName,
               capability: request.capability,
-              ...(isBrowserSerial(request.serial) ? { site: request.serial.slice(BROWSER_SERIAL.length + 1) } : {}),
+              ...browserOfSerial(request.serial),
             },
           });
         });
@@ -3757,9 +3765,10 @@ export class AgentHub {
   // ---- Browsers that Ghosthands starts ----
 
   /** Asks once for browsers at all, and once for each website. */
-  askForBrowser(agent: AgentSession, capability: "view" | "control", site: string | undefined): Promise<CheckResult> {
-    const serial = site === undefined ? BROWSER_SERIAL : `${BROWSER_SERIAL}:${site}`;
-    this.names.set(serial, site === undefined ? "browsers" : `${site} (browser)`);
+  askForBrowser(agent: AgentSession, capability: "view" | "control", site: string | undefined, session?: string): Promise<CheckResult> {
+    const serial = browserSerial(site, session);
+    const where = session === undefined ? "browser" : `saved session ${session}`;
+    this.names.set(serial, site === undefined ? (session === undefined ? "browsers" : where) : `${site} (${where})`);
     return this.mayUse(agent, serial, capability);
   }
 
