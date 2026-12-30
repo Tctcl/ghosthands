@@ -199,6 +199,14 @@ export class Desktops {
     }
   }
 
+  /** The program of this app, without reading its window. Same permission checks as looking. */
+  async helperScope(agent: AgentSession, app: string): Promise<string | undefined> {
+    const known = this.known(agent);
+    const result = await this.host.scope(known, { kind: KIND, id: app });
+    if (!result.ok) throw new Error(result.message);
+    return result.scope;
+  }
+
   /** Throws when a helper may not go on with this app right now: paused, or the user is using the computer. */
   helperCheck(agent: AgentSession, app: string): void {
     this.known(agent);

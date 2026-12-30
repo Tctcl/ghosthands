@@ -75,6 +75,11 @@ export class BrowserTabs implements Session {
     return !this.closing && this.tabs.get(this.front)?.session.connected() === true;
   }
 
+  scope(): string | undefined {
+    const tab = this.tabs.get(this.front);
+    return tab === undefined ? undefined : siteOf(tab.session.address());
+  }
+
   async observe(request: ObserveRequest): Promise<Observation> {
     await this.arrived();
     return this.withTabs(await this.current().session.observe(request));

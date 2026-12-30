@@ -214,6 +214,15 @@ export class Browsers {
     return result.observation;
   }
 
+  /** The website this browser is on now, without reading the page. Same permission checks as looking. */
+  async helperScope(agent: AgentSession, id: string): Promise<string | undefined> {
+    const known = this.known(agent);
+    this.checkOwner(agent, id);
+    const result = await this.host.scope(known, ref(id));
+    if (!result.ok) throw new Error(result.message);
+    return result.scope;
+  }
+
   /** Throws when a helper may not go on with this browser right now: paused, or the user has it. */
   helperCheck(agent: AgentSession, id: string): void {
     this.known(agent);

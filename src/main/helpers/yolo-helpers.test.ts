@@ -78,9 +78,35 @@ describe("helpers in YOLO", () => {
     hub.setHelpersInYolo(true);
     hub.setAgentPolicy("anna", { level: "yolo", unasked: [] });
     const saved = await hub.saveHelper(named("anna"), undefined, helper("web:example.com"));
-    expect(saved.allowed).toBe(true);
+    expect(saved).toEqual({ name: "Reader", allowed: true, scope: "web:example.com", yolo: true });
     expect(store.allowed("web:example.com")).toMatchObject({ madeBy: "anna", allowedBy: "yolo" });
     expect(store.list()).toMatchObject([{ scope: "web:example.com", allowed: { allowedBy: "yolo" } }]);
+    const again = await hub.saveHelper(named("anna"), undefined, helper("web:example.com"));
+    expect(again).toEqual({ name: "Reader", allowed: true, scope: "web:example.com", yolo: true });
+  });
+
+  it("tells a user-allowed version apart from one YOLO allowed, and reports the scope of every kind", async () => {
+    const { hub, store, named } = setup();
+    const manual = store.propose(helper("web:manual.example"), "claude", "2026-12-30");
+    store.allow({ scope: "web:manual.example", hash: manual.helper.hash });
+    expect(await hub.saveHelper(named("anna"), undefined, helper("web:manual.example"))).toEqual({
+      name: "Reader",
+      allowed: true,
+      scope: "web:manual.example",
+      yolo: false,
+    });
+    expect(await hub.saveHelper(named("anna"), undefined, helper("desktop:notes.exe"))).toEqual({
+      name: "Reader",
+      allowed: false,
+      scope: "desktop:notes.exe",
+      yolo: false,
+    });
+    expect(await hub.saveHelper(named("anna"), undefined, { ...helper("web:x"), scope: undefined, package: "com.example.app" })).toEqual({
+      name: "Reader",
+      allowed: false,
+      scope: "android:com.example.app",
+      yolo: false,
+    });
   });
 
   it("lets no other level profit, and a changed version from an Ask agent waits", async () => {

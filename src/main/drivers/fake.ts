@@ -118,6 +118,10 @@ class FakeSession implements Session {
     return this.device.online && !this.closed;
   }
 
+  scope(): string | undefined {
+    return this.device.site;
+  }
+
   async observe(request: ObserveRequest): Promise<Observation> {
     if (!this.connected()) throw new Error("The connection is gone. Observe the target again to reconnect.");
     const before = request.since === undefined ? undefined : this.states.get(request.since);

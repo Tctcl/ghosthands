@@ -144,6 +144,7 @@ export interface Stop {
 }
 
 export type ObserveResult = { readonly ok: true; readonly observation: Observation } | ({ readonly ok: false } & Stop);
+export type ScopeResult = { readonly ok: true; readonly scope?: string } | ({ readonly ok: false } & Stop);
 
 export interface HostActResult extends Omit<ActResult, "stopped"> {
   /** Missing when every action is "done". */
@@ -294,6 +295,29 @@ export class DriverHost {
     this.leases = new WriteLeases(options.quietMs ?? 120_000, this.now);
     this.stopMs = options.stopMs ?? 2_000;
     this.paused = options.paused ?? false;
+  }
+
+  /** The website or app a target is on now, when its session knows without a full look. Same permission checks as observing. */
+  async scope(agent: HostAgent, target: TargetRef): Promise<ScopeResult> {
+    const blocked = this.blocked(agent, target);
+    if (blocked !== undefined) return { ok: false, ...blocked };
+    const signal = this.reading.signal;
+    try {
+      const no = await this.notAllowed(agent, target, "view", undefined, signal);
+      if (no !== undefined) return { ok: false, ...no };
+      const open = await unlessAborted(this.session(target), signal);
+      const scope = open.session.scope?.();
+      if (scope !== undefined) {
+        const refused = await this.notAllowed(agent, target, "view", scope, signal);
+        if (refused !== undefined) return { ok: false, ...refused };
+      }
+      const held = this.blocked(agent, target);
+      if (held !== undefined) return { ok: false, ...held };
+      return scope === undefined ? { ok: true } : { ok: true, scope };
+    } catch (error) {
+      if (error instanceof Aborted || signal.aborted) return { ok: false, ...PAUSED };
+      return { ok: false, ...(this.blocked(agent, target) ?? { outcome: "failed", reason: "driver", message: errorText(error) }) };
+    }
   }
 
   /** Opens the target when needed, and looks at it. Any number of agents can look. */

@@ -3,7 +3,7 @@ import type { CallToolResult, Tool } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import type { AdapterReading } from "../../shared/adapters/state.js";
 import { helperReadingText } from "../../shared/helpers.js";
-import { formatScope, parseScope, scopeCovers, scopeFromDriver, scopeLabel, scopeOfAddress } from "../../shared/scope.js";
+import { formatScope, parseScope, scopeCovers, scopeFromDriver, scopeLabel } from "../../shared/scope.js";
 import type { AgentSession } from "../agents/identity.js";
 import type { Browsers } from "../core/browsers.js";
 import type { Desktops } from "../core/desktops.js";
@@ -109,12 +109,9 @@ function helperForPage(store: ScopedHelperStore, pageScope: string): HelperChoic
   return waiting === undefined ? undefined : { scope: waiting, waiting: true };
 }
 
-function scopeOf(seen: Observation, kind: "browser" | "desktop"): string | undefined {
-  const fromScope = scopeFromDriver(seen.scope, kind === "browser" ? "browser" : "desktop", kind === "browser" ? "web" : "desktop");
-  if (fromScope !== undefined) return formatScope(fromScope);
-  if (seen.address === undefined) return undefined;
-  const fromAddress = scopeOfAddress(seen.address);
-  return fromAddress === undefined ? undefined : formatScope(fromAddress);
+function scopeOf(raw: string | undefined, kind: "browser" | "desktop"): string | undefined {
+  const fromScope = scopeFromDriver(raw, kind === "browser" ? "browser" : "desktop", kind === "browser" ? "web" : "desktop");
+  return fromScope === undefined ? undefined : formatScope(fromScope);
 }
 
 function stateText(reading: AdapterReading): string {
@@ -127,6 +124,7 @@ interface ScopedTarget {
   readonly kind: "browser" | "desktop";
   readonly schemas: { state: z.ZodType; act: z.ZodType };
   readonly look: (id: string, request?: { readonly all?: boolean | "helper" }) => Promise<Observation>;
+  readonly scope: (id: string) => Promise<string | undefined>;
   readonly act: (id: string, stateId: string, actions: readonly Action[]) => Promise<HostActResult>;
   readonly check: (id: string) => void;
   readonly actions: (id: string) => readonly ActionKind[];
@@ -145,8 +143,7 @@ function registerScopedHelperTools(
   const fields = target.schemas;
 
   const open = async (targetId: string): Promise<DriverHelper> => {
-    const seen = await target.look(targetId);
-    const pageScope = scopeOf(seen, target.kind);
+    const pageScope = scopeOf(await target.scope(targetId), target.kind);
     if (pageScope === undefined) throw new Error(`This ${target.noun} has no scope a helper can work in.`);
     if (helpers === undefined) throw new Error("Written helpers aren't available in this copy of Ghosthands.");
     const found = helperForPage(helpers.store, pageScope);
@@ -256,6 +253,7 @@ export function registerBrowserHelperTools(
       kind: "browser",
       schemas: BROWSER_SCHEMAS,
       look: (id, request) => browsers.look(agent, id, request ?? {}),
+      scope: (id) => browsers.helperScope(agent, id),
       act: (id, stateId, actions) => browsers.act(agent, id, stateId, actions),
       check: (id) => browsers.helperCheck(agent, id),
       actions: () => browsers.helperActions(),
@@ -283,6 +281,7 @@ export function registerDesktopHelperTools(
       kind: "desktop",
       schemas: DESKTOP_SCHEMAS,
       look: (id, request) => desktops.look(agent, id, request),
+      scope: (id) => desktops.helperScope(agent, id),
       act: (id, stateId, actions) => desktops.act(agent, id, stateId, actions),
       check: (id) => desktops.helperCheck(agent, id),
       actions: () => desktops.helperActions(),

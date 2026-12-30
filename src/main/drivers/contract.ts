@@ -38,6 +38,8 @@ export interface Driver {
 export interface Session {
   /** False once the connection is gone for good. The core then opens a new session. */
   connected(): boolean;
+  /** The website or app this target is on now, when the session knows it without looking. */
+  scope?(): string | undefined;
   observe(request: ObserveRequest, signal: AbortSignal): Promise<Observation>;
   /**
    * Runs the actions in order and stops at the first outcome that isn't "done". For each action:

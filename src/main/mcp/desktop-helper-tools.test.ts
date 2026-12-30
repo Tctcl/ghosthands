@@ -48,13 +48,13 @@ function act(input, action) {
   return { steps: [{ fill: input.elements[0].ref, text: "Ada" }, { click: input.elements[1].ref }] };
 }`;
 
-function setup(options: { allowed?: boolean } = {}) {
+function setup(options: { allowed?: boolean; observation?: Observation } = {}) {
   const store = new HelperStore(memoryFiles());
   const saved = store.propose({ scope: "desktop:notes.exe", name: "Notes", about: "Reads the notes window and edits it.", code: CODE }, "claude", "2026-12-30");
   if (options.allowed !== false) store.allow({ scope: "desktop:notes.exe", hash: saved.helper.hash });
   const place = room();
   const acted: { readonly app: string; readonly stateId: string; readonly actions: readonly Action[] }[] = [];
-  const observation: Observation = {
+  const observation: Observation = options.observation ?? {
     stateId: "d1",
     scope: "C:\\Apps\\notes.exe",
     elements: [
@@ -65,6 +65,7 @@ function setup(options: { allowed?: boolean } = {}) {
   };
   const desktops = {
     look: vi.fn<Desktops["look"]>(async () => observation),
+    helperScope: vi.fn<Desktops["helperScope"]>(async () => "C:\\Apps\\notes.exe"),
     act: vi.fn<Desktops["act"]>(async (_agent, app, stateId, actions) => {
       acted.push({ app, stateId, actions });
       return { steps: actions.map(() => ({ outcome: "done" as const })), notRun: 0, observation };
@@ -103,6 +104,19 @@ describe("desktop helper tools", () => {
     expect(place.inputs.join()).toContain("Title");
   });
 
+  it("reads the window once, not once to find the scope and again to read", async () => {
+    const { tools, desktops } = setup();
+    await tools.get("desktop_state")?.({ app: "app-1" });
+    expect(desktops.look).toHaveBeenCalledTimes(1);
+    expect(desktops.helperScope).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses when the app changed to another program between finding the helper and reading it", async () => {
+    const changed = setup({ observation: { stateId: "d1", scope: "C:\\Apps\\other.exe", elements: [], text: "other" } });
+    await expect(changed.tools.get("desktop_state")?.({ app: "app-1" })).rejects.toThrow("left notes.exe");
+    expect(changed.place.inputs).toEqual([]);
+  });
+
   it("runs named actions through desktop_act's host path in one batch", async () => {
     const { tools, acted } = setup();
     const result = await tools.get("desktop_do")?.({ app: "app-1", action: "edit" });
@@ -137,6 +151,7 @@ function act() { return { steps: [{ select: 1, option: "DE" }] }; }`;
         text: "notes",
       })),
       act: vi.fn<Desktops["act"]>(),
+      helperScope: vi.fn<Desktops["helperScope"]>(async () => "C:\\Apps\\notes.exe"),
       helperCheck: vi.fn<Desktops["helperCheck"]>(),
       helperActions: vi.fn<Desktops["helperActions"]>(() => ["click", "fill", "press", "scroll", "wait_for"] as const),
     } as unknown as Desktops;
