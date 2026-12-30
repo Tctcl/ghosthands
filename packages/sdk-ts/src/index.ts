@@ -96,6 +96,7 @@ export type {
   GoToResponse,
   AdapterReading,
   AdapterReplayAction,
+  AdapterReplayMoment,
   AdapterReplayResult,
   AdapterRuleTiming,
   AdapterSummary,

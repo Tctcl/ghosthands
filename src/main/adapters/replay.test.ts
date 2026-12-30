@@ -1,7 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { pictureCells, type Crop } from "../../shared/adapters/readers.js";
 import { adapterSchema } from "../../shared/adapters/schema.js";
-import { replayRules, type HistorySnapshot } from "./replay.js";
+import {
+  KEEP_MS,
+  MAX_MOMENT_AGE_MS,
+  RuleHistory,
+  keepMoments,
+  momentFromHistory,
+  replayRules,
+  type HistorySnapshot,
+  type RuleMoment,
+} from "./replay.js";
 import type { AdapterSample } from "./watcher.js";
 
 const RED = [200, 20, 20] as const;
@@ -89,6 +98,57 @@ describe("replayRules", () => {
     );
     expect(replay.would.map((action) => action.screen)).toEqual(["fight", "fight"]);
     expect(replay.did).toEqual([]);
+  });
+
+  it("keeps the last 5 s counted from the newest look, not the wall clock", () => {
+    const history = new RuleHistory();
+    history.rememberSample(sample(1000, "fight"));
+    history.rememberSample(sample(4000, "fight"));
+    history.rememberSample(sample(7000, "fight"));
+    history.rememberAction({ at: 1000, ruleIndex: 0, when: "old", do: "old", screen: "fight" });
+    history.rememberAction({ at: 6500, ruleIndex: 0, when: "new", do: "new", screen: "fight" });
+    expect(history.newestAt).toBe(7000);
+    const kept = history.snapshot();
+    expect(kept.samples.map((entry) => entry.at)).toEqual([4000, 7000]);
+    expect(kept.actions.map((entry) => entry.do)).toEqual(["new"]);
+    expect(kept.seconds).toBe(3);
+    expect(kept.looks).toBe(2);
+    expect(KEEP_MS).toBe(5000);
+    // The same history still replays after a minute of thinking.
+    expect(history.snapshot().looks).toBe(2);
+  });
+
+  it("seals a moment with the screen that followed", () => {
+    const history = new RuleHistory();
+    history.rememberSample(sample(1000, "fight"));
+    const moment = momentFromHistory(history, "com.example.game", "fight", "over");
+    expect(moment).toMatchObject({ screen: "fight", followedBy: "over", endAt: 1000, looks: 1 });
+    expect(moment?.bytes).toBeGreaterThan(0);
+  });
+
+  it("keeps at most five moments, 40 MB together and 15 minutes", () => {
+    const moment = (endAt: number, bytes: number): RuleMoment => ({
+      package: "com.example.game",
+      screen: "fight",
+      followedBy: "over",
+      endAt,
+      samples: [],
+      actions: [],
+      seconds: 5,
+      looks: 1,
+      bytes,
+    });
+    const now = 1_000_000;
+    expect(keepMoments([1, 2, 3, 4, 5, 6].map((index) => moment(now - index * 100, 1)), now).map((entry) => entry.endAt)).toEqual([
+      now - 100,
+      now - 200,
+      now - 300,
+      now - 400,
+      now - 500,
+    ]);
+    expect(keepMoments([moment(now, 15_000_000), moment(now - 1, 15_000_000), moment(now - 2, 15_000_000)], now)).toHaveLength(2);
+    expect(keepMoments([moment(now, 41 * 1024 * 1024)], now)).toEqual([]);
+    expect(keepMoments([moment(now - MAX_MOMENT_AGE_MS - 1, 1), moment(now - MAX_MOMENT_AGE_MS, 1)], now)).toHaveLength(1);
   });
 
   it("does not wait for an effect when wait is false", () => {

@@ -104,5 +104,7 @@ describe("rules in the hub", () => {
     expect(replay.would.length).toBeGreaterThan(0);
     expect(inputs.length).toBe(before);
     expect(events.filter((event) => event.kind === "look").length).toBe(looksBefore);
+    hub.closeSession(agent);
+    expect((await hub.rulesReplay(agent, undefined, {}, "main")).moments).toEqual([]);
   });
 });

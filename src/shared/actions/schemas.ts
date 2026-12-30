@@ -649,6 +649,8 @@ export const rulesReplayInputSchema = z
     package: gamePackageSchema.optional(),
     /** Changed rules to try. Without it, the adapter's current rules are used. */
     rules: z.array(adapterRuleSchema).min(1).max(30).optional(),
+    /** Which kept moment to replay: 1 is the newest. */
+    moment: z.number().int().min(1).default(1),
   })
   .strict();
 

@@ -576,7 +576,7 @@ export async function executeAction(ctx: ActionContext, id: string, rawInput: un
     }
     case "rules_replay": {
       const data = rulesReplayInputSchema.parse(input);
-      return hub.rulesReplay(agent, serialOf(data), { package: data.package, rules: data.rules }, displayOf(data));
+      return hub.rulesReplay(agent, serialOf(data), { package: data.package, rules: data.rules, moment: data.moment }, displayOf(data));
     }
     case "play_game": {
       const data = playGameInputSchema.parse(input);

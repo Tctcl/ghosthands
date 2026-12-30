@@ -1503,6 +1503,7 @@ export class AgentHub {
   /** Takes back every phone of an agent the user removes. */
   takePhones(agent: string): void {
     this.deps.givenPhones?.takeAll(slugNickname(agent));
+    this.adapters?.forgetMoments();
     this.pushState();
   }
 
@@ -1530,6 +1531,7 @@ export class AgentHub {
   /** Locks or unlocks a phone. A running gesture or macro stops at its next step. */
   setPhoneReadOnly(serial: string, readOnly: boolean): void {
     this.deps.readOnly?.set(serial, readOnly);
+    if (readOnly) this.adapters?.forgetMoments(serial);
     this.pushState();
   }
 
@@ -1575,6 +1577,7 @@ export class AgentHub {
   setAgentPhones(nickname: string, phones: readonly string[] | null): void {
     const target = this.controlTarget(nickname);
     this.agentControls.setPhones(target, phones);
+    this.adapters?.forgetMoments();
     this.pushState();
   }
 
@@ -1638,6 +1641,7 @@ export class AgentHub {
       return grant === undefined ? false : this.revokePermission(grant.id);
     }
     this.permissions.forget({ agentId: request.agentName, serial: request.serial, capability: request.capability });
+    this.adapters?.forgetMoments(request.serial);
     this.pushState();
     return true;
   }
@@ -1688,6 +1692,7 @@ export class AgentHub {
       this.deps.endSession?.(session);
     }
     this.permissions.forgetAgent(nickname);
+    this.adapters?.forgetMoments();
     this.pushState();
   }
 
@@ -1827,6 +1832,7 @@ export class AgentHub {
     for (const key of Array.from(this.uiElements.keys())) {
       if (key.startsWith(`${current.id}\u0000`)) this.uiElements.delete(key);
     }
+    this.adapters?.forgetMoments();
     this.pushState();
   }
 
@@ -1936,6 +1942,7 @@ export class AgentHub {
       serial: grant.serial,
       capability: grant.capability,
     });
+    this.adapters?.forgetMoments(grant.serial);
     this.pushState();
     return true;
   }
@@ -1958,6 +1965,7 @@ export class AgentHub {
     this.permissions.forgetAgent(normalized);
     this.permissionStore.revokeAgent(normalized);
     this.levels.remove(normalized);
+    this.adapters?.forgetMoments();
     this.pushState();
   }
 
@@ -3359,11 +3367,11 @@ export class AgentHub {
     );
   }
 
-  /** Runs changed rules against the last five seconds kept in memory, without touching the phone. */
+  /** Runs changed rules against a kept moment of the last five seconds, without touching the phone. */
   async rulesReplay(
     agent: AgentSession,
     serial: string | undefined,
-    options: { readonly package?: string | undefined; readonly rules?: readonly AdapterRule[] | undefined },
+    options: { readonly package?: string | undefined; readonly rules?: readonly AdapterRule[] | undefined; readonly moment?: number | undefined },
     display?: string,
   ): Promise<AdapterReplayResult> {
     return this.act(
@@ -3371,13 +3379,18 @@ export class AgentHub {
       serial,
       "view",
       "rules_replay",
-      { package: options.package },
+      { package: options.package, moment: options.moment ?? 1 },
       async (device, activeDisplay) =>
         this.withAdapters((adapters) =>
-          adapters.replay(device.serial, activeDisplay, options.package, options.rules, this.now().getTime()),
+          adapters.replay(device.serial, activeDisplay, options.package, options.rules, this.now().getTime(), options.moment ?? 1),
         ),
       display === undefined ? undefined : { display },
     );
+  }
+
+  /** Forgets kept rule moments, for one phone or all, when agents lose access. */
+  forgetRuleMoments(serial?: string, display?: string): void {
+    this.adapters?.forgetMoments(serial, display);
   }
 
   /** An adapter as text to edit or export. What it learned is only in the export. */

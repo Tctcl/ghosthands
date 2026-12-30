@@ -126,11 +126,20 @@ function actionLine(action: AdapterReplayResult["would"][number]): string {
   return `  ${action.secondsAgo} s ago${action.screen === "" ? "" : ` on ${action.screen}`}: ${action.do} (when ${action.rule})`;
 }
 
+function momentLine(moment: AdapterReplayResult["moments"][number]): string {
+  const followed = moment.live === true ? "still running" : moment.followedBy === undefined ? "unknown" : moment.followedBy;
+  return `  ${moment.moment}${moment.live === true ? " live" : ""}: ${moment.secondsAgo} s ago on ${moment.screen}, followed by ${followed} (${moment.seconds.toFixed(1)} s, ${moment.looks} looks)`;
+}
+
 function replayText(replay: AdapterReplayResult): string {
-  if (replay.looks === 0 && replay.did.length === 0) {
-    return "No screen history from the last 5 s. Turn rules on for a moment first.";
+  if (replay.moments.length === 0) {
+    return "No kept moments from the last 15 minutes. Turn rules on for a moment first.";
   }
-  const lines = [`Last ${replay.seconds.toFixed(1)} s: ${replay.looks} looks.`];
+  const lines = [
+    `Moment ${replay.moment}: last ${replay.seconds.toFixed(1)} s, ${replay.looks} looks.`,
+    "Moments:",
+    ...replay.moments.map(momentLine),
+  ];
   if (replay.would.length === 0) lines.push("The rules would have done nothing.");
   else lines.push("Would do:", ...replay.would.map(actionLine));
   if (replay.did.length > 0) lines.push("Actually did:", ...replay.did.map(actionLine));

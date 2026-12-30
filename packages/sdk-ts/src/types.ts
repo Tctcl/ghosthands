@@ -736,6 +736,18 @@ export interface AdapterRuleTiming {
   readonly readingMs: number;
   readonly decidingMs: number;
   readonly sendingMs: number;
+  readonly lastRun?: boolean;
+}
+
+export interface AdapterReplayMoment {
+  readonly moment: number;
+  readonly package: string;
+  readonly screen: string;
+  readonly followedBy?: string;
+  readonly live?: boolean;
+  readonly secondsAgo: number;
+  readonly seconds: number;
+  readonly looks: number;
 }
 
 export interface AdapterReplayAction {
@@ -746,6 +758,8 @@ export interface AdapterReplayAction {
 }
 
 export interface AdapterReplayResult {
+  readonly moment: number;
+  readonly moments: readonly AdapterReplayMoment[];
   readonly seconds: number;
   readonly looks: number;
   readonly would: readonly AdapterReplayAction[];
@@ -949,9 +963,12 @@ export interface RulesReplayRequest {
   readonly display?: string;
   readonly package?: string;
   readonly rules?: readonly { readonly when: string; readonly do: string; readonly atMostEveryMs?: number; readonly wait?: boolean }[];
+  readonly moment?: number;
 }
 
 export interface RulesReplayResponse {
+  readonly moment: number;
+  readonly moments: readonly AdapterReplayMoment[];
   readonly seconds: number;
   readonly looks: number;
   readonly would: readonly AdapterReplayAction[];

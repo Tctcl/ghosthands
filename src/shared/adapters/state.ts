@@ -32,6 +32,23 @@ export interface AdapterRuleTiming {
   readonly readingMs: number;
   readonly decidingMs: number;
   readonly sendingMs: number;
+  /** True when these are from the last run, which has ended. */
+  readonly lastRun?: boolean;
+}
+
+/** One kept moment of looks, from a screen change or the end of a run. */
+export interface AdapterReplayMoment {
+  /** 1 is the newest. */
+  readonly moment: number;
+  readonly package: string;
+  readonly screen: string;
+  /** The recognised screen that followed the moment, or undefined when unknown. */
+  readonly followedBy: string | undefined;
+  /** True while its rules are still running. */
+  readonly live?: boolean;
+  readonly secondsAgo: number;
+  readonly seconds: number;
+  readonly looks: number;
 }
 
 /** One rule action that did happen or would have happened during the kept history. */
@@ -44,6 +61,10 @@ export interface AdapterReplayAction {
 }
 
 export interface AdapterReplayResult {
+  /** The moment that was replayed, 1 is the newest. */
+  readonly moment: number;
+  /** The moments kept for this display, newest first. */
+  readonly moments: readonly AdapterReplayMoment[];
   /** The span of the kept history, in seconds. */
   readonly seconds: number;
   readonly looks: number;
@@ -71,10 +92,11 @@ export interface AdapterReading {
   readonly text?: string;
 }
 
-/** One short line for read_state about the speed of the running rules. */
+/** One short line for read_state about the speed of running or last run rules. */
 export function describeRuleTiming(timing: AdapterRuleTiming): string {
-  if (timing.count === 0) return "Rules: no action yet.";
-  return `Rules: median ${timing.medianMs} ms (wait ${timing.waitingMs}, read ${timing.readingMs}, decide ${timing.decidingMs}, send ${timing.sendingMs}), slowest ${timing.slowestMs} ms`;
+  const prefix = timing.lastRun === true ? "Last run:" : "Rules:";
+  if (timing.count === 0) return `${prefix} no action yet.`;
+  return `${prefix} median ${timing.medianMs} ms (wait ${timing.waitingMs}, read ${timing.readingMs}, decide ${timing.decidingMs}, send ${timing.sendingMs}), slowest ${timing.slowestMs} ms`;
 }
 
 export interface AdapterMoveResult {

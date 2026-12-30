@@ -9,12 +9,15 @@ import {
   type Area,
   type BoxReader,
 } from "../../shared/adapters/schema.js";
-import type { AdapterReplayAction, AdapterReplayResult } from "../../shared/adapters/state.js";
+import type { AdapterReplayAction, AdapterReplayMoment, AdapterReplayResult } from "../../shared/adapters/state.js";
 import { holds, readCondition, readValue, scopeOf, type AdapterSample, type AdapterState, type SampleBox } from "./watcher.js";
 
 export const EXPECT_MS = 2000;
 export const EFFECT_MS = 500;
 export const KEEP_MS = 5000;
+export const MAX_MOMENTS = 5;
+export const MAX_MOMENT_BYTES = 40 * 1024 * 1024;
+export const MAX_MOMENT_AGE_MS = 15 * 60 * 1000;
 
 export interface RuleActionRecord {
   readonly at: number;
@@ -31,25 +34,56 @@ export interface HistorySnapshot {
   readonly looks: number;
 }
 
+export interface RuleMoment {
+  readonly package: string;
+  readonly screen: string;
+  readonly followedBy: string | undefined;
+  readonly endAt: number;
+  readonly samples: readonly AdapterSample[];
+  readonly actions: readonly RuleActionRecord[];
+  readonly seconds: number;
+  readonly looks: number;
+  readonly bytes: number;
+}
+
 function sameArea(a: Area, b: Area): boolean {
   return a[0] === b[0] && a[1] === b[1] && a[2] === b[2] && a[3] === b[3];
 }
 
-/** The last seconds of looks while rules ran, kept only in memory. */
+function cropBytes(samples: readonly AdapterSample[]): number {
+  const seen = new Set<Uint8Array>();
+  let total = 0;
+  for (const sample of samples) {
+    for (const box of Object.values(sample.boxes)) {
+      if (seen.has(box.crop.data)) continue;
+      seen.add(box.crop.data);
+      total += box.crop.data.byteLength;
+    }
+  }
+  return total;
+}
+
+/** The last seconds of looks while rules ran, counted from the newest look, kept only in memory. */
 export class RuleHistory {
   private samples: AdapterSample[] = [];
   private actions: RuleActionRecord[] = [];
-  private latestAt = -Infinity;
+  private newestLookAt = -Infinity;
+  private newestActionAt = -Infinity;
 
-  get updatedAt(): number {
-    return this.latestAt;
+  get newestAt(): number {
+    return Math.max(this.newestLookAt, this.newestActionAt);
+  }
+
+  hasContent(): boolean {
+    return this.samples.length > 0 || this.actions.length > 0;
   }
 
   rememberSample(sample: AdapterSample): void {
-    this.prune(sample.at);
-    this.latestAt = Math.max(this.latestAt, sample.at);
     // Never keep a screen marked stop.
     if (sample.screen === undefined || sample.stop) return;
+    if (sample.at < this.newestAt - KEEP_MS) return;
+    this.newestLookAt = Math.max(this.newestLookAt, sample.at);
+    this.prune();
     const last = this.samples.at(-1);
     const boxes: Record<string, SampleBox> = {};
     for (const [name, box] of Object.entries(sample.boxes)) {
@@ -63,32 +97,63 @@ export class RuleHistory {
   }
 
   rememberAction(action: RuleActionRecord): void {
-    this.prune(action.at);
-    this.latestAt = Math.max(this.latestAt, action.at);
+    this.newestActionAt = Math.max(this.newestActionAt, action.at);
+    this.prune();
     this.actions.push(action);
   }
 
-  snapshot(now: number): HistorySnapshot {
-    this.prune(now);
+  snapshot(): HistorySnapshot {
+    this.prune();
     const oldest = this.samples[0]?.at;
+    const newest = this.newestAt;
     return {
       samples: [...this.samples],
       actions: [...this.actions],
-      seconds: oldest === undefined ? 0 : Math.round((now - oldest) / 100) / 10,
+      seconds: oldest === undefined || !Number.isFinite(newest) ? 0 : Math.round((newest - oldest) / 100) / 10,
       looks: this.samples.length,
     };
   }
 
-  private prune(now: number): void {
-    const from = now - KEEP_MS;
+  private prune(): void {
+    const newest = this.newestAt;
+    if (!Number.isFinite(newest)) return;
+    const from = newest - KEEP_MS;
     while ((this.samples[0]?.at ?? Infinity) < from) this.samples.shift();
     while ((this.actions[0]?.at ?? Infinity) < from) this.actions.shift();
-    this.latestAt = Math.max(
-      this.latestAt,
-      this.samples.at(-1)?.at ?? -Infinity,
-      this.actions.at(-1)?.at ?? -Infinity,
-    );
   }
+}
+
+export function momentFromHistory(
+  history: RuleHistory,
+  packageName: string,
+  screen: string,
+  followedBy: string | undefined,
+): RuleMoment | undefined {
+  const snapshot = history.snapshot();
+  if (snapshot.looks === 0 && snapshot.actions.length === 0) return undefined;
+  return {
+    package: packageName,
+    screen,
+    followedBy,
+    endAt: history.newestAt,
+    samples: snapshot.samples,
+    actions: snapshot.actions,
+    seconds: snapshot.seconds,
+    looks: snapshot.looks,
+    bytes: cropBytes(snapshot.samples),
+  };
+}
+
+/** Keeps at most five moments and 40 MB together for 15 minutes, dropping the oldest first. */
+export function keepMoments(moments: readonly RuleMoment[], now: number): RuleMoment[] {
+  let list = moments.filter((entry) => now - entry.endAt <= MAX_MOMENT_AGE_MS).slice(0, MAX_MOMENTS);
+  let bytes = list.reduce((sum, entry) => sum + entry.bytes, 0);
+  while (bytes > MAX_MOMENT_BYTES && list.length > 0) {
+    const dropped = list.pop();
+    if (dropped === undefined) break;
+    bytes -= dropped.bytes;
+  }
+  return list;
 }
 
 function sameReaderArea(reader: BoxReader, box: SampleBox): boolean {
@@ -136,7 +201,7 @@ function allowed(adapter: Adapter, state: AdapterState, call: ActionCall): boole
   return needs === undefined || holds(parseExpression(needs), scopeOf(adapter, state, call.params));
 }
 
-function secondsAgo(now: number, at: number): number {
+export function secondsAgo(now: number, at: number): number {
   return Math.max(0, Math.round((now - at) / 100) / 10);
 }
 
@@ -146,6 +211,7 @@ export function replayRules(
   rules: readonly AdapterRule[],
   snapshot: HistorySnapshot,
   now: number,
+  view?: { readonly moment: number; readonly moments: readonly AdapterReplayMoment[] },
 ): AdapterReplayResult {
   const active = rules.map((rule) => ({
     rule,
@@ -198,6 +264,8 @@ export function replayRules(
       screen: action.screen ?? "",
     }));
   return {
+    moment: view?.moment ?? 1,
+    moments: view?.moments ?? [],
     seconds: snapshot.seconds,
     looks: snapshot.looks,
     would: would.map((action) => ({

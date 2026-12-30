@@ -1283,6 +1283,7 @@ class Ghosthands:
         *,
         package: str | None = None,
         rules: Sequence[Mapping[str, object]] | None = None,
+        moment: int | None = None,
         serial: str | None = None,
         display: str | None = None,
     ) -> dict[str, object]:
@@ -1290,6 +1291,7 @@ class Ghosthands:
             {
                 "package": package,
                 "rules": None if rules is None else [dict(rule) for rule in rules],
+                "moment": moment,
                 "serial": serial,
                 "display": display,
             }
