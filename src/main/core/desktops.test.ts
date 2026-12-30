@@ -118,7 +118,7 @@ describe("Desktops", () => {
       { do: "click", element: 2 },
     ]);
     expect(result.steps.map(({ outcome }) => outcome)).toEqual(["done", "done"]);
-    expect(fake.did.filter((step) => step !== "release")).toEqual(["click 0", "key A ctrl", "text Milk", "click 1"]);
+    expect(fake.did.filter((step) => step !== "release")).toEqual(["click 0", "key Home ctrl", "key End ctrl shift", "text Milk", "click 1"]);
     expect(new Set(asked)).toEqual(new Set(["view desktop", `view ${NOTES}`, `control ${NOTES}`]));
     // The text itself is never logged.
     expect(log.join()).not.toContain("Milk");

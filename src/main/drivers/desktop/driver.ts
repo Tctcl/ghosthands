@@ -331,7 +331,10 @@ class DesktopSession implements Session {
     if (signal.aborted) return;
     // Only what was asked about may get the text, not a window that opened meanwhile.
     if (!(await this.helper.check(window, item.key)).focused) throw new Failed("failed", "The field didn't take the focus, so nothing was typed.");
-    await this.helper.key(window, "A", ["ctrl"]);
+    // Classic Windows fields do nothing on Ctrl+A.
+    await this.helper.key(window, "Home", ["ctrl"]);
+    if (signal.aborted) return;
+    await this.helper.key(window, "End", ["ctrl", "shift"]);
     if (signal.aborted) return;
     if (text === "") await this.helper.key(window, "Delete", []);
     else await this.helper.text(window, text);
