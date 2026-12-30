@@ -331,8 +331,8 @@ export class AndroidSession implements Session {
   /** Taps a point in the screenshot pixels of the agent's latest picture. */
   async tapAt(point: Point, hooks?: AndroidHooks): Promise<void> {
     const at = this.toVideoPoint(point);
-    await hooks?.prepare?.();
     await this.wake(hooks);
+    await hooks?.prepare?.();
     hooks?.map?.beforeTap?.(hooks?.screen, at);
     hooks?.way?.tap?.(hooks?.screen, at);
     hooks?.cursor?.({ kind: "tap", points: [at], durationMs: 0, ...(hooks?.label === undefined ? {} : { label: hooks.label }) });
@@ -342,8 +342,8 @@ export class AndroidSession implements Session {
   /** Holds a point in the screenshot pixels of the agent's latest picture. */
   async longPressAt(point: Point, durationMs: number, hooks?: AndroidHooks): Promise<void> {
     const at = this.toVideoPoint(point);
-    await hooks?.prepare?.();
     await this.wake(hooks);
+    await hooks?.prepare?.();
     hooks?.map?.interrupt?.();
     hooks?.cursor?.({
       kind: "long_press",
@@ -358,8 +358,8 @@ export class AndroidSession implements Session {
   async swipeAt(from: Point, to: Point, durationMs: number, hooks?: AndroidHooks): Promise<void> {
     const a = this.toVideoPoint(from);
     const b = this.toVideoPoint(to);
-    await hooks?.prepare?.();
     await this.wake(hooks);
+    await hooks?.prepare?.();
     hooks?.map?.scrolled?.();
     hooks?.cursor?.({
       kind: "swipe",
@@ -379,8 +379,8 @@ export class AndroidSession implements Session {
 
   /** Types into whatever field has the focus. */
   async typeFocused(text: string, hooks?: AndroidHooks): Promise<void> {
-    await hooks?.prepare?.();
     await this.wake(hooks);
+    await hooks?.prepare?.();
     hooks?.map?.interrupt?.();
     hooks?.cursor?.({
       kind: "text",
@@ -395,8 +395,8 @@ export class AndroidSession implements Session {
 
   /** Clears the focused field with Ctrl+A then Delete. */
   async clearFocused(hooks?: AndroidHooks): Promise<void> {
-    await hooks?.prepare?.();
     await this.wake(hooks);
+    await hooks?.prepare?.();
     hooks?.map?.interrupt?.();
     hooks?.cursor?.({ kind: "key", points: [], durationMs: 0, label: hooks?.label ?? "clear text" });
     this.checkHooks(hooks);
@@ -407,8 +407,8 @@ export class AndroidSession implements Session {
 
   /** Presses one of the keys agents may use. */
   async pressKey(key: AgentKey, hooks?: AndroidHooks): Promise<void> {
-    await hooks?.prepare?.();
     await this.wake(hooks);
+    await hooks?.prepare?.();
     if (key === "back") await hooks?.map?.beforeBack?.(hooks?.screen);
     else hooks?.map?.interrupt?.();
     hooks?.cursor?.({ kind: "key", points: [], durationMs: 0, label: hooks?.label ?? key });
