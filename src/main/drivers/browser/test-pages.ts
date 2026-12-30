@@ -128,6 +128,23 @@ export async function startPages(): Promise<void> {
   server = createServer((request, response) => {
     const name = request.url ?? "/";
     asked.push(request.headers.host ?? "");
+    if (name === "/pieces" || name === "/pieces-lamp") {
+      // The page is there at once, and its end comes much later. Without a charset Firefox would hold it back to guess one.
+      response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+      response.write(name === "/pieces" ? '<!doctype html><title>Pieces</title><a href="/pieces-lamp">Ghost lamp</a><a href="/late-lamp">Late lamp</a><button onclick="this.after(\' old page\')">Order</button>' : '<!doctype html><title>Lamp</title><form action="/form"><button>Order it</button></form><button>Details</button>');
+      const timer = setTimeout(() => response.end("<p>The end</p><button>Details</button>"), 2_500);
+      response.on("close", () => clearTimeout(timer));
+      return;
+    }
+    if (name === "/late-lamp") {
+      // Later than the end of /pieces, which must not pass for the arrival of this page.
+      const timer = setTimeout(() => {
+        response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+        response.end('<!doctype html><title>Late</title><button onclick="this.after(\' right page\')">Order</button>');
+      }, 3_000);
+      response.on("close", () => clearTimeout(timer));
+      return;
+    }
     if (name === "/slow-ad") {
       const timer = setTimeout(() => response.writeHead(200, { "content-type": "text/html" }).end("Ad"), 3_000);
       response.on("close", () => clearTimeout(timer));

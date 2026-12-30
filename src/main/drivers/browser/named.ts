@@ -10,9 +10,32 @@ const CLICKABLE = new Set([
 const CHOICES = new Set(["combobox", "listbox", "PopUpButton"]);
 const MAX_LISTED = 5;
 
+/** How long an element has to stay the same on a page that is still coming. */
+const STEADY_MS = 200;
+
+/**
+ * Whether a named element may be used before its page is complete, as big shops send theirs in pieces. Only with its
+ * whole name, and only for a step that leads to another page: there a click that came too early is noticed.
+ */
+export class Early {
+  private ref: number | undefined;
+  private since = 0;
+
+  constructor(private readonly leads: boolean) {}
+
+  ready(found: { readonly item: { readonly ref: number }; readonly whole: boolean }, now = Date.now()): boolean {
+    if (!this.leads || !found.whole) return false;
+    if (found.item.ref !== this.ref) {
+      this.ref = found.item.ref;
+      this.since = now;
+    }
+    return now - this.since >= STEADY_MS;
+  }
+}
+
 const plain = (text: string): string => text.replace(/\s+/g, " ").trim().toLowerCase();
 
-export type Picked<T> = { readonly item: T } | { readonly several: readonly string[] };
+export type Picked<T> = { readonly item: T; readonly whole: boolean } | { readonly several: readonly string[] };
 
 /**
  * The one element an agent means by a name. The whole name wins over a part of it. Several are never guessed between,
@@ -26,7 +49,7 @@ export function pickNamed<T extends { readonly role: string; readonly name: stri
   const found = whole.length > 0 ? whole : usable.filter((item) => plain(item.name).includes(wanted));
   const [first] = found;
   if (first === undefined) return undefined;
-  if (found.length === 1 || found.every((item) => item.role === "link" && item.name === first.name)) return { item: first };
+  if (found.length === 1 || found.every((item) => item.role === "link" && item.name === first.name)) return { item: first, whole: whole.length > 0 };
   return { several: found.slice(0, MAX_LISTED).map((item) => `${item.role} ${JSON.stringify(item.name.slice(0, 80))}`) };
 }
 

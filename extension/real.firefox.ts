@@ -218,6 +218,24 @@ describe.skipIf(FIREFOX === undefined)("the extension in Firefox", () => {
     await until(() => handed().length === 0);
   }, 40_000);
 
+  it("clicks on a page that is still coming when the whole name is there", async () => {
+    driver.choose("browser-1", { own: "firefox", handed: false });
+    const session = await driver.open("browser-1", "start");
+    const start = await act(session, (await session.observe({}, signal)).stateId, { do: "goto", address: page("/busy") });
+    const began = Date.now();
+    const result = await act(session, start.observation?.stateId ?? "", { do: "goto", address: page("/pieces"), expect: "navigation" }, { do: "click", element: "Ghost lamp", expect: "navigation" }, { do: "click", element: "Order it", expect: "navigation" }, { do: "fill", element: "Name", text: "Ada" });
+    expect(result.steps.map(({ outcome, message }) => message ?? outcome)).toEqual(["done", "done", "done", "done"]);
+    expect(result.observation?.text).toContain("name Ada");
+    // Both pages take 2.5 seconds each to end.
+    expect(Date.now() - began).toBeLessThan(3_500);
+    // The same button is on both pages, and the next page takes a while: only the one on the next page may be clicked.
+    const late = await act(session, result.observation?.stateId ?? "", { do: "goto", address: page("/pieces"), expect: "navigation" }, { do: "click", element: "Late lamp", expect: "navigation" }, { do: "click", element: "Order" });
+    expect(late.steps.map(({ outcome, message }) => message ?? outcome)).toEqual(["done", "done", "done"]);
+    expect(late.observation?.text).toContain("right page");
+    await session.close();
+    await until(() => handed().length === 0);
+  }, 40_000);
+
   it("stays connected and keeps the tab when nothing happens for longer than Firefox lets a page idle", async () => {
     const { tab } = await handOver(page("/form"));
     let lost = 0;

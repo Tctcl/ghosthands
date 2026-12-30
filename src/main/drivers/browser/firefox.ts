@@ -5,7 +5,7 @@ import type { Point, Size } from "../../../shared/geometry.js";
 import type { Action, ActionBatch, ActResult, Observation, ObserveRequest, Session, Step, StepResult } from "../contract.js";
 import { refusedAddress, shortAddress, siteOf } from "./address.js";
 import { KEY_NAMES, parseKey } from "./keys.js";
-import { missingText, NAMED_MS, pickNamed, severalText, STAYED } from "./named.js";
+import { Early, missingText, NAMED_MS, pickNamed, severalText, STAYED } from "./named.js";
 import { ConnectionLost } from "./pipe.js";
 import { changesText, elementOf, FIELDS, fullText, isSecretField, lineOf, type Item, namesAround } from "./snapshot.js";
 
@@ -114,15 +114,16 @@ export class FirefoxSession implements Session {
       current = found.state;
       steps.push(await this.one(current, found.action, index, batch.onStep, signal));
       if (steps.at(-1)?.outcome !== "done" || signal.aborted) break;
-      const left = action.expect !== "navigation" || before === undefined || (await this.leaves(before, LEAVE_MS, signal));
+      const left = action.expect !== "navigation" || before === undefined ? "same" : await this.leaves(before, LEAVE_MS, signal);
       const next = batch.actions[index + 1];
       if (next === undefined) break;
       // Numbers belong to one page. A name or a text to wait for is looked up on whatever page is there.
       const anyPage = next.do === "wait_for" || ("element" in next && typeof next.element === "string");
-      await this.settle(anyPage ? BY_NAME : BETWEEN, signal);
+      // On the next page the element itself is waited for.
+      if (!anyPage || left !== "document") await this.settle(anyPage ? BY_NAME : BETWEEN, signal);
       const now = await this.state().catch(() => undefined);
       if (now === undefined || (now.document !== current.document && !anyPage)) stopped = "The page changed, so the rest was not done.";
-      else if (!left) stopped = STAYED;
+      else if (left === "no") stopped = STAYED;
       else if (siteOf(now.address) !== siteOf(action.do === "goto" ? action.address : (before?.address ?? ""))) {
         stopped = `The page moved to another site, ${siteOf(now.address) ?? "an empty page"}, so the rest was not done.`;
       }
@@ -244,12 +245,16 @@ export class FirefoxSession implements Session {
   private async named(state: State, action: Action, signal: AbortSignal): Promise<{ readonly state: State; readonly action: Action } | StepResult> {
     if ((action.do !== "click" && action.do !== "fill" && action.do !== "select") || typeof action.element !== "string") return { state, action };
     const name = action.element;
-    const end = Date.now() + NAMED_MS;
+    const early = new Early(action.expect === "navigation");
+    let end = Date.now() + NAMED_MS;
+    const last = Date.now() + LOAD_MS;
     while (!signal.aborted && this.connected()) {
       const page = await this.read().catch(() => undefined);
       const picked = page === undefined ? undefined : pickNamed(page.items, action.do, name);
       // A page that is still coming may bring another one with that name, and its own scripts aren't there yet.
-      if (page !== undefined && picked !== undefined && !page.view.loading) {
+      const loading = page?.view.loading !== false;
+      if (loading) end = Math.min(Date.now() + NAMED_MS, last);
+      if (page !== undefined && picked !== undefined && (!loading || ("item" in picked && early.ready(picked)))) {
         if ("item" in picked) {
           const { item } = picked;
           const seen = new Map([...(page.view.document === state.document ? state.seen : []), [item.ref, item] as const]);
@@ -373,14 +378,15 @@ export class FirefoxSession implements Session {
   }
 
   /** Until the new page answers. False when the old one stays for a while, as for a download. */
-  private async leaves(from: { readonly document: string; readonly address: string }, within: number, signal: AbortSignal): Promise<boolean> {
+  private async leaves(from: { readonly document: string; readonly address: string }, within: number, signal: AbortSignal): Promise<"document" | "same" | "no"> {
     const end = Date.now() + within;
     while (Date.now() < end && !signal.aborted && this.connected()) {
       const now = await this.state().catch(() => undefined);
-      if (now !== undefined && (now.document !== from.document || now.address !== from.address)) return true;
+      if (now !== undefined && now.document !== from.document) return "document";
+      if (now !== undefined && now.address !== from.address) return "same";
       await sleep(POLL_MS);
     }
-    return false;
+    return "no";
   }
 
   private async waitFor(state: State, text: string, timeoutMs: number, signal: AbortSignal): Promise<StepResult> {
