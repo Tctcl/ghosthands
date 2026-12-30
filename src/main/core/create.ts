@@ -1126,7 +1126,7 @@ export function createCore(deps: CoreDeps) {
     ownBrowsers: { state: ownBrowsersState, code: () => openExtension()?.pairing.newCode(), endCode: () => extension?.pairing.endCode(), forget: (id: string) => extension?.link.forget(id) },
     actionLogFile, appNames, browsers, camera, cameraPictures, combinedCamera, control, desktops, detectAudioPlan, devicePinStore, dualCamera,
     evidenceStore, filesService, gameStore, helperStore, hub, identityResolver, knowledgeDir, knowledgeStore, lastingPhoneId,
-    looksStore, macroRuns: resolvedMacroRuns, macroTrail, mediaRelay, obsHttp, openNamedTokens, openObsKeys, openTokens, phoneAudioControl, phoneMicService,
+    looksStore, macroRuns: resolvedMacroRuns, macroStore, macroTrail, mediaRelay, obsHttp, openNamedTokens, openObsKeys, openTokens, phoneAudioControl, phoneMicService,
     phoneSpeakerService, recognition, rememberWifiDevice, rescueService, runAdb, scheduler, scheduleStore, screens,
     settingsStore, switchService, usage, wifiReconnector, wifiStore,
   };

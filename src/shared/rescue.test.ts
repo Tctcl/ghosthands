@@ -40,7 +40,7 @@ describe("rescue instructions", () => {
       'Check: the page shows "Done".',
     );
     expect(macroStepInstruction({ kind: "assert", text: "Saved" }, "desktop")).toBe(
-      'Check that the page shows "Saved".',
+      'Check that the program shows "Saved".',
     );
     expect(macroStepInstruction({ kind: "assert", target: { role: "button", name: "Save" } }, "browser")).toBe(
       'Check that "Save" is on the page.',

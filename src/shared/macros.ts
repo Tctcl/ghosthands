@@ -621,6 +621,8 @@ export interface MacroWindowApi {
   stopMacro(runId: string): Promise<void>;
   /** Running macros and the last 20 finished ones, newest first. */
   macroRuns(): Promise<readonly MacroRunProgress[]>;
+  /** A macro was saved, changed or deleted, also by an agent. */
+  onMacrosChanged(listener: () => void): () => void;
   onMacroProgress(listener: (run: MacroRunProgress) => void): () => void;
   /** Records what the user and agents do on every device until it is stopped. */
   startMacroRecording(): Promise<void>;

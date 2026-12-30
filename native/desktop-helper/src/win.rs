@@ -366,9 +366,16 @@ pub fn bring_to_front(target: &Target) -> Outcome<()> {
         if hwnd_value(GetForegroundWindow()) == target.window {
             Ok(())
         } else {
+            // Behind the lock screen no window can be used, whatever is tried.
+            let front = exe_of(GetForegroundWindow()).to_ascii_lowercase();
+            let locked = front.ends_with("\\lockapp.exe") || front.ends_with("\\logonui.exe");
             Err(Failure::new(
                 "not_front",
-                "Windows did not let this window come to the front.",
+                if locked {
+                    "This computer is locked, so its programs can't be used until the user unlocks it."
+                } else {
+                    "Windows did not let this window come to the front."
+                },
             ))
         }
     }

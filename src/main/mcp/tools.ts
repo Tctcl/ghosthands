@@ -33,7 +33,7 @@ import { displayName, isReady, type Device } from "../../shared/devices.js";
 import { GAME_CONTROL_LABELS } from "../../shared/games.js";
 import type { DeviceHealth } from "../../shared/health.js";
 import { macroParameterNames, type Macro } from "../../shared/macros.js";
-import { macroStepInstruction } from "../../shared/rescue.js";
+import { numberedSteps } from "../../shared/rescue.js";
 import type {
   ChooseFolderResult,
   EmulatorCreateResult,
@@ -902,7 +902,7 @@ async function formatResult(
       const blanks = macroParameterNames(macro.steps);
       const lines = [
         `Saved macro "${macro.name}" (id ${macro.id}) made by ${macro.createdBy} with ${macro.steps.length} step${macro.steps.length === 1 ? "" : "s"}.`,
-        ...macro.steps.map((step, index) => `${index + 1}. ${macroStepInstruction(step)}`),
+        ...numberedSteps(macro),
         ...(saved.notes === undefined ? [] : saved.notes),
         ...(blanks.length === 0
           ? []

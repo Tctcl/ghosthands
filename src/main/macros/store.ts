@@ -53,7 +53,19 @@ export class MacroNotFoundError extends Error {
  * mistake in one macro doesn't hide the rest.
  */
 export class MacroStore {
+  private readonly listeners = new Set<() => void>();
+
   constructor(private readonly files: MacroFiles) {}
+
+  /** Told after a macro was saved, changed or deleted, by whoever did it. */
+  onChange(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => void this.listeners.delete(listener);
+  }
+
+  private changed(): void {
+    for (const listener of this.listeners) listener();
+  }
 
   list(): Macro[] {
     const macros: Macro[] = [];
@@ -96,6 +108,7 @@ export class MacroStore {
     const macro: Macro = { ...given, schemaVersion: MACRO_SCHEMA_VERSION };
     const parsed = macroSchema.parse(macro);
     this.files.write(fileNameFor(parsed.id), `${JSON.stringify(parsed, null, 2)}\n`);
+    this.changed();
     return parsed;
   }
 
@@ -132,6 +145,7 @@ export class MacroStore {
   delete(id: string): boolean {
     if (this.get(id) === undefined) return false;
     this.files.remove(fileNameFor(id));
+    this.changed();
     return true;
   }
 }

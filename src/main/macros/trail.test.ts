@@ -276,9 +276,9 @@ describe("where a macro starts", () => {
   it("opens the page the recording began on, once, and without keys that sign someone in", () => {
     const trail = new MacroTrail();
     trail.startRecording();
-    trail.record({ ...save, device: page("https://shop.example/list?q=lamp&access_token=abc#top"), source: "user" });
+    trail.record({ ...save, device: page("https://shop.example/list?keywords=lamp&access_token=abc#top"), source: "user" });
     trail.record({ ...save, device: page("https://shop.example/other"), source: "user" });
-    expect(trail.stopRecording().draft?.steps).toEqual([{ kind: "open", what: "https://shop.example/list?q=lamp#top" }, tap, tap]);
+    expect(trail.stopRecording().draft?.steps).toEqual([{ kind: "open", what: "https://shop.example/list?keywords=lamp#top" }, tap, tap]);
   });
 
   it("shows the page before typing that isn't finished yet", () => {

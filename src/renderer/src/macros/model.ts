@@ -45,12 +45,14 @@ interface MacroWithDevices {
   readonly devices: readonly MacroDeviceSlot[];
 }
 
-/** Whether a macro's first device belongs to the selected panel's app, website, program or device. */
+/** Whether a macro belongs to the selected panel. One made for certain apps, websites or programs only fits those. */
 export function macroFitsTarget(macro: MacroWithDevices, target: MacroPanelTarget): boolean {
-  const first = macro.devices[0];
-  if (first === undefined || first.kind !== target.kind) return false;
-  if (first.scope === undefined) return true;
-  return target.scope !== undefined && scopeCovers(first.scope, target.scope);
+  const scoped = macro.devices.some(({ scope }) => scope !== undefined);
+  return macro.devices.some(({ kind, scope }) => {
+    if (kind !== target.kind) return false;
+    if (scope === undefined) return !scoped;
+    return target.scope !== undefined && scopeCovers(scope, target.scope);
+  });
 }
 
 export interface GroupedMacros {
@@ -90,12 +92,11 @@ export function filterMacros(macros: readonly Macro[], query: string): Macro[] {
   });
 }
 
-/** Where a macro belongs in words: its scope, or any device of its kind. */
+/** Where a macro belongs in words: the scopes of its devices, or any device of their kind. */
 export function macroWhereText(macro: MacroWithDevices): string {
-  const first = macro.devices[0];
-  if (first === undefined) return "No device";
-  if (first.scope !== undefined) return scopeLabel(first.scope);
-  return ANY_KIND_WORDS[first.kind];
+  if (macro.devices.length === 0) return "No device";
+  const places = new Set(macro.devices.map(({ kind, scope }) => (scope === undefined ? ANY_KIND_WORDS[kind] : scopeLabel(scope))));
+  return [...places].join(" + ");
 }
 
 export function macroStepCountText(count: number): string {

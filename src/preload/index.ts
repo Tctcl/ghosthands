@@ -421,6 +421,7 @@ const api: GhosthandsApi = {
     await ipcRenderer.invoke(IPC.macrosStop, runId);
   },
   macroRuns: async () => (await ipcRenderer.invoke(IPC.macrosRuns)) as MacroRunProgress[],
+  onMacrosChanged: (listener) => subscribe(IPC.macrosChanged, listener),
   onMacroProgress: (listener) => subscribe(IPC.macrosProgress, listener),
   startMacroRecording: async () => {
     await ipcRenderer.invoke(IPC.macrosRecord);

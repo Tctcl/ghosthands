@@ -221,7 +221,10 @@ describe("macro grouping and quiet lines", () => {
   it("puts a desktop program in its own group and names its scope", () => {
     const target = { kind: "desktop" as const, name: "notepad.exe", scope: "desktop:notepad.exe" };
     expect(groupMacros([DESKTOP_MACRO], target).forTarget.map((macro) => macro.id)).toEqual(["desk-one"]);
-    expect(macroWhereText(DESKTOP_MACRO)).toBe("notepad.exe");
+    expect(macroWhereText(DESKTOP_MACRO)).toBe("notepad.exe + Any phone");
+    const both: Macro = { ...DESKTOP_MACRO, devices: [{ id: "browser", kind: "browser" }, { id: "notes", kind: "desktop", scope: "desktop:notepad.exe" }] };
+    expect(groupMacros([both], target).forTarget).toHaveLength(1);
+    expect(groupMacros([both], { kind: "browser", name: "x.org", scope: "web:x.org" }).forTarget).toHaveLength(0);
     expect(macroQuietLine(WEB_MACRO)).toBe("example.com · 1 step · made by claude");
     expect(macroQuietLine(PHONE_MACRO)).toBe("Any phone · 2 steps");
     expect(macroDeviceKinds(DESKTOP_MACRO)).toEqual(["desktop", "phone"]);
@@ -438,7 +441,7 @@ describe("run progress text", () => {
       'Check: the page shows "Done".',
     );
     expect(panelStepInstruction({ kind: "assert", text: "Saved" }, "desktop")).toBe(
-      'Check that the page shows "Saved".',
+      'Check that the program shows "Saved".',
     );
     expect(panelStepInstruction({ kind: "wait", ms: 500 }, "phone")).toBe("Wait 0.5 s.");
     expect(panelStepInstruction({ kind: "wait", ms: 1000 }, "browser")).toBe("Wait 1 s.");

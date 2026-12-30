@@ -217,7 +217,7 @@ function cleanAddress(address: string): string {
 function addressWithoutSecrets(address: string): string {
   if (!URL.canParse(address)) return cleanAddress(address);
   const url = new URL(address);
-  const signsIn = (name: string): boolean => /pass|pwd|secret|token|key|session|sid$|sig|auth|code|otp|ticket/i.test(name);
+  const signsIn = (name: string): boolean => /pass(word|wd|code)|pwd|secret|token|session|sid$|^sig|signature|auth|^code$|otp|ticket|api[-_]?key|(^|[-_])key$/i.test(name);
   const fields = [...url.searchParams];
   if (fields.some(([name]) => signsIn(name))) url.search = new URLSearchParams(fields.filter(([name]) => !signsIn(name))).toString();
   if (/token|session|auth|code|key/i.test(url.hash)) url.hash = "";

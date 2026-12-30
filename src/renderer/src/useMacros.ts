@@ -81,6 +81,9 @@ export function useMacros(): MacrosView {
     void reload();
   }, [reload]);
 
+  // An agent can save one at any time.
+  useEffect(() => window.ghosthands.onMacrosChanged(() => void reload()), [reload]);
+
   useEffect(() => {
     let cancelled = false;
     window.ghosthands.listMacros().then(

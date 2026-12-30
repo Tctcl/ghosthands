@@ -205,6 +205,7 @@ function targetWord(target: MacroTarget): string {
 /** Plain-words instruction for one macro step, used in the panel and the printable rescue guide. */
 export function macroStepInstruction(step: MacroStep, deviceKind: MacroDeviceKind = "phone"): string {
   const phone = deviceKind === "phone";
+  const place = deviceKind === "desktop" ? "program" : "page";
   switch (step.kind) {
     case "key":
       return `Press ${keyStepLabel(step.key, step.modifiers)}.`;
@@ -215,7 +216,7 @@ export function macroStepInstruction(step: MacroStep, deviceKind: MacroDeviceKin
     case "checkpoint":
       return phone
         ? `Check: the phone shows or says "${step.text}".`
-        : `Check: the page shows "${step.text}".`;
+        : `Check: the ${place} shows "${step.text}".`;
     case "wait":
       return `Wait ${step.ms} ms.`;
     case "launch_app":
@@ -228,8 +229,8 @@ export function macroStepInstruction(step: MacroStep, deviceKind: MacroDeviceKin
           : `Tap the screen at ${percent(step.position.x)} from the left and ${percent(step.position.y)} from the top.`;
       }
       return step.position === undefined
-        ? "Click the page."
-        : `Click the page at ${percent(step.position.x)} from the left and ${percent(step.position.y)} from the top.`;
+        ? `Click the ${place}.`
+        : `Click the ${place} at ${percent(step.position.x)} from the left and ${percent(step.position.y)} from the top.`;
     case "swipe":
       return `Swipe from ${percent(step.from.x)}, ${percent(step.from.y)} to ${percent(step.to.x)}, ${percent(step.to.y)}.`;
     case "wait_for_element": {
@@ -240,11 +241,11 @@ export function macroStepInstruction(step: MacroStep, deviceKind: MacroDeviceKin
       if (step.text !== undefined) {
         return phone
           ? `Check that the phone shows "${step.text}".`
-          : `Check that the page shows "${step.text}".`;
+          : `Check that the ${place} shows "${step.text}".`;
       }
       if (step.target !== undefined) {
         const target = targetWord(step.target);
-        return phone ? `Check that "${target}" is on screen.` : `Check that "${target}" is on the page.`;
+        return phone ? `Check that "${target}" is on screen.` : `Check that "${target}" is on the ${place}.`;
       }
       return "Check the screen.";
     }
@@ -273,8 +274,13 @@ export function macroStepInstruction(step: MacroStep, deviceKind: MacroDeviceKin
   }
 }
 
-function numberedSteps(macro: Pick<Macro, "steps">): string[] {
-  return macro.steps.map((step, index) => `${index + 1}. ${macroStepInstruction(step)}`);
+/** Every step in words, numbered, and with its device when there is more than one. */
+export function numberedSteps(macro: Pick<Macro, "steps"> & Partial<Pick<Macro, "devices">>): string[] {
+  const devices = macro.devices ?? [];
+  return macro.steps.map((step, index) => {
+    const slot = step.on === undefined ? devices[0] : devices.find(({ id }) => id === step.on);
+    return `${index + 1}. ${devices.length > 1 && slot !== undefined ? `${slot.id}: ` : ""}${macroStepInstruction(step, slot?.kind)}`;
+  });
 }
 
 /** Markdown instructions a user can print and follow on a phone with a dead screen. */

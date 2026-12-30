@@ -929,6 +929,7 @@ export const IPC = {
   macrosStop: "macros:stop",
   macrosRuns: "macros:runs",
   macrosProgress: "macros:progress",
+  macrosChanged: "macros:changed",
   macrosRecord: "macros:record",
   macrosRecordStop: "macros:record-stop",
   macrosRecordDiscard: "macros:record-discard",

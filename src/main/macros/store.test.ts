@@ -39,6 +39,20 @@ describe("MacroStore", () => {
     expect(files.entries.get("a.json")).toContain('"schemaVersion": 2');
   });
 
+  it("tells the window about every saved, changed and deleted macro", () => {
+    const store = new MacroStore(new MemoryFiles());
+    let told = 0;
+    const stop = store.onChange(() => (told += 1));
+    store.save(macro("a", "Alpha"));
+    store.update("a", { name: "Beta" });
+    store.delete("a");
+    store.delete("a");
+    expect(told).toBe(3);
+    stop();
+    store.save(macro("a", "Alpha"));
+    expect(told).toBe(3);
+  });
+
   it("finds by id or name, ignoring name case and surrounding spaces", () => {
     const store = new MacroStore(new MemoryFiles());
     const saved = store.save(macro("coffee-1", "Order coffee"));

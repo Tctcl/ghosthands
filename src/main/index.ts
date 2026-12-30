@@ -2517,6 +2517,11 @@ ipcMain.handle(IPC.macrosExport, async (event, rawId: unknown): Promise<MacroExp
 // Macro recording and remembered steps: the state and list stay in memory only.
 const macroDeviceNameSchema = z.string().min(1).max(300);
 const emptyMacroDraft = { devices: [], steps: [], choices: [], notes: [] } as const;
+core.macroStore.onChange(() => {
+  for (const window of BrowserWindow.getAllWindows()) {
+    if (!window.isDestroyed()) window.webContents.send(IPC.macrosChanged);
+  }
+});
 core.macroTrail.onChange((state) => {
   for (const window of BrowserWindow.getAllWindows()) {
     if (!window.isDestroyed()) window.webContents.send(IPC.macrosRecording, state);
