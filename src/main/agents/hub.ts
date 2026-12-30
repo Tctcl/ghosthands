@@ -457,6 +457,14 @@ function phoneActStepWords(
   }
 }
 
+/** Joins what was done, naming buttons tapped one after another only by their names. */
+function joinStepWords(phrases: readonly string[]): string {
+  const tapped = "tapped the button ";
+  return phrases
+    .map((phrase, index) => (phrase.startsWith(tapped) && phrases[index - 1]?.startsWith(tapped) === true ? phrase.slice(tapped.length) : phrase))
+    .join(", ");
+}
+
 /** One useful element of the latest ui_tree, with its centre in screenshot coordinates. */
 export type { UiTreeElement };
 
@@ -8023,7 +8031,7 @@ export class AgentHub {
             if (action === undefined) return [];
             return [phoneActStepWords(action, step.outcome, details.get(index))];
           });
-          return phrases.length === 0 ? "did nothing on the phone" : phrases.join(", ");
+          return phrases.length === 0 ? "did nothing on the phone" : joinStepWords(phrases);
         },
         locksItself: true,
         ...(display === undefined ? {} : { display }),

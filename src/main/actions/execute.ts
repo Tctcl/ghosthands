@@ -763,7 +763,7 @@ export async function executeAction(ctx: ActionContext, id: string, rawInput: un
         }
         if (picked.length === 0) {
           throw new AgentError(
-            `No last steps from ${data.last.device} for you yet. Do them once, then save them with last.`,
+            `No last steps from ${data.last.device} for you yet. Use the serial, browser id or program name you worked with there. If you did nothing there yet, do the steps once first.`,
           );
         }
         steps = picked;

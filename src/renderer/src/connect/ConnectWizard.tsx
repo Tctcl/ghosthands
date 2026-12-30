@@ -333,7 +333,7 @@ export function ConnectWizard({
   } else if (wiredState === "offline") {
     wiredMessage = "The phone is listed but isn't answering. Re-plug the USB cable, turn USB debugging off and on, and try another USB port.";
   } else if (readyNotice !== undefined) {
-    wiredMessage = `${readyNotice.sentence} ${readyNotice.detail}`;
+    wiredMessage = "Plug in another phone to add it.";
   } else if (usbDevices.length > 0) {
     wiredMessage = "The phone is plugged in. Unlock it and finish the steps on the phone; this panel moves on by itself when adb sees it.";
   } else {

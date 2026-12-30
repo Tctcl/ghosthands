@@ -188,6 +188,18 @@ describe("phone_act through the hub", () => {
     expect(labels).toContain("com.example.notes");
   });
 
+  it("names buttons tapped one after another without repeating itself", async () => {
+    const fixture = setup();
+    await fixture.hub.phoneAct(fixture.agent, "SERIAL1", [
+      { do: "click", element: "Go" },
+      { do: "click", element: "Go" },
+      { do: "press", key: "back" },
+      { do: "click", element: "Go" },
+    ]);
+    const entry = JSON.parse(fixture.log[0] ?? "{}") as { summary?: string };
+    expect(entry.summary).toBe('tapped the button "Go", "Go", pressed back, tapped the button "Go"');
+  });
+
   it("answers on MCP with the count, the reason and the screen now, and no picture", async () => {
     const fixture = setup();
     await fixture.hub.uiTree(fixture.agent, "SERIAL1");
