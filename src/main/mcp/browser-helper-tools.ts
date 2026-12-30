@@ -37,8 +37,8 @@ function schemasFor(field: HelperTarget) {
     act: z
       .object({
         [field]: target,
-        action: z.string().trim().min(1).max(200).optional().describe("One action name from the state tool, such as search."),
-        actions: z.array(moveSchema).min(1).max(10).optional().describe("Several named actions in order, each a name or { do, when }."),
+        action: z.string().trim().min(1).max(200).optional().describe("One action from the state tool, such as search."),
+        actions: z.array(moveSchema).min(1).max(10).optional().describe("Several actions in order, each a name or { do, when }."),
         timeout_ms: z.number().int().min(100).max(50_000).default(20_000),
       })
       .strict(),
@@ -50,13 +50,13 @@ const DESKTOP_SCHEMAS = schemasFor("app");
 
 const DESCRIPTIONS = {
   browser_state:
-    "Reads a website with the helper the user allowed for it: its screen, values, actions and rows of results, all marked as page content. With condition, waits until that condition over the values is true, such as total >= 10. A helper never runs before the user allowed its exact code in Settings, Apps. If there is no helper for this website, use browser_look.",
+    "Reads the allowed website helper: screen, values, actions and rows, marked as page content. With condition, waits until it is true over the values. The user must have allowed this exact code in Settings, Apps. Without a helper use browser_look.",
   browser_do:
-    "Does named actions from browser_state in order, such as search or load_more. The helper decides the steps by element or position, and every step goes through the same permissions, questions, log and cursor as your own browser_act. It stops when agents are paused or the page leaves the helper's website. Returns the new state and what changed.",
+    "Does named actions from browser_state in order, through the same permissions, questions, log and cursor as browser_act. Stops when paused or the page leaves the helper's site. Returns the new state and changes.",
   desktop_state:
-    "Reads an app on this computer with the helper the user allowed for it: its screen, values, actions and rows of results, all marked as page content. With condition, waits until that condition over the values is true. A helper never runs before the user allowed its exact code in Settings, Apps. If there is no helper for this app, use desktop_look.",
+    "Reads the allowed program helper: screen, values, actions and rows, marked as page content. With condition, waits until it is true over the values. The user must have allowed this exact code in Settings, Apps. Without a helper use desktop_look.",
   desktop_do:
-    "Does named actions from desktop_state in order. The helper decides the steps, and every step goes through the same permissions, questions, log and cursor as your own desktop_act. It stops when agents are paused or the user takes over. Returns the new state and what changed.",
+    "Does named actions from desktop_state in order, through the same permissions, questions, log and cursor as desktop_act. Stops when paused or the user takes over. Returns the new state and changes.",
 };
 
 function toolsFor(field: HelperTarget, prefix: "browser" | "desktop", schemas: { state: z.ZodType; act: z.ZodType }): readonly Tool[] {

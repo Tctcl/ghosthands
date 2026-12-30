@@ -1,5 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { saveHelperText } from "./tools.js";
+import { instructionsText, saveHelperText } from "./tools.js";
+
+describe("the MCP instructions", () => {
+  it("teach an agent that knows nothing the way from open to helpers and fast rules", () => {
+    const said = instructionsText(true);
+    for (const part of ["several steps", "names", "browser_open", "browser_read", "save_helper", "fast rules", "rules_replay"]) {
+      expect(said).toContain(part);
+    }
+    expect(instructionsText(false)).not.toContain("browser_read");
+  });
+});
 
 describe("save_helper's answer", () => {
   it("names the tools that fit the scope", () => {

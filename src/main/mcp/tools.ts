@@ -1048,12 +1048,13 @@ async function formatResult(
 /** What an agent reads when it connects, before it chooses a tool. */
 export function instructionsText(browsers: boolean): string {
   return (
-    "See and use Android devices. The user watches everything and may pause you or take over. " +
-    "Look the cheapest way that works: read_state where it exists, then ui_tree, and a screenshot only for games, video or pictures. " +
-    "Do several steps in one call where you can, and wait with a wait tool instead of looking again. then_ui_tree on an action returns the new screen with it. " +
-    "The first look at or control of a device asks the user, and the call waits for them. serial is only needed with several devices, display only for rooms and extra screens. " +
-    "When something surprised you, failed or worked well, save it with save_knowledge. more_tools lists everything else, such as macros, files, camera and set_nickname." +
-    (browsers ? " For websites, browser_open gives you a browser of your own." : "")
+    "Ghosthands gives you hands on phones, browsers and desktop apps when enabled. The user watches and can pause or take over. " +
+    "The first look or control of a device asks the user, and the call waits. serial is only needed with several phones, display only for rooms and extra screens. " +
+    "Look cheapest first: read_state or browser_state where a helper exists, then ui_tree, browser_look or desktop_look; pictures only for games, video and pictures. Use wait tools instead of looking again. " +
+    "Act several steps in one call; the answer holds the new state, so trust \"done\" and don't look or repeat it. In a browser, use names instead of numbers for elements on the next page. " +
+    "When you repeat a job, save a helper with save_helper; list_adapters guide true explains helpers, adapters and fast rules for games, and rules_replay tests changed rules on kept moments. " +
+    "save_knowledge saves one checked lesson. more_tools lists the rest, such as macros, files, camera and set_nickname." +
+    (browsers ? " Open browsers with browser_open; browser_read reads up to 10 pages in one call." : "")
   );
 }
 

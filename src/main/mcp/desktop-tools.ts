@@ -31,10 +31,10 @@ const schemas = {
 } as const;
 
 const DESCRIPTIONS: Record<keyof typeof schemas, string> = {
-  desktop_apps: "Lists the apps that are open on the user's computer and can be used. Only for what no other tool can do: websites belong in browser_open, files and commands in your own tools.",
-  desktop_look: "Lists what is in the front window of an app, numbered. Not needed after desktop_act: its answer already shows it.",
+  desktop_apps: "Lists apps open on this computer that can be used: app-1 and so on, window titles and which is in front. Websites use browser_open; files and commands your own tools.",
+  desktop_look: "Lists the front window of an app, numbered. desktop_act's answer already shows it.",
   desktop_act:
-    "Does up to 20 actions in order in one app, with the numbers and the state of your last look. It uses the user's real mouse and keyboard, brings the app to the front, and stops as soon as the user moves the mouse or types. Put every step you can already see into one call. Stops at the first that doesn't work. Returns the new state and what changed. \"done\" means it happened, so don't repeat it.",
+    "Does up to 20 actions in order in an app with the user's real mouse and keyboard. Brings the app to the front and stops as soon as the user moves the mouse or types. Put every step you can see in one call. Stops at the first failure. Returns the new state and changes; trust \"done\" and don't repeat it.",
 };
 
 export const DESKTOP_TOOLS: readonly Tool[] = Object.entries(schemas).map(([name, schema]) => {

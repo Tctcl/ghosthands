@@ -10,9 +10,9 @@ type Action = (typeof ACTIONS)[number];
  * what most jobs need is here, in as few words as possible. more_tools has the rest.
  */
 const CORE: Readonly<Record<string, string>> = {
-  list_devices: "Lists connected devices and their serials.",
+  list_devices: "Lists connected phones and their serials.",
   launch_app: "Opens an app by package. Returns what is known about it.",
-  ui_tree: "Lists what is on screen: number, text or (description), centre x,y. Cheaper than a screenshot. Tap by number with tap_element.",
+  ui_tree: "Lists what is on screen: number, text or description, centre x,y. Cheaper than a screenshot. Tap by number with tap_element.",
   screenshot: "A picture of the screen, for games, video and pictures. area [left, top, width, height] as fractions gives only a part, cheaper.",
   tap_element: "Taps an element by its ui_tree number, or by text, resource_id, content_description or class.",
   tap: "Taps a point, in pixels of the latest screenshot or ui_tree.",
@@ -21,11 +21,11 @@ const CORE: Readonly<Record<string, string>> = {
   type_text: "Types into the focused field.",
   key: "Presses back, home, enter, recents and other keys.",
   wait_for_element: "Waits until an element shows. Better than looking again and again.",
-  read_state: "Reads an app's values and possible actions as text, where an adapter or helper exists. The cheapest way to look.",
+  read_state: "Reads an app's values and actions as text where an adapter or helper exists. The cheapest look.",
   do_actions: 'Does named actions from read_state, several in one call, such as "play Nf3". Returns the new state.',
   wait_state: 'Waits until a condition over read_state values is true, such as elixir >= 6.',
-  achieve: "First try for a routine result: give goal and done_when, a text only on screen once done. Replays a learned way; a new goal is learned by doing it once and calling again.",
-  go_to: "Walks to a page of a known app by itself.",
+  achieve: "First try for a routine result: give goal and done_when, a text only on screen once done. Replays a learned way; a new goal is learned by doing it once, then calling again.",
+  go_to: "Walks to a known screen of an app by itself.",
   read_text: "Reads the text in the picture, for games and video where ui_tree is empty.",
   read_knowledge: "What earlier agents and the user learned about this app. search looks through everything.",
   save_knowledge: "Saves one short, checked lesson, note or finding for the next agent. Never anything private.",
@@ -36,7 +36,7 @@ const CORE: Readonly<Record<string, string>> = {
 export const MORE_TOOLS: Tool = {
   name: "more_tools",
   description:
-    "Lists all other tools by name: rooms, macros, files, clipboard, notifications, camera, sound, games, writing adapters and helpers, QA, rescue. With names, explains those tools.",
+    "Lists every other tool by name, or explains the names you give: rooms, macros, files, clipboard, camera, sound, games, adapters, helpers, rescue.",
   inputSchema: { type: "object", properties: { names: { type: "array", items: { type: "string" } } } },
 };
 export const USE_TOOL: Tool = {
