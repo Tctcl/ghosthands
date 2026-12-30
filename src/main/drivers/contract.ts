@@ -1,5 +1,5 @@
 import type { BrowserTab, PageDialog } from "../../shared/browsers.js";
-import type { ReadBatch, ReadResult } from "../../shared/extract/types.js";
+import type { ReadBatch, ReadPage, ReadResult } from "../../shared/extract/types.js";
 import type { Point, Size } from "../../shared/geometry.js";
 
 /**
@@ -9,6 +9,19 @@ import type { Point, Size } from "../../shared/geometry.js";
  */
 
 export type TargetId = string;
+
+/** The core stopped the read before this address was opened or read. The driver stops at once. */
+export class ReadStepStopped extends Error {
+  constructor(
+    message: string,
+    readonly reason: "permission" | "paused" | "watcher" | "limit" | "repeat" | "stale" | "driver",
+    readonly outcome: "refused" | "held" | "failed" | "stale" | "unknown",
+    readonly page?: ReadPage,
+  ) {
+    super(message);
+    this.name = "ReadStepStopped";
+  }
+}
 
 /** The smallest thing that can be used alone: a phone's display, a browser tab. */
 export interface Target {

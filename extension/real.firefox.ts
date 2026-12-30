@@ -231,16 +231,73 @@ describe.skipIf(FIREFOX === undefined)("the extension in Firefox", () => {
     await until(() => handed().length === 0);
   }, 40_000);
 
-  it("starts reading before a slow page ends", async () => {
+  it("waits for the document, script-drawn content and hidden styles, and reads /big quickly", async () => {
+    driver.choose("browser-1", { own: "firefox", handed: false });
+    const session = await driver.open("browser-1", "start");
+    const read = session.read;
+    expect(read).toBeDefined();
+    if (read === undefined) return;
+    const pieces = await read.call(session, { addresses: [page("/pieces")], what: "text", onStep: async () => undefined }, signal);
+    expect(pieces.pages[0]?.text).toContain("Ghost lamp");
+    expect(pieces.pages[0]?.text).toContain("The end");
+
+    const lateBegan = Date.now();
+    const late = await read.call(session, { addresses: [page("/late-content")], what: "text", onStep: async () => undefined }, signal);
+    expect(late.pages[0]?.text).toContain("Late article");
+    expect(Date.now() - lateBegan).toBeGreaterThanOrEqual(600);
+
+    const hidden = await read.call(session, { addresses: [page("/hidden-style")], what: "text", onStep: async () => undefined }, signal);
+    const hiddenText = hidden.pages[0]?.text ?? "";
+    expect(hiddenText).toContain("Visible heading");
+    expect(hiddenText).toContain("Real visible text.");
+    for (const secret of ["GONE-CLASS-SECRET", "GONE-WRAPPER-SECRET", "INVISIBLE-SECRET", "TRANSPARENT-SECRET", "OFFSCREEN-SECRET", "ZERO-SECRET", "TINY-SECRET", "SR-ONLY-SECRET", "PATCHED"]) {
+      expect(hiddenText).not.toContain(secret);
+    }
+
+    const shop = await read.call(session, { addresses: [page("/de-shop")], what: "product", onStep: async () => undefined }, signal);
+    expect(shop.pages[0]?.products).toEqual([{}]);
+    expect(shop.pages[0]?.seenPrices?.join(" ")).toContain("49,95€");
+
+    const big = await read.call(session, { addresses: [page("/big")], what: "text", onStep: async () => undefined }, signal);
+    // The time printed is measured on the next test as well; this one only checks the result.
+    expect(big.pages[0]?.text).toContain("Lamp 259");
+    await session.close();
+    await until(() => handed().length === 0);
+  }, 60_000);
+
+  it("does not keep waiting forever on a page that never rests", async () => {
     driver.choose("browser-1", { own: "firefox", handed: false });
     const session = await driver.open("browser-1", "start");
     const read = session.read;
     expect(read).toBeDefined();
     if (read === undefined) return;
     const began = Date.now();
-    const result = await read.call(session, { addresses: [page("/pieces")], what: "text", onStep: async () => undefined }, signal);
-    expect(result.pages[0]?.text).toContain("Ghost lamp");
-    expect(Date.now() - began).toBeLessThan(2_200);
+    const result = await read.call(session, { addresses: [page("/endless")], what: "text", onStep: async () => undefined }, signal);
+    expect(result.pages[0]?.text).toContain("Changing");
+    expect(Date.now() - began).toBeGreaterThanOrEqual(2_500);
+    expect(Date.now() - began).toBeLessThan(6_500);
+    await session.close();
+    await until(() => handed().length === 0);
+  }, 30_000);
+
+  it("measures /big read time in Firefox", async () => {
+    driver.choose("browser-1", { own: "firefox", handed: false });
+    const session = await driver.open("browser-1", "start");
+    const read = session.read;
+    expect(read).toBeDefined();
+    if (read === undefined) return;
+    await read.call(session, { addresses: [page("/form")], what: "text", onStep: async () => undefined }, signal);
+    const began = Date.now();
+    const result = await read.call(session, { addresses: [page("/big")], what: "text", onStep: async () => undefined }, signal);
+    console.log(`big Firefox: ${Date.now() - began} ms`);
+    expect(result.pages[0]?.text).toContain("Lamp 259");
+    await new Promise((resolve) => void setTimeout(resolve, 200));
+    const currentBegan = Date.now();
+    const current = await read.call(session, { what: "text", onStep: async () => undefined }, signal);
+    const currentTook = Date.now() - currentBegan;
+    console.log(`big Firefox current: ${currentTook} ms`);
+    expect(currentTook).toBeLessThan(150);
+    expect(current.pages[0]?.text).toContain("Lamp 259");
     await session.close();
     await until(() => handed().length === 0);
   }, 30_000);

@@ -49,15 +49,42 @@ describe("formatReadPages", () => {
     expect(answer).toContain("Hello world.");
   });
 
-  it("lists product rows with missing fields marked", () => {
+  it("lists product rows with missing fields marked, others and seen prices", () => {
     const answer = formatReadPages([
-      { ...base, what: "product", products: [{ name: "Lamp", price: "5" }, {}] },
+      {
+        ...base,
+        what: "product",
+        products: [{ name: "Lamp", price: "5" }, { name: "Other", other: true }],
+        seenPrices: ["Lamp 5 €"],
+      },
     ]);
-    expect(answer).toContain("product 1 of 2:");
+    expect(answer).toContain("product:");
     expect(answer).toContain("name: Lamp");
     expect(answer).toContain("brand: missing");
     expect(answer).toContain("in stock: missing");
-    expect(answer).toContain("product 2 of 2:");
+    expect(answer).toContain("other product 1 of 1:");
+    expect(answer).toContain("name: Other");
+    expect(answer).toContain("Seen on the page, not checked:");
+    expect(answer).toContain("- Lamp 5 €");
+  });
+
+  it("keeps the text of a captcha wall with the challenge note and marks a waiting page", () => {
+    const answer = formatReadPages([
+      { ...base, challenge: { kind: "captcha", reason: "The page shows a captcha." }, text: "Verify you are human" },
+      { ...base, address: undefined, site: "blocked.test", waiting: true, error: "The user hasn't answered yet." },
+    ]);
+    expect(answer).toContain("challenge: captcha.");
+    expect(answer).toContain("Verify you are human");
+    expect(answer).toContain("waiting: the user's permission");
+  });
+
+  it("keeps useful queries in page addresses and removes tracking and secret values", () => {
+    const answer = formatReadPages([
+      { ...base, address: "https://example.test/item?id=123&token=secret-value&utm_source=x" },
+    ]);
+    expect(answer).toContain("https://example.test/item?id=123&token=…");
+    expect(answer).not.toContain("secret-value");
+    expect(answer).not.toContain("utm_source");
   });
 
   it("cuts a long page and says how much was cut", () => {
@@ -68,16 +95,20 @@ describe("formatReadPages", () => {
     expect(answer.length).toBeLessThan(long.length);
   });
 
-  it("limits the whole answer and says what was left out", () => {
+  it("limits the whole answer fairly: every page stays with its head and some content", () => {
     const pages: ReadPage[] = Array.from({ length: 8 }, (_, index) => ({
       ...base,
       address: `https://example.test/page-${index}`,
-      text: `${index} `.padEnd(7_000, "x"),
+      text: `${index} `.padEnd(index === 0 ? 20_000 : 4_000, "x"),
     }));
     const answer = formatReadPages(pages);
     expect(answer.length).toBeLessThanOrEqual(MAX_ANSWER_CHARS + 200);
     expect(answer).toContain("cut from answer:");
-    expect(answer).toMatch(/characters/u);
-    expect(answer).toMatch(/pages left out/u);
+    expect(answer).toMatch(/characters across 8 pages/u);
+    for (let index = 0; index < 8; index += 1) {
+      expect(answer).toContain(`Page ${index + 1} of 8: https://example.test/page-${index}`);
+      expect(answer).toContain(`address: https://example.test/page-${index}`);
+      expect(answer).toContain(`\n${index} x`);
+    }
   });
 });

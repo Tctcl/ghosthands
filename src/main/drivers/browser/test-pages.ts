@@ -80,6 +80,35 @@ const PAGES: Record<string, string> = {
       window.HOSTILE_SCRIPT = "HOSTILE-SCRIPT-SECRET";
     </script>`,
   "/captcha": `<!doctype html><title>Just a moment...</title><main><h1>Verify you are human</h1><div class="g-recaptcha">Captcha</div></main>`,
+  "/de-shop": `<!doctype html><title>Halo Schreibtischlampe kaufen</title>
+    <form action="/cart" method="post"><main><article>
+      <h1>Halo Schreibtischlampe</h1><p>Warmes Licht für den Schreibtisch.</p>
+      <div class="price"><span>49</span><span>,</span><span>95</span><span>€</span></div>
+      <input type="hidden" name="id" value="HIDDEN-ID"><label>Menge <input value="1"></label>
+      <textarea name="note">TEXTAREA-PRIVATE</textarea><div contenteditable="true">EDITABLE-PRIVATE</div>
+      <button>In den Warenkorb</button>
+    </article></main></form>`,
+  "/hidden-style": `<!doctype html><title>Hidden style</title>
+    <style>.gone{display:none}.invisible{visibility:hidden}.transparent{opacity:0}.offscreen{position:absolute;left:-9999px}.zero{width:0;height:0;overflow:hidden}.tiny{font-size:0}.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}</style>
+    <main><article><h1>Visible heading</h1><p>Real visible text.</p>
+      <div class="gone">GONE-CLASS-SECRET</div><div class="invisible">INVISIBLE-SECRET</div>
+      <div class="transparent">TRANSPARENT-SECRET</div><div class="offscreen">OFFSCREEN-SECRET</div>
+      <div class="zero">ZERO-SECRET</div><div class="tiny">TINY-SECRET</div><div class="sr">SR-ONLY-SECRET</div>
+      <div class="gone"><span>GONE-WRAPPER-SECRET</span></div>
+    </article></main>
+    <script>
+      try { Element.prototype.getAttribute = () => "PATCHED"; } catch {}
+      try { Element.prototype.getBoundingClientRect = () => ({ width: 0, height: 0, left: 0, top: 0, right: 0, bottom: 0 }); } catch {}
+      try { window.getComputedStyle = () => ({ display: "none", visibility: "hidden", opacity: "0" }); } catch {}
+      try { document.querySelectorAll = () => []; } catch {}
+    </script>`,
+  "/late-content": `<!doctype html><title>Late content</title><main id="m"></main><script>
+    setTimeout(() => { m.innerHTML = '<h1>Late article</h1><p>Content drawn by script after six hundred milliseconds.</p>'; }, 600);
+  </script>`,
+  "/endless": `<!doctype html><title>Endless</title><main id="m"></main><script>
+    let n = 0;
+    setInterval(() => { n += 1; m.innerHTML = '<h1>Changing</h1><p>' + 'x'.repeat(n * 4) + '</p>'; }, 50);
+  </script>`,
   // As big as a product page of a large shop, and as deeply nested.
   "/big": `<!doctype html><title>Big</title><main id="m"></main><script>
     const deep = (inner) => '<div class="a-row a-section">'.repeat(18) + inner + '</div>'.repeat(18);
@@ -279,6 +308,11 @@ export async function startPages(): Promise<void> {
     const pathName = name.includes("?") ? name.slice(0, name.indexOf("?")) : name;
     if (pathName === "/log-a") response.setHeader("set-cookie", "session=super-cookie");
     response.setHeader("content-type", pathName === "/file" ? "application/octet-stream" : "text/html; charset=utf-8");
+    if (pathName === "/forbidden") {
+      response.statusCode = 403;
+      response.end("<!doctype html><title>Forbidden</title><main><article><h1>Blocked article</h1><p>This page still has enough real content to show together with the block note.</p></article></main>");
+      return;
+    }
     if (name.startsWith("/names?")) {
       response.end(names(name.slice(7)));
       return;

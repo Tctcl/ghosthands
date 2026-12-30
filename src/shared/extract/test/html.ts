@@ -1,4 +1,4 @@
-import type { DocElementLike, DocLike, DocNodeLike } from "./types.js";
+import type { DocElementLike, DocLike, DocNodeLike } from "../types.js";
 
 /** A tiny HTML parser for the extraction tests. It builds the small DOM surface the extractor reads. */
 

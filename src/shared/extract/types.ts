@@ -18,6 +18,8 @@ export interface ExtractedProduct {
   readonly seller?: string | undefined;
   readonly rating?: string | undefined;
   readonly ratings?: string | undefined;
+  /** From a similar-items list, not the page's own product. */
+  readonly other?: boolean | undefined;
 }
 
 export interface ExtractedLink {
@@ -40,6 +42,8 @@ export interface ExtractedPage {
   readonly challenge?: ExtractedChallenge | undefined;
   readonly text?: string | undefined;
   readonly products?: readonly ExtractedProduct[] | undefined;
+  /** Visible lines around prices, never used to fill product fields. */
+  readonly seenPrices?: readonly string[] | undefined;
   readonly links?: readonly ExtractedLink[] | undefined;
   readonly matches?: readonly string[] | undefined;
   readonly cut?: ExtractionCut | undefined;
@@ -57,12 +61,15 @@ export interface ReadPage {
   readonly challenge?: ExtractedChallenge | undefined;
   readonly text?: string | undefined;
   readonly products?: readonly ExtractedProduct[] | undefined;
+  readonly seenPrices?: readonly string[] | undefined;
   readonly links?: readonly ExtractedLink[] | undefined;
   readonly matches?: readonly string[] | undefined;
   readonly cut?: ExtractionCut | undefined;
   readonly readAt: string;
   readonly what?: ReadWhat | undefined;
   readonly error?: string | undefined;
+  /** The user hasn't answered the permission question yet. */
+  readonly waiting?: boolean | undefined;
 }
 
 export interface ReadRequest {
@@ -80,9 +87,16 @@ export interface ReadStep {
   readonly scope?: string | undefined;
 }
 
+export interface ReadPageDecision {
+  /** Replacement for the page, when the host had to change or withhold it. */
+  readonly page?: ReadPage | undefined;
+  /** When set, no later address may be read. */
+  readonly stop?: string | undefined;
+}
+
 export interface ReadBatch extends ReadRequest {
   readonly onStep: (step: ReadStep) => Promise<void>;
-  readonly onResult?: ((index: number, page: ReadPage) => void) | undefined;
+  readonly onResult?: ((index: number, page: ReadPage) => Promise<ReadPageDecision | undefined> | ReadPageDecision | undefined) | undefined;
 }
 
 export interface ReadResult {
@@ -115,4 +129,6 @@ export interface ExtractOptions {
   readonly find?: string | undefined;
   /** The address of the document, used for its site, its display address and relative links. */
   readonly address: string;
+  /** HTTP status of the document, when the driver knows it. */
+  readonly status?: number | undefined;
 }

@@ -2,13 +2,19 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { extractPage } from "./extract.js";
-import { parseHtml } from "./html.js";
+import { parseHtml } from "./test/html.js";
 import type { DocLike, ExtractOptions, ExtractedPage } from "./types.js";
 
 const fixture = (name: string): string => readFileSync(join(import.meta.dirname, "fixtures", name), "utf8");
-const extract = (name: string, what: NonNullable<ExtractOptions["what"]>, find?: string, address = "https://example.test/page?secret=query#part"): ExtractedPage => {
+const extract = (
+  name: string,
+  what: NonNullable<ExtractOptions["what"]>,
+  find?: string,
+  address = "https://example.test/page?secret=query#part",
+  status?: number,
+): ExtractedPage => {
   const doc = parseHtml(fixture(name));
-  return extractPage(doc, { what, address, ...(find === undefined ? {} : { find }) });
+  return extractPage(doc, { what, address, ...(find === undefined ? {} : { find }), ...(status === undefined ? {} : { status }) });
 };
 
 describe("extractPage", () => {
@@ -16,7 +22,7 @@ describe("extractPage", () => {
     const page = extract("article.html", "text");
     expect(page.title).toBe("A careful guide to lamps");
     expect(page.site).toBe("example.test");
-    expect(page.address).toBe("https://example.test/page");
+    expect(page.address).toBe("https://example.test/page?secret=…");
     expect(page.published).toBe("2026-01-15T09:30:00Z");
     expect(page.changed).toBe("2026-02-02T11:00:00Z");
     expect(page.challenge).toBeUndefined();
@@ -28,14 +34,24 @@ describe("extractPage", () => {
     expect(page.text).toContain("| Room | Lumens |");
     expect(page.text).toContain("| Bedroom | 300 |");
     expect(page.text).toContain("[lamp guide](https://example.test/shop/lamps?ref=guide)");
-    for (const bad of ["Home", "Cookies", "Accept all", "Buy cheap lamps", "Related stories", "Copyright", "Newsletter", "Subscribe", "HIDDEN-TOKEN-VALUE", "TEXTAREA-SECRET-VALUE", "secret@example.test", "HIDDEN-ATTR-SECRET", "ARIA-HIDDEN-SECRET", "STYLE-HIDDEN-SECRET", "SCRIPT-SECRET"]) {
+    for (const bad of ["Home", "Cookies", "Accept all", "Buy cheap lamps", "Related stories", "Copyright", "HIDDEN-TOKEN-VALUE", "TEXTAREA-SECRET-VALUE", "secret@example.test", "HIDDEN-ATTR-SECRET", "ARIA-HIDDEN-SECRET", "STYLE-HIDDEN-SECRET", "SCRIPT-SECRET"]) {
       expect(page.text).not.toContain(bad);
+    }
+  });
+
+  it("keeps form labels and prices, and leaves out only the fields and their values", () => {
+    const page = extract("shop-de.html", "text", undefined, "https://shop.test/lampe");
+    expect(page.text).toContain("Halo Schreibtischlampe");
+    expect(page.text).toContain("49,95€");
+    expect(page.text).toContain("In den Warenkorb");
+    for (const secret of ["HIDDEN-PRODUCT-ID", "TEXTAREA-PRIVATE", "EDITABLE-PRIVATE", "Diese Seite nutzt Cookies", "Impressum"]) {
+      expect(page.text).not.toContain(secret);
     }
   });
 
   it("returns named links in the main part with the queries the links need", () => {
     const page = extract("results.html", "links", undefined, "https://search.test/results?q=lamps&utm_source=here");
-    expect(page.address).toBe("https://search.test/results");
+    expect(page.address).toBe("https://search.test/results?q=lamps");
     expect(page.links?.map((link) => `${link.name} -> ${link.address}`)).toEqual([
       "Halo Desk Lamp -> https://search.test/product/1?ref=search",
       "Pocket Lamp -> https://search.test/product/2?ref=search",
@@ -44,6 +60,12 @@ describe("extractPage", () => {
     expect(JSON.stringify(page)).not.toContain("About");
     expect(JSON.stringify(page)).not.toContain("Next page");
     expect(JSON.stringify(page)).not.toContain("Advert");
+  });
+
+  it("keeps useful query values and redacts tracking and secret-looking ones", () => {
+    const page = extract("article.html", "text", undefined, "https://example.test/page?id=123&token=really-a-secret&utm_source=x&long=a1b2c3d4e5f6g7h8i9j0k1l2#frag");
+    expect(page.address).toBe("https://example.test/page?id=123&token=…&long=…");
+    expect(page.address).not.toContain("really-a-secret");
   });
 
   it("finds only the parts around the words", () => {
@@ -79,9 +101,44 @@ describe("extractPage", () => {
     ]);
   });
 
+  it("shows the main product first and marks up to five similar-items products as others", () => {
+    const page = extract("similar.html", "product");
+    expect(page.products?.[0]).toMatchObject({ name: "Halo Desk Lamp", price: "49.95" });
+    expect(page.products?.[0]?.other).toBeUndefined();
+    const others = page.products?.filter((product) => product.other === true) ?? [];
+    expect(others).toHaveLength(5);
+    expect(others.every((product) => product.name !== "Halo Desk Lamp")).toBe(true);
+    expect(others.some((product) => product.name === "Camping Lamp")).toBe(false);
+  });
+
+  it("shows visible price lines for a product page without structured data and never fills the fields", () => {
+    const page = extract("shop-de.html", "product", undefined, "https://shop.test/lampe");
+    expect(page.products).toEqual([{}]);
+    expect(page.seenPrices?.length).toBeGreaterThan(0);
+    expect(page.seenPrices?.length).toBeLessThanOrEqual(5);
+    expect(page.seenPrices?.join(" ")).toContain("49,95€");
+    const used = extract("used-goods.html", "product");
+    expect(used.products).toEqual([{}]);
+    expect(used.seenPrices?.length).toBeLessThanOrEqual(5);
+    expect(used.seenPrices?.join(" ")).toContain("€");
+  });
+
   it("marks every product field as missing when the page has no product data", () => {
     const page = extract("article.html", "product");
     expect(page.products).toEqual([{}]);
+  });
+
+  it("keeps report content inside wrapper classes that look like clutter, and drops mostly-link blocks", () => {
+    const page = extract("test-report.html", "text", undefined, "https://report.test/");
+    expect(page.text).toContain("# Test report");
+    expect(page.text).toContain("| Rendering | 98 | Fast |");
+    expect(page.text).toContain("## Recommended");
+    expect(page.text).toContain("Recommended settings keep memory below the limit");
+    expect(page.text).not.toContain("Cookie banner should go away");
+    expect(page.text).not.toContain("Advertisement should go away");
+    expect(page.text).not.toContain("More results");
+    const links = extract("test-report.html", "links", undefined, "https://report.test/");
+    expect(links.links?.some((link) => link.name === "More results")).toBe(false);
   });
 
   it("returns nothing readable for a page with only clutter", () => {
@@ -100,11 +157,32 @@ describe("extractPage", () => {
     }
   });
 
-  it("names captchas, sign-in walls and blocks, and returns no content for them", () => {
-    expect(extract("captcha.html", "text").challenge).toMatchObject({ kind: "captcha" });
+  it("names captchas, sign-in walls and blocks, and keeps the text that is there", () => {
+    const captcha = extract("captcha.html", "text");
+    expect(captcha.challenge).toMatchObject({ kind: "captcha" });
+    expect(captcha.text).toContain("Verify you are human");
     expect(extract("signin.html", "text").challenge).toMatchObject({ kind: "sign-in" });
     expect(extract("blocked.html", "text").challenge).toMatchObject({ kind: "blocked" });
-    expect(extract("captcha.html", "text").text).toBeUndefined();
+  });
+
+  it("does not call a long article or a review with a header login form a captcha or sign-in wall", () => {
+    const article = extract("article-recaptcha.html", "text", undefined, "https://blog.test/a");
+    expect(article.challenge).toBeUndefined();
+    expect(article.text).toContain("A lamp is a simple object");
+    const review = extract("review-login.html", "text", undefined, "https://reviews.test/");
+    expect(review.challenge).toBeUndefined();
+    expect(review.text).toContain("The Halo lamp is stable on a desk");
+    const forum = extract("forum.html", "text", undefined, "https://forum.test/thread");
+    expect(forum.challenge).toBeUndefined();
+    expect(forum.text).toContain("temporarily unavailable");
+  });
+
+  it("uses a known HTTP status for a block or sign-in wall even with content on the page", () => {
+    const blocked = extract("article-recaptcha.html", "text", undefined, "https://blog.test/a", 403);
+    expect(blocked.challenge).toMatchObject({ kind: "blocked" });
+    expect(blocked.text).toContain("A lamp is a simple object");
+    const signIn = extract("article-recaptcha.html", "text", undefined, "https://blog.test/a", 401);
+    expect(signIn.challenge).toMatchObject({ kind: "sign-in" });
   });
 
   it("is self-contained and works when serialized into a page", () => {

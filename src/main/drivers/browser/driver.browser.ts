@@ -483,7 +483,7 @@ describe("the managed browser", () => {
     expect(article?.text).not.toContain("Advert secret");
     expect(article?.text).not.toContain("Footer secret");
     expect(result.pages[1]?.challenge).toMatchObject({ kind: "captcha" });
-    expect(result.pages[1]?.text).toBeUndefined();
+    expect(result.pages[1]?.text).toContain("Verify you are human");
     expect(result.pages[2]?.text).toBe("");
     expect(article?.readAt).toMatch(/^\d{4}-\d{2}-\d{2}T/u);
     // The tab stays on the last address, and the old state is gone.
@@ -550,13 +550,76 @@ describe("the managed browser", () => {
     expect(scopes).toContain(`localhost:${port}`);
   });
 
-  it("starts reading as soon as the main content is there, without waiting for the end of the page", async () => {
+  it("waits for the document to arrive completely, then reads the settled main text", async () => {
+    const pieces = await host.read(ANNA, TAB, { addresses: [page("/pieces")], what: "text" });
+    expect(pieces.ok).toBe(true);
+    if (!pieces.ok) return;
+    expect(pieces.pages[0]?.text).toContain("Ghost lamp");
+    expect(pieces.pages[0]?.text).toContain("The end");
+
     const began = Date.now();
-    const result = await host.read(ANNA, TAB, { addresses: [page("/pieces")], what: "text" });
+    const late = await host.read(ANNA, TAB, { addresses: [page("/late-content")], what: "text" });
+    expect(late.ok).toBe(true);
+    if (!late.ok) return;
+    expect(late.pages[0]?.text).toContain("Late article");
+    expect(Date.now() - began).toBeGreaterThanOrEqual(600);
+
+    const endlessBegan = Date.now();
+    const endless = await host.read(ANNA, TAB, { addresses: [page("/endless")], what: "text" });
+    expect(endless.ok).toBe(true);
+    if (!endless.ok) return;
+    expect(endless.pages[0]?.text).toContain("Changing");
+    expect(Date.now() - endlessBegan).toBeGreaterThanOrEqual(2_500);
+    expect(Date.now() - endlessBegan).toBeLessThan(6_000);
+  });
+
+  it("uses computed styles in the isolated world and ignores the page's script patches", async () => {
+    const result = await host.read(ANNA, TAB, { addresses: [page("/hidden-style")], what: "text" });
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    expect(result.pages[0]?.text).toContain("Ghost lamp");
-    expect(Date.now() - began).toBeLessThan(2_000);
+    const text = result.pages[0]?.text ?? "";
+    expect(text).toContain("Visible heading");
+    expect(text).toContain("Real visible text.");
+    for (const secret of ["GONE-CLASS-SECRET", "GONE-WRAPPER-SECRET", "INVISIBLE-SECRET", "TRANSPARENT-SECRET", "OFFSCREEN-SECRET", "ZERO-SECRET", "TINY-SECRET", "SR-ONLY-SECRET", "PATCHED"]) {
+      expect(text).not.toContain(secret);
+    }
+  });
+
+  it("names a block with the HTTP status and keeps the text that is there", async () => {
+    const result = await host.read(ANNA, TAB, { addresses: [page("/forbidden")], what: "text" });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.pages[0]?.challenge).toMatchObject({ kind: "blocked" });
+    expect(result.pages[0]?.text).toContain("Blocked article");
+    expect(result.pages[0]?.text).toContain("real content");
+  });
+
+  it("adds visible price lines for a product without structured data", async () => {
+    const result = await host.read(ANNA, TAB, { addresses: [page("/de-shop")], what: "product" });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.pages[0]?.products).toEqual([{}]);
+    expect(result.pages[0]?.seenPrices?.join(" ")).toContain("49,95€");
+    expect(result.pages[0]?.text).toBeUndefined();
+  });
+
+  it("reads /big as text quickly", async () => {
+    const began = Date.now();
+    const result = await host.read(ANNA, TAB, { addresses: [page("/big")], what: "text" });
+    const took = Date.now() - began;
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.pages[0]?.text).toContain("Lamp 259");
+    console.log(`big Chrome: ${took} ms`);
+    await go("/big");
+    const currentBegan = Date.now();
+    const current = await host.read(ANNA, TAB, { what: "text" });
+    const currentTook = Date.now() - currentBegan;
+    console.log(`big Chrome current: ${currentTook} ms`);
+    expect(currentTook).toBeLessThan(150);
+    expect(current.ok).toBe(true);
+    if (!current.ok) return;
+    expect(current.pages[0]?.text).toContain("Lamp 259");
   });
 
   it("closes a browser that it started", async () => {

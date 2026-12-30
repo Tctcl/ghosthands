@@ -112,7 +112,7 @@ export const BROWSER_TOOLS: readonly Tool[] = Object.entries(schemas).map(([name
     name,
     description: DESCRIPTIONS[name as keyof typeof schemas],
     inputSchema: json as Tool["inputSchema"],
-    ...(name === "browser_look" || name === "browser_log" || name === "browser_read" ? { annotations: { readOnlyHint: true } } : {}),
+    ...(name === "browser_look" || name === "browser_log" ? { annotations: { readOnlyHint: true } } : {}),
   };
 });
 

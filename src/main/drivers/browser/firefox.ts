@@ -3,7 +3,7 @@ import { z } from "zod";
 import { pageNodeSchema, pageViewSchema, type HandedTab, type PageAsk, type PageNode, type PageView } from "../../../shared/extension-protocol.js";
 import type { ReadBatch, ReadPage, ReadResult, ReadWhat } from "../../../shared/extract/types.js";
 import type { Point, Size } from "../../../shared/geometry.js";
-import type { Action, ActionBatch, ActResult, Observation, ObserveRequest, Session, Step, StepResult } from "../contract.js";
+import { ReadStepStopped, type Action, type ActionBatch, type ActResult, type Observation, type ObserveRequest, type Session, type Step, type StepResult } from "../contract.js";
 import { refusedAddress, shortAddress, siteOf } from "./address.js";
 import { KEY_NAMES, parseKey } from "./keys.js";
 import { ADDRESS_MS, Early, missingText, NAMED_MS, pickNamed, severalText, STAYED } from "./named.js";
@@ -93,23 +93,33 @@ export class FirefoxSession implements Session {
     const find = batch.find;
     const targets: (string | undefined)[] = batch.addresses !== undefined && batch.addresses.length > 0 ? [...batch.addresses] : [undefined];
     const pages: ReadPage[] = [];
-    const record = (page: ReadPage): void => {
+    let stopped: string | undefined;
+    let stopAfterRecord = false;
+    const record = async (page: ReadPage): Promise<void> => {
+      const index = pages.length;
       pages.push(page);
-      batch.onResult?.(pages.length - 1, page);
+      const decision = await batch.onResult?.(index, page);
+      if (decision !== undefined) {
+        if (decision.page !== undefined) pages[index] = decision.page;
+        if (decision.stop !== undefined) {
+          stopped = decision.stop;
+          stopAfterRecord = true;
+        }
+      }
     };
     for (let index = 0; index < targets.length; index += 1) {
-      if (signal.aborted) break;
+      if (signal.aborted || stopAfterRecord) break;
       const target = targets[index];
       let readAt = new Date().toISOString();
       if (!this.connected()) {
-        record(failedPage(target, readAt, "The connection to Firefox is gone.", what));
+        await record(failedPage(target, readAt, "The connection to Firefox is gone.", what));
         continue;
       }
       try {
         if (target === undefined) {
           const now = await this.state();
           if (now.address === "" || now.address === "about:blank") {
-            record(failedPage(undefined, readAt, "There is no page to read. Give an address.", what));
+            await record(failedPage(undefined, readAt, "There is no page to read. Give an address.", what));
             continue;
           }
           const scope = siteOf(now.address);
@@ -117,28 +127,28 @@ export class FirefoxSession implements Session {
           if (signal.aborted) break;
           const extracted = await this.extract(what, find);
           readAt = new Date().toISOString();
-          record(pageFromExtraction(extracted, what, readAt));
+          await record(pageFromExtraction(extracted, what, readAt));
           continue;
         }
         const refused = refusedAddress(target, true);
         if (refused !== undefined) {
-          record(failedPage(target, readAt, refused, what));
+          await record(failedPage(target, readAt, refused, what));
           continue;
         }
         const scope = siteOf(target);
         if (scope === undefined) {
-          record(failedPage(target, readAt, "Only http and https pages can be read.", what));
+          await record(failedPage(target, readAt, "Only http and https pages can be read.", what));
           continue;
         }
         await batch.onStep({ index, address: target, scope });
         if (signal.aborted) break;
         if (!this.connected()) {
-          record(failedPage(target, readAt, "The connection to Firefox is gone.", what));
+          await record(failedPage(target, readAt, "The connection to Firefox is gone.", what));
           continue;
         }
         const before = await this.state().catch(() => undefined);
         if (before === undefined) {
-          record(failedPage(target, readAt, "The page isn't there any more. Look again.", what));
+          await record(failedPage(target, readAt, "The page isn't there any more. Look again.", what));
           continue;
         }
         await this.tab.go(target);
@@ -147,30 +157,36 @@ export class FirefoxSession implements Session {
         if (left === "no") {
           const now = await this.state().catch(() => undefined);
           if (now === undefined || now.document === before.document) {
-            record(failedPage(target, readAt, "The page didn't load in time.", what));
+            await record(failedPage(target, readAt, "The page didn't load in time.", what));
             continue;
           }
         }
         const extracted = await this.extract(what, find);
         readAt = new Date().toISOString();
-        record(pageFromExtraction(extracted, what, readAt, target));
+        await record(pageFromExtraction(extracted, what, readAt, target));
       } catch (error) {
         if (signal.aborted) break;
+        if (error instanceof ReadStepStopped) {
+          if (error.page !== undefined) await record(error.page);
+          else await record(failedPage(target, readAt, error.message, what));
+          stopped = error.message;
+          break;
+        }
         const message = error instanceof Error ? error.message : String(error);
         if (/isn't valid|not valid|page request|isn't connected any more/iu.test(message)) {
           throw new Error("This Firefox extension is older than Ghosthands, or the connection dropped. Reload the extension in Firefox and try again.", { cause: error });
         }
-        record(failedPage(target, readAt, message, what));
+        await record(failedPage(target, readAt, message, what));
         if (error instanceof ConnectionLost) {
           for (let rest = index + 1; rest < targets.length; rest += 1) {
             const next = targets[rest];
-            if (next !== undefined) record(failedPage(next, new Date().toISOString(), "The connection to Firefox is gone.", what));
+            if (next !== undefined) await record(failedPage(next, new Date().toISOString(), "The connection to Firefox is gone.", what));
           }
           break;
         }
       }
     }
-    return { pages };
+    return { pages, ...(stopped === undefined ? {} : { stopped }) };
   }
 
   private async extract(what: ReadWhat, find: string | undefined): Promise<ReturnType<typeof parseExtracted>> {
