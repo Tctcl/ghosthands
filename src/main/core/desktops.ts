@@ -574,7 +574,10 @@ export class Desktops {
     if (entry.phase !== "ended") return;
     const sent = this.sending.get(entry.id);
     this.sending.delete(entry.id);
-    if (sent !== undefined) this.deps.hub.noteDesktop(sent.agent, sent.app, entry.outcome === "done" ? sent.action : `${sent.action} (${entry.outcome})`, entry.outcome === "done");
+    if (sent !== undefined) {
+      const name = this.panels.get(sent.app)?.app.name ?? sent.app;
+      this.deps.hub.noteDesktop(sent.agent, sent.app, entry.outcome === "done" ? sent.action : `${sent.action} (${entry.outcome})`, entry.outcome === "done", name);
+    }
   }
 }
 

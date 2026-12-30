@@ -1,5 +1,6 @@
 import type { AgentAction, AgentsState } from "../../shared/agents.js";
 import { isOwnBrowser, sessionNameSchema, type BrowserInput, type BrowsersEvent, type BrowserTab, type DialogQuestion, type OpenBrowser, type PageDialog, type SavedSession } from "../../shared/browsers.js";
+import { browserLabel, shortSiteName } from "../../shared/browser-label.js";
 import type { ReadRequest, ReadResult } from "../../shared/extract/types.js";
 import { HOLD_MS } from "../../shared/control.js";
 import type { RiskyKind } from "../../shared/levels.js";
@@ -116,7 +117,9 @@ export class Browsers {
   private readonly shown = new Map<string, Set<number>>();
   private readonly streams = new Map<string, StopStream>();
   private readonly pausedAgents = new Set<string>();
-  private readonly sending = new Map<string, { readonly agent: AgentSession; readonly id: string; readonly action: string }>();
+  private readonly sending = new Map<string, { readonly agent: AgentSession; readonly id: string; readonly action: string; readonly site?: string }>();
+  /** The website each action that is about to be sent belongs to. */
+  private readonly sendingSites = new Map<string, string | undefined>();
   private readonly yours = new Map<string, Yours>();
   /** The user's input runs in order, also when a paste takes a moment. */
   private readonly queues = new Map<string, Promise<void>>();
@@ -956,6 +959,7 @@ export class Browsers {
     const place = this.addressOf(target.id);
     if (place === undefined) this.placeBefore.delete(target.id);
     else this.placeBefore.set(target.id, place);
+    this.sendingSites.set(target.id, step.scope);
     const session = this.sessionOf(agent.id, target.id);
     if (session === undefined) return;
     const label = labelOf(action);
@@ -980,14 +984,29 @@ export class Browsers {
         .map(([, value]) => value.session)
         .find((other) => other.nickname === entry.agent);
       const agent = normal ?? macro;
-      if (agent !== undefined) this.sending.set(entry.id, { agent, id: entry.target, action: entry.action });
+      if (agent !== undefined) {
+        const site = this.sendingSites.get(entry.target) ?? this.owners.get(entry.target)?.browser.site;
+        this.sendingSites.delete(entry.target);
+        this.sending.set(entry.id, { agent, id: entry.target, action: entry.action, ...(site === undefined ? {} : { site }) });
+      }
     }
     if (entry.phase !== "ended") return;
     const sent = this.sending.get(entry.id);
     this.sending.delete(entry.id);
     if (sent === undefined) return;
     const summary = entry.outcome === "done" ? sent.action : `${sent.action} (${entry.outcome})`;
-    this.deps.hub.noteBrowser(sent.agent, sent.id, summary, entry.outcome === "done");
+    const browser = this.owners.get(sent.id)?.browser;
+    const label =
+      browser === undefined
+        ? sent.site === undefined
+          ? undefined
+          : shortSiteName(sent.site)
+        : browserLabel(
+            { ...browser, ...(sent.site === undefined ? {} : { site: sent.site, tabs: [] }) },
+            this.list(),
+          ).display;
+    if (label === undefined) this.deps.hub.noteBrowser(sent.agent, sent.id, summary, entry.outcome === "done");
+    else this.deps.hub.noteBrowser(sent.agent, sent.id, summary, entry.outcome === "done", label);
   }
 }
 

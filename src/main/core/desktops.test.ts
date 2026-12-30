@@ -78,6 +78,7 @@ function setup(answers: { app?: "allow" | "deny" | "pending"; click?: "allow" | 
   const log: string[] = [];
   const events: AppsEvent[] = [];
   const drawn: AgentAction[] = [];
+  const noted: Array<{ readonly app: string; readonly name?: string }> = [];
   let time = 0;
   const desktops = new Desktops({
     driver: new DesktopDriver(() => fake.helper, () => ({ exe: "C:\\Ghosthands.exe", pids: new Set([1]) })),
@@ -93,7 +94,7 @@ function setup(answers: { app?: "allow" | "deny" | "pending"; click?: "allow" | 
         clicks.push(`${kind} ${label}`);
         return answers.click ?? "deny";
       },
-      noteDesktop: () => undefined,
+      noteDesktop: (_agent, app, _summary, _ok, name) => void noted.push({ app, ...(name === undefined ? {} : { name }) }),
     },
     appendLog: (line) => void log.push(line),
     draw: (action) => void drawn.push(action),
@@ -105,7 +106,7 @@ function setup(answers: { app?: "allow" | "deny" | "pending"; click?: "allow" | 
     now: () => time,
   });
   running = desktops;
-  return { fake, desktops, asked, clicks, log, events, drawn, pass: (ms: number) => void (time += ms) };
+  return { fake, desktops, asked, clicks, log, events, drawn, noted, pass: (ms: number) => void (time += ms) };
 }
 const agent = (name: string): AgentSession => Object.assign(createSession(name), { nickname: name });
 
@@ -146,6 +147,20 @@ describe("Desktops", () => {
     fake.windows = [];
     await vi.waitFor(() => expect(kinds().at(-1)).toBe("closed"));
     expect(desktops.list()).toEqual([]);
+  });
+
+  it("keeps the program's name in activity entries after its window title changes", async () => {
+    const { fake, desktops, noted } = setup();
+    const anna = agent("anna");
+    await desktops.apps(anna);
+    const seen = await desktops.look(anna, "app-1");
+    await desktops.act(anna, "app-1", seen.stateId, [{ do: "click", element: 2 }]);
+    expect(noted[0]).toEqual({ app: "app-1", name: "notes" });
+    fake.windows = [window({ title: "Saved notes" })];
+    await vi.waitFor(() => expect(desktops.list()[0]?.title).toBe("Saved notes"));
+    const again = await desktops.look(anna, "app-1", { all: true });
+    await desktops.act(anna, "app-1", again.stateId, [{ do: "click", element: 2 }]);
+    expect(noted[1]).toEqual({ app: "app-1", name: "notes" });
   });
 
   it("tells the window where the agent's cursor is, with the app's id, so a panel can show it", async () => {

@@ -701,6 +701,39 @@ export interface GridArea {
   readonly height: number;
 }
 
+/** A rectangle in the grid's own pixels, from its top left corner. */
+export interface GridRect {
+  readonly left: number;
+  readonly top: number;
+  readonly right: number;
+  readonly bottom: number;
+}
+
+/**
+ * The strip a grid must keep free at its bottom so no panel lies under a floating control in the corner.
+ * The height is measured from the grid's bottom up to the control's top, and zero when no panel overlaps it.
+ */
+export function gridBottomReserve(
+  panels: readonly Pick<CanvasPanel, "rect">[],
+  grid: GridSize,
+  area: GridArea,
+  gapX: number,
+  gapY: number,
+  control: GridRect,
+): number {
+  if (panels.length === 0) return 0;
+  const cell = gridCellSize(area, grid, gapX, gapY);
+  const covered = panels.some(({ rect }) => {
+    const left = rect.x * (cell.cellWidth + gapX);
+    const right = left + rect.w * cell.cellWidth + Math.max(0, rect.w - 1) * gapX;
+    const top = rect.y * (cell.cellHeight + gapY);
+    const bottom = top + rect.h * cell.cellHeight + Math.max(0, rect.h - 1) * gapY;
+    return left < control.right && right > control.left && top < control.bottom && bottom > control.top;
+  });
+  if (!covered) return 0;
+  return Math.min(area.height, Math.max(0, Math.ceil(area.height - control.top)));
+}
+
 /** The size of one grid cell in pixels, from the area the grid fills and the gaps between cells. */
 export function gridCellSize(area: GridArea, grid: GridSize, gapX: number, gapY: number): GridCellSize {
   const cols = Math.max(1, grid.cols);

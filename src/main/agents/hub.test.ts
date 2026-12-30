@@ -501,6 +501,17 @@ describe("AgentHub", () => {
     await expect(hub.tap(agent, undefined, { x: 1, y: 1 })).resolves.toBeDefined();
   });
 
+  it("keeps the website or program in each activity entry it was made on", () => {
+    const { hub, agent, events } = setup();
+    hub.noteBrowser(agent, "browser-1", "goto https://bing.com/search", true, "bing.com");
+    hub.noteDesktop(agent, "app-1", "Click button Save", true, "notepad");
+    const entries = events.filter((event) => event.kind === "activity").map((event) => event.entry);
+    expect(entries).toMatchObject([
+      { serial: "browser-1", deviceName: "bing.com" },
+      { deviceName: "notepad", tool: "desktop_act" },
+    ]);
+  });
+
   it("asks for a serial when several devices are ready", async () => {
     const { hub, agent } = setup({ devices: `${DEVICES}SERIAL2  device model:Pixel_9\n` });
     await expect(hub.tap(agent, undefined, { x: 1, y: 1 })).rejects.toThrow(/Several devices.*Pass a serial/);

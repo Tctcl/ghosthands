@@ -4814,9 +4814,9 @@ export class AgentHub {
     });
   }
 
-  noteDesktop(agent: AgentSession, app: string, summary: string, ok: boolean): void {
+  noteDesktop(agent: AgentSession, app: string, summary: string, ok: boolean, deviceName?: string): void {
     this.lastOther.set(agent, { name: app, tool: "desktop_act" });
-    this.record(agent, { serial: DESKTOP_SERIAL, state: "device", model: app }, "desktop_act", summary, ok);
+    this.record(agent, { serial: DESKTOP_SERIAL, state: "device", model: deviceName ?? app }, "desktop_act", summary, ok);
   }
 
   /** Asks before files of this computer go to a website. Counts as posting something. */
@@ -4831,9 +4831,9 @@ export class AgentHub {
     });
   }
 
-  noteBrowser(agent: AgentSession, browser: string, summary: string, ok: boolean): void {
+  noteBrowser(agent: AgentSession, browser: string, summary: string, ok: boolean, deviceName?: string): void {
     this.lastOther.set(agent, { name: browser, tool: "browser_act" });
-    this.record(agent, { serial: browser, state: "device", model: browser }, "browser_act", summary, ok);
+    this.record(agent, { serial: browser, state: "device", model: deviceName ?? browser }, "browser_act", summary, ok);
   }
 
   /** Closes a question whose agent is gone. */

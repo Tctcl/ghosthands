@@ -201,12 +201,9 @@ export function App() {
   const sessionRail = useSessionRail();
   const roomRef = useRef(room);
   const devicesRef = useRef(devices);
-  // The activity list still names a browser or app by what it showed last after it is closed.
-  const lastNames = useRef(new Map<string, string>());
   useEffect(() => {
     roomRef.current = room;
     devicesRef.current = devices;
-    for (const item of sessionRail) lastNames.current.set(item.deviceKey, item.name);
   });
   const deviceLooks = useDeviceLooks();
   const looks = deviceLooks.looks;
@@ -1247,7 +1244,6 @@ export function App() {
                 ? defaultDeviceLook(serial, fallbackName, "android")
                 : resolveDeviceLook(device, looks);
             }}
-            labelFor={(serial) => sessionRail.find((item) => item.deviceKey === serial)?.name ?? lastNames.current.get(serial)}
           />
         </ErrorBoundary>
       )}

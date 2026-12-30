@@ -59,6 +59,16 @@ describe("the activity list", () => {
     expect(html).not.toContain(">Browser 1<");
   });
 
+  it("keeps the website each entry was made on when later entries are on another site", () => {
+    const html = render([
+      entry({ serial: "browser-1", deviceName: "bing.com", tool: "browser_act", summary: "goto https://bing.com/search", time: "2026-12-21T09:41:06.000Z" }),
+      entry({ serial: "browser-1", deviceName: "idealo.de", tool: "browser_act", summary: "goto https://idealo.de", time: "2026-12-21T09:41:04.000Z" }),
+    ]);
+    expect(html).toContain(">bing.com<");
+    expect(html).toContain(">idealo.de<");
+    expect(html).toContain("Open bing.com/search");
+  });
+
   it("groups several page reads into one row with short sites and full addresses in the tooltip", () => {
     const html = render([
       entry({ serial: "browser-1", deviceName: "Browser 1", tool: "browser_act", summary: "read https://www.example.com/a", time: "2026-12-21T09:41:05.000Z" }),
