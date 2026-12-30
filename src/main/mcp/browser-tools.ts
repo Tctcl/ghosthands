@@ -9,11 +9,11 @@ import { MAX_ACTIONS, type Action, type Observation } from "../drivers/contract.
 import type { HostActResult } from "../drivers/host.js";
 
 const id = z.string().regex(/^browser-[1-9]$/).describe("From browser_open, such as browser-1.");
-const element = z.number().int().positive().describe("The number from the list.");
-const named = z.union([element, z.string().min(1).max(200)]).describe("The number from the list, or its name or a clear part of it, also for something on a page that comes later in this call.");
-const expect = z.literal("navigation").optional().describe("Set it when this leads to another page and you want to go on there.");
-const again = z.boolean().optional().describe("true only when you mean to send the same form with the same content again on purpose.");
-const tab = z.number().int().positive().describe("The number from the list of tabs.");
+const element = z.number().int().positive().describe("From the list.");
+const named = z.union([element, z.string().min(1).max(200)]).describe("Number from the list, or a name on a page this call leads to.");
+const expect = z.literal("navigation").optional().describe("Set when this step leads to another page to act on.");
+const again = z.boolean().optional().describe("true only to send the same form and content again.");
+const tab = z.number().int().positive().describe("From the tabs list.");
 const address = z.string().max(4_000);
 const action = z.discriminatedUnion("do", [
   z.object({ do: z.literal("click"), element: named, expect, again }).strict(),
@@ -22,7 +22,7 @@ const action = z.discriminatedUnion("do", [
   z
     .object({ do: z.literal("upload"), element, files: z.array(z.string().min(1).max(1_000)).min(1).max(MAX_UPLOADS).describe("Full paths. The user is asked."), expect })
     .strict()
-    .describe("Gives files to the element that asks for them."),
+    .describe("Gives files to an upload field."),
   z.object({ do: z.literal("press"), key: z.string().min(1).max(30), expect, again }).strict(),
   z
     .object({
@@ -35,7 +35,7 @@ const action = z.discriminatedUnion("do", [
   z.object({ do: z.literal("goto"), address, expect }).strict(),
   z.object({ do: z.literal("back"), expect }).strict(),
   z.object({ do: z.literal("wait_for"), text: z.string().min(1).max(300), timeoutMs: z.number().int().min(0).max(30_000).default(10_000), expect }).strict(),
-  z.object({ do: z.enum(["tab", "close_tab"]), tab }).strict().describe("Goes to another tab, or closes one. The last step of a call."),
+  z.object({ do: z.enum(["tab", "close_tab"]), tab }).strict().describe("Switches or closes a tab. Last step."),
   z
     .object({
       do: z.literal("answer"),
@@ -52,7 +52,7 @@ const schemas = {
       session: sessionChoiceSchema
         .optional()
         .describe(
-          'Leave it out for an empty browser that forgets everything. A name such as "work" is a saved session: it keeps its sign-ins for next time and is created if there is none. "chrome", "edge" or "firefox" is a tab in the user\'s own browser, with their sign-ins: a new one with an address, else the one they handed over.',
+          'Leave it out for an empty browser that forgets everything, or name a saved session such as "work" that keeps sign-ins. "chrome", "edge" or "firefox" uses a tab in the user\'s own browser: a new one with an address, else the one they handed over.',
         ),
     }).strict(),
   browser_look: z
@@ -76,14 +76,14 @@ const schemas = {
 } as const;
 
 const DESCRIPTIONS: Record<keyof typeof schemas, string> = {
-  browser_open: "Opens a browser of your own at this address: an empty one, a saved session when the task needs a sign-in, or a tab in the user's own browser. The user watches it, and can sign in there themselves. Returns its id, its state and what is on the page.",
-  browser_look:
-    "Lists what is on the page, numbered. Not needed after browser_open or browser_act: their answers already show it. For something on a long page use find.",
+  browser_open:
+    "Opens a browser of your own at an address: empty, a saved session for a sign-in, or a tab in the user's own browser. The user watches it and can sign in there themselves. Returns its id, state and page.",
+  browser_look: "Lists the page, numbered. browser_open and browser_act already show it. Use find on a long page.",
   browser_log:
-    "Reads the page's console messages or its network requests for the current page in the front tab. Never headers, cookies or bodies; query values are replaced by …. The newest lines are kept and older ones are counted as left out. Use find to narrow them.",
+    "Reads the front tab's console or network requests. Never headers, cookies or bodies; query values are hidden. Keeps the newest lines and counts older ones. Use find to narrow them.",
   browser_act:
-    `Does up to 20 actions in order, with the numbers and the state of your last look. Put every step you can already see into one call, up to and including the click that saves or sends: [{"do":"fill","element":4,"text":"Paris"},{"do":"click","element":6},{"do":"click","element":7,"expect":"navigation"}]. When you know what the next page has, go on there in the same call with names in place of numbers: {"do":"click","element":"Add to cart"}. It waits for it and never guesses between several. Stops at the first that doesn't work. Returns the new state and what changed. Trust that answer: "done" means it happened, so don't look or take a picture to check, and don't repeat it. When the page shows what was asked for, you are finished. If a click or Enter is refused because the same form was already sent with the same content, look at the page before sending it again; to send it once more on purpose, repeat that step with "again": true.`,
-  browser_close: "Closes the browser. Deletes everything in it, unless it is a saved session. A tab the user handed over stays open and is theirs again.",
+    `Does up to 20 actions in order from your last look. Put every step you can see into one call, up to the click that saves or sends: [{"do":"fill","element":4,"text":"Paris"},{"do":"click","element":6,"expect":"navigation"},{"do":"click","element":"Add to cart"}]. On a page that a step leads to, use names instead of numbers; it waits for them and never guesses between several. Stops at the first failure. Returns the new state and changes: trust "done" and don't look or repeat it. When the page shows what was asked for, you are finished. If a repeated form is refused, look first or add "again": true.`,
+  browser_close: "Closes the browser and deletes its data, unless it is a saved session. A handed-over tab stays open.",
 };
 
 export const BROWSER_TOOLS: readonly Tool[] = Object.entries(schemas).map(([name, schema]) => {

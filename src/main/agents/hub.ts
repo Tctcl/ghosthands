@@ -182,6 +182,8 @@ import type { DriverHelper, DriverHelperHost } from "../helpers/driver-helper.js
 import type { HelperStore } from "../helpers/helper-store.js";
 import type { HelperRoom } from "../helpers/locked-room.js";
 import type { Helper } from "../helpers/written-helper.js";
+import { formatScope } from "../../shared/scope.js";
+import { helperSourceScope } from "../../shared/written-helpers.js";
 import { briefText, pageTitle, searchPages, type KnowledgeEntry, type KnowledgePage, type KnowledgeScope, type KnowledgeType } from "../../shared/knowledge.js";
 import type { KnowledgeStore } from "../knowledge/store.js";
 import { CHESS_MOVE, HelperManager, type HelperFiles } from "../helpers/manager.js";
@@ -3097,7 +3099,7 @@ export class AgentHub {
     agent: AgentSession,
     serial: string | undefined,
     helper: { readonly scope?: string | undefined; readonly package?: string | undefined; readonly [key: string]: unknown },
-  ): Promise<{ readonly name: string; readonly allowed: boolean }> {
+  ): Promise<{ readonly name: string; readonly allowed: boolean; readonly scope: string; readonly yolo: boolean }> {
     const where = helper.scope ?? helper.package ?? "";
     return this.actPc(
       agent,
@@ -3129,7 +3131,10 @@ export class AgentHub {
               allowed = false;
             }
           }
-          return { name: saved.helper.name, allowed };
+          const found = helperSourceScope(saved.helper);
+          const scope = found === undefined ? where : formatScope(found);
+          const yolo = allowed && store.allowed(scope)?.allowedBy === "yolo";
+          return { name: saved.helper.name, allowed, scope, yolo };
         } catch (error) {
           throw new AgentError(error instanceof Error ? error.message : String(error));
         }

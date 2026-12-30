@@ -56,7 +56,7 @@ function act(input, action) {
   return { steps: [{ click: input.elements[0].ref }, { fill: input.elements[1].ref, text: "earbuds" }] };
 }`;
 
-function setup(options: { scope?: string; allowed?: boolean; observation?: () => Observation } = {}) {
+function setup(options: { scope?: string; allowed?: boolean; observation?: () => Observation; currentScope?: string } = {}) {
   const scope = options.scope ?? "web:example.com";
   const store = new HelperStore(memoryFiles().files);
   const saved = store.propose({ scope, name: "Offers", about: "Reads offers on the website and searches them.", code: CODE }, "claude", "2026-12-30");
@@ -74,6 +74,7 @@ function setup(options: { scope?: string; allowed?: boolean; observation?: () =>
   const acted: { readonly stateId: string; readonly actions: readonly Action[] }[] = [];
   const browsers = {
     look: vi.fn<Browsers["look"]>(async () => observation),
+    helperScope: vi.fn<Browsers["helperScope"]>(async () => options.currentScope ?? "shop.example.com"),
     act: vi.fn<Browsers["act"]>(async (_agent, _id, stateId, actions) => {
       acted.push({ stateId, actions });
       return { steps: actions.map(() => ({ outcome: "done" as const })), notRun: 0, observation };
@@ -151,6 +152,21 @@ describe("browser helper tools", () => {
     const none = setup({ scope: "web:other.example" });
     await expect(none.tools.get("browser_state")?.({ browser: "browser-1" })).rejects.toThrow("There is no helper");
     expect(none.room.inputs).toEqual([]);
+  });
+
+  it("reads the page once, not once to find the scope and again to read", async () => {
+    const { tools, browsers } = setup();
+    await tools.get("browser_state")?.({ browser: "browser-1" });
+    expect(browsers.look).toHaveBeenCalledTimes(1);
+    expect(browsers.helperScope).toHaveBeenCalledTimes(1);
+    await tools.get("browser_do")?.({ browser: "browser-1", action: "search" });
+    expect(browsers.helperScope).toHaveBeenCalledTimes(2);
+  });
+
+  it("refuses when the page changed to another site between finding the helper and reading it", async () => {
+    const changed = setup({ observation: () => ({ stateId: "s1", scope: "web:evil.com", elements: [], text: "other" }) });
+    await expect(changed.tools.get("browser_state")?.({ browser: "browser-1" })).rejects.toThrow("page left example.com");
+    expect(changed.room.inputs).toEqual([]);
   });
 
   it("stops when the page leaves the helper's website", async () => {

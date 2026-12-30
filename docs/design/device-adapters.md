@@ -1,7 +1,10 @@
 # Device adapters and an engine of our own
 
-Status: **proposed**, 2026-12-28, nothing built beyond [ADR 0002](../adr/0002-device-driver-contract.md)'s
-contract and its browser driver. From a talk with Luke. An ADR comes before any of it is built.
+Status: **proposed** for the shared library and ability schema, 2026-12-28. Built so far: the
+driver contract ([ADR 0002](../adr/0002-device-driver-contract.md)) with Android, browser and
+desktop drivers; helper scopes; and the flow format, runner and run records (see [flows](flows.md)).
+Not built: the shared adapter library, own abilities, device modes and replacing scrcpy. From a
+talk with Luke. An ADR comes before the rest is built.
 
 ## The layers
 
@@ -13,7 +16,8 @@ Device adapters                 Android, browser, Switch, PC   swappable
 ```
 
 Device adapters (today: drivers) need USB, network or other programs, so they can't be locked in as
-pieces can. They come through the same repository with a stricter review.
+pieces can. They come through the same repository with a stricter review. The built drivers stay in
+`src/main/drivers`; the Android, browser and desktop ones share the contract.
 
 ## One library, thin adapters
 

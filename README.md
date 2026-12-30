@@ -7,8 +7,8 @@
 
 <h1 align="center">Ghosthands</h1>
 
-<p align="center"><strong>Your Android phone, on your PC.</strong></p>
-<p align="center">Use it with mouse and keyboard, take its camera into OBS, or let an AI agent work on it while you watch.</p>
+<p align="center"><strong>Hands for AI agents on your phone, browser and PC.</strong></p>
+<p align="center">Use your Android phone from your PC, take its camera into OBS, and let AI agents work on phones, browsers and desktop apps while you watch.</p>
 
 <p align="center">
   <a href="https://ghosthands.top/download/">Download</a> ·
@@ -31,11 +31,12 @@
 
 - **Use it.** The live screen in a window, your keyboard, copy and paste, files, extra screens.
 - **Phone as a webcam.** Front or back camera in OBS on Windows 11. Free and without a watermark.
-- **Agents you can watch.** Claude Code, Codex, OpenCode or any other MCP client. Each one asks before it touches a phone, and Ctrl+Alt+P pauses all of them. They read apps as text and learn them, so they need fewer screenshots.
-- **Yours.** Free, MIT licence, no account, no cloud. It shares how you use it only if you say yes. Works on Windows 11; the Windows 10 and Linux builds still need testers.
+- **Agents you can watch.** Claude Code, Codex, OpenCode or any other MCP client. Each one asks before it touches a phone, website or app, and Ctrl+Alt+P pauses all of them. They read screens as text and can use helpers and fast rules, so they need fewer screenshots.
+- **Yours.** Free, MIT licence, no account, no cloud. It shares how you use it only if you say yes. Phones are the tested core; browsers and desktop apps are early. Works on Windows 11; the Windows 10 and Linux builds still need testers.
 
-> **Alpha, Android only.** Things break, and the API and app change without
-> notice. See the [status](#status) and the [known issues](#known-issues).
+> **Alpha, early.** Things break, and the API and app change without notice.
+> Browser control and desktop apps are early and off by default. See the
+> [status](#status) and the [known issues](#known-issues).
 
 ## Testers wanted
 
@@ -84,9 +85,12 @@ Tested on a Pixel 7 Pro and a Nothing Phone (A059). See the [device support matr
 | **Tested** | Real app names, read from the phone | Pixel 7 Pro, 2026-12-25 |
 | **Built, not yet tested on hardware** | Writing down speech from the phone's sound or microphone, on the PC | |
 | **Built, not yet tested on hardware** | Read-only phones: agents can look, not touch | |
+| **Built, automated tests only** | Browsers: managed Chrome, Edge or Chromium with tabs, saved sessions, downloads and uploads; own Chrome, Edge or Firefox tab through the extension; page reading and website helpers | Real Chrome and Edge on Windows 11, and the real extension in headless Chrome and Firefox; not tried by hand in full |
+| **Built, automated tests only** | Desktop apps on Windows: list, read, click, type, scroll and press keys, with panels, pictures and program helpers | Unit tests with a fake helper and the native helper's Rust tests; not tried by hand |
+| **Built, automated tests only** | Helpers on websites and desktop programs, their scopes, and fast rules with rule replay for games | Unit tests; not tried by hand |
 
-Everything under **Built, not yet tested on hardware** exists in the code but has
-not been checked on a real phone or a real desktop app yet. Installers for
+Everything under **Built, not yet tested on hardware** or **Built, automated tests
+only** exists in the code but has not been checked by hand in full. Installers for
 Windows and Linux (x64) are on GitHub Releases; package manager packages come with 1.0.
 
 </details>
@@ -105,9 +109,9 @@ Windows and Linux (x64) are on GitHub Releases; package manager packages come wi
 <details>
 <summary>The features in detail</summary>
 
-- **Agents.** Press **Agent** to chat with an agent installed on your PC, or connect one from outside over MCP on `127.0.0.1` with a token. Each agent has its own cursor on the phone's screen, an activity list shows what it did, and Ctrl+Alt+P pauses them all. Tested: the MCP connection, permission prompt and pending flow on the Android emulator (2026-12-21). Built, not yet tested on hardware: the chat sidebar and cursors.
-- **Apps agents know.** Agents read an app's values and use named actions where an adapter or a helper exists, save what they learned for the next one, and write new adapters and helpers themselves. A helper runs locked away and only after you allowed its code. **Settings**, **Apps** shows all of it, and the sidebar shows what a helper does in the background. Tested on a Pixel 7 Pro (2026-12-25). [How it works](https://ghosthands.top/docs/apps/).
-- **Few tokens.** An agent gets about 20 tools when it connects, about 2,000 tokens, and asks for the rest. All tools at once would be about 25,000. Both are estimates at four characters per token. The Agents page shows what each agent used.
+- **Agents.** Press **Agent** to chat with an agent installed on your PC, or connect one from outside over MCP on `127.0.0.1` with a token. Each agent has its own cursor, an activity list shows what it did, and Ctrl+Alt+P pauses them all. They work on phones, and on browsers and desktop apps when those early features are on. Tested: the MCP connection, permission prompt and pending flow on the Android emulator (2026-12-21). Built, not yet tested on hardware: the chat sidebar and cursors.
+- **Apps agents know.** Agents read an app's values and use named actions where an adapter or a helper exists, save what they learned for the next one, and write new adapters and helpers themselves. Helpers work for Android apps, websites and desktop programs; each belongs to a scope, runs locked away and waits for your OK unless you allow helpers for YOLO agents. Adapters can use fast rules for games and replay changed rules against kept moments. **Settings**, **Apps** shows all of it, and the sidebar shows what a helper does in the background. Tested on a Pixel 7 Pro (2026-12-25) for phone helpers; website and desktop helpers are built and tested in code. [How it works](https://ghosthands.top/docs/apps/).
+- **Few tokens.** An agent starts with a short list of tools for most jobs; `more_tools` lists the rest, so every request pays for less. The Agents page shows what each agent used.
 - **The canvas.** Put screens, extra screens and cameras of several phones side by side. Rooms save the layouts. Live screen, touch, scroll, typing and clipboard are tested on a Pixel 7 Pro and the Android emulator (2026-12-21). When the phone's screen turns off, Ghosthands says so and brings the picture back; tested on a Pixel 7 Pro.
 - **Screens and input.** Live tiles, device list and status, with screens starting only when you pick a device or an agent needs one. Live screen, touch, scroll and typing are tested on a Pixel 7 Pro and the Android emulator (2026-12-21).
 - **Macros.** Record, edit and replay steps in the app, including retries, step timeouts, `wait_for_element` and `assert` checks. Agents and scripts can list, run and save macros, with the same permissions, cursor, pause and action log. Macros can be exported to and imported from JSON files, and scheduled daily or every set number of minutes on chosen devices while the app is open. Built, not yet tested on hardware.
@@ -122,14 +126,14 @@ Windows and Linux (x64) are on GitHub Releases; package manager packages come wi
 - **Video for OBS and the combined camera.** A panel's Share menu copies an address for its screen or camera, which OBS adds as a browser source. Several phones work at once, without a driver. The combined camera puts several of them in one picture, side by side, as a grid or with one in the corner, for OBS or as the webcam in other programs. Video only. Tested in OBS on Windows 11 with the Android emulator (2026-12-24); the combined camera as a webcam has not been tried yet.
 - **Read-only phones.** Mark a phone read-only in the control menu, and agents and scripts can look at its screen but not touch it, use its camera or microphone, or change its clipboard and files.
 - **Rescue and Wi-Fi.** Pair and connect over Wi-Fi, identify a phone in fastboot, rehearse the dead-screen route on an emulator twin with speech, unlock with a saved PIN, and copy files off the phone. Named tokens, always-allow permissions, QA tools and the stdio bridge are built, not yet tested on hardware.
-- **Browsers (early, off by default).** Turn it on under **Settings**, **Agents and permissions** and restart Ghosthands, or set `GHOSTHANDS_BROWSER=1`. Agents can use a browser Ghosthands starts (empty or a saved session that keeps sign-ins), with up to 8 tabs, downloads saved under Downloads/Ghosthands, and uploads after you agree. They can also use a tab in your own Chrome, Edge or Firefox through the browser extension in `extension/`, which ships with the app and isn't in a store yet: Chrome and Edge load it unpacked, and Firefox forgets it when it closes. Tested automatically on Windows 11 with real Chrome and Edge, and with the real extension in Chrome and Firefox; the newer parts have not been tried by hand. [How it works](docs/design/browser-driver.md).
-- **Desktop apps (early, off by default, Windows only).** Turn it on under **Settings**, **Agents and permissions** and restart Ghosthands, or set `GHOSTHANDS_DESKTOP=1`. Agents can list open apps, read the front window of an app you allow, and click, type, scroll and press keys there with the real mouse and keyboard. Terminals, password managers, browsers, administrator apps and Ghosthands itself are closed. The helper's source is in `native/desktop-helper/` with its own Rust tests; the app's unit tests use a fake helper, and it has not been tried by hand with the app. [How it works](docs/design/desktop-driver.md).
+- **Browsers (early, off by default).** Turn it on under **Settings**, **Agents and permissions** (or in **Connect**, **Browser**) and restart Ghosthands, or set `GHOSTHANDS_BROWSER=1`. Agents can use a browser Ghosthands starts (empty or a saved session that keeps sign-ins), with up to 8 tabs, downloads saved under Downloads/Ghosthands, and uploads after you agree. They can also use a tab in your own Chrome, Edge or Firefox through the browser extension in `extension/`, which ships with the app and isn't in a store yet: Chrome and Edge load it unpacked, and Firefox forgets it when it closes. In managed browsers and Chrome or Edge they can read the console and requests; they can read up to 10 pages in one call with `browser_read`, and use website helpers. Tested automatically on Windows 11 with real Chrome and Edge, and with the real extension in Chrome and Firefox; the newer parts have not been tried by hand. [How it works](docs/design/browser-driver.md).
+- **Desktop apps (early, off by default, Windows only).** Turn it on under **Settings**, **Agents and permissions** (or in **Connect**, **This computer**) and restart Ghosthands, or set `GHOSTHANDS_DESKTOP=1`. Agents can list open apps, read the front window of an app you allow, and click, type, scroll and press keys there with the real mouse and keyboard, or use a program's helper. Terminals, password managers, browsers, administrator apps and Ghosthands itself are closed. The helper's source is in `native/desktop-helper/` with its own Rust tests; the app's unit tests use a fake helper, and it has not been tried by hand with the app. [How it works](docs/design/desktop-driver.md).
 
 </details>
 
 ## Browser and desktop control (early)
 
-Both are off by default. Turn them on in **Settings**, **Agents and permissions** under **Browser and desktop control (early)**, then click **Restart Ghosthands**. The choices count after a restart. The desktop is Windows only.
+Both are off by default. Turn them on in **Connect**, in the **Browser** and **This computer** tabs, or in **Settings**, **Agents and permissions** under **Browser and desktop control (early)**, then click **Restart Ghosthands**. The choices count after a restart. The desktop is Windows only.
 
 After the switches, you can also use an environment variable before the app starts. `GHOSTHANDS_BROWSER=1` or `GHOSTHANDS_DESKTOP=1` turns one on, and `=0` keeps it off whatever the settings file says. When a variable decides, the switch in Settings is fixed and says why.
 
@@ -141,10 +145,10 @@ GHOSTHANDS_DESKTOP=1 pnpm dev                 # Windows only, Git Bash
 $env:GHOSTHANDS_DESKTOP=1; pnpm dev           # Windows only, PowerShell
 ```
 
-- **Browser.** Tools: `browser_open`, `browser_look`, `browser_act` and `browser_close`. Agents can use an empty browser, a saved session that keeps sign-ins, or a tab in your own Chrome, Edge or Firefox through the extension in `extension/`, paired under Settings, Agents and permissions. In Firefox a page can tell that clicks come from a program, so some websites ignore them. [How it works](docs/design/browser-driver.md).
-- **Desktop (Windows only).** Tools: `desktop_apps`, `desktop_look` and `desktop_act`. Agents use the real mouse and keyboard in an app you allow, and let go as soon as you move the mouse or type. A permission for an app covers everything that app can do. The helper's source is in `native/desktop-helper/`. [How it works](docs/design/desktop-driver.md).
+- **Browser.** Tools: `browser_open`, `browser_look`, `browser_log`, `browser_read`, `browser_act` and `browser_close`, plus `browser_state` and `browser_do` for a website's helper. `browser_read` reads up to 10 pages in one call: text, product data, links or matching parts. Agents can use an empty browser, a saved session that keeps sign-ins, or a tab in your own Chrome, Edge or Firefox through the extension in `extension/`, paired under Settings, Agents and permissions or in the Connect dialog. In Firefox a page can tell that clicks come from a program, so some websites ignore them; console, requests, dialogs, tabs and uploads don't work there. [How it works](docs/design/browser-driver.md).
+- **Desktop (Windows only).** Tools: `desktop_apps`, `desktop_look` and `desktop_act`, plus `desktop_state` and `desktop_do` for a program's helper. Agents use the real mouse and keyboard in an app you allow, and let go as soon as you move the mouse or type. A permission for an app covers everything that app can do. The helper's source is in `native/desktop-helper/`. [How it works](docs/design/desktop-driver.md).
 
-Both are early: the browser driver is tested with real Chrome and Edge, and the extension in real Chrome and Firefox. The desktop driver has unit tests with a fake helper and the helper's own Rust tests. Neither has been tried by hand in full.
+Both are early: the browser driver is tested with real Chrome and Edge, and the extension in real Chrome and Firefox, in automated tests. The desktop driver has unit tests with a fake helper and the helper's own Rust tests. Neither has been tried by hand in full.
 
 ## Planned
 
@@ -156,12 +160,14 @@ Both are early: the browser driver is tested with real Chrome and Edge, and the 
 Ghosthands runs [scrcpy](https://github.com/Genymobile/scrcpy)'s small server
 on the phone and talks to it over adb. One process owns every stream, decodes
 video with the GPU, and serves agents an [MCP](https://modelcontextprotocol.io)
-server on `localhost`. The design is in [docs/architecture.md](docs/architecture.md).
+server on `localhost`. Phones, browsers and desktop apps share one driver
+contract; the design is in [docs/architecture.md](docs/architecture.md).
 
 ## Install
 
-Ghosthands is Android only, free and open source. It is an alpha: things break and change
-without notice. Download it from [GitHub Releases](https://github.com/Tctcl/ghosthands/releases), or
+Ghosthands is free and open source. It is an alpha: things break and change
+without notice. Phones are the tested core; browser control and desktop apps are early and off
+by default. Download it from [GitHub Releases](https://github.com/Tctcl/ghosthands/releases), or
 [run it from source](#run-from-source). Packages for winget, Scoop and AUR are not published before 1.0.
 
 - **Windows (x64):** the per-user installer (you can choose the folder) or the portable zip. The winget manifest is
@@ -182,17 +188,18 @@ The Windows installers are not code signed yet, so SmartScreen may say
 **Windows protected your PC** on first run. Click **More info**, then **Run anyway**. Signing with SignPath
 Foundation is planned.
 
-Ghosthands targets the same features on Windows 10, Windows 11 and Linux (x64), but not all of them have been
-tested yet. In Camera and audio mode, the camera core is built, not yet tested on hardware: live preview, the Linux
-virtual camera through v4l2loopback and ffmpeg, and audio through VB-Cable on Windows and PipeWire virtual devices on
-Linux. The Windows virtual camera works in OBS on Windows 11. Windows 10 and other programs have not been
-tried yet. It uses a DirectShow camera filter, needs no administrator rights, and programs that only use Media
-Foundation, such as the Windows Camera app, do not see it.
+Ghosthands targets the same features on Windows 10, Windows 11 and Linux (x64), except desktop app control,
+which is Windows only and early, and not all of them have been tested yet. In Camera and audio mode, the camera
+core is built, not yet tested on hardware: live preview, the Linux virtual camera through v4l2loopback and ffmpeg,
+and audio through VB-Cable on Windows and PipeWire virtual devices on Linux. The Windows virtual camera works in
+OBS on Windows 11. Windows 10 and other programs have not been tried yet. It uses a DirectShow camera filter,
+needs no administrator rights, and programs that only use Media Foundation, such as the Windows Camera app, do
+not see it.
 
 ## Requirements
 
-- Windows 10, Windows 11 or Linux (x64).
-- An Android phone with USB debugging on, or an Android emulator. Android only; iPhone is not supported.
+- Windows 10, Windows 11 or Linux (x64). Desktop app control is Windows only and early.
+- An Android phone with USB debugging on, or an Android emulator, for phones. iPhone and iPad aren't supported. Browsers and desktop apps work without a phone.
 - `adb` (Android platform tools). Ghosthands finds it in the Android SDK
   (`ANDROID_HOME` or Android Studio's default folder) or on your `PATH`, or downloads
   Google's platform-tools into its app data folder after you accept the terms. Set

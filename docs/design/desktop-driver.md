@@ -1,13 +1,18 @@
 # Desktop driver
 
-Status: built behind `GHOSTHANDS_DESKTOP=1`, Windows only, 2026-12-30. Off by
-default. The driver is in `src/main/drivers/desktop/`, the permissions, cursor and log
-in `src/main/core/desktops.ts`, and the tools in `src/main/mcp/desktop-tools.ts`.
-Follows the [driver contract](../adr/0002-device-driver-contract.md).
+Status: built as an early feature, off by default, Windows only, 2026-12-30. The driver is
+in `src/main/drivers/desktop/`, the permissions, panels, cursor and log in
+`src/main/core/desktops.ts`, and the tools in `src/main/mcp/desktop-tools.ts` and
+`src/main/mcp/browser-helper-tools.ts`. Follows the
+[driver contract](../adr/0002-device-driver-contract.md).
 
-**Turn it on.** Set `GHOSTHANDS_DESKTOP=1` before the app starts. The flag is ignored
-on other systems: the config is true only on Windows. Agents get three tools:
-`desktop_apps`, `desktop_look` and `desktop_act`. Without the flag there are no tools.
+**Turn it on.** In **Settings**, **Agents and permissions** turn on **Desktop control
+(early)** and restart Ghosthands. `GHOSTHANDS_DESKTOP=1` turns it on before the app starts
+and `=0` keeps it off whatever the setting says; then the switch is fixed and says why. It
+only runs on Windows. Agents get `desktop_apps`, `desktop_look`, `desktop_act`, and
+`desktop_state` and `desktop_do` for an allowed program's helper (see
+[helpers everywhere](helpers-everywhere.md)). Without it there are no tools, no panels and
+the helper is not started.
 
 ## What an agent can do
 
@@ -48,6 +53,10 @@ A button whose words, or whose nearby words, look risky (paying, deleting an acc
 erasing data, posting, sending a message, changing security) asks the user for a click
 every time. Pressing Enter or Space on such a focused button counts too. The list is
 matched by words; a button without words is not found.
+
+The agent's cursor is drawn over the app window before each action, in the agent's colour
+and with its name. Apps the agent has used show as panels and in the dock, with their icon
+and picture.
 
 ## Apps agents can't use
 
@@ -108,7 +117,7 @@ without their value.
 
 ## Known limits
 
-- Windows only. The flag is ignored elsewhere.
+- Windows only. The feature is ignored elsewhere.
 - The helper binary is `ghosthands-desktop-helper.exe`, expected at
   `native/desktop-helper/target/release/` in development or under `desktop-helper/` in
   the resources of a packaged app. Its source and build instructions are in
@@ -117,16 +126,18 @@ without their value.
   Install Ghosthands again, or build native/desktop-helper."
 - The app's unit tests use a fake helper (`desktops.test.ts`); the helper has its own
   Rust tests in `native/desktop-helper`. Nothing in the repository records a hand run
-  with the real helper and a real app.
+  with the real helper and a real app, and the driver has no conformance rig of its own.
 - One target is one app with all its windows; actions go to the window in front. A
   minimised window can't be looked at. Another window of the same app coming to the
-  front stops the rest of a batch. At most 8 app targets can be open at once. There is
-  no tool to close one, so they count until their app is gone and called again, or
-  Ghosthands quits.
+  front stops the rest of a batch. The driver allows up to 200 open app targets and the
+  core can lower that. There is no tool to close one, so they count until their app is
+  gone or Ghosthands quits; closing the panel ends the session, and the next look opens
+  one again.
+- Panels show pictures of an open app while they are open, refreshed about every 400 ms.
+  The driver itself has no video stream; `desktop_look` can ask for a picture.
+- `select` and `drag` do not exist.
 - Risky buttons are found by words only. A field that hides its purpose is not found
   as secret.
-- There is no video stream: pictures come from `desktop_look` on request. `select` and
-  `drag` do not exist.
 - A click is checked right up to the moment it is sent, but the check and the OS input
   are not one atomic step. If the UI changes in between, the click can land somewhere
   else.

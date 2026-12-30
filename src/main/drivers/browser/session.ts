@@ -1273,7 +1273,7 @@ export class BrowserSession implements Session {
     try {
       if (signal.aborted) return { result: { outcome: "held" }, form: false };
       if (action.do === "wait_for") {
-        await this.allow(onStep, { index, ...this.scope() });
+        await this.allow(onStep, { index, ...this.stepScope() });
         return { result: await this.waitFor(action.text, action.timeoutMs, signal), form: false };
       }
       const first = await this.prepare(state, action);
@@ -1312,7 +1312,7 @@ export class BrowserSession implements Session {
   }
 
   /** The website an action reaches. A frame of another website is that website, so it is asked about by itself. */
-  private scope(frame: FrameInfo = this.main()): { readonly scope?: string } {
+  private stepScope(frame: FrameInfo = this.main()): { readonly scope?: string } {
     // An empty frame belongs to the page around it.
     let from: FrameInfo | undefined = frame;
     while (from !== undefined && siteOf(from.url) === undefined) from = this.frames.get(from.parentId ?? "");
@@ -1367,7 +1367,7 @@ export class BrowserSession implements Session {
         // The user may be asked now, so the time starts again.
         dialog.timer.refresh();
         return {
-          step: { ...this.scope(), dialog: publicPart(dialog) },
+          step: { ...this.stepScope(), dialog: publicPart(dialog) },
           send: async (sent) => {
             sent();
             await this.endDialog(action.accept, "agent", action.text);
@@ -1382,7 +1382,7 @@ export class BrowserSession implements Session {
         const around = namesAround(state.all, element?.ref);
         const form = key.key === "Enter" && focused !== undefined ? await this.pressForm(focused, around) : undefined;
         return {
-          step: { ...this.scope(focused?.frame), ...(element === undefined ? {} : { element }), around, ...(form === undefined ? {} : { form }) },
+          step: { ...this.stepScope(focused?.frame), ...(element === undefined ? {} : { element }), around, ...(form === undefined ? {} : { form }) },
           send: async (sent, signal) => {
             sent();
             await this.press(key, signal);
@@ -1393,7 +1393,7 @@ export class BrowserSession implements Session {
         const over = action.element === undefined ? undefined : await this.reach(state, action.element);
         const at = over?.at ?? { x: this.view.width / 2, y: this.view.height / 2 };
         return {
-          step: { ...this.scope(over?.frame), at, size: this.view, ...(action.element === undefined ? {} : { element: elementOf(this.seen(state, action.element)) }) },
+          step: { ...this.stepScope(over?.frame), at, size: this.view, ...(action.element === undefined ? {} : { element: elementOf(this.seen(state, action.element)) }) },
           send: async (sent) => {
             sent();
             await this.mouse("mouseWheel", at, { deltaX: action.by.x, deltaY: action.by.y });
@@ -1412,7 +1412,7 @@ export class BrowserSession implements Session {
         const around = namesAround(state.all, item.ref);
         const form = action.do === "click" ? await this.clickForm(item, objectId, frame, around) : undefined;
         return {
-          step: { ...this.scope(frame), at, size: this.view, element: elementOf(item), around, ...(form === undefined ? {} : { form }) },
+          step: { ...this.stepScope(frame), at, size: this.view, element: elementOf(item), around, ...(form === undefined ? {} : { form }) },
           send: async (sent, signal) => {
             sent();
             if (action.do === "select") {

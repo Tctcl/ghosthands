@@ -86,6 +86,11 @@ export class FirefoxSession implements Session {
     return this.tab.open();
   }
 
+  scope(): string | undefined {
+    const tab = this.tab.now();
+    return tab === undefined ? undefined : siteOf(tab.address);
+  }
+
   async observe(request: ObserveRequest): Promise<Observation> {
     if (request.log !== undefined) throw new Error("The console and requests can't be read in the user's Firefox. Use Chrome, Edge or a browser of your own.");
     const { view, items } = await this.read();

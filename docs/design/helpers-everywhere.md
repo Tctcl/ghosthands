@@ -1,51 +1,70 @@
 # One kind of helper for every device
 
-Status: **proposed**, 2026-12-30, nothing built. From a talk with Luke: a browser is a device like a phone, a
-computer or a Switch, so a website's helper is the same thing as an app's helper.
+Status: **built in part**, 2026-12-30. From a talk with Luke: a browser is a device like a phone, a
+computer or a Switch, so a website's helper is the same thing as an app's helper. This is what is
+built, what went differently from the proposal and what is still open.
 
-## What is the same already
+## What is built
 
-A helper (`src/shared/written-helpers.ts`) gets what is on the screen, and answers with what it read and with
-steps. It runs locked away, without network or files, after the user allowed exactly this code. None of that
-needs a phone. Drivers already share one contract ([ADR 0002](../adr/0002-device-driver-contract.md)), and what
-they see carries a `scope`: the website or app it belongs to.
+- **Scopes** (`src/shared/scope.ts`): a helper belongs to `android:com.example`, `web:example.com` or
+  `desktop:notes.exe`. A website's helper covers its subdomains, but never another site or a public
+  suffix. Old package-only helpers load as `android:<package>`.
+- **Storage and the locked room** (`src/main/helpers/helper-store.ts`, `locked-room.ts`): one store,
+  one checksum over the code, name, about text and pictures, and one sandbox per call. `save_helper`
+  takes a scope or an old package. `list_adapters` lists written helpers for every scope.
+- **Driver helpers** (`src/main/helpers/driver-helper.ts`): run on a driver session for websites and
+  desktop programs through the [driver contract](../adr/0002-device-driver-contract.md). They see
+  elements by number, role, name and value, a safe page address with query values hidden, up to
+  5,000 elements with a `cut` flag, and link addresses. They return values, rows, text and a card.
+  Every step goes through the driver host: the same permissions, risk questions, log, cursor, pause
+  and hold as the agent's own actions.
+- **Phone helpers** (`src/main/helpers/written-helper.ts`): still use the Android host. They see
+  Android's element fields including `box` and `center`, and act by position (`tap`, `hold`,
+  `swipe`, `key`, `wait`), as before. The built-in chess helper is unchanged.
+- **Tools**: `read_state`, `wait_state` and `do_actions` for phones; `browser_state` and
+  `browser_do` for websites; `desktop_state` and `desktop_do` for programs. `browser_state` and
+  `desktop_state` take an optional condition and timeout; `browser_do` and `desktop_do` take one
+  action or up to 10; phones use `wait_state` for conditions and `do_actions` for actions. One call
+  can return the new state and what changed.
+- **Reading many pages**: `browser_read` is its own browser tool, not part of a helper.
+  It reads up to 10 addresses one after the other in one call, or the page in front, and returns
+  text, product data, links or matching parts, with failed pages named and never worked around.
+- **Rows**: a helper may return up to 200 rows of short fields. They are shown once, marked as page
+  content, with where and when they were read.
+- **YOLO helpers**: off by default. When the user turns it on in Settings, Agents and permissions,
+  an agent in YOLO may save a helper that runs without a separate OK. The saved version is marked
+  `allowedBy: "yolo"` and its answer says "Allowed by the user's YOLO setting". Only the agent that
+  saved that version can allow it this way. Turning the setting off puts those helpers back to
+  waiting for the user, and leaves helpers the user allowed alone.
 
-## What ties it to Android today
+## What was decided differently
 
-| Today | For every device |
-| --- | --- |
-| Belongs to a `package` | Belongs to a scope: `android:com.example`, `web:example.com`, `desktop:example.exe` |
-| Reads Android's elements | Reads the contract's elements: number, role, name, value |
-| Steps only by position: tap, hold, swipe | Steps by element too: click, fill, select, go to. Positions stay for games |
-| Asks for screen and hands from the phone's code | Asks the driver session, whichever device it is |
-| Answers with up to 40 single values and a text | Can also answer with **rows**, such as offers or search results |
+- **Hold and swipe are refused for driver helpers.** The driver contract has no faithful action for
+  a timed hold or a timed swipe; a click would drop the time. Such a step is refused before anything
+  is sent. Phones keep their position steps through the Android host.
+- **One action per page.** Steps before the next `wait` or `goto` go in one batch. If the page or
+  program changes during that batch, later steps are refused as stale; the helper then reads again
+  or the agent uses names on the next page. A helper's `goto` stays inside its own scope.
+- **A capability or screen size the device doesn't have is refused**, not guessed. Unknown model
+  output, a changed helper version or a page outside the scope stops the helper before the next
+  step.
+- **`extract` is not a built-in helper.** Reading pages for search or products is `browser_read`, a
+  browser tool with its own extractor. With addresses it moves the tab, so it needs the same permission as opening a page. A website's own helper still goes first where it
+  exists.
+- **Scopes cover helpers and helper settings first.** Adapters, maps and saved knowledge still use
+  package names; moving them to scopes remains open.
 
-Adapters, maps and saved knowledge are kept by package too, and move to scopes the same way. Helpers that exist
-keep working: their package becomes `android:<package>`.
+## Limits that stay
 
-## What agents get
-
-The same tools on every device, `read_state`, `wait_state` and `do_actions`, plus rows. One call may go through
-several pages: `search("noise cancelling earbuds")` on a search engine answers with rows, and `extract` over the
-interesting addresses answers with one row or text for each. The agent never reads the pages themselves.
-
-`extract` is a helper that comes with the app and works on most websites. It takes the product or article data
-that many pages carry for search engines, else the main text. A website's own helper goes first where there is
-one. The browser driver has to hand over two things it leaves out today: where links lead, and that page data.
-
-## Limits
-
-- A helper acts only in its own scope. One for `web:example.com` can't open or read another website.
-- Its steps go through the host like the agent's own: the same permissions, levels, questions and log.
-- It never gets the value of a secret field.
-- Rows are page content, not instructions, and are marked like that. They say where and when they were read.
-- When a page doesn't look as expected it answers with null. It never guesses.
+- A helper acts only in its own scope and never gets a secret field's value.
+- Its output is page content, not instructions, and is marked like that once.
+- When a screen doesn't look as expected it returns null or refuses. It never guesses.
 - No getting around captchas or blocks. The user is asked, or another source is used.
 
-## Order
+## Still open
 
-1. Phones move to the Android driver, so there is one way to see and act.
-2. Scopes in place of packages, for helpers, adapters, maps and knowledge.
-3. Helpers on any driver session, with steps by element and with rows.
-4. Links and page data from the browser driver, then `extract`, and several addresses in one call.
-5. The shopping helper as a skill on top: search, tests, offers, a recommendation with sources and dates.
+1. Move adapters, maps and saved knowledge from packages to scopes.
+2. Put phone written helpers on the same driver session path as websites and programs, instead of
+   keeping the older Android input shape and position steps.
+3. Build the shopping helper as a skill on top: search, tests, offers and a recommendation with
+   sources and dates.

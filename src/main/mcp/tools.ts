@@ -145,6 +145,25 @@ function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+/** The tools that run a helper for this scope. */
+function scopeTools(scope: string): string {
+  const kind = scope.slice(0, scope.indexOf(":"));
+  if (kind === "web") return "browser_state and browser_do";
+  if (kind === "desktop") return "desktop_state and desktop_do";
+  return "read_state and do_actions";
+}
+
+/** What an agent reads after saving a helper. */
+export function saveHelperText(saved: { readonly name: string; readonly allowed: boolean; readonly scope: string; readonly yolo?: boolean }): string {
+  if (!saved.allowed) {
+    return `Saved ${saved.name}. It doesn't run yet. Ask the user to look at it and allow it in Settings, Apps. Until then an earlier version keeps working, if there is one.`;
+  }
+  const tools = scopeTools(saved.scope);
+  return saved.yolo === true
+    ? `Allowed by the user's YOLO setting: ${saved.name}. Use ${tools}.`
+    : `The user already allowed this version of ${saved.name}. Use ${tools}.`;
+}
+
 async function run(work: () => Promise<CallToolResult>): Promise<CallToolResult> {
   try {
     return await work();
@@ -614,14 +633,8 @@ async function formatResult(
     }
     case "save_adapter":
       return text(`Saved.\n${adapterText((result as { readonly adapter: AdapterSummary }).adapter)}`);
-    case "save_helper": {
-      const saved = result as { readonly name: string; readonly allowed: boolean };
-      return text(
-        saved.allowed
-          ? `The user already allowed this version of ${saved.name}. Use read_state.`
-          : `Saved ${saved.name}. It doesn't run yet. Ask the user to look at it and allow it in Settings, Apps. Until then an earlier version keeps working, if there is one.`,
-      );
-    }
+    case "save_helper":
+      return text(saveHelperText(result as { readonly name: string; readonly allowed: boolean; readonly scope: string; readonly yolo: boolean }));
     case "read_knowledge":
       return text(knowledgeText(result as KnowledgeAnswer));
     case "save_knowledge": {
@@ -1032,19 +1045,24 @@ async function formatResult(
   }
 }
 
+/** What an agent reads when it connects, before it chooses a tool. */
+export function instructionsText(browsers: boolean): string {
+  return (
+    "Ghosthands gives you hands on phones, browsers and desktop apps when enabled. The user watches and can pause or take over. " +
+    "The first look or control of a device asks the user, and the call waits. serial is only needed with several phones, display only for rooms and extra screens. " +
+    "Look cheapest first: read_state or browser_state where a helper exists, then ui_tree, browser_look or desktop_look; pictures only for games, video and pictures. Use wait tools instead of looking again. " +
+    "Act several steps in one call; the answer holds the new state, so trust \"done\" and don't look or repeat it. In a browser, use names instead of numbers for elements on the next page. " +
+    "When you repeat a job, save a helper with save_helper; list_adapters guide true explains helpers, adapters and fast rules for games, and rules_replay tests changed rules on kept moments. " +
+    "save_knowledge saves one checked lesson. more_tools lists the rest, such as macros, files, camera and set_nickname." +
+    (browsers ? " Open browsers with browser_open; browser_read reads up to 10 pages in one call." : "")
+  );
+}
+
 /** The MCP server one agent session sees. Every tool call goes through the hub, which checks pause, hold, permissions and draws the cursor. */
 export function buildMcpServer(agent: AgentSession, hub: AgentHub, browsers?: Browsers, desktops?: Desktops): McpServer {
   const server = new McpServer(
     { name: "ghosthands", version: SERVER_VERSION },
-    {
-      instructions:
-        "See and use Android devices. The user watches everything and may pause you or take over. " +
-        "Look the cheapest way that works: read_state where it exists, then ui_tree, and a screenshot only for games, video or pictures. " +
-        "Do several steps in one call where you can, and wait with a wait tool instead of looking again. then_ui_tree on an action returns the new screen with it. " +
-        "The first look at or control of a device asks the user, and the call waits for them. serial is only needed with several devices, display only for rooms and extra screens. " +
-        "When something surprised you, failed or worked well, save it with save_knowledge. more_tools lists everything else, such as macros, files, camera and set_nickname." +
-        (browsers === undefined ? "" : " For websites, browser_open gives you a browser of your own."),
-    },
+    { instructions: instructionsText(browsers !== undefined) },
   );
 
   const use = (id: string, args: unknown): Promise<CallToolResult> =>

@@ -3,7 +3,7 @@ import type { CallToolResult, Tool } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import type { AdapterReading } from "../../shared/adapters/state.js";
 import { helperReadingText } from "../../shared/helpers.js";
-import { formatScope, parseScope, scopeCovers, scopeFromDriver, scopeLabel, scopeOfAddress } from "../../shared/scope.js";
+import { formatScope, parseScope, scopeCovers, scopeFromDriver, scopeLabel } from "../../shared/scope.js";
 import type { AgentSession } from "../agents/identity.js";
 import type { Browsers } from "../core/browsers.js";
 import type { Desktops } from "../core/desktops.js";
@@ -37,8 +37,8 @@ function schemasFor(field: HelperTarget) {
     act: z
       .object({
         [field]: target,
-        action: z.string().trim().min(1).max(200).optional().describe("One action name from the state tool, such as search."),
-        actions: z.array(moveSchema).min(1).max(10).optional().describe("Several named actions in order, each a name or { do, when }."),
+        action: z.string().trim().min(1).max(200).optional().describe("One action from the state tool, such as search."),
+        actions: z.array(moveSchema).min(1).max(10).optional().describe("Several actions in order, each a name or { do, when }."),
         timeout_ms: z.number().int().min(100).max(50_000).default(20_000),
       })
       .strict(),
@@ -50,13 +50,13 @@ const DESKTOP_SCHEMAS = schemasFor("app");
 
 const DESCRIPTIONS = {
   browser_state:
-    "Reads a website with the helper the user allowed for it: its screen, values, actions and rows of results, all marked as page content. With condition, waits until that condition over the values is true, such as total >= 10. A helper never runs before the user allowed its exact code in Settings, Apps. If there is no helper for this website, use browser_look.",
+    "Reads the allowed website helper: screen, values, actions and rows, marked as page content. With condition, waits until it is true over the values. The user must have allowed this exact code in Settings, Apps. Without a helper use browser_look.",
   browser_do:
-    "Does named actions from browser_state in order, such as search or load_more. The helper decides the steps by element or position, and every step goes through the same permissions, questions, log and cursor as your own browser_act. It stops when agents are paused or the page leaves the helper's website. Returns the new state and what changed.",
+    "Does named actions from browser_state in order, through the same permissions, questions, log and cursor as browser_act. Stops when paused or the page leaves the helper's site. Returns the new state and changes.",
   desktop_state:
-    "Reads an app on this computer with the helper the user allowed for it: its screen, values, actions and rows of results, all marked as page content. With condition, waits until that condition over the values is true. A helper never runs before the user allowed its exact code in Settings, Apps. If there is no helper for this app, use desktop_look.",
+    "Reads the allowed program helper: screen, values, actions and rows, marked as page content. With condition, waits until it is true over the values. The user must have allowed this exact code in Settings, Apps. Without a helper use desktop_look.",
   desktop_do:
-    "Does named actions from desktop_state in order. The helper decides the steps, and every step goes through the same permissions, questions, log and cursor as your own desktop_act. It stops when agents are paused or the user takes over. Returns the new state and what changed.",
+    "Does named actions from desktop_state in order, through the same permissions, questions, log and cursor as desktop_act. Stops when paused or the user takes over. Returns the new state and changes.",
 };
 
 function toolsFor(field: HelperTarget, prefix: "browser" | "desktop", schemas: { state: z.ZodType; act: z.ZodType }): readonly Tool[] {
@@ -109,12 +109,9 @@ function helperForPage(store: ScopedHelperStore, pageScope: string): HelperChoic
   return waiting === undefined ? undefined : { scope: waiting, waiting: true };
 }
 
-function scopeOf(seen: Observation, kind: "browser" | "desktop"): string | undefined {
-  const fromScope = scopeFromDriver(seen.scope, kind === "browser" ? "browser" : "desktop", kind === "browser" ? "web" : "desktop");
-  if (fromScope !== undefined) return formatScope(fromScope);
-  if (seen.address === undefined) return undefined;
-  const fromAddress = scopeOfAddress(seen.address);
-  return fromAddress === undefined ? undefined : formatScope(fromAddress);
+function scopeOf(raw: string | undefined, kind: "browser" | "desktop"): string | undefined {
+  const fromScope = scopeFromDriver(raw, kind === "browser" ? "browser" : "desktop", kind === "browser" ? "web" : "desktop");
+  return fromScope === undefined ? undefined : formatScope(fromScope);
 }
 
 function stateText(reading: AdapterReading): string {
@@ -127,6 +124,7 @@ interface ScopedTarget {
   readonly kind: "browser" | "desktop";
   readonly schemas: { state: z.ZodType; act: z.ZodType };
   readonly look: (id: string, request?: { readonly all?: boolean | "helper" }) => Promise<Observation>;
+  readonly scope: (id: string) => Promise<string | undefined>;
   readonly act: (id: string, stateId: string, actions: readonly Action[]) => Promise<HostActResult>;
   readonly check: (id: string) => void;
   readonly actions: (id: string) => readonly ActionKind[];
@@ -145,8 +143,7 @@ function registerScopedHelperTools(
   const fields = target.schemas;
 
   const open = async (targetId: string): Promise<DriverHelper> => {
-    const seen = await target.look(targetId);
-    const pageScope = scopeOf(seen, target.kind);
+    const pageScope = scopeOf(await target.scope(targetId), target.kind);
     if (pageScope === undefined) throw new Error(`This ${target.noun} has no scope a helper can work in.`);
     if (helpers === undefined) throw new Error("Written helpers aren't available in this copy of Ghosthands.");
     const found = helperForPage(helpers.store, pageScope);
@@ -256,6 +253,7 @@ export function registerBrowserHelperTools(
       kind: "browser",
       schemas: BROWSER_SCHEMAS,
       look: (id, request) => browsers.look(agent, id, request ?? {}),
+      scope: (id) => browsers.helperScope(agent, id),
       act: (id, stateId, actions) => browsers.act(agent, id, stateId, actions),
       check: (id) => browsers.helperCheck(agent, id),
       actions: () => browsers.helperActions(),
@@ -283,6 +281,7 @@ export function registerDesktopHelperTools(
       kind: "desktop",
       schemas: DESKTOP_SCHEMAS,
       look: (id, request) => desktops.look(agent, id, request),
+      scope: (id) => desktops.helperScope(agent, id),
       act: (id, stateId, actions) => desktops.act(agent, id, stateId, actions),
       check: (id) => desktops.helperCheck(agent, id),
       actions: () => desktops.helperActions(),

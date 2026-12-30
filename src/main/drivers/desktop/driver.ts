@@ -98,6 +98,10 @@ class DesktopSession implements Session {
     return this.alive && this.helper.open;
   }
 
+  scope(): string {
+    return this.exe;
+  }
+
   async observe(request: ObserveRequest): Promise<Observation> {
     const window = await this.window();
     const { observation, items } = await this.look(window, request);

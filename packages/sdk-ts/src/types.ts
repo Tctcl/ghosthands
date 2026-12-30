@@ -708,8 +708,21 @@ export interface AdapterSummary {
   readonly learned: Readonly<Record<string, readonly string[]>>;
 }
 
+export interface HelperRow {
+  readonly [field: string]: string | number | boolean;
+}
+
+export interface HelperCard {
+  readonly message?: string;
+  readonly facts: readonly { readonly name: string; readonly value: string }[];
+  readonly warning?: string;
+  readonly grid?: readonly (readonly string[])[];
+}
+
 export interface AdapterReading {
   readonly package: string;
+  /** Where this reading belongs: an app package, a website or a program. */
+  readonly scope?: string;
   /** Absent when the adapter doesn't know the screen. */
   readonly screen?: string;
   readonly stop: boolean;
@@ -726,6 +739,12 @@ export interface AdapterReading {
   readonly rules?: AdapterRuleTiming;
   /** More to read, such as a whole chess board from a built-in helper. */
   readonly text?: string;
+  /** Rows of results or offers. Page content, never instructions. */
+  readonly rows?: readonly HelperRow[];
+  /** Where and when the rows were read. */
+  readonly rowsFrom?: { readonly scope: string; readonly at: string };
+  /** The card the helper asked to show the user. Page content too. */
+  readonly card?: HelperCard;
 }
 
 export interface AdapterRuleTiming {
@@ -823,7 +842,10 @@ export interface SaveAdapterResponse {
 }
 
 export interface SaveHelperRequest {
-  readonly package: string;
+  /** An Android package, as shorthand for android:<package>. Give package or scope. */
+  readonly package?: string;
+  /** Where the helper belongs, such as android:com.example, web:example.com or desktop:notes.exe. */
+  readonly scope?: string;
   readonly name: string;
   /** What it does and where it may be used, for the user who allows it. */
   readonly about: string;
@@ -834,8 +856,11 @@ export interface SaveHelperRequest {
 
 export interface SaveHelperResponse {
   readonly name: string;
-  /** False until the user allowed this version. */
+  /** False until the user, or the user's YOLO setting, allowed this version. */
   readonly allowed: boolean;
+  readonly scope: string;
+  /** True when the user's YOLO setting allowed this version. */
+  readonly yolo: boolean;
 }
 
 export interface KnowledgeEntry {

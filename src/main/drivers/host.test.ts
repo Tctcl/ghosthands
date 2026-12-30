@@ -115,6 +115,29 @@ describe("DriverHost", () => {
     expect(outcomes(await host.act(ANNA, TAB, stateId, Array.from({ length: 21 }, () => ENTER)))).toEqual(["refused"]);
   });
 
+  it("reads the scope without observing, with the same view permission for target and scope", async () => {
+    const asks: string[] = [];
+    const { host, driver, device } = setup({
+      permission: async ({ capability, scope }) => {
+        asks.push(`${capability} ${scope ?? "-"}`);
+        return scope !== "other.example";
+      },
+    });
+    const open = driver.open.bind(driver);
+    driver.open = async (target, how) =>
+      Object.assign(await open(target, how), {
+        observe: async () => {
+          throw new Error("scope must not observe");
+        },
+      });
+    device.site = "shop.example";
+    expect(await host.scope(ANNA, TAB)).toEqual({ ok: true, scope: "shop.example" });
+    expect(asks).toEqual(["view -", "view shop.example"]);
+    device.site = "other.example";
+    expect(await host.scope(ANNA, TAB)).toMatchObject({ ok: false, outcome: "refused", reason: "permission" });
+    expect(device.received).toEqual([]);
+  });
+
   it("hands the page address and link addresses to the agent unchanged", async () => {
     const { look, device } = setup();
     device.pageAddress = "https://example.com/list?q=tea";
