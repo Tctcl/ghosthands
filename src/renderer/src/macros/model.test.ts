@@ -76,7 +76,7 @@ describe("macro device helpers", () => {
     });
     expect(macroDeviceInfo("macro-2", [], [PIXEL])).toEqual({
       serial: undefined,
-      label: "Any device",
+      label: "Any phone",
     });
   });
 

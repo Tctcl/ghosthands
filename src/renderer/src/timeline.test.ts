@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { ActivityEntry } from "../../shared/agents.js";
 import {
+  activityTooltip,
   actorOf,
   filterTimeline,
   foldRepeats,
   formatTimelineTime,
   mergeTimeline,
+  plainAddress,
   readableAction,
   timelineActorLabel,
   timelineEmptyMessage,
@@ -108,6 +110,23 @@ describe("readable timeline rows", () => {
         }),
       ),
     ).toBe("Opened a room");
+  });
+
+  it("speaks browser and desktop steps in plain words and keeps the full address for the tooltip", () => {
+    const base = { agentName: "claude-code", time: "2026-12-21T09:41:00.000Z", serial: "browser-1", tool: "browser_act" };
+    const goto = entry({ ...base, summary: "goto https://www.example.com/shop?token=abc" });
+    expect(readableAction(goto)).toBe("Open example.com/shop?token=abc");
+    expect(plainAddress("https://example.com/")).toBe("example.com");
+    expect(activityTooltip(goto)).toBe("https://www.example.com/shop?token=abc");
+    expect(readableAction(entry({ ...base, summary: "back" }))).toBe("Go back");
+    expect(readableAction(entry({ ...base, summary: 'click button "Add to cart"' }))).toBe(
+      'Click the button "Add to cart"',
+    );
+    expect(readableAction(entry({ ...base, summary: 'fill 2 searchbox "Search", 22 characters' }))).toBe(
+      'Type 22 characters in the searchbox "Search"',
+    );
+    expect(readableAction(entry({ ...base, summary: "switch to tab 2" }))).toBe("Switch to tab 2");
+    expect(readableAction(entry({ ...base, summary: "press a character key" }))).toBe("Press a key");
   });
 
   it("says held, paused, failed and done in words", () => {

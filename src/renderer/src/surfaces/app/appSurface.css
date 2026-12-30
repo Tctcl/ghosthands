@@ -1,6 +1,7 @@
-/* A desktop app's window inside a canvas panel: the picture and one quiet line. Tokens only. */
+/* A desktop app's window inside a canvas panel: the picture fills the panel and one quiet line sits over it. Tokens only. */
 
 .app-surface {
+  position: relative;
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
@@ -8,16 +9,21 @@
   height: 100%;
   min-width: 0;
   min-height: 0;
-  background: var(--ground);
+  background: color-mix(in srgb, var(--ground) 82%, var(--line));
 }
 
 .app-note {
-  flex: none;
+  position: absolute;
+  right: var(--space-3);
+  bottom: var(--space-2);
+  z-index: 2;
   margin: 0;
-  padding: var(--space-1) var(--space-3);
-  border-top: 1px solid var(--line);
-  background: var(--surface);
-  text-align: center;
+  padding: 1px var(--space-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  background: var(--glass);
+  color: var(--muted);
+  pointer-events: none;
 }
 
 .app-surface .picture-frame {

@@ -13,6 +13,7 @@ import type { Surface, SurfaceAction, SurfaceActionGroup } from "../surfaces/con
 import { useSurfaceServices } from "../surfaces/services";
 import { InlinePermissionPrompt } from "./InlinePrompt";
 import type { ResizeEdge } from "./layout";
+import { panelHeaderMode } from "./panelHeader";
 
 export type { PanelMany, PanelPrompt, PanelSourceTarget } from "../surfaces/services";
 
@@ -171,6 +172,7 @@ export function PanelFrame({ surface }: { readonly surface: Surface }) {
     panel.className ?? "",
     services.selected ? "is-selected" : "",
     isSmall ? "is-small" : "",
+    `head-${panelHeaderMode(panelSize?.width ?? 9999)}`,
     services.dragging ? "is-dragging" : "",
     services.many?.onBroadcast !== undefined || services.game !== undefined ? "takes-input" : "",
   ]
@@ -182,7 +184,7 @@ export function PanelFrame({ surface }: { readonly surface: Surface }) {
       ref={panelRef}
       className={panelClass}
       style={services.style}
-      aria-label={`${screen.title}${screen.subtitle === "" ? "" : `, ${screen.subtitle}`}`}
+      aria-label={`${panel.title}${panel.subtitle === undefined || panel.subtitle === "" ? "" : `, ${panel.subtitle}`}`}
       data-panel-id={canvasPanel.id}
       onPointerDown={() => services.onSelect(canvasPanel.id)}
     >
@@ -207,7 +209,7 @@ export function PanelFrame({ surface }: { readonly surface: Surface }) {
           >
             {panel.icon}
           </span>
-          <span className="panel-title">{panel.title}</span>
+          <span className="panel-title" title={panel.titleTooltip}>{panel.title}</span>
           {panel.subtitle !== undefined && panel.subtitle !== "" && (
             <span className="panel-subtitle">{panel.subtitle}</span>
           )}
@@ -343,19 +345,20 @@ export function PanelFrame({ surface }: { readonly surface: Surface }) {
                 </div>
               )}
             </div>
-            <button
-              type="button"
-              className="panel-ctl"
-              aria-label="Close panel"
-              title={panel.closing}
-              onClick={(event) => {
-                event.stopPropagation();
-                panel.onClose();
-              }}
-            >
-              <Icon name="x" size="sm" />
-            </button>
           </div>
+
+          <button
+            type="button"
+            className="panel-ctl panel-close-ctl"
+            aria-label="Close panel"
+            title={panel.closing}
+            onClick={(event) => {
+              event.stopPropagation();
+              panel.onClose();
+            }}
+          >
+            <Icon name="x" size="sm" />
+          </button>
         </div>
       </header>
 

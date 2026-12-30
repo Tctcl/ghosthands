@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -22,6 +23,8 @@ import { useControl } from "../useControl";
 import { useDevices } from "../useDevices";
 import { GridIcon, MonitorIcon } from "./CanvasIcons";
 import {
+  aspectResizeRect,
+  gridCellSize,
   MAX_GRID,
   MIN_GRID,
   movePanel as movePanelInLayout,
@@ -187,6 +190,7 @@ export function Canvas({
   const [dragPreview, setDragPreview] = useState<DragPreview>();
   const dragRef = useRef<DragState | undefined>(undefined);
   const previewRef = useRef<DragPreview | undefined>(undefined);
+  const previousRects = useRef(new Map<string, DOMRect>());
   const [cameraProblem, setCameraProblem] = useState<{
     readonly serial: string;
     readonly facing: CameraFacing;
@@ -195,6 +199,56 @@ export function Canvas({
   const [gridOpen, setGridOpen] = useState(false);
   const gridButtonRef = useRef<HTMLButtonElement>(null);
   const gridPopoverRef = useRef<HTMLDivElement>(null);
+
+  // Tell the room the grid's pixel area so auto layout can pick the shape that shows the most picture.
+  const setArea = room.setArea;
+  useEffect(() => {
+    const element = gridRef.current;
+    if (element === null) return;
+    const measure = (): void => {
+      const bounds = element.getBoundingClientRect();
+      if (bounds.width <= 0 || bounds.height <= 0) return;
+      const style = getComputedStyle(element);
+      const gap = Number.parseFloat(style.columnGap);
+      setArea({ width: bounds.width, height: bounds.height }, Number.isFinite(gap) ? gap : DEFAULT_GAP);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [setArea]);
+
+  // Move and resize panels calmly from where they were to where auto layout put them.
+  useLayoutEffect(() => {
+    const container = gridRef.current;
+    const next = new Map<string, DOMRect>();
+    if (container !== null) {
+      const reduced =
+        document.documentElement.dataset.motion === "reduced" ||
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      for (const element of container.querySelectorAll<HTMLElement>(".canvas-panel")) {
+        const id = element.dataset["panelId"];
+        if (id === undefined) continue;
+        const now = element.getBoundingClientRect();
+        next.set(id, now);
+        const before = previousRects.current.get(id);
+        if (reduced || before === undefined) continue;
+        const dx = before.left - now.left;
+        const dy = before.top - now.top;
+        const sx = before.width / Math.max(1, now.width);
+        const sy = before.height / Math.max(1, now.height);
+        if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5 && Math.abs(sx - 1) < 0.005 && Math.abs(sy - 1) < 0.005) continue;
+        element.animate(
+          [
+            { transform: `translate(${dx}px, ${dy}px) scale(${sx}, ${sy})`, transformOrigin: "top left" },
+            { transform: "none", transformOrigin: "top left" },
+          ],
+          { duration: 280, easing: "cubic-bezier(0.2, 0.7, 0.2, 1)" },
+        );
+      }
+    }
+    previousRects.current = next;
+  }, [room.layout]);
 
   const deviceByKey = useMemo(() => new Map(devices.map((device) => [device.serial, device] as const)), [devices]);
 
@@ -317,9 +371,25 @@ export function Canvas({
         const next = movePanelInLayout(layoutRef.current, drag.panelId, x, y);
         rect = next.panels.find((panel) => panel.id === drag.panelId)?.rect ?? drag.origin;
       } else {
-        const wanted = resizeRectByEdge(drag.origin, drag.edge ?? "se", Math.round(dx), Math.round(dy), grid);
-        const next = setPanelRectInLayout(layoutRef.current, drag.panelId, wanted);
-        rect = next.panels.find((panel) => panel.id === drag.panelId)?.rect ?? drag.origin;
+        const current = layoutRef.current;
+        const resizing = current.panels.find((item) => item.id === drag.panelId);
+        const surface = resizing === undefined ? undefined : surfaceFor(resizing.screen);
+        const aspect = resizing === undefined ? undefined : surface?.contentAspect?.(resizing.screen);
+        if (resizing !== undefined && surface !== undefined && aspect !== undefined) {
+          const cells = gridCellSize({ width: bounds.width, height: bounds.height }, grid, gapX, gapY);
+          const others = current.panels.filter((item) => item.id !== drag.panelId).map((item) => item.rect);
+          rect = aspectResizeRect(drag.origin, drag.edge ?? "se", Math.round(dx), Math.round(dy), grid, others, {
+            ...cells,
+            gapX,
+            gapY,
+            chromeHeight: surface.chromeHeight?.(resizing.screen) ?? 42,
+            aspect,
+          });
+        } else {
+          const wanted = resizeRectByEdge(drag.origin, drag.edge ?? "se", Math.round(dx), Math.round(dy), grid);
+          const updated = setPanelRectInLayout(layoutRef.current, drag.panelId, wanted);
+          rect = updated.panels.find((item) => item.id === drag.panelId)?.rect ?? drag.origin;
+        }
       }
       const preview: DragPreview = { kind: drag.kind, panelId: drag.panelId, rect };
       previewRef.current = preview;
@@ -605,6 +675,7 @@ export function Canvas({
                   className="grid-step"
                   aria-label="Fewer columns"
                   disabled={room.grid.cols <= MIN_GRID}
+                  title={room.grid.cols <= MIN_GRID ? "Already at one column." : undefined}
                   onClick={() => room.setGridSize(room.grid.cols - 1, room.grid.rows)}
                 >
                   -
@@ -617,6 +688,7 @@ export function Canvas({
                   className="grid-step"
                   aria-label="More columns"
                   disabled={room.grid.cols >= MAX_GRID}
+                  title={room.grid.cols >= MAX_GRID ? "Already at the largest grid." : undefined}
                   onClick={() => room.setGridSize(room.grid.cols + 1, room.grid.rows)}
                 >
                   +
@@ -631,6 +703,7 @@ export function Canvas({
                   className="grid-step"
                   aria-label="Fewer rows"
                   disabled={room.grid.rows <= MIN_GRID}
+                  title={room.grid.rows <= MIN_GRID ? "Already at one row." : undefined}
                   onClick={() => room.setGridSize(room.grid.cols, room.grid.rows - 1)}
                 >
                   -
@@ -643,6 +716,7 @@ export function Canvas({
                   className="grid-step"
                   aria-label="More rows"
                   disabled={room.grid.rows >= MAX_GRID}
+                  title={room.grid.rows >= MAX_GRID ? "Already at the largest grid." : undefined}
                   onClick={() => room.setGridSize(room.grid.cols, room.grid.rows + 1)}
                 >
                   +

@@ -1,7 +1,14 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { OwnBrowsersView, formatCodeTimeLeft, type OwnBrowsersViewProps } from "./OwnBrowsersCard";
+import {
+  OwnBrowsersView,
+  connectBrowserGuide,
+  connectBrowserState,
+  formatCodeTimeLeft,
+  initialConnectBrowser,
+  type OwnBrowsersViewProps,
+} from "./OwnBrowsersCard";
 
 const baseProps: OwnBrowsersViewProps = {
   enabled: true,
@@ -113,10 +120,56 @@ describe("OwnBrowsersView", () => {
     expect(html).toContain("Show the code");
   });
 
+  it("shows the hand-over instructions only once a browser is connected", () => {
+    const disconnected = renderToStaticMarkup(
+      createElement(OwnBrowsersView, {
+        ...baseProps,
+        browsers: [{ ...chrome, connected: false, tabs: 0 }],
+      }),
+    );
+    expect(disconnected).toContain("Not connected");
+    expect(disconnected).not.toContain("Hand this tab to agents");
+    const connected = renderToStaticMarkup(createElement(OwnBrowsersView, { ...baseProps, browsers: [chrome] }));
+    expect(connected).toContain("Hand this tab to agents");
+    expect(connected).toContain('<h3 class="label">Your own browsers</h3>');
+  });
+
   it("shows errors with role alert", () => {
     const html = view({ error: "Not allowed." });
     expect(html).toContain('role="alert"');
     expect(html).toContain("Not allowed.");
+  });
+
+  it("folds Chrome, Edge and Firefox steps in Connect except for the browser being connected", () => {
+    const firefox = { ...chrome, id: "22222222-2222-4222-8222-222222222222", browser: "firefox", connected: true, tabs: 0 } as const;
+    const html = view({ connect: true, browsers: [firefox] });
+    expect(html).toContain("Chrome");
+    expect(html).toContain("Edge");
+    expect(html).toContain("Firefox");
+    expect(html).toContain("about:debugging#/runtime/this-firefox");
+    expect(html).not.toContain("chrome://extensions");
+    expect(html).not.toContain("edge://extensions");
+    expect(html).toContain('aria-expanded="true"');
+    expect(html.match(/aria-expanded="false"/g)?.length).toBe(2);
+
+    const chromeHtml = view({ connect: true, browsers: [chrome] });
+    expect(chromeHtml).toContain("chrome://extensions");
+    expect(chromeHtml).not.toContain("edge://extensions");
+    expect(chromeHtml).not.toContain("about:debugging#/runtime/this-firefox");
+  });
+
+  it("picks the connected browser to show first and states each browser's state", () => {
+    const edge = { ...chrome, id: "33333333-3333-4333-8333-333333333333", browser: "edge", connected: false, tabs: 0 } as const;
+    const firefox = { ...chrome, id: "22222222-2222-4222-8222-222222222222", browser: "firefox", connected: true, tabs: 1 } as const;
+    expect(initialConnectBrowser([])).toBe("chrome");
+    expect(initialConnectBrowser([edge])).toBe("edge");
+    expect(initialConnectBrowser([edge, firefox])).toBe("firefox");
+    expect(connectBrowserState("firefox", [edge, firefox])).toBe("Connected, 1 tab handed over");
+    expect(connectBrowserState("edge", [edge, firefox])).toBe("Not connected");
+    expect(connectBrowserState("chrome", [edge, firefox])).toBe("Not paired");
+    expect(connectBrowserGuide("chrome").steps[0]).toContain("chrome://extensions");
+    expect(connectBrowserGuide("edge").steps[0]).toContain("edge://extensions");
+    expect(connectBrowserGuide("firefox").steps[0]).toContain("about:debugging");
   });
 });
 

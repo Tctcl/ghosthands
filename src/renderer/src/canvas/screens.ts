@@ -5,6 +5,7 @@ import { displayName, isReady, type Device } from "../../../shared/devices.js";
 import type { Room } from "../../../shared/rooms.js";
 import { MAIN_DISPLAY, formatScreenId, parseScreenId, type ScreenInfo } from "../../../shared/screen.js";
 import { isValidIpv4 } from "../../../shared/switch.js";
+import { browserSite } from "../browserLabel";
 
 /** The kind of source one canvas panel shows. */
 export type ScreenRefKind =
@@ -115,8 +116,17 @@ export function switchScreenRef(ip: string, name?: string): ScreenRef {
   };
 }
 
-export function browserScreenRef(browser: Pick<OpenBrowser, "id" | "name" | "own">): ScreenRef {
-  return { id: `${browser.id}#browser`, deviceKey: browser.id, kind: browser.own === undefined ? "browser" : "own-browser", title: browser.name, subtitle: "" };
+export function browserScreenRef(
+  browser: Pick<OpenBrowser, "id" | "name" | "own"> & Partial<Pick<OpenBrowser, "site" | "tabs">>,
+): ScreenRef {
+  const site = browserSite(browser);
+  return {
+    id: `${browser.id}#browser`,
+    deviceKey: browser.id,
+    kind: browser.own === undefined ? "browser" : "own-browser",
+    title: site ?? browser.name,
+    subtitle: "",
+  };
 }
 
 export function appScreenRef(app: Pick<OpenApp, "id" | "name">): ScreenRef {

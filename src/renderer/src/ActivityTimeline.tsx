@@ -5,11 +5,13 @@ import type { HelperCard } from "../../shared/helpers.js";
 import type { DeviceLook } from "../../shared/looks.js";
 import { defaultDeviceLook, deviceColorValue } from "../../shared/looks.js";
 import { EvidenceViewer } from "./evidence/EvidenceViewer";
+import { activityDeviceKind, kindIcon } from "./deviceKind";
 import { HelperColumn } from "./helpers/HelperCards";
 import { Icon } from "./Icons";
 import type { ActivityView } from "./layout";
 import { lookIcon } from "./lookUtils";
 import {
+  activityTooltip,
   actorOf,
   filterTimeline,
   foldRepeats,
@@ -40,6 +42,7 @@ export function ActivityTimeline({
   view,
   onView,
   lookFor,
+  labelFor,
 }: {
   readonly activity: readonly ActivityEntry[];
   /** Helpers running for agents. They get a column of their own while there are any. */
@@ -48,6 +51,8 @@ export function ActivityTimeline({
   readonly view: ActivityView;
   readonly onView: (view: ActivityView) => void;
   readonly lookFor?: ((serial: string, deviceName: string) => DeviceLook) | undefined;
+  /** The current name of a browser or app, such as the website, instead of its old id. */
+  readonly labelFor?: ((serial: string) => string | undefined) | undefined;
 }) {
   const [filter, setFilter] = useState<TimelineFilter>("all");
   const [viewerEntry, setViewerEntry] = useState<ActivityEntry>();
@@ -102,7 +107,7 @@ export function ActivityTimeline({
           {activity.slice(0, 40).map((entry, index) => {
             const text = `${timelineActorLabel(entry)}: ${withAppNames(readableAction(entry), appNames)}${entry.ok ? "" : ` (${resultLabel(entry).toLowerCase()})`}`;
             return (
-              <button key={`${entry.time}-${index}`} type="button" className="tl-min-row" aria-label={text} title={text} onClick={() => onView("full")}>
+              <button key={`${entry.time}-${index}`} type="button" className="tl-min-row" aria-label={text} title={activityTooltip(entry)} onClick={() => onView("full")}>
                 <span className={entry.ok ? "tl-min-dot ok" : "tl-min-dot"} style={{ color: actorColor(entry) }} />
                 {formatTimelineTime(entry.time).slice(0, 5)}
               </button>
@@ -145,11 +150,14 @@ export function ActivityTimeline({
         ) : (
           rows.slice(0, 60).map(({ entry, times }, index) => {
             const look = deviceLook(entry);
+            const kind = activityDeviceKind(entry);
             const waiting = entry.paused === true || entry.held === true;
+            const readable = withAppNames(readableAction(entry), appNames);
+            const deviceLabel = labelFor?.(entry.serial) ?? (look.nickname === "" ? entry.deviceName : look.nickname);
             return (
               <div key={`${entry.time}-${entry.agentName}-${index}`} className="tl-row">
-                <span className="tl-action">
-                  {withAppNames(readableAction(entry), appNames)}
+                <span className="tl-action" title={activityTooltip(entry)}>
+                  {readable}
                   {times > 1 && `, ${times} times`}
                   {entry.display !== undefined && entry.display !== "main" && entry.display !== "switch-screen" && (
                     <span className="tl-display"> · {entry.display}</span>
@@ -160,10 +168,14 @@ export function ActivityTimeline({
                   <span className="tl-actor" style={{ color: actorColor(entry) }}>
                     {timelineActorLabel(entry)}
                   </span>
-                  <span className="tl-device-icon" style={{ color: deviceColorValue(look.color) }}>
-                    <Icon name={lookIcon(look.icon)} size="xs" />
+                  <span
+                    className={`tl-device-icon is-${kind}`}
+                    style={kind === "phone" ? { color: deviceColorValue(look.color) } : undefined}
+                    title={entry.deviceName}
+                  >
+                    <Icon name={kind === "phone" ? lookIcon(look.icon) : kindIcon(kind)} size="xs" />
                   </span>
-                  <span className="tl-device">{look.nickname === "" ? entry.deviceName : look.nickname}</span>
+                  <span className="tl-device">{deviceLabel}</span>
                   {(waiting || !entry.ok) && <span className={waiting ? "tl-result held" : "tl-result failed"}>{resultLabel(entry)}</span>}
                 </span>
                 {entry.hasPicture === true && entry.id !== undefined && (

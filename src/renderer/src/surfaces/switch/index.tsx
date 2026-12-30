@@ -96,6 +96,7 @@ function useSwitchPanel(props: SurfaceProps): SurfacePanel {
 export const switchSurface: Surface = {
   kinds: ["switch"],
   size: () => ({ w: 2, h: 2 }),
+  pictureAspect: () => 4 / 3,
   saved: true,
   doctorTarget: (screen) => ({ kind: "switch", id: screen.deviceKey }),
   usePanel: useSwitchPanel,

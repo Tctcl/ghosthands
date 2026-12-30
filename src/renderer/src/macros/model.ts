@@ -21,7 +21,7 @@ export interface MacroDeviceInfo {
   readonly label: string;
 }
 
-/** The device chip on a macro card: the first scheduled device, or Any device. */
+/** The phone chip on a macro card: the first scheduled phone, or Any phone. */
 export function macroDeviceInfo(
   macroId: string,
   schedules: readonly Schedule[],
@@ -29,7 +29,7 @@ export function macroDeviceInfo(
 ): MacroDeviceInfo {
   const schedule = schedulesFor(macroId, schedules).find((entry) => entry.serials.length > 0);
   const serial = schedule?.serials[0];
-  if (serial === undefined) return { serial: undefined, label: "Any device" };
+  if (serial === undefined) return { serial: undefined, label: "Any phone" };
   const device = devices.find((item) => item.serial === serial);
   return { serial, label: device === undefined ? serial : displayName(device) };
 }

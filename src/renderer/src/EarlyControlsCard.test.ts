@@ -30,7 +30,7 @@ describe("EarlyControlsView", () => {
   it("shows the card with both switches and their descriptions", () => {
     const html = view({});
     expect(html).toContain("Browser and desktop control (early)");
-    expect(html).toContain("They count after a restart.");
+    expect(html).toContain("Changes apply after a restart. Your choice is saved right away.");
     expect(html).toContain("Browsers");
     expect(html).toContain(
       "Agents can open browsers and use tabs you hand over from your own. Each website is asked about first.",
@@ -70,7 +70,9 @@ describe("EarlyControlsView", () => {
         browser: { running: true, fixed: true, reason: browserReason },
       },
     });
-    expect(html).toContain("Fixed on by GHOSTHANDS_BROWSER=1. Unset it to use the switch.");
+    expect(html).toContain('role="note" title="Fixed on by GHOSTHANDS_BROWSER=1. Unset it to use the switch."');
+    expect(html).toContain(">Set by how Ghosthands was started.<");
+    expect(html).not.toContain("Fixed on by GHOSTHANDS_BROWSER=1. Unset it to use the switch.<");
     expect(html.match(/<input(?=[^>]*disabled="")[^>]*>/g)).toHaveLength(1);
     expect(html.match(/<input(?=[^>]*checked="")[^>]*>/g)).toHaveLength(1);
     expect(html).not.toContain("Restart Ghosthands");
@@ -85,7 +87,8 @@ describe("EarlyControlsView", () => {
         desktop: { running: false, fixed: true, reason: desktopReason },
       },
     });
-    expect(html).toContain("Fixed off by GHOSTHANDS_DESKTOP=0. Unset it to use the switch.");
+    expect(html).toContain('role="note" title="Fixed off by GHOSTHANDS_DESKTOP=0. Unset it to use the switch."');
+    expect(html).toContain(">Set by how Ghosthands was started.<");
     expect(html.match(/<input(?=[^>]*disabled="")[^>]*>/g)).toHaveLength(1);
     expect(html).not.toContain("Restart Ghosthands");
   });

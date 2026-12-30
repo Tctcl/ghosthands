@@ -1,9 +1,79 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { BrowserKind } from "../../shared/extension-protocol.js";
 import type { ExtensionFolder, OwnBrowsersCode, OwnBrowsersState } from "../../shared/browsers.js";
+import { Icon } from "./Icons";
 
 const BROWSER_NAMES: Readonly<Record<BrowserKind, string>> = { chrome: "Chrome", edge: "Edge", firefox: "Firefox" };
 const DEFAULT_PORT = 47110;
+const CONNECT_BROWSERS: readonly BrowserKind[] = ["chrome", "edge", "firefox"];
+
+/** The steps for one browser, separately for Chrome, Edge and Firefox. */
+export interface ConnectBrowserGuide {
+  readonly label: string;
+  readonly steps: readonly string[];
+  readonly note?: string;
+  readonly folder: ExtensionFolder;
+  readonly folderLabel: string;
+}
+
+const CONNECT_BROWSER_GUIDES: Readonly<Record<BrowserKind, ConnectBrowserGuide>> = {
+  chrome: {
+    label: "Chrome",
+    steps: [
+      "Open chrome://extensions and turn on Developer mode.",
+      'Choose "Load unpacked" and pick the folder.',
+      "Click the Ghosthands icon and type the code.",
+    ],
+    folder: "chrome",
+    folderLabel: "Open the extension's folder",
+  },
+  edge: {
+    label: "Edge",
+    steps: [
+      "Open edge://extensions and turn on Developer mode.",
+      'Choose "Load unpacked" and pick the folder.',
+      "Click the Ghosthands icon and type the code.",
+    ],
+    folder: "chrome",
+    folderLabel: "Open the extension's folder",
+  },
+  firefox: {
+    label: "Firefox",
+    steps: [
+      "Open about:debugging#/runtime/this-firefox.",
+      'Choose "Load Temporary Add-on" and pick manifest.json in the folder.',
+    ],
+    note: "Firefox forgets it when it closes, until the extension is signed.",
+    folder: "firefox",
+    folderLabel: "Open the extension's folder",
+  },
+};
+
+export function connectBrowserGuide(kind: BrowserKind): ConnectBrowserGuide {
+  return CONNECT_BROWSER_GUIDES[kind];
+}
+
+/** The browser the dialog starts on: one being connected now, else a paired one, else Chrome. */
+export function initialConnectBrowser(
+  browsers: OwnBrowsersState["browsers"],
+): BrowserKind {
+  const connected = browsers.find((browser) => browser.connected);
+  if (connected !== undefined) return connected.browser;
+  const paired = browsers[0];
+  return paired?.browser ?? "chrome";
+}
+
+export function connectBrowserState(
+  kind: BrowserKind,
+  browsers: OwnBrowsersState["browsers"],
+): string {
+  const mine = browsers.filter((browser) => browser.browser === kind);
+  if (mine.length === 0) return "Not paired";
+  const tabs = mine.reduce((total, browser) => total + browser.tabs, 0);
+  const anyConnected = mine.some((browser) => browser.connected);
+  if (!anyConnected) return "Not connected";
+  return `Connected, ${tabs} ${tabs === 1 ? "tab" : "tabs"} handed over`;
+}
 
 /** The name the user knows a browser by. */
 export function ownBrowserName(kind: BrowserKind): string {
@@ -35,6 +105,58 @@ export interface OwnBrowsersViewProps {
   readonly onConfirm: (id: string | undefined) => void;
   readonly onForget: (id: string) => void;
   readonly onOpenFolder: (folder: ExtensionFolder) => void;
+  /** The Connect tab folds each browser's install steps except the one being connected. */
+  readonly connect?: boolean;
+}
+
+function ConnectBrowserSteps({
+  browsers,
+  onOpenFolder,
+}: {
+  readonly browsers: OwnBrowsersState["browsers"];
+  readonly onOpenFolder: (folder: ExtensionFolder) => void;
+}) {
+  const [open, setOpen] = useState<BrowserKind | undefined>(() => initialConnectBrowser(browsers));
+  return (
+    <div className="connect-browser-folds">
+      <p className="small muted">Choose the browser you are connecting to see its steps.</p>
+      {CONNECT_BROWSERS.map((kind) => {
+        const guide = connectBrowserGuide(kind);
+        const expanded = open === kind;
+        const panelId = `connect-browser-${kind}-steps`;
+        return (
+          <div key={kind} className="connect-browser-fold">
+            <button
+              type="button"
+              className="connect-browser-toggle"
+              aria-expanded={expanded}
+              aria-controls={panelId}
+              onClick={() => setOpen(expanded ? undefined : kind)}
+            >
+              <span className="connect-browser-name">{guide.label}</span>
+              <span className="connect-browser-state">{connectBrowserState(kind, browsers)}</span>
+              <Icon name="chevron" size="xs" className={expanded ? "connect-fold-chevron is-open" : "connect-fold-chevron"} />
+            </button>
+            {expanded && (
+              <div id={panelId} className="connect-browser-guide">
+                <ol className="settings-list small">
+                  {guide.steps.map((step) => (
+                    <li key={step}>{step}</li>
+                  ))}
+                </ol>
+                {guide.note !== undefined && <p className="small muted">{guide.note}</p>}
+                <div className="settings-inline-actions">
+                  <button type="button" className="btn xs" onClick={() => onOpenFolder(guide.folder)}>
+                    {guide.folderLabel}
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
 }
 
 export function OwnBrowsersView({
@@ -52,16 +174,25 @@ export function OwnBrowsersView({
   onConfirm,
   onForget,
   onOpenFolder,
+  connect = false,
 }: OwnBrowsersViewProps) {
   if (!enabled) return null;
   const activeCode = code !== undefined && now < code.until ? code : undefined;
   const codeEnded = activeCode === undefined && (expired || code !== undefined);
+  const connected = browsers.filter((browser) => browser.connected).length;
   return (
     <div className="settings-card">
       <section className="panel-section">
-        <div className="section-label">
-          <span>Your own browsers</span>
-          {browsers.length > 0 && <span className="label-extra">{browsers.length}</span>}
+        <div className="connect-choice-head">
+          <h3 className="label">Your own browsers</h3>
+          <span className="connect-choice-state">
+            <span className={connected > 0 ? "dot ready" : "dot"} aria-hidden="true" />
+            {connected > 0
+              ? `${connected} connected`
+              : browsers.length > 0
+                ? "Not connected"
+                : "None paired"}
+          </span>
         </div>
         <p className="small muted">
           Agents can use tabs in your own browser that you hand over, with your sign-ins. They never see other tabs.
@@ -118,6 +249,7 @@ export function OwnBrowsersView({
                         type="button"
                         className="btn xs"
                         disabled={busy === browser.id}
+                        title={busy === browser.id ? "Removing the browser." : undefined}
                         onClick={() => onConfirm(browser.id)}
                       >
                         Remove
@@ -129,41 +261,45 @@ export function OwnBrowsersView({
             })}
           </ul>
         )}
-        {browsers.length > 0 && (
+        {connected > 0 && (
           <p className="small">Open a page, click the Ghosthands icon, then choose "Hand this tab to agents".</p>
         )}
-        <div className="own-browser-steps">
-          <div className="own-browser-step">
-            <p className="small">
-              <strong>Chrome or Edge</strong>
-            </p>
-            <ol className="settings-list small">
-              <li>Open chrome://extensions (edge://extensions) and turn on Developer mode.</li>
-              <li>Choose "Load unpacked" and pick the folder.</li>
-              <li>Click the Ghosthands icon and type the code.</li>
-            </ol>
-            <div className="settings-inline-actions">
-              <button type="button" className="btn xs" onClick={() => onOpenFolder("chrome")}>
-                Open the extension's folder
-              </button>
+        {connect ? (
+          <ConnectBrowserSteps browsers={browsers} onOpenFolder={onOpenFolder} />
+        ) : (
+          <div className="own-browser-steps">
+            <div className="own-browser-step">
+              <p className="small">
+                <strong>Chrome or Edge</strong>
+              </p>
+              <ol className="settings-list small">
+                <li>Open chrome://extensions (edge://extensions) and turn on Developer mode.</li>
+                <li>Choose "Load unpacked" and pick the folder.</li>
+                <li>Click the Ghosthands icon and type the code.</li>
+              </ol>
+              <div className="settings-inline-actions">
+                <button type="button" className="btn xs" onClick={() => onOpenFolder("chrome")}>
+                  Open the extension's folder
+                </button>
+              </div>
+            </div>
+            <div className="own-browser-step">
+              <p className="small">
+                <strong>Firefox</strong>
+              </p>
+              <ol className="settings-list small">
+                <li>Open about:debugging#/runtime/this-firefox.</li>
+                <li>Choose "Load Temporary Add-on" and pick manifest.json in the folder.</li>
+              </ol>
+              <p className="small muted">Firefox forgets it when it closes, until the extension is signed.</p>
+              <div className="settings-inline-actions">
+                <button type="button" className="btn xs" onClick={() => onOpenFolder("firefox")}>
+                  Open the extension's folder
+                </button>
+              </div>
             </div>
           </div>
-          <div className="own-browser-step">
-            <p className="small">
-              <strong>Firefox</strong>
-            </p>
-            <ol className="settings-list small">
-              <li>Open about:debugging#/runtime/this-firefox.</li>
-              <li>Choose "Load Temporary Add-on" and pick manifest.json in the folder.</li>
-            </ol>
-            <p className="small muted">Firefox forgets it when it closes, until the extension is signed.</p>
-            <div className="settings-inline-actions">
-              <button type="button" className="btn xs" onClick={() => onOpenFolder("firefox")}>
-                Open the extension's folder
-              </button>
-            </div>
-          </div>
-        </div>
+        )}
         <p className="small muted">
           While an agent works, Chrome shows a bar that Ghosthands "started debugging this browser". Cancel there takes every tab back.
         </p>
@@ -201,7 +337,8 @@ export function OwnBrowsersView({
   );
 }
 
-export function OwnBrowsersCard() {
+export function OwnBrowsersCard({ connect = false }: { readonly connect?: boolean } = {}) {
+  const [loaded, setLoaded] = useState(false);
   const [enabled, setEnabled] = useState(false);
   const [port, setPort] = useState(DEFAULT_PORT);
   const [browsers, setBrowsers] = useState<OwnBrowsersState["browsers"]>([]);
@@ -218,6 +355,7 @@ export function OwnBrowsersCard() {
     if (!mounted.current) return;
     const added = next.browsers.some((browser) => !known.current.has(browser.id));
     known.current = new Set(next.browsers.map((browser) => browser.id));
+    setLoaded(true);
     setEnabled(next.enabled);
     setPort(next.port);
     setBrowsers(next.browsers);
@@ -232,7 +370,10 @@ export function OwnBrowsersCard() {
   const load = useCallback(
     (): Promise<void> =>
       window.ghosthands.ownBrowsersState().then(applyState, (cause: unknown) => {
-        if (mounted.current) setError(errorText(cause));
+        if (mounted.current) {
+          setLoaded(true);
+          setError(errorText(cause));
+        }
       }),
     [applyState],
   );
@@ -325,6 +466,22 @@ export function OwnBrowsersCard() {
     }
   };
 
+  if (!loaded && !enabled && error === undefined) {
+    return (
+      <div className="settings-card">
+        <div className="connect-choice-head">
+          <h3 className="label">Your own browsers</h3>
+          <span className="connect-choice-state">
+            <span className="dot" aria-hidden="true" />
+            Checking
+          </span>
+        </div>
+        <p className="small muted" role="status">
+          Checking your own browsers.
+        </p>
+      </div>
+    );
+  }
   return (
     <OwnBrowsersView
       enabled={enabled}
@@ -341,6 +498,7 @@ export function OwnBrowsersCard() {
       onConfirm={setConfirming}
       onForget={(id) => void forget(id)}
       onOpenFolder={(folder) => void openFolder(folder)}
+      connect={connect}
     />
   );
 }

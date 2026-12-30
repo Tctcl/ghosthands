@@ -91,6 +91,78 @@ function capitalize(text: string): string {
   return `${first}${text.slice(1)}`;
 }
 
+/** A web address as people say it: no scheme, no "www.", no trailing slash. */
+export function plainAddress(address: string): string {
+  let text = address.trim();
+  if (/^https?:\/\//i.test(text)) text = text.replace(/^https?:\/\//i, "");
+  text = text.replace(/^www\./i, "");
+  text = text.replace(/\/$/, "");
+  return text === "" ? address.trim() : text;
+}
+
+/** Removes the element number that the browser driver puts in front of a role and name. */
+function elementText(raw: string): string {
+  const text = raw.trim();
+  const numbered = /^\d+\s+(.+)$/.exec(text);
+  if (numbered !== null && /^(button|link|checkbox|combobox|textbox|searchbox|menuitem|tab|option|radio|heading|image|listitem|dialog|switch)\b/i.test(numbered[1] ?? "")) {
+    return (numbered[1] ?? "").trim();
+  }
+  return text;
+}
+
+function plainElement(raw: string): string {
+  const element = elementText(raw);
+  const named = /^(button|link|tab|option|checkbox|radio|combobox|searchbox|textbox|menuitem)\s+(.+)$/i.exec(element);
+  if (named === null) return /^\d+$/.test(element) ? `field ${element}` : element;
+  const role = named[1] ?? "";
+  const name = named[2] ?? "";
+  return `the ${role} ${name}`;
+}
+
+/** Browser and desktop steps in the words people use, not the driver's command names. */
+function plainBrowserAction(summary: string): string | undefined {
+  let match = /^goto\s+(.+)$/i.exec(summary);
+  if (match !== null) return `Open ${plainAddress(match[1] ?? "")}`;
+  if (/^back$/i.test(summary)) return "Go back";
+  match = /^click\s+(.+)$/i.exec(summary);
+  if (match !== null) return `Click ${plainElement(match[1] ?? "")}`;
+  match = /^fill\s+(.+?),\s+(\d+)\s+characters?$/i.exec(summary);
+  if (match !== null) {
+    const count = Number(match[2]);
+    return `Type ${count} character${count === 1 ? "" : "s"} in ${plainElement(match[1] ?? "")}`;
+  }
+  match = /^select in (.+?),\s+(\d+)\s+characters?$/i.exec(summary);
+  if (match !== null) {
+    const count = Number(match[2]);
+    return `Choose an option in ${plainElement(match[1] ?? "")} (${count} character${count === 1 ? "" : "s"})`;
+  }
+  match = /^upload\s+(\d+)\s+files?\s+with\s+(.+)$/i.exec(summary);
+  if (match !== null) {
+    const count = Number(match[1]);
+    return `Upload ${count} file${count === 1 ? "" : "s"} in ${plainElement(match[2] ?? "")}`;
+  }
+  if (/^press a character key$/i.test(summary)) return "Press a key";
+  match = /^press\s+(.+)$/i.exec(summary);
+  if (match !== null) return `Press ${(match[1] ?? "").trim()}`;
+  if (/^wait for \d+ characters? of text$/i.test(summary)) return "Wait for text on the page";
+  match = /^answer\s+(alert|confirm|prompt|beforeunload)\s+(.+?)\s+with\s+(OK|Cancel)(?:,\s+(\d+)\s+characters?)?$/i.exec(summary);
+  if (match !== null) {
+    const choice = match[3] ?? "OK";
+    const count = match[4] === undefined ? undefined : Number(match[4]);
+    return `Answer the page with ${choice}${count === undefined ? "" : ` (${count} character${count === 1 ? "" : "s"})`}`;
+  }
+  match = /^switch to tab\s+(\d+)$/i.exec(summary);
+  if (match !== null) return `Switch to tab ${match[1]}`;
+  match = /^close tab\s+(\d+)$/i.exec(summary);
+  if (match !== null) return `Close tab ${match[1]}`;
+  match = /^click at\s+([\d.-]+),\s*([\d.-]+)$/i.exec(summary);
+  if (match !== null) return `Click at ${match[1]}, ${match[2]}`;
+  match = /^drag from\s+([\d.-]+),\s*([\d.-]+)\s+to\s+([\d.-]+),\s*([\d.-]+)$/i.exec(summary);
+  if (match !== null) return `Drag from ${match[1]}, ${match[2]} to ${match[3]}, ${match[4]}`;
+  if (/^scroll\b/i.test(summary)) return "Scroll the page";
+  return undefined;
+}
+
 const SUMMARY_PREFIXES: readonly (readonly [RegExp, string])[] = [
   [/^tapped at /i, "Tapped the screen at "],
   // The number only means something to the agent.
@@ -111,6 +183,8 @@ const SUMMARY_PREFIXES: readonly (readonly [RegExp, string])[] = [
 export function readableAction(entry: ActivityEntry): string {
   const summary = entry.summary.trim();
   if (summary !== "") {
+    const browser = plainBrowserAction(summary);
+    if (browser !== undefined) return capitalize(browser);
     for (const [pattern, replacement] of SUMMARY_PREFIXES) {
       if (pattern.test(summary)) {
         return capitalize(summary.replace(pattern, replacement));
@@ -119,6 +193,15 @@ export function readableAction(entry: ActivityEntry): string {
     return capitalize(summary);
   }
   return TOOL_LABELS[entry.tool] ?? capitalize(entry.tool.replaceAll("_", " "));
+}
+
+/** The full detail behind a timeline row, such as the whole address it opened, for its tooltip. */
+export function activityTooltip(entry: ActivityEntry): string {
+  const summary = entry.summary.trim();
+  if (summary === "") return readableAction(entry);
+  const match = /^goto\s+(.+)$/i.exec(summary);
+  if (match !== null) return match[1] ?? summary;
+  return summary;
 }
 
 export interface TimelineRow {

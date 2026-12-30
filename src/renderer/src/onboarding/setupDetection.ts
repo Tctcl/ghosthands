@@ -14,6 +14,9 @@ export interface DetectedAgent {
   readonly id: string;
   readonly name: string;
   readonly installed: boolean;
+  readonly addonMissing?: boolean;
+  readonly supported?: boolean;
+  readonly reason?: string;
 }
 
 export type AdbDetection =

@@ -1,7 +1,12 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { SavedBrowserSessionsView } from "./SettingsPanels";
+import { DEFAULT_APP_SETTINGS } from "../../shared/settings.js";
+import {
+  AboutSettings,
+  FlowRunsSettingsCard,
+  SavedBrowserSessionsView,
+} from "./SettingsPanels";
 
 const baseProps = {
   enabled: true,
@@ -21,9 +26,19 @@ describe("SavedBrowserSessionsView", () => {
     expect(html).toBe("");
   });
 
+  it("states the number of saved sessions", () => {
+    const empty = renderToStaticMarkup(createElement(SavedBrowserSessionsView, { ...baseProps, sessions: [] }));
+    expect(empty).toContain("0 sessions");
+    const one = renderToStaticMarkup(
+      createElement(SavedBrowserSessionsView, { ...baseProps, sessions: [{ name: "work" }] }),
+    );
+    expect(one).toContain("1 session");
+  });
+
   it("explains saved sessions and how the first one gets created", () => {
     const html = renderToStaticMarkup(createElement(SavedBrowserSessionsView, baseProps));
     expect(html).toContain("Saved browser sessions");
+    expect(html).toContain('<h3 class="label">Saved browser sessions</h3>');
     expect(html).toContain("Browsers that keep their sign-ins for agents. They are separate from your own browser.");
     expect(html).toContain("No saved sessions yet. An agent creates one when it asks for it by name and you allow it.");
   });
@@ -64,5 +79,30 @@ describe("SavedBrowserSessionsView", () => {
     );
     expect(html).toContain('role="alert"');
     expect(html).toContain("The saved session work is in use.");
+  });
+});
+
+const saveSettings = async () => ({ ok: true as const, settings: DEFAULT_APP_SETTINGS });
+
+describe("settings cards moved or merged", () => {
+  const save = saveSettings;
+
+  it("keeps Flow runs out of About and offers its settings card for Agents", () => {
+    const about = renderToStaticMarkup(createElement(AboutSettings));
+    expect(about).not.toContain("Record runs");
+    expect(about).toContain("Use, automate and play connected devices from your PC.");
+    expect(about).toContain("Report a problem");
+    expect(about).not.toContain("Report an issue");
+    const flows = renderToStaticMarkup(
+      createElement(FlowRunsSettingsCard, {
+        appSettings: DEFAULT_APP_SETTINGS,
+        onSaveSettings: save,
+        onOpenFlows: () => undefined,
+      }),
+    );
+    expect(flows).toContain('<h3 class="label">Flow runs</h3>');
+    expect(flows).toContain("Record runs");
+    expect(flows).toContain("Delete after");
+    expect(flows).toContain("Open");
   });
 });

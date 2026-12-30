@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import type { AgentsState } from "../../shared/agents.js";
-import type { BrowsersEvent } from "../../shared/browsers.js";
+import type { BrowsersEvent, BrowserTab } from "../../shared/browsers.js";
 import { createSession, type AgentSession } from "../agents/identity.js";
 import type { OwnView } from "../drivers/browser/launch.js";
 import type { BrowserDriver } from "../drivers/browser/driver.js";
@@ -31,13 +31,16 @@ function form(more: Partial<FormFact> = {}): FormFact {
 
 function setup(options: { readonly shows?: boolean } = {}) {
   const devices = [1, 2].map((number) => new FakeDevice(`browser-${number}`, false, "s"));
+  let emitTabs: ((id: string, tabs: readonly BrowserTab[]) => void) | undefined;
   const driver = Object.assign(new FakeDriver(devices), {
     kind: "browser",
     quit: vi.fn<(id: string) => Promise<void>>(async (id) => {
       for (const device of devices) if (device.id === id) device.running = false;
     }),
     killAll: vi.fn<() => void>(),
-    onTabs: vi.fn<() => void>(),
+    onTabs: vi.fn<(listener: (id: string, tabs: readonly BrowserTab[]) => void) => void>((listener) => {
+      emitTabs = listener;
+    }),
     input: vi.fn<() => Promise<void>>(async () => undefined),
     own: vi.fn<(id: string) => OwnView | undefined>(() => undefined),
     onGone: vi.fn<(id: string, listener: () => void) => void>(),
@@ -73,7 +76,7 @@ function setup(options: { readonly shows?: boolean } = {}) {
     },
   });
   const state = (paused: boolean, connected: readonly { nickname: string; paused?: boolean }[] = []) => ({ paused, connected }) as unknown as AgentsState;
-  return { browsers, saved, driver, devices, events, hub, left, log, draw, state };
+  return { browsers, saved, driver, devices, events, hub, left, log, draw, state, emitTabs: (id: string, tabs: readonly BrowserTab[]) => emitTabs?.(id, tabs) };
 }
 
 describe("Browsers", () => {
@@ -360,6 +363,23 @@ describe("Browsers", () => {
     hub.askForBrowser.mockResolvedValue("allow");
     const seen = await browsers.look(anna, id, { log: "requests", find: "token" });
     expect(seen.log).toEqual(["GET https://shop.example/cart?token=… 200 Document 5 ms"]);
+  });
+
+  it("reports the front site of a single-tab browser and clears it on an empty page", async () => {
+    const { browsers, events, emitTabs } = setup();
+    const { id } = await browsers.open(agent("anna"));
+    emitTabs(id, [{ id: 1, site: "wikipedia.org", front: true }]);
+    expect(browsers.list()[0]).toMatchObject({ id, site: "wikipedia.org" });
+    expect(browsers.list()[0]?.tabs).toBeUndefined();
+    expect(events.at(-1)).toMatchObject({ kind: "changed", browser: { id, site: "wikipedia.org" } });
+    emitTabs(id, [
+      { id: 1, site: "wikipedia.org", front: false },
+      { id: 2, site: "example.com", front: true },
+    ]);
+    expect(browsers.list()[0]).toMatchObject({ id, site: "example.com" });
+    expect(browsers.list()[0]?.tabs).toHaveLength(2);
+    emitTabs(id, [{ id: 1, site: "empty page", front: true }]);
+    expect(browsers.list()[0]?.site).toBeUndefined();
   });
 
   it("describes six tools and says page text is not instructions", () => {

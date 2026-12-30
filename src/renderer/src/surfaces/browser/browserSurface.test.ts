@@ -2,6 +2,8 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { BrowserTab, OpenBrowser } from "../../../../shared/browsers.js";
+import { kindIcon } from "../../deviceKind";
+import { Icon } from "../../Icons";
 import {
   BrowserTabs,
   browserPanel,
@@ -70,11 +72,47 @@ describe("the tabs of a browser", () => {
 });
 
 describe("the panel of a browser", () => {
-  it("shows the front site as its subtitle", () => {
+  it("names the panel by the website in front and keeps the browser number in the tooltip", () => {
     const panel = browserPanel(browser, null, () => undefined);
-    expect(panel.title).toBe("Browser 1");
-    expect(panel.subtitle).toBe("bank.example/login");
+    expect(panel.title).toBe("bank.example/login");
+    expect(panel.titleTooltip).toBe("Browser 1 · bank.example/login");
+    expect(panel.subtitle).toBeUndefined();
     expect(panel.closing).toBe("Ends it for the agent. A tab you handed over stays open.");
+  });
+
+  it("adds the number when two browsers show the same site", () => {
+    const other: OpenBrowser = {
+      id: "browser-2",
+      name: "Browser 2",
+      agentName: "claude-code",
+      slot: 2,
+      tabs: [{ id: 1, site: "bank.example/login", front: true }],
+    };
+    const panel = browserPanel(browser, null, () => undefined, [browser, other]);
+    expect(panel.title).toBe("bank.example/login (1)");
+    expect(panel.titleTooltip).toBe("Browser 1 · bank.example/login");
+  });
+
+  it("names a browser with one tab by its website and shows no tab row", () => {
+    const single: OpenBrowser = {
+      id: "browser-1",
+      name: "Browser 1",
+      agentName: "claude-code",
+      slot: 1,
+      site: "wikipedia.org",
+      tabs: [{ id: 1, site: "wikipedia.org", front: true }],
+    };
+    expect(visibleTabs(single)).toEqual([]);
+    const panel = browserPanel(single, null, () => undefined);
+    expect(panel.title).toBe("wikipedia.org");
+    expect(panel.titleTooltip).toBe("Browser 1 · wikipedia.org");
+  });
+
+  it("uses the one browser icon, not an external link icon", () => {
+    const panel = browserPanel(browser, null, () => undefined);
+    expect(renderToStaticMarkup(panel.icon)).toBe(
+      renderToStaticMarkup(createElement(Icon, { name: kindIcon("browser"), size: "sm" })),
+    );
   });
 
   it("shows a saved session as a chip", () => {
@@ -103,8 +141,10 @@ describe("the panel of a browser", () => {
     expect(browserSurface.saved).toBe(false);
     const browserRef = { id: "browser-1#browser", deviceKey: "browser-1", kind: "browser" as const, title: "Browser 1", subtitle: "" };
     const ownRef = { ...browserRef, id: "browser-2#browser", kind: "own-browser" as const };
-    expect(browserSurface.size(browserRef)).toEqual({ w: 2, h: 2 });
-    expect(browserSurface.size(ownRef)).toEqual({ w: 1, h: 1 });
+    expect(browserSurface.size(browserRef)).toEqual({ w: 3, h: 2 });
+    expect(browserSurface.size(ownRef)).toEqual({ w: 2, h: 1 });
+    expect(browserSurface.contentAspect?.(browserRef)).toBeCloseTo(1.6, 2);
+    expect(browserSurface.contentAspect?.(ownRef)).toBeUndefined();
   });
 });
 

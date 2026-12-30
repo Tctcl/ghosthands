@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import type { OpenApp } from "../../../../shared/desktops.js";
+import { kindIcon } from "../../deviceKind";
 import { Icon } from "../../Icons";
 import type { Surface, SurfacePanel, SurfaceProps } from "../contract";
 import { PictureStage } from "../picture/Picture";
@@ -101,7 +102,7 @@ export function appPanel(app: OpenApp, body: ReactNode, close: () => void): Surf
   return {
     title: app.name,
     ...(app.title === "" ? {} : { subtitle: app.title }),
-    icon: <Icon name="terminal" size="sm" />,
+    icon: <Icon name={kindIcon("app")} size="sm" />,
     status: { kind: "live" },
     control: {
       agent: { name: app.agentName, slot: app.slot },
@@ -121,11 +122,12 @@ function usePanel({ screen }: SurfaceProps): SurfacePanel {
     const body = (
       <div className="surface-message">
         <p className="body">This app is not open.</p>
+        <p className="small muted">Close this panel, or wait until an agent uses an app again.</p>
       </div>
     );
     return {
       title: screen.title,
-      icon: <Icon name="terminal" size="sm" />,
+      icon: <Icon name={kindIcon("app")} size="sm" />,
       status: { kind: "idle", label: "Not open" },
       control: { by: "nobody", agentsAllowed: false },
       body,
@@ -137,9 +139,14 @@ function usePanel({ screen }: SurfaceProps): SurfacePanel {
 }
 
 /** An app on this computer that an agent uses, for watching only. */
+const APP_ASPECT = 1280 / 800;
+const APP_HEADER_HEIGHT = 42;
+
 export const appSurface: Surface = {
   kinds: ["app"],
-  size: () => ({ w: 2, h: 2 }),
+  size: () => ({ w: 3, h: 2 }),
+  contentAspect: () => APP_ASPECT,
+  chromeHeight: () => APP_HEADER_HEIGHT,
   saved: false,
   usePanel,
 };

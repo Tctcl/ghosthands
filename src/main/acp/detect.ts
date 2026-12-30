@@ -9,6 +9,8 @@ export interface AcpAgentDefinition {
   readonly command: string;
   readonly args: readonly string[];
   readonly installHelpUrl: string;
+  /** The program the ACP command is an add-on for, such as "claude" or "codex". */
+  readonly program?: string;
 }
 
 /** Known ACP agents, in the order the picker shows them. */
@@ -26,6 +28,7 @@ export const ACP_AGENTS: readonly AcpAgentDefinition[] = [
     command: "claude-code-acp",
     args: [],
     installHelpUrl: "https://github.com/zed-industries/claude-code-acp",
+    program: "claude",
   },
   {
     id: "gemini",
@@ -40,6 +43,7 @@ export const ACP_AGENTS: readonly AcpAgentDefinition[] = [
     command: "codex-acp",
     args: [],
     installHelpUrl: "https://github.com/zed-industries/codex-acp",
+    program: "codex",
   },
 ];
 
@@ -183,6 +187,39 @@ function findNodeExecutable(runtime: AcpDetectRuntime, extraDir?: string): strin
   return undefined;
 }
 
+/** True when a command exists on PATH, whether or not it is the ACP add-on itself. */
+function hasProgram(runtime: AcpDetectRuntime, command: string): boolean {
+  for (const dir of parsePathList(runtime.platform, runtime.pathEnv)) {
+    if (runtime.platform === "win32") {
+      for (const ext of [".exe", ".com", ".cmd", ".bat"]) {
+        if (runtime.isFile(win32.join(dir, `${command}${ext}`))) return true;
+      }
+    } else if (isRunnable(runtime, posix.join(dir, command))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function missingResult(definition: AcpAgentDefinition, runtime: AcpDetectRuntime): AcpAgentInfo {
+  const base = {
+    id: definition.id,
+    name: definition.name,
+    command: definition.command,
+    args: [...definition.args],
+    installHelpUrl: definition.installHelpUrl,
+  };
+  if (definition.program !== undefined && hasProgram(runtime, definition.program)) {
+    return {
+      ...base,
+      installed: false,
+      addonMissing: true,
+      reason: `${definition.name} is installed, but its ACP add-on (${definition.command}) is missing. Install the add-on, then try again.`,
+    };
+  }
+  return { ...base, installed: false };
+}
+
 function detectOne(definition: AcpAgentDefinition, runtime: AcpDetectRuntime): AcpAgentInfo {
   const base = {
     id: definition.id,
@@ -252,7 +289,7 @@ function detectOne(definition: AcpAgentDefinition, runtime: AcpDetectRuntime): A
         reason: unsupported.reason,
       };
     }
-    return { ...base, installed: false, command: definition.command };
+    return missingResult(definition, runtime);
   }
 
   for (const dir of dirs) {
@@ -261,7 +298,7 @@ function detectOne(definition: AcpAgentDefinition, runtime: AcpDetectRuntime): A
       return { ...base, installed: true, command: candidate };
     }
   }
-  return { ...base, installed: false, command: definition.command };
+  return missingResult(definition, runtime);
 }
 
 /** Detects the known ACP agents on PATH. Pure over the injected runtime. */

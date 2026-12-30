@@ -62,18 +62,25 @@
   flex-direction: column;
   gap: var(--space-2);
   min-height: 0;
-  padding: var(--space-4) var(--space-3) var(--space-4);
+  padding: 28px var(--space-3) var(--space-6);
   border-right: 1px solid var(--line);
   background: var(--surface);
   overflow-y: auto;
 }
 
+.settings-nav-head {
+  display: flex;
+  align-items: center;
+  min-height: 32px;
+  margin-bottom: var(--space-2);
+}
+
 .settings-nav-head h2 {
   margin: 0;
-  padding: 0 var(--space-2);
+  padding: 0 var(--space-3);
   font-family: var(--font-display);
-  font-size: 22px;
-  line-height: 28px;
+  font-size: 26px;
+  line-height: 32px;
   font-weight: 700;
   letter-spacing: -0.01em;
 }
@@ -86,13 +93,15 @@
 
 .settings-nav-foot {
   margin-top: auto;
-  padding: 0 var(--space-2);
+  padding: var(--space-4) var(--space-2) var(--space-2);
 }
 
 .settings-fullpage .settings-page {
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: var(--space-4);
+  width: 100%;
+  max-width: 1040px;
   min-height: 0;
   padding: 28px var(--space-8) 40px;
   overflow-y: auto;
@@ -614,6 +623,51 @@
   }
 }
 
+@media (max-width: 1180px) {
+  .settings-fullpage .settings-layout {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+
+  .settings-fullpage .settings-nav {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-3);
+    padding: var(--space-4);
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+    overflow: visible;
+  }
+
+  .settings-fullpage .settings-nav-head {
+    margin-bottom: 0;
+  }
+
+  .settings-fullpage .settings-nav-head h2 {
+    padding: 0;
+  }
+
+  .settings-fullpage .settings-nav [role="tablist"] {
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+
+  .settings-fullpage .settings-nav button {
+    width: auto;
+    padding: 0 var(--space-3);
+  }
+
+  .settings-fullpage .settings-nav-foot {
+    display: none;
+  }
+
+  .settings-fullpage .settings-page {
+    max-width: none;
+    padding: var(--space-6) var(--space-4) var(--space-8);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .settings-fullpage * {
     scroll-behavior: auto;
@@ -680,8 +734,16 @@
 }
 
 /* One gap between everything on a settings page. */
-.settings-page > * + * {
-  margin-top: var(--space-4);
+.settings-fullpage .settings-card .connect-choice-head h3 {
+  margin: 0;
+}
+
+.settings-fullpage .settings-card .panel-section {
+  gap: var(--space-3);
+}
+
+.settings-fullpage .settings-card .panel-section > .small.muted {
+  padding: 0;
 }
 
 /* ---- App adapters ---- */

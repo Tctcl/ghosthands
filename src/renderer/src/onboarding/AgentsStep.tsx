@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { AgentsState } from "../../../shared/agents.js";
 import { Icon } from "../Icons";
+import { agentStatusLabel, isUsable } from "../agentchat/chooseAgent";
 import { maskToken, type DetectedAgent } from "./setupDetection";
 import { GlobeIcon, LockIcon } from "./SetupIcons";
 
@@ -35,8 +36,8 @@ export function AgentsStep({ detectedAgents }: { readonly detectedAgents?: reado
   const port = state?.port ?? 47110;
   const address = `127.0.0.1:${port}`;
   const endpoint = `http://${address}/mcp`;
-  const installedAgent = detectedAgents?.find((agent) => agent.installed);
-  const tokenLabel = installedAgent === undefined ? "Agent" : installedAgent.name;
+  const usableAgent = detectedAgents?.find(isUsable);
+  const tokenLabel = usableAgent === undefined ? "Agent" : usableAgent.name;
   const agents = detectedAgents ?? [];
 
   const copy = async (key: string, text: string): Promise<void> => {
@@ -69,18 +70,21 @@ export function AgentsStep({ detectedAgents }: { readonly detectedAgents?: reado
         <p className="setup-card-text">Click Agent on the left. Pick which agent answers in Settings, Agents and permissions.</p>
         {agents.length > 0 && (
           <ul className="setup-agent-list">
-            {agents.map((agent) => (
-              <li key={agent.id} className="setup-agent-row" data-installed={agent.installed ? "true" : "false"}>
-                <span className={`dot ${agent.installed ? "ready" : ""}`} />
-                <span className="setup-agent-name">{agent.name}</span>
-                <span className="setup-agent-status">{agent.installed ? "detected" : "not installed"}</span>
-                {agent.installed && (
-                  <span className="setup-agent-check">
-                    <Icon name="check" size="sm" />
-                  </span>
-                )}
-              </li>
-            ))}
+            {agents.map((agent) => {
+              const usable = isUsable(agent);
+              return (
+                <li key={agent.id} className="setup-agent-row" data-installed={usable ? "true" : "false"}>
+                  <span className={`dot ${usable ? "ready" : ""}`} />
+                  <span className="setup-agent-name">{agent.name}</span>
+                  <span className="setup-agent-status">{agentStatusLabel(agent)}</span>
+                  {usable && (
+                    <span className="setup-agent-check">
+                      <Icon name="check" size="sm" />
+                    </span>
+                  )}
+                </li>
+              );
+            })}
           </ul>
         )}
         <p className="setup-agent-foot">Agents see the panels you allow and ask before anything risky.</p>

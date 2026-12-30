@@ -3,7 +3,7 @@ import type { AcpAgentId, AcpSessionStatus } from "../../../shared/acp.js";
 import { Icon } from "../Icons";
 import { useDevices } from "../useDevices";
 import { AgentPermissionPrompt } from "./AgentPermissionPrompt";
-import { chatAgentFor, isUsable } from "./chooseAgent";
+import { agentBlockedTitle, chatAgentFor, isUsable } from "./chooseAgent";
 import { isActiveStatus, resolvePanels, slotColor, statusLabel, taskProgress } from "./task";
 import type { AcpPermissionsView } from "./useAcpPermissions";
 import type { AcpSessionView } from "./useAcpSession";
@@ -61,6 +61,7 @@ export function AgentSidebar({
 
   const agent = chatAgentFor(agents, chosenAgent);
   const usable = agent !== undefined && isUsable(agent);
+  const blockedTitle = agentBlockedTitle(agent);
   const busy = sending || (session !== undefined && isActiveStatus(session.status));
   const empty = history.length === 0 && session === undefined;
   const agentId = usable ? agent.id : undefined;
@@ -157,12 +158,12 @@ export function AgentSidebar({
         {empty && !loading && usable && (
           <div className="agent-side-empty">
             <strong>What should {agent.name} do?</strong>
-            <span>It can see and use your connected phones. It asks before it does something new.</span>
+            <span>It can see and use your connected devices. It asks before it does something new.</span>
           </div>
         )}
         {empty && !loading && !usable && (
           <div className="agent-side-empty">
-            <strong>{agent === undefined ? "No agent is installed yet" : `${agent.name} can't be used`}</strong>
+            <strong>{blockedTitle}</strong>
             <span>
               {agent === undefined
                 ? "Install one, such as OpenCode, then check again."
@@ -263,7 +264,7 @@ export function AgentSidebar({
           className="agentchat-request"
           rows={3}
           maxLength={20_000}
-          placeholder={session === undefined ? "Ask for something on your phone" : "Ask for the next thing"}
+          placeholder={session === undefined ? "Ask for something on a device" : "Ask for the next thing"}
           value={draft}
           onChange={(event) => setDraft(event.target.value)}
           onKeyDown={(event) => {

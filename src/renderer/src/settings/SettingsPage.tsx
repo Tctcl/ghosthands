@@ -6,6 +6,7 @@ import type { LayoutAction, LayoutState } from "../layout";
 import {
   AboutSettings,
   AudioVideoSettings,
+  FlowRunsSettingsCard,
   GeneralSettings,
   PrivacySettings,
 } from "../SettingsPanels";
@@ -148,6 +149,11 @@ export function SettingsPage({
               onChoose={(chatAgent) => void onSaveSettings({ ...appSettings, chatAgent })}
             />
             <EarlyControlsCard appSettings={appSettings} onSaveSettings={onSaveSettings} />
+            <FlowRunsSettingsCard
+              appSettings={appSettings}
+              onSaveSettings={onSaveSettings}
+              onOpenFlows={onOpenFlows}
+            />
             <AgentsPermissionsSettings agents={agents} now={now} looks={looks} />
           </>
         )}
@@ -157,9 +163,7 @@ export function SettingsPage({
         )}
         {current === "updates" && <UpdatesSection />}
         {current === "sharing" && <SharingSettings usage={sharing} />}
-        {current === "about" && (
-          <AboutSettings appSettings={appSettings} onSaveSettings={onSaveSettings} onOpenFlows={onOpenFlows} />
-        )}
+        {current === "about" && <AboutSettings />}
       </section>
     </div>
   );

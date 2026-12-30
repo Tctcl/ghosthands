@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState, type FormEvent, type Keyboard
 import type { BrowserTab, OpenBrowser, PageDialog } from "../../../../shared/browsers.js";
 import type { BrowserKind } from "../../../../shared/extension-protocol.js";
 import { AgentCursors } from "../../AgentCursors";
+import { browserLabel } from "../../browserLabel";
+import { kindIcon } from "../../deviceKind";
 import { Icon } from "../../Icons";
 import { PageInput } from "../../browsers/PageInput";
 import type { Surface, SurfacePanel, SurfaceProps } from "../contract";
@@ -18,24 +20,27 @@ export function ownBrowserName(kind: BrowserKind): string {
 
 const watchBrowser = (id: string, shown: boolean): Promise<void> => window.ghosthands.browserWatch(id, shown);
 
-/** The browser with this id, as it is right now, or undefined before the list arrives or after it closed. */
-function useOpenBrowser(id: string): OpenBrowser | undefined {
-  const [browser, setBrowser] = useState<OpenBrowser>();
+/** Every browser open right now, so panel names and tab rows stay current. */
+function useOpenBrowsers(): readonly OpenBrowser[] {
+  const [browsers, setBrowsers] = useState<ReadonlyMap<string, OpenBrowser>>(new Map());
   useEffect(() => {
     let active = true;
-    let closed = false;
     const stop = window.ghosthands.onBrowsersEvent((event) => {
-      if ((event.kind === "open" || event.kind === "changed") && event.browser.id === id) setBrowser(event.browser);
-      if (event.kind === "closed" && event.id === id) {
-        closed = true;
-        setBrowser(undefined);
+      if (event.kind === "open" || event.kind === "changed") {
+        setBrowsers((current) => new Map(current).set(event.browser.id, event.browser));
+      } else if (event.kind === "closed") {
+        setBrowsers((current) => {
+          if (!current.has(event.id)) return current;
+          const next = new Map(current);
+          next.delete(event.id);
+          return next;
+        });
       }
     });
     void window.ghosthands.browsersList().then(
       (list) => {
-        if (!active || closed) return;
-        const found = list.find((item) => item.id === id);
-        if (found !== undefined) setBrowser(found);
+        if (!active) return;
+        setBrowsers(new Map(list.map((browser) => [browser.id, browser])));
       },
       () => undefined,
     );
@@ -43,8 +48,8 @@ function useOpenBrowser(id: string): OpenBrowser | undefined {
       active = false;
       stop();
     };
-  }, [id]);
-  return browser;
+  }, []);
+  return [...browsers.values()];
 }
 
 /** The index an arrow key leads to from a tab, wrapping at both ends. Undefined for other keys. */
@@ -146,13 +151,15 @@ function PageDialogCard({ id, dialog, waiting }: { id: string; dialog: PageDialo
 
 /** The tabs worth a row: none for a single tab or for a browser that didn't say. */
 export function visibleTabs(browser: Pick<OpenBrowser, "tabs">): readonly BrowserTab[] {
-  return browser.tabs !== undefined && browser.tabs.length > 0 ? browser.tabs : [];
+  return browser.tabs !== undefined && browser.tabs.length > 1 ? browser.tabs : [];
 }
 
 function PageBrowserBody({ browser }: { browser: OpenBrowser }) {
   const { id, yours, dialog } = browser;
+  const label = browserLabel(browser, [browser]);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const pageRef = useRef<HTMLDivElement>(null);
+  const [hasPicture, setHasPicture] = useState(false);
   const tabs = visibleTabs(browser);
   const subscribe = useCallback(
     (onPicture: (data: Uint8Array) => void) =>
@@ -165,10 +172,15 @@ function PageBrowserBody({ browser }: { browser: OpenBrowser }) {
 
   return (
     <div className="browser-surface">
-      {tabs.length > 0 && <BrowserTabs id={id} name={browser.name} tabs={tabs} />}
-      <PictureStage canvasRef={canvasRef} frameRef={pageRef} subscribe={subscribe}>
-        <PageInput id={id} name={browser.name} canvasRef={canvasRef} />
+      {tabs.length > 0 && <BrowserTabs id={id} name={label.display} tabs={tabs} />}
+      <PictureStage canvasRef={canvasRef} frameRef={pageRef} subscribe={subscribe} onPicture={() => setHasPicture(true)}>
+        <PageInput id={id} name={label.display} canvasRef={canvasRef} />
         <AgentCursors serial={id} canvasRef={canvasRef} />
+        {!hasPicture && (
+          <div className="surface-message picture-message">
+            <p className="small muted">Waiting for the page.</p>
+          </div>
+        )}
         {dialog !== undefined && (
           <PageDialogCard key={dialog.id} id={id} dialog={dialog} waiting={yours === undefined ? browser.agentName : undefined} />
         )}
@@ -178,14 +190,20 @@ function PageBrowserBody({ browser }: { browser: OpenBrowser }) {
 }
 
 /** Everything the panel frame needs for a browser, from the browser as it is now. */
-export function browserPanel(browser: OpenBrowser, body: ReactNode, close: () => void): SurfacePanel {
+export function browserPanel(
+  browser: OpenBrowser,
+  body: ReactNode,
+  close: () => void,
+  allBrowsers: readonly OpenBrowser[] = [browser],
+): SurfacePanel {
   const ownName = browser.own === undefined ? undefined : ownBrowserName(browser.own);
-  const site = browser.tabs?.find((tab) => tab.front)?.site;
-  const subtitle = ownName === undefined ? site : `In your ${ownName}`;
+  const label = browserLabel(browser, allBrowsers);
+  const subtitle = ownName === undefined ? undefined : `In your ${ownName}`;
   return {
-    title: browser.name,
+    title: label.display,
+    titleTooltip: label.tooltip,
     ...(subtitle === undefined || subtitle === "" ? {} : { subtitle }),
-    icon: <Icon name="external" size="sm" />,
+    icon: <Icon name={kindIcon("browser")} size="sm" />,
     status: { kind: "live" },
     control: {
       agent: { name: browser.agentName, slot: browser.slot },
@@ -203,18 +221,20 @@ export function browserPanel(browser: OpenBrowser, body: ReactNode, close: () =>
 }
 
 function usePanel({ screen }: SurfaceProps): SurfacePanel {
-  const browser = useOpenBrowser(screen.deviceKey);
+  const browsers = useOpenBrowsers();
   const id = screen.deviceKey;
+  const browser = browsers.find((item) => item.id === id);
   const close = (): void => void window.ghosthands.browserClose(id);
   if (browser === undefined) {
     const body = (
       <div className="surface-message browser-own-body">
         <p className="body">This browser is not open.</p>
+        <p className="small muted">Close this panel, or wait until an agent opens one.</p>
       </div>
     );
     return {
       title: screen.title,
-      icon: <Icon name="external" size="sm" />,
+      icon: <Icon name={kindIcon("browser")} size="sm" />,
       status: { kind: "idle", label: "Not open" },
       control: { by: "nobody", agentsAllowed: false },
       body,
@@ -223,13 +243,18 @@ function usePanel({ screen }: SurfaceProps): SurfacePanel {
     };
   }
   const body = browser.own !== undefined ? <OwnBrowserBody kind={browser.own} /> : <PageBrowserBody browser={browser} />;
-  return browserPanel(browser, body, () => void window.ghosthands.browserClose(browser.id));
+  return browserPanel(browser, body, () => void window.ghosthands.browserClose(browser.id), browsers);
 }
 
 /** Browsers an agent uses, in the user's own browser or a browser Ghosthands started. */
+const PAGE_ASPECT = 1280 / 800;
+const PANEL_HEADER_HEIGHT = 42;
+
 export const browserSurface: Surface = {
   kinds: ["browser", "own-browser"],
-  size: (screen) => (screen.kind === "own-browser" ? { w: 1, h: 1 } : { w: 2, h: 2 }),
+  size: (screen) => (screen.kind === "own-browser" ? { w: 2, h: 1 } : { w: 3, h: 2 }),
+  contentAspect: (screen) => (screen.kind === "browser" ? PAGE_ASPECT : undefined),
+  chromeHeight: () => PANEL_HEADER_HEIGHT,
   saved: false,
   usePanel,
 };
