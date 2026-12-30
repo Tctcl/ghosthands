@@ -26,6 +26,12 @@ function comparablePath(url: URL): string {
   }
 }
 
+/** Whether a link may open in the user's browser. Only web addresses, never scripts or local files. */
+export function isSafeExternalUrl(rawUrl: string): boolean {
+  const candidate = parseUrl(rawUrl);
+  return candidate !== undefined && (candidate.protocol === "http:" || candidate.protocol === "https:");
+}
+
 /**
  * Whether a URL is one of the app's own pages: in development only the renderer
  * dev server's origin, otherwise only the built renderer index.html file.

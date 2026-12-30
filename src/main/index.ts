@@ -140,7 +140,7 @@ import type { AcpStdioBridge } from "./acp/session.js";
 import { bringMainWindowForward } from "./single-instance.js";
 import { resolveTrayIconPath } from "./presence/model.js";
 import { PresenceService } from "./presence/service.js";
-import { isAppPageUrl, type AppPageOptions } from "./window-guard.js";
+import { isAppPageUrl, isSafeExternalUrl, type AppPageOptions } from "./window-guard.js";
 import type { AdapterFileResult, AdapterSummary, MapSummary } from "../shared/adapters/state.js";
 import type { RecognitionState } from "../shared/recognition.js";
 // electron-vite builds the worker and gives its path.
@@ -865,7 +865,7 @@ function createWindow(query?: Record<string, string>): BrowserWindow {
 
   // Links open in the user's browser, never inside the app.
   window.webContents.setWindowOpenHandler(({ url }) => {
-    if (url.startsWith("https://")) {
+    if (isSafeExternalUrl(url)) {
       void shell.openExternal(url);
     }
     return { action: "deny" };
@@ -958,7 +958,7 @@ function createPopoutWindow(serial: string, display: string): BrowserWindow {
   attachWindowDiagnostics(window);
   window.once("ready-to-show", () => window.show());
   window.webContents.setWindowOpenHandler(({ url }) => {
-    if (url.startsWith("https://")) {
+    if (isSafeExternalUrl(url)) {
       void shell.openExternal(url);
     }
     return { action: "deny" };

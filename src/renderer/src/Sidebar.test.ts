@@ -23,6 +23,7 @@ function render(
     readonly currentPage?: string;
     readonly activityOpen?: boolean;
     readonly agentOpen?: boolean;
+    readonly agentState?: "idle" | "working" | "waiting";
   } = {},
 ): string {
   return renderToStaticMarkup(
@@ -45,7 +46,7 @@ function render(
       helpersWaiting: 0,
       onToggleActivity: () => undefined,
       agentOpen: options.agentOpen ?? false,
-      agentState: "idle",
+      agentState: options.agentState ?? "idle",
       onToggleMacros: () => undefined,
       onToggleAgent: () => undefined,
       onOpenConnect: () => undefined,
@@ -103,6 +104,14 @@ describe("the left dock", () => {
     expect(html).toContain("rail-rec");
     expect(html).toContain("Recording");
     expect(render({ macroRecording: false })).not.toContain("rail-rec");
+  });
+
+  it("shows Busy in the rail while the agent works and keeps the full sentence for readers and tooltips", () => {
+    const html = render({ agentState: "working" });
+    expect(html).toContain('<span class="rail-label">Busy</span>');
+    expect(html).not.toContain(">Working</span>");
+    expect(html).toContain('aria-label="Agent, working"');
+    expect(html).toContain('title="Show agent. The agent is working."');
   });
 
   it("keeps both groups after many devices", () => {

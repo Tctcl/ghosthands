@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
-import { isAppPageUrl, type AppPageOptions } from "./window-guard.js";
+import { isAppPageUrl, isSafeExternalUrl, type AppPageOptions } from "./window-guard.js";
 
 const indexFile = join("C:\\", "Ghosthands", "out", "renderer", "index.html");
 const indexUrl = pathToFileURL(indexFile).toString();
@@ -56,5 +56,15 @@ describe("app page url guard", () => {
     expect(isAppPageUrl("", options())).toBe(false);
     expect(isAppPageUrl("not a url", options())).toBe(false);
     expect(isAppPageUrl("javascript:alert(1)", options())).toBe(false);
+  });
+});
+
+describe("outside link guard", () => {
+  it("allows only http and https links", () => {
+    expect(isSafeExternalUrl("https://example.com/path")).toBe(true);
+    expect(isSafeExternalUrl("http://example.com/path")).toBe(true);
+    expect(isSafeExternalUrl("javascript:alert(1)")).toBe(false);
+    expect(isSafeExternalUrl("file:///etc/passwd")).toBe(false);
+    expect(isSafeExternalUrl("not a url")).toBe(false);
   });
 });

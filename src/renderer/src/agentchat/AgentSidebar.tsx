@@ -3,6 +3,7 @@ import type { AcpAgentId, AcpSessionStatus } from "../../../shared/acp.js";
 import { Icon } from "../Icons";
 import { useDevices } from "../useDevices";
 import { AgentPermissionPrompt } from "./AgentPermissionPrompt";
+import { AgentMarkdown } from "./AgentMarkdown";
 import { agentBlockedTitle, chatAgentFor, isUsable } from "./chooseAgent";
 import { isActiveStatus, resolvePanels, slotColor, statusLabel, taskProgress } from "./task";
 import type { AcpPermissionsView } from "./useAcpPermissions";
@@ -183,7 +184,11 @@ export function AgentSidebar({
         {history.map((turn, index) => (
           <div key={turn.key} className="agent-side-turn">
             <p className="agent-side-request">{turn.request}</p>
-            {turn.message !== "" && <div className="agent-side-answer">{turn.message}</div>}
+            {turn.message !== "" && (
+              <div className="agent-side-answer">
+                <AgentMarkdown text={turn.message} />
+              </div>
+            )}
             {endedNote(turn.status, turn.error) !== undefined && (
               <p className="agent-side-note">{endedNote(turn.status, turn.error)}</p>
             )}
@@ -223,7 +228,7 @@ export function AgentSidebar({
             )}
             {message !== "" && (
               <div className="agent-side-answer" aria-live="polite">
-                {message}
+                <AgentMarkdown text={message} />
               </div>
             )}
             {active && (

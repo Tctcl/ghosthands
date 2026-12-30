@@ -400,14 +400,23 @@ export function Sidebar({
               data-side="right"
               aria-pressed={agentOpen}
               aria-label={agentState === "idle" ? "Agent" : `Agent, ${agentState === "working" ? "working" : "waiting for your answer"}`}
-              title={withKeys(agentOpen ? "Hide agent" : "Show agent", keysFor("agent-sidebar"))}
+              title={withKeys(
+                agentState === "working"
+                  ? `${agentOpen ? "Hide agent" : "Show agent"}. The agent is working.`
+                  : agentState === "waiting"
+                    ? `${agentOpen ? "Hide agent" : "Show agent"}. The agent is waiting for your answer.`
+                    : agentOpen
+                      ? "Hide agent"
+                      : "Show agent",
+                keysFor("agent-sidebar"),
+              )}
               onClick={onToggleAgent}
             >
               <span className="rail-icon-wrap">
                 <Icon name="chat" />
                 {agentState !== "idle" && <span className={agentState === "working" ? "rail-state" : "rail-state warn"} />}
               </span>
-              <span className="rail-label">{agentState === "working" ? "Working" : "Agent"}</span>
+              <span className="rail-label">{agentState === "working" ? "Busy" : "Agent"}</span>
             </button>
           </div>
           <div className="rail-devices rail-pages" role="group" aria-label="Pages">
