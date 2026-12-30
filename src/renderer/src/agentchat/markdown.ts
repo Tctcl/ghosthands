@@ -203,6 +203,14 @@ function parseInline(text: string, depth = 0, inLink = false): MarkdownInline[] 
   if (depth >= MAX_INLINE_DEPTH) return [{ type: "text", text }];
   const nodes: MarkdownInline[] = [];
   const memo: InlineMemo = new Map();
+  // Once a closing mark is missing from here on, it is missing for every later opener too.
+  const unclosed = new Set<string>();
+  const closing = (mark: string, find: () => number): number => {
+    if (unclosed.has(mark)) return -1;
+    const at = find();
+    if (at === -1) unclosed.add(mark);
+    return at;
+  };
   let plain = "";
   const flush = (): void => {
     if (plain !== "") {
@@ -243,7 +251,7 @@ function parseInline(text: string, depth = 0, inLink = false): MarkdownInline[] 
       let run = 1;
       while (text[i + run] === "`") run++;
       const fence = "`".repeat(run);
-      const close = text.indexOf(fence, i + run);
+      const close = closing(fence, () => text.indexOf(fence, i + run));
       if (close !== -1) {
         flush();
         nodes.push({ type: "code", text: text.slice(i + run, close) });
@@ -302,7 +310,7 @@ function parseInline(text: string, depth = 0, inLink = false): MarkdownInline[] 
         continue;
       }
       if (run === 3) {
-        const close = inWord ? -1 : findClosing(text, ch + ch + ch, i + 3, ch === "_");
+        const close = inWord ? -1 : closing(ch + ch + ch, () => findClosing(text, ch + ch + ch, i + 3, ch === "_"));
         if (close > i + 3) {
           flush();
           const inner = parseInline(text.slice(i + 3, close), depth + 1, inLink);
@@ -315,7 +323,7 @@ function parseInline(text: string, depth = 0, inLink = false): MarkdownInline[] 
         continue;
       }
       if (run === 2) {
-        const close = inWord ? -1 : findClosing(text, ch + ch, i + 2, ch === "_");
+        const close = inWord ? -1 : closing(ch + ch, () => findClosing(text, ch + ch, i + 2, ch === "_"));
         if (close > i + 2) {
           flush();
           nodes.push({ type: "strong", children: parseInline(text.slice(i + 2, close), depth + 1, inLink) });
@@ -327,7 +335,7 @@ function parseInline(text: string, depth = 0, inLink = false): MarkdownInline[] 
         continue;
       }
       if (!inWord) {
-        const close = findSingleDelimiter(text, ch, i + 1, ch === "_");
+        const close = closing(ch, () => findSingleDelimiter(text, ch, i + 1, ch === "_"));
         if (close > i + 1) {
           flush();
           nodes.push({ type: "em", children: parseInline(text.slice(i + 1, close), depth + 1, inLink) });

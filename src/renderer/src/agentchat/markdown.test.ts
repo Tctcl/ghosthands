@@ -91,4 +91,11 @@ describe("Markdown for agent answers", () => {
     expect(blocks).toHaveLength(1);
     expect(elapsed).toBeLessThan(500);
   });
+
+  it("does not take long on many marks that never close", () => {
+    const started = performance.now();
+    parseMarkdown(" _a".repeat(17_000));
+    parseMarkdown(" __a".repeat(13_000));
+    expect(performance.now() - started).toBeLessThan(1_000);
+  });
 });

@@ -1,4 +1,4 @@
-import { Fragment, type CSSProperties, type ReactNode } from "react";
+import { Fragment, memo, type CSSProperties, type ReactNode } from "react";
 import {
   parseMarkdown,
   type MarkdownBlock,
@@ -119,8 +119,8 @@ function blockNode(block: MarkdownBlock, index: number): ReactNode {
 }
 
 /** Renders an agent's answer as React elements. Every input is treated as text or safe Markdown. */
-export function AgentMarkdown({ text }: { readonly text: string }): ReactNode {
+export const AgentMarkdown = memo(function AgentMarkdown({ text }: { readonly text: string }): ReactNode {
   const blocks = parseMarkdown(text);
   if (blocks.length === 0) return null;
   return <div className="agent-markdown">{blocks.map((block, index) => blockNode(block, index))}</div>;
-}
+});
