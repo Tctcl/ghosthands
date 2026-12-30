@@ -2,27 +2,27 @@ import { createSocket } from "node:dgram";
 import { networkInterfaces } from "node:os";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFailed, onTestFinished } from "vitest";
 import { placeOf } from "../../../shared/addresses.js";
-import { browserPage, startTake } from "../../../../scripts/take/take.ts";
+import { browserPage, startTake, type BrowserPageTarget } from "../../../../scripts/take/take.ts";
 import type { Action, Observation } from "../contract.js";
 import { DriverHost, type ActionLogEntry, type HostRules } from "../host.js";
 import { BrowserDriver } from "./driver.js";
-import { launchBrowser, type RunningBrowser } from "./launch.js";
+import { launchBrowser } from "./launch.js";
 import type { BrowserTabs } from "./tabs.js";
 import { asked, csrfPosts, fetchPosts, page, path, port, posted, productPosts, profiles, searched, SECRET, startPages, stopPages } from "./test-pages.js";
 
 beforeAll(startPages);
 afterAll(stopPages);
 
-async function startTakeForBrowser(browser: RunningBrowser | undefined, title: string, id: string, caption: string, detail: string): Promise<void> {
+async function startTakeForBrowser(target: BrowserPageTarget | undefined, title: string, id: string, caption: string, detail: string): Promise<void> {
   const take = startTake({ title, area: "browser" });
   const scene = take.scene(id, caption, { detail });
-  if (browser === undefined) throw new Error("No browser is running for the take.");
-  const recording = browserPage(browser.cdp);
+  if (target === undefined) throw new Error("No browser is running for the take.");
+  const recording = browserPage(target);
   await recording.start();
   onTestFailed(() => scene.fail());
   onTestFinished(async () => {
     try {
-      take.clip(scene, await recording.stop(), { label: "Browser" });
+      take.clip(scene, await recording.stop());
     } finally {
       take.finish();
     }
@@ -102,17 +102,13 @@ describe("the managed browser", () => {
   const ANNA = { id: "1", name: "anna" };
   const TAB = { kind: "browser", id: "browser-1" };
   let driver: BrowserDriver;
-  let browser: RunningBrowser | undefined;
   let rules: Partial<HostRules>;
   let host: DriverHost;
   let now: Observation;
   let log: ActionLogEntry[] = [];
 
   beforeAll(async () => {
-    driver = new BrowserDriver(async () => {
-      browser = await launchBrowser(path, profiles, { thisComputer: true });
-      return browser;
-    });
+    driver = new BrowserDriver(() => launchBrowser(path, profiles, { thisComputer: true }));
     host = new DriverHost({
       drivers: [driver],
       rules: {
@@ -156,8 +152,8 @@ describe("the managed browser", () => {
   }
 
   it("fills, picks, ticks and presses in one call and answers with the changes only", async () => {
-    await startTakeForBrowser(browser, "Fill a form in one call", "form-fill", "Fill a form in one call", "Select, tick, type and press without a round trip");
     await go("/form");
+    await startTakeForBrowser(driver.takeTarget(TAB.id), "Fill a form in one call", "form-fill", "Fill a form in one call", "Select, tick, type and press without a round trip");
     const result = await act(
       { do: "select", element: ref("Size"), option: "Medium" },
       { do: "click", element: ref("Terms") },
@@ -251,8 +247,8 @@ describe("the managed browser", () => {
   });
 
   it("scrolls to a button and reaches into a frame from another site", async () => {
-    await startTakeForBrowser(browser, "Reach across a page", "scroll-frame", "Scroll to a button and click inside a frame", "One call reaches both");
     await go("/shop/1");
+    await startTakeForBrowser(driver.takeTarget(TAB.id), "Reach across a page", "scroll-frame", "Scroll to a button and click inside a frame", "One call reaches both");
     expect(outcomes(await act({ do: "click", element: ref("Far down") }, { do: "click", element: ref("In frame") }))).toEqual(["done", "done"]);
     now = await look();
     expect(now.text).toContain('"Reached"');
@@ -264,6 +260,7 @@ describe("the managed browser", () => {
     const scopes: (string | undefined)[] = [];
     rules = { permission: async ({ capability, scope }) => (capability === "control" && void scopes.push(scope), true) };
     await act({ do: "click", element: ref("In frame") });
+    now = await look();
     await act({ do: "press", key: "Space" });
     now = await look();
     await act({ do: "click", element: ref("Check out") });
@@ -744,16 +741,13 @@ describe("the managed browser", () => {
 });
 
 it("goes through a shop in one call by name, however busy its pages are", async () => {
-  let shopBrowser: RunningBrowser | undefined;
-  const session = await new BrowserDriver(async () => {
-    shopBrowser = await launchBrowser(path, profiles, { thisComputer: true });
-    return shopBrowser;
-  }).open("browser-1", "start");
-  await startTakeForBrowser(shopBrowser, "Go through a shop in one call", "shop", "Search, open and add to cart in one call", "Busy pages with ads that never stop");
+  const shopDriver = new BrowserDriver(() => launchBrowser(path, profiles, { thisComputer: true }));
+  const session = await shopDriver.open("browser-1", "start");
   const { signal } = new AbortController();
   const act = (stateId: string, ...actions: Action[]) => session.act({ stateId, actions, onStep: async () => undefined }, signal);
   try {
     const start = await act((await session.observe({}, signal)).stateId, { do: "goto", address: page("/busy") });
+    await startTakeForBrowser(shopDriver.takeTarget("browser-1"), "Go through a shop in one call", "shop", "Search, open and add to cart in one call", "Busy pages with ads that never stop");
     const began = Date.now();
     const result = await act(start.observation?.stateId ?? "", ...([
         { do: "fill", element: "Search", text: "ghost lamp" },
