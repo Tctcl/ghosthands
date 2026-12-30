@@ -1,26 +1,56 @@
-import { useEffect, useState } from "react";
+import { useEffect, useReducer, useRef, useState, type ReactNode } from "react";
 import type { ActivityEntry, AgentsState, PermissionAnswer, PermissionPrompt } from "../../shared/agents.js";
 import { withAppNames } from "../../shared/app-names.js";
-import { displayName, type Device } from "../../shared/devices.js";
-import { MAIN_DISPLAY } from "../../shared/screen.js";
+import type { OpenBrowser } from "../../shared/browsers.js";
+import type { Device } from "../../shared/devices.js";
 import { Icon } from "./Icons";
+import { INITIAL_LIVE_MODEL, closedLiveText, EMPTY_LIVE_TEXT, liveDeviceTitle, liveReducer } from "./liveModel";
 import { PermissionDialog } from "./PermissionDialog";
 import { ScreenView } from "./ScreenView";
+import { AppPicture, appPlaceholder } from "./surfaces/app/appSurface";
+import { BROWSER_WAITING, BrowserPicture, OwnBrowserBody } from "./surfaces/browser/browserSurface";
 import { readableAction } from "./timeline";
 import { useAppNames } from "./useAppNames";
 
-interface Stage {
-  readonly serial: string;
-  readonly display: string;
+function LiveBrowser({ browser }: { browser: OpenBrowser }) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const frameRef = useRef<HTMLDivElement>(null);
+  const [hasPicture, setHasPicture] = useState(false);
+  if (browser.own !== undefined) {
+    return (
+      <div className="live-device live-own">
+        <OwnBrowserBody kind={browser.own} />
+      </div>
+    );
+  }
+  return (
+    <div className="live-device live-device-browser">
+      <BrowserPicture id={browser.id} canvasRef={canvasRef} frameRef={frameRef} onPicture={() => setHasPicture(true)}>
+        {!hasPicture && (
+          <div className="surface-message picture-message">
+            <p className="small muted">{BROWSER_WAITING}</p>
+          </div>
+        )}
+      </BrowserPicture>
+    </div>
+  );
+}
+
+function LiveApp({ id }: { id: string }) {
+  return (
+    <div className="live-device live-device-app">
+      <AppPicture id={id} />
+    </div>
+  );
 }
 
 /**
- * The small window for watching an agent work without the full app: the phone's screen, what the
- * agent does now, pause, and the way into the full app. It takes no input for the phone.
+ * The small window for watching an agent work without the full app: the screen of whichever device it uses now,
+ * what it does, pause, and the way into the full app. It takes no input for the device.
  */
 export function LiveView() {
   const [state, setState] = useState<AgentsState>();
-  const [stage, setStage] = useState<Stage>();
+  const [model, dispatch] = useReducer(liveReducer, INITIAL_LIVE_MODEL);
   const [entry, setEntry] = useState<ActivityEntry>();
   const [prompts, setPrompts] = useState<readonly PermissionPrompt[]>([]);
   const [devices, setDevices] = useState<readonly Device[]>([]);
@@ -42,39 +72,65 @@ export function LiveView() {
         case "permissionDone":
           setPrompts((list) => list.filter((prompt) => prompt.id !== event.id));
           break;
-        // Only once an agent may use the phone. Asking alone must not start its screen.
+        // Only once an agent may use the device. Asking alone must not start its screen.
         case "openScreen":
-          follow(event.serial, event.display);
-          break;
         case "action":
-          follow(event.action.serial, event.action.display ?? MAIN_DISPLAY);
-          break;
         case "closeScreen":
-          setStage((now) => (now?.serial === event.serial && now.display === event.display ? undefined : now));
+          dispatch({ kind: "agents", event });
           break;
         default:
           break;
       }
     });
-    const follow = (serial: string, display: string): void =>
-      setStage((now) => (now?.serial === serial && now.display === display ? now : { serial, display }));
+    const stopBrowsers = window.ghosthands.onBrowsersEvent((event) => dispatch({ kind: "browsers", event }));
+    const stopApps = window.ghosthands.onAppsEvent((event) => dispatch({ kind: "apps", event }));
+    void window.ghosthands.browsersList().then(
+      (list) => dispatch({ kind: "browserList", list }),
+      () => undefined,
+    );
+    void window.ghosthands.appsList().then(
+      (list) => dispatch({ kind: "appList", list }),
+      () => undefined,
+    );
     void window.ghosthands.agentsState().then(setState);
-    return unsubscribe;
+    return () => {
+      unsubscribe();
+      stopBrowsers();
+      stopApps();
+    };
   }, []);
 
-  const serial = stage?.serial;
+  const phoneSerial = model.stage?.kind === "phone" ? model.stage.serial : undefined;
   useEffect(() => {
-    if (serial === undefined) return;
+    if (phoneSerial === undefined) return;
     void window.ghosthands.listDevices().then(
       (result) => {
         if (result.ok) setDevices(result.devices);
       },
       () => undefined,
     );
-  }, [serial]);
+  }, [phoneSerial]);
 
-  const device = devices.find((item) => item.serial === serial);
-  const name = device === undefined ? "Ghosthands" : displayName(device);
+  const browserId = model.stage?.kind === "browser" ? model.stage.id : undefined;
+  useEffect(() => {
+    if (browserId === undefined) return;
+    void window.ghosthands.browsersList().then(
+      (list) => dispatch({ kind: "browserList", list }),
+      () => undefined,
+    );
+  }, [browserId]);
+
+  const appId = model.stage?.kind === "app" ? model.stage.id : undefined;
+  useEffect(() => {
+    if (appId === undefined) return;
+    void window.ghosthands.appsList().then(
+      (list) => dispatch({ kind: "appList", list }),
+      () => undefined,
+    );
+  }, [appId]);
+
+  const named = liveDeviceTitle(model.stage, { devices, browsers: model.browsers, apps: model.apps });
+  const name = named.title;
   const paused = state?.paused === true;
   const prompt = prompts[0];
   const answer = (id: string, reply: PermissionAnswer): void => {
@@ -82,20 +138,59 @@ export function LiveView() {
     setPrompts((list) => list.filter((item) => item.id !== id));
   };
 
+  const stage = model.stage;
+  const browser = stage?.kind === "browser" ? model.browsers.find((item) => item.id === stage.id) : undefined;
+  const app = stage?.kind === "app" ? model.apps.find((item) => item.id === stage.id) : undefined;
+
+  let content: ReactNode;
+  if (stage === undefined) {
+    content = (
+      <p className="small muted live-message-text">{model.closed === undefined ? EMPTY_LIVE_TEXT : closedLiveText(model.closed)}</p>
+    );
+  } else if (stage.kind === "phone") {
+    content = (
+      <div className="live-device live-device-phone">
+        <ScreenView
+          key={`${stage.serial} ${stage.display}`}
+          serial={stage.serial}
+          display={stage.display}
+          name={name}
+          keepSessionOnUnmount
+        />
+      </div>
+    );
+  } else if (stage.kind === "browser") {
+    content =
+      browser !== undefined ? (
+        <LiveBrowser key={browser.id} browser={browser} />
+      ) : (
+        <div className="live-device live-device-browser">
+          <p className="small muted live-message-text">{BROWSER_WAITING}</p>
+        </div>
+      );
+  } else {
+    content =
+      app !== undefined ? (
+        <LiveApp key={app.id} id={app.id} />
+      ) : (
+        <div className="live-device live-device-app">
+          <p className="small muted live-message-text">{appPlaceholder(false, false)}</p>
+        </div>
+      );
+  }
+
   return (
     <div className="live-shell">
       <header className="live-head">
-        <span className="live-name">{name}</span>
+        <span className="live-name" title={named.tooltip}>
+          {name}
+        </span>
         <button type="button" className="icon-btn sm" aria-label="Pause agents and close" title="Pause agents and close" onClick={() => void window.ghosthands.closeLiveView()}>
           <Icon name="x" size="sm" />
         </button>
       </header>
       <main className="live-stage" aria-label={`Screen of ${name}`} inert>
-        {stage === undefined ? (
-          <p className="small muted">The phone's screen shows here.</p>
-        ) : (
-          <ScreenView key={`${stage.serial} ${stage.display}`} serial={stage.serial} display={stage.display} name={name} keepSessionOnUnmount />
-        )}
+        {content}
       </main>
       <footer className="live-foot">
         <p className="live-now small" role="status">

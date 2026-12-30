@@ -34,8 +34,23 @@ function form(more: Partial<FormFact> = {}): FormFact {
 function setup(options: { readonly shows?: boolean; readonly trail?: MacroTrail } = {}) {
   const devices = [1, 2].map((number) => new FakeDevice(`browser-${number}`, false, "s"));
   let emitTabs: ((id: string, tabs: readonly BrowserTab[]) => void) | undefined;
-  const driver = Object.assign(new FakeDriver(devices), {
+  const stream = { starts: 0, stops: 0 };
+  const base = new FakeDriver(devices);
+  const baseOpen = base.open.bind(base);
+  const driver = Object.assign(base, {
     kind: "browser",
+    open: async (target: string, how: "attach" | "start") => {
+      const session = await baseOpen(target, how);
+      Object.defineProperty(session, "stream", {
+        value: () => {
+          stream.starts += 1;
+          return () => {
+            stream.stops += 1;
+          };
+        },
+      });
+      return session;
+    },
     quit: vi.fn<(id: string) => Promise<void>>(async (id) => {
       for (const device of devices) if (device.id === id) device.running = false;
     }),
@@ -81,7 +96,7 @@ function setup(options: { readonly shows?: boolean; readonly trail?: MacroTrail 
     },
   });
   const state = (paused: boolean, connected: readonly { nickname: string; paused?: boolean }[] = []) => ({ paused, connected }) as unknown as AgentsState;
-  return { browsers, saved, driver, devices, events, hub, left, log, draw, state, emitTabs: (id: string, tabs: readonly BrowserTab[]) => emitTabs?.(id, tabs) };
+  return { browsers, saved, driver, devices, events, hub, left, log, draw, state, stream, emitTabs: (id: string, tabs: readonly BrowserTab[]) => emitTabs?.(id, tabs) };
 }
 
 describe("Browsers", () => {
@@ -107,6 +122,24 @@ describe("Browsers", () => {
     const result = await browsers.act(agent("anna"), "browser-1", seen.stateId, [{ do: "press", key: "Enter" }]);
     expect(result.stopped?.reason).toBe("watcher");
     expect(devices[0]?.received).toEqual([]);
+  });
+
+  it("keeps one window's watch when another window stops watching, without restarting the stream", async () => {
+    const { browsers, stream, devices } = setup();
+    const anna = agent("anna");
+    const { id } = await browsers.open(anna);
+    expect(stream.starts).toBe(1);
+    browsers.watch(8, id, true);
+    browsers.watch(7, id, false);
+    expect(stream.starts).toBe(1);
+    expect(stream.stops).toBe(0);
+    const seen = await browsers.look(anna, id);
+    const result = await browsers.act(anna, id, seen.stateId, [{ do: "press", key: "Tab" }]);
+    expect(result.steps[0]?.outcome).toBe("done");
+    expect(devices[0]?.received).toContain("press");
+    browsers.watch(8, id, false);
+    expect(stream.starts).toBe(1);
+    expect(stream.stops).toBe(1);
   });
 
   it("asks before a button that spends money, and tells a no from no answer yet", async () => {

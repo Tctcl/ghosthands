@@ -221,12 +221,18 @@ Then the agent works on the **main screen** instead, and the UI says so.
   answers `initialize` and `tools/list` from `agent-tools.json`, which the app
   writes at every start. The first tool call starts the app with `--live`: the
   full window stays hidden and keeps decoding, and a small window
-  (`src/main/live-view.ts`, `LiveView.tsx`) shows the phone, the agent's step,
-  Pause and permission questions. It hides after two quiet minutes, closing it
-  pauses every agent, and the app ends five minutes after the last agent left.
-  Opening the full app replaces it. An agent that was connected can't start an
-  app the user closed. An AppImage has no fixed place, so agents there use the
-  address and the app must be open.
+  (`src/main/live-view.ts`, `LiveView.tsx`) shows whichever device the agent
+  uses now: a phone screen, a browser page or a program's window, with the
+  agent's cursor, its latest step, Pause and permission questions. Event
+  subscriptions for browsers and programs share the same picture and cursor
+  components as the canvas panels, and watching from the live window does not
+  stop the hidden full window's watch, or the other way round. When the device
+  closes it says so in one line, or shows the next device still in use. The
+  live view hides after two quiet minutes, closing it pauses every agent, and
+  the app ends five minutes after the last agent left. Opening the full app
+  replaces it. An agent that was connected can't start an app the user closed.
+  An AppImage has no fixed place, so agents there use the address and the app
+  must be open.
 - **Risky taps** (`src/main/agents/risky.ts`): before a tap, the words under the
   finger are compared with a short list for paying, deleting an account and
   erasing the phone. A match needs a click from the user for that one tap.

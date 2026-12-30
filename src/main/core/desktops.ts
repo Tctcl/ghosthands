@@ -1,4 +1,4 @@
-import type { AgentsState } from "../../shared/agents.js";
+import type { AgentAction, AgentsState } from "../../shared/agents.js";
 import { HOLD_MS } from "../../shared/control.js";
 import { agentColor } from "../../shared/cursor-shape.js";
 import type { AppsEvent, OpenApp } from "../../shared/desktops.js";
@@ -20,6 +20,8 @@ export interface DesktopsDeps {
   readonly helper: () => DesktopHelper;
   readonly hub: Pick<AgentHub, "assertAgentCanAct" | "hasSession" | "askForDesktop" | "askForDesktopClick" | "noteDesktop">;
   readonly appendLog: (line: string) => void;
+  /** Tells the window where the agent's cursor is over an app. */
+  readonly draw?: ((action: AgentAction) => void) | undefined;
   /** Tells the window which apps agents use, and how they look. */
   readonly emit?: (event: AppsEvent) => void;
   readonly showMs?: number;
@@ -536,14 +538,25 @@ export class Desktops {
 
   private async draw({ agent, action, step, target }: StepContext): Promise<void> {
     const session = this.sessionOf(agent.id, target.id);
-    if (session === undefined || step.at === undefined) return;
+    if (session === undefined) return;
+    const label = action.do === "fill" ? "typing" : action.do === "scroll" ? "scrolling" : undefined;
+    this.deps.draw?.({
+      serial: target.id,
+      agentName: session.nickname,
+      slot: session.slot,
+      kind: action.do === "click" ? "tap" : action.do === "fill" ? "text" : "key",
+      points: step.at === undefined ? [] : [step.at],
+      durationMs: this.deps.drawMs ?? 350,
+      ...(label === undefined ? {} : { label }),
+    });
+    if (step.at === undefined) return;
     const window = (await this.deps.driver.apps()).find(({ id }) => id === target.id)?.windows.find(({ minimized }) => !minimized);
     if (window === undefined) return;
-    const label = action.do === "fill" ? `${session.nickname}: typing` : session.nickname;
+    const helperLabel = action.do === "fill" ? `${session.nickname}: typing` : session.nickname;
     this.drawn = window;
     await this.deps
       .helper()
-      .cursor(window, step.at, label, agentColor(session.slot), session.look)
+      .cursor(window, step.at, helperLabel, agentColor(session.slot), session.look)
       .catch(() => undefined);
   }
 

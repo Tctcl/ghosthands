@@ -507,10 +507,14 @@ export class Browsers {
   watch(window: number, id: string, shows: boolean): void {
     if (!this.owners.has(id)) return;
     const windows = this.shown.get(id) ?? new Set<number>();
+    const hadWatchers = windows.size > 0;
     if (shows) windows.add(window);
     else windows.delete(window);
     this.shown.set(id, windows);
-    if (windows.size > 0) this.stream(id);
+    const hasWatchers = windows.size > 0;
+    // Another window coming or going leaves the running stream alone.
+    if (hasWatchers === hadWatchers) return;
+    if (hasWatchers) this.stream(id);
     else {
       this.streams.get(id)?.();
       this.streams.delete(id);

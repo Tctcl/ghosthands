@@ -1,6 +1,7 @@
 import { createInterface } from "node:readline";
 import { PassThrough } from "node:stream";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { AgentAction } from "../../shared/agents.js";
 import { createSession, type AgentSession } from "../agents/identity.js";
 import { closedApp, parseDesktopKey } from "../drivers/desktop/apps.js";
 import { DesktopDriver } from "../drivers/desktop/driver.js";
@@ -76,6 +77,7 @@ function setup(answers: { app?: "allow" | "deny" | "pending"; click?: "allow" | 
   const clicks: string[] = [];
   const log: string[] = [];
   const events: AppsEvent[] = [];
+  const drawn: AgentAction[] = [];
   let time = 0;
   const desktops = new Desktops({
     driver: new DesktopDriver(() => fake.helper, () => ({ exe: "C:\\Ghosthands.exe", pids: new Set([1]) })),
@@ -94,6 +96,7 @@ function setup(answers: { app?: "allow" | "deny" | "pending"; click?: "allow" | 
       noteDesktop: () => undefined,
     },
     appendLog: (line) => void log.push(line),
+    draw: (action) => void drawn.push(action),
     emit: (event) => void events.push(event),
     showMs: 5,
     drawMs: 0,
@@ -102,7 +105,7 @@ function setup(answers: { app?: "allow" | "deny" | "pending"; click?: "allow" | 
     now: () => time,
   });
   running = desktops;
-  return { fake, desktops, asked, clicks, log, events, pass: (ms: number) => void (time += ms) };
+  return { fake, desktops, asked, clicks, log, events, drawn, pass: (ms: number) => void (time += ms) };
 }
 const agent = (name: string): AgentSession => Object.assign(createSession(name), { nickname: name });
 
@@ -143,6 +146,41 @@ describe("Desktops", () => {
     fake.windows = [];
     await vi.waitFor(() => expect(kinds().at(-1)).toBe("closed"));
     expect(desktops.list()).toEqual([]);
+  });
+
+  it("tells the window where the agent's cursor is, with the app's id, so a panel can show it", async () => {
+    const { desktops, drawn } = setup();
+    const anna = agent("anna");
+    await desktops.apps(anna);
+    const seen = await desktops.look(anna, "app-1", { all: true });
+    await desktops.act(anna, "app-1", seen.stateId, [
+      { do: "fill", element: 1, text: "Milk" },
+      { do: "click", element: 2 },
+    ]);
+    expect(drawn).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ serial: "app-1", agentName: "anna", slot: anna.slot, kind: "text", label: "typing" }),
+        expect.objectContaining({ serial: "app-1", agentName: "anna", slot: anna.slot, kind: "tap" }),
+      ]),
+    );
+  });
+
+  it("keeps sending pictures while one window still watches an app", async () => {
+    const { desktops, events } = setup();
+    const anna = agent("anna");
+    await desktops.apps(anna);
+    await desktops.look(anna, "app-1");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    desktops.watch(1, "app-1", true);
+    desktops.watch(2, "app-1", true);
+    await vi.waitFor(() => expect(events.some(({ kind }) => kind === "picture")).toBe(true));
+    desktops.forgetWindow(1);
+    const before = events.filter(({ kind }) => kind === "picture").length;
+    await vi.waitFor(() => expect(events.filter(({ kind }) => kind === "picture").length).toBeGreaterThan(before));
+    desktops.forgetWindow(2);
+    const after = events.filter(({ kind }) => kind === "picture").length;
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(events.filter(({ kind }) => kind === "picture").length).toBe(after);
   });
 
   it("lets go of an app when the user closes its panel, and leaves the app open", async () => {
