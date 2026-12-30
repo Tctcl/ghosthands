@@ -3,6 +3,7 @@ import type { SettingsUpdateResult } from "../../../shared/api.js";
 import type { EarlyControlsStatus, EarlyFeature } from "../../../shared/early.js";
 import type { AppSettings } from "../../../shared/settings.js";
 import { Icon } from "../Icons";
+import { connectDialogFrame } from "./dialogFrame";
 import {
   connectTabsFor,
   nextConnectTab,
@@ -44,10 +45,20 @@ export function ConnectDialog({
   const [earlyError, setEarlyError] = useState<string>();
   const [earlyBusy, setEarlyBusy] = useState(false);
   const [earlyRestarting, setEarlyRestarting] = useState(false);
+  const [viewport, setViewport] = useState(() => ({
+    width: typeof window === "undefined" ? 1440 : window.innerWidth,
+    height: typeof window === "undefined" ? 900 : window.innerHeight,
+  }));
   const selectedRef = useRef<ConnectTabId>(selected);
   useEffect(() => {
     selectedRef.current = selected;
   }, [selected]);
+
+  useEffect(() => {
+    const onResize = (): void => setViewport({ width: window.innerWidth, height: window.innerHeight });
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -163,6 +174,7 @@ export function ConnectDialog({
 
   if (active === undefined) return null;
   const ActiveBody = active.Body;
+  const frame = connectDialogFrame(viewport.width, viewport.height);
 
   return (
     <div
@@ -175,6 +187,7 @@ export function ConnectDialog({
       <div
         ref={dialogRef}
         className="connect-wizard connect-dialog"
+        style={{ width: frame.width, height: frame.height, left: frame.left, top: frame.top }}
         role="dialog"
         aria-modal="true"
         aria-labelledby="connect-dialog-title"

@@ -21,6 +21,15 @@ describe("SavedBrowserSessionsView", () => {
     expect(html).toBe("");
   });
 
+  it("states the number of saved sessions", () => {
+    const empty = renderToStaticMarkup(createElement(SavedBrowserSessionsView, { ...baseProps, sessions: [] }));
+    expect(empty).toContain("0 sessions");
+    const one = renderToStaticMarkup(
+      createElement(SavedBrowserSessionsView, { ...baseProps, sessions: [{ name: "work" }] }),
+    );
+    expect(one).toContain("1 session");
+  });
+
   it("explains saved sessions and how the first one gets created", () => {
     const html = renderToStaticMarkup(createElement(SavedBrowserSessionsView, baseProps));
     expect(html).toContain("Saved browser sessions");

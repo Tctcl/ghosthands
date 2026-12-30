@@ -5,7 +5,7 @@ import type { EarlyControlsStatus } from "../../../shared/early.js";
 import { DEFAULT_APP_SETTINGS } from "../../../shared/settings.js";
 import { buildCommandCatalog } from "../command/catalog";
 import { BrowserTab } from "./BrowserTab";
-import { ComputerAppsView, ComputerTab } from "./ComputerTab";
+import { ComputerAppsView, ComputerTab, computerControlState } from "./ComputerTab";
 import { ConnectDialog } from "./ConnectDialog";
 import {
   CONNECT_TABS,
@@ -22,6 +22,7 @@ const supported: EarlyControlsStatus = {
   browser: { running: false, fixed: false, reason: undefined },
   desktop: { running: false, fixed: false, reason: undefined },
 };
+const supportedSettings = { ...DEFAULT_APP_SETTINGS, earlyDesktop: true };
 
 const noDesktop: EarlyControlsStatus = {
   ...supported,
@@ -52,6 +53,7 @@ describe("the Connect tab registry", () => {
   it("lists Phone, Browser and This computer with a label, icon and body", () => {
     expect(CONNECT_TABS.map((tab) => tab.id)).toEqual(["phone", "browser", "computer"]);
     expect(CONNECT_TABS.map((tab) => tab.label)).toEqual(["Phone", "Browser", "This computer"]);
+    expect(CONNECT_TABS.map((tab) => tab.icon)).toEqual(["phone", "globe", "monitor"]);
     for (const tab of CONNECT_TABS) {
       expect(tab.icon).not.toBe("");
       expect(typeof tab.available).toBe("function");
@@ -154,7 +156,7 @@ describe("the command bar connect entries", () => {
 });
 
 describe("the switched-off browser tab", () => {
-  it("shows the browser switch instead of the browser choices", () => {
+  it("turns browser control on and off in the tab with the same switch as Settings", () => {
     const html = browserHtml({});
     expect(html).toContain("Browser control (early)");
     expect(html).toContain("Browsers");
@@ -172,7 +174,7 @@ describe("the switched-off browser tab", () => {
     expect(html).not.toContain("Agents open browsers themselves.");
   });
 
-  it("shows the browser choices once browser control is on", () => {
+  it("shows the three clear choices once browser control is on", () => {
     const html = browserHtml({
       appSettings: { ...DEFAULT_APP_SETTINGS, earlyBrowser: true },
       earlyStatus: { ...supported, browser: { running: true, fixed: false, reason: undefined } },
@@ -180,27 +182,81 @@ describe("the switched-off browser tab", () => {
     expect(html).toContain("Agents open browsers themselves. You choose which kind they may use when they ask.");
     expect(html).toContain("Empty browser");
     expect(html).toContain("Starts with nobody signed in and forgets everything.");
+    expect(html).toContain("Always ready");
+    expect(html).toContain("Saved browser sessions");
+    expect(html).toContain("Your own browsers");
+  });
+
+  it("puts one fixed size and place on the dialog shell", () => {
+    rememberConnectTab("phone");
+    const html = renderToStaticMarkup(
+      createElement(ConnectDialog, {
+        onClose: () => undefined,
+        appSettings: DEFAULT_APP_SETTINGS,
+        onSaveSettings: async () => ({ ok: true as const, settings: DEFAULT_APP_SETTINGS }),
+      }),
+    );
+    expect(html).toContain("width:960px");
+    expect(html).toContain("height:700px");
+    expect(html).not.toContain("connect-dialog-body\" style");
+    rememberConnectTab("phone");
   });
 });
 
 describe("the switched-off computer tab", () => {
-  it("shows the desktop switch instead of the computer choices", () => {
+  it("says the computer is off, offers the switch and still shows apps in use", () => {
     const html = computerHtml({});
     expect(html).toContain("Computer control (early)");
     expect(html).toContain("Apps on this computer");
-    expect(html).not.toContain("They let go when you move the mouse or type.");
-    expect(html).not.toContain("Apps agents use right now");
+    expect(html).toContain("Off");
+    expect(html).toContain("Agents cannot use apps on this computer.");
+    expect(html).toContain("Apps agents use right now");
+    expect(html).toContain("Checking apps.");
   });
 
-  it("shows what agents can do once desktop control is on", () => {
+  it("shows what agents can do once desktop control is on, and lets the user turn it off here", () => {
     const html = computerHtml({
-      appSettings: { ...DEFAULT_APP_SETTINGS, earlyDesktop: true },
+      appSettings: { ...supportedSettings, earlyDesktop: true },
       earlyStatus: { ...supported, desktop: { running: true, fixed: false, reason: undefined } },
     });
     expect(html).toContain("Every app is asked about first.");
     expect(html).toContain("They let go when you move the mouse or type.");
+    expect(html).toContain("On");
+    expect(html).toContain('checked=""');
+    expect(html).not.toContain('disabled=""');
     expect(html).toContain("Apps agents use right now");
     expect(html).toContain("Checking apps.");
+  });
+
+  it("offers a restart when a saved change waits, and shows why a fixed switch cannot move", () => {
+    const saved = computerHtml({
+      appSettings: { ...supportedSettings, earlyDesktop: true },
+      earlyStatus: { ...supported, desktop: { running: false, fixed: false, reason: undefined } },
+    });
+    expect(saved).toContain("On after restart");
+    expect(saved).toContain("Restart Ghosthands");
+    const fixed = computerHtml({
+      appSettings: { ...supportedSettings, earlyDesktop: false },
+      earlyStatus: {
+        ...supported,
+        desktop: { running: false, fixed: true, reason: "Fixed off by GHOSTHANDS_DESKTOP=0. Unset it to use the switch." },
+      },
+    });
+    expect(fixed).toContain("Off, fixed");
+    expect(fixed).toContain("Fixed off by GHOSTHANDS_DESKTOP=0.");
+    expect(fixed).toContain('disabled=""');
+  });
+
+  it("turns the computer control on or off from the Connect tab", () => {
+    expect(computerControlState(false, supported.desktop, false, false).checked).toBe(false);
+    expect(computerControlState(false, { ...supported.desktop, running: true }, false, false).checked).toBe(false);
+    expect(computerControlState(true, { ...supported.desktop, running: true }, false, false).checked).toBe(true);
+    expect(computerControlState(false, { ...supported.desktop, running: true, fixed: true, reason: "Fixed on." }, false, false)).toMatchObject({
+      checked: true,
+      stateLabel: "On, fixed",
+      switchDisabled: true,
+      fixedReason: "Fixed on.",
+    });
   });
 
   it("says when no app is in use, and lists the apps agents use right now", () => {

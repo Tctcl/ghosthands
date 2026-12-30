@@ -705,6 +705,7 @@ export function ConnectWizard({
                       className="button compact"
                       onClick={newQrCode}
                       disabled={qrStatus.kind === "pairing"}
+                      title={qrStatus.kind === "pairing" ? "Wait for the pairing to finish." : undefined}
                     >
                       New code
                     </button>
@@ -842,6 +843,13 @@ export function ConnectWizard({
                     type="button"
                     className="button compact primary connect-block"
                     disabled={switchTarget === undefined || switchBusy}
+                    title={
+                      switchTarget === undefined
+                        ? "Plug in a phone with USB debugging allowed first."
+                        : switchBusy
+                          ? "Switching the phone to Wi-Fi."
+                          : undefined
+                    }
                     onClick={() => void switchWifi()}
                   >
                     {switchBusy
