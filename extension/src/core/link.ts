@@ -39,6 +39,8 @@ export interface LinkOptions {
   readonly onDisconnected: () => void;
   readonly onRequest: (message: ToExtension) => void;
   readonly onStateChanged?: () => void;
+  /** Every 20 seconds while connected, to keep the browser from putting the extension to sleep. */
+  readonly onAlive?: () => void;
 }
 
 type HandshakeMode = "none" | "prove" | "pair" | "verifying";
@@ -57,6 +59,7 @@ export class Link {
   private readonly onDisconnected: () => void;
   private readonly onRequest: (message: ToExtension) => void;
   private readonly onStateChanged: () => void;
+  private readonly onAlive: () => void;
 
   private port = DEFAULT_PORT;
   private secret: string | undefined;
@@ -88,6 +91,7 @@ export class Link {
     this.onDisconnected = options.onDisconnected;
     this.onRequest = options.onRequest;
     this.onStateChanged = options.onStateChanged ?? (() => undefined);
+    this.onAlive = options.onAlive ?? (() => undefined);
   }
 
   async start(): Promise<void> {
@@ -507,6 +511,7 @@ export class Link {
     if (this.aliveTimer !== undefined) this.timers.clearInterval(this.aliveTimer);
     this.aliveTimer = this.timers.setInterval(() => {
       this.send({ kind: "alive" });
+      this.onAlive();
     }, ALIVE_INTERVAL_MS);
   }
 

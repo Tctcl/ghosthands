@@ -172,6 +172,18 @@ describe.skipIf(FIREFOX === undefined)("the extension in Firefox", () => {
     await until(() => handed().length === 0);
   });
 
+  it("stays connected and keeps the tab when nothing happens for longer than Firefox lets a page idle", async () => {
+    const { tab } = await handOver(page("/form"));
+    let lost = 0;
+    const watch = setInterval(() => void (handed().length === 1 || (lost += 1)), 250);
+    await new Promise((resolve) => void setTimeout(resolve, 45_000));
+    clearInterval(watch);
+    expect(lost).toBe(0);
+    expect(handed().map((item) => item.tab)).toEqual([tab]);
+    await ask({ ghosthandsPopup: "takeBack", tabId: tab });
+    await until(() => handed().length === 0);
+  }, 60_000);
+
   it("ends when the user takes the tab back or closes it", async () => {
     const { context } = await handOver(page("/form"));
     driver.choose("browser-1", { own: "firefox", handed: true });

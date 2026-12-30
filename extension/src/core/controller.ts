@@ -125,6 +125,8 @@ export class Controller {
         void this.processRequest(message);
       },
       onStateChanged: () => this.notify(),
+      // Firefox ends a background page after 30 seconds without a call to the browser. An open socket doesn't count.
+      onAlive: () => void this.api.tabs.query({ active: true, currentWindow: true }).catch(() => undefined),
     });
   }
 
