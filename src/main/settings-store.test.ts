@@ -35,7 +35,9 @@ describe("SettingsStore app settings", () => {
       chatAgent: "opencode",
       earlyBrowser: true,
       earlyDesktop: false,
+      keepInTray: true,
     });
+    expect(saved.keepInTray).toBe(true);
     expect(saved.video.maxSize).toBe(1080);
     expect(saved.evidence.keep).toBe(false);
     expect(saved.earlyBrowser).toBe(true);

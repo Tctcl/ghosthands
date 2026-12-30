@@ -27,7 +27,7 @@ import type { DeviceLooksView } from "./useDeviceLooks";
 import "./settings.css";
 
 const SECTION_INTRO: Readonly<Record<SettingsPageId, string>> = {
-  general: "Appearance, setup and the action log.",
+  general: "Background, appearance, setup and the action log.",
   devices: "Remembered by hardware id, so each device comes back with its look.",
   av: "Default video for phone screens, audio forwarding and virtual device names.",
   agents: "Control what each agent can see and do. Risky actions always ask.",
@@ -147,6 +147,8 @@ export function SettingsPage({
         {current === "general" && (
           <>
             <GeneralSettings
+              appSettings={appSettings}
+              onSaveSettings={onSaveSettings}
               layout={layout}
               onLayoutAction={onLayoutAction}
               onShowSetup={onShowSetup}

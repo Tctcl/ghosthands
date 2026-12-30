@@ -24,6 +24,7 @@ describe("app settings", () => {
       chatAgent: null,
       earlyBrowser: false,
       earlyDesktop: false,
+      keepInTray: false,
     });
     expect(FLOW_RUN_KEEP_DAYS).toEqual([1, 7, 30]);
   });

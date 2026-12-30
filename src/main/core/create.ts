@@ -136,6 +136,8 @@ export interface CorePane {
 export interface CoreDeps {
   /** Saves the recording of a repeated way. Only called while the user has Record runs switched on. */
   readonly saveRun?: ((recording: Recording) => void) | undefined;
+  /** True while the live window shows whatever an agent uses, instead of the full window. */
+  readonly liveFollows?: (() => boolean) | undefined;
   readonly config: Config;
   readonly dataDir: string;
   readonly paths: {
@@ -1013,6 +1015,7 @@ export function createCore(deps: CoreDeps) {
     const cleaned = removeOldProfiles(profiles);
     const logFile = join(logDir, "browser-actions.jsonl");
     return new Browsers({
+      followed: deps.liveFollows,
       saved,
       dataDir,
       driver: new BrowserDriver(async (start) => {

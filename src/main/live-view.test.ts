@@ -12,7 +12,7 @@ const step = { kind: "activity", entry: {} } as unknown as AgentsEvent;
 const asks = { kind: "permission", prompt: { id: "p" } } as unknown as AgentsEvent;
 
 function setup() {
-  const clock = { now: 0, media: false };
+  const clock = { now: 0, media: false, tray: false };
   const deps = {
     show: vi.fn<() => void>(),
     hide: vi.fn<() => void>(),
@@ -21,6 +21,7 @@ function setup() {
     setPaused: vi.fn<(paused: boolean) => void>(),
     mediaInUse: () => clock.media,
     quit: vi.fn<() => void>(),
+    staysInTray: () => clock.tray,
     now: () => clock.now,
   };
   const view = new LiveView(deps);
@@ -35,6 +36,32 @@ describe("LiveView", () => {
     view.handle(asks);
     view.handle(step);
     expect(deps.show).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not end the app without agents when it should stay in the tray", () => {
+    const { view, deps, clock } = setup();
+    clock.tray = true;
+    view.handle(stateEvent({ connected: [] }));
+    clock.now = 60 * MINUTE;
+    view.tick();
+    expect(deps.quit).not.toHaveBeenCalled();
+    view.handle(step);
+    expect(deps.show).toHaveBeenCalledTimes(1);
+    clock.tray = false;
+    clock.now = 120 * MINUTE;
+    view.tick();
+    expect(deps.quit).toHaveBeenCalledTimes(1);
+  });
+
+  it("follows every step until the user closes it or opens the full app", () => {
+    const { view } = setup();
+    expect(view.follows()).toBe(true);
+    view.closedByUser();
+    expect(view.follows()).toBe(false);
+    view.handle(stateEvent({ connected: [agent], paused: false }));
+    expect(view.follows()).toBe(true);
+    view.mainShown();
+    expect(view.follows()).toBe(false);
   });
 
   it("goes away when it is quiet and returns with the next step", () => {

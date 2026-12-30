@@ -58,15 +58,20 @@ function updateAudio(draft: AppSettings, patch: Partial<AudioDefaults>): AppSett
 
 export function GeneralSettings({
   layout,
+  appSettings,
+  onSaveSettings,
   onLayoutAction,
   onShowSetup,
 }: {
+  appSettings: AppSettings;
+  onSaveSettings: (settings: AppSettings) => Promise<SettingsUpdateResult>;
   layout: LayoutState;
   onLayoutAction: (action: LayoutAction) => void;
   onShowSetup: () => void;
 }) {
   return (
     <div className="settings-section">
+      <BackgroundCard appSettings={appSettings} onSaveSettings={onSaveSettings} />
       <div className="settings-card">
         <h3 className="label">Theme</h3>
         <div className="segmented" role="group" aria-label="Theme">
@@ -118,6 +123,58 @@ export function GeneralSettings({
           </button>
         </div>
       </div>
+    </div>
+  );
+}
+
+function BackgroundCard({
+  appSettings,
+  onSaveSettings,
+}: {
+  readonly appSettings: AppSettings;
+  readonly onSaveSettings: (settings: AppSettings) => Promise<SettingsUpdateResult>;
+}) {
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string>();
+
+  const save = async (keepInTray: boolean): Promise<void> => {
+    setSaving(true);
+    setError(undefined);
+    try {
+      const result = await onSaveSettings({ ...appSettings, keepInTray });
+      if (!result.ok) setError(result.error);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="settings-card">
+      <h3 className="label">Background</h3>
+      <label className="switch-row">
+        <span className="switch-copy">
+          <span className="switch-title">Keep running in the tray</span>
+          <span className="switch-sub">
+            Closing the window leaves Ghosthands running, so agents can go on. A small window shows what they do. To end
+            it, right-click the tray icon and choose Quit.
+          </span>
+        </span>
+        <input
+          className="switch-input"
+          type="checkbox"
+          checked={appSettings.keepInTray}
+          disabled={saving}
+          onChange={(event) => void save(event.target.checked)}
+        />
+        <span className="switch" />
+      </label>
+      {error !== undefined && (
+        <p className="small error-text" role="alert">
+          {error}
+        </p>
+      )}
     </div>
   );
 }

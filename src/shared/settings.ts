@@ -86,6 +86,8 @@ export interface AppSettings {
   readonly earlyBrowser: boolean;
   /** Early desktop control on Windows, turned on only by the user in Settings. Counts after a restart. */
   readonly earlyDesktop: boolean;
+  /** Closing the window leaves the app running in the tray, so agents can go on. */
+  readonly keepInTray: boolean;
 }
 
 export const DEFAULT_APP_SETTINGS: AppSettings = {
@@ -113,6 +115,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   chatAgent: null,
   earlyBrowser: false,
   earlyDesktop: false,
+  keepInTray: false,
 };
 
 const deviceBaseNameSchema = z
@@ -165,6 +168,7 @@ export const appSettingsSchema: z.ZodType<AppSettings> = z
     chatAgent: acpAgentIdSchema.nullable(),
     earlyBrowser: z.boolean(),
     earlyDesktop: z.boolean(),
+    keepInTray: z.boolean(),
   })
   .strict();
 
@@ -227,6 +231,7 @@ export function parseStoredAppSettings(raw: unknown): AppSettings {
     chatAgent: acpAgentIdSchema.nullable().catch(null).parse(record["chatAgent"] ?? null),
     earlyBrowser: record["earlyBrowser"] === true,
     earlyDesktop: record["earlyDesktop"] === true,
+    keepInTray: record["keepInTray"] === true,
   };
 }
 

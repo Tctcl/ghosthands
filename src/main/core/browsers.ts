@@ -35,6 +35,8 @@ export interface BrowsersDeps {
   readonly drawMs?: number;
   /** How long the window may take to show a new browser. */
   readonly showMs?: number;
+  /** True while the live window comes up for every step and follows the browser it was done in. */
+  readonly followed?: (() => boolean) | undefined;
   /** How long the agent waits after the user's last input. */
   readonly holdMs?: number;
   readonly trail?: MacroTrail | undefined;
@@ -172,9 +174,9 @@ export class Browsers {
     this.writtenHelpers = provider;
   }
 
-  /** In a panel here, or in the user's own browser. */
+  /** In a panel here, in the live window, or in the user's own browser. */
   private isShown(id: string): boolean {
-    return this.deps.driver.own(id)?.visible() ?? (this.shown.get(id)?.size ?? 0) > 0;
+    return this.deps.driver.own(id)?.visible() ?? ((this.shown.get(id)?.size ?? 0) > 0 || this.deps.followed?.() === true);
   }
 
   list(): OpenBrowser[] {

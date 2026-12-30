@@ -16,6 +16,8 @@ export interface LiveViewDeps {
   /** True while a camera or microphone of a phone is in use. */
   readonly mediaInUse: () => boolean;
   readonly quit: () => void;
+  /** The user wants the app to stay in the tray, also without agents. */
+  readonly staysInTray: () => boolean;
   readonly now: () => number;
 }
 
@@ -70,6 +72,11 @@ export class LiveView {
     return this.shown && !this.done;
   }
 
+  /** True while every step brings the window up and is shown in it. */
+  follows(): boolean {
+    return !this.done && !this.dismissed;
+  }
+
   /** Called every few seconds. */
   tick(): void {
     if (this.done) return;
@@ -84,7 +91,7 @@ export class LiveView {
       this.shown = false;
       this.deps.hide();
     }
-    if ((this.state?.connected.length ?? 0) === 0 && quiet >= QUIT_AFTER_MS) {
+    if ((this.state?.connected.length ?? 0) === 0 && quiet >= QUIT_AFTER_MS && !this.deps.staysInTray()) {
       this.done = true;
       this.deps.quit();
     }

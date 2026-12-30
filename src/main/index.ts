@@ -650,6 +650,7 @@ const core = createCore({
     const saved = flowRunStore.save(recording);
     if (!saved.ok) console.warn(`[flow runs] ${saved.error}`);
   },
+  liveFollows: () => liveView?.follows() === true,
   startTextReader: (folder) => utilityProcess.fork(textWorkerPath, [folder], { serviceName: "Ghosthands text reader", stdio: "ignore" }),
   usage: {
     endpoint: readUsageEndpointOverride(app.isPackaged) ?? USAGE_ENDPOINT,
@@ -754,6 +755,7 @@ function createLiveWindow(): void {
     setPaused: (paused) => hub.setPaused(paused),
     mediaInUse: () => camera.state().running || phoneMicService.state().running,
     quit: () => app.quit(),
+    staysInTray: () => core.settings().keepInTray,
     now: Date.now,
   });
   const ticks = setInterval(() => liveView?.tick(), 5000);
@@ -836,6 +838,13 @@ function createWindow(query?: Record<string, string>): BrowserWindow {
 
   window.once("ready-to-show", () => {
     if (liveWindow === undefined) window.show();
+  });
+  window.on("close", (event) => {
+    if (quitting || !core.settings().keepInTray || presence?.hasTray() !== true) return;
+    // Agents go on without the window. From here the small live window shows what they do.
+    event.preventDefault();
+    if (liveWindow === undefined) createLiveWindow();
+    window.hide();
   });
   window.on("show", () => liveView?.mainShown());
   window.on("focus", () => questionWindow.refresh());

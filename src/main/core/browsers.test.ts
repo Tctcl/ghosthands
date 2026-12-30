@@ -31,7 +31,7 @@ function form(more: Partial<FormFact> = {}): FormFact {
   };
 }
 
-function setup(options: { readonly shows?: boolean; readonly trail?: MacroTrail } = {}) {
+function setup(options: { readonly shows?: boolean; readonly followed?: () => boolean; readonly trail?: MacroTrail } = {}) {
   const devices = [1, 2].map((number) => new FakeDevice(`browser-${number}`, false, "s"));
   let emitTabs: ((id: string, tabs: readonly BrowserTab[]) => void) | undefined;
   const driver = Object.assign(new FakeDriver(devices), {
@@ -73,6 +73,7 @@ function setup(options: { readonly shows?: boolean; readonly trail?: MacroTrail 
     clipboard: { read: async () => "", write: async () => undefined },
     drawMs: 0,
     showMs: 60,
+    followed: options.followed,
     ...(options.trail === undefined ? {} : { trail: options.trail }),
     appendLog: (line) => void log.push(line),
     send: (event) => {
@@ -96,6 +97,16 @@ describe("Browsers", () => {
     expect(draw).toHaveBeenCalledWith(expect.objectContaining({ serial: id, agentName: "anna", kind: "text", label: "typing" }));
     expect(hub.noteBrowser).toHaveBeenCalledWith(anna, id, expect.stringContaining("6 characters"), true);
     expect(log.join()).not.toContain("WINTER");
+  });
+
+  it("lets an agent act while the live window follows it, and not after", async () => {
+    let follows = true;
+    const { browsers } = setup({ shows: false, followed: () => follows });
+    const anna = agent("anna");
+    const { id, observation } = await browsers.open(anna);
+    expect(observation.elements.length).toBeGreaterThan(0);
+    follows = false;
+    await expect(browsers.look(anna, id)).rejects.toThrow(/Nobody can see/);
   });
 
   it("doesn't let an agent look or act while no window shows the browser", async () => {
