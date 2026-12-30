@@ -75,6 +75,8 @@ export interface MacroDevice {
   };
   /** Throws a MacroStepError with `stops` when the macro may not go on right now. Checked before every step. */
   check(): void;
+  /** Releases what the device holds, after the run has really ended. */
+  close?(): Promise<void>;
 }
 
 /** Who a macro runs for. */

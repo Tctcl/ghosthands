@@ -1030,7 +1030,7 @@ export const ALL_ACTIONS = [
   action({
     id: "list_macros",
     title: "List macros",
-    description: "Lists the saved macros (name, id, who made each one and its steps). Run one with run_macro.",
+    description: "Lists saved macros with who made each one, its devices, blanks, about text and steps.",
     input: getTokenInputSchema,
     output: "{ macros: Macro[] }",
     permission: "view",
@@ -1043,7 +1043,7 @@ export const ALL_ACTIONS = [
     id: "run_macro",
     title: "Run a macro",
     description:
-      "Runs a saved macro by name or id on a device. The macro uses the display lock, your control permission and its own cursor. Returns which steps ran, and on failure the step that stopped it.",
+      "Runs a saved macro by name or id and waits for the end. Give devices for every slot: a phone serial, or new or saved:<name> for a browser. Without devices it uses one phone.",
     input: runMacroInputSchema,
     output: "MacroRunResult",
     permission: "control",
@@ -1055,7 +1055,7 @@ export const ALL_ACTIONS = [
     id: "save_macro",
     title: "Save a macro",
     description:
-      "Saves a new macro made by the caller. It is marked with the caller's name and can be run right away with run_macro.",
+      "Saves a macro made by the caller. Give steps, or last: {device} for what you just did there. You did something that will be needed again: save it with last.",
     input: saveMacroInputSchema,
     output: "{ macro: Macro }",
     permission: "control",
@@ -1066,7 +1066,7 @@ export const ALL_ACTIONS = [
   action({
     id: "update_macro",
     title: "Update a macro",
-    description: "Renames a saved macro or replaces its steps.",
+    description: "Changes a macro's name, about, devices or steps.",
     input: updateMacroInputSchema,
     output: "{ macro: Macro }",
     permission: "control",

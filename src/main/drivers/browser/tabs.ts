@@ -5,7 +5,7 @@ import { siteOf } from "./address.js";
 import { Downloads } from "./downloads.js";
 import type { RunningBrowser } from "./launch.js";
 import type { CdpEvent } from "./pipe.js";
-import { BrowserSession } from "./session.js";
+import { BrowserSession, type BrowserElementInfo } from "./session.js";
 
 /** More are closed at once, so a page can't open windows without end. */
 export const MAX_TABS = 8;
@@ -162,6 +162,14 @@ export class BrowserTabs implements Session {
 
   async selected(): Promise<string> {
     return (await this.tabs.get(this.front)?.session.selected()) ?? "";
+  }
+
+  async describeAt(point: { readonly x: number; readonly y: number }): Promise<BrowserElementInfo | undefined> {
+    return this.tabs.get(this.front)?.session.describeAt(point);
+  }
+
+  async describeFocused(): Promise<BrowserElementInfo | undefined> {
+    return this.tabs.get(this.front)?.session.describeFocused();
   }
 
   async close(): Promise<void> {

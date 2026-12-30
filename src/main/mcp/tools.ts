@@ -30,7 +30,8 @@ import {
 import { displayName, isReady, type Device } from "../../shared/devices.js";
 import { GAME_CONTROL_LABELS } from "../../shared/games.js";
 import type { DeviceHealth } from "../../shared/health.js";
-import type { Macro } from "../../shared/macros.js";
+import { macroParameterNames, type Macro } from "../../shared/macros.js";
+import { macroStepInstruction } from "../../shared/rescue.js";
 import type {
   ChooseFolderResult,
   EmulatorCreateResult,
@@ -833,10 +834,18 @@ async function formatResult(
       if (macros.length === 0) return text("No macros are saved. Save one with save_macro.");
       return text(
         macros
-          .map(
-            (macro) =>
-              `${macro.name} (id ${macro.id}, made by ${macro.createdBy}, ${macro.steps.length} step${macro.steps.length === 1 ? "" : "s"}: ${macro.steps.map((step) => step.kind).join(", ")})`,
-          )
+          .map((macro) => {
+            const devices = macro.devices.map((device) => `${device.id} (${device.kind}${device.scope === undefined ? "" : `, ${device.scope}`})`).join(", ");
+            const blanks = macroParameterNames(macro.steps);
+            const parts = [
+              `${macro.name} (id ${macro.id}, made by ${macro.createdBy})`,
+              `devices: ${devices}`,
+              ...(macro.about === undefined ? [] : [`about: ${macro.about}`]),
+              ...(blanks.length === 0 ? [] : [`blanks: ${blanks.join(", ")}`]),
+              `steps: ${macro.steps.map((step) => step.kind).join(", ")}`,
+            ];
+            return parts.join("; ");
+          })
           .join("\n"),
       );
     }
@@ -874,10 +883,19 @@ async function formatResult(
       return text(message);
     }
     case "save_macro": {
-      const macro = (result as { macro: Macro }).macro;
-      return text(
-        `Saved macro "${macro.name}" (id ${macro.id}) made by ${macro.createdBy} with ${macro.steps.length} step${macro.steps.length === 1 ? "" : "s"}. Run it with run_macro.`,
-      );
+      const saved = result as { readonly macro: Macro; readonly notes?: readonly string[] };
+      const macro = saved.macro;
+      const blanks = macroParameterNames(macro.steps);
+      const lines = [
+        `Saved macro "${macro.name}" (id ${macro.id}) made by ${macro.createdBy} with ${macro.steps.length} step${macro.steps.length === 1 ? "" : "s"}.`,
+        ...macro.steps.map((step, index) => `${index + 1}. ${macroStepInstruction(step)}`),
+        ...(saved.notes === undefined ? [] : saved.notes),
+        ...(blanks.length === 0
+          ? []
+          : [`Blanks: ${blanks.join(", ")}. Give them with run_macro params, or change them with update_macro.`]),
+        "Run it with run_macro.",
+      ];
+      return text(lines.join("\n"));
     }
     case "update_macro": {
       const macro = (result as { macro: Macro }).macro;

@@ -1,6 +1,13 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { MACRO_SCHEMA_VERSION, macroSchema, type Macro, type MacroStep } from "../../shared/macros.js";
+import {
+  MACRO_SCHEMA_VERSION,
+  macroSchema,
+  type Macro,
+  type MacroDeviceSlot,
+  type MacroStep,
+} from "../../shared/macros.js";
+import { withChangedBy } from "./maker.js";
 
 /** The file operations MacroStore needs, injected so tests can use an in-memory store. */
 export interface MacroFiles {
@@ -60,7 +67,12 @@ export class MacroStore {
         continue;
       }
       const result = macroSchema.safeParse(parsed);
-      if (result.success) macros.push(result.data);
+      if (result.success) {
+        const macro = result.data;
+        macros.push(
+          macro.schemaVersion === MACRO_SCHEMA_VERSION ? macro : { ...macro, schemaVersion: MACRO_SCHEMA_VERSION },
+        );
+      }
     }
     return macros.toSorted((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
   }
@@ -87,14 +99,32 @@ export class MacroStore {
     return parsed;
   }
 
-  /** Replaces the name and/or steps of an existing macro, keeping its id and createdBy. */
-  update(id: string, patch: { readonly name?: string; readonly steps?: readonly MacroStep[] }): Macro {
+  /** Replaces parts of an existing macro, keeping its id and creator. */
+  update(
+    id: string,
+    patch: {
+      readonly name?: string;
+      readonly about?: string;
+      readonly devices?: readonly MacroDeviceSlot[];
+      readonly steps?: readonly MacroStep[];
+    },
+    changedBy?: string,
+  ): Macro {
     const existing = this.get(id);
     if (existing === undefined) throw new MacroNotFoundError(`No macro with id ${id}. Refresh the list and try again.`);
+    const changedSomething =
+      patch.name !== undefined || patch.about !== undefined || patch.devices !== undefined || patch.steps !== undefined;
+    const changed =
+      changedSomething && changedBy !== undefined
+        ? withChangedBy(existing.changedBy, changedBy)
+        : existing.changedBy;
     const next = macroSchema.parse({
       ...existing,
       ...(patch.name === undefined ? {} : { name: patch.name }),
+      ...(patch.about === undefined ? {} : { about: patch.about }),
+      ...(patch.devices === undefined ? {} : { devices: patch.devices }),
       ...(patch.steps === undefined ? {} : { steps: patch.steps }),
+      ...(changed === undefined ? {} : { changedBy: changed }),
     });
     return this.save(next);
   }

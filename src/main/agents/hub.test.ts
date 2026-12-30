@@ -4,6 +4,7 @@ import type { CameraModeInfo, CameraModeState, CameraSettings } from "../../shar
 import { DEFAULT_PRO_SETTINGS, lensSchema, proSettingsSchema, type Lens } from "../../shared/pro-camera.js";
 import type { ScreenInput } from "../../shared/screen.js";
 import type { AdbRunner } from "../adb.js";
+import { MacroTrail } from "../macros/trail.js";
 import { AgentHub, AsyncMutex, isAsleepFromPowerDump, parseWakefulness, describeMoves, summarize, type CameraControl, type HubDeps, type ScreenControl } from "./hub.js";
 import { createSession } from "./identity.js";
 import { PermissionStore } from "./permission-store.js";
@@ -1459,4 +1460,38 @@ it("keeps a yes for an empty browser apart from a saved session, where someone i
     { site: "https://shop.example:8443", session: "home" },
     { site: "", session: "work" },
   ]);
+});
+
+describe("AgentHub macro trail", () => {
+  it("remembers phone key, typing, launching and user panel input", async () => {
+    const { hub, agent } = setup({ adb: dumpReply });
+    const trail = new MacroTrail();
+    hub.setMacroTrail(trail);
+    await hub.key(agent, undefined, "enter");
+    await hub.typeText(agent, undefined, "hello");
+    await hub.launchApp(agent, undefined, "com.example");
+    const draft = trail.lastMacroSteps("SERIAL1");
+    expect(draft.steps.map((step) => step.kind)).toEqual(["press", "type", "launch_app"]);
+    expect(draft.steps[0]).toEqual({ kind: "press", key: "enter" });
+    expect(draft.steps[1]).toEqual({ kind: "type", text: "{{text}}" });
+    expect(draft.steps[2]).toEqual({ kind: "launch_app", package: "com.example" });
+
+    trail.startRecording();
+    hub.noteUserInput("SERIAL1");
+    hub.noteScreenInput("SERIAL1", { kind: "text", text: "hi" }, "main");
+    await new Promise((resolve) => void setTimeout(resolve, 0));
+    const draftAfter = trail.stopRecording().draft;
+    expect(draftAfter?.steps.at(-1)).toEqual({ kind: "type", text: "hi" });
+    expect(draftAfter?.choices).toEqual([{ slot: "phone", device: "SERIAL1" }]);
+  });
+
+  it("ignores screen input that did not follow the user's own panel input", async () => {
+    const { hub, agent } = setup({ adb: dumpReply });
+    const trail = new MacroTrail();
+    hub.setMacroTrail(trail);
+    await hub.key(agent, undefined, "home");
+    hub.noteScreenInput("SERIAL1", { kind: "text", text: "not the user" }, "main");
+    await new Promise((resolve) => void setTimeout(resolve, 0));
+    expect(trail.lastMacroSteps("SERIAL1").steps).toEqual([{ kind: "press", key: "home" }]);
+  });
 });

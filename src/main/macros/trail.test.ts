@@ -1,0 +1,194 @@
+import { describe, expect, it } from "vitest";
+import type { MacroRecordingState, MacroStep } from "../../shared/macros.js";
+import { MacroTrail, type TrailDevice } from "./trail.js";
+
+const BROWSER: TrailDevice = { kind: "browser", id: "browser-1", scope: "shop.example" };
+const PHONE: TrailDevice = { kind: "phone", id: "SERIAL1", scope: "com.example.shop" };
+const DESKTOP: TrailDevice = { kind: "desktop", id: "app-1", scope: "C:\\Apps\\notes.exe" };
+
+describe("MacroTrail", () => {
+  it("remembers the last 100 steps per device, oldest first, with choices and scope", () => {
+    const trail = new MacroTrail();
+    for (let n = 0; n < 105; n += 1) {
+      trail.record({ type: "press", device: BROWSER, source: "agent", key: `K${n}` });
+    }
+    trail.record({ type: "press", device: PHONE, source: "agent", key: "enter" });
+    const draft = trail.lastMacroSteps("browser-1");
+    expect(draft.steps).toHaveLength(100);
+    expect(draft.steps[0]).toEqual({ kind: "press", key: "K5" });
+    expect(draft.steps.at(-1)).toEqual({ kind: "press", key: "K104" });
+    expect(draft.devices).toEqual([{ id: "browser", kind: "browser", scope: "web:shop.example" }]);
+    expect(draft.choices).toEqual([{ slot: "browser", device: "browser-1" }]);
+    expect(trail.lastMacroSteps("phone-serial").steps).toEqual([]);
+    expect(trail.lastMacroSteps("SERIAL1").steps).toEqual([{ kind: "press", key: "enter" }]);
+  });
+
+  it("remembers what the driver host did and blanks agent text by the field name", () => {
+    const trail = new MacroTrail();
+    const element = { ref: 2, role: "searchbox", name: "Search your shelf" };
+    trail.recordHostAction({ kind: "browser", device: "browser-1", scope: "shop.example", source: "agent", action: { do: "fill", element: 2, text: "blue mugs" }, element });
+    trail.recordHostAction({ kind: "browser", device: "browser-1", scope: "shop.example", source: "agent", action: { do: "click", element: 3 }, element: { ref: 3, role: "button", name: "Find" } });
+    trail.recordHostAction({ kind: "browser", device: "browser-1", scope: "shop.example", source: "agent", action: { do: "select", element: 4, option: "Medium" }, element: { ref: 4, role: "combobox", name: "Size" } });
+    trail.recordHostAction({ kind: "browser", device: "browser-1", scope: "shop.example", source: "agent", action: { do: "press", key: "Enter" }, element: undefined });
+    trail.recordHostAction({ kind: "browser", device: "browser-1", scope: "shop.example", source: "agent", action: { do: "scroll", by: { x: 0, y: 600 } }, element: undefined });
+    trail.recordHostAction({ kind: "browser", device: "browser-1", scope: "shop.example", source: "agent", action: { do: "goto", address: "https://shop.example/search?q=secret#top" }, element: undefined });
+    expect(trail.lastMacroSteps("browser-1").steps).toEqual([
+      { kind: "fill", target: { role: "searchbox", name: "Search your shelf" }, text: "{{search_your_shelf}}" },
+      { kind: "tap", target: { role: "button", name: "Find" } },
+      { kind: "select", target: { role: "combobox", name: "Size" }, option: "Medium" },
+      { kind: "press", key: "Enter" },
+      { kind: "scroll", direction: "down", amount: 1 },
+      { kind: "open", what: "https://shop.example/search" },
+    ]);
+  });
+
+  it("never keeps secret text and names each secret blank password, password2", () => {
+    const trail = new MacroTrail();
+    const secret = { ref: 1, role: "textbox", name: "Password", secret: true as const };
+    trail.recordHostAction({ kind: "browser", device: "browser-1", source: "agent", action: { do: "fill", element: 1, text: "hunter2" }, element: secret });
+    trail.recordHostAction({ kind: "browser", device: "browser-1", source: "agent", action: { do: "fill", element: 2, text: "second" }, element: { ...secret, ref: 2, name: "PIN" } });
+    const draft = trail.lastMacroSteps("browser-1");
+    expect(draft.steps.map((step) => (step.kind === "fill" ? step.text : ""))).toEqual(["{{password}}", "{{password2}}"]);
+    expect(JSON.stringify(draft)).not.toContain("hunter2");
+    expect(JSON.stringify(draft)).not.toContain("second");
+    expect(draft.notes).toContain("Your password was left out. It is a blank now.");
+    trail.startRecording();
+    trail.recordHostAction({ kind: "browser", device: "browser-1", source: "user", action: { do: "fill", element: 3, text: "recorded-secret" }, element: { ...secret, ref: 3 } });
+    const stopped = trail.stopRecording();
+    const step = stopped.draft?.steps[0];
+    expect(step?.kind === "fill" ? step.text : "").toBe("{{password}}");
+    expect(JSON.stringify(stopped)).not.toContain("recorded-secret");
+  });
+
+  it("keeps user text only while recording, and joins keystrokes into one fill or type step", () => {
+    const trail = new MacroTrail();
+    const field = { role: "textbox", name: "Search" };
+    trail.pushUserText({ device: BROWSER, text: "a", target: field, field: "Search" });
+    trail.pushUserText({ device: BROWSER, text: "b", target: field, field: "Search" });
+    expect(trail.lastMacroSteps("browser-1").steps).toEqual([{ kind: "fill", target: field, text: "{{search}}" }]);
+
+    const states: MacroRecordingState[] = [];
+    trail.onChange((state) => states.push(state));
+    trail.startRecording();
+    trail.pushUserText({ device: BROWSER, text: "x", target: field, field: "Search" });
+    trail.pushUserText({ device: BROWSER, text: "y", target: field, field: "Search" });
+    const during = trail.recordingState();
+    expect(during.recording).toBe(true);
+    expect(during.draft?.steps).toEqual([{ kind: "fill", target: field, text: "xy" }]);
+    expect(states.length).toBeGreaterThanOrEqual(3);
+    const stopped = trail.stopRecording();
+    expect(stopped.recording).toBe(false);
+    expect(stopped.draft?.steps).toEqual([{ kind: "fill", target: field, text: "xy" }]);
+    expect(trail.lastMacroSteps("browser-1").steps[0]).toMatchObject({ kind: "fill", text: "{{search}}" });
+    trail.discardRecording();
+    expect(trail.recordingState()).toEqual({ recording: false });
+    expect(states.at(-1)).toEqual({ recording: false });
+  });
+
+  it("joins phone typing into one type step and blanks it outside recording", () => {
+    const trail = new MacroTrail();
+    trail.pushUserText({ device: PHONE, text: "a", field: "Search", secret: false });
+    trail.pushUserText({ device: PHONE, text: "b", field: "Search", secret: false });
+    expect(trail.lastMacroSteps("SERIAL1").steps).toEqual([{ kind: "type", text: "{{search}}" }]);
+    trail.startRecording();
+    trail.pushUserText({ device: PHONE, text: "a", field: "Search", secret: false });
+    trail.pushUserText({ device: PHONE, text: "b", field: "Search", secret: false });
+    expect(trail.stopRecording().draft?.steps).toEqual([{ kind: "type", text: "ab" }]);
+  });
+
+  it("flushes pending typing before the next action", () => {
+    const trail = new MacroTrail();
+    const field = { role: "textbox", name: "Search" };
+    trail.pushUserText({ device: BROWSER, text: "mugs", target: field, field: "Search" });
+    trail.record({ type: "press", device: BROWSER, source: "user", key: "Enter" });
+    expect(trail.lastMacroSteps("browser-1").steps.map((step) => step.kind)).toEqual(["fill", "press"]);
+    trail.pushUserText({ device: BROWSER, text: "more", target: field, field: "Search" });
+    trail.removeUserTextChar(BROWSER);
+    expect(trail.lastMacroSteps("browser-1").steps.at(-1)).toMatchObject({ kind: "fill", text: "{{search}}" });
+  });
+
+  it("leaves out clicks without a name and says why", () => {
+    const trail = new MacroTrail();
+    trail.recordHostAction({
+      kind: "browser",
+      device: "browser-1",
+      source: "agent",
+      action: { do: "click", element: 1 },
+      element: { ref: 1, role: "button", name: "" },
+    });
+    const draft = trail.lastMacroSteps("browser-1");
+    expect(draft.steps).toEqual([]);
+    expect(draft.notes).toContain("A click on something without a name was left out.");
+  });
+
+  it("keeps a query and fragment only in an address the user recorded", () => {
+    const trail = new MacroTrail();
+    trail.record({ type: "open", device: BROWSER, source: "agent", address: "https://shop.example/a?q=secret#part" });
+    expect(trail.lastMacroSteps("browser-1").steps[0]).toEqual({ kind: "open", what: "https://shop.example/a" });
+    trail.startRecording();
+    trail.record({ type: "open", device: BROWSER, source: "user", address: "https://shop.example/a?q=kept#part" });
+    expect(trail.stopRecording().draft?.steps[0]).toEqual({ kind: "open", what: "https://shop.example/a?q=kept#part" });
+  });
+
+  it("records all devices in order with one slot per device and a shared scope", () => {
+    const trail = new MacroTrail();
+    const secondPhone: TrailDevice = { kind: "phone", id: "SERIAL2" };
+    trail.startRecording();
+    trail.record({ type: "tap", device: PHONE, source: "user", position: { x: 0.5, y: 0.5 }, target: { role: "button", name: "Save" } });
+    trail.record({ type: "tap", device: BROWSER, source: "agent", target: { role: "button", name: "Buy" } });
+    trail.record({ type: "press", device: DESKTOP, source: "agent", key: "Ctrl+S" });
+    trail.record({ type: "tap", device: secondPhone, source: "user", position: { x: 0.2, y: 0.3 } });
+    const stopped = trail.stopRecording();
+    const draft = stopped.draft;
+    expect(draft?.devices.map((device) => device.id)).toEqual(["phone", "browser", "desktop", "phone-2"]);
+    expect(draft?.devices[0]).toEqual({ id: "phone", kind: "phone", scope: "android:com.example.shop" });
+    expect(draft?.devices[1]).toEqual({ id: "browser", kind: "browser", scope: "web:shop.example" });
+    expect(draft?.devices[2]).toEqual({ id: "desktop", kind: "desktop", scope: "desktop:notes.exe" });
+    expect(draft?.choices).toEqual([
+      { slot: "phone", device: "SERIAL1" },
+      { slot: "browser", device: "browser-1" },
+      { slot: "desktop", device: "app-1" },
+      { slot: "phone-2", device: "SERIAL2" },
+    ]);
+    expect(draft?.steps).toHaveLength(4);
+    expect(draft?.steps.every((step) => typeof step.on === "string")).toBe(true);
+    expect(draft?.steps[0]).toMatchObject({ kind: "tap", on: "phone", position: { x: 0.5, y: 0.5 }, target: { role: "button", name: "Save" } });
+    expect(draft?.steps[0]).not.toHaveProperty("allowPositionFallback");
+  });
+
+  it("omits a scope when the steps on a device have different ones", () => {
+    const trail = new MacroTrail();
+    trail.startRecording();
+    trail.record({ type: "press", device: BROWSER, source: "agent", key: "Tab" });
+    trail.record({ type: "press", device: { ...BROWSER, scope: "other.example" }, source: "agent", key: "Tab" });
+    const slot = trail.stopRecording().draft?.devices[0];
+    expect(slot).toEqual({ id: "browser", kind: "browser" });
+  });
+
+  it("keeps a draft after stop until it is discarded, and tells every change", () => {
+    const trail = new MacroTrail();
+    const states: MacroRecordingState[] = [];
+    trail.onChange((state) => states.push(state));
+    trail.startRecording();
+    trail.record({ type: "press", device: BROWSER, source: "user", key: "Tab" });
+    trail.leaveOut(BROWSER, "A click was left out.");
+    const stopped = trail.stopRecording();
+    expect(stopped.recording).toBe(false);
+    expect(stopped.draft?.steps).toHaveLength(1);
+    expect(stopped.draft?.notes).toContain("A click was left out.");
+    expect(trail.recordingState()).toEqual(stopped);
+    const before = states.length;
+    trail.discardRecording();
+    expect(trail.recordingState()).toEqual({ recording: false });
+    expect(states.length).toBe(before + 1);
+  });
+
+  it("does not keep secret user text even while recording", () => {
+    const trail = new MacroTrail();
+    trail.startRecording();
+    trail.pushUserText({ device: PHONE, text: "1234", field: "PIN", secret: true });
+    const step: MacroStep | undefined = trail.stopRecording().draft?.steps[0];
+    expect(step).toEqual({ kind: "type", text: "{{password}}" });
+    expect(JSON.stringify(trail.recordingState())).not.toContain("1234");
+  });
+});

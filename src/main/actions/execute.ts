@@ -4,6 +4,7 @@ import { COMPARE_PRODUCTS_GUIDE, COMPARE_PRODUCTS_GUIDE_LINE } from "../../share
 import { EXPERT_SHOTS_GUIDE } from "../../shared/guides/expert-shots.js";
 import { AgentError, type AgentHub } from "../agents/hub.js";
 import type { AgentSession } from "../agents/identity.js";
+import type { MacroStep } from "../../shared/macros.js";
 import type { ElementSelector } from "../qa.js";
 import {
   achieveInputSchema,
@@ -691,25 +692,96 @@ export async function executeAction(ctx: ActionContext, id: string, rawInput: un
       return { macros: hub.listMacros() };
     case "run_macro": {
       const data = runMacroInputSchema.parse(input);
-      return hub.runMacro(
+      if (data.devices !== undefined) {
+        return hub.runMacroWithDevices(agent, data.name, data.devices, data.params ?? {});
+      }
+      const macro = hub.findMacro(data.name);
+      if (macro === undefined) {
+        return hub.runMacro(
+          agent,
+          serialOf(data),
+          data.name,
+          data.params ?? {},
+          displayOf(data),
+        );
+      }
+      const nonPhone = macro.devices.filter((slot) => slot.kind !== "phone");
+      if (nonPhone.length > 0) {
+        const list = macro.devices
+          .map((slot) => {
+            const example = slot.kind === "phone" ? "SERIAL1" : slot.kind === "browser" ? "new" : "<program id>";
+            return `{"slot":"${slot.id}","device":"${example}"}`;
+          })
+          .join(", ");
+        throw new AgentError(
+          `This macro needs ${nonPhone.map((slot) => `${slot.id} (${slot.kind})`).join(", ")}. Give every slot with devices: [${list}]. For a browser, new opens an empty one and saved:<name> opens a saved session.`,
+        );
+      }
+      const phoneSlots = macro.devices.filter((slot) => slot.kind === "phone");
+      if (phoneSlots.length > 1) {
+        throw new AgentError(
+          "This macro uses more than one phone. Start it with devices so each slot can have its own phone.",
+        );
+      }
+      const phoneSlot = phoneSlots[0];
+      if (phoneSlot === undefined) {
+        return hub.runMacro(
+          agent,
+          serialOf(data),
+          data.name,
+          data.params ?? {},
+          displayOf(data),
+        );
+      }
+      const choice = await hub.resolvePhoneMacroChoice(
         agent,
         serialOf(data),
-        data.name,
-        data.params ?? {},
+        phoneSlot.id,
         displayOf(data),
       );
+      return hub.runMacroWithDevices(agent, data.name, [choice], data.params ?? {});
     }
     case "save_macro": {
       const data = saveMacroInputSchema.parse(input);
-      return { macro: hub.saveMacro(agent.nickname, data.name, data.steps) };
+      let steps: readonly MacroStep[] = data.steps ?? [];
+      let notes: readonly string[] = [];
+      if (data.last !== undefined) {
+        const draft = await hub.lastMacroStepsFor(agent, data.last.device);
+        notes = draft.notes;
+        let picked = draft.steps;
+        if (typeof data.last.steps === "number") {
+          picked = picked.slice(-data.last.steps);
+        } else if (data.last.steps !== undefined) {
+          picked = [...picked, ...data.last.steps];
+        }
+        if (picked.length === 0) {
+          throw new AgentError(
+            `No last steps from ${data.last.device} for you yet. Do them once, then save them with last.`,
+          );
+        }
+        steps = picked;
+      }
+      const macro = hub.saveMacro(
+        agent.nickname,
+        data.name,
+        steps,
+        {
+          ...(data.about === undefined ? {} : { about: data.about }),
+          ...(data.devices === undefined ? {} : { devices: data.devices }),
+        },
+        { agent: true },
+      );
+      return { macro, ...(notes.length === 0 ? {} : { notes }) };
     }
     case "update_macro": {
       const data = updateMacroInputSchema.parse(input);
       const patch = {
         ...(data.name === undefined ? {} : { name: data.name }),
+        ...(data.about === undefined ? {} : { about: data.about }),
+        ...(data.devices === undefined ? {} : { devices: data.devices }),
         ...(data.steps === undefined ? {} : { steps: data.steps }),
       };
-      return { macro: hub.updateMacro(data.id, patch) };
+      return { macro: hub.updateMacro(data.id, patch, agent.nickname, { agent: true }) };
     }
     case "delete_macro": {
       const data = deleteMacroInputSchema.parse(input);
@@ -725,7 +797,7 @@ export async function executeAction(ctx: ActionContext, id: string, rawInput: un
     }
     case "import_macro": {
       const data = importMacroInputSchema.parse(input);
-      return { macro: hub.importMacro(data) };
+      return { macro: hub.importMacro(data, { agent }) };
     }
     case "start_screen": {
       const data = startScreenInputSchema.parse(input);

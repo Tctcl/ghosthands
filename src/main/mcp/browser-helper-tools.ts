@@ -118,11 +118,9 @@ function stateText(reading: AdapterReading): string {
   return helperReadingText(reading);
 }
 
-interface ScopedTarget {
+export interface ScopedHelperTarget {
   readonly prefix: "browser" | "desktop";
-  readonly field: HelperTarget;
   readonly kind: "browser" | "desktop";
-  readonly schemas: { state: z.ZodType; act: z.ZodType };
   readonly look: (id: string, request?: { readonly all?: boolean | "helper" }) => Promise<Observation>;
   readonly scope: (id: string) => Promise<string | undefined>;
   readonly act: (id: string, stateId: string, actions: readonly Action[]) => Promise<HostActResult>;
@@ -131,45 +129,70 @@ interface ScopedTarget {
   readonly noun: string;
 }
 
+interface ScopedToolTarget extends ScopedHelperTarget {
+  readonly field: HelperTarget;
+  readonly schemas: { state: z.ZodType; act: z.ZodType };
+}
+
+/** Opens the allowed helper for a page or program, without running anything yet. */
+export async function openScopedHelper(
+  helpers: ScopedHelperService | undefined,
+  agent: AgentSession,
+  target: ScopedHelperTarget,
+  targetId: string,
+): Promise<DriverHelper> {
+  const pageScope = scopeOf(await target.scope(targetId), target.kind);
+  if (pageScope === undefined) throw new Error(`This ${target.noun} has no scope a helper can work in.`);
+  if (helpers === undefined) throw new Error("Written helpers aren't available in this copy of Ghosthands.");
+  const found = helperForPage(helpers.store, pageScope);
+  if (found === undefined) throw new Error(`There is no helper for ${scopeLabel(pageScope)}. Use ${target.prefix}_look and ${target.prefix}_act, or save one with save_helper.`);
+  if (found.waiting) throw new Error(`The helper for ${scopeLabel(found.scope)} waits for the user's OK. Ask them to look at it in Settings, Apps.`);
+  if (helpers.store.allowed(found.scope) === undefined) throw new Error(`There is no helper for ${scopeLabel(pageScope)}.`);
+  const host: DriverHelperHost = {
+    kind: target.kind,
+    capabilities: { actions: target.actions(targetId) },
+    now: Date.now,
+    sleep: (ms) => new Promise((resolve) => void setTimeout(resolve, ms)),
+    observe: (request) => target.look(targetId, request),
+    act: (stateId, actions) => target.act(targetId, stateId, actions),
+    check: () => target.check(targetId),
+    size: () => undefined,
+    show: () => undefined,
+  };
+  return helpers.open(agent, found.scope, targetId, host);
+}
+
+/** Runs actions through the same helper path as browser_do and desktop_do. */
+export async function playScopedHelper(
+  helpers: ScopedHelperService | undefined,
+  agent: AgentSession,
+  target: ScopedHelperTarget,
+  targetId: string,
+  moves: readonly DriverMove[],
+  timeoutMs: number,
+): Promise<{ readonly helper: DriverHelper; readonly played: Awaited<ReturnType<DriverHelper["play"]>> }> {
+  const helper = await openScopedHelper(helpers, agent, target, targetId);
+  const played = await helper.play(moves, timeoutMs);
+  return { helper, played };
+}
+
 function registerScopedHelperTools(
   server: McpServer,
   agent: AgentSession,
   helpers: ScopedHelperService | undefined,
-  target: ScopedTarget,
+  target: ScopedToolTarget,
   answer: (args: unknown, work: () => Promise<CallToolResult>) => Promise<CallToolResult>,
 ): void {
   const stateName = `${target.prefix}_state`;
   const actName = `${target.prefix}_do`;
   const fields = target.schemas;
 
-  const open = async (targetId: string): Promise<DriverHelper> => {
-    const pageScope = scopeOf(await target.scope(targetId), target.kind);
-    if (pageScope === undefined) throw new Error(`This ${target.noun} has no scope a helper can work in.`);
-    if (helpers === undefined) throw new Error("Written helpers aren't available in this copy of Ghosthands.");
-    const found = helperForPage(helpers.store, pageScope);
-    if (found === undefined) throw new Error(`There is no helper for ${scopeLabel(pageScope)}. Use ${target.prefix}_look and ${target.prefix}_act, or save one with save_helper.`);
-    if (found.waiting) throw new Error(`The helper for ${scopeLabel(found.scope)} waits for the user's OK. Ask them to look at it in Settings, Apps.`);
-    if (helpers.store.allowed(found.scope) === undefined) throw new Error(`There is no helper for ${scopeLabel(pageScope)}.`);
-    const host: DriverHelperHost = {
-      kind: target.kind,
-      capabilities: { actions: target.actions(targetId) },
-      now: Date.now,
-      sleep: (ms) => new Promise((resolve) => void setTimeout(resolve, ms)),
-      observe: (request) => target.look(targetId, request),
-      act: (stateId, actions) => target.act(targetId, stateId, actions),
-      check: () => target.check(targetId),
-      size: () => undefined,
-      show: () => undefined,
-    };
-    return helpers.open(agent, found.scope, targetId, host);
-  };
-
   server.registerTool(stateName, { inputSchema: fields.state }, (args) =>
     answer(args, async () => {
       const targetId = targetIdOf(args, target.field);
       const condition = optionalString(args, "condition");
       const timeoutMs = optionalNumber(args, "timeout_ms") ?? 30_000;
-      const helper = await open(targetId);
+      const helper = await openScopedHelper(helpers, agent, target, targetId);
       if (condition !== undefined) {
         const waited = await helper.wait(condition, timeoutMs);
         const seconds = (waited.waitedMs / 1000).toFixed(1);
@@ -184,8 +207,7 @@ function registerScopedHelperTools(
       const targetId = targetIdOf(args, target.field);
       const moves = movesOf(args);
       const timeoutMs = optionalNumber(args, "timeout_ms") ?? 20_000;
-      const helper = await open(targetId);
-      const played = await helper.play(moves, timeoutMs);
+      const { played } = await playScopedHelper(helpers, agent, target, targetId, moves, timeoutMs);
       const lines = played.moves.map((move) => {
         const changed = move.changed.length === 0 ? "" : ` (${move.changed.join(", ")})`;
         return move.ok ? `Done: ${move.do}${changed}` : `Failed: ${move.do}. ${JSON.stringify(move.problem ?? "")}${changed}`;

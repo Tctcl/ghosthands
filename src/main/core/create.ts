@@ -73,8 +73,12 @@ import { parseAppList } from "../../shared/app-names.js";
 import { AppNameStore } from "../app-names.js";
 import { appListShellArgs, DEVICE_SERVER_PATH } from "../scrcpy/server.js";
 import { MacroStore, nodeMacroFiles } from "../macros/store.js";
+import { MacroTrail } from "../macros/trail.js";
 import { nodeScheduleFile, ScheduleStore } from "../macros/schedule-store.js";
-import { MacroScheduler } from "../macros/scheduler.js";
+import { MacroScheduler, runScheduledMacro } from "../macros/scheduler.js";
+import { MacroRuns, type OpenMacroDevice } from "../macros/runs.js";
+import { openSessionDevice } from "../macros/session-device.js";
+import type { MacroRunProgress } from "../../shared/macros.js";
 import { startMcpHttp } from "../mcp/http.js";
 import { CombinedCamera } from "../media/combined.js";
 import { createObsHandler } from "../media/obs-http.js";
@@ -122,6 +126,8 @@ export interface CorePane {
   ownBrowsers(state: OwnBrowsersState): void;
   /** Puts text the user copied on a phone on the PC's clipboard. */
   copyText(text: string): void;
+  /** Reports one macro run step or final state. */
+  macroProgress?(progress: MacroRunProgress): void;
   /** The PC's clipboard, for the user's own Ctrl+C and Ctrl+V in a browser. Agents never get to it. */
   readonly clipboard: { read(): Promise<string>; write(text: string): Promise<void> };
 }
@@ -204,6 +210,7 @@ export function createCore(deps: CoreDeps) {
     exists: (path) => existsSync(path),
   });
   let hub: AgentHub;
+  let macroRuns: MacroRuns | undefined;
   const macroStore = new MacroStore(nodeMacroFiles(join(dataDir, "macros")));
   const scheduleStore = new ScheduleStore(nodeScheduleFile(join(dataDir, "schedules.json")));
   const gameStore = new GameProfileStore(nodeGameProfileFiles(join(dataDir, "games")));
@@ -757,6 +764,10 @@ export function createCore(deps: CoreDeps) {
     },
     screenshotMaxSide: SCREENSHOT_MAX_SIDE,
     macros: macroStore,
+    appNames,
+    onPausedChanged: (paused) => {
+      if (paused) macroRuns?.pause();
+    },
     permissionStore,
     agentControls: agentControlStore,
     levels,
@@ -851,27 +862,47 @@ export function createCore(deps: CoreDeps) {
     return wifiStore.list();
   }
 
+  const openMacroDevice: OpenMacroDevice = async (choice, slot, actor, signal, agent) => {
+    if (slot.kind === "phone") {
+      return hub.openPhoneMacroDevice(choice, slot, actor, signal, agent);
+    }
+    if (signal.aborted) throw new Error("Stopped.");
+    const device = await openSessionDevice({
+      choice,
+      kind: slot.kind,
+      actor,
+      ...(agent === undefined ? {} : { agent }),
+      browsers,
+      desktops,
+    });
+    if (signal.aborted) {
+      await device.close();
+      throw new Error("Stopped.");
+    }
+    return device;
+  };
+
+  macroRuns = new MacroRuns({
+    macros: macroStore,
+    openDevice: openMacroDevice,
+    send: (progress) => pane.macroProgress?.(progress),
+    isPaused: () => hub.isPaused(),
+    now: () => Date.now(),
+    sleep: (ms) => new Promise<void>((resolve) => setTimeout(resolve, ms)),
+    log: (line) => logAdaptive("macros", line),
+  });
+
+  const resolvedMacroRuns = macroRuns;
+  hub.setMacroRuns(resolvedMacroRuns);
   const scheduler = new MacroScheduler({
     store: scheduleStore,
     isPaused: () => hub.isPaused(),
     now: () => new Date(),
     log: (line) => logAdaptive("macros", line),
     run: async (schedule) => {
-      const outcome = await hub.runMacroManyAsUser(
-        schedule.serials.map((serial) => ({ serial })),
-        schedule.macroId,
-      );
-      if (!outcome.ok) throw new Error(outcome.error);
-      const failures = outcome.results
-        .filter((item) => !item.ok)
-        .map((item) => {
-          const failed = item.result?.failedStep;
-          const reason =
-            item.error ??
-            (failed === undefined ? "stopped early" : `step ${failed.index} (${failed.kind}): ${failed.error}`);
-          return `${item.serial}: ${reason}`;
-        });
-      if (failures.length > 0) throw new Error(failures.join("; "));
+      const macro = macroStore.get(schedule.macroId) ?? macroStore.find(schedule.macroId);
+      if (macro === undefined) throw new Error(`No macro named ${schedule.macroId}.`);
+      await runScheduledMacro(resolvedMacroRuns, macro, schedule);
     },
   });
 
@@ -1079,6 +1110,15 @@ export function createCore(deps: CoreDeps) {
     rescueService.stop();
   }
 
+  // Remembered and recorded macro steps stay in memory only, fed by phones, browsers and programs.
+  const macroTrail = new MacroTrail();
+  hub.setMacroTrail(macroTrail);
+  browsers?.setMacroTrail(macroTrail);
+  desktops?.setMacroTrail(macroTrail);
+  browsers?.setWrittenHelpers(() => hub.writtenHelperService());
+  desktops?.setWrittenHelpers(() => hub.writtenHelperService());
+  screens.setInputHook((serial, input, display) => hub.noteScreenInput(serial, input, display));
+
   return {
     start, listen, stop,
     settings: () => appSettings, applySettings,
@@ -1086,7 +1126,7 @@ export function createCore(deps: CoreDeps) {
     ownBrowsers: { state: ownBrowsersState, code: () => openExtension()?.pairing.newCode(), endCode: () => extension?.pairing.endCode(), forget: (id: string) => extension?.link.forget(id) },
     actionLogFile, appNames, browsers, camera, cameraPictures, combinedCamera, control, desktops, detectAudioPlan, devicePinStore, dualCamera,
     evidenceStore, filesService, gameStore, helperStore, hub, identityResolver, knowledgeDir, knowledgeStore, lastingPhoneId,
-    looksStore, mediaRelay, obsHttp, openNamedTokens, openObsKeys, openTokens, phoneAudioControl, phoneMicService,
+    looksStore, macroRuns: resolvedMacroRuns, macroTrail, mediaRelay, obsHttp, openNamedTokens, openObsKeys, openTokens, phoneAudioControl, phoneMicService,
     phoneSpeakerService, recognition, rememberWifiDevice, rescueService, runAdb, scheduler, scheduleStore, screens,
     settingsStore, switchService, usage, wifiReconnector, wifiStore,
   };

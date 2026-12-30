@@ -80,6 +80,13 @@ interface CdpFrameTree {
   readonly childFrames?: readonly CdpFrameTree[];
 }
 
+/** One thing under a point or with the focus, for recording what the user did. */
+export interface BrowserElementInfo {
+  readonly role: string;
+  readonly name: string;
+  readonly secret?: true;
+}
+
 interface State {
   readonly id: string;
   readonly loaderId: string;
@@ -149,14 +156,14 @@ interface RawForm {
   readonly ignore?: boolean;
 }
 
-/** An end that is certain: nothing was sent, or it surely didn't work. */
 interface Focused {
   /** The same as long as the focus stays where it is. */
   readonly id: string;
   readonly frame: FrameInfo;
-  readonly on?: { readonly element: Element; readonly objectId: string };
+  readonly on?: { readonly element: Element; readonly objectId: string; readonly node: number };
 }
 
+/** An end that is certain: nothing was sent, or it surely didn't work. */
 class Failed extends Error {
   constructor(
     readonly outcome: "stale" | "failed" | "refused",
@@ -958,6 +965,47 @@ export class BrowserSession implements Session {
     }
   }
 
+  /** What is under a point of the page right now, for the macro recorder. Never waits long. */
+  async describeAt(at: Point): Promise<BrowserElementInfo | undefined> {
+    try {
+      if (this.dialog !== undefined || this.preparing > 0) return undefined;
+      const frame = this.main();
+      const hit = await this.hit(frame, at);
+      const { nodes } = await this.send<{ nodes: readonly AxNode[] }>(
+        "Accessibility.getPartialAXTree",
+        { backendNodeId: hit, fetchRelatives: false },
+        frame.sessionId,
+      );
+      const node = nodes.find((other) => other.backendDOMNodeId === hit) ?? nodes[0];
+      if (node === undefined) return undefined;
+      const { role, name } = describeAx(node);
+      if (role === "" && name === "") return undefined;
+      const { node: described } = await this.send<{ node: { attributes?: readonly string[] } }>("DOM.describeNode", { backendNodeId: hit }, frame.sessionId).catch(
+        (): { node: { attributes?: readonly string[] } } => ({ node: {} }),
+      );
+      const attributes = attributesOf(described.attributes ?? []);
+      const secret = FIELDS.has(role) && isSecretField(attributes, name);
+      return { role, name, ...(secret ? { secret: true as const } : {}) };
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** The field or control with the focus right now, for the macro recorder. */
+  async describeFocused(): Promise<BrowserElementInfo | undefined> {
+    try {
+      const { frame, on } = await this.focused();
+      if (on === undefined) return undefined;
+      const { role, name } = on.element;
+      if (role === "" && name === "") return undefined;
+      const key = `${frame.id} ${frame.loaderId} ${on.node}`;
+      const secret = FIELDS.has(role) && (await this.secret(frame, key, on.node, name)) !== undefined;
+      return { role, name, ...(secret ? { secret: true as const } : {}) };
+    } catch {
+      return undefined;
+    }
+  }
+
   /** What the user selected, for their own Ctrl+C. */
   async selected(): Promise<string> {
     const texts = await Promise.all(
@@ -1558,8 +1606,7 @@ export class BrowserSession implements Session {
       { backendNodeId: node },
       frame.sessionId,
     );
-    const list = described.attributes ?? [];
-    const attributes = Object.fromEntries(list.flatMap((text, index) => (index % 2 === 0 ? [[text, list[index + 1] ?? ""]] : [])));
+    const attributes = attributesOf(described.attributes ?? []);
     if (isSecretField(attributes, name)) this.secrets.add(key);
     if (!this.secrets.has(key)) return undefined;
     return attributes["type"]?.toLowerCase() === "password" ? "hidden" : "readable";
@@ -1955,7 +2002,7 @@ export class BrowserSession implements Session {
       if (node?.backendDOMNodeId === undefined) return { id: `${frame.id} ${frame.loaderId}`, frame };
       const { role, name } = describeAx(node);
       const element: Element = { ref: this.refs.get(`${frame.id} ${frame.loaderId} ${node.backendDOMNodeId}`) ?? 0, role, name };
-      return { id: `${frame.id} ${frame.loaderId} ${node.backendDOMNodeId}`, on: { element, objectId: result.objectId }, frame };
+      return { id: `${frame.id} ${frame.loaderId} ${node.backendDOMNodeId}`, on: { element, objectId: result.objectId, node: node.backendDOMNodeId }, frame };
     }
     return { id: `${frame.id} ${frame.loaderId}`, frame };
   }
@@ -2170,6 +2217,9 @@ export class BrowserSession implements Session {
 }
 
 const publicPart = ({ id, kind, message, suggested }: PageDialog): PageDialog => ({ id, kind, message, ...(suggested === undefined ? {} : { suggested }) });
+
+const attributesOf = (list: readonly string[]): Readonly<Record<string, string>> =>
+  Object.fromEntries(list.flatMap((text, index) => (index % 2 === 0 ? [[text, list[index + 1] ?? ""]] : [])));
 
 const resolveAddress = (address: string, base: string): string => {
   if (URL.canParse(address)) return address.slice(0, 4_000);

@@ -4,6 +4,7 @@ import { proChangeSchema } from "../shared/pro-camera.js";
 import type { PermissionAnswer } from "../shared/agents.js";
 import type { QuestionReply } from "../shared/questions.js";
 import {
+  macroDeviceSchema,
   macroIdSchema,
   macroKeyModifiersSchema,
   macroKeySchema,
@@ -129,10 +130,15 @@ export const clientPreviewRequestSchema = z
   })
   .strict();
 
+const macroAboutSchema = z.string().trim().min(1).max(300);
+const macroDevicesSchema = z.array(macroDeviceSchema).min(1).max(6);
+
 export const createMacroSchema = z
   .object({
     name: macroNameSchema,
     steps: macroStepListSchema,
+    about: macroAboutSchema.optional(),
+    devices: macroDevicesSchema.optional(),
   })
   .strict();
 
@@ -140,12 +146,39 @@ export const updateMacroSchema = z
   .object({
     id: macroIdSchema,
     name: macroNameSchema.optional(),
+    about: macroAboutSchema.optional(),
+    devices: macroDevicesSchema.optional(),
     steps: macroStepListSchema.optional(),
   })
   .strict()
-  .refine((value) => value.name !== undefined || value.steps !== undefined, {
-    message: "Give a new name or new steps.",
-  });
+  .refine(
+    (value) =>
+      value.name !== undefined ||
+      value.about !== undefined ||
+      value.devices !== undefined ||
+      value.steps !== undefined,
+    { message: "Give a new name, about text, devices or steps." },
+  );
+
+export const macroDeviceChoiceSchema = z
+  .object({
+    slot: z.string().regex(/^[a-z0-9][a-z0-9-]{0,30}$/, "a short name such as phone or shop-tab"),
+    device: z.string().trim().min(1).max(200),
+    display: z.string().trim().min(1).max(100).optional(),
+  })
+  .strict();
+
+export const macroStartSchema = z
+  .object({
+    macroId: macroIdSchema,
+    devices: z.array(macroDeviceChoiceSchema).min(1).max(6),
+    params: z.record(z.string().min(1).max(100), z.string().max(2000)).optional(),
+  })
+  .strict();
+export const macroStartInputSchema = macroStartSchema;
+
+export const macroRunIdSchema = z.string().min(1).max(100);
+export const macroStopSchema = macroRunIdSchema;
 
 export const runMacroSchema = z
   .object({

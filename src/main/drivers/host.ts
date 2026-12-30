@@ -125,6 +125,8 @@ export interface HostOptions {
   /** A target was opened, or opened again after its connection was lost. */
   readonly onSession?: (target: TargetRef) => void;
   readonly onDialog?: (target: TargetRef, event: DialogEvent) => void;
+  /** Told once an action really ran, after its final outcome is known. */
+  readonly onStepDone?: (context: StepContext, result: StepResult) => void;
 }
 
 /**
@@ -289,7 +291,8 @@ export class DriverHost {
   private readonly formLedgers = new Map<string, FormLedger>();
   private readonly pausedAgents = new Set<string>();
   private readonly gone = new Set<string>();
-  private readonly taken = new Set<string>();
+  /** Who took the target over, if anyone may still use it. Missing value blocks everybody. */
+  private readonly taken = new Map<string, string | undefined>();
   /** Aborted on every global pause, then replaced. */
   private reading = new AbortController();
   private paused: boolean;
@@ -454,7 +457,7 @@ export class DriverHost {
       }
       await unlessAborted(this.session(ref(target)), signal);
       // The user may have stopped this agent or taken the target while it waited.
-      const meanwhile = this.heldFor(agent) ?? (this.taken.has(mine) ? TAKEN : undefined);
+      const meanwhile = this.heldFor(agent) ?? (this.taken.has(mine) && this.taken.get(mine) !== agent.id ? TAKEN : undefined);
       if (meanwhile !== undefined) {
         if (this.leases.holder(mine) === agent.id) this.leases.end(mine);
         return { ok: false, ...meanwhile };
@@ -499,12 +502,12 @@ export class DriverHost {
   }
 
   /**
-   * The user uses the target themselves. Resolves when no agent does anything there any more. An open dialog stays,
-   * so the user can answer it.
+   * The user uses the target themselves, or a user's macro does. Resolves when no agent does anything there any more.
+   * `holder` may still use the target, as for the user's own macro. An open dialog stays, so the user can answer it.
    */
-  async takeOver(target: TargetRef): Promise<void> {
+  async takeOver(target: TargetRef, holder?: string): Promise<void> {
     const key = keyOf(target);
-    this.taken.add(key);
+    this.taken.set(key, holder);
     const open = this.ready.get(key);
     if (open === undefined) return;
     const work = open.running?.work;
@@ -516,6 +519,7 @@ export class DriverHost {
   handBack(target: TargetRef): void {
     const key = keyOf(target);
     if (!this.taken.delete(key)) return;
+    this.leases.end(key);
     const open = this.ready.get(key);
     if (open !== undefined) this.forgetStates(open);
   }
@@ -810,6 +814,7 @@ export class DriverHost {
     const { agent } = batch;
     const { target } = open;
     const logIds: string[] = [];
+    const contexts = new Map<number, StepContext>();
     const formHashes = new Map<number, { readonly hash: string; readonly method: string }>();
     const remembered = new Set<number>();
     const remember = (index: number, result: StepResult): void => {
@@ -839,6 +844,7 @@ export class DriverHost {
       checking = false;
       if (started.ok && !over) {
         logIds.push(started.id);
+        contexts.set(step.index, { agent, target, action, step, signal });
         if (hash !== undefined && step.form !== undefined) formHashes.set(step.index, { hash, method: step.form.method });
         return;
       }
@@ -889,6 +895,16 @@ export class DriverHost {
       }
     });
     steps.forEach((result, index) => remember(index, result));
+    steps.forEach((result, index) => {
+      if (result.outcome !== "done") return;
+      const context = contexts.get(index);
+      if (context === undefined) return;
+      try {
+        this.options.onStepDone?.(context, result);
+      } catch {
+        // Remembering a step must never change what the agent hears.
+      }
+    });
 
     const bad = steps.find((step) => step.outcome !== "done");
     let stopped: HostActResult["stopped"];
@@ -960,7 +976,8 @@ export class DriverHost {
   private blocked(agent: HostAgent, target: TargetRef): Stop | undefined {
     const held = this.heldFor(agent);
     if (held !== undefined) return held;
-    if (this.taken.has(keyOf(target))) return TAKEN;
+    const key = keyOf(target);
+    if (this.taken.has(key) && this.taken.get(key) !== agent.id) return TAKEN;
     return this.rules.watched(agent, target) ? undefined : UNWATCHED;
   }
 
