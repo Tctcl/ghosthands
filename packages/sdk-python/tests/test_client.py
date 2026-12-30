@@ -344,6 +344,48 @@ class GhosthandsTestCase(unittest.TestCase):
         self.assertEqual(body["scope"], "web:example.com")
         self.assertNotIn("package", body)
 
+    def test_reads_and_saves_knowledge_for_websites_and_programs_by_scope_or_ids(self) -> None:
+        fake = FakeTransport(
+            lambda request: json_response(
+                {"scope": "web:example.com", "pages": []}
+                if request.method == "GET"
+                else {"page": "example.com", "id": "abc123"}
+            )
+        )
+        client = Ghosthands(token="gh_test", transport=fake)
+
+        client.read_knowledge(scope="web:example.com")
+        client.read_knowledge(browser="browser-1")
+        client.read_knowledge(app="app-1")
+        client.save_knowledge(
+            "lesson",
+            "The menu is on the left.",
+            about="app",
+            browser="browser-1",
+        )
+
+        self.assertEqual(
+            fake.requests[0].url,
+            "http://127.0.0.1:47110/api/v1/knowledge?scope=web%3Aexample.com",
+        )
+        self.assertEqual(
+            fake.requests[1].url,
+            "http://127.0.0.1:47110/api/v1/knowledge?browser=browser-1",
+        )
+        self.assertEqual(
+            fake.requests[2].url,
+            "http://127.0.0.1:47110/api/v1/knowledge?app=app-1",
+        )
+        self.assertEqual(
+            json.loads(fake.requests[3].body.decode("utf-8")),
+            {
+                "type": "lesson",
+                "text": "The menu is on the left.",
+                "about": "app",
+                "browser": "browser-1",
+            },
+        )
+
     def test_explains_unreachable_app_and_wrong_token(self) -> None:
         def refuse(_request: TransportRequest) -> TransportResponse:
             raise ConnectionRefusedError("refused")

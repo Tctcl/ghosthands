@@ -393,11 +393,19 @@ export class Ghosthands {
     return this.postJson<SaveHelperResponse>("/api/v1/save-helper", request);
   }
 
-  /** What is known about the app in front or a package, or everything that fits a search. */
+  /** What is known about the app, website or program in front, a package, a scope or a browser or app id, or everything that fits a search. */
   readKnowledge(options: ReadKnowledgeQuery = {}): Promise<ReadKnowledgeResponse> {
     return this.getJson<ReadKnowledgeResponse>(
       "/api/v1/knowledge",
-      { serial: options.serial, display: options.display, package: options.package, search: options.search },
+      {
+        serial: options.serial,
+        display: options.display,
+        package: options.package,
+        scope: options.scope,
+        browser: options.browser,
+        app: options.app,
+        search: options.search,
+      },
     );
   }
 

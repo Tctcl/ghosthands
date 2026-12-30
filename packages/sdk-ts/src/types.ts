@@ -875,7 +875,7 @@ export interface KnowledgeEntry {
 
 export interface KnowledgePage {
   readonly file: string;
-  readonly about: "app" | "kind" | "company" | "maker" | "everything";
+  readonly about: "app" | "web" | "desktop" | "kind" | "company" | "maker" | "everything";
   readonly name: string;
   readonly kinds: readonly string[];
   readonly companies: readonly string[];
@@ -886,11 +886,18 @@ export interface ReadKnowledgeQuery {
   readonly serial?: string;
   readonly display?: string;
   readonly package?: string;
+  /** A scope such as web:example.com or desktop:notepad.exe. */
+  readonly scope?: string;
+  /** A browser id such as browser-1, which takes the website it shows. */
+  readonly browser?: string;
+  /** An app id such as app-1, which takes the program it shows. */
+  readonly app?: string;
   readonly search?: string;
 }
 
 export interface ReadKnowledgeResponse {
   readonly package?: string;
+  readonly scope?: string;
   readonly pages: readonly KnowledgePage[];
   readonly found?: readonly { readonly page: string; readonly entry: KnowledgeEntry }[];
 }
@@ -904,6 +911,10 @@ export interface SaveKnowledgeRequest {
   /** The kind of app, the company or the phone maker. */
   readonly name?: string;
   readonly package?: string;
+  /** A scope, or the current website or program through a browser or app id. */
+  readonly scope?: string;
+  readonly browser?: string;
+  readonly app?: string;
   /** Needed for research. */
   readonly source?: string;
   readonly replaces?: string;

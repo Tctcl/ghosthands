@@ -1150,10 +1150,19 @@ class Ghosthands:
         return self._parse(response, _parse_object)
 
     def read_knowledge(
-        self, *, package: str | None = None, search: str | None = None, serial: str | None = None
+        self,
+        *,
+        package: str | None = None,
+        scope: str | None = None,
+        browser: str | None = None,
+        app: str | None = None,
+        search: str | None = None,
+        serial: str | None = None,
     ) -> dict[str, object]:
-        """What is known about the app in front or a package, or everything that fits a search."""
-        query = _compact({"package": package, "search": search, "serial": serial})
+        """What is known about the app, website or program in front, a package, a scope or a browser or app id, or everything that fits a search."""
+        query = _compact(
+            {"package": package, "scope": scope, "browser": browser, "app": app, "search": search, "serial": serial}
+        )
         response = self._request("GET", "/api/v1/knowledge", query=query)
         return self._parse(response, _parse_object)
 
@@ -1165,6 +1174,9 @@ class Ghosthands:
         about: str = "app",
         name: str | None = None,
         package: str | None = None,
+        scope: str | None = None,
+        browser: str | None = None,
+        app: str | None = None,
         source: str | None = None,
         replaces: str | None = None,
         serial: str | None = None,
@@ -1177,6 +1189,9 @@ class Ghosthands:
                 "about": about,
                 "name": name,
                 "package": package,
+                "scope": scope,
+                "browser": browser,
+                "app": app,
                 "source": source,
                 "replaces": replaces,
                 "serial": serial,
