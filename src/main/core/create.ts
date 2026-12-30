@@ -285,7 +285,9 @@ export function createCore(deps: CoreDeps) {
       } else if (event.status === "running" && event.display === "main") {
         hub.clearDeviceError(event.serial);
       }
+      if (event.status === "stopped" || event.status === "error") hub.stopRules(event.serial, event.display);
     }
+    if (event.kind === "frame") hub.noteScreenFrame(event.serial, event.display);
     mediaRelay.screenEvent(event);
     pane.screen(event);
   }

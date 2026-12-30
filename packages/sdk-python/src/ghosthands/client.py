@@ -1278,6 +1278,25 @@ class Ghosthands:
         response = self._request("POST", "/api/v1/set-rules", body=body)
         return self._parse(response, _parse_object)
 
+    def rules_replay(
+        self,
+        *,
+        package: str | None = None,
+        rules: Sequence[Mapping[str, object]] | None = None,
+        serial: str | None = None,
+        display: str | None = None,
+    ) -> dict[str, object]:
+        body = _compact(
+            {
+                "package": package,
+                "rules": None if rules is None else [dict(rule) for rule in rules],
+                "serial": serial,
+                "display": display,
+            }
+        )
+        response = self._request("POST", "/api/v1/rules-replay", body=body)
+        return self._parse(response, _parse_object)
+
     def play_game(
         self,
         moves: Sequence[Mapping[str, object]],

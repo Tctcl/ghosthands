@@ -28,6 +28,7 @@ import {
   saveHelperInputSchema,
   saveKnowledgeInputSchema,
   setRulesInputSchema,
+  rulesReplayInputSchema,
   teachAdapterInputSchema,
   waitStateInputSchema,
   emulatorCreateSchema,
@@ -572,6 +573,10 @@ export async function executeAction(ctx: ActionContext, id: string, rawInput: un
     case "set_rules": {
       const data = setRulesInputSchema.parse(input);
       return hub.setRules(agent, serialOf(data), { on: data.on, rules: data.rules, seconds: data.seconds }, displayOf(data));
+    }
+    case "rules_replay": {
+      const data = rulesReplayInputSchema.parse(input);
+      return hub.rulesReplay(agent, serialOf(data), { package: data.package, rules: data.rules }, displayOf(data));
     }
     case "play_game": {
       const data = playGameInputSchema.parse(input);

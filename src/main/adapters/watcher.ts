@@ -6,6 +6,8 @@ import { findElement, type ScreenElements } from "./elements.js";
 
 /** Ten looks a second. */
 export const WATCH_INTERVAL_MS = 100;
+/** In fast mode, looks are at least this far apart, so there are never more than 60 a second. */
+export const FAST_LOOK_GAP_MS = Math.ceil(1000 / 60);
 /** How long "what happened" can look back. */
 const HISTORY_MS = 60_000;
 const MAX_HISTORY = 300;
@@ -43,6 +45,30 @@ export interface WatchedScreen {
   text?(crop: Crop): Promise<{ readonly text: string; readonly certainty: number } | undefined>;
   /** The elements of a normal app. Only asked for when the adapter uses them. */
   elements(): Promise<ScreenElements | undefined>;
+  /** Calls the listener with each new frame's arrival time. Returns a function that stops it. */
+  onFrame?(listener: (at: number) => void): () => void;
+  /** Another name for onFrame, for screens that feed frames by subscription. */
+  frames?(listener: (at: number) => void): () => void;
+}
+
+export interface SampleBox {
+  readonly area: Area;
+  readonly crop: Crop;
+}
+
+/** What one look saw, kept while rules run so changed rules can be replayed later. */
+export interface AdapterSample {
+  /** When the look finished, in milliseconds. */
+  readonly at: number;
+  /** When the newest frame used by this look arrived, in milliseconds. */
+  readonly frameAt: number;
+  /** When the look started, in milliseconds. */
+  readonly lookStartedAt: number;
+  readonly screen: string | undefined;
+  readonly stop: boolean;
+  readonly values: Readonly<Record<string, AdapterValue | undefined>>;
+  readonly boxes: Readonly<Record<string, SampleBox>>;
+  readonly size: Size | undefined;
 }
 
 export interface AdapterChange {
@@ -127,14 +153,23 @@ export class AdapterWatcher {
   private frontCheckedAt = -Infinity;
   private inFront = true;
   private users = 0;
+  private rulesUsers = 0;
   private loop: Promise<void> | undefined;
-  private readonly listeners = new Set<(state: AdapterState) => void>();
+  private readonly listeners = new Set<(state: AdapterState, sample: AdapterSample | undefined) => void>();
+  private readonly failureListeners = new Set<(error: Error) => void>();
   private failure: Error | undefined;
   /** Counts finished looks, so a waiter can ask for a look that started after its call. */
   private looks = 0;
   /** Looks since watching started without a break. */
   private inARow = 0;
   private lookedAt = -Infinity;
+  /** The newest frame's arrival time and count, for fast mode and timing. */
+  private latestFrameAt: number | undefined;
+  private frameSeq = 0;
+  private lookedSeq = 0;
+  private lastFastLookAt = -Infinity;
+  private readonly frameWaiters = new Set<() => void>();
+  private latestSample: AdapterSample | undefined;
 
   constructor(
     public adapter: Adapter,
@@ -166,9 +201,10 @@ export class AdapterWatcher {
     return this.changes.filter((change) => change.at >= from);
   }
 
-  /** Keeps watching until the returned function is called. */
-  use(listener?: (state: AdapterState) => void): () => void {
+  /** Keeps watching until the returned function is called. With rules, values with looks 1 count at once and fast adapters look on frames. */
+  use(listener?: (state: AdapterState, sample: AdapterSample | undefined) => void, options?: { readonly rules?: boolean }): () => void {
     this.users++;
+    if (options?.rules === true) this.rulesUsers++;
     if (listener !== undefined) this.listeners.add(listener);
     this.loop ??= this.run();
     let done = false;
@@ -176,8 +212,16 @@ export class AdapterWatcher {
       if (done) return;
       done = true;
       this.users--;
+      if (options?.rules === true) this.rulesUsers--;
       if (listener !== undefined) this.listeners.delete(listener);
+      if (this.users === 0 || options?.rules === true) this.wake();
     };
+  }
+
+  /** Calls the listener when watching stopped because reading failed too often. Returns a function that stops it. */
+  onFailure(listener: (error: Error) => void): () => void {
+    this.failureListeners.add(listener);
+    return () => this.failureListeners.delete(listener);
   }
 
   /**
@@ -202,29 +246,61 @@ export class AdapterWatcher {
     }
   }
 
+  private frameFeed(): ((listener: (at: number) => void) => () => void) | undefined {
+    const target = this.target;
+    if (target.onFrame !== undefined) return (listener) => target.onFrame?.(listener) ?? (() => undefined);
+    if (target.frames !== undefined) return (listener) => target.frames?.(listener) ?? (() => undefined);
+    return undefined;
+  }
+
+  private isFast(): boolean {
+    return this.rulesUsers > 0 && this.adapter.fast && this.frameFeed() !== undefined;
+  }
+
   private async run(): Promise<void> {
     this.failure = undefined;
     this.inARow = 0;
     this.onView(true);
+    const stopFrames = this.frameFeed()?.((at) => this.noteFrame(at));
     let failures = 0;
-    while (this.users > 0) {
-      const started = this.now();
-      try {
-        await this.lookOnce();
-        failures = 0;
-        this.looks++;
-        this.inARow++;
-        this.lookedAt = this.now();
-        for (const listener of this.listeners) listener(this.current);
-      } catch (error) {
-        // One lost picture is fine, for example while the screen turns.
-        if (++failures >= 5) {
-          this.failure = error instanceof Error ? error : new Error(String(error));
-          this.forget();
-          break;
+    let first = true;
+    try {
+      while (this.users > 0) {
+        const started = this.now();
+        if (this.isFast() && !first) {
+          const ready = await this.waitForFastFrame();
+          if (this.users <= 0) break;
+          if (!ready) {
+            await this.sleep(Math.max(10, WATCH_INTERVAL_MS - (this.now() - started)));
+            if (this.users <= 0) break;
+          }
+        }
+        const lookStarted = this.now();
+        this.lastFastLookAt = lookStarted;
+        try {
+          await this.lookOnce();
+          failures = 0;
+          this.looks++;
+          this.inARow++;
+          this.lookedAt = this.now();
+          for (const listener of this.listeners) listener(this.current, this.latestSample);
+        } catch (error) {
+          // One lost picture is fine, for example while the screen turns.
+          if (++failures >= 5) {
+            this.failure = error instanceof Error ? error : new Error(String(error));
+            this.forget();
+            for (const listener of this.failureListeners) listener(this.failure);
+            break;
+          }
+        }
+        first = false;
+        if (this.users <= 0) break;
+        if (!this.isFast()) {
+          await this.sleep(Math.max(10, WATCH_INTERVAL_MS - (this.now() - started)));
         }
       }
-      await this.sleep(Math.max(10, WATCH_INTERVAL_MS - (this.now() - started)));
+    } finally {
+      stopFrames?.();
     }
     this.loop = undefined;
     // Someone may have started waiting while the last look was running.
@@ -232,15 +308,46 @@ export class AdapterWatcher {
     else this.onView(false);
   }
 
+  private noteFrame(at: number): void {
+    this.frameSeq++;
+    this.latestFrameAt = at;
+    this.wake();
+  }
+
+  private wake(): void {
+    const waiters = [...this.frameWaiters];
+    this.frameWaiters.clear();
+    for (const waiter of waiters) waiter();
+  }
+
+  private waitForSignal(): Promise<void> {
+    return new Promise((resolve) => this.frameWaiters.add(resolve));
+  }
+
+  /** Waits until a new frame is ready and the 60 a second limit allows another look. */
+  private async waitForFastFrame(): Promise<boolean> {
+    const gap = FAST_LOOK_GAP_MS - (this.now() - this.lastFastLookAt);
+    if (gap > 0 && Number.isFinite(gap)) await this.sleep(gap);
+    while (this.users > 0 && this.isFast()) {
+      if (this.frameSeq > this.lookedSeq) return true;
+      await this.waitForSignal();
+    }
+    return false;
+  }
+
   /** One look: which screen is this, and what do its boxes say? */
   async lookOnce(): Promise<void> {
-    if (this.now() - this.frontCheckedAt >= FOREGROUND_MS) {
+    const lookStartedAt = this.now();
+    this.lookedSeq = this.frameSeq;
+    const frameAt = Math.min(this.latestFrameAt ?? lookStartedAt, lookStartedAt);
+    if (lookStartedAt - this.frontCheckedAt >= FOREGROUND_MS) {
       const front = await this.target.foreground();
       this.frontCheckedAt = this.now();
       this.inFront = front === undefined || front === this.adapter.package;
     }
     if (!this.inFront) {
       this.forget();
+      this.finishSample(lookStartedAt, frameAt, {});
       return;
     }
     const video = this.target.size();
@@ -262,7 +369,10 @@ export class AdapterWatcher {
     );
     const needsElements =
       readers.some(({ reader }) => reader.read === "element") || screens.some(({ marks }) => marks.some(({ mark }) => "element" in mark));
-    if (areas.length === 0 && !needsElements) return;
+    if (areas.length === 0 && !needsElements) {
+      this.finishSample(lookStartedAt, frameAt, {});
+      return;
+    }
     const crops = areas.length === 0 ? [] : await this.target.look(areas);
     const nodes = needsElements ? ((await this.target.elements())?.nodes ?? []) : [];
     const seen = screens.find(({ marks }) =>
@@ -278,22 +388,41 @@ export class AdapterWatcher {
       const sure = seen === this.screenCandidate;
       this.screenCandidate = seen;
       if (sure) this.enter(seen);
+      this.finishSample(lookStartedAt, frameAt, {});
       return;
     }
     this.screenCandidate = seen;
+    const boxes: Record<string, SampleBox> = {};
     for (const { name, reader, at } of readers) {
       if (reader.read === "element") {
         const found = findElement(nodes, reader.element);
         const text = found === undefined ? "" : (found.text === "" ? found.description : found.text).trim();
-        this.track(name, text === "" ? undefined : /^\d{1,15}$/.test(text) ? Number(text) : text, 0);
+        this.track(name, text === "" ? undefined : /^\d{1,15}$/.test(text) ? Number(text) : text, 0, 2);
         continue;
       }
       const crop = crops[at];
       if (crop === undefined) continue;
-      if (reader.read === "text") this.track(name, await this.readText(name, crop, reader.range), 0);
-      else this.track(name, readValue(adapter, reader, crop), reader.read === "bar" ? BAR_STEP : 0);
+      boxes[name] = { area: reader.area, crop };
+      const looks = this.rulesUsers > 0 && (reader.read === "color" || reader.read === "picture") ? reader.looks : 2;
+      if (reader.read === "text") this.track(name, await this.readText(name, crop, reader.range), 0, 2);
+      else this.track(name, readValue(adapter, reader, crop), reader.read === "bar" ? BAR_STEP : 0, looks);
     }
     this.publish();
+    this.finishSample(lookStartedAt, frameAt, boxes);
+  }
+
+  private finishSample(lookStartedAt: number, frameAt: number, boxes: Readonly<Record<string, SampleBox>>): void {
+    const size = this.target.size();
+    this.latestSample = {
+      at: this.now(),
+      frameAt,
+      lookStartedAt,
+      screen: this.current.screen,
+      stop: this.current.stop,
+      values: this.current.values,
+      boxes,
+      size,
+    };
   }
 
   private async readText(name: string, crop: Crop, range: readonly [number, number] | undefined): Promise<AdapterValue | undefined> {
@@ -306,7 +435,7 @@ export class AdapterWatcher {
     return value;
   }
 
-  private track(name: string, reading: AdapterValue | undefined, slack: number): void {
+  private track(name: string, reading: AdapterValue | undefined, slack: number, looks: number): void {
     const entry = this.tracked.get(name) ?? { value: undefined, candidate: undefined, misses: 0 };
     this.tracked.set(name, entry);
     if (reading === undefined) {
@@ -314,7 +443,7 @@ export class AdapterWatcher {
       return;
     }
     entry.misses = 0;
-    if (agrees(reading, entry.candidate, slack)) this.change(name, entry, reading);
+    if (looks <= 1 || agrees(reading, entry.candidate, slack)) this.change(name, entry, reading);
     entry.candidate = reading;
   }
 

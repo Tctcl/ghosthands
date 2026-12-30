@@ -51,7 +51,7 @@ import type {
   SwitchUpdateCheck,
 } from "../../shared/switch.js";
 import type { ScreenLine, Transcript } from "../../shared/recognition.js";
-import type { AdapterMoveResult, AdapterReading, AdapterSummary, MapSummary } from "../../shared/adapters/state.js";
+import { describeRuleTiming, type AdapterMoveResult, type AdapterReading, type AdapterReplayResult, type AdapterSummary, type MapSummary } from "../../shared/adapters/state.js";
 import type { DoctorCheck, DoctorFixOutcome } from "../../shared/devices.js";
 import { orientationLabel, type DeviceOrientation } from "../../shared/orientation.js";
 import { assertDeviceKindOffered, executeAction } from "../actions/execute.js";
@@ -111,6 +111,7 @@ function readingText(reading: AdapterReading): string {
   const lines = [`Screen: ${reading.screen}${reading.stop ? " (stop here and ask the user)" : ""}`];
   if (values.length > 0) lines.push(values.join(", "));
   if (reading.actions.length > 0) lines.push(`Can: ${reading.actions.join("; ")}`);
+  if (reading.rules !== undefined) lines.push(describeRuleTiming(reading.rules));
   if (reading.text !== undefined) lines.push(reading.text);
   if (reading.changes.length > 0) {
     lines.push(
@@ -118,6 +119,21 @@ function readingText(reading: AdapterReading): string {
       ...reading.changes.slice(-40).map(({ secondsAgo, name, from, to }) => `  ${secondsAgo} s ago: ${name} ${say(from)} to ${say(to)}`),
     );
   }
+  return lines.join("\n");
+}
+
+function actionLine(action: AdapterReplayResult["would"][number]): string {
+  return `  ${action.secondsAgo} s ago${action.screen === "" ? "" : ` on ${action.screen}`}: ${action.do} (when ${action.rule})`;
+}
+
+function replayText(replay: AdapterReplayResult): string {
+  if (replay.looks === 0 && replay.did.length === 0) {
+    return "No screen history from the last 5 s. Turn rules on for a moment first.";
+  }
+  const lines = [`Last ${replay.seconds.toFixed(1)} s: ${replay.looks} looks.`];
+  if (replay.would.length === 0) lines.push("The rules would have done nothing.");
+  else lines.push("Would do:", ...replay.would.map(actionLine));
+  if (replay.did.length > 0) lines.push("Actually did:", ...replay.did.map(actionLine));
   return lines.join("\n");
 }
 
@@ -631,6 +647,8 @@ async function formatResult(
       const rules = result as { readonly on: boolean; readonly rules: readonly string[]; readonly until?: string };
       return text(rules.on ? `Rules are on until ${rules.until ?? "turned off"}:\n${rules.rules.join("\n")}` : "Rules are off.");
     }
+    case "rules_replay":
+      return text(replayText(result as AdapterReplayResult));
     case "play_game": {
       const played = result as { readonly device: Device; readonly package: string; readonly durationMs: number };
       return text(`Played for ${played.durationMs} ms in ${played.package} on ${displayName(played.device)}. Take a screenshot to see what happened.`);

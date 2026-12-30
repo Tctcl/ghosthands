@@ -40,9 +40,27 @@ const ADAPTER = {
 /** A game where power grows with time and every card costs 30. */
 function setup() {
   let now = 0;
-  const game = { mark: RED, power: 20, grows: 0.01, allowed: true, touches: [] as string[], app: PACKAGE, nodes: [] as UiNode[], afterTap: undefined as UiNode[] | undefined };
+  const game = {
+    mark: RED,
+    power: 20,
+    grows: 0.01,
+    allowed: true,
+    touches: [] as string[],
+    touchTimes: [] as number[],
+    app: PACKAGE,
+    nodes: [] as UiNode[],
+    afterTap: undefined as UiNode[] | undefined,
+    ready: true,
+    broken: false,
+    lookCalls: 0,
+    beforeLook: undefined as (() => Promise<void> | void) | undefined,
+    beforeTap: undefined as ((at: readonly [number, number]) => Promise<void> | void) | undefined,
+    exclusiveDepth: 0,
+    maxExclusive: 0,
+  };
   const files = new Map<string, string>();
   const shown: number[] = [];
+  const frames = new Set<(at: number) => void>();
   let foregrounds = 0;
   const sleep = async (ms: number): Promise<void> => {
     now += ms;
@@ -65,23 +83,52 @@ function setup() {
     size: () => ({ width: 1000, height: 2000 }),
     elements: async () => ({ nodes: game.nodes, size: { width: 1000, height: 2000 } }),
     show: (watch) => void shown.push(watch.boxes.length),
-    look: async (_serial, _display, areas: readonly LookArea[]) =>
-      areas.map(({ area, width, height }): Crop => {
+    frames: (_serial, _display, listener) => {
+      frames.add(listener);
+      return () => void frames.delete(listener);
+    },
+    look: async (_serial, _display, areas: readonly LookArea[]) => {
+      game.lookCalls++;
+      if (game.broken) throw new Error("The screen is disconnected.");
+      const snapshot = { mark: game.mark, power: game.power, ready: game.ready };
+      if (game.beforeLook !== undefined) await game.beforeLook();
+      return areas.map(({ area, width, height }): Crop => {
         const data = new Uint8Array(width * height * 4);
         for (let i = 0; i < width * height; i++) {
-          const color = area[0] === 0.5 ? ((i % width) * 100 < game.power * width ? RED : GREEN) : game.mark;
+          const x = i % width;
+          const color =
+            area[0] === 0.5
+              ? x * 100 < snapshot.power * width
+                ? RED
+                : GREEN
+              : area[1] === 0.5
+                ? snapshot.ready
+                  ? RED
+                  : GREEN
+                : snapshot.mark;
           data.set([...color, 255], i * 4);
         }
         return { width, height, data };
-      }),
+      });
+    },
   });
   const hands: AdapterHands = {
     check: () => {
       if (!game.allowed) throw new Error("Paused.");
     },
-    exclusive: (work) => work(),
+    exclusive: async (work) => {
+      game.exclusiveDepth++;
+      game.maxExclusive = Math.max(game.maxExclusive, game.exclusiveDepth);
+      try {
+        return await work();
+      } finally {
+        game.exclusiveDepth--;
+      }
+    },
     tap: async (at) => {
+      if (game.beforeTap !== undefined) await game.beforeTap(at);
       game.touches.push(`tap ${at.join()}`);
+      game.touchTimes.push(now);
       if (game.afterTap !== undefined) game.nodes = game.afterTap;
     },
     hold: async () => undefined,
@@ -90,10 +137,30 @@ function setup() {
     goTo: async (destination) => void game.touches.push(`go to ${destination}`),
     swipe: async (from, to, _ms, label) => {
       game.touches.push(`${from.join()} ${to.join()} ${label}`);
+      game.touchTimes.push(now);
       game.power -= 30;
     },
   };
-  return { game, service, hands, shown, sleep, asked: () => foregrounds };
+  const tick = async (times = 20): Promise<void> => {
+    for (let i = 0; i < times; i++) await new Promise((resolve) => setImmediate(resolve));
+  };
+  const emitFrame = async (): Promise<void> => {
+    for (const listener of frames) listener(now);
+    await tick(10);
+  };
+  return {
+    game,
+    service,
+    hands,
+    shown,
+    sleep,
+    tick,
+    emitFrame,
+    files,
+    time: () => now,
+    asked: () => foregrounds,
+    frameListeners: () => frames.size,
+  };
 }
 
 describe("AdapterService", () => {
@@ -170,6 +237,310 @@ describe("AdapterService", () => {
     over = true;
     for (let i = 0; i < 50 && ended === 0; i++) await sleep(10);
     expect(ended).toBe(1);
+  });
+
+  describe("fast rules", () => {
+    const FAST = {
+      ...ADAPTER,
+      fast: true,
+      rules: [{ when: "power >= 80", do: "play card1 left", atMostEveryMs: 50, wait: false }],
+    };
+    const RUNNER = {
+      package: PACKAGE,
+      name: "Runner",
+      fast: true,
+      points: { a: [0.1, 0.2], b: [0.2, 0.3] },
+      screens: {
+        fight: {
+          when: [{ area: [0, 0, 0.1, 0.1], color: RED }],
+          values: { go: { read: "color", area: [0, 0.5, 0.1, 0.1], color: RED, looks: 1 } },
+          actions: {
+            first: { do: [{ tap: "a" }], expect: "go == false" },
+            second: { do: [{ tap: "b" }] },
+          },
+        },
+      },
+      rules: [],
+    };
+
+    it("records how long rule actions took, split into waiting, reading, deciding and sending", async () => {
+      const fixture = setup();
+      const { game, service, hands, sleep, emitFrame, tick } = fixture;
+      game.grows = 0;
+      service.save(FAST);
+      game.beforeLook = async () => {
+        await sleep(5);
+      };
+      const acted: AdapterMoveResult[] = [];
+      let over = false;
+      const started = await service.start("S", "main", undefined, hands, {
+        ends: () => over,
+        acted: (result) => void acted.push(result),
+        ended: () => undefined,
+      });
+      game.power = 80;
+      for (let i = 0; i < 20 && acted.length === 0; i++) {
+        await sleep(20);
+        await emitFrame();
+      }
+      expect(acted).toHaveLength(1);
+      const reading = await service.read("S", "main", 0, () => undefined);
+      const timing = reading.rules;
+      expect(timing).toBeDefined();
+      if (timing === undefined) throw new Error("no rule timing");
+      expect(timing.count).toBe(1);
+      expect(timing.readingMs).toBeGreaterThanOrEqual(5);
+      expect(timing.waitingMs).toBeGreaterThanOrEqual(0);
+      expect(timing.decidingMs).toBeGreaterThanOrEqual(0);
+      expect(timing.sendingMs).toBeGreaterThanOrEqual(0);
+      expect(timing.medianMs).toBeLessThanOrEqual(timing.slowestMs);
+      expect(timing.medianMs).toBeGreaterThanOrEqual(timing.readingMs);
+      started.stop();
+      over = true;
+      await tick();
+    });
+
+    it("does not wait for an effect when a rule says wait false, and allows atMostEveryMs 50", async () => {
+      const { game, service, hands, sleep, emitFrame } = setup();
+      game.grows = 0;
+      service.save({
+        ...RUNNER,
+        rules: [
+          { when: "go == true", do: "first", atMostEveryMs: 50, wait: false },
+          { when: "go == true", do: "second", atMostEveryMs: 50, wait: false },
+        ],
+      });
+      const acted: AdapterMoveResult[] = [];
+      let over = false;
+      const started = await service.start("S", "main", undefined, hands, {
+        ends: () => over,
+        acted: (result) => void acted.push(result),
+        ended: () => undefined,
+      });
+      for (let i = 0; i < 30 && acted.length < 2; i++) {
+        await sleep(20);
+        await emitFrame();
+      }
+      expect(acted).toHaveLength(2);
+      expect(acted.every((result) => result.ok)).toBe(true);
+      expect(game.touches).toEqual(["tap 0.1,0.2", "tap 0.2,0.3"]);
+      expect((game.touchTimes[1] ?? 0) - (game.touchTimes[0] ?? 0)).toBeLessThan(200);
+      started.stop();
+      over = true;
+    });
+
+    it("never lets two actions overlap on the touch screen", async () => {
+      const { game, service, hands, sleep, emitFrame, tick } = setup();
+      game.grows = 0;
+      service.save({
+        ...RUNNER,
+        rules: [
+          { when: "go == true", do: "first", atMostEveryMs: 50, wait: false },
+          { when: "go == true", do: "second", atMostEveryMs: 50, wait: false },
+        ],
+      });
+      let releaseTap: (() => void) | undefined;
+      game.beforeTap = () =>
+        new Promise<void>((resolve) => {
+          releaseTap = resolve;
+          game.beforeTap = undefined;
+        });
+      const acted: AdapterMoveResult[] = [];
+      let over = false;
+      const started = await service.start("S", "main", undefined, hands, {
+        ends: () => over,
+        acted: (result) => void acted.push(result),
+        ended: () => undefined,
+      });
+      for (let i = 0; i < 30 && game.exclusiveDepth === 0; i++) {
+        await sleep(20);
+        await emitFrame();
+      }
+      expect(game.exclusiveDepth).toBe(1);
+      for (let i = 0; i < 5; i++) {
+        await sleep(20);
+        await emitFrame();
+      }
+      expect(game.touches).toEqual([]);
+      expect(game.maxExclusive).toBe(1);
+      releaseTap?.();
+      for (let i = 0; i < 30 && acted.length < 2; i++) {
+        await sleep(20);
+        await emitFrame();
+      }
+      await tick(20);
+      expect(acted).toHaveLength(2);
+      expect(game.maxExclusive).toBe(1);
+      started.stop();
+      over = true;
+    });
+
+    it("replays changed rules from memory without touching the phone, and forgets after 5 seconds", async () => {
+      const fixture = setup();
+      const { game, service, hands, sleep, emitFrame, tick, files, time } = fixture;
+      game.grows = 0;
+      service.save({
+        ...RUNNER,
+        rules: [{ when: "go == false", do: "second", atMostEveryMs: 100, wait: false }],
+      });
+      const acted: AdapterMoveResult[] = [];
+      let over = false;
+      const started = await service.start("S", "main", undefined, hands, {
+        ends: () => over,
+        acted: (result) => void acted.push(result),
+        ended: () => undefined,
+      });
+      for (let i = 0; i < 8; i++) {
+        game.ready = i >= 4;
+        await sleep(30);
+        await emitFrame();
+      }
+      await tick(20);
+      expect(acted.length).toBeGreaterThan(0);
+      started.stop();
+      await tick(20);
+      const touches = [...game.touches];
+      const stored = files.get(`${PACKAGE}.json`);
+      const changed = [{ when: "go == true", do: "first", atMostEveryMs: 100, wait: false }];
+      const replay = service.replay("S", "main", undefined, changed, time());
+      expect(replay.would.length).toBeGreaterThan(0);
+      expect(replay.would[0]?.do).toBe("first");
+      expect(replay.did.length).toBeGreaterThan(0);
+      expect(replay.did[0]?.do).toBe("second");
+      expect(replay.would[0]?.secondsAgo).toBeGreaterThanOrEqual(0);
+      expect(game.touches).toEqual(touches);
+      expect(files.get(`${PACKAGE}.json`)).toBe(stored);
+      await sleep(5100);
+      const expired = service.replay("S", "main", undefined, undefined, time());
+      expect(expired.looks).toBe(0);
+      expect(expired.would).toEqual([]);
+      const fresh = setup();
+      fresh.service.save(FAST);
+      expect(() => fresh.service.replay("S", "main", undefined, undefined, 0)).toThrow(/No rule history/);
+    });
+
+    it("ends rules in fast mode on pause, user touch, a stop screen, disconnect and after its time", async () => {
+      // Pause.
+      {
+        const { game, service, hands, sleep, emitFrame, tick } = setup();
+        game.grows = 0;
+        service.save(FAST);
+        let over = false;
+        let ended = 0;
+        await service.start("S", "main", undefined, hands, {
+          ends: () => over || !game.allowed,
+          acted: () => undefined,
+          ended: () => void ended++,
+        });
+        for (let i = 0; i < 4; i++) {
+          await sleep(20);
+          await emitFrame();
+        }
+        await tick(20);
+        game.power = 80;
+        game.allowed = false;
+        await sleep(20);
+        await emitFrame();
+        expect(ended).toBe(1);
+        expect(game.touches).toEqual([]);
+      }
+      // User touch.
+      {
+        const { game, service, hands, sleep, emitFrame } = setup();
+        game.grows = 0;
+        service.save(FAST);
+        let touched = false;
+        let ended = 0;
+        const started = await service.start("S", "main", undefined, hands, {
+          ends: () => touched,
+          acted: () => undefined,
+          ended: () => void ended++,
+        });
+        for (let i = 0; i < 4; i++) {
+          await sleep(20);
+          await emitFrame();
+        }
+        game.power = 80;
+        touched = true;
+        await sleep(20);
+        await emitFrame();
+        expect(ended).toBe(1);
+        expect(game.touches).toEqual([]);
+        started.stop();
+      }
+      // Stop screen.
+      {
+        const { game, service, hands, sleep, emitFrame } = setup();
+        game.grows = 0;
+        service.save(FAST);
+        let ended = 0;
+        const started = await service.start("S", "main", undefined, hands, {
+          ends: () => false,
+          acted: () => undefined,
+          ended: () => void ended++,
+        });
+        for (let i = 0; i < 3; i++) {
+          await sleep(20);
+          await emitFrame();
+        }
+        game.mark = BLUE;
+        game.power = 80;
+        for (let i = 0; i < 8 && ended === 0; i++) {
+          await sleep(20);
+          await emitFrame();
+        }
+        expect(ended).toBe(1);
+        expect(game.touches).toEqual([]);
+        started.stop();
+      }
+      // Disconnect.
+      {
+        const { game, service, hands, sleep, emitFrame } = setup();
+        game.grows = 0;
+        service.save(FAST);
+        let ended = 0;
+        const started = await service.start("S", "main", undefined, hands, {
+          ends: () => false,
+          acted: () => undefined,
+          ended: () => void ended++,
+        });
+        for (let i = 0; i < 3; i++) {
+          await sleep(20);
+          await emitFrame();
+        }
+        game.broken = true;
+        for (let i = 0; i < 10 && ended === 0; i++) {
+          await sleep(20);
+          await emitFrame();
+        }
+        expect(ended).toBe(1);
+        expect(game.touches).toEqual([]);
+        started.stop();
+      }
+      // Time.
+      {
+        const { game, service, hands, sleep, emitFrame, time } = setup();
+        game.grows = 0;
+        service.save(FAST);
+        const deadline = time() + 50;
+        let ended = 0;
+        const started = await service.start("S", "main", undefined, hands, {
+          ends: () => time() >= deadline,
+          acted: () => undefined,
+          ended: () => void ended++,
+        });
+        for (let i = 0; i < 3; i++) {
+          await sleep(20);
+          await emitFrame();
+        }
+        game.power = 80;
+        await sleep(60);
+        await emitFrame();
+        expect(ended).toBe(1);
+        expect(game.touches).toEqual([]);
+        started.stop();
+      }
+    });
   });
 
   it("keeps what was taught when the adapter is saved again", async () => {

@@ -162,7 +162,7 @@ import type { ScreenLine, Transcript } from "../../shared/recognition.js";
 import { clipPeak, encodeClip, isSilent, louder, soundBytes } from "../media/sound.js";
 import type { Crop } from "../../shared/adapters/readers.js";
 import type { AdapterRule } from "../../shared/adapters/schema.js";
-import type { AdapterMoveResult, AdapterReading, AdapterSummary, MapSummary, RunningRules } from "../../shared/adapters/state.js";
+import type { AdapterMoveResult, AdapterReading, AdapterReplayResult, AdapterSummary, MapSummary, RunningRules } from "../../shared/adapters/state.js";
 import { AdapterService, type AdapterHands, type AdapterMove, type TeachRequest } from "../adapters/service.js";
 import type { AdapterStore } from "../adapters/store.js";
 import type { Area } from "../../shared/adapters/schema.js";
@@ -925,6 +925,8 @@ export function summarize(tool: string, args: Readonly<Record<string, unknown>>)
       return String(args["moves"]);
     case "set_rules":
       return args["on"] === true ? "turned rules on" : "turned rules off";
+    case "rules_replay":
+      return "replayed rules on recent history";
     case "play_game":
       return `used game controls: ${String(args["moves"])}`;
     case "audio_setup_plan":
@@ -1242,6 +1244,8 @@ export class AgentHub {
   private readonly lastShots = new Map<string, string>();
   /** Rules acting on their own, by serial and display. */
   private readonly rules = new Map<string, { readonly info: RunningRules; readonly agent: AgentSession; readonly stop: () => void }>();
+  /** Listeners that hear when a new frame arrives, by serial and display. */
+  private readonly screenFrameListeners = new Map<string, Set<(at: number) => void>>();
   private readonly orientations: OrientationManager;
   private readonly androidDoctor: AndroidDoctor;
   private nextRoomNumber = 1;
@@ -1271,6 +1275,7 @@ export class AgentHub {
               const read = display === MAIN_DISPLAY ? await this.readScreen(serial) : undefined;
               return read?.size === undefined ? undefined : { nodes: read.nodes, size: read.size };
             },
+            frames: (serial, display, listener) => this.subscribeScreenFrame(serial, display, listener),
             show: (watch) => this.deps.send({ kind: "watch", watch }),
           });
     this.helpers = new HelperManager(deps.helperFiles, (cards) => this.deps.send({ kind: "helpers", cards, waiting: this.helpersWaiting() }), deps.writtenHelpers);
@@ -1706,6 +1711,7 @@ export class AgentHub {
   /** Records user input on a device, holding agents for two seconds after the last input. */
   noteUserInput(serial: string): ControlState {
     this.wayRecorder?.userActed(serial);
+    this.stopRulesForSerial(serial);
     const state = this.control.noteUserInput(serial);
     this.deps.send({ kind: "control", state });
     return state;
@@ -2979,6 +2985,25 @@ export class AgentHub {
 
   // ---- App adapters ----
 
+  /** A new frame arrived for one screen, so fast rules can look on it. */
+  noteScreenFrame(serial: string, display: string): void {
+    const listeners = this.screenFrameListeners.get(`${serial}\u0000${display}`);
+    if (listeners === undefined) return;
+    const at = this.now().getTime();
+    for (const listener of listeners) listener(at);
+  }
+
+  private subscribeScreenFrame(serial: string, display: string, listener: (at: number) => void): () => void {
+    const key = `${serial}\u0000${display}`;
+    const listeners = this.screenFrameListeners.get(key) ?? new Set<(at: number) => void>();
+    this.screenFrameListeners.set(key, listeners);
+    listeners.add(listener);
+    return () => {
+      if (!listeners.delete(listener)) return;
+      if (listeners.size === 0) this.screenFrameListeners.delete(key);
+    };
+  }
+
   private adapterService(): AdapterService {
     if (this.adapters === undefined) throw new AgentError("App adapters aren't available in this Ghosthands build.");
     return this.adapters;
@@ -3292,9 +3317,10 @@ export class AgentHub {
         if (!options.on) return { on: false, rules: [] };
         await this.ensureShotSize(device.serial, activeDisplay);
         const until = this.now().getTime() + options.seconds * 1000;
+        let timer: ReturnType<typeof setTimeout> | undefined;
         const started = await this.withAdapters((adapters) =>
           adapters.start(device.serial, activeDisplay, options.rules, this.adapterHands(agent, device, activeDisplay), {
-            ends: () => this.now().getTime() >= until || !this.rulesAllowed(agent, device),
+            ends: () => this.now().getTime() >= until || !this.rulesAllowed(agent, device, activeDisplay),
             acted: (result) =>
               this.record(
                 agent,
@@ -3305,6 +3331,7 @@ export class AgentHub {
                 activeDisplay,
               ),
             ended: () => {
+              if (timer !== undefined) clearTimeout(timer);
               this.rules.delete(key);
               this.pushState();
             },
@@ -3319,6 +3346,8 @@ export class AgentHub {
           until: new Date(until).toISOString(),
         };
         this.rules.set(key, { info, agent, stop: started.stop });
+        timer = setTimeout(() => started.stop(), Math.max(0, until - this.now().getTime()));
+        timer.unref();
         this.pushState();
         return {
           on: true,
@@ -3327,6 +3356,27 @@ export class AgentHub {
         };
       },
       { locksItself: true, ...(display === undefined ? {} : { display }) },
+    );
+  }
+
+  /** Runs changed rules against the last five seconds kept in memory, without touching the phone. */
+  async rulesReplay(
+    agent: AgentSession,
+    serial: string | undefined,
+    options: { readonly package?: string | undefined; readonly rules?: readonly AdapterRule[] | undefined },
+    display?: string,
+  ): Promise<AdapterReplayResult> {
+    return this.act(
+      agent,
+      serial,
+      "view",
+      "rules_replay",
+      { package: options.package },
+      async (device, activeDisplay) =>
+        this.withAdapters((adapters) =>
+          adapters.replay(device.serial, activeDisplay, options.package, options.rules, this.now().getTime()),
+        ),
+      display === undefined ? undefined : { display },
     );
   }
 
@@ -3354,13 +3404,18 @@ export class AgentHub {
     for (const entry of this.rules.values()) if (agentId === undefined || entry.agent.id === agentId) entry.stop();
   }
 
-  /** Pause and disconnect end rules for good, so nothing starts moving again by itself on resume. */
-  private rulesAllowed(agent: AgentSession, device: Device): boolean {
+  private stopRulesForSerial(serial: string): void {
+    for (const [key, entry] of this.rules) if (key.startsWith(`${serial}\u0000`)) entry.stop();
+  }
+
+  /** Pause, disconnect, a user taking over and the screen stopping end rules for good. */
+  private rulesAllowed(agent: AgentSession, device: Device, display: string): boolean {
     if (this.paused || agent.ended === true) return false;
+    if (this.control.heldReason(device.serial) !== undefined) return false;
     try {
       this.assertWatchAllowed(agent, device);
       this.assertPhoneWritable(agent, device, "control");
-      return true;
+      return this.isRunning(device.serial, display);
     } catch {
       return false;
     }
