@@ -33,7 +33,7 @@ import {
   requestLine,
   type RequestRecord,
 } from "./logs.js";
-import { Early, missingText, NAMED_MS, pickNamed, severalText, STAYED } from "./named.js";
+import { ADDRESS_MS, Early, missingText, NAMED_MS, pickNamed, severalText, STAYED } from "./named.js";
 import { ConnectionLost, type CdpEvent } from "./pipe.js";
 import {
   changesText,
@@ -488,18 +488,20 @@ export class BrowserSession implements Session {
     for (const [index, action] of batch.actions.entries()) {
       const before = this.main();
       this.scrolled = false;
-      const { downloads } = this;
-      const mark: SendMark = { navigations: this.navigations, requests: this.requests, loaderId: before.loaderId };
       const found = await this.named(state, action, signal);
       if ("outcome" in found) {
         steps.push(found);
         break;
       }
       state = found.state;
+      // Right before the step: pages also change their address while an element is waited for.
+      const from = this.main();
+      const { downloads } = this;
+      const mark: SendMark = { navigations: this.navigations, requests: this.requests, loaderId: from.loaderId };
       const { result, form } = await this.one(state, found.action, index, batch.onStep, signal);
       steps.push(this.scrolled ? { ...result, scrolled: true } : result);
       if (result.outcome !== "done") break;
-      const left = action.expect === "navigation" ? await this.leaves(before, mark.navigations, downloads, signal) : "same";
+      const left = action.expect === "navigation" ? await this.leaves(from, mark.navigations, downloads, signal) : "same";
       const next = batch.actions[index + 1];
       if (next === undefined || signal.aborted) {
         if (form) lastSend = { index, mark };
@@ -1026,11 +1028,17 @@ export class BrowserSession implements Session {
    */
   private async leaves(before: FrameInfo, navigations: number, downloads: number, signal: AbortSignal): Promise<"document" | "same" | "no"> {
     const end = Date.now() + LEAVE_MS;
+    let moved: number | undefined;
     while (this.connected() && !signal.aborted && this.dialog === undefined && this.inFront) {
       const now = this.frames.get(this.targetId);
       if (now === undefined || now.loaderId !== before.loaderId) return "document";
-      if (now.url !== before.url || this.downloads > downloads) return "same";
-      if (Date.now() > end + (this.navigations > navigations ? LOAD_MS : 0)) return "no";
+      if (this.downloads > downloads) return "same";
+      const asked = this.navigations > navigations;
+      if (now.url !== before.url && !(asked && this.loading)) {
+        moved ??= Date.now();
+        if (Date.now() - moved >= ADDRESS_MS) return "same";
+      }
+      if (Date.now() > end + (asked ? LOAD_MS : 0)) return moved === undefined ? "no" : "same";
       await sleep(20);
     }
     return "same";

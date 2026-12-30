@@ -37,6 +37,10 @@ const PAGES: Record<string, string> = {
     for (let i = 0; i < 260; i++) html += deep('<h3 class="a-title">Lamp ' + i + '</h3><p>Glows <b>softly</b> in <i>many</i> colours</p><a href="/form?' + i + '"><span>Look at</span> <span>lamp ' + i + '</span></a><button>Add lamp ' + i + '</button><span class="price"><span>19</span><sup>99</sup></span>');
     m.innerHTML = html;
   </script>`,
+  // Changes its own address by itself, and once more when its link is clicked, as big shops do.
+  "/restless": `<!doctype html><title>Restless</title><button onclick="this.after(' old page')">Order</button><div id="list"></div><script>
+    setTimeout(()=>history.replaceState(null,'','/restless?seen=1'),150);
+    setTimeout(()=>{list.innerHTML='<a href="/late-lamp" onclick="history.replaceState(null,\\'\\',\\'/restless?clicked=1\\')">Late lamp</a>'},400)</script>`,
   "/busy": `<!doctype html><title>Busy shop</title>${ADS}<form action="/busy-found"><label>Search <input type="search" name="q"></label><button>Go</button></form>`,
   "/busy-found": `<!doctype html><title>Found</title>${ADS}<button>Add to cart</button><div id="list"></div><script>setTimeout(()=>{list.innerHTML='<a href="/busy-lamp">Ghost lamp, changes colour</a> <a href="/busy">Other lamp</a>'},300)</script>`,
   "/busy-lamp": `<!doctype html><title>Lamp</title>${ADS}<button onclick="this.after(' In your cart: 1 lamp')">Add to cart</button><button>Remove</button><button>Remove</button><a href="http://localhost:0/">Away</a>`,

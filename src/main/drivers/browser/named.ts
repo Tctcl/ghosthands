@@ -13,6 +13,9 @@ const MAX_LISTED = 5;
 /** How long an element has to stay the same on a page that is still coming. */
 const STEADY_MS = 200;
 
+/** A page may give itself a new address right before it leaves. Only after this long without leaving it counts as staying. */
+export const ADDRESS_MS = 400;
+
 /**
  * Whether a named element may be used before its page is complete, as big shops send theirs in pieces. Only with its
  * whole name, and only for a step that leads to another page: there a click that came too early is noticed.

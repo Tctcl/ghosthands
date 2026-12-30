@@ -131,6 +131,8 @@ export const pageViewSchema = z
     /** Counts changes that matter, not styles. */
     changes: z.number().int().nonnegative(),
     loading: z.boolean(),
+    /** The page is on its way to another one, which may take a while to answer. */
+    leaving: z.boolean().optional(),
     title: z.string().max(500),
     nodes: z.array(pageNodeSchema).max(20_000),
   })
@@ -140,7 +142,7 @@ export type PageView = z.infer<typeof pageViewSchema>;
 export type PageAsk =
   /** Answers with a PageView. */
   | { readonly do: "look" }
-  /** Answers with { document, address, changes, loading }. */
+  /** Answers with { document, address, changes, loading, leaving }. */
   | { readonly do: "state" }
   /** Scrolls to the element. Answers with { node, x, y, reachable, around, scrolled }: read fresh, `reachable` false when something covers it. */
   | { readonly do: "check"; readonly document: string; readonly key: number }

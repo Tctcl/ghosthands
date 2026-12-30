@@ -156,11 +156,17 @@ export function installPage(): void {
     changes += records.length;
     return changes;
   };
-  const state = (): { readonly document: string; readonly address: string; readonly changes: number; readonly loading: boolean } => ({
+  // A click may lead to a download, which doesn't leave, so each action starts anew.
+  let leaving = false;
+  globalThis.addEventListener("beforeunload", () => {
+    leaving = true;
+  });
+  const state = (): { readonly document: string; readonly address: string; readonly changes: number; readonly loading: boolean; readonly leaving: boolean } => ({
     document: documentId,
     address: String(document.location.href).slice(0, 4_000),
     changes: currentChanges(),
     loading: document.readyState === "loading",
+    leaving,
   });
 
   const ensureDocument = (wanted: string): void => {
@@ -203,6 +209,7 @@ export function installPage(): void {
   };
 
   const handle = (ask: PageAsk): unknown => {
+    if (ask.do !== "look" && ask.do !== "state" && ask.do !== "check") leaving = false;
     switch (ask.do) {
       case "look": {
         const nodes = scan().slice(0, 20_000);

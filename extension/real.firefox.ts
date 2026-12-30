@@ -232,6 +232,10 @@ describe.skipIf(FIREFOX === undefined)("the extension in Firefox", () => {
     const late = await act(session, result.observation?.stateId ?? "", { do: "goto", address: page("/pieces"), expect: "navigation" }, { do: "click", element: "Late lamp", expect: "navigation" }, { do: "click", element: "Order" });
     expect(late.steps.map(({ outcome, message }) => message ?? outcome)).toEqual(["done", "done", "done"]);
     expect(late.observation?.text).toContain("right page");
+    // An address the old page gives itself doesn't count as another page.
+    const restless = await act(session, late.observation?.stateId ?? "", { do: "goto", address: page("/restless"), expect: "navigation" }, { do: "click", element: "Late lamp", expect: "navigation" }, { do: "click", element: "Order" });
+    expect(restless.steps.map(({ outcome, message }) => message ?? outcome)).toEqual(["done", "done", "done"]);
+    expect(restless.observation?.text).toContain("right page");
     await session.close();
     await until(() => handed().length === 0);
   }, 40_000);

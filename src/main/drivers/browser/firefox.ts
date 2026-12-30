@@ -5,7 +5,7 @@ import type { Point, Size } from "../../../shared/geometry.js";
 import type { Action, ActionBatch, ActResult, Observation, ObserveRequest, Session, Step, StepResult } from "../contract.js";
 import { refusedAddress, shortAddress, siteOf } from "./address.js";
 import { KEY_NAMES, parseKey } from "./keys.js";
-import { Early, missingText, NAMED_MS, pickNamed, severalText, STAYED } from "./named.js";
+import { ADDRESS_MS, Early, missingText, NAMED_MS, pickNamed, severalText, STAYED } from "./named.js";
 import { ConnectionLost } from "./pipe.js";
 import { changesText, elementOf, FIELDS, fullText, isSecretField, lineOf, type Item, namesAround } from "./snapshot.js";
 
@@ -22,7 +22,7 @@ const POLL_MS = 25;
 const KEPT_STATES = 32;
 
 const checkedSchema = z.object({ node: pageNodeSchema, x: z.number(), y: z.number(), reachable: z.boolean(), around: z.array(z.string()) });
-const stateSchema = pageViewSchema.pick({ document: true, address: true, changes: true, loading: true });
+const stateSchema = pageViewSchema.pick({ document: true, address: true, changes: true, loading: true, leaving: true });
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => void setTimeout(resolve, ms));
 
@@ -112,9 +112,11 @@ export class FirefoxSession implements Session {
         break;
       }
       current = found.state;
+      // Right before the step: pages also change their address while an element is waited for.
+      const from = action.expect === "navigation" ? await this.state().catch(() => undefined) : undefined;
       steps.push(await this.one(current, found.action, index, batch.onStep, signal));
       if (steps.at(-1)?.outcome !== "done" || signal.aborted) break;
-      const left = action.expect !== "navigation" || before === undefined ? "same" : await this.leaves(before, LEAVE_MS, signal);
+      const left = from === undefined ? "same" : await this.leaves(from, LEAVE_MS, signal);
       const next = batch.actions[index + 1];
       if (next === undefined) break;
       // Numbers belong to one page. A name or a text to wait for is looked up on whatever page is there.
@@ -379,11 +381,17 @@ export class FirefoxSession implements Session {
 
   /** Until the new page answers. False when the old one stays for a while, as for a download. */
   private async leaves(from: { readonly document: string; readonly address: string }, within: number, signal: AbortSignal): Promise<"document" | "same" | "no"> {
-    const end = Date.now() + within;
+    let end = Date.now() + within;
+    const last = Date.now() + LOAD_MS;
+    let moved: number | undefined;
     while (Date.now() < end && !signal.aborted && this.connected()) {
       const now = await this.state().catch(() => undefined);
       if (now !== undefined && now.document !== from.document) return "document";
-      if (now !== undefined && now.address !== from.address) return "same";
+      if (now?.leaving === true) end = last;
+      else if (now !== undefined && now.address !== from.address) {
+        moved ??= Date.now();
+        if (Date.now() - moved >= ADDRESS_MS) return "same";
+      }
       await sleep(POLL_MS);
     }
     return "no";
