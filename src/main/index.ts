@@ -2465,6 +2465,31 @@ ipcMain.handle(IPC.macrosExport, async (event, rawId: unknown): Promise<MacroExp
   }
 });
 
+// Macro recording and remembered steps: the state and list stay in memory only.
+const macroDeviceNameSchema = z.string().min(1).max(300);
+const emptyMacroDraft = { devices: [], steps: [], choices: [], notes: [] } as const;
+core.macroTrail.onChange((state) => {
+  for (const window of BrowserWindow.getAllWindows()) {
+    if (!window.isDestroyed()) window.webContents.send(IPC.macrosRecording, state);
+  }
+});
+ipcMain.handle(IPC.macrosRecord, (event): void => {
+  if (isTrusted(event)) core.macroTrail.startRecording();
+});
+ipcMain.handle(IPC.macrosRecordStop, (event) => {
+  if (!isTrusted(event)) return { recording: false };
+  return core.macroTrail.stopRecording();
+});
+ipcMain.handle(IPC.macrosRecordDiscard, (event): void => {
+  if (isTrusted(event)) core.macroTrail.discardRecording();
+});
+ipcMain.handle(IPC.macrosLastSteps, (event, rawDevice: unknown) => {
+  if (!isTrusted(event)) return emptyMacroDraft;
+  const device = macroDeviceNameSchema.safeParse(rawDevice);
+  if (!device.success) return emptyMacroDraft;
+  return core.macroTrail.lastMacroSteps(device.data);
+});
+
 ipcMain.handle(IPC.schedulesList, (event): Schedule[] => {
   if (!isTrusted(event)) return [];
   try {

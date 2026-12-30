@@ -301,3 +301,72 @@ it("reads keys and refuses the ones that paste or leave the window", () => {
   for (const key of ["Ctrl+V", "Shift+Insert", "Alt+Tab", "Alt+F4", "Ctrl+Escape", "Ctrl+Alt+Delete"]) expect(parseDesktopKey(key) ?? {}).not.toHaveProperty("key");
   expect(parseDesktopKey("Win+R")).toBeUndefined();
 });
+
+describe("user macros and agents in Desktops", () => {
+  const USER = { kind: "user" as const, name: "user", riskAllowed: false };
+  const USER_SESSION: import("../agents/identity.js").AgentSession = { id: "user", nickname: "you", slot: 1 };
+
+  it("lets a user's macro use every app shown in Ghosthands without a permission question", async () => {
+    const { desktops, asked } = setup();
+    const anna = agent("anna");
+    await desktops.apps(anna);
+    await desktops.look(anna, "app-1");
+    asked.length = 0;
+    const seen = await desktops.macroObserve(USER, USER_SESSION, "app-1");
+    expect(seen.ok).toBe(true);
+    if (!seen.ok) throw new Error("No look.");
+    const result = await desktops.macroAct(USER, USER_SESSION, "app-1", seen.observation.stateId, [{ do: "fill", element: 1, text: "Milk" }]);
+    expect(result.steps[0]?.outcome).toBe("done");
+    expect(asked).toEqual([]);
+  });
+
+  it("only lets a user's macro use apps that are shown in Ghosthands", async () => {
+    const { desktops, fake, asked } = setup();
+    const seen = await desktops.macroObserve(USER, USER_SESSION, "app-1");
+    expect(seen).toMatchObject({ ok: false, outcome: "refused", reason: "permission" });
+    const result = await desktops.macroAct(USER, USER_SESSION, "app-1", "state", [{ do: "click", element: 2 }]);
+    expect(result.steps[0]?.outcome).toBe("refused");
+    expect(asked).toEqual([]);
+    expect(fake.did).toEqual([]);
+  });
+
+  it("keeps every permission check for an agent's macro", async () => {
+    const { desktops, asked, fake } = setup({ app: "deny" });
+    const anna = agent("anna");
+    const AGENT = { kind: "agent" as const, name: "anna", riskAllowed: true };
+    const seen = await desktops.macroObserve(AGENT, anna, "app-1");
+    expect(seen.ok).toBe(false);
+    expect(asked).toContain(`view ${NOTES}`);
+    expect(fake.did).toEqual([]);
+  });
+
+  it("still asks a user's macro about risky buttons unless riskAllowed is set", async () => {
+    const { desktops, clicks, fake } = setup();
+    const anna = agent("anna");
+    await desktops.look(anna, "app-1");
+    clicks.length = 0;
+    const seen = await desktops.macroObserve(USER, USER_SESSION, "app-1");
+    if (!seen.ok) throw new Error("No look.");
+    const click = [{ do: "click" as const, element: 3 }];
+    const refused = await desktops.macroAct(USER, USER_SESSION, "app-1", seen.observation.stateId, click);
+    expect(refused.steps[0]?.outcome).toBe("refused");
+    expect(clicks).toEqual(["message Send message"]);
+    clicks.length = 0;
+    const allowed = await desktops.macroAct({ ...USER, riskAllowed: true }, USER_SESSION, "app-1", seen.observation.stateId, click);
+    expect(allowed.steps[0]?.outcome).toBe("done");
+    expect(clicks).toEqual([]);
+    expect(fake.did.some((step) => step.startsWith("click"))).toBe(true);
+  });
+
+  it("brings a shown program to the front, and fails with plain words for one it cannot", async () => {
+    const { desktops, fake } = setup();
+    const anna = agent("anna");
+    await desktops.look(anna, "app-1");
+    const activated = await desktops.macroActivate(USER, USER_SESSION, "notes");
+    expect(activated).toEqual({ id: "app-1", name: "notes" });
+    expect(fake.did.some((step) => step.startsWith("front"))).toBe(true);
+    await expect(desktops.macroActivate(USER, USER_SESSION, "Notepad")).rejects.toThrow("isn't open in Ghosthands");
+    fake.helper.end();
+    await expect(desktops.macroActivate(USER, USER_SESSION, "notes")).rejects.toThrow("desktop helper isn't running");
+  });
+});
