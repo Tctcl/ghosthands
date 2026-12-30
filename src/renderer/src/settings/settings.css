@@ -97,7 +97,9 @@
   padding: var(--space-4) var(--space-2) var(--space-2);
 }
 
+/* Positioned, so the hidden inputs of switches scroll with it instead of making the window scroll. */
 .settings-fullpage .settings-page {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
@@ -904,6 +906,7 @@
   gap: var(--space-3);
 }
 .apps-head .to-left,
+.apps-back-row .to-left,
 .apps-head .to-right {
   transform: rotate(90deg);
 }

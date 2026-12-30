@@ -1,4 +1,5 @@
-.connect-dialog-tabs .connect-tab {
+.connect-dialog-tabs .connect-tab,
+.setup-devices .connect-tab {
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
