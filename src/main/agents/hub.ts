@@ -1278,6 +1278,9 @@ function phoneScopeOf(nodes: readonly UiNode[] | undefined): string | undefined 
   return nodes?.find((node) => node.visibleToUser && node.packageName !== "")?.packageName;
 }
 
+/** Only a phone can be meant by these, whatever the agent used before. */
+const NAMES_A_PHONE: ReadonlySet<string> = new Set(["launch_app", "unlock", "wake"]);
+
 export class AgentHub {
   private paused = false;
   private listening = false;
@@ -1312,6 +1315,8 @@ export class AgentHub {
   private desktopScope: ((agent: AgentSession, id: string) => Promise<string | undefined>) | undefined;
   /** Device names by serial, for prompts and the activity list. */
   private readonly names = new Map<string, string>();
+  /** The browser or program an agent used last, until it uses a phone. */
+  private readonly lastOther = new WeakMap<AgentSession, { readonly name: string; readonly tool: "browser_act" | "desktop_act" }>();
   /** One action lock per device and display, so touches within a screen never interleave. */
   private readonly deviceLocks = new Map<string, AsyncMutex>();
   /** Last wakefulness check by serial, kept briefly so control actions stay cheap. */
@@ -4810,6 +4815,7 @@ export class AgentHub {
   }
 
   noteDesktop(agent: AgentSession, app: string, summary: string, ok: boolean): void {
+    this.lastOther.set(agent, { name: app, tool: "desktop_act" });
     this.record(agent, { serial: DESKTOP_SERIAL, state: "device", model: app }, "desktop_act", summary, ok);
   }
 
@@ -4826,6 +4832,7 @@ export class AgentHub {
   }
 
   noteBrowser(agent: AgentSession, browser: string, summary: string, ok: boolean): void {
+    this.lastOther.set(agent, { name: browser, tool: "browser_act" });
     this.record(agent, { serial: browser, state: "device", model: browser }, "browser_act", summary, ok);
   }
 
@@ -8423,6 +8430,12 @@ export class AgentHub {
   ): Promise<T> {
     this.assertNotPaused(agent);
     const device = await this.resolveDevice(serial, agent);
+    // Without a serial the only phone is meant, but not right after a browser or program: text for a page must never land in a chat.
+    const other = this.lastOther.get(agent);
+    if (other !== undefined && serial === undefined && capability === "control" && !NAMES_A_PHONE.has(tool)) {
+      throw new AgentError(`Nothing was sent, because you used ${other.name} last. For ${displayName(device)} pass serial ${device.serial}. For ${other.name} use ${other.tool}.`);
+    }
+    this.lastOther.delete(agent);
     const display = this.resolveDisplay(device.serial, options?.display);
     if (capability === "control") this.assertControlAvailable(agent, device);
     if (capability === "control" && (tool === "scroll" || tool === "swipe")) this.mapRecorder?.scrolled(device.serial);

@@ -22,6 +22,8 @@ describe("browser snapshot link addresses", () => {
       node: 7,
     };
     expect(lineOf(item)).toBe('3 link "Next page"');
+    expect(lineOf({ ...item, role: "textbox", value: "a".repeat(199) })).not.toContain("cut");
+    expect(lineOf({ ...item, role: "textbox", value: "a".repeat(200) })).toMatch(/a" \(cut here\)$/);
     expect(elementOf(item)).toEqual({ ref: 3, role: "link", name: "Next page", address: "https://example.com/next?q=1" });
   });
 });

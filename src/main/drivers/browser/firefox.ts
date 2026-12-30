@@ -382,7 +382,9 @@ export class FirefoxSession implements Session {
     }
     const live = new Map(items.map((item) => [item.ref, item]));
     const seen = new Map<number, Seen>();
-    for (const [ref, item] of before?.seen ?? []) if (live.has(ref)) seen.set(ref, item);
+    // What the agent saw earlier still counts, as long as it is there and unchanged.
+    const earlier = before ?? [...this.states.values()].findLast((state) => state.document === view.document);
+    for (const [ref, item] of earlier?.seen ?? []) if (live.has(ref)) seen.set(ref, item);
     for (const { ref } of listed.shown) {
       const item = live.get(ref);
       if (item !== undefined) seen.set(ref, item);

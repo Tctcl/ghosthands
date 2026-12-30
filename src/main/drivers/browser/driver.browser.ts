@@ -535,6 +535,13 @@ describe("the managed browser", () => {
     expect(outcomes(await act({ do: "click", element: ref("Row 1999") }))).toEqual(["done"]);
   });
 
+  it("still knows the numbers from before a search", async () => {
+    await go("/long");
+    const first = ref("Row 1");
+    now = await look({ find: "Row 1999" });
+    expect(outcomes(await act({ do: "click", element: first }))).toEqual(["done"]);
+  });
+
   it("quotes page text, so it can't pretend to be a line of its own", async () => {
     await go("/fake-lines");
     expect(now.text.split("\n").some((line) => line.startsWith("99 "))).toBe(false);

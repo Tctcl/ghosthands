@@ -491,6 +491,16 @@ describe("AgentHub", () => {
     });
   });
 
+  it("never types on the phone without a serial right after a browser or program", async () => {
+    const { hub, agent } = setup();
+    hub.noteBrowser(agent, "browser-1", "Type 5 characters", true);
+    await expect(hub.typeText(agent, undefined, "hello")).rejects.toThrow(/Nothing was sent.*browser-1 last.*pass serial SERIAL1.*browser_act/);
+    hub.noteDesktop(agent, "app-1", "Click", true);
+    await expect(hub.tap(agent, undefined, { x: 1, y: 1 })).rejects.toThrow(/app-1 last.*desktop_act/);
+    await hub.tap(agent, "SERIAL1", { x: 1, y: 1 });
+    await expect(hub.tap(agent, undefined, { x: 1, y: 1 })).resolves.toBeDefined();
+  });
+
   it("asks for a serial when several devices are ready", async () => {
     const { hub, agent } = setup({ devices: `${DEVICES}SERIAL2  device model:Pixel_9\n` });
     await expect(hub.tap(agent, undefined, { x: 1, y: 1 })).rejects.toThrow(/Several devices.*Pass a serial/);

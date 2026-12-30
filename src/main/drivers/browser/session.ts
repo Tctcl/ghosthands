@@ -1758,7 +1758,8 @@ export class BrowserSession implements Session {
     const live = new Map(items.map((item) => [item.ref, item]));
     const seen = new Map(shown.map((item) => [item.ref, item]));
     // What the agent saw earlier still counts, as long as it is there and unchanged.
-    for (const [ref, item] of before?.seen ?? []) if (live.has(ref) && !seen.has(ref)) seen.set(ref, item);
+    const earlier = before ?? [...this.states.values()].findLast((state) => state.loaderId === main.loaderId);
+    for (const [ref, item] of earlier?.seen ?? []) if (live.has(ref) && !seen.has(ref)) seen.set(ref, item);
     const state = this.remember({ loaderId: main.loaderId, seen, lines: new Map(items.map((item) => [item.ref, lineOf(item)])), all: items });
     const lost = this.browser.gate.problemSince(this.failures);
     const title = main.url.startsWith("chrome-error:") ? `This page couldn't be loaded.${lost === undefined ? "" : ` ${lost}`}` : await this.title();

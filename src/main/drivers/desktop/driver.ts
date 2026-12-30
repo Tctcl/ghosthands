@@ -220,7 +220,8 @@ class DesktopSession implements Session {
     }
     const live = new Map(items.map((item) => [item.ref, item]));
     const seen = new Map(listed.shown.flatMap(({ ref }) => (live.has(ref) ? [[ref, live.get(ref) as Seen] as const] : [])));
-    for (const [ref, item] of before?.seen ?? []) if (live.has(ref) && !seen.has(ref)) seen.set(ref, item);
+    const earlier = before ?? [...this.states.values()].findLast((state) => state.window === window.window);
+    for (const [ref, item] of earlier?.seen ?? []) if (live.has(ref) && !seen.has(ref)) seen.set(ref, item);
     this.lastState += 1;
     const stateId = `${this.name}.${this.lastState}`;
     this.states.set(stateId, { window: window.window, seen, lines: new Map(items.map((item) => [item.ref, lineOf(item)])), all: items });

@@ -122,7 +122,7 @@ export function lineOf(item: Item): string {
   return [
     `${item.ref} ${item.role}`,
     ...(item.name === "" ? [] : [JSON.stringify(item.name)]),
-    ...(item.value === undefined || item.secret === true ? [] : [`= ${JSON.stringify(item.value)}`]),
+    ...(item.value === undefined || item.secret === true ? [] : [`= ${JSON.stringify(item.value)}${item.value.length >= MAX_NAME ? " (cut here)" : ""}`]),
     ...(states.length === 0 ? [] : [`(${states.join(", ")})`]),
   ].join(" ");
 }
