@@ -78,7 +78,13 @@ export function elementMatchesTarget(target: MacroTarget, element: MacroElement)
   if (target.desc !== undefined && element.desc !== target.desc) return false;
   if (target.className !== undefined && element.className !== target.className) return false;
   if (target.role !== undefined && element.role !== target.role) return false;
-  if (target.name !== undefined && !nameMatches(target.name, element.name)) return false;
+  if (target.name !== undefined) {
+    const named =
+      nameMatches(target.name, element.name) ||
+      (element.text !== undefined && nameMatches(target.name, element.text)) ||
+      (element.desc !== undefined && nameMatches(target.name, element.desc));
+    if (!named) return false;
+  }
   return true;
 }
 

@@ -6,6 +6,7 @@ import {
   type MacroKeyModifiers,
   type NormalizedPoint,
 } from "../../shared/macros.js";
+import type { ListedElement } from "../agents/listed.js";
 import { nodeRole } from "../drivers/android/nodes.js";
 import type { UiNode } from "../ui-tree.js";
 import {
@@ -20,6 +21,8 @@ import {
 export interface PhoneMacroScreen {
   readonly nodes: readonly UiNode[];
   readonly size: Size;
+  readonly listed?: readonly ListedElement[] | undefined;
+  readonly shot?: Size | undefined;
 }
 
 /**
@@ -39,7 +42,7 @@ export interface PhoneMacroBridge {
   type(text: string, signal: AbortSignal): Promise<void>;
   clear(signal: AbortSignal): Promise<void>;
   press(key: MacroKey, modifiers: MacroKeyModifiers | undefined, signal: AbortSignal): Promise<void>;
-  scroll(direction: "up" | "down" | "left" | "right", amount: number, signal: AbortSignal): Promise<void>;
+  scroll(direction: "up" | "down" | "left" | "right", amount: number, signal: AbortSignal, at?: NormalizedPoint): Promise<void>;
   open(what: string, signal: AbortSignal): Promise<void>;
   speak(text: string, signal: AbortSignal): Promise<void>;
   playGame(packageName: string, moves: readonly GameMove[], signal: AbortSignal): Promise<void>;
@@ -172,8 +175,8 @@ export function createPhoneDevice(bridge: PhoneMacroBridge): MacroDevice {
         await bridge.press(key, undefined, signal);
       });
     },
-    async scroll(direction, amount, signal): Promise<void> {
-      await call(signal, () => bridge.scroll(direction, amount, signal));
+    async scroll(direction, amount, signal, at): Promise<void> {
+      await call(signal, () => bridge.scroll(direction, amount, signal, at));
     },
     async open(what, signal): Promise<void> {
       await call(signal, () => bridge.open(what, signal));
@@ -258,6 +261,8 @@ export function createPhoneDevice(bridge: PhoneMacroBridge): MacroDevice {
         ...(scope === undefined ? {} : { scope }),
         elements,
         text,
+        ...(screen.listed === undefined ? {} : { listed: screen.listed }),
+        ...(screen.shot === undefined ? {} : { shot: screen.shot }),
       };
     } catch (error) {
       throw asMacroStepError(error);

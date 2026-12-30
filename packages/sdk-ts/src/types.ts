@@ -153,6 +153,47 @@ export interface LongPressRequest {
   readonly duration_ms?: number;
 }
 
+export type PhoneActElement = number | string;
+
+export interface PhoneActAction {
+  readonly do: "click" | "fill" | "type" | "press" | "scroll" | "open" | "wait_for";
+  readonly element?: PhoneActElement;
+  readonly how?: "long" | "double";
+  readonly text?: string;
+  readonly key?: string;
+  readonly direction?: ScrollDirection;
+  readonly what?: string;
+  readonly app?: string;
+  readonly address?: string;
+  readonly timeoutMs?: number;
+}
+
+export interface PhoneActRequest {
+  readonly serial?: string;
+  readonly device?: string;
+  readonly display?: string;
+  readonly room?: string;
+  readonly actions: readonly PhoneActAction[];
+}
+
+export type PhoneActOutcome = "done" | "stale" | "refused" | "held" | "failed" | "unknown";
+
+export interface PhoneActStep {
+  readonly do: PhoneActAction["do"];
+  readonly outcome: PhoneActOutcome;
+  readonly message?: string;
+}
+
+export interface PhoneActResponse {
+  readonly device: Device;
+  readonly steps: readonly PhoneActStep[];
+  readonly notRun: number;
+  readonly ui_tree: string;
+  readonly width: number;
+  readonly height: number;
+  readonly elements: readonly UiTreeElement[];
+}
+
 export interface SwipeRequest {
   readonly serial?: string;
   readonly x1: number;

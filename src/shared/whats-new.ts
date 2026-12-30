@@ -6,6 +6,7 @@ export const WHATS_NEW = {
     { title: "Agents can use browsers", text: "An empty browser or a saved session that keeps its sign-ins. You watch every step and can take over. Turn it on in Connect or Settings." },
     { title: "Your own Chrome, Edge and Firefox", text: "Hand an agent one tab with the Ghosthands extension and take it back when you like. It never sees your other tabs." },
     { title: "Read several pages in one call", text: "Agents can read up to 10 pages in one call and get their text, product data, links or matching parts." },
+    { title: "Many steps on a phone", text: "Agents can tap, type, scroll and open in up to 20 steps in one call." },
     { title: "Compare products", text: "Agents can read search results and offers as a list, and the compare_products prompt guides tests and prices with sources and dates. Tested in code with real Chrome and Firefox." },
     { title: "Apps on this computer", text: "Agents can read and use an app you allow on Windows. They let go when you move the mouse or type." },
     { title: "Helpers on every device", text: "Agents can write helpers for apps, websites and desktop programs. Each waits for your OK unless you allow helpers in YOLO." },

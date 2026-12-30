@@ -242,6 +242,40 @@ describe("Ghosthands TypeScript SDK", () => {
     expect(JSON.parse(fake.calls[10]?.body ?? "")).toEqual({ page: "WIFI_SETTINGS" });
   });
 
+  it("posts phone_act steps in one call", async () => {
+    const fake = recordingFetch(() =>
+      jsonResponse({
+        device: DEVICE,
+        steps: [
+          { do: "click", outcome: "done" },
+          { do: "fill", outcome: "done" },
+        ],
+        notRun: 0,
+        ui_tree: '1 "Go"',
+        width: 576,
+        height: 1280,
+        elements: [],
+      }),
+    );
+    const gh = new Ghosthands({ token: "gh_test", fetch: fake.fetch });
+    const request = {
+      serial: "SERIAL1",
+      display: "main",
+      actions: [
+        { do: "click" as const, element: 1 },
+        { do: "fill" as const, element: "Name", text: "Ada" },
+      ],
+    };
+
+    const result = await gh.phoneAct(request);
+
+    expect(result.steps).toHaveLength(2);
+    expect(result.ui_tree).toBe('1 "Go"');
+    expect(fake.calls[0]?.url).toBe("http://127.0.0.1:47110/api/v1/phone-act");
+    expect(fake.calls[0]?.method).toBe("POST");
+    expect(JSON.parse(fake.calls[0]?.body ?? "")).toEqual(request);
+  });
+
   it("calls QA, clipboard and selector tap endpoints", async () => {
     const fake = recordingFetch((call) => {
       if (call.url.includes("/find-element")) {

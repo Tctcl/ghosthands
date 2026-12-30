@@ -161,6 +161,7 @@ called by its own name. For a client that searches tools by itself, add `?tools=
 | `list_packages` | Lists installed app package names.                                                        |
 | `tap`           | Taps at a pixel position.                                                                 |
 | `tap_element`   | Taps an element by its number from the agent's latest `ui_tree`, or by text, resource id, content description or class. |
+| `phone_act`     | Does up to 20 steps on a phone in one call: click, fill, type, press, scroll, open and wait_for. Put every step you can see in one call; `tap_element` is for a single tap. Stops at the first failure and returns the screen now. |
 | `long_press`    | Presses and holds at a pixel position.                                                    |
 | `swipe`         | Swipes between two pixel positions; a slow swipe drags.                                   |
 | `scroll`        | Scrolls up, down, left or right by 25% or 60% of the screen, optionally from a given point. |

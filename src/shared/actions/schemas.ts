@@ -251,6 +251,49 @@ export const typeTextInputSchema = z
   })
   .strict();
 
+export const MAX_PHONE_ACT_ACTIONS = 20;
+
+const phoneActElementSchema = z.union([z.number().int().positive(), z.string().min(1).max(300)]);
+
+export const phoneActActionSchema = z.discriminatedUnion("do", [
+  z.object({ do: z.literal("click"), element: phoneActElementSchema, how: z.enum(["long", "double"]).optional() }).strict(),
+  z.object({ do: z.literal("fill"), element: phoneActElementSchema, text: z.string().max(2000) }).strict(),
+  z.object({ do: z.literal("type"), text: z.string().min(1).max(2000) }).strict(),
+  z.object({ do: z.literal("press"), key: z.string().min(1).max(60) }).strict(),
+  z.object({ do: z.literal("scroll"), element: phoneActElementSchema.optional(), direction: z.enum(SCROLL_DIRECTIONS) }).strict(),
+  z
+    .object({
+      do: z.literal("open"),
+      what: z.string().trim().min(1).max(2000).optional(),
+      app: z.string().trim().min(1).max(2000).optional(),
+      address: z.string().trim().min(1).max(2000).optional(),
+    })
+    .strict()
+    .refine(
+      (value) => [value.what, value.app, value.address].filter((entry) => entry !== undefined).length === 1,
+      { message: "give what, app or address", path: ["what"] },
+    ),
+  z
+    .object({
+      do: z.literal("wait_for"),
+      text: z.string().min(1).max(300),
+      timeoutMs: z.number().int().min(0).max(30_000).default(10_000),
+    })
+    .strict(),
+]);
+
+export type PhoneActAction = z.infer<typeof phoneActActionSchema>;
+
+export const phoneActInputSchema = z
+  .object({
+    serial: serialSchema.optional(),
+    device: serialSchema.optional(),
+    display: roomIdSchema.optional(),
+    room: roomIdSchema.optional(),
+    actions: z.array(phoneActActionSchema).min(1).max(MAX_PHONE_ACT_ACTIONS),
+  })
+  .strict();
+
 export const clearTextInputSchema = z
   .object({
     serial: serialSchema.optional(),

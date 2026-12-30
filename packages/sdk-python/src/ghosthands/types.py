@@ -263,6 +263,43 @@ class MacroDeviceChoice(_MacroDeviceChoiceRequired, total=False):
     display: str
 
 
+class PhoneActAction(TypedDict, total=False):
+    do: Literal["click", "fill", "type", "press", "scroll", "open", "wait_for"]
+    element: int | str
+    how: Literal["long", "double"]
+    text: str
+    key: str
+    direction: ScrollDirection
+    what: str
+    app: str
+    address: str
+    timeoutMs: int
+
+
+class PhoneActRequest(TypedDict, total=False):
+    serial: str
+    device: str
+    display: str
+    room: str
+    actions: list[PhoneActAction]
+
+
+class PhoneActStep(TypedDict, total=False):
+    do: str
+    outcome: Literal["done", "stale", "refused", "held", "failed", "unknown"]
+    message: str
+
+
+class PhoneActResponse(TypedDict, total=False):
+    device: Device
+    steps: list[PhoneActStep]
+    notRun: int
+    ui_tree: str
+    width: int
+    height: int
+    elements: list[UiTreeElement]
+
+
 class MacroTarget(TypedDict, total=False):
     resourceId: str
     text: str

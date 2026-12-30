@@ -205,6 +205,32 @@ class GhosthandsTestCase(unittest.TestCase):
         self.assertEqual(bodies[8], {"package": "com.example.app", "then_ui_tree": False})
         self.assertEqual(bodies[10], {"page": "WIFI_SETTINGS"})
 
+    def test_posts_phone_act_steps_in_one_call(self) -> None:
+        fake = FakeTransport(
+            lambda _request: json_response(
+                {
+                    "device": DEVICE,
+                    "steps": [{"do": "click", "outcome": "done"}],
+                    "notRun": 0,
+                    "ui_tree": '1 "Go"',
+                    "width": 576,
+                    "height": 1280,
+                    "elements": [],
+                }
+            )
+        )
+        client = Ghosthands(token="gh_test", transport=fake)
+
+        result = client.phone_act([{"do": "click", "element": 1}], serial="SERIAL1", display="main")
+
+        self.assertEqual(result["steps"], [{"do": "click", "outcome": "done"}])
+        self.assertEqual(fake.requests[0].url, "http://127.0.0.1:47110/api/v1/phone-act")
+        self.assertEqual(fake.requests[0].method, "POST")
+        self.assertEqual(
+            json.loads(fake.requests[0].body.decode("utf-8")),
+            {"serial": "SERIAL1", "display": "main", "actions": [{"do": "click", "element": 1}]},
+        )
+
     def test_calls_qa_clipboard_and_selector_tap_endpoints(self) -> None:
         def respond(request: TransportRequest) -> TransportResponse:
             if "/find-element" in request.url:

@@ -1056,6 +1056,178 @@ paths:
           "$ref": "#/components/responses/Conflict"
         '500':
           "$ref": "#/components/responses/ServerError"
+  /api/v1/phone-act:
+    post:
+      operationId: phoneAct
+      summary: "Act on the phone"
+      description: "Does 1 to 20 steps in one call: click, fill, type, press, scroll, open, wait_for. Put every step you can see in one call; tap_element is for a single tap. Stops at the first failure."
+      tags: [control]
+      parameters:
+        - "$ref": "#/components/parameters/AgentHeader"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: object
+              properties:
+                serial:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                  pattern: "^[A-Za-z0-9._:-]+$"
+                device:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                  pattern: "^[A-Za-z0-9._:-]+$"
+                display:
+                  type: string
+                  minLength: 1
+                  maxLength: 64
+                  pattern: "^[A-Za-z0-9._:-]+$"
+                room:
+                  type: string
+                  minLength: 1
+                  maxLength: 64
+                  pattern: "^[A-Za-z0-9._:-]+$"
+                actions:
+                  minItems: 1
+                  maxItems: 20
+                  type: array
+                  items:
+                    oneOf:
+                      - type: object
+                        properties:
+                          do:
+                            type: string
+                            const: click
+                          element:
+                            anyOf:
+                              - type: integer
+                                exclusiveMinimum: 0
+                                maximum: 9007199254740991
+                              - type: string
+                                minLength: 1
+                                maxLength: 300
+                          how:
+                            type: string
+                            enum: [long, double]
+                        required: [do, element]
+                        additionalProperties: false
+                      - type: object
+                        properties:
+                          do:
+                            type: string
+                            const: fill
+                          element:
+                            anyOf:
+                              - type: integer
+                                exclusiveMinimum: 0
+                                maximum: 9007199254740991
+                              - type: string
+                                minLength: 1
+                                maxLength: 300
+                          text:
+                            type: string
+                            maxLength: 2000
+                        required: [do, element, text]
+                        additionalProperties: false
+                      - type: object
+                        properties:
+                          do:
+                            type: string
+                            const: type
+                          text:
+                            type: string
+                            minLength: 1
+                            maxLength: 2000
+                        required: [do, text]
+                        additionalProperties: false
+                      - type: object
+                        properties:
+                          do:
+                            type: string
+                            const: press
+                          key:
+                            type: string
+                            minLength: 1
+                            maxLength: 60
+                        required: [do, key]
+                        additionalProperties: false
+                      - type: object
+                        properties:
+                          do:
+                            type: string
+                            const: scroll
+                          element:
+                            anyOf:
+                              - type: integer
+                                exclusiveMinimum: 0
+                                maximum: 9007199254740991
+                              - type: string
+                                minLength: 1
+                                maxLength: 300
+                          direction:
+                            type: string
+                            enum: [up, down, left, right]
+                        required: [do, direction]
+                        additionalProperties: false
+                      - type: object
+                        properties:
+                          do:
+                            type: string
+                            const: open
+                          what:
+                            type: string
+                            minLength: 1
+                            maxLength: 2000
+                          app:
+                            type: string
+                            minLength: 1
+                            maxLength: 2000
+                          address:
+                            type: string
+                            minLength: 1
+                            maxLength: 2000
+                        required: [do]
+                        additionalProperties: false
+                      - type: object
+                        properties:
+                          do:
+                            type: string
+                            const: wait_for
+                          text:
+                            type: string
+                            minLength: 1
+                            maxLength: 300
+                          timeoutMs:
+                            default: 10000
+                            type: integer
+                            minimum: 0
+                            maximum: 30000
+                        required: [do, text, timeoutMs]
+                        additionalProperties: false
+              required: [actions]
+              additionalProperties: false
+      responses:
+        '200':
+          description: "{ device: Device, steps: PhoneActStepResult[], notRun: number, ui_tree: string, width: number, height: number, elements: UiTreeElement[] }"
+          content:
+            "application/json":
+              schema:
+                type: object
+                description: "{ device: Device, steps: PhoneActStepResult[], notRun: number, ui_tree: string, width: number, height: number, elements: UiTreeElement[] }"
+        '400':
+          "$ref": "#/components/responses/BadRequest"
+        '401':
+          "$ref": "#/components/responses/Unauthorized"
+        '403':
+          "$ref": "#/components/responses/Forbidden"
+        '409':
+          "$ref": "#/components/responses/Conflict"
+        '500':
+          "$ref": "#/components/responses/ServerError"
   /api/v1/long-press:
     post:
       operationId: longPress

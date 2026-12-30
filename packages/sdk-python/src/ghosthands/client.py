@@ -840,6 +840,31 @@ class Ghosthands:
         )
         return self._parse(response, _parse_copy_file_response)
 
+    def phone_act(
+        self,
+        actions: Sequence[Mapping[str, object]],
+        *,
+        serial: str | None = None,
+        device: str | None = None,
+        display: str | None = None,
+        room: str | None = None,
+    ) -> dict[str, object]:
+        """Does 1 to 20 phone steps in one call, through the same checks as macro steps."""
+        response = self._request(
+            "POST",
+            "/api/v1/phone-act",
+            body=_compact(
+                {
+                    "serial": serial,
+                    "device": device,
+                    "display": display,
+                    "room": room,
+                    "actions": [dict(action) for action in actions],
+                }
+            ),
+        )
+        return self._parse(response, _parse_object)
+
     def long_press(
         self,
         x: int,
