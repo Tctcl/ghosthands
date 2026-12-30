@@ -11,27 +11,39 @@ export const scheduleSerialSchema = z
   .max(200)
   .regex(/^[A-Za-z0-9._:-]+$/, "not an adb serial");
 
+/** One device a scheduled macro runs on, for the macro's slot. */
+export const scheduleDeviceChoiceSchema = z
+  .object({
+    slot: z.string().regex(/^[a-z0-9][a-z0-9-]{0,30}$/, "a short name such as phone or shop-tab"),
+    device: z.string().trim().min(1).max(200),
+    display: z.string().trim().min(1).max(100).optional(),
+  })
+  .strict();
+
 /** A local time of day, 00:00 to 23:59. */
 export const scheduleTimeSchema = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "a time like 07:30");
 
 export const scheduleEveryMinutesSchema = z.number().int().min(1).max(1440);
 
-/** One slot's chosen device for a schedule, the same shape the window sends to startMacro. */
-export const scheduleDeviceChoiceSchema = z
-  .object({
-    slot: z.string().regex(/^[a-z0-9][a-z0-9-]{0,30}$/, "a short device name such as phone"),
-    device: z.string().min(1).max(300),
-    display: z.string().min(1).max(200).optional(),
-  })
-  .strict();
+const scheduleTargetFields = {
+  /** Phone serials the macro runs on, one run per phone. May be empty when devices is given. */
+  serials: z.array(scheduleSerialSchema).max(32).default([]),
+  /** Choices for the macro's device slots. */
+  devices: z.array(scheduleDeviceChoiceSchema).min(1).max(32).optional(),
+};
 
-const scheduleDevicesSchema = z.array(scheduleDeviceChoiceSchema).min(1).max(6).optional();
-
-function hasScheduleDevice(value: { readonly serials: readonly string[]; readonly devices?: readonly unknown[] | undefined }): boolean {
-  return value.serials.length > 0 || (value.devices?.length ?? 0) > 0;
+function checkTargets(
+  value: { readonly serials: readonly string[]; readonly devices?: readonly unknown[] | undefined },
+  context: z.RefinementCtx,
+): void {
+  if (value.serials.length === 0 && (value.devices === undefined || value.devices.length === 0)) {
+    context.addIssue({
+      code: "custom",
+      path: ["serials"],
+      message: "Choose at least one phone or device.",
+    });
+  }
 }
-
-const noDeviceIssue = { message: "Give at least one phone or device.", path: ["serials"] };
 
 const dailyScheduleSchema = z
   .object({
@@ -39,14 +51,11 @@ const dailyScheduleSchema = z
     macroId: macroIdSchema,
     mode: z.literal("daily"),
     time: scheduleTimeSchema,
-    /** Phone serials the macro runs on, in order. Older files use only this. Empty when `devices` is set. */
-    serials: z.array(scheduleSerialSchema).max(32),
-    /** One device choice per macro device slot, for browsers, programs and macros with several devices. */
-    devices: scheduleDevicesSchema,
+    ...scheduleTargetFields,
     enabled: z.boolean(),
   })
   .strict()
-  .refine(hasScheduleDevice, noDeviceIssue);
+  .superRefine(checkTargets);
 
 const intervalScheduleSchema = z
   .object({
@@ -54,12 +63,11 @@ const intervalScheduleSchema = z
     macroId: macroIdSchema,
     mode: z.literal("interval"),
     everyMinutes: scheduleEveryMinutesSchema,
-    serials: z.array(scheduleSerialSchema).max(32),
-    devices: scheduleDevicesSchema,
+    ...scheduleTargetFields,
     enabled: z.boolean(),
   })
   .strict()
-  .refine(hasScheduleDevice, noDeviceIssue);
+  .superRefine(checkTargets);
 
 /** One saved schedule, stored in the app's data folder. */
 export const scheduleSchema = z.discriminatedUnion("mode", [dailyScheduleSchema, intervalScheduleSchema]);
@@ -72,23 +80,21 @@ export const scheduleInputSchema = z.discriminatedUnion("mode", [
       macroId: macroIdSchema,
       mode: z.literal("daily"),
       time: scheduleTimeSchema,
-      serials: z.array(scheduleSerialSchema).max(32),
-      devices: scheduleDevicesSchema,
+      ...scheduleTargetFields,
       enabled: z.boolean().optional(),
     })
     .strict()
-    .refine(hasScheduleDevice, noDeviceIssue),
+    .superRefine(checkTargets),
   z
     .object({
       macroId: macroIdSchema,
       mode: z.literal("interval"),
       everyMinutes: scheduleEveryMinutesSchema,
-      serials: z.array(scheduleSerialSchema).max(32),
-      devices: scheduleDevicesSchema,
+      ...scheduleTargetFields,
       enabled: z.boolean().optional(),
     })
     .strict()
-    .refine(hasScheduleDevice, noDeviceIssue),
+    .superRefine(checkTargets),
 ]);
 export type ScheduleInput = z.infer<typeof scheduleInputSchema>;
 

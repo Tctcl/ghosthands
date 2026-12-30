@@ -18,6 +18,7 @@ import type { MacrosView } from "../useMacros";
 import { ToolSidebar } from "../tools/ToolSidebar";
 import {
   MACRO_KIND_LABELS,
+  defaultScheduleSelection,
   failedStepIndex,
   filterMacros,
   groupMacros,
@@ -36,6 +37,7 @@ import {
   runProgressPercent,
   scheduleInputsFor,
   scheduleLine,
+  scheduleUnavailable,
   splitBlanks,
   type MacroPanelTarget,
   type MacroRunContext,
@@ -549,7 +551,6 @@ function scheduleOptionsForSlot(
   slot: MacroDeviceSlot,
   devices: readonly Device[],
   looks: Readonly<Record<string, DeviceLook>> | undefined,
-  sessions: readonly SessionRailItem[],
   savedSessions: readonly string[],
 ): ScheduleOption[] {
   if (slot.kind === "phone") {
@@ -557,12 +558,11 @@ function scheduleOptionsForSlot(
   }
   if (slot.kind === "browser") {
     return [
-      ...sessions.filter((item) => item.kind === "browser").map((item) => ({ value: item.deviceKey, label: item.name })),
       { value: "new", label: "Empty browser" },
       ...savedSessions.map((name) => ({ value: `saved:${name}`, label: `Saved session: ${name}` })),
     ];
   }
-  return sessions.filter((item) => item.kind === "app").map((item) => ({ value: item.deviceKey, label: item.name }));
+  return [];
 }
 
 function ScheduleSection({
@@ -570,19 +570,15 @@ function ScheduleSection({
   schedules,
   devices,
   looks,
-  sessions,
   savedSessions,
   nameFor,
-  nameForSession,
 }: {
   readonly macro: Macro;
   readonly schedules: SchedulesView;
   readonly devices: readonly Device[];
   readonly looks: Readonly<Record<string, DeviceLook>> | undefined;
-  readonly sessions: readonly SessionRailItem[];
   readonly savedSessions: readonly string[];
   readonly nameFor: (serial: string) => string;
-  readonly nameForSession: (device: string) => string;
 }) {
   const [formOpen, setFormOpen] = useState(false);
   const [mode, setMode] = useState<"daily" | "interval">("daily");
@@ -594,7 +590,7 @@ function ScheduleSection({
   const matching = schedules.schedules.filter((schedule) => schedule.macroId === macro.id);
   const optionsBySlot = macro.devices.map((slot) => ({
     slot,
-    options: scheduleOptionsForSlot(slot, devices, looks, sessions, savedSessions),
+    options: scheduleOptionsForSlot(slot, devices, looks, savedSessions),
   }));
   const slotChosen = (slotId: string): readonly string[] => selections[slotId] ?? [];
   const toggleChoice = (slotId: string, value: string): void => {
@@ -605,6 +601,18 @@ function ScheduleSection({
         [slotId]: list.includes(value) ? list.filter((item) => item !== value) : [...list, value],
       };
     });
+  };
+  const chooseSingle = (slotId: string, value: string): void => {
+    setSelections((current) => ({ ...current, [slotId]: [value] }));
+  };
+  const openForm = (): void => {
+    const initial: Record<string, readonly string[]> = {};
+    for (const { slot, options } of optionsBySlot) {
+      const selected = defaultScheduleSelection(options);
+      if (selected.length > 0) initial[slot.id] = selected;
+    }
+    setSelections(initial);
+    setFormOpen(true);
   };
   const hasChoice = macro.devices.length > 0 && macro.devices.every((slot) => slotChosen(slot.id).length > 0);
   const create = async (): Promise<void> => {
@@ -661,17 +669,29 @@ function ScheduleSection({
       {matching.length > 0 && (
         <ul className="mac-schedule-list">
           {matching.map((schedule) => {
-            const line = scheduleLine(schedule, macro, nameFor, nameForSession);
+            const unavailable = scheduleUnavailable(schedule, macro);
+            const line = scheduleLine(schedule, macro, nameFor);
+            const canSwitch = !unavailable || schedule.enabled;
             return (
               <li key={schedule.id} className="mac-schedule-row">
                 <span className="mac-schedule-line">{line}</span>
                 <div className="mac-schedule-actions">
-                  <label className="mac-sched-switch" title={schedule.enabled ? "Turn off" : "Turn on"}>
+                  <label
+                    className="mac-sched-switch"
+                    title={
+                      canSwitch
+                        ? schedule.enabled
+                          ? "Turn off"
+                          : "Turn on"
+                        : "This browser was closed. It can't be switched on again."
+                    }
+                  >
                     <input
                       className="switch-input"
                       type="checkbox"
                       checked={schedule.enabled}
-                      aria-label={`${line} is ${schedule.enabled ? "on" : "off"}`}
+                      disabled={!canSwitch}
+                      aria-label={`${line} is ${schedule.enabled ? "on" : "off"}${!canSwitch ? ", can't be switched on" : ""}`}
                       onChange={() =>
                         void schedules.setEnabled({ id: schedule.id, enabled: !schedule.enabled })
                       }
@@ -735,15 +755,29 @@ function ScheduleSection({
               <legend>{slotLegend(slot)}</legend>
               {options.length === 0 ? (
                 <span className="small muted">
-                  {slot.kind === "desktop" ? "No program is open." : "No phones are connected."}
+                  {slot.kind === "desktop"
+                    ? "Programs can't be scheduled. Run this macro from the panel."
+                    : "No phones are connected."}
                 </span>
-              ) : (
+              ) : slot.kind === "phone" ? (
                 options.map((option) => (
                   <label key={option.value} className="mac-check">
                     <input
                       type="checkbox"
                       checked={slotChosen(slot.id).includes(option.value)}
                       onChange={() => toggleChoice(slot.id, option.value)}
+                    />
+                    {option.label}
+                  </label>
+                ))
+              ) : (
+                options.map((option) => (
+                  <label key={option.value} className="mac-check">
+                    <input
+                      type="radio"
+                      name={`schedule-device-${slot.id}`}
+                      checked={slotChosen(slot.id).includes(option.value)}
+                      onChange={() => chooseSingle(slot.id, option.value)}
                     />
                     {option.label}
                   </label>
@@ -762,7 +796,7 @@ function ScheduleSection({
         </div>
       ) : (
         <div className="mac-actions">
-          <button type="button" className="btn sm" onClick={() => setFormOpen(true)}>
+          <button type="button" className="btn sm" onClick={openForm}>
             Add a schedule
           </button>
         </div>
@@ -782,10 +816,8 @@ function MacroDetail({
   schedules,
   devices,
   looks,
-  sessions,
   savedSessions,
   nameFor,
-  nameForSession,
   focusStepIndex,
   onBack,
   onNotice,
@@ -806,10 +838,8 @@ function MacroDetail({
   readonly schedules: SchedulesView;
   readonly devices: readonly Device[];
   readonly looks: Readonly<Record<string, DeviceLook>> | undefined;
-  readonly sessions: readonly SessionRailItem[];
   readonly savedSessions: readonly string[];
   readonly nameFor: (serial: string) => string;
-  readonly nameForSession: (device: string) => string;
   readonly focusStepIndex: number | undefined;
   readonly onBack: () => void;
   readonly onNotice: (notice: { readonly ok: boolean; readonly text: string } | undefined) => void;
@@ -1143,7 +1173,6 @@ function MacroDetail({
                         <span className="mac-edit-row-text">
                           <InstructionText text={stepTextFor(macro.devices, row.step)} />
                         </span>
-                        <Icon name="chevron" size="xs" className={open ? "mac-chevron is-open" : "mac-chevron"} />
                       </button>
                       <div className="mac-edit-actions">
                         <button
@@ -1154,7 +1183,7 @@ function MacroDetail({
                           disabled={index === 0 || savingEdit}
                           onClick={() => moveRow(index, -1)}
                         >
-                          <Icon name="chevron" size="xs" className="flip" />
+                          <Icon name="arrow-up" size="xs" />
                         </button>
                         <button
                           type="button"
@@ -1164,7 +1193,7 @@ function MacroDetail({
                           disabled={index === rows.length - 1 || savingEdit}
                           onClick={() => moveRow(index, 1)}
                         >
-                          <Icon name="chevron" size="xs" />
+                          <Icon name="arrow-down" size="xs" />
                         </button>
                         <button
                           type="button"
@@ -1282,10 +1311,8 @@ function MacroDetail({
         schedules={schedules}
         devices={devices}
         looks={looks}
-        sessions={sessions}
         savedSessions={savedSessions}
         nameFor={nameFor}
-        nameForSession={nameForSession}
       />
     </section>
   );
@@ -1721,10 +1748,8 @@ export function MacrosSidebar({
       schedules={schedules}
       devices={devices}
       looks={looks}
-      sessions={sessions}
       savedSessions={savedSessions}
       nameFor={nameForSerial}
-      nameForSession={nameForDeviceKey}
       focusStepIndex={focusStepIndex}
       onBack={backToList}
       onNotice={setStatus}

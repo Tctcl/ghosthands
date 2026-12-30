@@ -634,6 +634,9 @@
 .mac-edit-row-open:hover .mac-edit-row-text {
   color: var(--ecto);
 }
+.mac-edit-row-open:hover {
+  background: var(--wash);
+}
 .mac-edit-row-text {
   flex: 1;
   min-width: 0;
@@ -642,14 +645,6 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-.mac-chevron {
-  flex: none;
-  color: var(--muted);
-  transition: transform 0.15s ease;
-}
-.mac-chevron.is-open {
-  transform: rotate(180deg);
 }
 .mac-edit-actions {
   display: flex;

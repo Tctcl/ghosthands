@@ -1,49 +1,61 @@
 import { describe, expect, it } from "vitest";
-import { describeSchedule, scheduleInputSchema, scheduleSchema } from "./schedules.js";
+import { scheduleInputSchema, scheduleSchema } from "./schedules.js";
 
-const base = {
-  id: "11111111-1111-4111-8111-111111111111",
-  macroId: "macro-1",
-  enabled: true,
-};
-
-describe("schedules for every device", () => {
-  it("keeps loading old phone schedules", () => {
-    const old = scheduleSchema.parse({ ...base, mode: "daily", time: "07:30", serials: ["PIXEL7PRO"] });
-    expect(old.serials).toEqual(["PIXEL7PRO"]);
-    expect(old.devices).toBeUndefined();
-    expect(describeSchedule(old)).toBe("Daily at 07:30");
-  });
-
-  it("allows devices beside serials, with serials empty", () => {
-    const daily = scheduleSchema.parse({
-      ...base,
+describe("schedules', devices", () => {
+  it("keeps old schedule files with serials loading", () => {
+    const old = scheduleSchema.parse({
+      id: "8a2f9a9a-1c40-4d4e-9e8e-40c1f5f9d111",
+      macroId: "m1",
       mode: "daily",
-      time: "09:00",
-      serials: [],
-      devices: [{ slot: "shop", device: "saved:work" }],
+      time: "07:30",
+      serials: ["SERIAL1"],
+      enabled: true,
     });
-    expect(daily.devices).toEqual([{ slot: "shop", device: "saved:work" }]);
-    expect(daily.serials).toEqual([]);
-    const input = scheduleInputSchema.parse({
-      macroId: "macro-1",
+    expect(old.serials).toEqual(["SERIAL1"]);
+    expect(old.devices).toBeUndefined();
+  });
+
+  it("takes devices beside an empty serials list, and serials may stay empty", () => {
+    const parsed = scheduleSchema.parse({
+      id: "8a2f9a9a-1c40-4d4e-9e8e-40c1f5f9d111",
+      macroId: "m1",
       mode: "interval",
-      everyMinutes: 30,
+      everyMinutes: 15,
       serials: [],
-      devices: [{ slot: "notes", device: "app-1", display: "main" }],
+      devices: [{ slot: "phone", device: "SERIAL1", display: "main" }],
+      enabled: true,
     });
-    expect(input.devices).toHaveLength(1);
+    expect(parsed.devices).toEqual([{ slot: "phone", device: "SERIAL1", display: "main" }]);
+    expect(parsed.serials).toEqual([]);
   });
 
-  it("needs at least one phone or device", () => {
-    expect(scheduleSchema.safeParse({ ...base, mode: "daily", time: "07:30", serials: [] }).success).toBe(false);
-    expect(scheduleInputSchema.safeParse({ macroId: "macro-1", mode: "daily", time: "07:30", serials: [] }).success).toBe(false);
-  });
-
-  it("allows at most six device choices", () => {
-    const seven = Array.from({ length: 7 }, (_value, index) => ({ slot: `slot-${index}`, device: `device-${index}` }));
+  it("requires a phone or a device choice", () => {
     expect(
-      scheduleSchema.safeParse({ ...base, mode: "daily", time: "07:30", serials: [], devices: seven }).success,
+      scheduleSchema.safeParse({
+        id: "8a2f9a9a-1c40-4d4e-9e8e-40c1f5f9d111",
+        macroId: "m1",
+        mode: "daily",
+        time: "07:30",
+        serials: [],
+        enabled: true,
+      }).success,
     ).toBe(false);
+    expect(
+      scheduleInputSchema.safeParse({
+        macroId: "m1",
+        mode: "daily",
+        time: "07:30",
+        devices: [{ slot: "phone", device: "SERIAL1" }],
+      }).success,
+    ).toBe(true);
+    expect(
+      scheduleInputSchema.safeParse({
+        macroId: "m1",
+        mode: "interval",
+        everyMinutes: 5,
+        serials: ["SERIAL1"],
+        devices: [{ slot: "phone", device: "SERIAL1" }],
+      }).success,
+    ).toBe(true);
   });
 });

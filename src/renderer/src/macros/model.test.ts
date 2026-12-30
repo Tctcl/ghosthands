@@ -21,6 +21,7 @@ import {
   missingBlanks,
   panelStepInstruction,
   planMacroRun,
+  defaultScheduleSelection,
   resolveRunChoices,
   runProgressLine,
   runProgressPercent,
@@ -28,6 +29,7 @@ import {
   scheduleDeviceLine,
   scheduleInputsFor,
   scheduleLine,
+  scheduleUnavailable,
   splitBlanks,
   waitWords,
   type MacroRunContext,
@@ -449,15 +451,11 @@ describe("run progress text", () => {
     expect(splitBlanks("Open the shop.")).toEqual([{ kind: "text", text: "Open the shop." }]);
   });
 
-  it("writes schedules in plain words for phones, browsers and programs", () => {
+  it("writes schedules in plain words for phones, browsers and closed browsers", () => {
     const phoneName = (serial: string): string => (serial === "PIXEL7PRO" ? "Pixel 7 Pro" : serial);
-    const sessionName = (device: string): string => {
-      if (device === "browser-1") return "example.com";
-      if (device === "app-1") return "notepad.exe";
-      return device;
-    };
     const phoneSchedule: Schedule = { ...DAILY, serials: ["PIXEL7PRO"] };
-    expect(scheduleLine(phoneSchedule, PHONE_MACRO, phoneName, sessionName)).toBe("Daily at 07:30 on Pixel 7 Pro");
+    expect(scheduleLine(phoneSchedule, PHONE_MACRO, phoneName)).toBe("Daily at 07:30 on Pixel 7 Pro");
+    expect(scheduleUnavailable(phoneSchedule, PHONE_MACRO)).toBe(false);
     const browserSchedule: Schedule = {
       id: "33333333-3333-4333-8333-333333333333",
       macroId: "web-one",
@@ -467,22 +465,27 @@ describe("run progress text", () => {
       devices: [{ slot: "shop", device: "saved:work" }],
       enabled: true,
     };
-    expect(scheduleDeviceLine(browserSchedule, WEB_MACRO, phoneName, sessionName)).toBe("Saved session: work");
-    expect(browserSchedule.devices).toEqual([{ slot: "shop", device: "saved:work" }]);
+    expect(scheduleDeviceLine(browserSchedule, WEB_MACRO, phoneName)).toBe("Saved session: work");
+    expect(scheduleLine(browserSchedule, WEB_MACRO, phoneName)).toBe("Daily at 09:00 on Saved session: work");
+    expect(scheduleUnavailable(browserSchedule, WEB_MACRO)).toBe(false);
     expect(
-      scheduleLine({ ...browserSchedule, devices: [{ slot: "shop", device: "new" }] }, WEB_MACRO, phoneName, sessionName),
+      scheduleLine({ ...browserSchedule, devices: [{ slot: "shop", device: "new" }] }, WEB_MACRO, phoneName),
     ).toBe("Daily at 09:00 on Empty browser");
     expect(
-      scheduleLine({ ...browserSchedule, devices: [{ slot: "shop", device: "browser-1" }] }, WEB_MACRO, phoneName, sessionName),
-    ).toBe("Daily at 09:00 on example.com");
-    expect(
-      scheduleLine(
-        { ...browserSchedule, devices: [{ slot: "notes", device: "app-1" }] },
-        DESKTOP_MACRO,
-        phoneName,
-        sessionName,
-      ),
-    ).toBe("Daily at 09:00 on notepad.exe");
+      scheduleUnavailable({ ...browserSchedule, devices: [{ slot: "shop", device: "new" }] }, WEB_MACRO),
+    ).toBe(false);
+    const closedBrowser: Schedule = { ...browserSchedule, devices: [{ slot: "shop", device: "browser-1" }] };
+    expect(scheduleLine(closedBrowser, WEB_MACRO, phoneName)).toBe("Daily at 09:00 on A browser that was closed");
+    expect(scheduleUnavailable(closedBrowser, WEB_MACRO)).toBe(true);
+    const closedProgram: Schedule = { ...browserSchedule, devices: [{ slot: "notes", device: "app-1" }] };
+    expect(scheduleLine(closedProgram, DESKTOP_MACRO, phoneName)).toBe("Daily at 09:00 on A program that was closed");
+    expect(scheduleUnavailable(closedProgram, DESKTOP_MACRO)).toBe(true);
+  });
+
+  it("preselects a schedule slot only when it has one choice", () => {
+    expect(defaultScheduleSelection([{ value: "new" }])).toEqual(["new"]);
+    expect(defaultScheduleSelection([{ value: "new" }, { value: "saved:work" }])).toEqual([]);
+    expect(defaultScheduleSelection([])).toEqual([]);
   });
 
   it("builds phone ticks as serials and every device choice for several devices", () => {

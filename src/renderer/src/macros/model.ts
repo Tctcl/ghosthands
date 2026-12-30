@@ -416,7 +416,6 @@ export function scheduleDeviceLine(
   schedule: Pick<Schedule, "serials" | "devices">,
   macro: { readonly devices: readonly MacroDeviceSlot[] },
   nameForSerial: (serial: string) => string,
-  nameForSession: (device: string) => string,
 ): string {
   if (schedule.devices !== undefined && schedule.devices.length > 0) {
     return schedule.devices
@@ -425,9 +424,9 @@ export function scheduleDeviceLine(
         if (slot?.kind === "browser") {
           if (choice.device === "new") return "Empty browser";
           if (choice.device.startsWith("saved:")) return `Saved session: ${choice.device.slice("saved:".length)}`;
-          return nameForSession(choice.device);
+          return "A browser that was closed";
         }
-        if (slot?.kind === "desktop") return nameForSession(choice.device);
+        if (slot?.kind === "desktop") return "A program that was closed";
         return nameForSerial(choice.device);
       })
       .join(", ");
@@ -435,16 +434,35 @@ export function scheduleDeviceLine(
   return schedule.serials.map((serial) => nameForSerial(serial)).join(", ");
 }
 
+/** True when a schedule names a browser or program whose id cannot be used again. */
+export function scheduleUnavailable(
+  schedule: Pick<Schedule, "devices">,
+  macro: { readonly devices: readonly MacroDeviceSlot[] },
+): boolean {
+  if (schedule.devices === undefined) return false;
+  return schedule.devices.some((choice) => {
+    const slot = macro.devices.find((item) => item.id === choice.slot);
+    if (slot === undefined) return true;
+    if (slot.kind === "browser") return choice.device !== "new" && !choice.device.startsWith("saved:");
+    return slot.kind === "desktop";
+  });
+}
+
 /** One plain line for a saved schedule, such as "Daily at 09:00 on Pixel 7 Pro". */
 export function scheduleLine(
   schedule: Schedule,
   macro: { readonly devices: readonly MacroDeviceSlot[] },
   nameForSerial: (serial: string) => string,
-  nameForSession: (device: string) => string,
 ): string {
   const when = describeSchedule(schedule);
-  const names = scheduleDeviceLine(schedule, macro, nameForSerial, nameForSession);
+  const names = scheduleDeviceLine(schedule, macro, nameForSerial);
   return names === "" ? when : `${when} on ${names}`;
+}
+
+/** Preselects a slot's only choice when there is just one. */
+export function defaultScheduleSelection(options: readonly { readonly value: string }[]): string[] {
+  const only = options.length === 1 ? options[0] : undefined;
+  return only === undefined ? [] : [only.value];
 }
 
 /** The schedules to create for the ticked and chosen devices, one per combination. */
