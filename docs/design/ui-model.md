@@ -70,7 +70,7 @@ Arrow keys move the selected panel on the canvas and move within tabs, filters, 
 
 ## Empty states
 
-- **No panels.** The canvas says to pick a screen on the left. A panel whose phone is gone or not ready says what to do.
+- **No panels.** The canvas says to pick a screen on the left, or offers Connect a device when none is connected. A panel whose phone is gone or not ready says what to do.
 - **No agent.** The chat names the reason and links to its settings.
 - **Camera off or failed.** The panel offers to start it and shows why the last try failed.
 - **Closed browser or app.** A browser panel says the browser closed; an app panel says the app is not open and offers to close the panel. An own-browser tab says it is seen in the user's browser.
