@@ -8,7 +8,7 @@ import { refusedAddress, shortAddress, siteOf } from "./address.js";
 import { KEY_NAMES, parseKey } from "./keys.js";
 import { ADDRESS_MS, Early, missingText, NAMED_MS, pickNamed, severalText, STAYED } from "./named.js";
 import { ConnectionLost } from "./pipe.js";
-import { failedPage, pageFromExtraction, parseExtracted } from "./read.js";
+import { failedPage, pageFromExtraction, parseExtracted, readNeedsRetry } from "./read.js";
 import { changesText, elementOf, FIELDS, fullText, isSecretField, lineOf, type Item, namesAround } from "./snapshot.js";
 
 /** How long a page may take to come. */
@@ -130,9 +130,9 @@ export class FirefoxSession implements Session {
           const scope = siteOf(now.address);
           await batch.onStep({ index, address: now.address, ...(scope === undefined ? {} : { scope }) });
           if (signal.aborted) break;
-          const extracted = await this.extract(what, find);
-          readAt = new Date().toISOString();
-          await record(pageFromExtraction(extracted, what, readAt));
+          const finished = await this.readUntilReadable(what, find, Date.now(), signal);
+          readAt = finished.readAt;
+          await record(pageFromExtraction(finished.extracted, what, readAt));
           continue;
         }
         const refused = refusedAddress(target, true);
@@ -166,9 +166,9 @@ export class FirefoxSession implements Session {
             continue;
           }
         }
-        const extracted = await this.extract(what, find);
-        readAt = new Date().toISOString();
-        await record(pageFromExtraction(extracted, what, readAt, target));
+        const finished = await this.readUntilReadable(what, find, Date.now(), signal);
+        readAt = finished.readAt;
+        await record(pageFromExtraction(finished.extracted, what, readAt, target));
       } catch (error) {
         if (signal.aborted) break;
         if (error instanceof ReadStepStopped) {
@@ -194,9 +194,80 @@ export class FirefoxSession implements Session {
     return { pages, ...(stopped === undefined ? {} : { stopped }) };
   }
 
-  private async extract(what: ReadWhat, find: string | undefined): Promise<ReturnType<typeof parseExtracted>> {
-    const raw = await this.tab.page({ do: "extract", what, ...(find === undefined ? {} : { find }) });
-    return parseExtracted(raw);
+  /** Extracts the page, but stops waiting when the front tab moves to another document. */
+  private async extractOrChange(
+    what: ReadWhat,
+    find: string | undefined,
+    quick: boolean,
+    signal: AbortSignal,
+  ): Promise<{ readonly kind: "page"; readonly extracted: ReturnType<typeof parseExtracted> } | { readonly kind: "changed" }> {
+    const before = await this.state().catch(() => undefined);
+    const request = this.tab
+      .page({
+        do: "extract",
+        what,
+        ...(find === undefined ? {} : { find }),
+        ...(quick ? { quick: true } : {}),
+      })
+      .then(
+        (raw) => ({ ok: true as const, extracted: parseExtracted(raw) }),
+        (error: unknown) => ({ ok: false as const, error }),
+      );
+    for (;;) {
+      if (!this.connected()) throw new ConnectionLost("The connection to Firefox is gone.");
+      if (signal.aborted) return { kind: "changed" };
+      const outcome = await Promise.race([request, sleep(100).then(() => undefined)]);
+      if (outcome !== undefined) {
+        if (outcome.ok) return { kind: "page", extracted: outcome.extracted };
+        const now = await this.state().catch(() => undefined);
+        if (before === undefined || now === undefined || now.document !== before.document) return { kind: "changed" };
+        throw outcome.error;
+      }
+      const now = await this.state().catch(() => undefined);
+      if (before !== undefined && (now === undefined || now.document !== before.document)) return { kind: "changed" };
+    }
+  }
+
+  /** Looks again at a ready page with no readable text or list, every 250 ms, for up to 4 s since it was usable. */
+  private async readUntilReadable(
+    what: ReadWhat,
+    find: string | undefined,
+    usableAt: number,
+    signal: AbortSignal,
+  ): Promise<{ readonly extracted: ReturnType<typeof parseExtracted>; readonly readAt: string }> {
+    const deadline = usableAt + 4_000;
+    let extracted: ReturnType<typeof parseExtracted> | undefined;
+    let readAt = new Date().toISOString();
+    let first = true;
+    while (this.connected() && !signal.aborted) {
+      if (!first) {
+        const remaining = deadline - Date.now();
+        if (remaining <= 0) break;
+        await sleep(Math.min(250, remaining));
+        if (!this.connected() || signal.aborted) break;
+      }
+      const quick = !first;
+      first = false;
+      const outcome = await this.extractOrChange(what, find, quick, signal);
+      if (outcome.kind === "page") {
+        extracted = outcome.extracted;
+        readAt = new Date().toISOString();
+        if (!readNeedsRetry(extracted, what)) break;
+      }
+      if (Date.now() >= deadline) break;
+    }
+    if (extracted === undefined) {
+      if (!this.connected()) throw new ConnectionLost("The connection to Firefox is gone.");
+      if (signal.aborted) throw new Error("The page read was stopped.");
+      const last = await this.extractOrChange(what, find, true, signal);
+      if (last.kind === "page") {
+        extracted = last.extracted;
+        readAt = new Date().toISOString();
+      } else {
+        throw new Error("The page changed before it could be read.");
+      }
+    }
+    return { extracted, readAt };
   }
 
   async observe(request: ObserveRequest): Promise<Observation> {

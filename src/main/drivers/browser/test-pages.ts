@@ -116,22 +116,34 @@ const PAGES: Record<string, string> = {
       setTimeout(() => { add(8); add(9); add(10); }, 750);
     </script>`,
   "/waves-product": `<!doctype html><title>Waves product</title>
-    <script type="application/ld+json" id="data">{"@context":"https://schema.org","@type":"Product","name":"Halo Lamp","offers":[{"@type":"Offer","price":"19.90","priceCurrency":"EUR"}]}</script>
-    <main><h1>Halo Lamp</h1><span itemprop="price" content="19.90"></span><div id="more"></div></main>
+    <main><h1>Halo Lamp</h1><span itemprop="price" content="19.90"></span><div id="more" style="display:none">Please choose</div></main>
     <script>
-      const addOffer = (price) => {
-        const data = document.getElementById("data");
-        const parsed = JSON.parse(data.textContent);
-        parsed.offers.push({"@type":"Offer","price":price,"priceCurrency":"EUR"});
-        data.textContent = JSON.stringify(parsed);
+      setTimeout(() => {
+        const script = document.createElement("script");
+        script.type = "application/ld+json";
+        script.textContent = JSON.stringify({"@context":"https://schema.org","@type":"Product","name":"Halo Lamp","offers":[
+          {"@type":"Offer","price":"19.90","priceCurrency":"EUR"},
+          {"@type":"Offer","price":"21.00","priceCurrency":"EUR"},
+          {"@type":"Offer","price":"22.50","priceCurrency":"EUR"}
+        ]});
+        document.body.appendChild(script);
         const span = document.createElement("span");
         span.setAttribute("itemprop", "price");
-        span.setAttribute("content", price);
+        span.setAttribute("content", "21.00");
         document.getElementById("more").appendChild(span);
-      };
-      setTimeout(() => addOffer("21.00"), 250);
-      setTimeout(() => addOffer("22.50"), 500);
+      }, 900);
     </script>`,
+  "/forwarded": `<!doctype html><title>Forwarded page</title>
+    <main><h1>Forwarded page</h1><p>Real content arrived after the tiny page forwarded.</p></main>`,
+  "/forward": `<!doctype html><title></title><body>
+    <div style="display:none">Please choose</div>
+    <script>setTimeout(() => { location.href = "/forwarded"; }, 500);</script></body>`,
+  "/forward-fast": `<!doctype html><title></title><body>
+    <div style="display:none">Please choose</div>
+    <script>setTimeout(() => { location.href = "/forwarded"; }, 120);</script></body>`,
+  "/forward-list": `<!doctype html><title></title><body>
+    <div style="display:none">Please choose</div>
+    <script>setTimeout(() => { location.href = "/list"; }, 800);</script></body>`,
   "/consent": `<!doctype html><title>Compare lamps</title>
     <style>.hide-me{display:none}</style>
     <div id="page" aria-hidden="true"><main><h1>Compare lamps</h1>
@@ -358,6 +370,13 @@ export async function startPages(): Promise<void> {
     }
     if (name === "/away") {
       response.writeHead(302, { location: `http://localhost:${port}/form` }).end();
+      return;
+    }
+    if (name === "/forward-away") {
+      response.setHeader("content-type", "text/html; charset=utf-8");
+      response.end(`<!doctype html><title></title><body>
+        <div style="display:none">Please choose</div>
+        <script>setTimeout(() => { location.href = "http://localhost:${port}/form"; }, 500);</script></body>`);
       return;
     }
     if (name.startsWith("/api")) {

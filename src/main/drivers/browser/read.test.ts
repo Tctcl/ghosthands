@@ -8,7 +8,7 @@ import { parseHtml } from "../../../shared/extract/test/html.js";
 import { ReadStepStopped, type Driver, type Session, type Target } from "../contract.js";
 import { DriverHost, type ActionLogEntry, type HostAgent, type HostRules } from "../host.js";
 import { FirefoxSession, type FirefoxTab } from "./firefox.js";
-import { extractionExpressionFor } from "./read.js";
+import { extractionExpressionFor, readNeedsRetry } from "./read.js";
 
 const anna: HostAgent = { id: "1", name: "anna" };
 const TAB = { kind: "fake", id: "fake-1" };
@@ -305,6 +305,23 @@ describe("DriverHost.read", () => {
     const result = await host.read(anna, TAB, { addresses: ["https://a.test/"], what: "text" });
     expect(result).toMatchObject({ ok: false, outcome: "held", reason: "watcher" });
     expect(read).not.toHaveBeenCalled();
+  });
+});
+
+describe("readNeedsRetry", () => {
+  it("asks to look again for empty text or missing lists and products, but not for a challenge", () => {
+    const base = { address: "https://example.test/", title: "" };
+    expect(readNeedsRetry({ ...base, text: "" }, "text")).toBe(true);
+    expect(readNeedsRetry({ ...base, text: "Hello" }, "text")).toBe(false);
+    expect(readNeedsRetry({ ...base, list: [] }, "list")).toBe(true);
+    expect(readNeedsRetry({ ...base, list: [{ name: "Lamp" }] }, "list")).toBe(false);
+    expect(readNeedsRetry({ ...base, links: [] }, "links")).toBe(true);
+    expect(readNeedsRetry({ ...base, links: [{ name: "Lamp", address: "https://shop.test/" }] }, "links")).toBe(false);
+    expect(readNeedsRetry({ ...base, products: [{}] }, "product")).toBe(true);
+    expect(readNeedsRetry({ ...base, products: [{}], seenPrices: ["49 €"] }, "product")).toBe(false);
+    expect(readNeedsRetry({ ...base, products: [{ name: "Lamp" }] }, "product")).toBe(false);
+    expect(readNeedsRetry({ ...base, text: "", challenge: { kind: "captcha", reason: "Captcha" } }, "text")).toBe(false);
+    expect(readNeedsRetry({ ...base, list: [], challenge: { kind: "blocked", reason: "Blocked" } }, "list")).toBe(false);
   });
 });
 

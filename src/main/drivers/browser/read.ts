@@ -167,6 +167,22 @@ export const readyStateSchema = z.object({
 });
 export type ReadyState = z.infer<typeof readyStateSchema>;
 
+/** A page that is ready but has no readable text, list or product data yet may still be forwarding. */
+export function readNeedsRetry(extracted: ExtractedPage, what: ReadWhat | undefined): boolean {
+  if (extracted.challenge !== undefined) return false;
+  const wanted = what ?? "text";
+  if (wanted === "list") return (extracted.list?.length ?? 0) === 0;
+  if (wanted === "links") return (extracted.links?.length ?? 0) === 0;
+  if (wanted === "product") {
+    const hasFields = (extracted.products ?? []).some((row) =>
+      Object.entries(row).some(([key, value]) => key !== "other" && value !== undefined && value !== ""),
+    );
+    return !hasFields && (extracted.seenPrices?.length ?? 0) === 0;
+  }
+  if (wanted === "find") return (extracted.matches?.length ?? 0) === 0;
+  return (extracted.text ?? "").trim() === "";
+}
+
 /** Makes a ReadPage from an extraction result, or a failed page from an error. */
 export function pageFromExtraction(extracted: ExtractedPage, what: ExtractOptions["what"], readAt: string, requested?: string): ReadPage {
   return {
