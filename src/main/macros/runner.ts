@@ -2,6 +2,7 @@ import {
   formatMacroTarget,
   isUsersOwn,
   macroParameterNames,
+  macroSchema,
   renderMacroText,
   type Macro,
   type MacroDeviceSlot,
@@ -28,6 +29,42 @@ export type MacroLibrary = { find(reference: string): Macro | undefined } | ((re
 export function findMacroIn(library: MacroLibrary | undefined, reference: string): Macro | undefined {
   if (library === undefined) return undefined;
   return typeof library === "function" ? library(reference) : library.find(reference);
+}
+
+/** Freezes a macro and every nested macro it names at the start of a run. */
+export function snapshotMacroTree(
+  source: MacroLibrary | undefined,
+  root: Macro,
+): { readonly macro: Macro; readonly library: MacroLibrary } {
+  const byReference = new Map<string, Macro>();
+  const clones = new Map<string, Macro>();
+  const visit = (original: Macro): Macro => {
+    const known = clones.get(original.id);
+    if (known !== undefined) return known;
+    const copy = macroSchema.parse(JSON.parse(JSON.stringify(original)));
+    clones.set(copy.id, copy);
+    byReference.set(copy.id, copy);
+    byReference.set(copy.name, copy);
+    for (const step of copy.steps) {
+      if (step.kind !== "macro") continue;
+      const nested = findMacroIn(source, step.macro);
+      if (nested === undefined) continue;
+      const nestedCopy = visit(nested);
+      byReference.set(step.macro, nestedCopy);
+    }
+    return copy;
+  };
+  const macro = visit(root);
+  const find = (reference: string): Macro | undefined => {
+    const exact = byReference.get(reference);
+    if (exact !== undefined) return exact;
+    const wanted = reference.trim().toLocaleLowerCase();
+    for (const candidate of clones.values()) {
+      if (candidate.name.trim().toLocaleLowerCase() === wanted) return candidate;
+    }
+    return undefined;
+  };
+  return { macro, library: { find } };
 }
 
 /** The names of all blanks in a macro and the macros it runs, in order of first use. */
@@ -123,6 +160,8 @@ interface RunContext {
   readonly available: readonly AvailableDevice[];
   readonly chain: readonly string[];
   readonly depth: number;
+  /** The signal of the outer macro step, so its time limit reaches nested steps. */
+  readonly parentSignal?: AbortSignal | undefined;
 }
 
 interface Located {
@@ -148,34 +187,14 @@ export interface MacroRunnerOptions {
   readonly check?: (() => void) | undefined;
 }
 
-type RunnerDevices =
-  | MacroDevice
-  | ReadonlyMap<string, MacroDevice>
-  | ReadonlyRecord<string, MacroDevice>
-  | readonly MacroDevice[];
-
-type ReadonlyRecord<K extends string, V> = { readonly [key in K]: V };
-
-interface MacroRunnerConfig extends MacroRunnerOptions {
-  readonly devices: RunnerDevices;
-}
-
-function isSingleDevice(value: unknown): value is MacroDevice {
-  return typeof value === "object" && value !== null && "look" in value && "click" in value;
-}
-
-function isRunnerConfig(value: RunnerDevices | MacroRunnerConfig): value is MacroRunnerConfig {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    "devices" in value &&
-    !isSingleDevice(value) &&
-    !isSingleDevice(value.devices)
-  );
-}
-
 function hasNewBlankStep(macro: Macro): boolean {
   return macro.steps.some((step) => step.kind === "fill" || step.kind === "select" || step.kind === "open" || step.kind === "macro");
+}
+
+/** A macro run result, with the original failure kept for nested macros. */
+interface MacroInternalResult {
+  readonly result: MacroRunResult;
+  readonly failure?: unknown;
 }
 
 /**
@@ -183,20 +202,13 @@ function hasNewBlankStep(macro: Macro): boolean {
  * the old phone fields. A click, fill or select waits for its target. Each step can set retries and a timeout.
  */
 export class MacroRunner {
-  private readonly devices: RunnerDevices;
-  private readonly options: MacroRunnerOptions;
   private readonly now: () => number;
   private readonly sleep: ((ms: number) => Promise<void>) | undefined;
 
-  constructor(devices: RunnerDevices | MacroRunnerConfig, options: MacroRunnerOptions = {}) {
-    if (isRunnerConfig(devices)) {
-      const { devices: inner, ...rest } = devices;
-      this.devices = inner;
-      this.options = { ...rest, ...options };
-    } else {
-      this.devices = devices;
-      this.options = options;
-    }
+  constructor(
+    private readonly devices: ReadonlyMap<string, MacroDevice>,
+    private readonly options: MacroRunnerOptions = {},
+  ) {
     this.now = this.options.now ?? Date.now;
     this.sleep = this.options.sleep;
   }
@@ -220,30 +232,12 @@ export class MacroRunner {
       chain: [macro.id],
       depth: 0,
     };
-    return this.runMacro(context, params, true);
+    return (await this.runMacro(context, params, true)).result;
   }
 
   private buildAvailable(macro: Macro): AvailableDevice[] {
-    if (isSingleDevice(this.devices)) {
-      return macro.devices.map((slot) => ({ slot, device: this.devices as MacroDevice }));
-    }
-    if (Array.isArray(this.devices)) {
-      const list = this.devices as readonly MacroDevice[];
-      return macro.devices.flatMap((slot, index) => {
-        const device = list[index];
-        return device === undefined ? [] : [{ slot, device }];
-      });
-    }
-    if (this.devices instanceof Map) {
-      const map = this.devices as ReadonlyMap<string, MacroDevice>;
-      return macro.devices.flatMap((slot) => {
-        const device = map.get(slot.id);
-        return device === undefined ? [] : [{ slot, device }];
-      });
-    }
-    const record = this.devices as Readonly<Record<string, MacroDevice>>;
     return macro.devices.flatMap((slot) => {
-      const device = Object.hasOwn(record, slot.id) ? record[slot.id] : undefined;
+      const device = this.devices.get(slot.id);
       return device === undefined ? [] : [{ slot, device }];
     });
   }
@@ -263,13 +257,17 @@ export class MacroRunner {
     return slots;
   }
 
-  private async runMacro(context: RunContext, params: MacroParams, emitSteps: boolean): Promise<MacroRunResult> {
+  private async runMacro(
+    context: RunContext,
+    params: MacroParams,
+    emitSteps: boolean,
+  ): Promise<MacroInternalResult> {
     const { macro } = context;
     const totalSteps = macro.steps.length;
     let stepsRun = 0;
     for (const [index, step] of macro.steps.entries()) {
       const device = this.deviceForStep(context, step);
-      if (this.options.stopSignal?.aborted === true) {
+      if (this.options.stopSignal?.aborted === true || context.parentSignal?.aborted === true) {
         throw new MacroStepError("Stopped.", false, true);
       }
       this.checkDevice(device);
@@ -279,26 +277,31 @@ export class MacroRunner {
       } catch (error) {
         if (isStopError(error)) throw error;
         return {
-          macroId: macro.id,
-          macroName: macro.name,
-          completed: false,
-          stepsRun,
-          totalSteps,
-          failedStep: {
-            index: index + 1,
-            kind: step.kind,
-            error: errorMessage(error),
+          result: {
+            macroId: macro.id,
+            macroName: macro.name,
+            completed: false,
+            stepsRun,
+            totalSteps,
+            failedStep: {
+              index: index + 1,
+              kind: step.kind,
+              error: errorMessage(error),
+            },
           },
+          failure: error,
         };
       }
       stepsRun = index + 1;
     }
     return {
-      macroId: macro.id,
-      macroName: macro.name,
-      completed: true,
-      stepsRun,
-      totalSteps,
+      result: {
+        macroId: macro.id,
+        macroName: macro.name,
+        completed: true,
+        stepsRun,
+        totalSteps,
+      },
     };
   }
 
@@ -327,7 +330,7 @@ export class MacroRunner {
     for (let attempt = 0; attempt <= retries; attempt += 1) {
       if (attempt > 0) {
         this.checkDevice(device);
-        await this.wait(RETRY_DELAY_MS, this.options.stopSignal);
+        await this.wait(RETRY_DELAY_MS, context.parentSignal ?? this.options.stopSignal);
       }
       try {
         await this.runAttempt(step, params, context, device);
@@ -351,18 +354,26 @@ export class MacroRunner {
   ): Promise<void> {
     const controller = new AbortController();
     const stopReason = new MacroStepError("Stopped.", false, true);
-    const external = this.options.stopSignal;
+    const sources = [this.options.stopSignal, context.parentSignal].filter(
+      (signal): signal is AbortSignal => signal !== undefined,
+    );
     const onStop = (): void => {
-      if (!controller.signal.aborted) controller.abort(stopReason);
+      if (controller.signal.aborted) return;
+      const reason = sources.find((signal) => signal.aborted)?.reason;
+      controller.abort(reason instanceof MacroStepError ? reason : stopReason);
     };
-    if (external?.aborted === true) onStop();
-    else external?.addEventListener("abort", onStop, { once: true });
+    for (const source of sources) {
+      if (source.aborted) onStop();
+      else source.addEventListener("abort", onStop, { once: true });
+    }
     const timeoutMs = step.timeoutMs;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let timeoutReason: StepTimeoutError | undefined;
+    let timedOut = false;
     if (timeoutMs !== undefined) {
       const clamped = Math.min(timeoutMs, MAX_TIMEOUT);
       timer = setTimeout(() => {
+        timedOut = true;
         timeoutReason = new StepTimeoutError(
           `Step ${step.kind} timed out after ${clamped} ms. Raise timeoutMs or check the phone's screen.`,
         );
@@ -395,21 +406,30 @@ export class MacroRunner {
     } catch (error) {
       if (controller.signal.aborted) {
         const reason = controller.signal.reason;
+        const settled = await workDone;
         if (reason === stopReason) {
-          // Stopping ends the run at once. The aborted device call cannot lead to another attempt.
+          // Wait until the device call has ended, then end the run as stopped.
           throw stopReason;
         }
-        // A timeout waits for the device call to end, so two attempts never overlap.
-        const settled = await workDone;
-        if (!settled.ok && settled.error instanceof TargetLookupError) throw settled.error;
-        if (timeoutReason !== undefined) throw timeoutReason;
+        if (timedOut) {
+          // A timeout waits for the device call to end, so two attempts never overlap.
+          if (settled.ok) return;
+          if (
+            settled.error instanceof MacroStepError &&
+            (settled.error.sent === true || settled.error.sent === "maybe")
+          ) {
+            throw settled.error;
+          }
+          if (settled.error instanceof TargetLookupError) throw settled.error;
+          if (timeoutReason !== undefined) throw timeoutReason;
+        }
         throw reason instanceof Error ? reason : error;
       }
       throw error;
     } finally {
       if (timer !== undefined) clearTimeout(timer);
       if (onAbort !== undefined) controller.signal.removeEventListener("abort", onAbort);
-      external?.removeEventListener("abort", onStop);
+      for (const source of sources) source.removeEventListener("abort", onStop);
     }
   }
 
@@ -528,32 +548,40 @@ export class MacroRunner {
     return touch;
   }
 
+  private touchHow(how: "double" | "right" | "long" | undefined): "double" | "long" | undefined {
+    if (how === "right") throw new Error("Phones have no right click.");
+    return how;
+  }
+
   private async tapStep(
     step: Extract<MacroStep, { kind: "tap" }>,
-    context: RunContext,
+    _context: RunContext,
     device: MacroDevice,
     signal: AbortSignal,
   ): Promise<void> {
-    const how = step.how === undefined || step.how === "right" ? undefined : step.how;
     if (step.target === undefined) {
       if (step.position === undefined) throw new Error("This tap has no position.");
-      if (step.how === "right") throw new Error("Phones have no right click.");
-      await this.requireTouchTouch(device).tap(step.position, how);
+      await this.requireTouchTouch(device).tap(step.position, this.touchHow(step.how));
       return;
     }
     if (step.position !== undefined) {
-      const resolved = await this.resolveLegacyTarget(device, step.target, step.position, step.allowPositionFallback === true, signal);
+      const resolved = await this.resolveLegacyTarget(
+        device,
+        step.target,
+        step.position,
+        step.allowPositionFallback === true,
+        signal,
+        step.timeoutMs,
+      );
       if (resolved.kind === "element") {
-        await device.click(resolved.look, resolved.element, how, signal);
+        await device.click(resolved.look, resolved.element, step.how, signal);
       } else {
-        if (step.how === "right") throw new Error("Phones have no right click.");
-        await this.requireTouchTouch(device).tap(resolved.point, how);
+        await this.requireTouchTouch(device).tap(resolved.point, this.touchHow(step.how));
       }
       return;
     }
     const located = await this.locate(device, step.target, "click", signal, step.timeoutMs);
-    await device.click(located.look, located.element, how, signal);
-    void context;
+    await device.click(located.look, located.element, step.how, signal);
   }
 
   private async swipeStep(
@@ -570,6 +598,7 @@ export class MacroRunner {
         step.from,
         step.allowPositionFallback === true,
         signal,
+        step.timeoutMs,
       );
       from = resolved.kind === "element"
         ? resolved.element.at ?? step.from
@@ -684,14 +713,24 @@ export class MacroRunner {
       available: context.available,
       chain: [...context.chain, nested.id],
       depth,
+      parentSignal: signal,
     };
-    const result = await this.runMacro(nestedContext, params, false);
-    if (!result.completed) {
-      const failed = result.failedStep;
-      if (failed === undefined) throw new Error(`The macro ${nested.name} stopped early.`);
-      throw new Error(`In macro ${JSON.stringify(nested.name)}, step ${failed.index} (${failed.kind}): ${failed.error}`);
-    }
-    void signal;
+    const { result, failure } = await this.runMacro(nestedContext, params, false);
+    if (result.completed) return;
+    const failed = result.failedStep;
+    const message =
+      failed === undefined
+        ? `The macro ${nested.name} stopped early.`
+        : `In macro ${JSON.stringify(nested.name)}, step ${failed.index} (${failed.kind}): ${failed.error}`;
+    const nestedError = failure instanceof MacroStepError ? failure : undefined;
+    const sent: boolean | "maybe" =
+      nestedError?.sent === "maybe"
+        ? "maybe"
+        : nestedError?.sent === true || result.stepsRun > 0
+          ? true
+          : false;
+    const stops = nestedError?.stops === true;
+    throw new MacroStepError(message, sent, stops);
   }
 
   private async pollUntil(
@@ -733,13 +772,13 @@ export class MacroRunner {
     return { matched: false, lastReason: everChecked ? lastReason : undefined, lastReadError };
   }
 
-  private async locate(
+  private async findTarget(
     device: MacroDevice,
     target: MacroTarget,
     action: "click" | "fill" | "select",
     signal: AbortSignal,
     timeoutMs: number | undefined,
-  ): Promise<Located> {
+  ): Promise<Located | { readonly kind: "missing"; readonly lastReadError: string | undefined; readonly timeout: number }> {
     const timeout = timeoutMs ?? DEFAULT_TARGET_TIMEOUT_MS;
     const deadline = this.now() + timeout;
     const maxPolls = Math.max(1, Math.ceil(timeout / WAIT_POLL_MS) + 1);
@@ -748,6 +787,7 @@ export class MacroRunner {
       this.checkDevice(device);
       if (signal.aborted) {
         const reason = signal.reason;
+        if (reason instanceof StepTimeoutError) return { kind: "missing", lastReadError, timeout };
         throw reason instanceof Error ? reason : new MacroStepError("Stopped.", false, true);
       }
       let look: MacroLook | undefined;
@@ -758,10 +798,7 @@ export class MacroRunner {
         if (isStopError(error)) throw error;
         if (signal.aborted) {
           const reason = signal.reason;
-          if (reason instanceof StepTimeoutError) {
-            const note = lastReadError === undefined ? "" : ` Last read error: ${lastReadError}`;
-            throw new TargetLookupError(`No element matching ${formatMacroTarget(target)} appeared within ${timeout} ms.${note}`);
-          }
+          if (reason instanceof StepTimeoutError) return { kind: "missing", lastReadError, timeout };
           throw reason instanceof Error ? reason : new MacroStepError("Stopped.", false, true);
         }
         lastReadError = errorMessage(error);
@@ -777,49 +814,47 @@ export class MacroRunner {
         await this.wait(Math.min(WAIT_POLL_MS, remaining), signal);
       } catch (error) {
         const reason = signal.reason;
-        if (reason instanceof StepTimeoutError) {
-          const note = lastReadError === undefined ? "" : ` Last read error: ${lastReadError}`;
-          throw new TargetLookupError(`No element matching ${formatMacroTarget(target)} appeared within ${timeout} ms.${note}`);
-        }
+        if (reason instanceof StepTimeoutError) return { kind: "missing", lastReadError, timeout };
         throw error;
       }
     }
-    const note = lastReadError === undefined ? "" : ` Last read error: ${lastReadError}`;
-    throw new TargetLookupError(`No element matching ${formatMacroTarget(target)} appeared within ${timeout} ms.${note}`);
+    return { kind: "missing", lastReadError, timeout };
   }
 
-  /** Uses the matched element's centre. Without an explicit fallback, a missing selector fails hard. */
+  private async locate(
+    device: MacroDevice,
+    target: MacroTarget,
+    action: "click" | "fill" | "select",
+    signal: AbortSignal,
+    timeoutMs: number | undefined,
+  ): Promise<Located> {
+    const found = await this.findTarget(device, target, action, signal, timeoutMs);
+    if (found.kind === "element") return found;
+    const note = found.lastReadError === undefined ? "" : ` Last read error: ${found.lastReadError}`;
+    throw new TargetLookupError(
+      `No element matching ${formatMacroTarget(target)} appeared within ${found.timeout} ms.${note}`,
+    );
+  }
+
+  /** Uses the matched target, waiting for it like other steps, and falls back to the stored position only when allowed. */
   private async resolveLegacyTarget(
     device: MacroDevice,
     target: MacroTarget,
     fallback: NormalizedPoint,
     allowFallback: boolean,
     signal: AbortSignal,
+    timeoutMs: number | undefined,
   ): Promise<Located | { readonly kind: "point"; readonly point: NormalizedPoint }> {
-    let look: MacroLook | undefined;
-    let readError: string | undefined;
-    try {
-      look = await device.look(signal);
-    } catch (error) {
-      if (isStopError(error)) throw error;
-      readError = errorMessage(error);
-    }
-    if (look !== undefined) {
-      const match = matchElement(target, look.elements, "click");
-      if (match.kind === "found" && match.element.at !== undefined) {
-        return { kind: "element", look, element: match.element };
-      }
-      if (match.kind === "ambiguous") throw new Error(match.message);
+    const found = await this.findTarget(device, target, "click", signal, timeoutMs);
+    if (found.kind === "element") {
+      if (found.element.at !== undefined) return found;
+      if (allowFallback) return { kind: "point", point: fallback };
+      throw new Error(`The element matching ${formatMacroTarget(target)} has no position.`);
     }
     if (allowFallback) return { kind: "point", point: fallback };
-    const reason =
-      readError !== undefined
-        ? ` Could not read the screen: ${readError}`
-        : look === undefined
-          ? " The screen's elements could not be read."
-          : "";
-    throw new Error(
-      `Element not found: ${formatMacroTarget(target)}.${reason} Turn on allowPositionFallback on this step to use the stored position instead.`,
+    const note = found.lastReadError === undefined ? "" : ` Last read error: ${found.lastReadError}`;
+    throw new TargetLookupError(
+      `No element matching ${formatMacroTarget(target)} appeared within ${found.timeout} ms.${note}`,
     );
   }
 }

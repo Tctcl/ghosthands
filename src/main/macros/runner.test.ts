@@ -62,6 +62,7 @@ function pointText(point: NormalizedPoint): string {
 function setup(options: { snapshot?: Snapshot | undefined; throwOnRead?: boolean; pauseOnCall?: number } = {}) {
   const calls: string[] = [];
   let assertCalls = 0;
+  let time = 0;
   const hasSnapshotOption = Object.hasOwn(options, "snapshot") || Object.hasOwn(options, "throwOnRead");
   const device: MacroDevice = {
     kind: "phone",
@@ -131,9 +132,11 @@ function setup(options: { snapshot?: Snapshot | undefined; throwOnRead?: boolean
       }
     },
   };
-  const runner = new MacroRunner(device, {
+  const runner = new MacroRunner(new Map([["phone", device]]), {
+    now: () => time,
     sleep: async (ms) => {
       calls.push(`wait ${ms}`);
+      time += ms;
     },
   });
   return { runner, calls };
@@ -196,23 +199,24 @@ describe("MacroRunner", () => {
 
   it("falls back to the stored position when the target is missing or the tree fails and fallback is allowed", async () => {
     const allowPositionFallback = true;
+    const timeoutMs = 200;
     const missing = setup({ snapshot: SNAPSHOT });
     await missing.runner.run(
-      macro([{ kind: "tap", target: { text: "Not there" }, position: { x: 0.4, y: 0.6 }, allowPositionFallback }]),
+      macro([{ kind: "tap", target: { text: "Not there" }, position: { x: 0.4, y: 0.6 }, allowPositionFallback, timeoutMs }]),
     );
-    expect(missing.calls).toEqual(["readUi", "tap 0.4000,0.6000"]);
+    expect(missing.calls).toEqual(["readUi", "wait 200", "readUi", "tap 0.4000,0.6000"]);
 
     const noTree = setup({ snapshot: undefined });
     await noTree.runner.run(
-      macro([{ kind: "tap", target: { text: "Search" }, position: { x: 0.4, y: 0.6 }, allowPositionFallback }]),
+      macro([{ kind: "tap", target: { text: "Search" }, position: { x: 0.4, y: 0.6 }, allowPositionFallback, timeoutMs }]),
     );
-    expect(noTree.calls).toEqual(["readUi", "tap 0.4000,0.6000"]);
+    expect(noTree.calls).toEqual(["readUi", "wait 200", "readUi", "tap 0.4000,0.6000"]);
 
     const failedRead = setup({ throwOnRead: true });
     await failedRead.runner.run(
-      macro([{ kind: "tap", target: { text: "Search" }, position: { x: 0.4, y: 0.6 }, allowPositionFallback }]),
+      macro([{ kind: "tap", target: { text: "Search" }, position: { x: 0.4, y: 0.6 }, allowPositionFallback, timeoutMs }]),
     );
-    expect(failedRead.calls).toEqual(["readUi", "tap 0.4000,0.6000"]);
+    expect(failedRead.calls).toEqual(["readUi", "wait 200", "readUi", "tap 0.4000,0.6000"]);
   });
 
   it("stops at the first failing step and reports which one failed", async () => {
@@ -270,7 +274,7 @@ describe("MacroRunner", () => {
       special: async () => undefined,
       check: () => undefined,
     };
-    const result = await new MacroRunner(device).run(macro([{ kind: "checkpoint", text: "Developer options" }]));
+    const result = await new MacroRunner(new Map([["phone", device]])).run(macro([{ kind: "checkpoint", text: "Developer options" }]));
     expect(result.completed).toBe(false);
     expect(result.failedStep).toMatchObject({ index: 1, kind: "checkpoint" });
     expect(calls).toEqual(["check Developer options"]);

@@ -8,12 +8,14 @@ import type {
   MacroStartInput,
   MacroStartResult,
 } from "../../shared/macros.js";
+import type { AgentSession } from "../agents/identity.js";
 import { MacroStepError, type MacroActor, type MacroDevice } from "./device.js";
 import {
   MacroRunner,
   macroTreeIsUsersOwn,
   missingMacroParameters,
   missingMacroParametersMessage,
+  snapshotMacroTree,
   type MacroLibrary,
 } from "./runner.js";
 
@@ -25,6 +27,8 @@ export type OpenMacroDevice = (
   choice: MacroDeviceChoice,
   slot: MacroDeviceSlot,
   actor: MacroActor,
+  signal: AbortSignal,
+  agent?: AgentSession | undefined,
 ) => Promise<MacroDevice>;
 
 interface MacroSource {
@@ -37,12 +41,8 @@ type MacroSourceOrLibrary = MacroSource | MacroLibrary;
 export interface MacroRunsDeps {
   /** The saved macros, such as MacroStore. */
   readonly macros?: MacroSourceOrLibrary | undefined;
-  readonly store?: MacroSourceOrLibrary | undefined;
-  readonly macroStore?: MacroSourceOrLibrary | undefined;
   readonly openDevice: OpenMacroDevice;
   readonly send?: ((progress: MacroRunProgress) => void) | undefined;
-  readonly onProgress?: ((progress: MacroRunProgress) => void) | undefined;
-  readonly progress?: ((progress: MacroRunProgress) => void) | undefined;
   readonly isPaused?: (() => boolean) | undefined;
   readonly now?: (() => number) | undefined;
   readonly sleep?: ((ms: number) => Promise<void>) | undefined;
@@ -53,22 +53,21 @@ export interface MacroRunsDeps {
 interface RunEntry {
   progress: MacroRunProgress;
   readonly macro: Macro;
+  readonly library: MacroLibrary | undefined;
   readonly params: MacroParams;
-  readonly devices: ReadonlyMap<string, MacroDevice>;
+  readonly devices: Map<string, MacroDevice>;
+  readonly opened: MacroDevice[];
   readonly controller: AbortController;
   readonly deviceKeys: readonly string[];
   readonly done: Promise<MacroRunProgress>;
   readonly resolveDone: (progress: MacroRunProgress) => void;
   readonly sequence: number;
   finished: boolean;
+  outcome?: import("../../shared/macros.js").MacroRunResult | undefined;
 }
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
-}
-
-function sourceOf(deps: MacroRunsDeps): MacroSourceOrLibrary | undefined {
-  return deps.macros ?? deps.store ?? deps.macroStore;
 }
 
 function resolveMacro(source: MacroSourceOrLibrary | undefined, reference: string): Macro | undefined {
@@ -81,111 +80,125 @@ function resolveMacro(source: MacroSourceOrLibrary | undefined, reference: strin
   return source.find(reference);
 }
 
-function deviceKey(choice: MacroDeviceChoice): string {
+function deviceKey(choice: MacroDeviceChoice): string | undefined {
+  if (choice.device === "new") return undefined;
   return `${choice.device}\u0000${choice.display ?? "main"}`;
 }
 
 /**
- * Runs saved macros from the window and schedules. One run per device at a time, with progress
- * for every step, a stop button, and the last 20 finished runs kept in memory.
+ * Runs saved macros from the window, schedules and agents. One run per device at a time,
+ * with progress for every step, a stop button, and the last 20 finished runs kept in memory.
  */
 export class MacroRuns {
   private readonly active = new Map<string, RunEntry>();
   private readonly finished: RunEntry[] = [];
-  private readonly reservations = new Map<string, string>();
+  /** Devices stay busy until the run's last call ended and they are closed. */
+  private readonly busy = new Map<string, string>();
   private sequence = 0;
-  private readonly library: MacroLibrary | undefined;
+  private readonly source: MacroSourceOrLibrary | undefined;
 
   constructor(private readonly deps: MacroRunsDeps) {
-    const source = sourceOf(deps);
-    this.library = source === undefined ? undefined : typeof source === "function" ? source : { find: (reference) => resolveMacro(source, reference) };
+    this.source = deps.macros;
   }
 
-  async start(input: MacroStartInput, actor: MacroActor, startedBy?: string): Promise<MacroStartResult> {
+  async start(
+    input: MacroStartInput,
+    actor: MacroActor,
+    startedBy?: string,
+    agent?: AgentSession,
+  ): Promise<MacroStartResult>;
+  async start(input: MacroStartInput, actor: MacroActor, agent: AgentSession): Promise<MacroStartResult>;
+  async start(
+    input: MacroStartInput,
+    actor: MacroActor,
+    startedByOrAgent?: string | AgentSession,
+    maybeAgent?: AgentSession,
+  ): Promise<MacroStartResult> {
+    let startedBy: string | undefined;
+    let agent: AgentSession | undefined;
+    if (startedByOrAgent !== undefined && typeof startedByOrAgent !== "string") {
+      agent = startedByOrAgent;
+    } else {
+      startedBy = startedByOrAgent;
+      agent = maybeAgent;
+    }
     if (this.deps.isPaused?.() === true) return { ok: false, error: PAUSED_MESSAGE };
-    const macro = resolveMacro(this.library, input.macroId);
-    if (macro === undefined) {
+    if (actor.kind === "agent" && agent === undefined) {
+      return { ok: false, error: "An agent macro run needs the agent's session. Start it through the agent's tools." };
+    }
+    const found = resolveMacro(this.source, input.macroId);
+    if (found === undefined) {
       return { ok: false, error: `No macro with id ${input.macroId}. Refresh the list and try again.` };
     }
+    const snapshot = snapshotMacroTree(
+      this.source === undefined
+        ? undefined
+        : typeof this.source === "function"
+          ? this.source
+          : { find: (reference) => resolveMacro(this.source, reference) },
+      found,
+    );
+    const macro = snapshot.macro;
     const chosen = this.checkChoices(macro, input.devices);
     if (!chosen.ok) return { ok: false, error: chosen.error };
     const choices = chosen.choices;
     const params = input.params ?? {};
-    const missing = missingMacroParameters(macro, params, this.library);
+    const missing = missingMacroParameters(macro, params, snapshot.library);
     if (missing.length > 0) return { ok: false, error: missingMacroParametersMessage(missing) };
 
-    const keys = [...new Set(choices.map(deviceKey))];
+    const keys = choices
+      .map(deviceKey)
+      .filter((key): key is string => key !== undefined);
     for (const key of keys) {
-      const running = this.activeByKey(key);
+      const running = this.busy.get(key);
       if (running !== undefined) {
         const choice = choices.find((item) => deviceKey(item) === key);
         return {
           ok: false,
-          error: `The macro ${running.progress.macroName} is already running on ${choice?.device ?? key}. Stop it first, or choose another device.`,
-        };
-      }
-      const reserved = this.reservations.get(key);
-      if (reserved !== undefined) {
-        return {
-          ok: false,
-          error: `The macro ${reserved} is already starting on ${key}. Stop it first, or choose another device.`,
+          error: `The macro ${running} is already running on ${choice?.device ?? key}. Stop it first, or choose another device.`,
         };
       }
     }
-    for (const key of keys) this.reservations.set(key, macro.name);
-    try {
-      const riskAllowed = actor.kind === "user" ? macroTreeIsUsersOwn(macro, this.library) : false;
-      const runActor: MacroActor = {
-        kind: actor.kind,
-        name: actor.name,
-        riskAllowed,
-      };
-      const devices = new Map<string, MacroDevice>();
-      for (const slot of macro.devices) {
-        const choice = choices.find((item) => item.slot === slot.id);
-        if (choice === undefined) throw new Error(`Choose a device for ${slot.id}.`);
-        const device = await this.deps.openDevice(choice, slot, runActor);
-        devices.set(slot.id, device);
-      }
-      for (const key of keys) this.reservations.delete(key);
-      const runId = this.deps.newId?.() ?? randomUUID();
-      this.sequence += 1;
-      const sequence = this.sequence;
-      const startedByValue = startedBy ?? (actor.kind === "agent" ? actor.name : actor.name === "schedule" ? "schedule" : "user");
-      const progress: MacroRunProgress = {
-        runId,
-        macroId: macro.id,
-        macroName: macro.name,
-        startedBy: startedByValue,
-        devices: choices,
-        step: 1,
-        totalSteps: macro.steps.length,
-        state: "running",
-      };
-      let resolveDone: ((value: MacroRunProgress) => void) | undefined;
-      const done = new Promise<MacroRunProgress>((resolve) => {
-        resolveDone = resolve;
-      });
-      const entry: RunEntry = {
-        progress,
-        macro,
-        params,
-        devices,
-        controller: new AbortController(),
-        deviceKeys: keys,
-        done,
-        resolveDone: (value) => resolveDone?.(value),
-        sequence,
-        finished: false,
-      };
-      this.active.set(runId, entry);
-      this.emit(entry);
-      void Promise.resolve().then(() => this.execute(entry));
-      return { ok: true, runId };
-    } catch (error) {
-      for (const key of keys) this.reservations.delete(key);
-      return { ok: false, error: errorMessage(error) };
-    }
+    for (const key of keys) this.busy.set(key, macro.name);
+    const riskAllowed = actor.kind === "user" ? macroTreeIsUsersOwn(macro, snapshot.library) : false;
+    const runActor: MacroActor = { kind: actor.kind, name: actor.name, riskAllowed };
+    const runId = this.deps.newId?.() ?? randomUUID();
+    this.sequence += 1;
+    const sequence = this.sequence;
+    const startedByValue =
+      startedBy ?? (actor.kind === "agent" ? actor.name : actor.name === "schedule" ? "schedule" : "user");
+    const progress: MacroRunProgress = {
+      runId,
+      macroId: macro.id,
+      macroName: macro.name,
+      startedBy: startedByValue,
+      devices: choices,
+      step: 1,
+      totalSteps: macro.steps.length,
+      state: "running",
+    };
+    let resolveDone: ((value: MacroRunProgress) => void) | undefined;
+    const done = new Promise<MacroRunProgress>((resolve) => {
+      resolveDone = resolve;
+    });
+    const entry: RunEntry = {
+      progress,
+      macro,
+      library: snapshot.library,
+      params,
+      devices: new Map<string, MacroDevice>(),
+      opened: [],
+      controller: new AbortController(),
+      deviceKeys: keys,
+      done,
+      resolveDone: (value) => resolveDone?.(value),
+      sequence,
+      finished: false,
+    };
+    this.active.set(runId, entry);
+    this.emit(entry);
+    void Promise.resolve().then(() => this.openAndExecute(entry, choices, runActor, agent));
+    return { ok: true, runId };
   }
 
   private checkChoices(
@@ -212,20 +225,67 @@ export class MacroRuns {
       if (choice === undefined) return { ok: false, error: `Choose a device for ${slot.id}.` };
       choices.push(choice);
     }
+    const seen = new Map<string, string>();
+    for (const choice of choices) {
+      const key = deviceKey(choice);
+      if (key === undefined) continue;
+      if (seen.has(key)) {
+        return {
+          ok: false,
+          error: `The device ${choice.device} is chosen for more than one slot. Give each slot its own device.`,
+        };
+      }
+      seen.set(key, choice.slot);
+    }
     return { ok: true, choices };
   }
 
-  private activeByKey(key: string): RunEntry | undefined {
-    for (const entry of this.active.values()) {
-      if (!entry.finished && entry.deviceKeys.includes(key)) return entry;
+  private async openAndExecute(
+    entry: RunEntry,
+    choices: readonly MacroDeviceChoice[],
+    runActor: MacroActor,
+    agent: AgentSession | undefined,
+  ): Promise<void> {
+    try {
+      for (const slot of entry.macro.devices) {
+        if (entry.finished || entry.controller.signal.aborted) break;
+        const choice = choices.find((item) => item.slot === slot.id);
+        if (choice === undefined) throw new Error(`Choose a device for ${slot.id}.`);
+        const device = await this.deps.openDevice(choice, slot, runActor, entry.controller.signal, agent);
+        entry.opened.push(device);
+        entry.devices.set(slot.id, device);
+      }
+    } catch (error) {
+      await this.closeDevices(entry);
+      this.releaseBusy(entry);
+      if (!entry.finished) {
+        this.finish(
+          entry,
+          entry.controller.signal.aborted
+            ? { state: "stopped", error: "Stopped." }
+            : { state: "failed", error: errorMessage(error) },
+        );
+      }
+      return;
     }
-    return undefined;
+    if (entry.finished || entry.controller.signal.aborted) {
+      await this.closeDevices(entry);
+      this.releaseBusy(entry);
+      if (!entry.finished) this.finish(entry, { state: "stopped", error: "Stopped." });
+      return;
+    }
+    try {
+      await this.execute(entry);
+    } catch (error) {
+      await this.closeDevices(entry);
+      this.releaseBusy(entry);
+      if (!entry.finished) this.finish(entry, { state: "failed", error: errorMessage(error) });
+    }
   }
 
   private async execute(entry: RunEntry): Promise<void> {
-    if (entry.finished) return;
     const runner = new MacroRunner(entry.devices, {
-      macros: this.library,
+      macros: entry.library,
       ...(this.deps.now === undefined ? {} : { now: this.deps.now }),
       ...(this.deps.sleep === undefined ? {} : { sleep: this.deps.sleep }),
       stopSignal: entry.controller.signal,
@@ -239,29 +299,46 @@ export class MacroRuns {
         this.update(entry, { step, state: "running", error: undefined });
       },
     });
-    let result;
+    let patch: Partial<MacroRunProgress>;
     try {
-      result = await runner.run(entry.macro, entry.params);
-    } catch (error) {
-      if (entry.finished) return;
-      if (error instanceof MacroStepError && error.stops) {
-        this.finish(entry, { state: "stopped", error: error.message });
+      const result = await runner.run(entry.macro, entry.params);
+      entry.outcome = result;
+      if (result.completed) {
+        patch = { state: "done", step: result.totalSteps, error: undefined };
       } else {
-        this.finish(entry, { state: "failed", error: errorMessage(error) });
+        const failed = result.failedStep;
+        patch = {
+          state: "failed",
+          step: failed?.index ?? entry.progress.step,
+          error: failed?.error ?? "The macro stopped early.",
+        };
       }
-      return;
+    } catch (error) {
+      patch =
+        error instanceof MacroStepError && error.stops
+          ? { state: "stopped", error: error.message }
+          : { state: "failed", error: errorMessage(error) };
     }
-    if (entry.finished) return;
-    if (result.completed) {
-      this.finish(entry, { state: "done", step: result.totalSteps, error: undefined });
-      return;
+    await this.closeDevices(entry);
+    this.releaseBusy(entry);
+    if (!entry.finished) this.finish(entry, patch);
+  }
+
+  private async closeDevices(entry: RunEntry): Promise<void> {
+    for (const device of entry.opened) {
+      if (device.close === undefined) continue;
+      try {
+        await device.close();
+      } catch (error) {
+        this.deps.log?.(`Could not close macro device ${device.name}: ${errorMessage(error)}`);
+      }
     }
-    const failed = result.failedStep;
-    this.finish(entry, {
-      state: "failed",
-      step: failed?.index ?? entry.progress.step,
-      error: failed?.error ?? "The macro stopped early.",
-    });
+  }
+
+  private releaseBusy(entry: RunEntry): void {
+    for (const key of entry.deviceKeys) {
+      if (this.busy.get(key) === entry.macro.name) this.busy.delete(key);
+    }
   }
 
   private update(entry: RunEntry, patch: Partial<MacroRunProgress>): void {
@@ -270,13 +347,12 @@ export class MacroRuns {
   }
 
   private emit(entry: RunEntry): void {
-    for (const listener of [this.deps.send, this.deps.onProgress, this.deps.progress]) {
-      if (listener === undefined) continue;
-      try {
-        listener(entry.progress);
-      } catch (error) {
-        this.deps.log?.(`Macro progress listener failed: ${errorMessage(error)}`);
-      }
+    const listener = this.deps.send;
+    if (listener === undefined) return;
+    try {
+      listener(entry.progress);
+    } catch (error) {
+      this.deps.log?.(`Macro progress listener failed: ${errorMessage(error)}`);
     }
   }
 
@@ -291,7 +367,7 @@ export class MacroRuns {
     entry.resolveDone(entry.progress);
   }
 
-  /** Stops one running macro. Its progress becomes stopped at once. */
+  /** Stops one running macro. Its progress becomes stopped at once; its devices are released after the call ends. */
   stop(runId: string): boolean {
     const entry = this.active.get(runId);
     if (entry === undefined || entry.finished) return false;
@@ -328,16 +404,39 @@ export class MacroRuns {
     return this.finished.find((entry) => entry.progress.runId === runId)?.progress;
   }
 
+  /** The run outcome with the failed step kind, for tools that report it. */
+  outcome(runId: string): import("../../shared/macros.js").MacroRunResult | undefined {
+    const entry = this.active.get(runId) ?? this.finished.find((item) => item.progress.runId === runId);
+    if (entry === undefined) return undefined;
+    if (entry.outcome !== undefined) return entry.outcome;
+    const progress = entry.progress;
+    if (progress.state === "running") return undefined;
+    if (progress.state === "done") {
+      return {
+        macroId: progress.macroId,
+        macroName: progress.macroName,
+        completed: true,
+        stepsRun: progress.totalSteps,
+        totalSteps: progress.totalSteps,
+      };
+    }
+    const kind = entry.macro.steps[progress.step - 1]?.kind ?? "tap";
+    return {
+      macroId: progress.macroId,
+      macroName: progress.macroName,
+      completed: false,
+      stepsRun: Math.max(0, progress.step - 1),
+      totalSteps: progress.totalSteps,
+      failedStep: { index: progress.step, kind, error: progress.error ?? "The macro stopped." },
+    };
+  }
+
   /** Resolves when a run finishes. */
   wait(runId: string): Promise<MacroRunProgress> {
     const active = this.active.get(runId);
     if (active !== undefined) return active.done;
     const finished = this.finished.find((entry) => entry.progress.runId === runId);
-    if (finished !== undefined) return doneProgress(finished.progress);
+    if (finished !== undefined) return Promise.resolve(finished.progress);
     return Promise.reject(new Error(`No macro run with id ${runId}.`));
   }
-}
-
-function doneProgress(progress: MacroRunProgress): Promise<MacroRunProgress> {
-  return Promise.resolve(progress);
 }

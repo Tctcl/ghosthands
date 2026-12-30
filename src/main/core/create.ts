@@ -75,8 +75,9 @@ import { appListShellArgs, DEVICE_SERVER_PATH } from "../scrcpy/server.js";
 import { MacroStore, nodeMacroFiles } from "../macros/store.js";
 import { MacroTrail } from "../macros/trail.js";
 import { nodeScheduleFile, ScheduleStore } from "../macros/schedule-store.js";
-import { MacroScheduler } from "../macros/scheduler.js";
+import { MacroScheduler, runScheduledMacro } from "../macros/scheduler.js";
 import { MacroRuns, type OpenMacroDevice } from "../macros/runs.js";
+import { openSessionDevice } from "../macros/session-device.js";
 import type { MacroRunProgress } from "../../shared/macros.js";
 import { startMcpHttp } from "../mcp/http.js";
 import { CombinedCamera } from "../media/combined.js";
@@ -861,12 +862,24 @@ export function createCore(deps: CoreDeps) {
     return wifiStore.list();
   }
 
-  const openMacroDevice: OpenMacroDevice = async (choice, slot, actor) => {
-    if (slot.kind === "phone") return hub.openPhoneMacroDevice(choice, slot, actor);
-    // ---- Session devices plug in here ----
-    // Another worker supplies openSessionDevice(choice, slot, actor) in ./macros/session-device.ts.
-    // When it is ready, replace this throw with: return openSessionDevice(choice, slot, actor);
-    throw new Error("Browsers and programs are not available in this build.");
+  const openMacroDevice: OpenMacroDevice = async (choice, slot, actor, signal, agent) => {
+    if (slot.kind === "phone") {
+      return hub.openPhoneMacroDevice(choice, slot, actor, signal, agent);
+    }
+    if (signal.aborted) throw new Error("Stopped.");
+    const device = await openSessionDevice({
+      choice,
+      kind: slot.kind,
+      actor,
+      ...(agent === undefined ? {} : { agent }),
+      browsers,
+      desktops,
+    });
+    if (signal.aborted) {
+      await device.close();
+      throw new Error("Stopped.");
+    }
+    return device;
   };
 
   macroRuns = new MacroRuns({
@@ -880,6 +893,7 @@ export function createCore(deps: CoreDeps) {
   });
 
   const resolvedMacroRuns = macroRuns;
+  hub.setMacroRuns(resolvedMacroRuns);
   const scheduler = new MacroScheduler({
     store: scheduleStore,
     isPaused: () => hub.isPaused(),
@@ -888,34 +902,7 @@ export function createCore(deps: CoreDeps) {
     run: async (schedule) => {
       const macro = macroStore.get(schedule.macroId) ?? macroStore.find(schedule.macroId);
       if (macro === undefined) throw new Error(`No macro named ${schedule.macroId}.`);
-      const actor = { kind: "user" as const, name: "user", riskAllowed: false };
-      const started: string[] = [];
-      if (schedule.devices !== undefined && schedule.devices.length > 0) {
-        const choices = schedule.devices.map((device) => ({
-          slot: device.slot,
-          device: device.device,
-          ...(device.display === undefined ? {} : { display: device.display }),
-        }));
-        const outcome = await resolvedMacroRuns.start({ macroId: macro.id, devices: choices }, actor, "schedule");
-        if (!outcome.ok) throw new Error(outcome.error);
-        started.push(outcome.runId);
-      } else {
-        for (const serial of schedule.serials) {
-          const choices = macro.devices.map((slot) => ({ slot: slot.id, device: serial }));
-          const outcome = await resolvedMacroRuns.start({ macroId: macro.id, devices: choices }, actor, "schedule");
-          if (!outcome.ok) throw new Error(outcome.error);
-          started.push(outcome.runId);
-        }
-      }
-      if (started.length === 0) throw new Error("This schedule has no device to run on.");
-      const finished = await Promise.all(started.map((runId) => resolvedMacroRuns.wait(runId)));
-      const failures = finished
-        .filter((progress) => progress.state !== "done")
-        .map((progress) => {
-          const where = progress.devices.map((device) => device.device).join(", ");
-          return `${where}: ${progress.error ?? "stopped early"}`;
-        });
-      if (failures.length > 0) throw new Error(failures.join("; "));
+      await runScheduledMacro(resolvedMacroRuns, macro, schedule);
     },
   });
 

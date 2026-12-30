@@ -6,6 +6,7 @@ import {
   type MacroDeviceSlot,
   type MacroStep,
 } from "../../shared/macros.js";
+import type { AgentSession } from "../agents/identity.js";
 import type { MacroActor, MacroDevice, MacroElement, MacroLook } from "./device.js";
 import { MacroRuns, type OpenMacroDevice } from "./runs.js";
 import { MacroStore, type MacroFiles } from "./store.js";
@@ -111,6 +112,9 @@ function fakeDevice(kind: "phone" | "browser" | "desktop" = "phone", name = "Pho
     check(): void {
       calls.push("check");
     },
+    async close(): Promise<void> {
+      calls.push("close");
+    },
     touch: {
       async tap(): Promise<void> {
         calls.push("tap");
@@ -143,6 +147,7 @@ function setup(options: {
   device?: FakeDevice;
   isPaused?: () => boolean;
   openDevice?: OpenMacroDevice;
+  newId?: () => string;
 }) {
   const progress: Array<{
     readonly runId: string;
@@ -150,10 +155,16 @@ function setup(options: {
     readonly state: string;
     readonly error?: string | undefined;
   }> = [];
-  const opened: Array<{ readonly choice: MacroDeviceChoice; readonly slot: MacroDeviceSlot; readonly actor: MacroActor }> = [];
+  const opened: Array<{
+    readonly choice: MacroDeviceChoice;
+    readonly slot: MacroDeviceSlot;
+    readonly actor: MacroActor;
+    readonly signal?: AbortSignal | undefined;
+    readonly agent?: AgentSession | undefined;
+  }> = [];
   const store = storeWith(...options.macros);
-  const openDevice: OpenMacroDevice = options.openDevice ?? (async (choice, slot, actor) => {
-    opened.push({ choice, slot, actor });
+  const openDevice: OpenMacroDevice = options.openDevice ?? (async (choice, slot, actor, signal, agent) => {
+    opened.push({ choice, slot, actor, signal, agent });
     return options.device ?? fakeDevice();
   });
   const runs = new MacroRuns({
@@ -161,6 +172,7 @@ function setup(options: {
     openDevice,
     send: (item) => progress.push(item),
     ...(options.isPaused === undefined ? {} : { isPaused: options.isPaused }),
+    ...(options.newId === undefined ? {} : { newId: options.newId }),
     sleep: async () => undefined,
   });
   return { runs, progress, opened, store };
@@ -213,19 +225,29 @@ describe("MacroRuns", () => {
     expect(opened.map((item) => item.actor.riskAllowed)).toEqual([false, false, false]);
   });
 
-  it("never allows risk for an agent and reports the agent name", async () => {
+  it("never allows risk for an agent, passes the real session to openDevice, and fails without one", async () => {
     const task = macro("m1", "Order coffee", oneTap);
     const device = fakeDevice();
+    const session: AgentSession = { id: "agent-1", nickname: "claude-code", slot: 2 };
     const { runs, opened, progress } = setup({ macros: [task], device });
+    const without = await runs.start(
+      { macroId: "m1", devices: [phoneChoice()] },
+      { kind: "agent", name: "claude-code", riskAllowed: true },
+    );
+    expect(without.ok).toBe(false);
+    expect(opened).toHaveLength(0);
     const started = await runs.start(
       { macroId: "m1", devices: [phoneChoice()] },
       { kind: "agent", name: "claude-code", riskAllowed: true },
+      session,
     );
     expect(started.ok).toBe(true);
     if (!started.ok) return;
     const finished = await runs.wait(started.runId);
     expect(finished.startedBy).toBe("claude-code");
     expect(opened[0]?.actor.riskAllowed).toBe(false);
+    expect(opened[0]?.agent).toBe(session);
+    expect(opened[0]?.signal).toBeInstanceOf(AbortSignal);
     expect(progress.length).toBeGreaterThan(0);
   });
 
@@ -382,10 +404,191 @@ describe("MacroRuns", () => {
       },
     });
     const failed = await runs.start({ macroId: "m1", devices: [phoneChoice()] }, { kind: "user", name: "user", riskAllowed: false });
-    expect(failed).toEqual({ ok: false, error: "Browsers and programs are not available in this build." });
+    expect(failed.ok).toBe(true);
+    if (!failed.ok) return;
+    const outcome = await runs.wait(failed.runId);
+    expect(outcome).toMatchObject({ state: "failed", error: "Browsers and programs are not available in this build." });
     fail = false;
     const retried = await runs.start({ macroId: "m1", devices: [phoneChoice()] }, { kind: "user", name: "user", riskAllowed: false });
     expect(retried.ok).toBe(true);
     if (retried.ok) await runs.wait(retried.runId);
+  });
+
+  it("closes every opened device when the run ends, and when opening a second one fails", async () => {
+    const first = fakeDevice("phone", "Phone one");
+    const task = macro("m1", "Two slots", [{ kind: "wait", ms: 1 }], {
+      devices: [{ id: "one", kind: "phone" }, { id: "two", kind: "phone" }],
+    });
+    let count = 0;
+    const failing = setup({
+      macros: [task],
+      openDevice: async () => {
+        count += 1;
+        if (count === 2) throw new Error("No second phone.");
+        return first;
+      },
+    });
+    const failed = await failing.runs.start(
+      { macroId: "m1", devices: [{ slot: "one", device: "A" }, { slot: "two", device: "B" }] },
+      { kind: "user", name: "user", riskAllowed: false },
+    );
+    expect(failed.ok).toBe(true);
+    if (!failed.ok) return;
+    const outcome = await failing.runs.wait(failed.runId);
+    expect(outcome).toMatchObject({ state: "failed", error: "No second phone." });
+    expect(first.calls).toContain("close");
+
+    const second = fakeDevice();
+    const { runs } = setup({ macros: [macro("m2", "One", [{ kind: "wait", ms: 1 }])], device: second });
+    const started = await runs.start({ macroId: "m2", devices: [phoneChoice()] }, { kind: "user", name: "user", riskAllowed: false });
+    expect(started.ok).toBe(true);
+    if (!started.ok) return;
+    await runs.wait(started.runId);
+    expect(second.calls).toContain("close");
+  });
+
+  it("keeps a stopped run's devices busy until its call ended and they are closed", async () => {
+    let releaseFill: (() => void) | undefined;
+    let fillSignal: AbortSignal | undefined;
+    const device = fakeDevice();
+    device.setLookElements([{ ref: 1, role: "textbox", name: "Name", text: "Name", at: { x: 0.5, y: 0.5 } }]);
+    device.setOnFill((signal) => {
+      fillSignal = signal;
+      return new Promise<void>((_resolve, reject) => {
+        releaseFill = () => reject(new Error("Stopped."));
+      });
+    });
+    const task = macro("m1", "Fill", [{ kind: "fill", target: { role: "textbox", name: "Name" }, text: "Ada" }]);
+    const { runs } = setup({ macros: [task], device });
+    const started = await runs.start({ macroId: "m1", devices: [phoneChoice()] }, { kind: "user", name: "user", riskAllowed: false });
+    expect(started.ok).toBe(true);
+    if (!started.ok) return;
+    while (!device.calls.some((call) => call.startsWith("fill:"))) {
+      await Promise.resolve();
+    }
+    expect(runs.stop(started.runId)).toBe(true);
+    expect(runs.get(started.runId)?.state).toBe("stopped");
+    expect(fillSignal?.aborted).toBe(true);
+    const blocked = await runs.start({ macroId: "m1", devices: [phoneChoice()] }, { kind: "user", name: "user", riskAllowed: false });
+    expect(blocked.ok).toBe(false);
+    expect(device.calls).not.toContain("close");
+    releaseFill?.();
+    for (let tries = 0; tries < 20 && !device.calls.includes("close"); tries += 1) {
+      await Promise.resolve();
+    }
+    expect(device.calls).toContain("close");
+    await new Promise((resolve) => setImmediate(resolve));
+    device.setOnFill(undefined);
+    const retried = await runs.start({ macroId: "m1", devices: [phoneChoice()] }, { kind: "user", name: "user", riskAllowed: false });
+    expect(retried.ok).toBe(true);
+    if (retried.ok) await runs.wait(retried.runId);
+  });
+
+  it("can stop while devices are still opening, aborting the signal and closing what opens", async () => {
+    const closeGate = deferred();
+    const opened = deferred();
+    let openSignal: AbortSignal | undefined;
+    const closeCalls: string[] = [];
+    const task = macro("m1", "Wait", [{ kind: "wait", ms: 1 }]);
+    let id = 0;
+    const { runs } = setup({
+      macros: [task],
+      newId: () => `run-${(id += 1)}`,
+      openDevice: async (_choice, _slot, _actor, signal) => {
+        openSignal = signal;
+        opened.resolve();
+        await new Promise<void>((resolve) => signal?.addEventListener("abort", () => resolve()));
+        return {
+          ...fakeDevice("phone", "Phone"),
+          close: async () => {
+            closeCalls.push("close");
+            await closeGate.promise;
+          },
+        } as MacroDevice;
+      },
+    });
+    const starting = runs.start({ macroId: "m1", devices: [phoneChoice()] }, { kind: "user", name: "user", riskAllowed: false });
+    const started = await starting;
+    expect(started.ok).toBe(true);
+    if (!started.ok) return;
+    await opened.promise;
+    expect(runs.stop(started.runId)).toBe(true);
+    expect(openSignal?.aborted).toBe(true);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(closeCalls).toEqual(["close"]);
+    closeGate.resolve();
+  });
+
+  it("never treats new as a busy device, but refuses the same open browser in two slots", async () => {
+    const browser = macro("m1", "Browser", [{ kind: "wait", ms: 1 }], {
+      devices: [{ id: "shop", kind: "browser" }],
+    });
+    const blocked = deferred();
+    let opens = 0;
+    const { runs } = setup({
+      macros: [browser],
+      openDevice: async () => {
+        opens += 1;
+        const device = fakeDevice("browser", `Browser ${opens}`);
+        device.setOnTap(() => blocked.promise);
+        return device;
+      },
+    });
+    const first = await runs.start(
+      { macroId: "m1", devices: [{ slot: "shop", device: "new" }] },
+      { kind: "user", name: "user", riskAllowed: false },
+    );
+    const second = await runs.start(
+      { macroId: "m1", devices: [{ slot: "shop", device: "new" }] },
+      { kind: "user", name: "user", riskAllowed: false },
+    );
+    expect(first.ok).toBe(true);
+    expect(second.ok).toBe(true);
+    if (first.ok) await runs.wait(first.runId);
+    if (second.ok) await runs.wait(second.runId);
+
+    const both = macro("m2", "Two browsers", [{ kind: "wait", ms: 1 }], {
+      devices: [{ id: "one", kind: "browser" }, { id: "two", kind: "browser" }],
+    });
+    const duplicated = setup({ macros: [both] });
+    const refused = await duplicated.runs.start(
+      {
+        macroId: "m2",
+        devices: [
+          { slot: "one", device: "browser-1" },
+          { slot: "two", device: "browser-1" },
+        ],
+      },
+      { kind: "user", name: "user", riskAllowed: false },
+    );
+    expect(refused).toEqual({
+      ok: false,
+      error: "The device browser-1 is chosen for more than one slot. Give each slot its own device.",
+    });
+    blocked.resolve();
+  });
+
+  it("uses the macro snapshot taken at the start even when the store changes during the run", async () => {
+    const gate = deferred();
+    const device = fakeDevice();
+    device.setOnTap(() => gate.promise);
+    const innerOld = macro("inner", "Inner", [{ kind: "tap", position: { x: 0.4, y: 0.5 } }]);
+    const innerNew = macro("inner", "Inner", [{ kind: "type", text: "changed" }]);
+    const outer = macro("outer", "Outer", [
+      { kind: "tap", position: { x: 0.1, y: 0.5 } },
+      { kind: "macro", macro: "Inner" },
+    ]);
+    const { runs, store } = setup({ macros: [innerOld, outer], device });
+    const started = await runs.start({ macroId: "outer", devices: [phoneChoice()] }, { kind: "user", name: "user", riskAllowed: false });
+    expect(started.ok).toBe(true);
+    if (!started.ok) return;
+    while (device.calls.filter((call) => call === "tap").length === 0) {
+      await Promise.resolve();
+    }
+    store.update("inner", { steps: innerNew.steps }, "claude-code");
+    gate.resolve();
+    await runs.wait(started.runId);
+    expect(device.calls.filter((call) => call === "tap")).toHaveLength(2);
+    expect(device.calls.some((call) => call.startsWith("type:"))).toBe(false);
   });
 });

@@ -6,6 +6,7 @@ import { gamePlayDirectionSchema, MAX_GAME_MOVES, MAX_GAME_PLAY_MS } from "../ga
 import { adapterNameSchema, adapterRuleSchema, areaSchema, conditionSchema } from "../adapters/schema.js";
 import { gamePackageSchema } from "../games.js";
 import {
+  macroDeviceSchema,
   macroIdSchema,
   macroKeyModifiersSchema,
   macroKeySchema,
@@ -883,6 +884,17 @@ export const broadcastRequestSchema = z
 
 // ---- Macros ----
 
+/** One chosen device for a macro slot. A browser may be "new" or "saved:<name>". */
+export const macroDeviceChoiceInputSchema = z
+  .object({
+    slot: z.string().regex(/^[a-z0-9][a-z0-9-]{0,30}$/, "a short name such as phone or shop-tab"),
+    device: z.string().trim().min(1).max(200),
+    display: z.string().trim().min(1).max(100).optional(),
+  })
+  .strict();
+
+const macroAboutInputSchema = z.string().trim().min(1).max(300);
+
 export const runMacroInputSchema = z
   .object({
     name: z.string().trim().min(1).max(100),
@@ -890,27 +902,60 @@ export const runMacroInputSchema = z
     device: serialSchema.optional(),
     display: roomIdSchema.optional(),
     room: roomIdSchema.optional(),
+    devices: z.array(macroDeviceChoiceInputSchema).min(1).max(6).optional(),
     params: z.record(z.string(), z.string()).optional(),
+  })
+  .strict()
+  .refine(
+    (value) =>
+      value.devices === undefined ||
+      (value.serial === undefined &&
+        value.device === undefined &&
+        value.display === undefined &&
+        value.room === undefined),
+    { message: "give devices, or one serial and display, not both", path: ["devices"] },
+  );
+
+export const macroLastInputSchema = z
+  .object({
+    device: z.string().trim().min(1).max(200),
+    steps: z.union([z.number().int().min(1).max(200), macroStepListSchema]).optional(),
   })
   .strict();
 
 export const saveMacroInputSchema = z
   .object({
     name: macroNameSchema,
-    steps: macroStepListSchema,
+    about: macroAboutInputSchema.optional(),
+    devices: z.array(macroDeviceSchema).min(1).max(6).optional(),
+    steps: macroStepListSchema.optional(),
+    last: macroLastInputSchema.optional(),
   })
-  .strict();
+  .strict()
+  .refine((value) => (value.steps !== undefined) !== (value.last !== undefined), {
+    message: "give steps or last",
+    path: ["steps"],
+  });
 
 export const updateMacroInputSchema = z
   .object({
     id: macroIdSchema,
     name: macroNameSchema.optional(),
+    about: macroAboutInputSchema.optional(),
+    devices: z.array(macroDeviceSchema).min(1).max(6).optional(),
     steps: macroStepListSchema.optional(),
   })
   .strict()
-  .refine((value) => value.name !== undefined || value.steps !== undefined, {
-    message: "give a new name or new steps",
-  });
+  .refine(
+    (value) =>
+      value.name !== undefined ||
+      value.about !== undefined ||
+      value.devices !== undefined ||
+      value.steps !== undefined,
+    {
+      message: "give a new name, about, devices or steps",
+    },
+  );
 
 export const deleteMacroInputSchema = z
   .object({

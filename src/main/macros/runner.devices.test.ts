@@ -135,7 +135,7 @@ describe("MacroRunner on devices", () => {
     );
     phone.setElements([element(1, "button", "Go")]);
     browser.setElements([element(1, "button", "Go")]);
-    const result = await new MacroRunner({ phone, shop: browser }).run(both);
+    const result = await new MacroRunner(new Map(Object.entries({ phone, shop: browser }))).run(both);
     expect(result.completed).toBe(true);
     expect(calls).toContain("phone:click:Go:plain");
     expect(calls).toContain("browser:click:Go:plain");
@@ -145,7 +145,7 @@ describe("MacroRunner on devices", () => {
     const calls: string[] = [];
     const browser = fakeDevice("browser", calls, "browser");
     browser.setElements([element(1, "button", "Pay  Now"), element(2, "link", "Pay Now")]);
-    const result = await new MacroRunner({ shop: browser }).run(
+    const result = await new MacroRunner(new Map(Object.entries({ shop: browser }))).run(
       macro(
         "m1",
         "Pay",
@@ -166,7 +166,7 @@ describe("MacroRunner on devices", () => {
     const calls: string[] = [];
     const browser = fakeDevice("browser", calls, "browser");
     browser.setElements([element(1, "heading", "Search"), element(2, "button", "Search"), element(3, "text", "Search")]);
-    const result = await new MacroRunner({ shop: browser }).run(
+    const result = await new MacroRunner(new Map(Object.entries({ shop: browser }))).run(
       macro("m1", "Search", [{ kind: "tap", target: { name: "Search" } }], [{ id: "shop", kind: "browser" }]),
     );
     expect(result.completed).toBe(true);
@@ -177,7 +177,7 @@ describe("MacroRunner on devices", () => {
     const calls: string[] = [];
     const browser = fakeDevice("browser", calls, "browser");
     browser.setElements([element(1, "button", "Delete"), element(2, "button", "Delete"), element(3, "button", "Delete")]);
-    const result = await new MacroRunner({ shop: browser }).run(
+    const result = await new MacroRunner(new Map(Object.entries({ shop: browser }))).run(
       macro("m1", "Delete", [{ kind: "tap", target: { name: "Delete" } }], [{ id: "shop", kind: "browser" }]),
     );
     expect(result.completed).toBe(false);
@@ -190,7 +190,7 @@ describe("MacroRunner on devices", () => {
     const browser = fakeDevice("browser", calls, "browser");
     browser.setOnLook((count) => (count < 3 ? [] : [element(1, "textbox", "Name"), element(2, "combobox", "Country")]));
     const runner = new MacroRunner(
-      { shop: browser },
+      new Map(Object.entries({ shop: browser })),
       { now: () => time, sleep: async (ms) => void (time += ms) },
     );
     const result = await runner.run(
@@ -217,7 +217,7 @@ describe("MacroRunner on devices", () => {
     const browser = fakeDevice("browser", calls, "browser");
     browser.setOnLook(() => []);
     const runner = new MacroRunner(
-      { shop: browser },
+      new Map(Object.entries({ shop: browser })),
       { now: () => time, sleep: async (ms) => void (time += ms) },
     );
     const result = await runner.run(
@@ -242,7 +242,7 @@ describe("MacroRunner on devices", () => {
       attempts += 1;
       if (attempts === 1) throw new MacroStepError("The connection dropped, so it may or may not have worked.", "maybe");
     });
-    const sent = await new MacroRunner({ phone }).run(
+    const sent = await new MacroRunner(new Map(Object.entries({ phone }))).run(
       macro("m1", "Once", [{ kind: "tap", position: { x: 0.5, y: 0.5 }, retries: 3 }]),
     );
     expect(sent.completed).toBe(false);
@@ -256,11 +256,68 @@ describe("MacroRunner on devices", () => {
       if (retryAttempts < 3) throw new MacroStepError("Nothing was sent.", false);
     });
     const retried = await new MacroRunner(
-      { phone: retryPhone },
+      new Map(Object.entries({ phone: retryPhone })),
       { sleep: async () => undefined },
     ).run(macro("m2", "Retry", [{ kind: "tap", position: { x: 0.5, y: 0.5 }, retries: 2 }]));
     expect(retried.completed).toBe(true);
     expect(retryAttempts).toBe(3);
+  });
+
+  it("counts a timed out call that then ends well as done and does not try it again", async () => {
+    const calls: string[] = [];
+    const browser = fakeDevice("browser", calls, "browser");
+    browser.setElements([element(1, "textbox", "Name")]);
+    let attempts = 0;
+    browser.setOnFill(async (_text, signal) => {
+      attempts += 1;
+      await new Promise<void>((resolve) => {
+        signal.addEventListener("abort", () => {
+          setTimeout(resolve, 15);
+        });
+      });
+    });
+    const result = await new MacroRunner(
+      new Map(Object.entries({ shop: browser })),
+      { sleep: async () => undefined },
+    ).run(
+      macro(
+        "m1",
+        "Fill",
+        [{ kind: "fill", target: { role: "textbox", name: "Name" }, text: "Ada", timeoutMs: 10, retries: 2 }],
+        [{ id: "shop", kind: "browser" }],
+      ),
+    );
+    expect(result.completed).toBe(true);
+    expect(attempts).toBe(1);
+  });
+
+  it("counts a timed out call that ends with a sent MacroStepError and does not try it again", async () => {
+    const browser = fakeDevice("browser", [], "browser");
+    browser.setElements([element(1, "textbox", "Name")]);
+    let attempts = 0;
+    browser.setOnFill(async (_text, signal) => {
+      attempts += 1;
+      await new Promise<void>((resolve) => {
+        signal.addEventListener("abort", () => {
+          setTimeout(() => resolve(), 10);
+        });
+      });
+      throw new MacroStepError("It may have sent.", "maybe");
+    });
+    const result = await new MacroRunner(
+      new Map(Object.entries({ shop: browser })),
+      { sleep: async () => undefined },
+    ).run(
+      macro(
+        "m1",
+        "Fill",
+        [{ kind: "fill", target: { role: "textbox", name: "Name" }, text: "Ada", timeoutMs: 10, retries: 2 }],
+        [{ id: "shop", kind: "browser" }],
+      ),
+    );
+    expect(result.completed).toBe(false);
+    expect(result.failedStep?.error).toBe("It may have sent.");
+    expect(attempts).toBe(1);
   });
 
   it("aborts the signal on timeout and waits for the device call to end before retrying", async () => {
@@ -287,12 +344,15 @@ describe("MacroRunner on devices", () => {
             }, 20);
           });
         });
-        return;
+        throw new Error("The aborted call failed.");
       }
       calls.push(`done ${attempt}`);
       active -= 1;
     });
-    const result = await new MacroRunner({ shop: browser }).run(
+    const result = await new MacroRunner(
+      new Map(Object.entries({ shop: browser })),
+      { sleep: async () => undefined },
+    ).run(
       macro(
         "m1",
         "Fill",
@@ -305,13 +365,139 @@ describe("MacroRunner on devices", () => {
     expect(calls.indexOf("ended 1")).toBeLessThan(calls.indexOf("start 2"));
   });
 
+  it("keeps sent and stops through a nested macro and does not start a nested macro again after it did anything", async () => {
+    const calls: string[] = [];
+    const phone = fakeDevice("phone", calls, "phone");
+    phone.setOnTap(async () => {
+      throw new MacroStepError("It may have sent.", "maybe");
+    });
+    const inner = macro("inner", "Inner", [{ kind: "tap", position: { x: 0.5, y: 0.5 } }]);
+    const outer = macro("outer", "Outer", [{ kind: "macro", macro: "Inner", retries: 3 }]);
+    const first = await new MacroRunner(
+      new Map(Object.entries({ phone })),
+      { macros: (ref) => (ref === "Inner" ? inner : undefined), sleep: async () => undefined },
+    ).run(outer);
+    expect(first.completed).toBe(false);
+    expect(calls.filter((call) => call === "phone:tap:0.5:0.5:plain")).toHaveLength(1);
+
+    let taps = 0;
+    const partly = fakeDevice("phone", [], "phone");
+    partly.setOnTap(async () => {
+      taps += 1;
+      if (taps === 2) throw new MacroStepError("Nothing sent on the second step.", false);
+    });
+    const twoSteps = macro("inner-two", "Inner two", [
+      { kind: "tap", position: { x: 0.1, y: 0.5 } },
+      { kind: "tap", position: { x: 0.2, y: 0.5 } },
+    ]);
+    const outerTwo = macro("outer-two", "Outer two", [{ kind: "macro", macro: "Inner two", retries: 3 }]);
+    const second = await new MacroRunner(
+      new Map(Object.entries({ phone: partly })),
+      { macros: (ref) => (ref === "Inner two" ? twoSteps : undefined), sleep: async () => undefined },
+    ).run(outerTwo);
+    expect(second.completed).toBe(false);
+    expect(taps).toBe(2);
+
+    const denying = fakeDevice("phone", [], "phone");
+    denying.setOnTap(async () => {
+      throw new MacroStepError("The user said no.", false, true);
+    });
+    const stopInner = macro("inner-stop", "Inner stop", [{ kind: "tap", position: { x: 0.5, y: 0.5 } }]);
+    const stopOuter = macro("outer-stop", "Outer stop", [{ kind: "macro", macro: "Inner stop" }]);
+    await expect(
+      new MacroRunner(
+        new Map(Object.entries({ phone: denying })),
+        { macros: (ref) => (ref === "Inner stop" ? stopInner : undefined) },
+      ).run(stopOuter),
+    ).rejects.toMatchObject({ stops: true });
+  });
+
+  it("passes the outer time limit on a macro step into its nested steps", async () => {
+    const phone = fakeDevice("phone", [], "phone");
+    const inner = macro("inner", "Inner", [{ kind: "wait", ms: 300 }]);
+    const outer = macro("outer", "Outer", [{ kind: "macro", macro: "Inner", timeoutMs: 20 }]);
+    const started = Date.now();
+    const result = await new MacroRunner(
+      new Map(Object.entries({ phone })),
+      { macros: (ref) => (ref === "Inner" ? inner : undefined) },
+    ).run(outer);
+    expect(result.completed).toBe(false);
+    expect(result.failedStep?.kind).toBe("macro");
+    expect(result.failedStep?.error).toMatch(/timed out after 20 ms/);
+    expect(Date.now() - started).toBeLessThan(250);
+  });
+
+  it("passes right click on to programs instead of turning it into a normal click", async () => {
+    const calls: string[] = [];
+    const desktop = fakeDevice("desktop", calls, "desktop");
+    desktop.setElements([element(1, "button", "Go")]);
+    const result = await new MacroRunner(new Map(Object.entries({ app: desktop }))).run(
+      macro(
+        "m1",
+        "Right click",
+        [{ kind: "tap", target: { role: "button", name: "Go" }, how: "right" }],
+        [{ id: "app", kind: "desktop" }],
+      ),
+    );
+    expect(result.completed).toBe(true);
+    expect(calls).toContain("desktop:click:Go:right");
+  });
+
+  it("waits for a phone target with a stored position, and falls back only when allowPositionFallback is set", async () => {
+    const calls: string[] = [];
+    let time = 0;
+    const phone = fakeDevice("phone", calls, "phone");
+    phone.setOnLook((count) => (count < 3 ? [] : [element(1, "button", "Go")]));
+    const runner = new MacroRunner(
+      new Map(Object.entries({ phone })),
+      { now: () => time, sleep: async (ms) => void (time += ms) },
+    );
+    const found = await runner.run(
+      macro("m1", "Phone tap", [
+        {
+          kind: "tap",
+          target: { text: "Go" },
+          position: { x: 0.9, y: 0.9 },
+          allowPositionFallback: true,
+          timeoutMs: 1000,
+        },
+      ]),
+    );
+    expect(found.completed).toBe(true);
+    expect(calls.filter((call) => call === "phone:look")).toHaveLength(3);
+    expect(calls).toContain("phone:click:Go:plain");
+
+    const fallbackCalls: string[] = [];
+    let fallbackTime = 0;
+    const fallbackPhone = fakeDevice("phone", fallbackCalls, "phone");
+    fallbackPhone.setOnLook(() => []);
+    const fallbackRunner = new MacroRunner(
+      new Map(Object.entries({ phone: fallbackPhone })),
+      { now: () => fallbackTime, sleep: async (ms) => void (fallbackTime += ms) },
+    );
+    const fallback = await fallbackRunner.run(
+      macro("m1", "Phone tap", [
+        {
+          kind: "tap",
+          target: { text: "Go" },
+          position: { x: 0.9, y: 0.9 },
+          allowPositionFallback: true,
+          timeoutMs: 600,
+        },
+      ]),
+    );
+    expect(fallback.completed).toBe(true);
+    expect(fallbackCalls.filter((call) => call === "phone:look").length).toBeGreaterThan(1);
+    expect(fallbackCalls.at(-1)).toBe("phone:tap:0.9:0.9:plain");
+  });
+
   it("ends the run with a stopped error when a step says the whole run stops", async () => {
     const calls: string[] = [];
     const phone = fakeDevice("phone", calls, "phone");
     phone.setOnTap(async () => {
       throw new MacroStepError("The user said no.", false, true);
     });
-    await expect(new MacroRunner({ phone }).run(macro("m1", "Stop", [{ kind: "tap", position: { x: 0.5, y: 0.5 } }]))).rejects.toMatchObject({
+    await expect(new MacroRunner(new Map(Object.entries({ phone }))).run(macro("m1", "Stop", [{ kind: "tap", position: { x: 0.5, y: 0.5 } }]))).rejects.toMatchObject({
       stops: true,
     });
   });
@@ -333,7 +519,7 @@ describe("MacroRunner on devices", () => {
       [{ kind: "macro", macro: "Inner" }],
       [{ id: "phone", kind: "phone" }, { id: "shop", kind: "browser" }],
     );
-    const runner = new MacroRunner({ phone, shop: browser }, { macros: (ref) => (ref === "Inner" ? inner : undefined) });
+    const runner = new MacroRunner(new Map(Object.entries({ phone, shop: browser })), { macros: (ref) => (ref === "Inner" ? inner : undefined) });
     const result = await runner.run(outer);
     expect(result.completed).toBe(true);
     expect(calls).toContain("browser:click:Go:plain");
@@ -347,7 +533,7 @@ describe("MacroRunner on devices", () => {
       { kind: "tap", position: { x: 0.5, y: 0.5 } },
       { kind: "macro", macro: "Inner" },
     ]);
-    const runner = new MacroRunner({ phone }, { macros: (ref) => (ref === "Inner" ? inner : undefined) });
+    const runner = new MacroRunner(new Map(Object.entries({ phone })), { macros: (ref) => (ref === "Inner" ? inner : undefined) });
     await expect(runner.run(outer)).rejects.toThrow("Missing parameter city. Pass city in params.");
     expect(calls).toEqual([]);
   });
@@ -356,7 +542,7 @@ describe("MacroRunner on devices", () => {
     const calls: string[] = [];
     const phone = fakeDevice("phone", calls, "phone");
     const self = macro("self", "Self", [{ kind: "macro", macro: "Self" }]);
-    const looped = await new MacroRunner({ phone }, { macros: (ref) => (ref === "Self" ? self : undefined) }).run(self);
+    const looped = await new MacroRunner(new Map(Object.entries({ phone })), { macros: (ref) => (ref === "Self" ? self : undefined) }).run(self);
     expect(looped.completed).toBe(false);
     expect(looped.failedStep?.error).toMatch(/already running/);
 
@@ -366,7 +552,7 @@ describe("MacroRunner on devices", () => {
     macros.set("c", macro("c", "C", [{ kind: "macro", macro: "d" }]));
     macros.set("b", macro("b", "B", [{ kind: "macro", macro: "c" }]));
     macros.set("a", macro("a", "A", [{ kind: "macro", macro: "b" }]));
-    const result = await new MacroRunner({ phone }, { macros: (ref) => macros.get(ref.toLowerCase()) }).run(
+    const result = await new MacroRunner(new Map(Object.entries({ phone })), { macros: (ref) => macros.get(ref.toLowerCase()) }).run(
       macros.get("a") as Macro,
     );
     expect(result.completed).toBe(false);
@@ -377,7 +563,7 @@ describe("MacroRunner on devices", () => {
     const calls: string[] = [];
     const browser = fakeDevice("browser", calls, "browser");
     browser.setElements([element(1, "textbox", "Name"), element(2, "combobox", "Country")]);
-    const runner = new MacroRunner({ shop: browser });
+    const runner = new MacroRunner(new Map(Object.entries({ shop: browser })));
     const steps: MacroStep[] = [
       { kind: "open", what: "https://example.com/{{city}}" },
       { kind: "fill", target: { role: "textbox", name: "Name" }, text: "{{name}}" },
@@ -393,7 +579,7 @@ describe("MacroRunner on devices", () => {
     const phone = fakeDevice("phone", calls, "phone");
     const browser = fakeDevice("browser", calls, "browser");
     browser.setElements([element(1, "textbox", "Name")]);
-    const result = await new MacroRunner({ phone, shop: browser }).run(
+    const result = await new MacroRunner(new Map(Object.entries({ phone, shop: browser }))).run(
       macro(
         "m1",
         "All",

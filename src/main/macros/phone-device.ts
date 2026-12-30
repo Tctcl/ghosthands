@@ -63,7 +63,7 @@ export function asMacroStepError(
   if (error instanceof MacroStepError) return error;
   const message = error instanceof Error ? error.message : String(error);
   const stops =
-    /paused|held by user|user-only control mode|disconnected in Ghosthands|said no|did not approve|nobody answered|skipped/i.test(
+    /paused|held by user|user-only control mode|disconnected in Ghosthands|said no|did not approve|did not allow|nobody answered|skipped/i.test(
       message,
     );
   const mayHaveSent = sent === "maybe" || /may or may not have worked|dropped during this/i.test(message);

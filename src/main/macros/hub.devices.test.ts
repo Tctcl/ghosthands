@@ -7,7 +7,9 @@ import { WaysStore } from "../adapters/ways.js";
 import { AgentHub, type CameraControl, type ScreenControl } from "../agents/hub.js";
 import { DEFAULT_PRO_SETTINGS, lensSchema } from "../../shared/pro-camera.js";
 import type { CameraModeState, CameraSettings } from "../../shared/camera.js";
-import { createSession } from "../agents/identity.js";
+import { createSession, type AgentSession } from "../agents/identity.js";
+import type { Device } from "../../shared/devices.js";
+import type { MacroDevice } from "./device.js";
 import { MacroStore, type MacroFiles } from "./store.js";
 
 const DEVICES = "List of devices attached\nSERIAL1  device model:Pixel_8\n";
@@ -240,6 +242,142 @@ describe("phone macro steps through the hub", () => {
     const again = await second.hub.runMacroAsUser(undefined, "Photo");
     expect(again.completed).toBe(true);
     expect(stops).toBe(1);
+  });
+
+  it("opens a phone for an agent only with its real session, permission and phone rule", async () => {
+    const { hub, agent, events } = setup();
+    const choice = { slot: "phone", device: "SERIAL1" };
+    const slot = { id: "phone", kind: "phone" as const };
+    const actor = { kind: "agent" as const, name: "claude-code", riskAllowed: false };
+    await expect(hub.openPhoneMacroDevice(choice, slot, actor)).rejects.toThrow(/session/);
+    const device = await hub.openPhoneMacroDevice(choice, slot, actor, new AbortController().signal, agent);
+    expect(device.kind).toBe("phone");
+    expect(
+      events.some(
+        (event) =>
+          event.kind === "permission" &&
+          event.prompt.capability === "control" &&
+          event.prompt.agentName === "claude-code",
+      ),
+    ).toBe(true);
+    hub.setAgentPhones(agent.nickname, ["OTHER"]);
+    await expect(
+      hub.openPhoneMacroDevice(choice, slot, actor, new AbortController().signal, agent),
+    ).rejects.toThrow(/limited claude-code/);
+  });
+
+  it("asks before Enter in a macro that isn't the user's own, and asks once per run before a photo", async () => {
+    const entered = setup({
+      xml: `<?xml version='1.0' encoding='UTF-8' standalone='yes' ?><hierarchy rotation="0">
+<node index="0" text="Buy now" resource-id="com.example:id/buy" class="android.widget.Button" package="com.example" content-desc="" clickable="true" enabled="true" focused="true" scrollable="false" bounds="[100,1100][980,1300]" />
+</node></hierarchy>`,
+    });
+    save(entered.hub, "Enter", [{ kind: "press", key: "enter" }], "claude-code");
+    const pressed = await entered.hub.runMacroAsUser(undefined, "Enter");
+    expect(pressed.completed).toBe(true);
+    expect(
+      entered.events.some(
+        (event) => event.kind === "permission" && event.prompt.capability === "control" && event.prompt.agentName === "you",
+      ),
+    ).toBe(true);
+
+    const own = setup({ xml: RISKY });
+    save(own.hub, "Enter own", [{ kind: "press", key: "enter" }], "user");
+    const ownResult = await own.hub.runMacroAsUser(undefined, "Enter own");
+    expect(ownResult.completed).toBe(true);
+    expect(own.events.some((event) => event.kind === "permission")).toBe(false);
+
+    const lens = lensSchema.parse({
+      id: "0",
+      facing: "back",
+      automatic: false,
+      equivalentMm: 24,
+      aperture: 1.8,
+      zoom: [1, 1],
+      nearestFocus: 0,
+      focusPoint: false,
+      whiteBalance: ["auto"],
+      kelvin: false,
+      stabilization: ["off"],
+      processing: ["off"],
+      torchLevels: 0,
+      raw: false,
+      video: [{ width: 1920, height: 1080, maxFps: 30 }],
+      photo: [{ width: 1920, height: 1080 }],
+    });
+    let state: CameraModeState = { running: false, mic: false, phoneSpeaker: false };
+    let starts = 0;
+    let stops = 0;
+    let photos = 0;
+    const camera: CameraControl = {
+      state: () => state,
+      start: async (settings) => {
+        starts += 1;
+        state = {
+          running: true,
+          serial: settings.serial,
+          mic: false,
+          phoneSpeaker: false,
+          cameraFacing: "back",
+          pro: { lenses: [lens], settings: DEFAULT_PRO_SETTINGS },
+        };
+      },
+      stop: () => {
+        stops += 1;
+        state = { running: false, mic: false, phoneSpeaker: false };
+      },
+      photo: async () => {
+        photos += 1;
+        return { files: ["/tmp/photo.jpg"], taken: [], settings: DEFAULT_PRO_SETTINGS };
+      },
+    };
+    const photo = setup({ camera });
+    save(photo.hub, "Photos", [{ kind: "photo", camera: "back" }, { kind: "photo", camera: "back" }], "claude-code");
+    const taken = await photo.hub.runMacroAsUser(undefined, "Photos");
+    expect(taken.completed).toBe(true);
+    expect(starts).toBe(2);
+    expect(stops).toBe(2);
+    expect(photos).toBe(2);
+    expect(
+      photo.events.filter(
+        (event) => event.kind === "permission" && event.prompt.capability === "back_camera",
+      ),
+    ).toHaveLength(1);
+  });
+
+  it("gives each user phone device its own copy of the risk setting", async () => {
+    const { hub, events } = setup({ xml: RISKY });
+    const user: AgentSession = { id: "user", nickname: "you", slot: 1 };
+    const internal = hub as unknown as {
+      phoneDeviceFor(
+        agent: AgentSession,
+        device: Device,
+        display: string,
+        label: string,
+        riskAllowed: boolean,
+        perActionLock: boolean,
+      ): MacroDevice;
+    };
+    const device: Device = { serial: "SERIAL1", state: "device", model: "Pixel_8" };
+    const risky = internal.phoneDeviceFor(user, device, "main", "macro", false, false);
+    internal.phoneDeviceFor(user, device, "main", "macro", true, false);
+    const look = await risky.look(new AbortController().signal);
+    const element = look.elements.find((item) => item.name === "Buy now");
+    if (element === undefined) throw new Error("Buy now is missing.");
+    await risky.click(look, element, undefined, new AbortController().signal);
+    expect(
+      events.some(
+        (event) => event.kind === "permission" && event.prompt.capability === "control" && event.prompt.agentName === "you",
+      ),
+    ).toBe(true);
+  });
+
+  it("refuses a macro that puts two phone slots on the same phone and points to devices", async () => {
+    const { hub } = setup();
+    hub.saveMacro("user", "Two phones", [{ kind: "wait", ms: 1 }], {
+      devices: [{ id: "one", kind: "phone" }, { id: "two", kind: "phone" }],
+    });
+    await expect(hub.runMacroAsUser(undefined, "Two phones")).rejects.toThrow(/more than one phone.*devices/);
   });
 
   it("records who changed steps, without repeats, and keeps the creator", () => {

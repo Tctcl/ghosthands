@@ -7,6 +7,7 @@ import {
   type MacroDeviceSlot,
   type MacroStep,
 } from "../../shared/macros.js";
+import { withChangedBy } from "./maker.js";
 
 /** The file operations MacroStore needs, injected so tests can use an in-memory store. */
 export interface MacroFiles {
@@ -111,15 +112,12 @@ export class MacroStore {
   ): Macro {
     const existing = this.get(id);
     if (existing === undefined) throw new MacroNotFoundError(`No macro with id ${id}. Refresh the list and try again.`);
-    let changed = existing.changedBy;
-    if (patch.steps !== undefined && changedBy !== undefined) {
-      const name = changedBy.trim();
-      if (name !== "") {
-        const without = (changed ?? []).filter((entry) => entry !== name);
-        without.push(name);
-        changed = without.slice(-20);
-      }
-    }
+    const changedSomething =
+      patch.name !== undefined || patch.about !== undefined || patch.devices !== undefined || patch.steps !== undefined;
+    const changed =
+      changedSomething && changedBy !== undefined
+        ? withChangedBy(existing.changedBy, changedBy)
+        : existing.changedBy;
     const next = macroSchema.parse({
       ...existing,
       ...(patch.name === undefined ? {} : { name: patch.name }),
