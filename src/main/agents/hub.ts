@@ -6235,7 +6235,7 @@ export class AgentHub {
     const resolved = await this.resolveDevice(serial, agent);
     const pin = this.deps.pins?.get(resolved.serial);
     if (pin === undefined) {
-      throw new AgentError(`No saved PIN for ${displayName(resolved)}. Ask the user to save one in Ghosthands settings.`);
+      throw new AgentError(`No saved PIN for ${displayName(resolved)}. Ask the user to unlock the phone, or to save a PIN in Ghosthands settings. Some apps, such as the calculator or camera, also open over the lock screen with launch_app.`);
     }
     return this.act(
       agent,
@@ -6894,7 +6894,19 @@ export class AgentHub {
     const tree: AndroidTree = await session.readTree();
     // Only a list the agent gets to see may change what its numbers mean.
     this.uiElements.set(elementKey(agent.id, device.serial, display), tree.elements);
+    if (tree.elements.length === 0 && display === MAIN_DISPLAY && (await this.screenIsOff(device.serial))) {
+      return { text: "The phone's screen is off, so there is nothing to read. Turn it on with wake, or open an app with launch_app.", size: tree.size, elements: [] };
+    }
     return { text: tree.text, size: tree.size, elements: tree.elements };
+  }
+
+  /** Whether the phone is asleep. False when it can't be told. */
+  private async screenIsOff(serial: string): Promise<boolean> {
+    try {
+      return isAsleepFromPowerDump((await this.deps.runAdb(["-s", serial, "shell", "dumpsys", "power"])).toString("utf8"));
+    } catch {
+      return false;
+    }
   }
 
   async listPackages(

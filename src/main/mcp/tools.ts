@@ -2,6 +2,7 @@ import { z } from "zod";
 import { entryText, pagesText } from "../../shared/knowledge.js";
 import { scopeLabel } from "../../shared/scope.js";
 import { helperReadingText } from "../../shared/helpers.js";
+import type { AskUserResult } from "../../shared/questions.js";
 import type { KnowledgeAnswer } from "../agents/hub.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { ListToolsRequestSchema, type CallToolResult } from "@modelcontextprotocol/sdk/types.js";
@@ -1193,6 +1194,13 @@ async function formatResult(
       const check = (result as { readonly check: DoctorCheck }).check;
       return text(
         `${check.status.toUpperCase()} ${check.title}: ${check.explanation}${check.fixActionId === undefined ? "" : ` (fix: ${check.fixActionId})`}`,
+      );
+    }
+    case "ask_user": {
+      const asked = result as AskUserResult;
+      if (asked.status !== "pending") return text(JSON.stringify(asked));
+      return text(
+        `${JSON.stringify(asked)}\nThe user hasn't answered yet and the question stays open. Call ask_user again with only this question_id to get the answer.`,
       );
     }
     default:

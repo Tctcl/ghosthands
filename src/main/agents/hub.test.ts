@@ -702,6 +702,18 @@ describe("AgentHub", () => {
     expect(sleeps.reduce((sum, ms) => sum + ms, 0)).toBeLessThanOrEqual(2_900);
   });
 
+  it("says that the screen is off instead of guessing why nothing was found", async () => {
+    const { hub, agent } = setup({
+      adb: (args) => {
+        if (args.includes("power")) return "mWakefulness=Dozing";
+        return args.includes("uiautomator") ? '<?xml version="1.0"?><hierarchy rotation="0"><node index="0" text="" resource-id="" class="android.widget.FrameLayout" package="com.example" content-desc="" clickable="false" enabled="true" focused="false" scrollable="false" bounds="[0,0][1080,2400]" /></hierarchy>' : undefined;
+      },
+    });
+    const { text, elements } = await hub.uiTree(agent, undefined);
+    expect(text).toContain("screen is off");
+    expect(elements).toEqual([]);
+  });
+
   it("waits for the fast reader page and keeps element numbers valid", async () => {
     let xml = ONE_BUTTON_DUMP;
     let reads = 0;
