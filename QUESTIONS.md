@@ -295,9 +295,12 @@ Raised by [docs/direction.md](docs/direction.md) and the two accepted ADRs.
     addresses in fc00::/7 can be a home network, so they count as one. Original
     note: **Addresses in the home network.** An agent may open a router or a local
     server after you allow that site.
-44. **Launch checklist: real-browser tests in CI.** Decided 2026-12-27: needed before
-    the first release with the browser, as a job with Chrome on the runner, for each
-    pull request or nightly. **For now:** run by hand with `pnpm test:browser`.
+44. **Resolved (2026-12-30): real-browser tests in CI.** The `browser` job in
+    `.github/workflows/gates.yml` runs `pnpm test:browser` on `windows-latest` with the
+    installed Chrome, on each pull request and push to `main`. Locally it is still
+    `pnpm test:browser`. Originally decided 2026-12-27: needed before the first release
+    with the browser, as a job with Chrome on the runner, for each pull request or
+    nightly.
 45. **Resolved (2026-12-27): saying yes to a page's question.** The dialog comes to the
     agent with its kind, message and an id. The agent answers with its next call, which
     only counts for that dialog and a state that saw it. Without an answer it is Cancel:
