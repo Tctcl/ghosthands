@@ -446,7 +446,7 @@ describe("restoring and user input", () => {
 });
 
 describe("Firefox page requests and agent cursor", () => {
-  it("injects page.js in all frames and asks the top frame, answering with its result", async () => {
+  it("puts page.js in the top frame only when nobody answers there, and asks that frame, answering with its result", async () => {
     const harness = makeHarness({
       browserKind: "firefox",
       browserOptions: { withDebugger: false, withTabGroups: false },
@@ -458,7 +458,12 @@ describe("Firefox page requests and agent cursor", () => {
     expect(harness.browser.tabGroups.has(1)).toBe(false);
     expect(harness.browser.badges.get(1)).toBe("on");
 
+    const asked: unknown[] = [];
     harness.browser.onSendMessage = (_tabId, message, _options) => {
+      if (!isRecord(message) || !isRecord(message.ghosthands)) return { ok: true, result: null };
+      if (!harness.browser.scriptCalls.some((call) => call.injection.files.includes("page.js"))) return undefined;
+      asked.push(message.ghosthands.do);
+      if (message.ghosthands.do === "click") return undefined;
       if (isRecord(message) && isRecord(message.ghosthands) && message.ghosthands.do === "look") {
         return { ok: true, result: { document: "d1", changes: 0, loading: false, title: "Example", nodes: [] } };
       }
@@ -470,7 +475,7 @@ describe("Firefox page requests and agent cursor", () => {
     const looked = await sendRequest(harness, { kind: "page", id: 30, tab: 1, ask: { do: "look" } });
     expect(looked.kind).toBe("answer");
     expect(looked.result).toMatchObject({ document: "d1", nodes: [] });
-    expect(harness.browser.scriptCalls.some((call) => call.injection.files.includes("page.js") && call.injection.target.allFrames === true)).toBe(true);
+    expect(harness.browser.scriptCalls.some((call) => call.injection.files.includes("page.js") && call.injection.target.frameIds?.join() === "0" && call.injection.injectImmediately === true)).toBe(true);
     const pageMessage = harness.browser.sentTabMessages.find(
       (entry) => isRecord(entry.message) && "ghosthands" in entry.message,
     );
@@ -480,6 +485,13 @@ describe("Firefox page requests and agent cursor", () => {
     const stale = await sendRequest(harness, { kind: "page", id: 31, tab: 1, ask: { do: "state" } });
     expect(stale.kind).toBe("error");
     expect(stale).toMatchObject({ message: "gone", stale: true });
+    expect(harness.browser.scriptCalls.filter((call) => call.injection.files.includes("page.js"))).toHaveLength(1);
+
+    // Nobody knows whether a click without an answer ran, so it is never sent again.
+    asked.length = 0;
+    const click = await sendRequest(harness, { kind: "page", id: 32, tab: 1, ask: { do: "click", document: "d1", key: 1, role: "button", name: "Go" } });
+    expect(click).toMatchObject({ kind: "error", lost: true });
+    expect(asked).toEqual(["state", "click"]);
 
     const chromeHarness = makeHarness();
     chromeHarness.browser.addTab({ id: 1, url: "https://example.com/", title: "Example", active: true });

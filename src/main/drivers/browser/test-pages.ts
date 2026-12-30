@@ -26,8 +26,8 @@ const shop = (port: number): string => `<!doctype html><title>Shop</title>
 <button id="far" onclick="this.textContent='Reached'">Far down</button>
 <iframe src="http://localhost:${port}/frame" width="300" height="80"></iframe>`;
 
-/** Ads that never stop changing, as on big shops. */
-const ADS = `<div id="ads"></div><script>setInterval(()=>{ads.innerHTML='<a href="#">Ad '+Date.now()+'</a>'},25)</script>`;
+/** Ads that never stop changing and one that takes long to come, as on big shops. */
+const ADS = `<div id="ads"></div><iframe src="/slow-ad" title="Ad"></iframe><script>setInterval(()=>{ads.innerHTML='<a href="#">Ad '+Date.now()+'</a>'},25)</script>`;
 
 const PAGES: Record<string, string> = {
   "/busy": `<!doctype html><title>Busy shop</title>${ADS}<form action="/busy-found"><label>Search <input type="search" name="q"></label><button>Go</button></form>`,
@@ -128,6 +128,11 @@ export async function startPages(): Promise<void> {
   server = createServer((request, response) => {
     const name = request.url ?? "/";
     asked.push(request.headers.host ?? "");
+    if (name === "/slow-ad") {
+      const timer = setTimeout(() => response.writeHead(200, { "content-type": "text/html" }).end("Ad"), 3_000);
+      response.on("close", () => clearTimeout(timer));
+      return;
+    }
     if (request.method === "POST" && name.startsWith("/api")) {
       void readBody(request);
       response.writeHead(204).end();

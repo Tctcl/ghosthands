@@ -172,6 +172,26 @@ describe.skipIf(FIREFOX === undefined)("the extension in Firefox", () => {
     await until(() => handed().length === 0);
   });
 
+  it("keeps the agent's cursor on every page until the agent is done", async () => {
+    const { tab, context } = await handOver(page("/form"));
+    const cursors = async (): Promise<number> => {
+      const { result } = await bidi<{ result: { value: number } }>("script.evaluate", {
+        expression: "document.querySelectorAll(':root > [popover=manual][aria-hidden=true]').length", target: { context }, awaitPromise: false,
+      });
+      return result.value;
+    };
+    await served.link.list()[0]?.ask({ kind: "cursor", tab, at: { x: 50, y: 60 }, label: "anna", color: "#7cf2c4" });
+    await until(async () => (await cursors()) === 1);
+    for (const name of ["/busy", "/shop/1"]) {
+      await bidi("browsingContext.navigate", { context, url: page(name), wait: "interactive" });
+      await until(async () => (await cursors()) === 1, 1_000);
+    }
+    await ask({ ghosthandsPopup: "takeBack", tabId: tab });
+    expect(await cursors()).toBe(1);
+    await until(async () => (await cursors()) === 0, 2_000);
+    await until(() => handed().length === 0);
+  });
+
   it("goes through a shop in one call by name, however busy its pages are", async () => {
     driver.choose("browser-1", { own: "firefox", handed: false });
     const session = await driver.open("browser-1", "start");

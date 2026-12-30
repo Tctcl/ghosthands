@@ -23,8 +23,10 @@ export function handoverRefusal(address: string | undefined): string | undefined
 }
 
 /** A blank tab that Ghosthands itself opened may start at about:blank before the app navigates it. */
+export const isEmptyPage = (address: string | undefined): boolean => address === undefined || address === "" || address === "about:blank";
+
 export function handedTabRefusal(address: string | undefined, openedByAgent: boolean): string | undefined {
-  if (openedByAgent && (address === undefined || address === "" || address === "about:blank")) return undefined;
+  if (openedByAgent && isEmptyPage(address)) return undefined;
   return handoverRefusal(address);
 }
 

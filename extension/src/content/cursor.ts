@@ -33,6 +33,7 @@ interface CursorState {
 }
 
 let state: CursorState | undefined;
+let leaving: ReturnType<typeof setTimeout> | undefined;
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 const DEFAULT_COLOR = AGENT_COLORS[0];
@@ -229,6 +230,7 @@ function createState(): CursorState {
 
 function ensureState(): CursorState {
   if (state !== undefined && state.host.isConnected) return state;
+  const place = { x: state?.x, y: state?.y };
   if (state !== undefined) {
     try {
       state.host.remove();
@@ -237,32 +239,50 @@ function ensureState(): CursorState {
     }
   }
   state = createState();
+  Object.assign(state, place);
   return state;
 }
 
-export function applyCursor(at: CursorPlace, labelText: string, colorValue: string, look?: CursorLook): void {
+/** Where the cursor is on the screen right now, also in the middle of a move. */
+function whereNow({ cursor, x, y }: CursorState): CursorPlace | undefined {
+  if (x === undefined || y === undefined) return undefined;
+  try {
+    const { e, f } = new DOMMatrixReadOnly(getComputedStyle(cursor).transform);
+    return { x: e, y: f };
+  } catch {
+    return { x, y };
+  }
+}
+
+function glide({ cursor }: CursorState, from: CursorPlace, to: CursorPlace): void {
+  for (const animation of cursor.getAnimations?.() ?? []) animation.cancel();
+  const transform = `translate(${to.x}px, ${to.y}px)`;
+  cursor.style.transform = transform;
+  const distance = Math.hypot(to.x - from.x, to.y - from.y);
+  if (distance < 1 || reducedMotion() || typeof cursor.animate !== "function") return;
+  // Most of the way is done early, so the cursor is there when the click happens.
+  cursor.animate([{ transform: `translate(${from.x}px, ${from.y}px)` }, { transform }], {
+    duration: Math.round(Math.min(420, 180 + distance * 0.3)),
+    easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+  });
+}
+
+const below = (x: number): CursorPlace => ({ x, y: (globalThis.innerHeight ?? 800) + 60 });
+
+/** With `still` the cursor is put back on a new page of the same tab, where it was on the one before. */
+export function applyCursor(at: CursorPlace, labelText: string, colorValue: string, look?: CursorLook, still = false): void {
+  if (still && state !== undefined && state.host.isConnected && leaving === undefined) return;
+  clearTimeout(leaving);
+  leaving = undefined;
   const current = ensureState();
   const color = safeColor(colorValue);
   const wanted: CursorLook = { hat: look?.hat ?? "none", face: look?.face ?? "normal" };
   if (current.color !== color || current.face !== wanted.face || current.hat !== wanted.hat) {
     drawMark(current, color, wanted);
   }
-  const from = current.x === undefined || current.y === undefined ? undefined : { x: current.x, y: current.y };
-  const transform = `translate(${at.x}px, ${at.y}px)`;
-  for (const animation of current.cursor.getAnimations?.() ?? []) animation.cancel();
-  current.cursor.style.transform = transform;
-  if (from !== undefined && !reducedMotion() && typeof current.cursor.animate === "function") {
-    const distance = Math.hypot(at.x - from.x, at.y - from.y);
-    if (distance >= 1) {
-      current.cursor.animate(
-        [
-          { transform: `translate(${from.x}px, ${from.y}px)` },
-          { transform },
-        ],
-        { duration: Math.round(Math.min(260, 110 + distance * 0.4)), easing: "cubic-bezier(0.4, 0, 0.2, 1)" },
-      );
-    }
-  }
+  // It comes in from the edge once, and then only ever moves.
+  const from = still ? at : (whereNow(current) ?? below(at.x));
+  glide(current, from, at);
   current.x = at.x;
   current.y = at.y;
   current.label.style.background = color;
@@ -272,7 +292,19 @@ export function applyCursor(at: CursorPlace, labelText: string, colorValue: stri
   current.label.style.display = text.length > 0 ? "block" : "none";
 }
 
+/** The agent is done: the cursor moves off the page. */
+export function leaveCursor(): void {
+  const from = state === undefined ? undefined : whereNow(state);
+  if (state === undefined || from === undefined || reducedMotion()) return clearCursor();
+  glide(state, from, below(from.x));
+  clearTimeout(leaving);
+  leaving = setTimeout(clearCursor, 420);
+}
+
+/** Gone at once, for a page that ends. */
 export function clearCursor(): void {
+  clearTimeout(leaving);
+  leaving = undefined;
   if (state === undefined) return;
   try {
     if (typeof state.host.hidePopover === "function") state.host.hidePopover();

@@ -12,7 +12,7 @@ import { webCrypto, type CryptoLike } from "./crypto.js";
 import { Link, type LinkStatus } from "./link.js";
 import type { SocketFactory } from "./socket.js";
 import { HANDED_IDS_KEY, OPENED_IDS_KEY } from "./storage-keys.js";
-import { handedTabRefusal, handoverRefusal, navigationRefusal } from "./validation.js";
+import { handedTabRefusal, isEmptyPage, handoverRefusal, navigationRefusal } from "./validation.js";
 
 export interface ActiveTabState {
   readonly tab: number;
@@ -91,6 +91,8 @@ export class Controller {
   private readonly onStateChanged: () => void;
   private readonly link: Link;
 
+  /** The cursor of each tab, to put it back when the page changes. */
+  private readonly cursors = new Map<number, Readonly<Record<string, unknown>>>();
   private readonly handed = new Set<number>();
   private readonly opened = new Set<number>();
   private readonly attached = new Set<number>();
@@ -256,6 +258,7 @@ export class Controller {
     this.busy.delete(tabId);
     this.quietUntil.delete(tabId);
     this.lastUserSent.delete(tabId);
+    this.cursors.delete(tabId);
     await this.persistHanded();
     if (options.detach) await this.detachTab(tabId);
     else this.attached.delete(tabId);
@@ -456,23 +459,36 @@ export class Controller {
     return result === undefined ? null : result;
   }
 
+  /** Answers with undefined, or not at all, where the page script isn't there yet. */
+  private askScript(tabId: number, ask: PageAsk): Promise<unknown> {
+    return this.api.tabs.sendMessage(tabId, { ghosthands: ask }, { frameId: 0 });
+  }
+
   private async requestPage(tabId: number, ask: PageAsk): Promise<unknown> {
     await this.requireHanded(tabId);
     if (this.browser !== "firefox") throw new RequestError("Page requests are only for Firefox. Use cdp instead.");
-    let response: unknown;
-    try {
-      await this.api.scripting.executeScript({ target: { tabId, allFrames: true }, files: [PAGE_FILE] });
-    } catch (error) {
-      throw new RequestError(`The page can't be read: ${errorMessage(error)}`);
+    const reads = ask.do === "look" || ask.do === "state";
+    let response = await this.askScript(tabId, reads ? ask : { do: "state" }).catch(() => undefined);
+    if (response === undefined) {
+      try {
+        // Only the page itself is asked. It reads the frames that belong to it.
+        await this.api.scripting.executeScript({ target: { tabId, frameIds: [0] }, files: [PAGE_FILE], injectImmediately: true });
+      } catch (error) {
+        throw new RequestError(`The page can't be read: ${errorMessage(error)}`);
+      }
+      void this.restoreCursor(tabId);
     }
-    try {
-      response = await this.api.tabs.sendMessage(tabId, { ghosthands: ask }, { frameId: 0 });
-    } catch (error) {
-      // The page may have gone while it acted.
-      throw new RequestError(`The page script didn't answer: ${errorMessage(error)}`, true);
+    // An action is only ever sent once: nobody could tell whether the first one ran.
+    if (!reads || response === undefined) {
+      try {
+        response = await this.askScript(tabId, ask);
+      } catch (error) {
+        // The page may have gone while it acted.
+        throw new RequestError(`The page script didn't answer: ${errorMessage(error)}`, true);
+      }
     }
     if (!isRecord(response) || typeof response.ok !== "boolean") {
-      throw new RequestError("The page script didn't answer.");
+      throw new RequestError("The page script didn't answer.", !reads);
     }
     if (response.ok) return response.result === undefined ? null : response.result;
     if (response.stale === true) throw new RequestError(typeof response.message === "string" ? response.message : "The page changed.", false, true);
@@ -512,10 +528,13 @@ export class Controller {
     const message: Record<string, unknown> = { ghosthandsInternal: "cursor", label, color };
     if (at !== undefined) message.at = at;
     if (look !== undefined) message.look = look;
+    if (at === undefined) this.cursors.delete(tabId);
+    else this.cursors.set(tabId, message);
     try {
       await this.api.tabs.sendMessage(tabId, message, { frameId: 0 });
     } catch {
-      await this.injectContent(tabId);
+      // The page itself first, so nobody waits for its ads to see the cursor.
+      await this.injectCursor(tabId);
       await this.api.tabs.sendMessage(tabId, message, { frameId: 0 }).catch(() => undefined);
     }
     return null;
@@ -532,6 +551,7 @@ export class Controller {
         ? { kind: "event", tab: source.tabId, method, params: record }
         : { kind: "event", tab: source.tabId, method, params: record, sessionId };
     this.link.send(message);
+    if (method === "Page.frameNavigated" && sessionId === undefined && isRecord(record.frame) && record.frame.parentId === undefined) void this.restoreCursor(source.tabId);
   }
 
   async handleDebuggerDetach(source: { readonly tabId: number }, _reason: string): Promise<void> {
@@ -626,11 +646,14 @@ export class Controller {
     }
     const address = tab.url ?? tab.pendingUrl;
     const refusal = handedTabRefusal(address, this.opened.has(tabId));
-    if (refusal !== undefined) {
+    // Firefox shows an empty tab for a moment on the way to some pages. Where it really leads is known at the end.
+    const onItsWay = isEmptyPage(address) && changeInfo?.status !== "complete";
+    if (refusal !== undefined && !onItsWay) {
       await this.removeHandover(tabId, { detach: true, sendDetached: true, ungroup: true, clearCursor: true });
       await this.voidRefreshTabs(false);
       return;
     }
+    if (changeInfo?.status === "loading") void this.followCursor(tabId);
     if (changeInfo?.status === "complete" || changeInfo?.url !== undefined) {
       await this.injectContent(tabId);
     }
@@ -826,7 +849,33 @@ export class Controller {
     }
   }
 
+  private async injectCursor(tabId: number): Promise<void> {
+    await this.api.scripting.executeScript({ target: { tabId, frameIds: [0] }, files: [CONTENT_FILE], injectImmediately: true }).catch(() => undefined);
+  }
+
+  /** On a new page the cursor is there again before the page is drawn, in the place it had. */
+  private async restoreCursor(tabId: number): Promise<void> {
+    const message = this.cursors.get(tabId);
+    if (message === undefined) return;
+    const put = () => this.api.tabs.sendMessage(tabId, { ...message, still: true }, { frameId: 0 });
+    const there = await put().catch(() => undefined);
+    if (there !== undefined) return;
+    await this.injectCursor(tabId);
+    // The agent may have been done meanwhile, or gone on.
+    if (this.cursors.get(tabId) === message) await put().catch(() => undefined);
+  }
+
+  /** The browser says that a page is loading while the one before is still there, so this looks more than once. */
+  private async followCursor(tabId: number): Promise<void> {
+    for (const wait of [0, 40, 40, 80, 80, 160, 300, 600]) {
+      if (!this.cursors.has(tabId)) return;
+      if (wait > 0) await new Promise<void>((resolve) => void this.timers.setTimeout(resolve, wait));
+      await this.restoreCursor(tabId);
+    }
+  }
+
   private async clearCursor(tabId: number): Promise<void> {
+    this.cursors.delete(tabId);
     try {
       await this.api.tabs.sendMessage(tabId, { ghosthandsInternal: "cursor", clear: true }, { frameId: 0 });
     } catch {

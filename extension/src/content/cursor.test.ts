@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   CURSOR_FACE_SHAPES,
   CURSOR_HAT_SHAPES,
@@ -6,7 +6,7 @@ import {
   GHOST_SHAPES,
   ON_AGENT_COLOR,
 } from "../../../src/shared/cursor-shape.js";
-import { applyCursor, clearCursor } from "./cursor.js";
+import { applyCursor, clearCursor, leaveCursor } from "./cursor.js";
 
 class FakeStyle {
   readonly properties = new Map<string, string>();
@@ -262,24 +262,48 @@ describe("extension cursor", () => {
     applyCursor({ x: 10, y: 10 }, "agent-1", "#7cf2c4");
     const host = dom.document.documentElement.children[0];
     const cursor = host?.shadow?.children[1];
-    expect(cursor?.animations).toHaveLength(0);
-    applyCursor({ x: 110, y: 10 }, "agent-1", "#7cf2c4");
+    // It comes in from the lower edge once.
     expect(cursor?.animations).toHaveLength(1);
-    const glide = cursor?.animations[0];
+    expect(cursor?.animations[0]?.frames).toMatchObject([{ transform: expect.stringMatching(/^translate\(10px, \d{3,}px\)$/) }, { transform: "translate(10px, 10px)" }]);
+    applyCursor({ x: 110, y: 10 }, "agent-1", "#7cf2c4");
+    expect(cursor?.animations).toHaveLength(2);
+    const glide = cursor?.animations[1];
     expect(glide?.cancelled).toBe(false);
     expect(glide?.frames).toEqual([
       { transform: "translate(10px, 10px)" },
       { transform: "translate(110px, 10px)" },
     ]);
-    expect(glide?.options).toMatchObject({ duration: 150 });
+    expect(glide?.options).toMatchObject({ duration: 210 });
     expect(elementStyle(cursor ?? new FakeElement("div"), "transform")).toBe("translate(110px, 10px)");
 
     dom.setReduced(true);
     applyCursor({ x: 210, y: 10 }, "agent-1", "#7cf2c4");
     expect(glide?.cancelled).toBe(true);
-    expect(cursor?.animations).toHaveLength(1);
+    expect(cursor?.animations).toHaveLength(2);
     expect(elementStyle(cursor ?? new FakeElement("div"), "transform")).toBe("translate(210px, 10px)");
     expect(host?.shadow?.children[0]?.textContent).toContain(".ghosthands-mark, .ghosthands-mark .blink { animation: none; }");
+  });
+
+  it("is put back on a new page without moving, and never over a newer place", () => {
+    applyCursor({ x: 40, y: 50 }, "agent-1", "#7cf2c4", undefined, true);
+    const cursor = dom.document.documentElement.children[0]?.shadow?.children[1];
+    expect(cursor?.animations).toHaveLength(0);
+    expect(elementStyle(cursor ?? new FakeElement("div"), "transform")).toBe("translate(40px, 50px)");
+    applyCursor({ x: 90, y: 50 }, "agent-1", "#7cf2c4");
+    applyCursor({ x: 40, y: 50 }, "agent-1", "#7cf2c4", undefined, true);
+    expect(elementStyle(cursor ?? new FakeElement("div"), "transform")).toBe("translate(90px, 50px)");
+  });
+
+  it("moves off the page when the agent is done, then goes away", () => {
+    vi.useFakeTimers();
+    applyCursor({ x: 10, y: 10 }, "agent-1", "#7cf2c4");
+    const host = dom.document.documentElement.children[0];
+    leaveCursor();
+    expect(host?.isConnected).toBe(true);
+    expect(host?.shadow?.children[1]?.animations).toHaveLength(2);
+    vi.advanceTimersByTime(500);
+    expect(host?.isConnected).toBe(false);
+    vi.useRealTimers();
   });
 
   it("removes the host when cleared", () => {
