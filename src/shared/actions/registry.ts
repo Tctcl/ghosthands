@@ -46,6 +46,7 @@ import {
   openRoomInputSchema,
   openSettingsInputSchema,
   openUriInputSchema,
+  phoneActInputSchema,
   pullFolderSchema,
   qrPairSchema,
   readFileInputSchema,
@@ -379,6 +380,18 @@ export const ALL_ACTIONS = [
     modes: ALL_MODES,
     needsUserClick: false,
     http: { method: "POST", path: "/api/v1/tap-element" },
+  }),
+  action({
+    id: "phone_act",
+    title: "Act on the phone",
+    description:
+      "Does 1 to 20 steps in one call: click, fill, type, press, scroll, open, wait_for. Put every step you can see in one call; tap_element is for a single tap. Stops at the first failure.",
+    input: phoneActInputSchema,
+    output: "{ device: Device, steps: PhoneActStepResult[], notRun: number, ui_tree: string, width: number, height: number, elements: UiTreeElement[] }",
+    permission: "control",
+    modes: ALL_MODES,
+    needsUserClick: false,
+    http: { method: "POST", path: "/api/v1/phone-act" },
   }),
   action({
     id: "long_press",

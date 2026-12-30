@@ -195,7 +195,8 @@ import { MacroRunner, macroTreeIsUsersOwn, snapshotMacroTree, type MacroLibrary 
 import type { MacroRuns } from "../macros/runs.js";
 import { macroMaker, withChangedBy } from "../macros/maker.js";
 import type { MacroStore } from "../macros/store.js";
-import { MacroStepError, type MacroActor, type MacroDevice } from "../macros/device.js";
+import { MacroStepError, type MacroActor, type MacroDevice, type MacroElement } from "../macros/device.js";
+import { phoneActKey, runPhoneAct, type PhoneActDone, type PhoneActStepResult } from "../macros/phone-act.js";
 import {
   asMacroStepError,
   createPhoneDevice,
@@ -203,6 +204,7 @@ import {
   type PhoneMacroScreen,
 } from "../macros/phone-device.js";
 import type { AppNames } from "../../shared/app-names.js";
+import type { PhoneActAction } from "../../shared/actions/schemas.js";
 import { normalizedFromPoint, type MacroTrail, type TrailDevice } from "../macros/trail.js";
 import { nodeName, nodeRole } from "../drivers/android/nodes.js";
 import type { Recognition } from "../recognition/service.js";
@@ -371,6 +373,90 @@ function assertMainScreen(display: string, what: string): void {
   throw new AgentError(`${what} can only open on the main screen. Leave out display and room, or open the app in the room with launch_app.`);
 }
 
+/** An address from phone_act's open, with a lowercase scheme. Undefined when it is an app name or package. */
+function phoneOpenAddress(what: string): string | undefined {
+  const text = what.trim();
+  if (/^[a-z][a-z0-9+.-]*:/i.test(text)) {
+    return text.replace(/^([A-Za-z][A-Za-z0-9+.-]*):/, (_whole, scheme: string) => `${scheme.toLowerCase()}:`);
+  }
+  if (/^www\./i.test(text)) return `https://${text}`;
+  return undefined;
+}
+
+function phoneActOpenTarget(action: Extract<PhoneActAction, { do: "open" }>): string | undefined {
+  return action.what ?? action.app ?? action.address;
+}
+
+/** Why a phone_act step can't be recorded as part of a remembered way, or undefined when it can. */
+function phoneActWayProblem(action: PhoneActAction): string | undefined {
+  switch (action.do) {
+    case "click":
+      if (action.how === "long") return "It long-pressed an element, which a remembered way can't replay.";
+      if (action.how === "double") return "It double-tapped an element, which a remembered way can't replay.";
+      return undefined;
+    case "fill":
+      return "It filled a text field, which a remembered way can't replay.";
+    case "type":
+      return undefined;
+    case "scroll":
+      return "It scrolled the screen, which a remembered way can't replay.";
+    case "press": {
+      const key = phoneActKey(action.key);
+      return key === "back" || key === "enter" ? undefined : "It pressed a key that a remembered way can't replay.";
+    }
+    case "open": {
+      const value = phoneActOpenTarget(action);
+      return value !== undefined && phoneOpenAddress(value) !== undefined
+        ? "It opened a link, which a remembered way can't replay."
+        : undefined;
+    }
+    case "wait_for":
+      return "It waited for text, which a remembered way can't replay.";
+  }
+}
+
+function phoneActElementWords(element: MacroElement | undefined): string {
+  if (element === undefined) return "the screen";
+  const role = element.role.trim();
+  const name = element.name.trim();
+  if (name !== "") return role === "" ? JSON.stringify(name) : `the ${role} ${JSON.stringify(name)}`;
+  return role === "" ? "the screen" : `the ${role}`;
+}
+
+function phoneActStepWords(
+  action: PhoneActAction,
+  outcome: PhoneActStepResult["outcome"],
+  done: PhoneActDone | undefined,
+): string {
+  const characters = (text: string): number => [...text].length;
+  switch (action.do) {
+    case "click":
+      if (outcome !== "done") return "tapping failed";
+      return `tapped ${phoneActElementWords(done?.element)}`;
+    case "fill": {
+      const count = characters(action.text);
+      if (outcome !== "done") return `typing failed after ${count} characters`;
+      return `typed ${count} characters in ${phoneActElementWords(done?.element)}`;
+    }
+    case "type": {
+      const count = characters(action.text);
+      return outcome === "done" ? `typed ${count} characters` : `typing failed after ${count} characters`;
+    }
+    case "press": {
+      const key = phoneActKey(action.key);
+      return outcome === "done" ? `pressed ${key}` : `pressing ${key} failed`;
+    }
+    case "scroll":
+      return outcome === "done" ? `scrolled ${action.direction} a page` : "scrolling failed";
+    case "open": {
+      const value = phoneActOpenTarget(action) ?? "an app";
+      return outcome === "done" ? `opened ${value}` : "opening failed";
+    }
+    case "wait_for":
+      return outcome === "done" ? "waited for text" : "waiting for text failed";
+  }
+}
+
 /** One useful element of the latest ui_tree, with its centre in screenshot coordinates. */
 export type { UiTreeElement };
 
@@ -447,6 +533,16 @@ export interface GameProfileSummary {
   readonly package: string;
   readonly orientation?: string;
   readonly controls: readonly { readonly id: string; readonly label: string; readonly kind: GameControlKind }[];
+}
+
+export interface PhoneActResult {
+  readonly device: Device;
+  readonly steps: readonly PhoneActStepResult[];
+  readonly notRun: number;
+  readonly ui_tree: string;
+  readonly width: number;
+  readonly height: number;
+  readonly elements: readonly UiTreeElement[];
 }
 
 export interface CameraStatusResult {
@@ -862,6 +958,8 @@ export function summarize(tool: string, args: Readonly<Record<string, unknown>>)
       return `tapped at ${pointText(args["x"], args["y"])}`;
     case "tap_element":
       return typeof args["index"] === "number" ? `tapped element ${String(args["index"])}` : "tapped an element";
+    case "phone_act":
+      return `did ${String(args["actions"] ?? 0)} actions in one call`;
     case "install_apk":
       return `installed ${String(args["apk"] ?? "an APK")}`;
     case "clear_app_data":
@@ -7502,6 +7600,80 @@ export class AgentHub {
     );
   }
 
+  /** Types into the focused field, learns the way and remembers the focused field for the trail. */
+  private async typePhoneText(
+    agent: AgentSession,
+    device: Device,
+    display: string,
+    text: string,
+    options: {
+      readonly recordTrail?: boolean | undefined;
+      readonly recordWay?: boolean | undefined;
+      readonly cursorLabel?: string | undefined;
+    } = {},
+  ): Promise<void> {
+    const learning = options.recordWay !== false && this.wayRecorder?.isLearning(agent.id, device.serial) === true;
+    const wantTrail = options.recordTrail !== false && this.macroTrail !== undefined && agent.id !== "user";
+    let password = false;
+    let field: WayField | undefined;
+    let checked = false;
+    let trailField: string | undefined;
+    let trailSecret = false;
+    let trailKnown = false;
+    const session = this.androidSession(device.serial, display);
+    await session.typeFocused(text, {
+      ...this.androidHooks(agent, device, display, {
+        ...(options.cursorLabel === undefined ? {} : { label: options.cursorLabel }),
+        afterType: () => {
+          if (!learning || display !== MAIN_DISPLAY) return;
+          if (!checked) {
+            this.wayRecorder?.markUnlearnable(agent.id, device.serial, "A typed text couldn't be checked on the screen.");
+          } else {
+            this.wayRecorder?.recordType(agent.id, device.serial, text, { password, field });
+          }
+        },
+      }),
+      prepare: async () => {
+        if (learning || wantTrail) {
+          if (display !== MAIN_DISPLAY) {
+            if (learning) {
+              this.wayRecorder?.markUnlearnable(agent.id, device.serial, "It acted on another screen while a way was being learned.");
+            }
+          } else {
+            const screen = await this.screenNow(device.serial, display);
+            if (screen !== undefined) {
+              const focused = focusedEditField(screen.nodes);
+              if (learning) {
+                password = focused?.password === true;
+                field = focused?.field;
+                checked = true;
+              }
+              if (wantTrail && focused !== undefined) {
+                trailField = nodeName(focused.node);
+                trailSecret = focused.password;
+                trailKnown = true;
+              }
+            }
+          }
+        }
+        await this.ensureShotSize(device.serial, display);
+      },
+    });
+    if (wantTrail) {
+      const scope = phoneScopeOf(this.lastTrees.get(screenKey(device.serial, display))?.nodes);
+      this.macroTrail?.record({
+        type: "type",
+        device: this.phoneDevice(device.serial, display, scope),
+        source: "agent",
+        agentId: agent.id,
+        text,
+        known: trailKnown,
+        ...(trailSecret ? { secret: true } : {}),
+        ...(trailField === undefined ? {} : { field: trailField }),
+      });
+    }
+  }
+
   async typeText(agent: AgentSession, serial: string | undefined, text: string, display?: string): Promise<Device> {
     return this.act(
       agent,
@@ -7510,61 +7682,7 @@ export class AgentHub {
       "type_text",
       { text },
       async (device, activeDisplay) => {
-        const learning = this.wayRecorder?.isLearning(agent.id, device.serial) === true;
-        const wantTrail = this.macroTrail !== undefined && agent.id !== "user";
-        let password = false;
-        let field: WayField | undefined;
-        let checked = false;
-        let trailField: string | undefined;
-        let trailSecret = false;
-        const session = this.androidSession(device.serial, activeDisplay);
-        await session.typeFocused(text, {
-          ...this.androidHooks(agent, device, activeDisplay, {
-            afterType: () => {
-              if (!learning || activeDisplay !== MAIN_DISPLAY) return;
-              if (!checked) {
-                this.wayRecorder?.markUnlearnable(agent.id, device.serial, "A typed text couldn't be checked on the screen.");
-              } else {
-                this.wayRecorder?.recordType(agent.id, device.serial, text, { password, field });
-              }
-            },
-          }),
-          prepare: async () => {
-            if (learning || wantTrail) {
-              if (activeDisplay !== MAIN_DISPLAY) {
-                if (learning) this.wayRecorder?.markUnlearnable(agent.id, device.serial, "It acted on another screen while a way was being learned.");
-              } else {
-                const screen = await this.screenNow(device.serial, activeDisplay);
-                if (screen !== undefined) {
-                  const focused = focusedEditField(screen.nodes);
-                  if (learning) {
-                    password = focused?.password === true;
-                    field = focused?.field;
-                    checked = true;
-                  }
-                  if (wantTrail && focused !== undefined) {
-                    trailField = nodeName(focused.node);
-                    trailSecret = focused.password;
-                  }
-                }
-              }
-            }
-            await this.ensureShotSize(device.serial, activeDisplay);
-          },
-        });
-        if (wantTrail) {
-          const scope = phoneScopeOf(this.lastTrees.get(screenKey(device.serial, activeDisplay))?.nodes);
-          this.macroTrail?.record({
-            type: "type",
-            device: this.phoneDevice(device.serial, activeDisplay, scope),
-            source: "agent",
-            agentId: agent.id,
-            text,
-            known: true,
-            ...(trailSecret ? { secret: true } : {}),
-            ...(trailField === undefined ? {} : { field: trailField }),
-          });
-        }
+        await this.typePhoneText(agent, device, activeDisplay, text);
         return device;
       },
       display === undefined ? undefined : { display },
@@ -7682,6 +7800,30 @@ export class AgentHub {
     );
   }
 
+  /** Opens an address on the main screen, for open_uri, phone_act and macros. */
+  private async openUriOn(
+    agent: AgentSession,
+    device: Device,
+    display: string,
+    uri: string,
+    label: string = uri,
+  ): Promise<void> {
+    assertMainScreen(display, "Links");
+    await this.ensureShotSize(device.serial, display);
+    this.cursor(agent, device, display, "launch", [], 0, label);
+    await this.deps.runAdb([
+      "-s",
+      device.serial,
+      "shell",
+      "am",
+      "start",
+      "-a",
+      "android.intent.action.VIEW",
+      "-d",
+      quoteForDeviceShell(uri),
+    ]);
+  }
+
   async openUri(agent: AgentSession, serial: string | undefined, uri: string, display?: string): Promise<Device> {
     if (!uriSchema.safeParse(uri).success) {
       throw new AgentError("That is not a valid URI. Use a lowercase scheme such as https://example.com, with no spaces or quotes.");
@@ -7693,20 +7835,7 @@ export class AgentHub {
       "open_uri",
       { uri },
       async (device, activeDisplay) => {
-        assertMainScreen(activeDisplay, "Links");
-        await this.ensureShotSize(device.serial, activeDisplay);
-        this.cursor(agent, device, activeDisplay, "launch", [], 0, uri);
-        await this.deps.runAdb([
-          "-s",
-          device.serial,
-          "shell",
-          "am",
-          "start",
-          "-a",
-          "android.intent.action.VIEW",
-          "-d",
-          quoteForDeviceShell(uri),
-        ]);
+        await this.openUriOn(agent, device, activeDisplay, uri);
         return device;
       },
       display === undefined ? undefined : { display },
@@ -7741,6 +7870,152 @@ export class AgentHub {
         return device;
       },
       display === undefined ? undefined : { display },
+    );
+  }
+
+  /** Runs up to 20 phone actions in order through the phone macro device. */
+  async phoneAct(
+    agent: AgentSession,
+    serial: string | undefined,
+    actions: readonly PhoneActAction[],
+    display?: string,
+  ): Promise<PhoneActResult> {
+    const details = new Map<number, PhoneActDone>();
+    return this.act(
+      agent,
+      serial,
+      "control",
+      "phone_act",
+      { actions: actions.length },
+      async (device, activeDisplay) => {
+        const listed = this.uiElements.get(elementKey(agent.id, device.serial, activeDisplay));
+        const phone = this.phoneDeviceFor(agent, device, activeDisplay, undefined, false, true);
+        await this.lockFor(device.serial, activeDisplay).run(async () => {
+          if (this.isRunning(device.serial, activeDisplay)) {
+            await this.openIfNotVisible(device.serial, activeDisplay);
+          }
+          await this.wakeIfAsleep(device.serial, activeDisplay);
+          await this.ensureShotSize(device.serial, activeDisplay);
+          this.wayRecorder?.onControlInput(device.serial, agent.id, "phone_act");
+        });
+        if (this.wayRecorder?.isLearning(agent.id, device.serial) === true) {
+          for (const action of actions) {
+            const problem = phoneActWayProblem(action);
+            if (problem !== undefined) {
+              this.wayRecorder.markUnlearnable(agent.id, device.serial, problem);
+              break;
+            }
+          }
+        }
+        const trail = this.macroTrail;
+        const recordStep = (done: PhoneActDone): void => {
+          details.set(done.index, done);
+          if (trail === undefined || agent.id === "user") return;
+          const scope = done.scope ?? phoneScopeOf(this.lastTrees.get(screenKey(device.serial, activeDisplay))?.nodes);
+          const trailDevice = this.phoneDevice(device.serial, activeDisplay, scope);
+          const base = { device: trailDevice, source: "agent" as const, agentId: agent.id };
+          const { action, element } = done;
+          const target =
+            element === undefined
+              ? undefined
+              : {
+                  ...(element.role === "" ? {} : { role: element.role }),
+                  ...(element.name === "" ? {} : { name: element.name }),
+                };
+          const namedTarget =
+            target !== undefined && (target.role !== undefined || target.name !== undefined) ? target : undefined;
+          switch (action.do) {
+            case "click":
+              trail.record({
+                ...base,
+                type: "tap",
+                ...(namedTarget === undefined ? {} : { target: namedTarget }),
+                ...(element?.at === undefined ? {} : { position: element.at }),
+                ...(action.how === undefined ? {} : { how: action.how }),
+              });
+              return;
+            case "fill":
+              if (namedTarget === undefined) {
+                trail.leaveOut(trailDevice, "Typing into something without a name was left out.", {
+                  source: "agent",
+                  agentId: agent.id,
+                });
+                return;
+              }
+              trail.record({
+                ...base,
+                type: "fill",
+                target: namedTarget,
+                text: action.text,
+                known: true,
+                ...(element?.secret === true ? { secret: true } : {}),
+                ...(element?.name === undefined || element.name === "" ? {} : { field: element.name }),
+              });
+              return;
+            case "type":
+              return;
+            case "press":
+              trail.record({ ...base, type: "press", key: phoneActKey(action.key) });
+              return;
+            case "scroll":
+              trail.record({ ...base, type: "scroll", direction: action.direction, amount: 1 });
+              return;
+            case "open": {
+              const value = phoneActOpenTarget(action);
+              if (value !== undefined) trail.record({ ...base, type: "open", address: value });
+              return;
+            }
+            case "wait_for":
+              trail.record({
+                ...base,
+                type: "wait_for",
+                text: action.text,
+                timeoutMs: action.timeoutMs ?? 10_000,
+              });
+              return;
+          }
+        };
+        const outcome = await runPhoneAct(phone, actions, {
+          ...(listed === undefined ? {} : { listed }),
+          now: () => this.now().getTime(),
+          sleep: (ms) => this.sleep(ms),
+          onDone: recordStep,
+        });
+        let tree: AndroidTree | undefined;
+        try {
+          tree = await this.lockFor(device.serial, activeDisplay).run(() =>
+            this.androidSession(device.serial, activeDisplay).readTree(),
+          );
+        } catch {
+          tree = undefined;
+        }
+        if (tree !== undefined) {
+          this.uiElements.set(elementKey(agent.id, device.serial, activeDisplay), tree.elements);
+        }
+        const size = tree?.size ?? this.sizeOf(device.serial, activeDisplay) ?? { width: 0, height: 0 };
+        return {
+          device,
+          steps: outcome.steps,
+          notRun: outcome.notRun,
+          ui_tree: tree?.text ?? "The screen's elements could not be read.",
+          width: size.width,
+          height: size.height,
+          elements: tree?.elements ?? [],
+        };
+      },
+      {
+        ok: (result) => result.notRun === 0 && result.steps.every((step) => step.outcome === "done"),
+        summary: (result) => {
+          const phrases = result.steps.flatMap((step, index) => {
+            const action = actions[index];
+            if (action === undefined) return [];
+            return [phoneActStepWords(action, step.outcome, details.get(index))];
+          });
+          return phrases.length === 0 ? "did nothing on the phone" : phrases.join(", ");
+        },
+        locksItself: true,
+        ...(display === undefined ? {} : { display }),
+      },
     );
   }
 
@@ -8089,7 +8364,7 @@ export class AgentHub {
     agent: AgentSession,
     device: Device,
     display: string,
-    label: string,
+    label: string | undefined,
     riskAllowed: boolean,
     perActionLock: boolean,
   ): MacroDevice {
@@ -8137,7 +8412,7 @@ export class AgentHub {
     agent: AgentSession,
     device: Device,
     display: string,
-    label: string,
+    label: string | undefined,
     riskAllowed: boolean,
     perActionLock: boolean,
   ): PhoneMacroBridge {
@@ -8147,17 +8422,24 @@ export class AgentHub {
     /** Agents are held back by the control rules. The user's own macro isn't, so it stops here. */
     const assertNotTakenOver = (): void => {
       if (agent.id === "user" && this.userInputs.get(device.serial) !== inputsBefore) {
-        throw new MacroStepError("You used this phone yourself, so the macro stopped.", false, true);
+        throw new MacroStepError("You used this phone yourself, so the macro stopped.", false, true, "held");
+      }
+    };
+    const checkReady = (): void => {
+      try {
+        this.assertNotPaused(agent);
+        this.assertAgentPhoneAllowed(agent, device.serial);
+        this.assertControlAvailable(agent, device);
+        assertNotTakenOver();
+      } catch (error) {
+        throw asMacroStepError(error, false, "held");
       }
     };
     const guarded = async <T>(signal: AbortSignal | undefined, work: () => Promise<T>): Promise<T> => {
       try {
-        if (signal?.aborted === true) throw new MacroStepError("Stopped.", false, true);
+        if (signal?.aborted === true) throw new MacroStepError("Stopped.", false, true, "held");
         const runWork = async (): Promise<T> => {
-          this.assertNotPaused(agent);
-          this.assertAgentPhoneAllowed(agent, device.serial);
-          this.assertControlAvailable(agent, device);
-          assertNotTakenOver();
+          checkReady();
           if (perActionLock) await this.ensureShotSize(device.serial, display);
           return work();
         };
@@ -8173,26 +8455,24 @@ export class AgentHub {
       display,
       name: displayName(device),
       check: (): void => {
-        try {
-          this.assertNotPaused(agent);
-          this.assertAgentPhoneAllowed(agent, device.serial);
-          this.assertControlAvailable(agent, device);
-          assertNotTakenOver();
-        } catch (error) {
-          throw asMacroStepError(error);
-        }
+        checkReady();
       },
       readScreen: (signal): Promise<PhoneMacroScreen | undefined> =>
         guarded(signal, async () => {
-          const read = await this.readScreen(device.serial, undefined, display);
-          if (read?.size === undefined) return undefined;
-          return { nodes: read.nodes, size: read.size };
+          try {
+            const tree = await this.androidSession(device.serial, display).readTree();
+            return { nodes: tree.nodes, size: tree.deviceSize, listed: tree.listed, shot: tree.size };
+          } catch {
+            return undefined;
+          }
         }),
       size: (): Size | undefined => this.sizeOf(device.serial, display),
       tap: (point, how, signal): Promise<void> =>
         guarded(signal, async () => {
           const p = this.normalizedToVideo(device.serial, display, point);
-          await this.askBeforeTap(agent, device, display, p, await this.quickScreen(device.serial, display));
+          const screen = await this.quickScreen(device.serial, display);
+          await this.askBeforeTap(agent, device, display, p, screen);
+          if (label === undefined) this.noteTapForWay(agent, device.serial, display, p, screen);
           if (how === "long") {
             const duration = 600;
             this.cursor(agent, device, display, "long_press", [p], duration, label);
@@ -8214,15 +8494,18 @@ export class AgentHub {
           this.cursor(agent, device, display, "swipe", [a, b], durationMs, label);
           await this.swipeOnScreen(agent, device, display, a, b, durationMs);
         }),
-      type: (text, signal): Promise<void> =>
+      type: (text, signal, options): Promise<void> =>
         guarded(signal, async () => {
-          this.cursor(agent, device, display, "text", [], 0, `${label}: typing ${[...text].length} characters`);
-          const session = this.androidSession(device.serial, display);
-          await session.typeFocused(text, this.androidHooks(agent, device, display, { cursor: false }));
+          const record = label === undefined && options?.fill !== true;
+          await this.typePhoneText(agent, device, display, text, {
+            recordTrail: record,
+            recordWay: record,
+            ...(label === undefined ? {} : { cursorLabel: `${label}: typing ${[...text].length} characters` }),
+          });
         }),
       clear: (signal): Promise<void> =>
         guarded(signal, async () => {
-          this.cursor(agent, device, display, "key", [], 0, `${label}: clear text`);
+          this.cursor(agent, device, display, "key", [], 0, label === undefined ? "clear text" : `${label}: clear text`);
           const session = this.androidSession(device.serial, display);
           await session.clearFocused(this.androidHooks(agent, device, display, { cursor: false }));
         }),
@@ -8237,33 +8520,108 @@ export class AgentHub {
               await this.quickScreen(device.serial, display),
             );
           }
-          this.cursor(agent, device, display, "key", [], 0, `${label}: ${keyStepLabel(key, modifiers)}`);
+          const learning = label === undefined && this.wayRecorder?.isLearning(agent.id, device.serial) === true;
+          let enterRisky = true;
+          if (learning && key === "enter") {
+            const screen = await this.screenNow(device.serial, display);
+            enterRisky = screen === undefined ? true : enterIsRisky(screen.nodes);
+          }
+          this.cursor(
+            agent,
+            device,
+            display,
+            "key",
+            [],
+            0,
+            label === undefined ? key : `${label}: ${keyStepLabel(key, modifiers)}`,
+          );
           this.assertGestureAllowed(agent, device);
           if (modifiers !== undefined && Object.values(modifiers).some((on) => on === true)) {
             this.sendInput(device.serial, display, { kind: "hidKey", key, modifiers });
           } else {
             this.sendInput(device.serial, display, { kind: "key", keycode: MACRO_KEY_CODES[key], ctrl: false });
           }
+          if (learning) {
+            if (key === "back") {
+              this.wayRecorder?.recordBack(agent.id, device.serial);
+            } else if (key === "enter") {
+              this.wayRecorder?.recordEnter(agent.id, device.serial, enterRisky);
+            } else {
+              this.wayRecorder?.markUnlearnable(agent.id, device.serial, "It pressed a key that a remembered way can't replay.");
+            }
+          }
         }),
-      scroll: (direction, amount, signal): Promise<void> =>
+      scroll: (direction, amount, signal, at): Promise<void> =>
         guarded(signal, async () => {
           const session = this.androidSession(device.serial, display);
           const scrollAmount: "page" | "small" = amount >= 0.75 ? "page" : "small";
           const times = amount > 1 ? Math.min(Math.round(amount), 20) : 1;
+          let point: Point | undefined;
+          if (at !== undefined) {
+            const video = this.sizeOf(device.serial, display);
+            if (video === undefined) throw new AgentError("The screen is not running. Try again once it is open.");
+            point = normalizedToPoint(at, shotSize(video, this.deps.screenshotMaxSide));
+          }
           for (let count = 0; count < times; count += 1) {
             await session.scroll(
               direction,
               scrollAmount,
-              undefined,
-              this.androidHooks(agent, device, display, { label: `${label}: scroll ${direction}` }),
+              point,
+              this.androidHooks(
+                agent,
+                device,
+                display,
+                label === undefined ? {} : { label: `${label}: scroll ${direction}` },
+              ),
             );
           }
         }),
       open: (what, signal): Promise<void> =>
         guarded(signal, async () => {
-          const packageName = await this.resolveAppPackage(what, device.serial);
+          const text = what.trim();
+          const withScheme = phoneOpenAddress(text);
+          if (withScheme !== undefined) {
+            if (!uriSchema.safeParse(withScheme).success) {
+              throw asMacroStepError(
+                new AgentError("That is not a valid address. Use one such as https://example.com, with no spaces or quotes."),
+                false,
+                "refused",
+              );
+            }
+            if (label === undefined) {
+              this.wayRecorder?.markUnlearnable(agent.id, device.serial, "It opened a link, which a remembered way can't replay.");
+            }
+            try {
+              await this.openUriOn(
+                agent,
+                device,
+                display,
+                withScheme,
+                label === undefined ? withScheme : `${label}: ${withScheme}`,
+              );
+            } catch (error) {
+              throw asMacroStepError(error, false, "refused");
+            }
+            return;
+          }
+          const packageName = await this.resolveAppPackage(text, device.serial);
           await this.ensureShotSize(device.serial, display);
-          this.cursor(agent, device, display, "launch", [], 0, `${label}: ${packageName}`);
+          if (label === undefined) {
+            if (display === MAIN_DISPLAY) {
+              this.wayRecorder?.launchedApp(agent.id, device.serial, packageName);
+            } else {
+              this.wayRecorder?.markUnlearnable(agent.id, device.serial, "It acted on another screen while a way was being learned.");
+            }
+          }
+          this.cursor(
+            agent,
+            device,
+            display,
+            "launch",
+            [],
+            0,
+            label === undefined ? packageName : `${label}: ${packageName}`,
+          );
           this.startAppOn(device.serial, display, packageName);
         }),
       speak: (text, signal): Promise<void> =>

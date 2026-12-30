@@ -71,8 +71,8 @@ Rechte werden pro Agent, pro Gerät und pro Fähigkeit erteilt. Die Fähigkeiten
 - **view** umfasst `screenshot`, `screen_state`, `ui_tree`, `find_element`, `wait_for_element`, `list_packages` und
   `logcat`.
 - **control** umfasst Eingaben, das Starten von Apps, `install_apk` und `clear_app_data`: `tap`, `tap_element`,
-  `long_press`, `swipe`, `scroll`, `type_text`, `clear_text`, `key`, `launch_app`, `open_uri`, `open_settings`,
-  `install_apk`, `clear_app_data` und `run_macro`. Control schließt view ein.
+  `phone_act`, `long_press`, `swipe`, `scroll`, `type_text`, `clear_text`, `key`, `launch_app`, `open_uri`,
+  `open_settings`, `install_apk`, `clear_app_data` und `run_macro`. Control schließt view ein.
 - **clipboard** umfasst `get_clipboard` und `set_clipboard` nur auf dem Handy. Die PC-Zwischenablage wird nie
   gelesen oder geändert.
 - **notifications** umfasst `list_notifications` und `wait_for_notification`. Ein Agent damit kann jede

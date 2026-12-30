@@ -42,6 +42,8 @@ import type {
   OpenUriRequest,
   PackagesQuery,
   PackagesResponse,
+  PhoneActRequest,
+  PhoneActResponse,
   PullFolderRequest,
   ReadFileQuery,
   ReadFileResponse,
@@ -820,6 +822,10 @@ export class Ghosthands {
 
   tapElement(request: TapElementRequest): Promise<ActionResult> {
     return this.postJson<ActionResult>("/api/v1/tap-element", request);
+  }
+
+  phoneAct(request: PhoneActRequest): Promise<PhoneActResponse> {
+    return this.postJson<PhoneActResponse>("/api/v1/phone-act", request);
   }
 
   longPress(request: LongPressRequest): Promise<ActionResult> {

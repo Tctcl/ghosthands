@@ -79,7 +79,7 @@ import {
   registerBrowserHelperTools,
   registerDesktopHelperTools,
 } from "./browser-helper-tools.js";
-import type { AgentHub, GameProfileSummary } from "../agents/hub.js";
+import type { AgentHub, GameProfileSummary, PhoneActResult } from "../agents/hub.js";
 import type { AgentSession } from "../agents/identity.js";
 import {
   describeFoundElement,
@@ -444,6 +444,22 @@ async function formatResult(
           ? `Tapped element ${index} on ${displayName(device)}.`
           : `Tapped the element matching ${describeSelector(selectorFromInput(input))} on ${displayName(device)}.`;
       return text(appendTree(message, tree));
+    }
+    case "phone_act": {
+      const acted = result as PhoneActResult;
+      const done = acted.steps.filter((step) => step.outcome === "done").length;
+      const total = acted.steps.length + acted.notRun;
+      const lines = [`${done} of ${total} done.`];
+      const bad = acted.steps.find((step) => step.outcome !== "done");
+      if (bad !== undefined) {
+        lines.push(`Action ${acted.steps.indexOf(bad) + 1} ${bad.outcome}: ${bad.message ?? "Look at the screen and try again."}`);
+      }
+      lines.push(`Elements on ${displayName(acted.device)} (${acted.width}x${acted.height}):`);
+      lines.push(acted.ui_tree);
+      const answer = text(lines.join("\n"));
+      return acted.steps.length === total && acted.steps.every((step) => step.outcome === "done")
+        ? answer
+        : { ...answer, isError: true };
     }
     case "long_press": {
       const device = (result as { device: Device }).device;

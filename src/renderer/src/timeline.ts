@@ -52,6 +52,7 @@ const TOOL_LABELS: Readonly<Record<string, string>> = {
   list_packages: "Listed installed apps",
   tap: "Tapped the screen",
   tap_element: "Tapped an element",
+  phone_act: "Used the phone",
   long_press: "Long-pressed the screen",
   swipe: "Swiped the screen",
   scroll: "Scrolled the screen",

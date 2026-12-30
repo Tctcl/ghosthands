@@ -6,6 +6,7 @@ import {
   type MacroKeyModifiers,
   type NormalizedPoint,
 } from "../../shared/macros.js";
+import type { ListedElement } from "../agents/listed.js";
 import { nodeRole } from "../drivers/android/nodes.js";
 import type { UiNode } from "../ui-tree.js";
 import {
@@ -14,12 +15,15 @@ import {
   type MacroElement,
   type MacroLook,
   type MacroSpecialStep,
+  type MacroStepReason,
 } from "./device.js";
 
 /** One screen read for the phone macro device, before it is turned into MacroElements. */
 export interface PhoneMacroScreen {
   readonly nodes: readonly UiNode[];
   readonly size: Size;
+  readonly listed?: readonly ListedElement[] | undefined;
+  readonly shot?: Size | undefined;
 }
 
 /**
@@ -36,10 +40,14 @@ export interface PhoneMacroBridge {
   size(): Size | undefined;
   tap(point: NormalizedPoint, how: "double" | "long" | undefined, signal: AbortSignal): Promise<void>;
   swipe(from: NormalizedPoint, to: NormalizedPoint, durationMs: number, signal: AbortSignal): Promise<void>;
-  type(text: string, signal: AbortSignal): Promise<void>;
+  type(
+    text: string,
+    signal: AbortSignal,
+    options?: { readonly fill?: boolean | undefined },
+  ): Promise<void>;
   clear(signal: AbortSignal): Promise<void>;
   press(key: MacroKey, modifiers: MacroKeyModifiers | undefined, signal: AbortSignal): Promise<void>;
-  scroll(direction: "up" | "down" | "left" | "right", amount: number, signal: AbortSignal): Promise<void>;
+  scroll(direction: "up" | "down" | "left" | "right", amount: number, signal: AbortSignal, at?: NormalizedPoint): Promise<void>;
   open(what: string, signal: AbortSignal): Promise<void>;
   speak(text: string, signal: AbortSignal): Promise<void>;
   playGame(packageName: string, moves: readonly GameMove[], signal: AbortSignal): Promise<void>;
@@ -59,6 +67,7 @@ function isMacroKey(key: string): key is MacroKey {
 export function asMacroStepError(
   error: unknown,
   sent: boolean | "maybe" = false,
+  reason?: MacroStepReason,
 ): MacroStepError {
   if (error instanceof MacroStepError) return error;
   const message = error instanceof Error ? error.message : String(error);
@@ -67,7 +76,7 @@ export function asMacroStepError(
       message,
     );
   const mayHaveSent = sent === "maybe" || /may or may not have worked|dropped during this/i.test(message);
-  return new MacroStepError(message, mayHaveSent ? "maybe" : sent, stops);
+  return new MacroStepError(message, mayHaveSent ? "maybe" : sent, stops, reason);
 }
 
 function candidateNode(node: UiNode, device: Size): boolean {
@@ -112,7 +121,7 @@ export function createPhoneDevice(bridge: PhoneMacroBridge): MacroDevice {
 
   function assertFresh(look: MacroLook, element: MacroElement): void {
     if (look.state !== currentState || !currentElements.has(element.ref)) {
-      throw new MacroStepError("The screen changed before this action. Look at it again.", false);
+      throw new MacroStepError("The screen changed before this action. Look at it again.", false, false, "stale");
     }
   }
 
@@ -132,7 +141,7 @@ export function createPhoneDevice(bridge: PhoneMacroBridge): MacroDevice {
   async function positionOf(look: MacroLook, element: MacroElement): Promise<NormalizedPoint> {
     assertFresh(look, element);
     const at = element.at;
-    if (at === undefined) throw new MacroStepError("This element has no position on the screen.", false);
+    if (at === undefined) throw new MacroStepError("This element has no position on the screen.", false, false, "stale");
     return at;
   }
 
@@ -144,7 +153,7 @@ export function createPhoneDevice(bridge: PhoneMacroBridge): MacroDevice {
     },
     async click(look, element, how, signal): Promise<void> {
       await call(signal, async () => {
-        if (how === "right") throw new MacroStepError("Phones have no right click.", false);
+        if (how === "right") throw new MacroStepError("Phones have no right click.", false, false, "refused");
         const at = await positionOf(look, element);
         await bridge.tap(at, how === "double" || how === "long" ? how : undefined, signal);
       });
@@ -155,25 +164,30 @@ export function createPhoneDevice(bridge: PhoneMacroBridge): MacroDevice {
         await bridge.tap(at, undefined, signal);
         try {
           await bridge.clear(signal);
-          await bridge.type(text, signal);
+          await bridge.type(text, signal, { fill: true });
         } catch (error) {
           throw asMacroStepError(error, "maybe");
         }
       });
     },
     async select(): Promise<void> {
-      throw new MacroStepError("Phones have no select step. Tap the list and then the entry.", false);
+      throw new MacroStepError("Phones have no select step. Tap the list and then the entry.", false, false, "refused");
     },
     async press(key, signal): Promise<void> {
       await call(signal, async () => {
         if (!isMacroKey(key)) {
-          throw new MacroStepError(`Phones don't know the key ${key}. Use one of: ${MACRO_KEYS.join(", ")}.`, false);
+          throw new MacroStepError(
+            `Phones don't know the key ${key}. Use one of: ${MACRO_KEYS.join(", ")}.`,
+            false,
+            false,
+            "failed",
+          );
         }
         await bridge.press(key, undefined, signal);
       });
     },
-    async scroll(direction, amount, signal): Promise<void> {
-      await call(signal, () => bridge.scroll(direction, amount, signal));
+    async scroll(direction, amount, signal, at): Promise<void> {
+      await call(signal, () => bridge.scroll(direction, amount, signal, at));
     },
     async open(what, signal): Promise<void> {
       await call(signal, () => bridge.open(what, signal));
@@ -233,7 +247,7 @@ export function createPhoneDevice(bridge: PhoneMacroBridge): MacroDevice {
     try {
       const screen = await bridge.readScreen(signal);
       if (screen === undefined) {
-        throw new MacroStepError("The screen's elements could not be read.", false);
+        throw new MacroStepError("The screen's elements could not be read.", false, false, "failed");
       }
       const elements: MacroElement[] = [];
       const byRef = new Map<number, MacroElement>();
@@ -258,6 +272,8 @@ export function createPhoneDevice(bridge: PhoneMacroBridge): MacroDevice {
         ...(scope === undefined ? {} : { scope }),
         elements,
         text,
+        ...(screen.listed === undefined ? {} : { listed: screen.listed }),
+        ...(screen.shot === undefined ? {} : { shot: screen.shot }),
       };
     } catch (error) {
       throw asMacroStepError(error);

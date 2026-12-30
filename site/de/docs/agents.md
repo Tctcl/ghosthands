@@ -155,6 +155,7 @@ die Adresse, dann stehen alle in der Liste.
 | `list_packages` | Listet die Paketnamen installierter Apps.                                                   |
 | `tap`           | Tippt auf eine Pixelposition.                                                               |
 | `tap_element`   | Tippt auf ein Element per Nummer aus dem letzten `ui_tree` des Agenten oder per Text, Ressourcen-ID, Beschreibung oder Klasse. |
+| `phone_act`     | Macht bis zu 20 Schritte auf einem Handy in einem Aufruf: click, fill, type, press, scroll, open und wait_for. Gib jeden sichtbaren Schritt in einem Aufruf an; `tap_element` ist für einen einzelnen Tipp. Stoppt beim ersten Fehler und liefert den aktuellen Bildschirm. |
 | `long_press`    | Drückt und hält auf einer Pixelposition.                                                    |
 | `swipe`         | Wischt zwischen zwei Pixelpositionen; ein langsamer Wisch zieht.                            |
 | `scroll`        | Scrollt nach oben, unten, links oder rechts um 25% oder 60% des Bildschirms, optional ab einem angegebenen Punkt. |

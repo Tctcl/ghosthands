@@ -1,6 +1,7 @@
 import type { GameMove } from "../../shared/game-play.js";
 import type { Size } from "../../shared/geometry.js";
 import type { MacroDeviceKind, MacroKey, MacroKeyModifiers, MacroStep, NormalizedPoint } from "../../shared/macros.js";
+import type { ListedElement } from "../agents/listed.js";
 
 /** One thing on the screen, the same for every kind of device. Secret fields never carry a value. */
 export interface MacroElement {
@@ -28,7 +29,14 @@ export interface MacroLook {
   readonly elements: readonly MacroElement[];
   /** Everything readable, for checks. */
   readonly text: string;
+  /** Phones only: the same listing the agent gets, for element numbers from the last ui_tree. */
+  readonly listed?: readonly ListedElement[] | undefined;
+  /** Phones only: the screenshot size that listed centres use. */
+  readonly shot?: Size | undefined;
 }
+
+/** Why a macro step did not work, when the code knows it. */
+export type MacroStepReason = "stale" | "refused" | "held" | "failed";
 
 /** An action a device did not do. `sent` says whether anything may have reached the device. */
 export class MacroStepError extends Error {
@@ -38,6 +46,8 @@ export class MacroStepError extends Error {
     readonly sent: boolean | "maybe" = false,
     /** The user paused, took over or declined, so the whole macro ends. */
     readonly stops = false,
+    /** Why it stopped, when known, so callers never have to read the message. */
+    readonly reason?: MacroStepReason,
   ) {
     super(message);
     this.name = "MacroStepError";
@@ -60,7 +70,7 @@ export interface MacroDevice {
   fill(look: MacroLook, element: MacroElement, text: string, signal: AbortSignal): Promise<void>;
   select(look: MacroLook, element: MacroElement, option: string, signal: AbortSignal): Promise<void>;
   press(key: string, signal: AbortSignal): Promise<void>;
-  scroll(direction: "up" | "down" | "left" | "right", amount: number, signal: AbortSignal): Promise<void>;
+  scroll(direction: "up" | "down" | "left" | "right", amount: number, signal: AbortSignal, at?: NormalizedPoint): Promise<void>;
   open(what: string, signal: AbortSignal): Promise<void>;
   /** Steps only this device knows. */
   special(step: MacroSpecialStep, signal: AbortSignal): Promise<void>;

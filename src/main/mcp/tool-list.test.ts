@@ -35,6 +35,23 @@ describe("the tools agents see", () => {
   });
 });
 
+describe("the short tool list", () => {
+  it("puts phone_act next to ui_tree and keeps the list from growing", () => {
+    const tools = listedTools(false);
+    const names = tools.map((tool) => tool.name);
+    expect(names[names.indexOf("ui_tree") + 1]).toBe("phone_act");
+    const phoneAct = tools.find((tool) => tool.name === "phone_act");
+    expect(phoneAct?.description).toContain("Put every step you can see in one call");
+    expect(phoneAct?.description).toContain("tap_element");
+    expect(phoneAct?.description).toContain("single");
+    expect(JSON.stringify(tools).length).toBeLessThanOrEqual(8976);
+    const more = moreToolsText(undefined);
+    expect(more).toContain("read_text");
+    expect(more).toContain("achieve");
+    expect(more).toContain("go_to");
+  });
+});
+
 it("hides only the second name of a phone, never a device an agent has to fill in", () => {
   const schema = (name: string): string => JSON.stringify(listedTools(true).find((tool) => tool.name === name)?.inputSchema);
   expect(schema("run_macro")).toContain('"slot":{"type":"string"},"device":{"type":"string"}');

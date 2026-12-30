@@ -178,6 +178,7 @@ describe("summarize", () => {
     expect(summarize("clear_text", {})).toBe("cleared the focused field");
     expect(summarize("screen_state", {})).toBe("read the screen state");
     expect(summarize("tap_element", { index: 2 })).toBe("tapped element 2");
+    expect(summarize("phone_act", { actions: 3 })).toBe("did 3 actions in one call");
     expect(summarize("scroll", { direction: "down", amount: "page" })).toBe("scrolled down a page");
     expect(summarize("scroll", { direction: "up", amount: "small" })).toBe("scrolled up a little");
     expect(summarize("open_uri", { uri: "https://example.com" })).toBe("opened https://example.com");

@@ -55,6 +55,7 @@ import {
   openRoomInputSchema,
   openSettingsInputSchema,
   openUriInputSchema,
+  phoneActInputSchema,
   pullFolderSchema,
   qrPairSchema,
   readFileInputSchema,
@@ -331,6 +332,10 @@ export async function executeAction(ctx: ActionContext, id: string, rawInput: un
           ? await hub.tapElement(agent, serial, data.index, display)
           : await hub.tapElementBySelector(agent, serial, selectorOf(data), display);
       return deviceResult(hub, agent, device, data.then_ui_tree, display);
+    }
+    case "phone_act": {
+      const data = phoneActInputSchema.parse(input);
+      return hub.phoneAct(agent, serialOf(data), data.actions, displayOf(data));
     }
     case "long_press": {
       const data = longPressInputSchema.parse(input);
