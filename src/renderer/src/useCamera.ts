@@ -100,6 +100,13 @@ export function useCamera(serial?: string): CameraView {
           frames += 1;
           bytes += event.data.length;
           break;
+        case "measured":
+          setState((current) =>
+            current === undefined || current.pro === undefined
+              ? current
+              : { ...current, pro: { ...current.pro, measured: event.measured } },
+          );
+          break;
       }
     });
     const timer = setInterval(() => {

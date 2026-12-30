@@ -40,6 +40,7 @@ import type {
   CameraSettings,
 } from "./camera.js";
 import type { DualCameraEvent } from "./dual-camera.js";
+import type { Lens, PhotoRequest, ProChange, ProSettings } from "./pro-camera.js";
 import type { CombinedFrame, CombinedStartResult, MediaEvent, ObsAddressResult, PictureResult } from "./media.js";
 import type { Device, DoctorCheck, DoctorFixOutcome, DoctorTarget } from "./devices.js";
 import type { PhysicalDisplay } from "./displays.js";
@@ -595,6 +596,18 @@ export interface GhosthandsApi {
   registerCamera(): Promise<CameraActionResult>;
   /** Subscribes to camera state, status, config and video frames; returns the unsubscribe function. */
   onCameraEvent(listener: (event: CameraEvent) => void): () => void;
+  /** The lenses of a phone's camera as the pro camera program reports them. */
+  cameraLenses(serial: string): Promise<{ ok: true; lenses: readonly Lens[] } | { ok: false; error: string }>;
+  /** Changes pro camera settings and returns the settings as the phone limited them. */
+  cameraChange(serial: string, change: ProChange): Promise<{ ok: true; settings: ProSettings } | { ok: false; error: string }>;
+  /** Takes photos with the pro camera program and saves them in the Ghosthands folder. */
+  cameraPhoto(serial: string, request: PhotoRequest): Promise<{ ok: true; files: readonly string[]; preview: string } | { ok: false; error: string }>;
+  /** Starts recording video from the pro camera phone. */
+  cameraRecordStart(serial: string): Promise<CameraActionResult>;
+  /** Stops recording and returns the saved file. */
+  cameraRecordStop(serial: string): Promise<{ ok: true; file: string } | { ok: false; error: string }>;
+  /** Opens the folder with the photos and videos from the phone camera. */
+  openCameraFolder(): Promise<void>;
   /** Starts and stops front and back camera previews at the same time. */
   dualCameraStart(serial: string): Promise<CameraActionResult>;
   dualCameraStop(serial: string): Promise<void>;

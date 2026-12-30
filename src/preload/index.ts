@@ -64,6 +64,7 @@ import type {
   CameraModeState,
 } from "../shared/camera.js";
 import type { DualCameraEvent } from "../shared/dual-camera.js";
+import type { Lens, PhotoRequest, ProChange, ProSettings } from "../shared/pro-camera.js";
 import type { CombinedStartResult, MediaEvent, ObsAddressResult } from "../shared/media.js";
 import type {
   GameForegroundResult,
@@ -424,6 +425,18 @@ const api: GhosthandsApi = {
   setWebcam: async (serial, on) => (await ipcRenderer.invoke(IPC.cameraWebcam, { serial, on })) as CameraActionResult,
   registerCamera: async () => (await ipcRenderer.invoke(IPC.cameraRegister)) as CameraActionResult,
   onCameraEvent: (listener) => subscribe<CameraEvent>(IPC.cameraEvent, listener),
+  cameraLenses: async (serial) =>
+    (await ipcRenderer.invoke("camera:lenses", serial)) as { ok: true; lenses: readonly Lens[] } | { ok: false; error: string },
+  cameraChange: async (serial, change: ProChange) =>
+    (await ipcRenderer.invoke("camera:change", serial, change)) as { ok: true; settings: ProSettings } | { ok: false; error: string },
+  cameraPhoto: async (serial, request: PhotoRequest) =>
+    (await ipcRenderer.invoke("camera:photo", serial, request)) as { ok: true; files: readonly string[]; preview: string } | { ok: false; error: string },
+  cameraRecordStart: async (serial) => (await ipcRenderer.invoke("camera:record-start", serial)) as CameraActionResult,
+  cameraRecordStop: async (serial) =>
+    (await ipcRenderer.invoke("camera:record-stop", serial)) as { ok: true; file: string } | { ok: false; error: string },
+  openCameraFolder: async () => {
+    await ipcRenderer.invoke("camera:open-folder");
+  },
   dualCameraStart: async (serial) => (await ipcRenderer.invoke(IPC.dualCameraStart, serial)) as CameraActionResult,
   dualCameraStop: async (serial) => {
     await ipcRenderer.invoke(IPC.dualCameraStop, serial);

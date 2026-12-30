@@ -1,5 +1,7 @@
 /** Types shared by the camera and audio mode in main, preload and the window. */
 
+import type { Lens, Measured, ProSettings } from "./pro-camera.js";
+
 export const CAMERA_GUIDE_URL = "https://tctcl.de/apps/ghosthands/docs/camera-and-audio/";
 
 export type CameraFacing = "front" | "back";
@@ -271,6 +273,12 @@ export interface CameraModeState {
   readonly deviceName?: string;
   /** True when other programs see this phone as the virtual camera. Only one phone can be. */
   readonly webcam?: boolean;
+  /** Present while the phone runs the pro camera program. Older phones don't have it. */
+  readonly pro?: {
+    readonly lenses: readonly Lens[];
+    readonly settings: ProSettings;
+    readonly measured?: Measured | undefined;
+  };
 }
 
 /** What one phone's camera session reports. */
@@ -278,7 +286,8 @@ export type CameraModeEvent =
   | { readonly kind: "state"; readonly state: CameraModeState }
   | { readonly kind: "status"; readonly status: CameraStreamStatus; readonly message?: string }
   | { readonly kind: "config"; readonly codec: string; readonly width: number; readonly height: number }
-  | { readonly kind: "frame"; readonly key: boolean; readonly pts: number; readonly data: Uint8Array };
+  | { readonly kind: "frame"; readonly key: boolean; readonly pts: number; readonly data: Uint8Array }
+  | { readonly kind: "measured"; readonly measured: Measured };
 
 export type CameraEvent = CameraModeEvent & { readonly serial: string };
 
