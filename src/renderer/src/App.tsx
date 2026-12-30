@@ -45,7 +45,6 @@ import { useAppNames } from "./useAppNames";
 import { PermissionDialog } from "./PermissionDialog";
 import { SharingDialog } from "./usage/SharingDialog";
 import { useUsageEvents } from "./usage/useUsageEvents";
-import { BrowserDock } from "./browsers/BrowserDock";
 import { QuestionDock } from "./questions/QuestionDock";
 import { useQuestions } from "./questions/useQuestions";
 import { Sidebar, deviceScreens, type DeviceScreenOption } from "./Sidebar";
@@ -92,6 +91,7 @@ import { useDeviceLooks } from "./settings/useDeviceLooks";
 import { SETTINGS_PAGES, type SettingsPageId } from "./settingsPages";
 import { DeviceWorkspace } from "./workspace/DeviceWorkspace";
 import { isWorkspaceSection } from "./workspace/model";
+import { useSessionPanels } from "./surfaces/useSessionPanels";
 import { INITIAL_VIEW, canvasHostState, routeReducer } from "./views/routing";
 
 /** The current time, refreshed every 15 seconds, for presence badges. */
@@ -188,6 +188,7 @@ export function App() {
   const audioDefaults = appSettings.audio;
 
   const room = useCanvasRoom(roomName);
+  useSessionPanels(room);
   const roomRef = useRef(room);
   const devicesRef = useRef(devices);
   useEffect(() => {
@@ -1193,10 +1194,6 @@ export function App() {
         </div>
       )}
       </div>
-
-      <ErrorBoundary scope="panel" label="browsers">
-        <BrowserDock />
-      </ErrorBoundary>
 
       <ErrorBoundary scope="panel" label="agent questions">
         <QuestionDock questions={questions.questions} onAnswer={questions.answer} />
