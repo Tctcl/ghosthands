@@ -56,15 +56,12 @@ describe("ready-made presets", () => {
     }
   });
 
-  it("applies the Night preset on a lens with a colour temperature", () => {
-    const lens = makeLens();
-    const current = makeSettings({ iso: 1600, shutterNs: 1_000_000_000, whiteBalance: "shade", focus: 5 });
-    const night = BUILTIN_PRESETS.find((preset) => preset.name === "Night");
-    if (night === undefined) throw new Error("Night preset missing");
-    const fitted = applyBuiltinPreset(night, current, lens);
-    expect(fitted.iso).toBe("auto");
-    expect(fitted.whiteBalance).toBe(3800);
-    expect(fitted.shutterNs).toBe(Math.round(1_000_000_000 / 15));
+  it("follows the scene for focus and colour, and keeps the lens and zoom", () => {
+    for (const preset of BUILTIN_PRESETS) {
+      expect(preset.change).toMatchObject({ focus: "auto", whiteBalance: "auto", torch: 0 });
+      expect(preset.change).not.toHaveProperty("lens");
+      expect(preset.change).not.toHaveProperty("zoom");
+    }
   });
 
   it("applies a saved preset to the lens in use and keeps its limits", () => {

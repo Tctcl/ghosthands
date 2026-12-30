@@ -23,93 +23,30 @@ export interface BuiltinPreset {
 
 const SECOND = 1_000_000_000;
 
-/** Ready-made looks. Lens limits clamp what a lens can't do. */
+/** What every ready-made look starts from. Focus and colour follow the scene, because nobody knows it beforehand. */
+const FOLLOW_SCENE = {
+  iso: "auto",
+  shutterNs: "auto",
+  ev: 0,
+  focus: "auto",
+  whiteBalance: "auto",
+  torch: 0,
+  stabilization: "off",
+  lockExposure: false,
+  lockWhiteBalance: false,
+  noiseReduction: "fast",
+  sharpening: "fast",
+} as const satisfies ProChange;
+
+/** Ready-made looks. They keep the lens and zoom. Lens limits clamp what a lens can't do. */
 export const BUILTIN_PRESETS: readonly BuiltinPreset[] = [
-  {
-    name: "Product",
-    change: {
-      iso: 100,
-      shutterNs: "auto",
-      ev: 0,
-      focus: 2,
-      whiteBalance: "daylight",
-      zoom: 1,
-      torch: 0,
-      stabilization: "off",
-      lockExposure: false,
-      lockWhiteBalance: false,
-      noiseReduction: "high",
-      sharpening: "high",
-    },
-  },
-  {
-    name: "Portrait",
-    change: {
-      iso: "auto",
-      shutterNs: Math.round(SECOND / 125),
-      ev: 0.3,
-      focus: 1.5,
-      whiteBalance: "cloudy",
-      zoom: 2,
-      torch: 0,
-      stabilization: "off",
-      lockExposure: false,
-      lockWhiteBalance: false,
-      noiseReduction: "high",
-      sharpening: "fast",
-    },
-  },
-  {
-    name: "Night",
-    change: {
-      iso: "auto",
-      shutterNs: Math.round(SECOND / 15),
-      ev: 0,
-      focus: "auto",
-      whiteBalance: 3800,
-      zoom: 1,
-      torch: 0,
-      stabilization: "strong",
-      lockExposure: false,
-      lockWhiteBalance: false,
-      noiseReduction: "high",
-      sharpening: "fast",
-    },
-  },
-  {
-    name: "Moving",
-    change: {
-      iso: "auto",
-      shutterNs: 1_000_000,
-      ev: 0,
-      focus: "auto",
-      whiteBalance: "auto",
-      zoom: 1,
-      torch: 0,
-      stabilization: "optical",
-      lockExposure: false,
-      lockWhiteBalance: false,
-      noiseReduction: "fast",
-      sharpening: "fast",
-    },
-  },
-  {
-    name: "Document",
-    change: {
-      iso: "auto",
-      shutterNs: Math.round(SECOND / 60),
-      ev: 0.7,
-      focus: 5,
-      whiteBalance: "daylight",
-      zoom: 1,
-      torch: 1,
-      stabilization: "off",
-      lockExposure: false,
-      lockWhiteBalance: false,
-      noiseReduction: "high",
-      sharpening: "high",
-    },
-  },
+  // Low ISO for clean detail: the shutter gets slow, so the phone has to stand still.
+  { name: "Product", change: { ...FOLLOW_SCENE, iso: 100, noiseReduction: "high", sharpening: "high" } },
+  { name: "Portrait", change: { ...FOLLOW_SCENE, shutterNs: SECOND / 125, ev: 0.3, noiseReduction: "high" } },
+  { name: "Night", change: { ...FOLLOW_SCENE, shutterNs: Math.round(SECOND / 15), stabilization: "optical", noiseReduction: "high" } },
+  { name: "Moving", change: { ...FOLLOW_SCENE, shutterNs: SECOND / 1000, stabilization: "optical" } },
+  // White paper looks grey without a correction. No light, because it shines on the paper.
+  { name: "Document", change: { ...FOLLOW_SCENE, ev: 0.7, noiseReduction: "high", sharpening: "high" } },
 ];
 
 function mergeChange(base: ProSettings, change: ProChange): ProSettings {
