@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { earlyEnvSetting, earlySettingEnabled, type EarlyEnvSetting } from "../shared/early.js";
+// ".ts", because plain Node reads this file too, for the native build scripts.
+import { earlyEnvSetting, earlySettingEnabled, type EarlyEnvSetting } from "../shared/early.ts";
 
 /** The only module that reads process.env. */
 
