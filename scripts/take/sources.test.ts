@@ -48,6 +48,22 @@ afterEach(() => {
   for (const folder of tempFolders.splice(0)) rmSync(folder, { recursive: true, force: true });
 });
 
+function jpegOfSize(width: number, height: number): Buffer {
+  const bytes = Buffer.alloc(24);
+  bytes[0] = 0xff;
+  bytes[1] = 0xd8;
+  bytes[2] = 0xff;
+  bytes[3] = 0xc0;
+  bytes.writeUInt16BE(17, 4);
+  bytes[6] = 8;
+  bytes.writeUInt16BE(height, 7);
+  bytes.writeUInt16BE(width, 9);
+  bytes[11] = 3;
+  bytes[22] = 0xff;
+  bytes[23] = 0xd9;
+  return bytes;
+}
+
 async function waitUntil(check: () => boolean, timeoutMs = 1_500): Promise<void> {
   const started = Date.now();
   while (!check()) {
@@ -396,13 +412,23 @@ describe("browserPage", () => {
       tempFolder: () => mkdtempSync(join(worked, "browser-")),
       now: () => 0,
       firstFrameMs: 200,
+      tailMs: 0,
     });
     await source.start();
     expect(sent.some((entry) => entry.method === "Page.startScreencast")).toBe(true);
+    expect(sent.find((entry) => entry.method === "Emulation.setDeviceMetricsOverride")?.params).toEqual({
+      width: 1280,
+      height: 720,
+      deviceScaleFactor: 2,
+      mobile: false,
+    });
     const clip = await source.stop();
     expect(sent.filter((entry) => entry.method === "Page.screencastFrameAck").map((entry) => entry.params["sessionId"])).toEqual([100, 101, 102]);
     expect(sent.some((entry) => entry.method === "Page.stopScreencast")).toBe(true);
-    expect(sent.some((entry) => entry.method === "Target.detachFromTarget")).toBe(true);
+    const clearIndex = sent.findIndex((entry) => entry.method === "Emulation.clearDeviceMetricsOverride");
+    const detachIndex = sent.findIndex((entry) => entry.method === "Target.detachFromTarget");
+    expect(clearIndex).toBeGreaterThanOrEqual(0);
+    expect(clearIndex).toBeLessThan(detachIndex);
     expect(media.encoded).toHaveLength(3);
     expect(media.encoded[0]?.seconds).toBeCloseTo(0.1, 3);
     expect(media.encoded[1]?.seconds).toBeCloseTo(0.25, 3);
@@ -410,6 +436,199 @@ describe("browserPage", () => {
     const temp = dirname(clip?.file ?? "");
     clip?.dispose?.();
     expect(existsSync(temp)).toBe(false);
+  });
+
+  it("falls back to deviceScaleFactor 1 when scale 2 gets no screencast frames", async () => {
+    setEnv(tempDir(), "run-browser-fallback");
+    const listeners = new Set<(event: CdpEventLike) => void>();
+    const sent: { readonly method: string; readonly params: Readonly<Record<string, unknown>> }[] = [];
+    let scale = 0;
+    const emitFrame = (index: number): void => {
+      for (const listener of listeners) {
+        listener({
+          method: "Page.screencastFrame",
+          sessionId: "S1",
+          params: { data: Buffer.from([0xff, 0xd8, 0xff, 0xd9]).toString("base64"), metadata: { timestamp: 20 + index / 10 }, sessionId: index },
+        });
+      }
+    };
+    const cdp: CdpPageConnection = {
+      send: async <T,>(method: string, params: Readonly<Record<string, unknown>> = {}): Promise<T> => {
+        sent.push({ method, params: { ...params } });
+        if (method === "Target.getTargets") return { targetInfos: [{ targetId: "T1", type: "page" }] } as T;
+        if (method === "Target.attachToTarget") return { sessionId: "S1" } as T;
+        if (method === "Emulation.setDeviceMetricsOverride") scale = Number(params["deviceScaleFactor"]);
+        if (method === "Page.startScreencast" && scale === 1) queueMicrotask(() => emitFrame(0));
+        return {} as T;
+      },
+      onEvent: (listener) => {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+    };
+    const media = fakeMedia(0.4, []);
+    const worked = tempDir();
+    const source = browserPage(cdp, {
+      media: media.tools,
+      tempFolder: () => mkdtempSync(join(worked, "browser-")),
+      now: () => 0,
+      firstFrameMs: 30,
+      tailMs: 0,
+    });
+    await source.start();
+    expect(sent.filter((entry) => entry.method === "Emulation.setDeviceMetricsOverride").map((entry) => entry.params["deviceScaleFactor"])).toEqual([2, 1]);
+    expect(sent.filter((entry) => entry.method === "Page.startScreencast")).toHaveLength(2);
+    const clip = await source.stop();
+    expect(media.encoded).toHaveLength(1);
+    expect(clip?.seconds).toBe(0.4);
+    expect(sent.some((entry) => entry.method === "Emulation.clearDeviceMetricsOverride")).toBe(true);
+    clip?.dispose?.();
+  });
+
+  it("clears the recording viewport and puts back the one that was there", async () => {
+    setEnv(tempDir(), "run-browser-restore");
+    const listeners = new Set<(event: CdpEventLike) => void>();
+    const sent: { readonly method: string; readonly params: Readonly<Record<string, unknown>> }[] = [];
+    let viewport = { width: 1280, height: 800, deviceScaleFactor: 1 };
+    const cdp: CdpPageConnection = {
+      send: async <T,>(method: string, params: Readonly<Record<string, unknown>> = {}): Promise<T> => {
+        sent.push({ method, params: { ...params } });
+        if (method === "Target.getTargets") return { targetInfos: [{ targetId: "T1", type: "page" }] } as T;
+        if (method === "Target.attachToTarget") return { sessionId: "S1" } as T;
+        if (method === "Runtime.evaluate") return { result: { value: viewport } } as T;
+        if (method === "Emulation.setDeviceMetricsOverride") {
+          viewport = {
+            width: Number(params["width"]),
+            height: Number(params["height"]),
+            deviceScaleFactor: Number(params["deviceScaleFactor"]),
+          };
+        }
+        if (method === "Emulation.clearDeviceMetricsOverride") viewport = { width: 1264, height: 649, deviceScaleFactor: 1 };
+        if (method === "Page.startScreencast") {
+          queueMicrotask(() => {
+            for (const listener of listeners) {
+              listener({
+                method: "Page.screencastFrame",
+                sessionId: "S1",
+                params: { data: jpegOfSize(2560, 1440).toString("base64"), metadata: { timestamp: 40 }, sessionId: 1 },
+              });
+            }
+          });
+        }
+        return {} as T;
+      },
+      onEvent: (listener) => {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+    };
+    const media = fakeMedia(0.4, []);
+    const worked = tempDir();
+    const source = browserPage(cdp, {
+      media: media.tools,
+      tempFolder: () => mkdtempSync(join(worked, "browser-")),
+      now: () => 0,
+      firstFrameMs: 100,
+      tailMs: 0,
+    });
+    await source.start();
+    expect(viewport).toEqual({ width: 1280, height: 720, deviceScaleFactor: 2 });
+    const clip = await source.stop();
+    expect(sent.some((entry) => entry.method === "Page.stopScreencast")).toBe(true);
+    expect(sent.find((entry) => entry.method === "Emulation.clearDeviceMetricsOverride")).toBeDefined();
+    expect(viewport).toEqual({ width: 1280, height: 800, deviceScaleFactor: 1 });
+    expect(clip?.seconds).toBe(0.4);
+    clip?.dispose?.();
+  });
+
+  it("uses deviceScaleFactor 1 when scale 2 does not make the screencast frames bigger", async () => {
+    setEnv(tempDir(), "run-browser-small");
+    const listeners = new Set<(event: CdpEventLike) => void>();
+    const sent: { readonly method: string; readonly params: Readonly<Record<string, unknown>> }[] = [];
+    let scale = 0;
+    const emit = (bytes: Buffer, index: number): void => {
+      for (const listener of listeners) {
+        listener({
+          method: "Page.screencastFrame",
+          sessionId: "S1",
+          params: { data: bytes.toString("base64"), metadata: { timestamp: 30 + index / 10 }, sessionId: index },
+        });
+      }
+    };
+    const cdp: CdpPageConnection = {
+      send: async <T,>(method: string, params: Readonly<Record<string, unknown>> = {}): Promise<T> => {
+        sent.push({ method, params: { ...params } });
+        if (method === "Target.getTargets") return { targetInfos: [{ targetId: "T1", type: "page" }] } as T;
+        if (method === "Target.attachToTarget") return { sessionId: "S1" } as T;
+        if (method === "Emulation.setDeviceMetricsOverride") scale = Number(params["deviceScaleFactor"]);
+        if (method === "Page.startScreencast") queueMicrotask(() => emit(jpegOfSize(1280, 720), scale));
+        return {} as T;
+      },
+      onEvent: (listener) => {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+    };
+    const media = fakeMedia(0.4, []);
+    const worked = tempDir();
+    const source = browserPage(cdp, {
+      media: media.tools,
+      tempFolder: () => mkdtempSync(join(worked, "browser-")),
+      now: () => 0,
+      firstFrameMs: 100,
+      tailMs: 0,
+    });
+    await source.start();
+    expect(sent.filter((entry) => entry.method === "Emulation.setDeviceMetricsOverride").map((entry) => entry.params["deviceScaleFactor"])).toEqual([2, 1]);
+    expect(sent.filter((entry) => entry.method === "Page.startScreencast")).toHaveLength(2);
+    const clip = await source.stop();
+    expect(media.encoded).toHaveLength(1);
+    expect(clip?.seconds).toBe(0.4);
+    expect(sent.some((entry) => entry.method === "Emulation.clearDeviceMetricsOverride")).toBe(true);
+    clip?.dispose?.();
+  });
+
+  it("keeps recording during the tail after stop() is called", async () => {
+    setEnv(tempDir(), "run-browser-tail");
+    const listeners = new Set<(event: CdpEventLike) => void>();
+    const emit = (index: number, timestamp: number): void => {
+      for (const listener of listeners) {
+        listener({
+          method: "Page.screencastFrame",
+          sessionId: "S1",
+          params: { data: Buffer.from([0xff, 0xd8, 0xff, 0xd9]).toString("base64"), metadata: { timestamp }, sessionId: index },
+        });
+      }
+    };
+    const cdp: CdpPageConnection = {
+      send: async <T,>(method: string): Promise<T> => {
+        if (method === "Target.getTargets") return { targetInfos: [{ targetId: "T1", type: "page" }] } as T;
+        if (method === "Target.attachToTarget") return { sessionId: "S1" } as T;
+        if (method === "Page.startScreencast") queueMicrotask(() => emit(0, 30));
+        return {} as T;
+      },
+      onEvent: (listener) => {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+    };
+    const media = fakeMedia(0.8, []);
+    const worked = tempDir();
+    const source = browserPage(cdp, {
+      media: media.tools,
+      tempFolder: () => mkdtempSync(join(worked, "browser-")),
+      now: () => 0,
+      tailMs: 80,
+    });
+    await source.start();
+    const stopping = source.stop();
+    await new Promise((resolve) => void setTimeout(resolve, 20));
+    if (listeners.size > 0) emit(1, 30.1);
+    const clip = await stopping;
+    expect(media.encoded).toHaveLength(2);
+    expect(media.encoded[0]?.seconds).toBeCloseTo(0.1, 3);
+    expect(clip?.seconds).toBe(0.8);
+    clip?.dispose?.();
   });
 
   it("does nothing without GHOSTHANDS_TAKE", async () => {

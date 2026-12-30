@@ -1,6 +1,7 @@
 import type { BrowserInput, BrowserTab } from "../../../shared/browsers.js";
 import type { Capabilities, Driver, Session, Target } from "../contract.js";
 import type { BrowserStart, OwnView, RunningBrowser } from "./launch.js";
+import type { Cdp } from "./pipe.js";
 import { BrowserTabs } from "./tabs.js";
 
 export const MAX_BROWSERS = 4;
@@ -76,6 +77,13 @@ export class BrowserDriver implements Driver {
   /** Told once when the browser or tab is gone. */
   onGone(target: string, listener: () => void): void {
     this.running.get(target)?.browser.cdp.onClose(listener);
+  }
+
+  /** The connection and protocol session of the tab in front, for recording its picture in a test take. */
+  takeTarget(target: string): { readonly cdp: Cdp; readonly sessionId: string } | undefined {
+    const active = this.running.get(target);
+    if (active?.session === undefined) return undefined;
+    return { cdp: active.browser.cdp, sessionId: active.session.takeSession() };
   }
 
   /** The user's own input. The core makes sure that no agent acts meanwhile. */

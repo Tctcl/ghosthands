@@ -460,6 +460,11 @@ export class BrowserSession implements Session {
     return this.frames.get(this.targetId)?.url ?? "";
   }
 
+  /** The protocol session of this tab, for recording its picture in a test take. */
+  takeSession(): string {
+    return this.sessionId;
+  }
+
   setFront(front: boolean): void {
     this.inFront = front;
   }

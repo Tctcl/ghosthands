@@ -81,6 +81,11 @@ export class BrowserTabs implements Session {
     return tab === undefined ? undefined : siteOf(tab.session.address());
   }
 
+  /** The protocol session of the tab in front, for recording its picture in a test take. */
+  takeSession(): string {
+    return this.current().session.takeSession();
+  }
+
   async observe(request: ObserveRequest): Promise<Observation> {
     await this.arrived();
     return this.withTabs(await this.current().session.observe(request));
