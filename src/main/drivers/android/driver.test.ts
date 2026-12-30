@@ -91,6 +91,9 @@ class FakePhone implements AndroidDeps {
   running = true;
   shown = true;
   wakes = 0;
+  video: Size = VIDEO;
+  picture: Size = shotSize(VIDEO, SHOT_MAX);
+  readonly order: string[] = [];
   displays: readonly AndroidDisplay[] = [];
   whilePressed: (() => void) | undefined;
   loseNext = false;
@@ -194,20 +197,22 @@ class FakePhone implements AndroidDeps {
 
   async readUiTree(): Promise<{ readonly size: Size; readonly deviceSize: Size; readonly nodes: readonly UiNode[] }> {
     if (!this.online) throw new Error("The phone is disconnected.");
+    this.order.push("read");
     const nodes = parseUiDump(dumpXml(this.nodes()));
     return {
-      size: shotSize(VIDEO, SHOT_MAX),
+      size: this.picture,
       deviceSize: deviceSizeOf(nodes) ?? VIDEO,
       nodes,
     };
   }
 
   screenSize(): Size | undefined {
-    return this.online ? VIDEO : undefined;
+    return this.online ? this.video : undefined;
   }
 
   wake(): void {
     this.wakes += 1;
+    this.order.push("wake");
   }
 
   isShown(): boolean {
@@ -215,7 +220,7 @@ class FakePhone implements AndroidDeps {
   }
 
   pictureSize(): Size {
-    return shotSize(VIDEO, SHOT_MAX);
+    return this.picture;
   }
 
   sendInput(_serial: string, _display: string, input: ScreenInput): void {
@@ -593,7 +598,7 @@ describe("Android driver additions", () => {
     await session.tapAt({ x: 100, y: 100 }, { pointerId: 5 });
     const touches = phone.inputs.filter((input) => input.kind === "touch");
     expect(touches.map((input) => (input.kind === "touch" ? input.pointerId : -1))).toEqual([3, 3, 5, 5]);
-    expect(phone.wakes).toBe(2);
+    expect(phone.wakes).toBe(0);
 
     const { session: opened } = await openDirect(new FakePhone());
     const seen = await observe(opened);
@@ -604,7 +609,7 @@ describe("Android driver additions", () => {
     ]);
   });
 
-  it("wakes before input and refuses a screen that isn't shown, always lifting a finger", async () => {
+  it("refuses a screen that isn't shown and always lifts a finger", async () => {
     const phone = new FakePhone();
     const session = await directSession(phone);
     phone.shown = false;
@@ -690,6 +695,78 @@ describe("Android driver additions", () => {
       { kind: "key", keycode: AndroidKey.del, ctrl: false },
     ]);
     expect(cursors[0]).toEqual({ kind: "key", points: [], durationMs: 0, label: "clear text" });
+  });
+
+  it("wakes once before the first read of a batch, and direct hub calls do not wake", async () => {
+    const phone = new FakePhone();
+    const { session } = await openDirect(phone);
+    const seen = await observe(session);
+    const button = named(seen, "Check out");
+    phone.order.length = 0;
+    phone.wakes = 0;
+    const result = await act(session, seen.stateId, [
+      { do: "click", element: button.ref },
+      { do: "click", element: button.ref },
+    ]);
+    expect(result.steps.map((step) => step.outcome)).toEqual(["done", "done"]);
+    expect(phone.wakes).toBe(1);
+    expect(phone.order[0]).toBe("wake");
+    expect(phone.order.slice(1)).toContain("read");
+    expect(phone.order.indexOf("wake")).toBeLessThan(phone.order.indexOf("read"));
+
+    const hubPhone = new FakePhone();
+    const hubSession = await directSession(hubPhone);
+    await hubSession.tapAt({ x: 360, y: 640 }, { pointerId: 1 });
+    await hubSession.longPressAt({ x: 360, y: 640 }, 100, { pointerId: 1 });
+    await hubSession.swipeAt({ x: 0, y: 0 }, { x: 100, y: 100 }, 32, { pointerId: 1 });
+    await hubSession.typeFocused("hi");
+    await hubSession.clearFocused();
+    await hubSession.pressKey("back");
+    expect(hubPhone.wakes).toBe(0);
+  });
+
+  it("takes video points exactly at the edge and in the middle of an uneven screen", async () => {
+    const phone = new FakePhone();
+    phone.video = { width: 1080, height: 2340 };
+    phone.picture = shotSize(phone.video, 1000);
+    const session = await directSession(phone);
+    const edge = { x: 1079, y: 2339 };
+    const middle = { x: 540, y: 1170 };
+    await session.tapVideoAt(edge, { pointerId: 2 });
+    await session.tapVideoAt(middle, { pointerId: 2 });
+    await session.swipeVideoAt(edge, middle, 32, { pointerId: 2 });
+    const touches = phone.inputs.filter((input) => input.kind === "touch");
+    expect(touches.slice(0, 2)).toEqual([
+      { kind: "touch", action: "down", x: 1079, y: 2339, pointerId: 2 },
+      { kind: "touch", action: "up", x: 1079, y: 2339, pointerId: 2 },
+    ]);
+    expect(touches.slice(2, 4)).toEqual([
+      { kind: "touch", action: "down", x: 540, y: 1170, pointerId: 2 },
+      { kind: "touch", action: "up", x: 540, y: 1170, pointerId: 2 },
+    ]);
+    expect(touches.slice(4).map((input) => (input.kind === "touch" ? [input.action, input.x, input.y] : []))).toEqual([
+      ["down", 1079, 2339],
+      ["move", 810, 1755],
+      ["up", 540, 1170],
+    ]);
+  });
+
+  it("lifts a finger that is down when the session is closed", async () => {
+    const phone = new FakePhone();
+    const session = await directSession(phone);
+    phone.onSleep = async () => {
+      await session.close();
+    };
+    await expect(session.tapVideoAt({ x: 360, y: 640 }, { pointerId: 3 })).rejects.toThrow("Stopped.");
+    expect(phone.pressed.size).toBe(0);
+    expect(
+      phone.inputs
+        .filter((input) => input.kind === "touch")
+        .map((input) => (input.kind === "touch" ? [input.action, input.x, input.y, input.pointerId] : [])),
+    ).toEqual([
+      ["down", 360, 640, 3],
+      ["up", 360, 640, 3],
+    ]);
   });
 
   it("calls the map, way and cursor callbacks with video pixels and lifts on a stopped gesture", async () => {

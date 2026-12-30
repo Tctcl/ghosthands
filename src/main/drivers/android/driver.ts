@@ -263,6 +263,15 @@ export class AndroidSession implements Session {
     if (state === undefined) return { steps: [{ outcome: "refused", message: "This session doesn't know that state id. Look again." }] };
     const steps: StepResult[] = [];
     let stopped: string | undefined;
+    if (!signal.aborted && batch.actions.length > 0) {
+      try {
+        await this.wake();
+      } catch (error) {
+        return {
+          steps: [{ outcome: "failed", message: error instanceof Error ? error.message : "The screen couldn't be woken." }],
+        };
+      }
+    }
     for (const [index, action] of batch.actions.entries()) {
       if (signal.aborted) {
         steps.push({ outcome: "held" });
@@ -339,46 +348,73 @@ export class AndroidSession implements Session {
     return { text: listing.text, elements: uiTreeElementsFrom(redacted, deviceSize, listing.centres) };
   }
 
+  private async performTap(point: Point, hooks?: AndroidHooks): Promise<void> {
+    hooks?.map?.beforeTap?.(hooks?.screen, point);
+    hooks?.way?.tap?.(hooks?.screen, point);
+    hooks?.cursor?.({ kind: "tap", points: [point], durationMs: 0, ...(hooks?.label === undefined ? {} : { label: hooks.label }) });
+    await this.tapVideo(point, hooks?.pointerId ?? POINTER_ID, hooks);
+  }
+
+  private async performLongPress(point: Point, durationMs: number, hooks?: AndroidHooks): Promise<void> {
+    hooks?.map?.interrupt?.();
+    hooks?.cursor?.({
+      kind: "long_press",
+      points: [point],
+      durationMs,
+      ...(hooks?.label === undefined ? {} : { label: hooks.label }),
+    });
+    await this.longPressVideo(point, durationMs, hooks?.pointerId ?? POINTER_ID, hooks);
+  }
+
+  private async performSwipe(from: Point, to: Point, durationMs: number, hooks?: AndroidHooks): Promise<void> {
+    hooks?.map?.scrolled?.();
+    hooks?.cursor?.({
+      kind: "swipe",
+      points: [from, to],
+      durationMs,
+      ...(hooks?.label === undefined ? {} : { label: hooks.label }),
+    });
+    await this.swipePointsVideo(from, to, durationMs, hooks?.pointerId ?? POINTER_ID, hooks, true);
+  }
+
   /** Taps a point in the screenshot pixels of the agent's latest picture. */
   async tapAt(point: Point, hooks?: AndroidHooks): Promise<void> {
     const at = this.toVideoPoint(point);
-    await this.wake(hooks);
     await hooks?.prepare?.();
-    hooks?.map?.beforeTap?.(hooks?.screen, at);
-    hooks?.way?.tap?.(hooks?.screen, at);
-    hooks?.cursor?.({ kind: "tap", points: [at], durationMs: 0, ...(hooks?.label === undefined ? {} : { label: hooks.label }) });
-    await this.tapVideo(at, hooks?.pointerId ?? POINTER_ID, hooks);
+    await this.performTap(at, hooks);
+  }
+
+  /** Taps a point already in video pixels. */
+  async tapVideoAt(point: Point, hooks?: AndroidHooks): Promise<void> {
+    await hooks?.prepare?.();
+    await this.performTap(point, hooks);
   }
 
   /** Holds a point in the screenshot pixels of the agent's latest picture. */
   async longPressAt(point: Point, durationMs: number, hooks?: AndroidHooks): Promise<void> {
     const at = this.toVideoPoint(point);
-    await this.wake(hooks);
     await hooks?.prepare?.();
-    hooks?.map?.interrupt?.();
-    hooks?.cursor?.({
-      kind: "long_press",
-      points: [at],
-      durationMs,
-      ...(hooks?.label === undefined ? {} : { label: hooks.label }),
-    });
-    await this.longPressVideo(at, durationMs, hooks?.pointerId ?? POINTER_ID, hooks);
+    await this.performLongPress(at, durationMs, hooks);
+  }
+
+  /** Holds a point already in video pixels. */
+  async longPressVideoAt(point: Point, durationMs: number, hooks?: AndroidHooks): Promise<void> {
+    await hooks?.prepare?.();
+    await this.performLongPress(point, durationMs, hooks);
   }
 
   /** Swipes in a straight line between two points in the screenshot pixels of the agent's latest picture. */
   async swipeAt(from: Point, to: Point, durationMs: number, hooks?: AndroidHooks): Promise<void> {
     const a = this.toVideoPoint(from);
     const b = this.toVideoPoint(to);
-    await this.wake(hooks);
     await hooks?.prepare?.();
-    hooks?.map?.scrolled?.();
-    hooks?.cursor?.({
-      kind: "swipe",
-      points: [a, b],
-      durationMs,
-      ...(hooks?.label === undefined ? {} : { label: hooks.label }),
-    });
-    await this.swipePointsVideo(a, b, durationMs, hooks?.pointerId ?? POINTER_ID, hooks, true);
+    await this.performSwipe(a, b, durationMs, hooks);
+  }
+
+  /** Swipes between two points already in video pixels. */
+  async swipeVideoAt(from: Point, to: Point, durationMs: number, hooks?: AndroidHooks): Promise<void> {
+    await hooks?.prepare?.();
+    await this.performSwipe(from, to, durationMs, hooks);
   }
 
   /** Scrolls the screen the way the hub's scroll tool does, at a point or the centre. */
@@ -390,7 +426,6 @@ export class AndroidSession implements Session {
 
   /** Types into whatever field has the focus. */
   async typeFocused(text: string, hooks?: AndroidHooks): Promise<void> {
-    await this.wake(hooks);
     await hooks?.prepare?.();
     hooks?.map?.interrupt?.();
     hooks?.cursor?.({
@@ -406,7 +441,6 @@ export class AndroidSession implements Session {
 
   /** Clears the focused field with Ctrl+A then Delete. */
   async clearFocused(hooks?: AndroidHooks): Promise<void> {
-    await this.wake(hooks);
     await hooks?.prepare?.();
     hooks?.map?.interrupt?.();
     hooks?.cursor?.({ kind: "key", points: [], durationMs: 0, label: hooks?.label ?? "clear text" });
@@ -418,7 +452,6 @@ export class AndroidSession implements Session {
 
   /** Presses one of the keys agents may use. */
   async pressKey(key: AgentKey, hooks?: AndroidHooks): Promise<void> {
-    await this.wake(hooks);
     await hooks?.prepare?.();
     if (key === "back") await hooks?.map?.beforeBack?.(hooks?.screen);
     else hooks?.map?.interrupt?.();
@@ -765,7 +798,6 @@ export class AndroidSession implements Session {
           if (again?.ref !== focused?.ref) throw new Failed("stale", "Something else has the focus now. Look again.");
           if (signal.aborted) return { result: { outcome: "held" } };
           const before: Before = { signature: second.signature, scope: second.scope };
-          await this.wake({ signal });
           sent = true;
           this.send({ kind: "key", keycode, ctrl: false });
           return { result: { outcome: signal.aborted ? "unknown" : "done" }, before };
@@ -783,7 +815,6 @@ export class AndroidSession implements Session {
           if (second.scope !== first.scope) throw new Failed("stale", "The app in front changed. Look again.");
           if (signal.aborted) return { result: { outcome: "held" } };
           const before: Before = { signature: second.signature, scope: second.scope };
-          await this.wake({ signal });
           sent = true;
           this.send({ kind: "key", keycode: AndroidKey.back, ctrl: false });
           return { result: { outcome: signal.aborted ? "unknown" : "done" }, before };
@@ -1007,7 +1038,6 @@ export class AndroidSession implements Session {
 
   private async tap(point: Point, signal: AbortSignal): Promise<boolean> {
     try {
-      await this.wake({ signal });
       await this.tapVideo(point, POINTER_ID, { signal });
       return true;
     } catch (error) {
@@ -1018,7 +1048,6 @@ export class AndroidSession implements Session {
 
   private async longPress(point: Point, durationMs: number, signal: AbortSignal): Promise<boolean> {
     try {
-      await this.wake({ signal });
       await this.longPressVideo(point, durationMs, POINTER_ID, { signal });
       return true;
     } catch (error) {
@@ -1059,7 +1088,6 @@ export class AndroidSession implements Session {
 
   private async swipe(start: Point, end: Point, durationMs: number, signal: AbortSignal): Promise<boolean> {
     try {
-      await this.wake({ signal });
       await this.swipePointsVideo(start, end, durationMs, POINTER_ID, { signal });
       return true;
     } catch (error) {

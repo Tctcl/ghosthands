@@ -1034,6 +1034,7 @@ export function createCore(deps: CoreDeps) {
     phoneMicService.stopAll();
     phoneSpeakerService.stopAll();
     screenReader.stopAll();
+    hub.close();
     screens.stopAll();
     deps.helperRoom.close();
     evidenceStore.clear();

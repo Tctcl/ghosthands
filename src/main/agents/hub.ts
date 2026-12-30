@@ -1110,16 +1110,6 @@ function lostScreen(device: Device): AgentError {
 }
 
 const MAPPED_TOOLS: ReadonlySet<string> = new Set(["tap", "tap_element", "key", "go_to"]);
-/** Tools whose map events come from the Android driver's callbacks. */
-const DRIVER_MAP_TOOLS: ReadonlySet<string> = new Set([
-  "tap",
-  "tap_element",
-  "long_press",
-  "swipe",
-  "scroll",
-  "type_text",
-  "clear_text",
-]);
 const MAX_WALK = 12;
 
 interface ScreenNodes {
@@ -1313,7 +1303,7 @@ export class AgentHub {
     });
   }
 
-  private androidSessionNow(serial: string, display: string): AndroidSession {
+  private androidSession(serial: string, display: string): AndroidSession {
     const key = `${serial}\u0000${display}`;
     const existing = this.androidSessions.get(key);
     if (existing !== undefined && existing.connected()) return existing;
@@ -1326,16 +1316,33 @@ export class AgentHub {
     return session;
   }
 
-  private async androidSession(serial: string, display: string): Promise<AndroidSession> {
-    return this.androidSessionNow(serial, display);
-  }
-
   private closeAndroidSession(serial: string, display: string): void {
     const key = `${serial}\u0000${display}`;
     const session = this.androidSessions.get(key);
     if (session === undefined) return;
     this.androidSessions.delete(key);
     void session.close();
+  }
+
+  private closeAndroidSessions(serial?: string): void {
+    for (const [key, session] of Array.from(this.androidSessions.entries())) {
+      if (serial !== undefined) {
+        const cut = key.indexOf("\u0000");
+        if ((cut === -1 ? key : key.slice(0, cut)) !== serial) continue;
+      }
+      this.androidSessions.delete(key);
+      void session.close();
+    }
+  }
+
+  /** Ends the hub with the app, closing all driver sessions and lifting every finger they hold. */
+  close(): void {
+    this.closeAndroidSessions();
+  }
+
+  /** Closes all driver sessions, for callers that name the sessions. */
+  closeAll(): void {
+    this.close();
   }
 
   private async readUiTreeForDriver(serial: string, display: string): Promise<AndroidUiSnapshot> {
@@ -2437,7 +2444,7 @@ export class AgentHub {
     shot: Size,
   ): string {
     const size = deviceSize ?? deviceSizeOf(nodes) ?? shot;
-    const tree = this.androidSessionNow(device.serial, display).formatTree(nodes, size, shot);
+    const tree = this.androidSession(device.serial, display).formatTree(nodes, size, shot);
     this.uiElements.set(elementKey(agent.id, device.serial, display), tree.elements);
     return tree.text;
   }
@@ -2835,7 +2842,7 @@ export class AgentHub {
     this.cursor(agent, device, display, "text", [], 0, `typing ${[...value].length} characters`);
     trace?.saw(current.nodes);
     trace?.acts("type", `Type the value "${step.value}"`);
-    const session = await this.androidSession(device.serial, display);
+    const session = this.androidSession(device.serial, display);
     await session.typeFocused(value, this.androidHooks(agent, device, display, { cursor: false }));
     return { kind: "ok", before, current: await this.settledScreen(device.serial, current.events) };
   }
@@ -2934,7 +2941,7 @@ export class AgentHub {
       if (where(read.nodes) === at) throw new AgentError(`Step ${steps} on the way to "${destination}" had no effect. Go on with ui_tree.`);
     }
     const deviceSize = read.size ?? size;
-    const tree = this.androidSessionNow(device.serial, display).formatTree(read.nodes, deviceSize, size);
+    const tree = this.androidSession(device.serial, display).formatTree(read.nodes, deviceSize, size);
     this.uiElements.set(elementKey(agent.id, device.serial, display), tree.elements);
     return { steps, text: tree.text };
   }
@@ -3409,13 +3416,13 @@ export class AgentHub {
       type: async (text, label) => {
         this.assertGestureAllowed(agent, device);
         this.cursor(agent, device, display, "text", [], 0, label);
-        const session = await this.androidSession(device.serial, display);
+        const session = this.androidSession(device.serial, display);
         await session.typeFocused(text, this.androidHooks(agent, device, display, { cursor: false }));
       },
       key: async (key, label) => {
         this.assertGestureAllowed(agent, device);
         this.cursor(agent, device, display, "key", [], 0, label);
-        const session = await this.androidSession(device.serial, display);
+        const session = this.androidSession(device.serial, display);
         await session.pressKey(key, this.androidHooks(agent, device, display, { cursor: false }));
       },
       goTo: async (destination) => {
@@ -4757,6 +4764,9 @@ export class AgentHub {
       const serial = cut === -1 ? key : key.slice(0, cut);
       if (!ready.has(serial)) this.lastTrees.delete(key);
     }
+    for (const serial of new Set(Array.from(this.androidSessions.keys()).map((key) => key.slice(0, key.indexOf("\u0000"))))) {
+      if (!ready.has(serial)) this.closeAndroidSessions(serial);
+    }
     return devices;
   }
 
@@ -4948,7 +4958,7 @@ export class AgentHub {
       case "text": {
         const length = [...input.text].length;
         this.cursor(user, device, display, "text", [], 0, `typing ${length} characters`);
-        const session = await this.androidSession(serial, display);
+        const session = this.androidSession(serial, display);
         await session.typeFocused(input.text);
         return;
       }
@@ -5612,7 +5622,7 @@ export class AgentHub {
       const last = latest;
       const deviceSize = last?.read.size ?? deviceSizeOf(nodes);
       if (deviceSize === undefined) return slow();
-      const tree = this.androidSessionNow(device.serial, activeDisplay).formatTree(nodes, deviceSize, shot);
+      const tree = this.androidSession(device.serial, activeDisplay).formatTree(nodes, deviceSize, shot);
       this.uiElements.set(elementKey(agent.id, device.serial, activeDisplay), tree.elements);
       this.rememberTree(device.serial, activeDisplay, nodes, last?.read.events);
       return tree.text;
@@ -5647,7 +5657,7 @@ export class AgentHub {
       "find_element",
       { ...selector },
       async (device, activeDisplay) => {
-        const session = await this.androidSession(device.serial, activeDisplay);
+        const session = this.androidSession(device.serial, activeDisplay);
         const found = await session.findElements(selector);
         return { device, size: found.tree.size, found: found.elements.length > 0, elements: found.elements };
       },
@@ -5676,7 +5686,7 @@ export class AgentHub {
         // Reading the screen takes time too, so the clock counts as well as the pauses.
         const startedAt = this.now().getTime();
         let slept = 0;
-        const session = await this.androidSession(device.serial, activeDisplay);
+        const session = this.androidSession(device.serial, activeDisplay);
         for (;;) {
           this.assertNotPaused(agent);
           const found = await session.findElements(selector);
@@ -5794,7 +5804,7 @@ export class AgentHub {
     device: Device,
     display: string = MAIN_DISPLAY,
   ): Promise<{ text: string; size: Size; elements: readonly UiTreeElement[] }> {
-    const session = await this.androidSession(device.serial, display);
+    const session = this.androidSession(device.serial, display);
     const tree: AndroidTree = await session.readTree();
     // Only a list the agent gets to see may change what its numbers mean.
     this.uiElements.set(elementKey(agent.id, device.serial, display), tree.elements);
@@ -5838,7 +5848,7 @@ export class AgentHub {
         await this.tapPoint(agent, device, activeDisplay, at);
         return device;
       },
-      { ...(display === undefined ? {} : { display }), wake: false },
+      display === undefined ? undefined : { display },
     );
   }
 
@@ -5862,28 +5872,18 @@ export class AgentHub {
           );
         }
         // The screen may have changed since the agent looked: a popup, a toast, or the user.
-        const session = await this.androidSession(device.serial, activeDisplay);
+        const session = this.androidSession(device.serial, activeDisplay);
         const now = await session.readTree();
         const found = session.findAgain(elements, index, now);
         if (found === undefined) {
           this.uiElements.set(elementKey(agent.id, device.serial, activeDisplay), now.elements);
           throw new AgentError(`The screen changed since your last ui_tree, so nothing was tapped. This is on it now:\n${now.text}`);
         }
-        let screen: ScreenNow = { nodes: now.nodes, size: now.deviceSize };
-        const recheck = async (): Promise<{ readonly point: Point; readonly screen: ScreenNow }> => {
-          const fresh = await session.readTree();
-          const again = session.findAgain(elements, index, fresh);
-          if (again === undefined) {
-            this.uiElements.set(elementKey(agent.id, device.serial, activeDisplay), fresh.elements);
-            throw new AgentError(`The screen changed since your last ui_tree, so nothing was tapped. This is on it now:\n${fresh.text}`);
-          }
-          screen = { nodes: fresh.nodes, size: fresh.deviceSize };
-          return { point: again, screen };
-        };
-        await this.tapPoint(agent, device, activeDisplay, found, screen, recheck);
+        const screen: ScreenNow = { nodes: now.nodes, size: now.deviceSize };
+        await this.tapPoint(agent, device, activeDisplay, found, screen);
         return device;
       },
-      { ...(display === undefined ? {} : { display }), wake: false },
+      display === undefined ? undefined : { display },
     );
   }
 
@@ -5904,7 +5904,7 @@ export class AgentHub {
       "tap_element",
       { ...selector },
       async (device, activeDisplay) => {
-        const session = await this.androidSession(device.serial, activeDisplay);
+        const session = this.androidSession(device.serial, activeDisplay);
         const found = await session.findElements(selector);
         const first = found.elements[0];
         if (first === undefined) {
@@ -5912,20 +5912,10 @@ export class AgentHub {
             `No element matching ${describeSelector(selector)} was found on ${displayName(device)}. Take a screenshot or call find_element to see what is on screen.`,
           );
         }
-        const recheck = async (): Promise<{ readonly point: Point; readonly screen: ScreenNow }> => {
-          const again = await session.findElements(selector);
-          const next = again.elements[0];
-          if (next === undefined) {
-            throw new AgentError(
-              `No element matching ${describeSelector(selector)} was found on ${displayName(device)}. Take a screenshot or call find_element to see what is on screen.`,
-            );
-          }
-          return { point: next.center, screen: { nodes: again.tree.nodes, size: again.tree.deviceSize } };
-        };
-        await this.tapPoint(agent, device, activeDisplay, first.center, { nodes: found.tree.nodes, size: found.tree.deviceSize }, recheck);
+        await this.tapPoint(agent, device, activeDisplay, first.center, { nodes: found.tree.nodes, size: found.tree.deviceSize });
         return device;
       },
-      { ...(display === undefined ? {} : { display }), wake: false },
+      display === undefined ? undefined : { display },
     );
   }
 
@@ -6300,25 +6290,13 @@ export class AgentHub {
     }
   }
 
-  private async tapPoint(
-    agent: AgentSession,
-    device: Device,
-    display: string,
-    at: Point,
-    known?: ScreenNow,
-    recheck?: () => Promise<{ readonly point: Point; readonly screen?: ScreenNow }>,
-  ): Promise<void> {
-    let point = at;
-    let screen = known ?? (await this.quickScreen(device.serial, display));
-    await this.askBeforeTap(agent, device, display, this.toVideo(device.serial, display, point), screen);
-    if (recheck !== undefined) {
-      const again = await recheck();
-      point = again.point;
-      if (again.screen !== undefined) screen = again.screen;
-    }
-    const session = await this.androidSession(device.serial, display);
+  private async tapPoint(agent: AgentSession, device: Device, display: string, at: Point, known?: ScreenNow): Promise<void> {
+    const p = this.toVideo(device.serial, display, at);
+    const screen = known ?? (await this.quickScreen(device.serial, display));
+    await this.askBeforeTap(agent, device, display, p, screen);
+    const session = this.androidSession(device.serial, display);
     await session.tapAt(
-      point,
+      at,
       this.androidHooks(agent, device, display, {
         map: true,
         way: true,
@@ -6341,21 +6319,18 @@ export class AgentHub {
       "long_press",
       { ...at },
       async (device, activeDisplay) => {
-        const screen = await this.quickScreen(device.serial, activeDisplay);
         const p = this.toVideo(device.serial, activeDisplay, at);
+        const screen = await this.quickScreen(device.serial, activeDisplay);
         await this.askBeforeTap(agent, device, activeDisplay, p, screen);
-        const session = await this.androidSession(device.serial, activeDisplay);
+        const session = this.androidSession(device.serial, activeDisplay);
         await session.longPressAt(
           at,
           durationMs,
-          this.androidHooks(agent, device, activeDisplay, {
-            map: true,
-            ...(screen === undefined ? {} : { screen: { nodes: screen.nodes, size: screen.size } }),
-          }),
+          this.androidHooks(agent, device, activeDisplay, screen === undefined ? {} : { screen: { nodes: screen.nodes, size: screen.size } }),
         );
         return device;
       },
-      { ...(display === undefined ? {} : { display }), wake: false },
+      display === undefined ? undefined : { display },
     );
   }
 
@@ -6375,11 +6350,11 @@ export class AgentHub {
       "swipe",
       args,
       async (device, activeDisplay) => {
-        const session = await this.androidSession(device.serial, activeDisplay);
-        await session.swipeAt(from, to, durationMs, this.androidHooks(agent, device, activeDisplay, { map: true }));
+        const session = this.androidSession(device.serial, activeDisplay);
+        await session.swipeAt(from, to, durationMs, this.androidHooks(agent, device, activeDisplay));
         return device;
       },
-      { ...(display === undefined ? {} : { display }), wake: false },
+      display === undefined ? undefined : { display },
     );
   }
 
@@ -6399,16 +6374,14 @@ export class AgentHub {
       "scroll",
       args,
       async (device, activeDisplay) => {
-        const session = await this.androidSession(device.serial, activeDisplay);
-        await session.scroll(
-          direction,
-          amount,
-          at,
-          this.androidHooks(agent, device, activeDisplay, { map: true }),
-        );
+        if (this.sizeOf(device.serial, activeDisplay) === undefined) {
+          throw new AgentError("Take a screenshot first, so the screen is open.");
+        }
+        const session = this.androidSession(device.serial, activeDisplay);
+        await session.scroll(direction, amount, at, this.androidHooks(agent, device, activeDisplay));
         return device;
       },
-      { ...(display === undefined ? {} : { display }), wake: false },
+      display === undefined ? undefined : { display },
     );
   }
 
@@ -6434,13 +6407,6 @@ export class AgentHub {
     }
   }
 
-  /** A video point as a point in the pixels of the screen's latest picture. */
-  private videoToShot(serial: string, display: string, at: Point): Point {
-    const video = this.sizeOf(serial, display);
-    if (video === undefined) throw new AgentError("Take a screenshot first, so the screen is open.");
-    return mapPoint(at, video, shotSize(video, this.deps.screenshotMaxSide));
-  }
-
   /** Sends a straight-line swipe in video pixels, checking pause and holds before every point. */
   private async swipeOnScreen(
     agent: AgentSession,
@@ -6451,10 +6417,10 @@ export class AgentHub {
     durationMs: number,
     check: () => void = () => this.assertGestureAllowed(agent, device),
   ): Promise<void> {
-    const session = await this.androidSession(device.serial, display);
-    await session.swipeAt(
-      this.videoToShot(device.serial, display, from),
-      this.videoToShot(device.serial, display, to),
+    const session = this.androidSession(device.serial, display);
+    await session.swipeVideoAt(
+      from,
+      to,
       durationMs,
       this.androidHooks(agent, device, display, { cursor: false, check }),
     );
@@ -6467,11 +6433,8 @@ export class AgentHub {
     display: string,
     at: Point,
   ): Promise<void> {
-    const session = await this.androidSession(device.serial, display);
-    await session.tapAt(
-      this.videoToShot(device.serial, display, at),
-      this.androidHooks(agent, device, display, { cursor: false }),
-    );
+    const session = this.androidSession(device.serial, display);
+    await session.tapVideoAt(at, this.androidHooks(agent, device, display, { cursor: false }));
   }
 
   /** Presses a key with the driver, for the hub's own replays that drew their cursor already. */
@@ -6481,7 +6444,7 @@ export class AgentHub {
     display: string,
     key: AgentKey,
   ): Promise<void> {
-    const session = await this.androidSession(device.serial, display);
+    const session = this.androidSession(device.serial, display);
     await session.pressKey(key, this.androidHooks(agent, device, display, { cursor: false }));
   }
 
@@ -6493,9 +6456,9 @@ export class AgentHub {
     at: Point,
     durationMs: number,
   ): Promise<void> {
-    const session = await this.androidSession(device.serial, display);
-    await session.longPressAt(
-      this.videoToShot(device.serial, display, at),
+    const session = this.androidSession(device.serial, display);
+    await session.longPressVideoAt(
+      at,
       durationMs,
       this.androidHooks(agent, device, display, { cursor: false }),
     );
@@ -6513,10 +6476,9 @@ export class AgentHub {
         let password = false;
         let field: WayField | undefined;
         let checked = false;
-        const session = await this.androidSession(device.serial, activeDisplay);
+        const session = this.androidSession(device.serial, activeDisplay);
         await session.typeFocused(text, {
           ...this.androidHooks(agent, device, activeDisplay, {
-            map: true,
             afterType: () => {
               if (!learning || activeDisplay !== MAIN_DISPLAY) return;
               if (!checked) {
@@ -6545,7 +6507,7 @@ export class AgentHub {
         });
         return device;
       },
-      { ...(display === undefined ? {} : { display }), wake: false },
+      display === undefined ? undefined : { display },
     );
   }
 
@@ -6557,16 +6519,16 @@ export class AgentHub {
       "clear_text",
       {},
       async (device, activeDisplay) => {
-        const session = await this.androidSession(device.serial, activeDisplay);
+        const session = this.androidSession(device.serial, activeDisplay);
         await session.clearFocused({
-          ...this.androidHooks(agent, device, activeDisplay, { map: true }),
+          ...this.androidHooks(agent, device, activeDisplay),
           prepare: async () => {
             await this.ensureShotSize(device.serial, activeDisplay);
           },
         });
         return device;
       },
-      { ...(display === undefined ? {} : { display }), wake: false },
+      display === undefined ? undefined : { display },
     );
   }
 
@@ -6580,10 +6542,9 @@ export class AgentHub {
       async (device, activeDisplay) => {
         const learning = this.wayRecorder?.isLearning(agent.id, device.serial) === true;
         let enterRisky = true;
-        const session = await this.androidSession(device.serial, activeDisplay);
+        const session = this.androidSession(device.serial, activeDisplay);
         await session.pressKey(key, {
           ...this.androidHooks(agent, device, activeDisplay, {
-            map: true,
             afterKey: (pressed) => {
               if (!learning || activeDisplay !== MAIN_DISPLAY) return;
               if (pressed === "back") this.wayRecorder?.recordBack(agent.id, device.serial);
@@ -6601,6 +6562,8 @@ export class AgentHub {
               }
             }
             await this.ensureShotSize(device.serial, activeDisplay);
+            if (key === "back") await this.noteBackForMap(device.serial, activeDisplay);
+            else this.mapRecorder?.interrupt(device.serial);
             if (key === "enter" && this.deps.reader?.running?.(device.serial) === true) {
               await this.askIfRisky(agent, device, activeDisplay, (now) => riskyFocus(now.nodes), await this.quickScreen(device.serial, activeDisplay));
             }
@@ -6608,7 +6571,7 @@ export class AgentHub {
         });
         return device;
       },
-      { ...(display === undefined ? {} : { display }), wake: false },
+      display === undefined ? undefined : { display },
     );
   }
 
@@ -6875,7 +6838,7 @@ export class AgentHub {
       },
       typeText: async (text) => {
         this.cursor(agent, device, display, "text", [], 0, `${macro.name}: typing ${[...text].length} characters`);
-        const session = await this.androidSession(device.serial, display);
+        const session = this.androidSession(device.serial, display);
         await session.typeFocused(text, this.androidHooks(agent, device, display, { cursor: false }));
       },
       pressKey: async (key, modifiers) => {
@@ -6971,10 +6934,8 @@ export class AgentHub {
     const device = await this.resolveDevice(serial, agent);
     const display = this.resolveDisplay(device.serial, options?.display);
     if (capability === "control") this.assertControlAvailable(agent, device);
-    if (capability === "control" && !DRIVER_MAP_TOOLS.has(tool)) {
-      if (tool === "scroll" || tool === "swipe") this.mapRecorder?.scrolled(device.serial);
-      else if (!MAPPED_TOOLS.has(tool)) this.mapRecorder?.interrupt(device.serial);
-    }
+    if (capability === "control" && (tool === "scroll" || tool === "swipe")) this.mapRecorder?.scrolled(device.serial);
+    else if (capability === "control" && !MAPPED_TOOLS.has(tool)) this.mapRecorder?.interrupt(device.serial);
     let ok = false;
     // Set once input is about to go out to a running screen.
     let sending = false;
