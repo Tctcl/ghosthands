@@ -36,8 +36,10 @@
   width: min(1280px, calc(100vw - var(--space-8)), calc((100vh - var(--topbar-h) - 80px) * 1.6));
 }
 
+/* It wraps, so no button is ever cut off, whatever the agent, session or browser is called. */
 .browser-card header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
   padding: var(--space-2) var(--space-3);
@@ -45,6 +47,18 @@
 
 .browser-card header .small {
   margin-right: auto;
+}
+
+.browser-card header > :not(.swatch) {
+  min-width: 0;
+  max-width: 100%;
+  white-space: nowrap;
+}
+
+.browser-card header .chip,
+.browser-card header .label {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* Tabs between the header and the page. The row scrolls sideways; it never widens the card or covers the page. */

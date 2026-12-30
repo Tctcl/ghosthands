@@ -38,7 +38,7 @@
     "icons": "node scripts/make-icons.ts",
     "art": "node scripts/make-installer-art.ts",
     "dev": "install-electron && node scripts/fetch-scrcpy-server.ts && electron-vite dev",
-    "build": "pnpm build:extension && electron-vite build",
+    "build": "node extension/build.ts && electron-vite build",
     "build:extension": "node extension/build.ts",
     "preview": "install-electron && node scripts/fetch-scrcpy-server.ts && electron-vite preview",
     "dist:win": "pnpm icons && pnpm art && pnpm fetch:scrcpy && pnpm build:phone-audio && pnpm build:dual-camera && pnpm build:screen-reader && pnpm build && electron-builder --win --publish never",
