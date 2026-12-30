@@ -997,8 +997,68 @@ class Ghosthands:
         response = self._request("POST", "/api/v1/close-room", body=_compact({"room": room, "display": display}))
         return self._parse(response, _parse_object)
 
-    def camera_status(self) -> dict[str, object]:
-        response = self._request("GET", "/api/v1/camera-status")
+    def camera_status(self, *, serial: str | None = None) -> dict[str, object]:
+        response = self._request("GET", "/api/v1/camera-status", query={"serial": serial})
+        return self._parse(response, _parse_object)
+
+    def camera_lenses(self, *, serial: str | None = None) -> dict[str, object]:
+        """Lists the phone camera's lenses with their ranges."""
+        response = self._request("GET", "/api/v1/camera/lenses", query={"serial": serial})
+        return self._parse(response, _parse_object)
+
+    def set_camera(self, *, serial: str | None = None, device: str | None = None, **settings: object) -> dict[str, object]:
+        """Changes manual camera settings on the running camera."""
+        response = self._request(
+            "POST",
+            "/api/v1/camera/change",
+            body=_compact({"serial": serial, "device": device, **settings}),
+        )
+        return self._parse(response, _parse_object)
+
+    def take_photo(
+        self,
+        *,
+        serial: str | None = None,
+        device: str | None = None,
+        format: str | None = None,
+        count: int | None = None,
+        bracket: Sequence[float] | None = None,
+        flash: bool | None = None,
+        quality: int | None = None,
+        size: int | None = None,
+    ) -> dict[str, object]:
+        """Takes full size photos and returns their paths, values and a preview."""
+        response = self._request(
+            "POST",
+            "/api/v1/camera/photo",
+            body=_compact(
+                {
+                    "serial": serial,
+                    "device": device,
+                    "format": format,
+                    "count": count,
+                    "bracket": list(bracket) if bracket is not None else None,
+                    "flash": flash,
+                    "quality": quality,
+                    "size": size,
+                }
+            ),
+        )
+        return self._parse(response, _parse_object)
+
+    def record_camera(
+        self,
+        *,
+        serial: str | None = None,
+        device: str | None = None,
+        action: str,
+    ) -> dict[str, object]:
+        """Starts or stops recording the running camera."""
+        response = self._request(
+            "POST",
+            "/api/v1/camera/record",
+            body=_compact({"serial": serial, "device": device, "action": action}),
+        )
         return self._parse(response, _parse_object)
 
     def start_camera(

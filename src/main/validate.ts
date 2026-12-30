@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { CameraSettings, CameraSource } from "../shared/camera.js";
+import { proChangeSchema } from "../shared/pro-camera.js";
 import type { PermissionAnswer } from "../shared/agents.js";
 import type { QuestionReply } from "../shared/questions.js";
 import {
@@ -289,7 +290,7 @@ export const connectSerialSchema = z
 
 export const cameraSourceSchema: z.ZodType<CameraSource> = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("facing"), facing: z.enum(["front", "back"]) }).strict(),
-  z.object({ kind: z.literal("id"), id: z.string().max(64).regex(/^\d+(,\d+)*$/, "a camera id such as 0"), facing: z.enum(["front", "back"]).optional() }).strict(),
+  z.object({ kind: z.literal("id"), id: z.string().max(64).regex(/^\d{1,4}(?::\d{1,4})?(?:,\d+)*$/, "a camera id such as 0 or 0:5"), facing: z.enum(["front", "back"]).optional() }).strict(),
 ]);
 
 export const cameraSettingsSchema: z.ZodType<CameraSettings> = z
@@ -299,12 +300,13 @@ export const cameraSettingsSchema: z.ZodType<CameraSettings> = z
     camera: cameraSourceSchema,
     width: z.number().int().min(160).max(7680),
     height: z.number().int().min(120).max(4320),
-    fps: z.number().int().min(1).max(120),
+    fps: z.number().int().min(1).max(240),
     mic: z.boolean(),
     phoneSpeaker: z.boolean(),
     audioSampleRate: z.union([z.literal(48_000), z.literal(44_100), z.literal(32_000), z.literal(16_000)]),
     audioChannels: z.union([z.literal(1), z.literal(2)]),
     audioBufferMs: z.union([z.literal(40), z.literal(80), z.literal(160)]),
+    pro: proChangeSchema.optional(),
   })
   .strict();
 

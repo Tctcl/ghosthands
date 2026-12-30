@@ -1,6 +1,7 @@
 import { HELPER_GUIDE } from "../../shared/written-helpers.js";
 import { ADAPTER_GUIDE } from "../../shared/adapters/guide.js";
 import { COMPARE_PRODUCTS_GUIDE, COMPARE_PRODUCTS_GUIDE_LINE } from "../../shared/guides/compare-products.js";
+import { EXPERT_SHOTS_GUIDE } from "../../shared/guides/expert-shots.js";
 import { AgentError, type AgentHub } from "../agents/hub.js";
 import type { AgentSession } from "../agents/identity.js";
 import type { ElementSelector } from "../qa.js";
@@ -75,6 +76,10 @@ import {
   speakSchema,
   speechInfoInputSchema,
   cameraPictureInputSchema,
+  cameraLensesInputSchema,
+  setCameraInputSchema,
+  takePhotoInputSchema,
+  recordCameraInputSchema,
   listenInputSchema,
   readTextInputSchema,
   screenshotInputSchema,
@@ -470,9 +475,10 @@ export async function executeAction(ctx: ActionContext, id: string, rawInput: un
         ...(data.overwrite === undefined ? {} : { overwrite: data.overwrite }),
       });
     }
-    case "camera_status":
-      getTokenInputSchema.parse(input);
-      return hub.cameraStatus();
+    case "camera_status": {
+      const data = serialInputSchema.parse(input);
+      return hub.cameraStatus(data.serial, agent);
+    }
     case "start_camera": {
       const data = startCameraInputSchema.parse(input);
       const result = await hub.startCamera(agent, data.serial, {
@@ -485,12 +491,54 @@ export async function executeAction(ctx: ActionContext, id: string, rawInput: un
         ...(data.sample_rate === undefined ? {} : { audioSampleRate: data.sample_rate }),
         ...(data.channels === undefined ? {} : { audioChannels: data.channels }),
         ...(data.buffer_ms === undefined ? {} : { audioBufferMs: data.buffer_ms }),
+        ...(data.lens === undefined ? {} : { lens: data.lens }),
+        ...(data.zoom === undefined ? {} : { zoom: data.zoom }),
+        ...(data.iso === undefined ? {} : { iso: data.iso }),
+        ...(data.shutter === undefined ? {} : { shutter: data.shutter }),
+        ...(data.ev === undefined ? {} : { ev: data.ev }),
+        ...(data.focus === undefined ? {} : { focus: data.focus }),
+        ...(data.white_balance === undefined ? {} : { white_balance: data.white_balance }),
+        ...(data.torch === undefined ? {} : { torch: data.torch }),
+        ...(data.stabilization === undefined ? {} : { stabilization: data.stabilization }),
+        ...(data.size === undefined ? {} : { size: data.size }),
+        ...(data.bitrate === undefined ? {} : { bitrate: data.bitrate }),
+        ...(data.locks === undefined ? {} : { locks: data.locks }),
+        ...(data.noise_reduction === undefined ? {} : { noise_reduction: data.noise_reduction }),
+        ...(data.sharpening === undefined ? {} : { sharpening: data.sharpening }),
       });
       return result;
     }
     case "camera_picture": {
       const data = cameraPictureInputSchema.parse(input);
       return hub.cameraPicture(agent, data.serial, data.camera);
+    }
+    case "camera_lenses": {
+      const data = cameraLensesInputSchema.parse(input);
+      return hub.cameraLenses(agent, data.serial ?? data.device);
+    }
+    case "set_camera": {
+      const data = setCameraInputSchema.parse(input);
+      const { serial, device, ...friendly } = data;
+      return hub.setCamera(agent, serial ?? device, friendly);
+    }
+    case "take_photo": {
+      const data = takePhotoInputSchema.parse(input);
+      return hub.takePhoto(
+        agent,
+        data.serial ?? data.device,
+        {
+          format: data.format,
+          quality: data.quality,
+          count: data.count,
+          ...(data.bracket === undefined ? {} : { bracket: data.bracket }),
+          flash: data.flash,
+        },
+        data.size,
+      );
+    }
+    case "record_camera": {
+      const data = recordCameraInputSchema.parse(input);
+      return hub.recordCamera(agent, data.serial ?? data.device, data.action);
     }
     case "listen": {
       const data = listenInputSchema.parse(input);
@@ -548,7 +596,9 @@ export async function executeAction(ctx: ActionContext, id: string, rawInput: un
     }
     case "read_knowledge": {
       const data = readKnowledgeInputSchema.parse(input);
-      if (data.guide !== undefined) return { pages: [], guide: COMPARE_PRODUCTS_GUIDE };
+      if (data.guide !== undefined) {
+        return { pages: [], guide: data.guide === "expert-shots" ? EXPERT_SHOTS_GUIDE : COMPARE_PRODUCTS_GUIDE };
+      }
       return hub.readKnowledge(
         agent,
         serialOf(data),

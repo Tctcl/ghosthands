@@ -50,7 +50,7 @@ function fakeSocket(written: Buffer[] = []): Duplex {
   });
 }
 
-function setup(options: { audioSource?: "mic"; sound?: boolean; missingDex?: boolean } = {}) {
+function setup(options: { audioSource?: "mic"; sound?: boolean; missingDex?: boolean; emptyVideo?: boolean } = {}) {
   const adbCalls: string[][] = [];
   const runAdb = vi.fn<AdbRunner>(async (args) => {
     adbCalls.push([...args]);
@@ -70,7 +70,7 @@ function setup(options: { audioSource?: "mic"; sound?: boolean; missingDex?: boo
   const video = fakeSocket();
   const controlWritten: Buffer[] = [];
   const control = fakeSocket(controlWritten);
-  video.push(Buffer.from([...CONFIG, ...KEY]));
+  if (options.emptyVideo !== true) video.push(Buffer.from([...CONFIG, ...KEY]));
   const connect = vi.fn<(port: number) => Duplex>((port) => (port === 27184 ? video : control));
   const events: ProCameraSessionEvent[] = [];
   let soundEvents: ((event: CameraSessionEvent) => void) | undefined;
@@ -147,6 +147,21 @@ describe("ProCameraSession", () => {
     expect(controlWritten).toEqual([]);
     session.stop();
     expect(events.at(-1)).toEqual({ type: "status", status: "stopped" });
+  });
+
+  it("parses the video wire split at every byte", async () => {
+    const { session, events, video } = setup({ emptyVideo: true });
+    const started = session.start();
+    const stream = Buffer.concat([CONFIG, KEY]);
+    video.push(stream.subarray(0, 1));
+    await flush();
+    for (const byte of stream.subarray(1)) {
+      video.push(Buffer.from([byte]));
+      await flush();
+    }
+    await started;
+    expect(events).toContainEqual({ type: "config", codec: "avc1.640028", width: 1920, height: 1080 });
+    expect(events.some((event) => event.type === "frame" && event.key && event.pts === 33_333)).toBe(true);
   });
 
   it("emits measured values and answers change commands with what is set", async () => {

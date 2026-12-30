@@ -1,6 +1,5 @@
 import { z } from "zod";
 import {
-  DEFAULT_PRO_SETTINGS,
   PROCESSING_MODES,
   STABILIZATION_MODES,
   WHITE_BALANCE_PRESETS,
@@ -373,8 +372,4 @@ export function capabilityForFacing(facing: CameraFacing): "front_camera" | "bac
 export function defaultLensForFacing(lenses: readonly Lens[], facing: CameraFacing): Lens | undefined {
   const onSide = lenses.filter((lens) => sideFacing(lens) === facing);
   return onSide.find((lens) => lens.automatic) ?? onSide[0];
-}
-
-export function defaultSettingsForLens(lens: Lens): ProSettings {
-  return { ...DEFAULT_PRO_SETTINGS, lens: lens.id };
 }

@@ -1,6 +1,6 @@
 /** Types shared by the camera and audio mode in main, preload and the window. */
 
-import type { Lens, Measured, PhotoRequest, PhotoTaken, ProChange, ProSettings } from "./pro-camera.js";
+import type { Lens, Measured, PhotoTaken, ProChange, ProSettings } from "./pro-camera.js";
 
 export const CAMERA_GUIDE_URL = "https://tctcl.de/apps/ghosthands/docs/camera-and-audio/";
 
@@ -341,8 +341,3 @@ export type CameraRecordStartResult =
 export type CameraRecordStopResult =
   | { readonly ok: true; readonly files: readonly string[] }
   | { readonly ok: false; readonly error: string };
-
-export interface CameraPhotoRequestOptions {
-  readonly request: PhotoRequest;
-  readonly previewMaxSide?: number | undefined;
-}

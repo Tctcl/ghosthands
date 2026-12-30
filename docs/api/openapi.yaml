@@ -2200,10 +2200,18 @@ paths:
     get:
       operationId: cameraStatus
       summary: "Check camera mode"
-      description: "Reports whether the phone camera or audio-only mode is running, which phone and caller started it, and which virtual camera and microphone backends are available. Changes nothing."
+      description: "Reports whether the phone camera or audio-only mode is running, which phone and caller started it, its lens and manual settings, and which virtual camera and microphone backends are available. Pass serial for one phone. Changes nothing."
       tags: [camera]
       parameters:
         - "$ref": "#/components/parameters/AgentHeader"
+        - name: serial
+          in: query
+          required: false
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 200
+            pattern: "^[A-Za-z0-9._:-]+$"
       responses:
         '200':
           description: CameraStatusResponse
@@ -2258,10 +2266,6 @@ paths:
                   type: integer
                   minimum: 120
                   maximum: 4320
-                fps:
-                  type: integer
-                  minimum: 1
-                  maximum: 120
                 sample_rate:
                   anyOf:
                     - type: number
@@ -2286,6 +2290,105 @@ paths:
                       const: 80
                     - type: number
                       const: 160
+                lens:
+                  type: string
+                  minLength: 1
+                  maxLength: 32
+                  pattern: "^(?:\\d{1,4}(?::\\d{1,4})?|front|back|\\d+(?:\\.\\d+)?x)$"
+                zoom:
+                  type: number
+                  minimum: 0.1
+                  maximum: 200
+                iso:
+                  anyOf:
+                    - type: string
+                      const: auto
+                    - type: integer
+                      minimum: 1
+                      maximum: 1000000
+                shutter:
+                  anyOf:
+                    - type: string
+                      const: auto
+                    - type: number
+                      exclusiveMinimum: 0
+                      maximum: 60
+                    - type: string
+                      pattern: "^(?:auto|1\\/(?:[1-9]\\d*(?:\\.\\d+)?|0\\.\\d*[1-9]\\d*)|\\d+(?:\\.\\d+)?\\s*s?)$"
+                ev:
+                  type: number
+                  minimum: -20
+                  maximum: 20
+                focus:
+                  anyOf:
+                    - type: string
+                      const: auto
+                    - type: number
+                      minimum: 0.01
+                      maximum: 100
+                    - type: array
+                      prefixItems:
+                        - type: number
+                          minimum: 0
+                          maximum: 1
+                        - type: number
+                          minimum: 0
+                          maximum: 1
+                      items: false
+                      minItems: 2
+                      maxItems: 2
+                white_balance:
+                  anyOf:
+                    - type: string
+                      enum: [auto, incandescent, fluorescent, warm-fluorescent, daylight, cloudy, twilight, shade]
+                    - type: integer
+                      minimum: 2000
+                      maximum: 10000
+                    - type: string
+                      pattern: "^(?:[a-z-]+|\\d{4,5}\\s*k?)$"
+                torch:
+                  anyOf:
+                    - type: boolean
+                    - type: integer
+                      minimum: 0
+                      maximum: 1000
+                stabilization:
+                  type: string
+                  enum: [off, optical, video, strong]
+                size:
+                  type: string
+                  pattern: "^\\d{3,4}x\\d{3,4}$"
+                fps:
+                  type: integer
+                  minimum: 1
+                  maximum: 240
+                bitrate:
+                  anyOf:
+                    - type: number
+                      exclusiveMinimum: 0
+                      maximum: 1000
+                    - type: string
+                      pattern: "^\\d+(?:\\.\\d+)?\\s*(?:kbps|kb\\/s|k|mbps|mb\\/s|mb|m|mbit\\/s|bps|b)?$"
+                locks:
+                  anyOf:
+                    - maxItems: 2
+                      type: array
+                      items:
+                        type: string
+                        enum: [exposure, white_balance]
+                    - type: object
+                      properties:
+                        exposure:
+                          type: boolean
+                        white_balance:
+                          type: boolean
+                      additionalProperties: false
+                noise_reduction:
+                  type: string
+                  enum: [off, fast, high]
+                sharpening:
+                  type: string
+                  enum: [off, fast, high]
               additionalProperties: false
       responses:
         '200':
@@ -2383,6 +2486,313 @@ paths:
               schema:
                 type: string
                 format: binary
+        '400':
+          "$ref": "#/components/responses/BadRequest"
+        '401':
+          "$ref": "#/components/responses/Unauthorized"
+        '403':
+          "$ref": "#/components/responses/Forbidden"
+        '409':
+          "$ref": "#/components/responses/Conflict"
+        '500':
+          "$ref": "#/components/responses/ServerError"
+  /api/v1/camera/lenses:
+    get:
+      operationId: cameraLenses
+      summary: "List camera lenses"
+      description: "Lists the phone camera's lenses with their zoom, focal length, aperture, ISO and shutter ranges, focus, video and photo sizes, and whether RAW works. Use the lens id or a zoom such as 0.5x, 1x or 5x with set_camera or start_camera."
+      tags: [camera]
+      parameters:
+        - "$ref": "#/components/parameters/AgentHeader"
+        - name: serial
+          in: query
+          required: false
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 200
+            pattern: "^[A-Za-z0-9._:-]+$"
+        - name: device
+          in: query
+          required: false
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 200
+            pattern: "^[A-Za-z0-9._:-]+$"
+      responses:
+        '200':
+          description: "{ device: Device, lenses: Lens[] }"
+          content:
+            "application/json":
+              schema:
+                type: object
+                description: "{ device: Device, lenses: Lens[] }"
+        '400':
+          "$ref": "#/components/responses/BadRequest"
+        '401':
+          "$ref": "#/components/responses/Unauthorized"
+        '403':
+          "$ref": "#/components/responses/Forbidden"
+        '409':
+          "$ref": "#/components/responses/Conflict"
+        '500':
+          "$ref": "#/components/responses/ServerError"
+  /api/v1/camera/change:
+    post:
+      operationId: setCamera
+      summary: "Change camera settings"
+      description: "Changes lens, zoom, ISO, shutter, exposure correction, focus, white balance, torch, stabilization, size, fps, bitrate, locks, noise reduction or sharpening on the running camera. Uses photographer units: shutter 1/250 or seconds, focus metres or [x, y], white balance preset or kelvin. The answer says what the phone really set and measured. Changing to a lens on the other side needs that side's camera permission."
+      tags: [camera]
+      parameters:
+        - "$ref": "#/components/parameters/AgentHeader"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: object
+              properties:
+                serial:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                  pattern: "^[A-Za-z0-9._:-]+$"
+                device:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                  pattern: "^[A-Za-z0-9._:-]+$"
+                lens:
+                  type: string
+                  minLength: 1
+                  maxLength: 32
+                  pattern: "^(?:\\d{1,4}(?::\\d{1,4})?|front|back|\\d+(?:\\.\\d+)?x)$"
+                zoom:
+                  type: number
+                  minimum: 0.1
+                  maximum: 200
+                iso:
+                  anyOf:
+                    - type: string
+                      const: auto
+                    - type: integer
+                      minimum: 1
+                      maximum: 1000000
+                shutter:
+                  anyOf:
+                    - type: string
+                      const: auto
+                    - type: number
+                      exclusiveMinimum: 0
+                      maximum: 60
+                    - type: string
+                      pattern: "^(?:auto|1\\/(?:[1-9]\\d*(?:\\.\\d+)?|0\\.\\d*[1-9]\\d*)|\\d+(?:\\.\\d+)?\\s*s?)$"
+                ev:
+                  type: number
+                  minimum: -20
+                  maximum: 20
+                focus:
+                  anyOf:
+                    - type: string
+                      const: auto
+                    - type: number
+                      minimum: 0.01
+                      maximum: 100
+                    - type: array
+                      prefixItems:
+                        - type: number
+                          minimum: 0
+                          maximum: 1
+                        - type: number
+                          minimum: 0
+                          maximum: 1
+                      items: false
+                      minItems: 2
+                      maxItems: 2
+                white_balance:
+                  anyOf:
+                    - type: string
+                      enum: [auto, incandescent, fluorescent, warm-fluorescent, daylight, cloudy, twilight, shade]
+                    - type: integer
+                      minimum: 2000
+                      maximum: 10000
+                    - type: string
+                      pattern: "^(?:[a-z-]+|\\d{4,5}\\s*k?)$"
+                torch:
+                  anyOf:
+                    - type: boolean
+                    - type: integer
+                      minimum: 0
+                      maximum: 1000
+                stabilization:
+                  type: string
+                  enum: [off, optical, video, strong]
+                size:
+                  type: string
+                  pattern: "^\\d{3,4}x\\d{3,4}$"
+                fps:
+                  type: integer
+                  minimum: 1
+                  maximum: 240
+                bitrate:
+                  anyOf:
+                    - type: number
+                      exclusiveMinimum: 0
+                      maximum: 1000
+                    - type: string
+                      pattern: "^\\d+(?:\\.\\d+)?\\s*(?:kbps|kb\\/s|k|mbps|mb\\/s|mb|m|mbit\\/s|bps|b)?$"
+                locks:
+                  anyOf:
+                    - maxItems: 2
+                      type: array
+                      items:
+                        type: string
+                        enum: [exposure, white_balance]
+                    - type: object
+                      properties:
+                        exposure:
+                          type: boolean
+                        white_balance:
+                          type: boolean
+                      additionalProperties: false
+                noise_reduction:
+                  type: string
+                  enum: [off, fast, high]
+                sharpening:
+                  type: string
+                  enum: [off, fast, high]
+              additionalProperties: false
+      responses:
+        '200':
+          description: CameraChangeAnswer
+          content:
+            "application/json":
+              schema:
+                type: object
+                description: CameraChangeAnswer
+        '400':
+          "$ref": "#/components/responses/BadRequest"
+        '401':
+          "$ref": "#/components/responses/Unauthorized"
+        '403':
+          "$ref": "#/components/responses/Forbidden"
+        '409':
+          "$ref": "#/components/responses/Conflict"
+        '500':
+          "$ref": "#/components/responses/ServerError"
+  /api/v1/camera/photo:
+    post:
+      operationId: takePhoto
+      summary: "Take a camera photo"
+      description: "Takes one or more full size photos from the running camera and saves them in the Ghosthands Camera folder, with a small preview picture in the answer. format jpeg, raw (DNG) or both; count 1 to 10; bracket a list of EV values for HDR instead of count; flash; quality; size is the longest side of the preview (default 1280). Needs permission for that camera."
+      tags: [camera]
+      parameters:
+        - "$ref": "#/components/parameters/AgentHeader"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: object
+              properties:
+                serial:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                  pattern: "^[A-Za-z0-9._:-]+$"
+                device:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                  pattern: "^[A-Za-z0-9._:-]+$"
+                format:
+                  default: jpeg
+                  type: string
+                  enum: [jpeg, raw, both]
+                count:
+                  default: 1
+                  type: integer
+                  minimum: 1
+                  maximum: 10
+                bracket:
+                  minItems: 2
+                  maxItems: 7
+                  type: array
+                  items:
+                    type: number
+                    minimum: -6
+                    maximum: 6
+                flash:
+                  default: false
+                  type: boolean
+                quality:
+                  default: 95
+                  type: integer
+                  minimum: 1
+                  maximum: 100
+                size:
+                  type: integer
+                  minimum: 320
+                  maximum: 4096
+              required: [format, count, flash, quality]
+              additionalProperties: false
+      responses:
+        '200':
+          description: "{ device: Device, files: string[], taken: PhotoTaken[], settings: ProSettings, preview?: base64 JPEG }"
+          content:
+            "application/json":
+              schema:
+                type: object
+                description: "{ device: Device, files: string[], taken: PhotoTaken[], settings: ProSettings, preview?: base64 JPEG }"
+        '400':
+          "$ref": "#/components/responses/BadRequest"
+        '401':
+          "$ref": "#/components/responses/Unauthorized"
+        '403':
+          "$ref": "#/components/responses/Forbidden"
+        '409':
+          "$ref": "#/components/responses/Conflict"
+        '500':
+          "$ref": "#/components/responses/ServerError"
+  /api/v1/camera/record:
+    post:
+      operationId: recordCamera
+      summary: "Record a camera video"
+      description: "Starts or stops recording the running camera's H.264 video and its sound into a fragmented MP4 in the Ghosthands Camera folder. action is start or stop; stop returns the file paths. Needs permission for that camera."
+      tags: [camera]
+      parameters:
+        - "$ref": "#/components/parameters/AgentHeader"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: object
+              properties:
+                serial:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                  pattern: "^[A-Za-z0-9._:-]+$"
+                device:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                  pattern: "^[A-Za-z0-9._:-]+$"
+                action:
+                  type: string
+                  enum: [start, stop]
+              required: [action]
+              additionalProperties: false
+      responses:
+        '200':
+          description: "{ device: Device, action: 'start' | 'stop', folder?: string, files?: string[] }"
+          content:
+            "application/json":
+              schema:
+                type: object
+                description: "{ device: Device, action: 'start' | 'stop', folder?: string, files?: string[] }"
         '400':
           "$ref": "#/components/responses/BadRequest"
         '401':
@@ -3052,7 +3462,7 @@ paths:
           required: false
           schema:
             type: string
-            const: compare-products
+            enum: [compare-products, expert-shots]
       responses:
         '200':
           description: "{ package?: string, scope?: string, pages: KnowledgePage[], found?: { page: string, entry: KnowledgeEntry }[], guide?: string }"

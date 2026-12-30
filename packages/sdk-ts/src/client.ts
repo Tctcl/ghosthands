@@ -323,12 +323,32 @@ export class Ghosthands {
     return this.postJson("/api/v1/close-room", request);
   }
 
-  cameraStatus(): Promise<CameraStatusResponse> {
-    return this.getJson<CameraStatusResponse>("/api/v1/camera-status");
+  cameraStatus(options: SerialQuery = {}): Promise<CameraStatusResponse> {
+    return this.getJson<CameraStatusResponse>("/api/v1/camera-status", { serial: options.serial });
   }
 
   startCamera(request: StartCameraRequest = {}): Promise<StartCameraResponse> {
     return this.postJson<StartCameraResponse>("/api/v1/start-camera", request);
+  }
+
+  /** Lists the phone camera's lenses with their ranges. */
+  cameraLenses(options: SerialQuery = {}): Promise<JsonObject> {
+    return this.getJson<JsonObject>("/api/v1/camera/lenses", { serial: options.serial });
+  }
+
+  /** Changes manual camera settings on the running camera. */
+  setCamera(request: JsonObject): Promise<JsonObject> {
+    return this.postJson<JsonObject>("/api/v1/camera/change", request);
+  }
+
+  /** Takes full size photos and returns their paths, values and a preview. */
+  takePhoto(request: JsonObject): Promise<JsonObject> {
+    return this.postJson<JsonObject>("/api/v1/camera/photo", request);
+  }
+
+  /** Starts or stops recording the running camera. */
+  recordCamera(request: JsonObject): Promise<JsonObject> {
+    return this.postJson<JsonObject>("/api/v1/camera/record", request);
   }
 
   /** One JPEG from a camera that is running. */

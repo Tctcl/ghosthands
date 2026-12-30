@@ -23,6 +23,7 @@ import {
 import { writtenHelperSchema } from "../written-helpers.js";
 import { isWifiAddress } from "../wifi.js";
 import { isSafeAndroidPath } from "../files.js";
+import { cameraProFieldSchemas, hasProSettings } from "./camera.js";
 
 /** adb serials: USB serials, host:port, emulator-NNNN, mDNS names with dots and underscores. */
 export const serialSchema = z
@@ -487,10 +488,10 @@ export const startCameraInputSchema = z
     audio_source: z.enum(["mic", "output", "none"]).optional(),
     width: z.number().int().min(160).max(7680).optional(),
     height: z.number().int().min(120).max(4320).optional(),
-    fps: z.number().int().min(1).max(120).optional(),
     sample_rate: z.union([z.literal(48_000), z.literal(44_100), z.literal(32_000), z.literal(16_000)]).optional(),
     channels: z.union([z.literal(1), z.literal(2)]).optional(),
     buffer_ms: z.union([z.literal(40), z.literal(80), z.literal(160)]).optional(),
+    ...cameraProFieldSchemas,
   })
   .strict();
 
@@ -498,6 +499,44 @@ export const cameraPictureInputSchema = z
   .object({
     serial: serialSchema.optional(),
     camera: z.enum(["front", "back"]).optional(),
+  })
+  .strict();
+
+const cameraDeviceFields = {
+  serial: serialSchema.optional(),
+  device: serialSchema.optional(),
+};
+
+export const cameraLensesInputSchema = z.object(cameraDeviceFields).strict();
+
+export const setCameraInputSchema = z
+  .object({
+    ...cameraDeviceFields,
+    ...cameraProFieldSchemas,
+  })
+  .strict()
+  .refine(hasProSettings, { message: "give at least one camera setting to change", path: ["lens"] });
+
+export const takePhotoInputSchema = z
+  .object({
+    ...cameraDeviceFields,
+    format: z.enum(["jpeg", "raw", "both"]).default("jpeg"),
+    count: z.number().int().min(1).max(10).default(1),
+    bracket: z.array(z.number().min(-6).max(6)).min(2).max(7).optional(),
+    flash: z.boolean().default(false),
+    quality: z.number().int().min(1).max(100).default(95),
+    size: z.number().int().min(320).max(4096).optional(),
+  })
+  .strict()
+  .refine((value) => value.bracket === undefined || value.count === 1, {
+    message: "Use count or bracket, not both.",
+    path: ["bracket"],
+  });
+
+export const recordCameraInputSchema = z
+  .object({
+    ...cameraDeviceFields,
+    action: z.enum(["start", "stop"]),
   })
   .strict();
 
@@ -593,7 +632,7 @@ export const readKnowledgeInputSchema = z
     browser: knowledgeBrowserSchema.optional(),
     app: knowledgeAppSchema.optional(),
     search: z.string().trim().min(2).max(200).optional(),
-    guide: z.literal("compare-products").optional(),
+    guide: z.enum(["compare-products", "expert-shots"]).optional(),
   })
   .strict();
 

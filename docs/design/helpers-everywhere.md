@@ -41,6 +41,9 @@ built, what went differently from the proposal and what is still open.
   agents. It is offered as the MCP prompt `compare_products` (arguments `what`, `budget`,
   `country` and `used`), and through `read_knowledge` with `guide: "compare-products"`.
   `list_adapters` with `guide: true` ends with one line pointing to it.
+- **Expert shots**: `src/shared/guides/expert-shots.ts` holds a short guide for product,
+  portrait, night, macro, moving and document photos. It is offered as the MCP prompt
+  `expert_shots` and through `read_knowledge` with `guide: "expert-shots"`.
 - **Rows**: a helper may return up to 200 rows of short fields. They are shown once, marked as page
   content, with where and when they were read.
 - **YOLO helpers**: off by default. When the user turns it on in Settings, Agents and permissions,

@@ -4,19 +4,49 @@ import {
   micNameFor,
   resolveAudioSource,
   sanitizeDeviceName,
+  type AudioSource,
   type CameraModeEvent,
   type CameraListResult,
   type CameraModeInfo,
   type CameraModeState,
+  type CameraPhotoOutcome,
+  type CameraPhotoPreview,
   type CameraSettings,
   type CameraStreamStatus,
 } from "../../shared/camera.js";
+import {
+  DEFAULT_PRO_SETTINGS,
+  RESTART_SETTINGS,
+  fitSettings,
+  lensFactor,
+  proChangeSchema,
+  proSettingsSchema,
+  type Lens,
+  type Measured,
+  type PhotoRequest,
+  type PhotoTaken,
+  type ProChange,
+  type ProSettings,
+} from "../../shared/pro-camera.js";
+import { defaultLensForFacing, lensFacing } from "../../shared/actions/camera.js";
 import type { AdbRunner, AdbSpawner } from "../adb.js";
 import type { ForwardTracker } from "../forwards.js";
 import { CameraSession, type CameraSessionDeps, type CameraSessionEvent, type CameraSessionOptions } from "../scrcpy/camera-session.js";
+import {
+  ProCameraSession,
+  type ManagedProCameraSession,
+  type ProCameraSessionDeps,
+  type ProCameraSessionEvent,
+  type ProCameraSessionOptions,
+} from "../scrcpy/pro-camera-session.js";
 import { audioFormatFor, PcmStreamConverter, SCRCPY_AUDIO_LAYOUT } from "./audio-format.js";
 import type { AudioSinkBackend, VirtualCameraBackend } from "./backend.js";
+import { cameraBaseName, nodeCameraFileSystem, writeUniqueCameraFile, type CameraFileSystem } from "./camera-files.js";
 import { parseCameraList } from "./cameras.js";
+import { extractParameterSets } from "./mp4.js";
+import { lensCameraInfos, type ProLensService } from "./pro-lenses.js";
+import { CameraRecorder } from "./pro-recorder.js";
+import type { ProSettingsStore } from "./pro-settings-store.js";
 
 /** The parts of a camera session the manager drives, so tests can use fakes. */
 export interface ManagedCameraSession {
@@ -29,6 +59,12 @@ export type CameraSessionFactory = (
   options: CameraSessionOptions,
   onEvent: (event: CameraSessionEvent) => void,
 ) => ManagedCameraSession;
+
+export type ProCameraSessionFactory = (
+  serial: string,
+  deps: ProCameraSessionDeps,
+  onEvent: (event: ProCameraSessionEvent) => void,
+) => ManagedProCameraSession;
 
 export interface CameraRunOptions {
   /** False leaves the virtual camera and microphone alone, for an agent that only listens. */
@@ -50,12 +86,40 @@ export interface CameraManagerDeps {
   readonly log?: (line: string) => void;
   readonly sleep?: (ms: number) => Promise<void>;
   readonly sessionFactory?: CameraSessionFactory;
+  readonly proSessionFactory?: ProCameraSessionFactory;
+  readonly proLenses?: Pick<ProLensService, "lenses" | "retain" | "forget"> | undefined;
+  readonly proStore?: ProSettingsStore | undefined;
+  readonly dexPath?: string | undefined;
+  readonly exists?: (path: string) => boolean;
+  readonly cameraFolder?: string | undefined;
+  readonly cameraFiles?: CameraFileSystem | undefined;
+  readonly resizeJpeg?:
+    | ((jpeg: Uint8Array, maxSide: number) => Promise<CameraPhotoPreview> | CameraPhotoPreview)
+    | undefined;
+  readonly now?: (() => Date) | undefined;
   /** Host platform for the setup checklist shown in the window. */
   readonly platform?: string | undefined;
   /** Base name for the virtual camera; defaults to "Ghosthands Camera". */
   readonly cameraBaseName?: string | undefined;
   /** Base name for the virtual microphone; defaults to "Ghosthands Microphone". */
   readonly micBaseName?: string | undefined;
+}
+
+interface ProState {
+  readonly lenses: readonly Lens[];
+  readonly settings: ProSettings;
+  readonly measured?: Measured | undefined;
+}
+
+function isProSession(session: ManagedCameraSession): session is ManagedProCameraSession {
+  return "change" in session && "photo" in session && "latestConfig" in session;
+}
+
+function lensZoomLabel(lensId: string, lenses: readonly Lens[]): string {
+  const lens = lenses.find((item) => item.id === lensId);
+  if (lens === undefined) return lensId;
+  const factor = lensFactor(lens, lenses);
+  return `${Number(factor.toFixed(1))}x`;
 }
 
 /** Owns one phone's session in camera and audio mode and reports backend availability. */
@@ -71,6 +135,19 @@ export class CameraManager {
   private converter: PcmStreamConverter | undefined;
   private cameraName: string | undefined;
   private micName: string | undefined;
+  private proState: ProState | undefined;
+  private proRequested = false;
+  private proFallback = false;
+  private proSeenVideo = false;
+  private fallbackPromise: Promise<void> | undefined;
+  private parameterSets: { readonly sps: readonly Uint8Array[]; readonly pps: readonly Uint8Array[] } | undefined;
+  private recorder: CameraRecorder | undefined;
+  private lastRecordingFiles: readonly string[] = [];
+  private changingRestart = false;
+  private configDuringChange = false;
+  private skipConfigRestart = false;
+  private currentOptions: CameraRunOptions = {};
+  private audioSource: AudioSource | undefined;
 
   constructor(private readonly deps: CameraManagerDeps) {
     this.cameraName = deps.cameraBaseName;
@@ -103,6 +180,21 @@ export class CameraManager {
   state(): CameraModeState {
     if (this.session === undefined) return { running: false, mic: false, phoneSpeaker: false };
     const settings = this.settings;
+    const pro: ProState | false | undefined =
+      this.proState !== undefined
+        ? {
+            lenses: this.proState.lenses,
+            settings: this.proState.settings,
+            ...(this.proState.measured === undefined ? {} : { measured: this.proState.measured }),
+          }
+        : this.proRequested && this.proFallback
+          ? false
+          : undefined;
+    const fallbackFacing = settings?.camera.kind === "facing" ? settings.camera.facing : settings?.camera.facing;
+    const facing =
+      this.proState !== undefined
+        ? lensFacing(this.proState.lenses, this.proState.settings.lens, fallbackFacing ?? "back")
+        : fallbackFacing ?? "back";
     return {
       running: true,
       ...(this.serial === undefined ? {} : { serial: this.serial }),
@@ -110,18 +202,36 @@ export class CameraManager {
       phoneSpeaker: settings?.phoneSpeaker ?? false,
       ...(settings?.audioOnly === true ? { audioOnly: true } : {}),
       ...(this.startedBy === undefined ? {} : { startedBy: this.startedBy }),
-      ...(settings === undefined ? {} : { cameraFacing: settings.camera.facing ?? "back" }),
+      cameraFacing: facing,
       ...(this.deviceName === undefined ? {} : { deviceName: this.deviceName }),
+      ...(pro === undefined ? {} : { pro }),
     };
   }
 
   async listCameras(serial: string): Promise<CameraListResult> {
+    if (this.deps.proLenses !== undefined) {
+      try {
+        const lenses = await this.deps.proLenses.lenses(serial);
+        if (lenses.length > 0) return { ok: true, cameras: lensCameraInfos(lenses) };
+      } catch (error) {
+        this.deps.log?.(`Pro lens list failed, reading the camera dump instead: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    }
     try {
       const output = await this.deps.runAdb(["-s", serial, "shell", "dumpsys", "media.camera"], { timeoutMs: 5_000 });
       return { ok: true, cameras: parseCameraList(output.toString("utf8")) };
     } catch (error) {
       return { ok: false, error: error instanceof Error ? error.message : String(error) };
     }
+  }
+
+  async lenses(serial: string): Promise<readonly Lens[]> {
+    if (this.deps.proLenses === undefined) throw new Error("Lens listing isn't available in this Ghosthands build.");
+    return this.deps.proLenses.lenses(serial);
+  }
+
+  retainLenses(serials: readonly string[]): void {
+    this.deps.proLenses?.retain(serials);
   }
 
   /** Starts the camera or audio-only session. `startedBy` names the user or agent shown on the live badge. */
@@ -133,11 +243,36 @@ export class CameraManager {
     this.startedBy = startedBy;
     this.deviceName = undefined;
     this.converter = undefined;
+    this.currentOptions = options;
+    this.proState = undefined;
+    this.proFallback = false;
+    this.proSeenVideo = false;
+    this.fallbackPromise = undefined;
+    this.parameterSets = undefined;
+    this.recorder = undefined;
+    this.lastRecordingFiles = [];
+    this.changingRestart = false;
+    this.configDuringChange = false;
+    this.skipConfigRestart = false;
     const audioSource = resolveAudioSource(settings);
+    this.audioSource = audioSource;
+    this.proRequested = settings.pro !== undefined && !settings.audioOnly;
     if (settings.audioOnly && audioSource === undefined) {
       this.fail(settings, "Pick the microphone or phone audio for audio-only mode.");
       return;
     }
+    if (this.proRequested) {
+      await this.startPro(settings, startedBy, options, audioSource);
+      return;
+    }
+    await this.startPlain(settings, options, audioSource);
+  }
+
+  private async startPlain(
+    settings: CameraSettings,
+    options: CameraRunOptions,
+    audioSource: AudioSource | undefined,
+  ): Promise<void> {
     const sessionOptions: CameraSessionOptions = {
       video: !settings.audioOnly,
       camera: settings.camera,
@@ -179,10 +314,276 @@ export class CameraManager {
         this.session = undefined;
         this.stopBackends();
         this.converter = undefined;
+        this.finishRecorder();
         this.deps.emit({ kind: "status", status: "error", message: error instanceof Error ? error.message : String(error) });
         this.emitState();
       }
     }
+  }
+
+  private async startPro(
+    settings: CameraSettings,
+    startedBy: string | undefined,
+    options: CameraRunOptions,
+    audioSource: AudioSource | undefined,
+  ): Promise<void> {
+    let lenses: readonly Lens[];
+    try {
+      lenses = await this.requireLenses(settings.serial);
+    } catch (error) {
+      this.deps.log?.(`Pro camera unavailable: ${error instanceof Error ? error.message : String(error)}; using the plain camera.`);
+      this.proFallback = true;
+      await this.startPlain(settings, options, audioSource);
+      return;
+    }
+    const change = settings.pro ?? {};
+    const fallbackFacing = settings.camera.kind === "facing" ? settings.camera.facing : settings.camera.facing ?? "back";
+    const lens =
+      change.lens === undefined
+        ? defaultLensForFacing(lenses, fallbackFacing)
+        : lenses.find((item) => item.id === change.lens);
+    if (lens === undefined) {
+      this.deps.log?.(`Pro camera lens ${change.lens ?? "default"} is not on this phone; using the plain camera.`);
+      this.proFallback = true;
+      await this.startPlain(settings, options, audioSource);
+      return;
+    }
+    const remembered = this.deps.proStore?.get(settings.serial, lens.id);
+    let proSettings: ProSettings;
+    try {
+      const merged = {
+        ...DEFAULT_PRO_SETTINGS,
+        ...remembered,
+        ...Object.fromEntries(Object.entries(change).filter(([, value]) => value !== undefined)),
+        lens: lens.id,
+      };
+      proSettings = fitSettings(proSettingsSchema.parse(merged), lens);
+    } catch (error) {
+      this.deps.log?.(`Pro camera settings were not valid: ${error instanceof Error ? error.message : String(error)}; using the plain camera.`);
+      this.proFallback = true;
+      await this.startPlain(settings, options, audioSource);
+      return;
+    }
+    this.proState = { lenses, settings: proSettings };
+    this.proSeenVideo = false;
+    const proOptions: ProCameraSessionOptions = {
+      settings: proSettings,
+      camera: settings.camera,
+      facing: lens.facing === "front" ? "front" : "back",
+      width: proSettings.width,
+      height: proSettings.height,
+      fps: proSettings.fps,
+      ...(audioSource === undefined ? {} : { audioSource }),
+    };
+    const proDeps: ProCameraSessionDeps = {
+      runAdb: this.deps.runAdb,
+      spawnAdb: this.deps.spawnAdb,
+      connect: this.deps.connect,
+      serverPath: this.deps.serverPath,
+      serverVersion: this.deps.serverVersion,
+      dexPath: this.deps.dexPath,
+      exists: this.deps.exists ?? (() => false),
+      options: proOptions,
+      ...(this.deps.forwards === undefined ? {} : { forwards: this.deps.forwards }),
+      ...(this.deps.log === undefined ? {} : { log: this.deps.log }),
+      ...(this.deps.sleep === undefined ? {} : { sleep: this.deps.sleep }),
+    };
+    const create: ProCameraSessionFactory =
+      this.deps.proSessionFactory ?? ((serial, wanted, onEvent) => new ProCameraSession(serial, wanted, onEvent));
+    let session: ManagedProCameraSession;
+    try {
+      session = create(settings.serial, proDeps, (event) => this.onProEvent(session, event));
+    } catch (error) {
+      this.deps.log?.(`Pro camera could not start: ${error instanceof Error ? error.message : String(error)}; using the plain camera.`);
+      this.proFallback = true;
+      this.proState = undefined;
+      await this.startPlain(settings, options, audioSource);
+      return;
+    }
+    this.session = session;
+    this.emitState();
+
+    const deviceName = await this.readDeviceName(settings.serial);
+    if (this.session !== session) return;
+    this.deviceName = deviceName;
+    this.emitState();
+    if (audioSource !== undefined) {
+      this.converter = new PcmStreamConverter(SCRCPY_AUDIO_LAYOUT, {
+        sampleRate: settings.audioSampleRate,
+        channels: settings.audioChannels,
+      });
+    }
+    const effective: CameraSettings = {
+      ...settings,
+      width: proSettings.width,
+      height: proSettings.height,
+      fps: proSettings.fps,
+    };
+    if (options.toPc !== false) await this.startBackends(effective, audioSource !== undefined, session, deviceName);
+    if (this.session !== session) return;
+    if (this.virtualStarted) this.emitState();
+    try {
+      await session.start();
+    } catch (error) {
+      this.handleProFailure(session, error instanceof Error ? error.message : String(error));
+    }
+    if (this.session !== session || this.proFallback) {
+      await this.fallbackPromise;
+      return;
+    }
+    this.deps.proStore?.set(settings.serial, proSettings.lens, proSettings);
+  }
+
+  private async requireLenses(serial: string): Promise<readonly Lens[]> {
+    if (this.deps.proLenses === undefined) throw new Error("Lens listing isn't available in this Ghosthands build.");
+    const lenses = await this.deps.proLenses.lenses(serial);
+    if (lenses.length === 0) throw new Error("The phone reported no camera lenses.");
+    return lenses;
+  }
+
+  async change(serial: string, change: ProChange): Promise<ProSettings> {
+    const session = this.session;
+    if (session === undefined || this.serial !== serial) throw new Error("Camera mode is not running on this phone.");
+    if (this.proState === undefined || !isProSession(session)) {
+      throw new Error("This phone uses the plain camera. Manual camera settings aren't available.");
+    }
+    const parsed = proChangeSchema.parse(change);
+    const previous = this.proState.settings;
+    const restarts = RESTART_SETTINGS.some((key) => parsed[key] !== undefined);
+    const recording = this.recorder?.recording === true;
+    if (restarts && recording) {
+      this.changingRestart = true;
+      this.configDuringChange = false;
+      this.skipConfigRestart = false;
+    }
+    let settings: ProSettings;
+    try {
+      settings = await session.change(parsed);
+    } catch (error) {
+      if (restarts && recording) {
+        this.changingRestart = false;
+        this.configDuringChange = false;
+        this.skipConfigRestart = false;
+      }
+      throw error;
+    }
+    if (this.session !== session || this.proState === undefined) throw new Error("The camera stopped while changing the setting.");
+    this.proState = { ...this.proState, settings };
+    if (this.settings !== undefined) {
+      this.settings = { ...this.settings, width: settings.width, height: settings.height, fps: settings.fps, pro: settings };
+    }
+    if (previous.width !== settings.width || previous.height !== settings.height) {
+      await this.restartVirtualCamera(settings, session);
+    }
+    if (restarts && recording && this.recorder?.recording === true) {
+      const configDuringChange = this.configDuringChange;
+      this.changingRestart = false;
+      this.configDuringChange = false;
+      this.skipConfigRestart = !configDuringChange;
+      this.recorder.streamRestarted({
+        width: settings.width,
+        height: settings.height,
+        fps: settings.fps,
+        lensLabel: lensZoomLabel(settings.lens, this.proState.lenses),
+      });
+    }
+    this.deps.proStore?.set(serial, settings.lens, settings);
+    this.emitState();
+    return settings;
+  }
+
+  async photo(serial: string, request: PhotoRequest, previewMaxSide = 1280): Promise<CameraPhotoOutcome> {
+    const session = this.session;
+    if (session === undefined || this.serial !== serial) throw new Error("Camera mode is not running on this phone.");
+    if (this.proState === undefined || !isProSession(session)) {
+      throw new Error("This phone uses the plain camera. Full photos aren't available.");
+    }
+    const folder = this.deps.cameraFolder;
+    if (folder === undefined) throw new Error("The camera folder is not set.");
+    const pictures = await session.photo(request);
+    if (this.session !== session || this.proState === undefined) throw new Error("The camera stopped while taking the picture.");
+    const files: string[] = [];
+    const taken: PhotoTaken[] = [];
+    const now = this.deps.now?.() ?? new Date();
+    const baseName = cameraBaseName(now, this.deviceName, lensZoomLabel(this.proState.settings.lens, this.proState.lenses));
+    const filesSystem = this.deps.cameraFiles ?? nodeCameraFileSystem;
+    for (const picture of pictures) {
+      const extension = picture.photo.format === "raw" ? "dng" : "jpg";
+      files.push(writeUniqueCameraFile(folder, baseName, extension, picture.data, filesSystem));
+      taken.push(picture.photo);
+    }
+    const firstJpeg = pictures.find((picture) => picture.photo.format === "jpeg");
+    let preview: CameraPhotoPreview | undefined;
+    if (firstJpeg !== undefined) {
+      const maxSide = Math.max(160, Math.round(previewMaxSide));
+      try {
+        preview =
+          this.deps.resizeJpeg === undefined
+            ? { jpeg: firstJpeg.data, width: firstJpeg.photo.width, height: firstJpeg.photo.height }
+            : await this.deps.resizeJpeg(firstJpeg.data, maxSide);
+      } catch (error) {
+        this.deps.log?.(`The photo preview could not be made smaller: ${error instanceof Error ? error.message : String(error)}`);
+        preview = { jpeg: firstJpeg.data, width: firstJpeg.photo.width, height: firstJpeg.photo.height };
+      }
+    }
+    return {
+      files,
+      taken,
+      settings: this.proState.settings,
+      ...(preview === undefined ? {} : { preview }),
+    };
+  }
+
+  async recordStart(serial: string): Promise<{ readonly folder?: string | undefined }> {
+    const session = this.session;
+    if (session === undefined || this.serial !== serial) throw new Error("Camera mode is not running on this phone.");
+    if (this.proState === undefined || !isProSession(session)) {
+      throw new Error("This phone uses the plain camera. Video recording isn't available.");
+    }
+    if (this.recorder?.recording === true) throw new Error("A camera recording is already running.");
+    const folder = this.deps.cameraFolder;
+    if (folder === undefined) throw new Error("The camera folder is not set.");
+    const settings = this.proState.settings;
+    let parameterSets = this.parameterSets;
+    if (parameterSets === undefined) {
+      const latest = session.latestConfig();
+      if (latest !== undefined) {
+        const sets = extractParameterSets(latest);
+        if (sets.sps.length > 0 && sets.pps.length > 0) parameterSets = { sps: sets.sps, pps: sets.pps };
+      }
+    }
+    const recorder = new CameraRecorder({
+      folder,
+      files: this.deps.cameraFiles ?? nodeCameraFileSystem,
+      ...(this.deps.now === undefined ? {} : { now: this.deps.now }),
+    });
+    recorder.start({
+      deviceName: this.deviceName,
+      lensLabel: lensZoomLabel(settings.lens, this.proState.lenses),
+      width: settings.width,
+      height: settings.height,
+      fps: settings.fps,
+      ...(this.audioSource === undefined ? {} : { audio: { sampleRate: 48_000, channels: 2 } }),
+      ...(parameterSets === undefined ? {} : { parameterSets }),
+    });
+    this.recorder = recorder;
+    return { folder };
+  }
+
+  async recordStop(serial: string): Promise<{ readonly files: readonly string[] }> {
+    if (this.serial !== serial) throw new Error("Camera mode is not running on this phone.");
+    const recorder = this.recorder;
+    if (recorder === undefined || !recorder.recording) {
+      if (this.lastRecordingFiles.length > 0) {
+        const files = this.lastRecordingFiles;
+        this.lastRecordingFiles = [];
+        return { files };
+      }
+      throw new Error("No camera recording is running.");
+    }
+    const files = [...recorder.stop()];
+    this.recorder = undefined;
+    return { files };
   }
 
   stop(): void {
@@ -193,6 +594,17 @@ export class CameraManager {
     this.startedBy = undefined;
     this.deviceName = undefined;
     this.converter = undefined;
+    this.proState = undefined;
+    this.proRequested = false;
+    this.proFallback = false;
+    this.proSeenVideo = false;
+    this.parameterSets = undefined;
+    this.changingRestart = false;
+    this.configDuringChange = false;
+    this.skipConfigRestart = false;
+    this.currentOptions = {};
+    this.audioSource = undefined;
+    this.finishRecorder();
     session.stop();
     this.stopBackends();
     this.emitState();
@@ -266,6 +678,31 @@ export class CameraManager {
     }
   }
 
+  private async restartVirtualCamera(settings: ProSettings, session: ManagedCameraSession): Promise<void> {
+    if (!this.virtualStarted) return;
+    try {
+      await this.deps.virtualCamera.stop();
+    } catch (error) {
+      this.deps.log?.(`Virtual camera could not stop: ${error instanceof Error ? error.message : String(error)}`);
+    }
+    this.virtualStarted = false;
+    if (this.session !== session) return;
+    const state = await this.deps.virtualCamera.available().catch(() => ({ available: false }));
+    if (!state.available) return;
+    try {
+      await this.deps.virtualCamera.start({
+        width: settings.width,
+        height: settings.height,
+        fps: settings.fps,
+        pixelFormat: "h264",
+        name: cameraNameFor(this.deviceName, this.cameraName),
+      });
+      this.virtualStarted = true;
+    } catch (error) {
+      this.deps.log?.(`Virtual camera could not start: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+
   private onSessionEvent(session: ManagedCameraSession, event: CameraSessionEvent): void {
     if (this.session !== session) return;
     switch (event.type) {
@@ -276,23 +713,10 @@ export class CameraManager {
         this.deps.emit({ kind: "config", codec: event.codec, width: event.width, height: event.height });
         break;
       case "frame":
-        if (this.virtualStarted) {
-          try {
-            this.deps.virtualCamera.pushFrame({ data: event.data, pts: event.pts, format: "h264" });
-          } catch (error) {
-            // The preview must keep running when the virtual camera drops out.
-            this.virtualStarted = false;
-            this.deps.log?.(`Virtual camera stopped: ${error instanceof Error ? error.message : String(error)}`);
-          }
-        }
-        this.deps.emit({ kind: "frame", key: event.key, pts: event.pts, data: event.data });
+        this.forwardFrame(event);
         break;
       case "audio":
-        this.deps.onAudio?.(event.pcm);
-        if (this.audioStarted) {
-          const converted = this.converter?.push(event.pcm) ?? event.pcm;
-          if (converted.length > 0) this.deps.audioSink.pushFrame({ data: converted, pts: event.pts });
-        }
+        this.forwardAudio(event);
         break;
       case "audioError":
         this.deps.log?.(`Camera audio: ${event.message}`);
@@ -300,11 +724,144 @@ export class CameraManager {
     }
   }
 
+  private onProEvent(session: ManagedProCameraSession, event: ProCameraSessionEvent): void {
+    if (this.session !== session) return;
+    switch (event.type) {
+      case "status":
+        if (event.status === "running") {
+          this.deps.emit({ kind: "status", status: "running" });
+          return;
+        }
+        if (event.status === "error") {
+          if (!this.proSeenVideo && !this.stopping) {
+            this.handleProFailure(session, event.message ?? "The camera program stopped.");
+            return;
+          }
+          this.onStatus(session, event.status, event.message);
+          return;
+        }
+        this.onStatus(session, event.status, event.message);
+        return;
+      case "measured":
+        if (this.proState !== undefined) this.proState = { ...this.proState, measured: event.measured };
+        this.deps.emit({ kind: "measured", measured: event.measured });
+        return;
+      case "config": {
+        const latest = session.latestConfig();
+        if (latest !== undefined) {
+          const sets = extractParameterSets(latest);
+          if (sets.sps.length > 0 && sets.pps.length > 0) this.parameterSets = { sps: sets.sps, pps: sets.pps };
+        }
+        if (this.changingRestart) {
+          this.configDuringChange = true;
+        } else if (this.skipConfigRestart) {
+          this.skipConfigRestart = false;
+        } else if (this.recorder?.recording === true) {
+          const settings = this.proState?.settings;
+          this.recorder.streamRestarted(
+            settings === undefined
+              ? {}
+              : {
+                  width: settings.width,
+                  height: settings.height,
+                  fps: settings.fps,
+                  lensLabel: lensZoomLabel(settings.lens, this.proState?.lenses ?? []),
+                },
+          );
+        }
+        this.deps.emit({ kind: "config", codec: event.codec, width: event.width, height: event.height });
+        return;
+      }
+      case "frame": {
+        this.proSeenVideo = true;
+        const sets = extractParameterSets(event.data);
+        if (sets.sps.length > 0 && sets.pps.length > 0) this.parameterSets = { sps: sets.sps, pps: sets.pps };
+        try {
+          if (!this.changingRestart) this.recorder?.pushFrame({ key: event.key, pts: event.pts, data: event.data });
+        } catch (error) {
+          this.deps.log?.(`Camera recording failed: ${error instanceof Error ? error.message : String(error)}`);
+        }
+        this.forwardFrame(event);
+        return;
+      }
+      case "audio":
+        try {
+          if (!this.changingRestart) this.recorder?.pushAudio(event.pcm);
+        } catch (error) {
+          this.deps.log?.(`Camera recording sound failed: ${error instanceof Error ? error.message : String(error)}`);
+        }
+        this.forwardAudio(event);
+        return;
+      case "audioError":
+        this.deps.log?.(`Camera audio: ${event.message}`);
+        return;
+    }
+  }
+
+  private forwardFrame(event: { readonly key: boolean; readonly pts: number; readonly data: Uint8Array }): void {
+    if (this.virtualStarted) {
+      try {
+        this.deps.virtualCamera.pushFrame({ data: event.data, pts: event.pts, format: "h264" });
+      } catch (error) {
+        // The preview must keep running when the virtual camera drops out.
+        this.virtualStarted = false;
+        this.deps.log?.(`Virtual camera stopped: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    }
+    this.deps.emit({ kind: "frame", key: event.key, pts: event.pts, data: event.data });
+  }
+
+  private forwardAudio(event: { readonly pts: number; readonly pcm: Uint8Array }): void {
+    this.deps.onAudio?.(event.pcm);
+    if (this.audioStarted) {
+      const converted = this.converter?.push(event.pcm) ?? event.pcm;
+      if (converted.length > 0) this.deps.audioSink.pushFrame({ data: converted, pts: event.pts });
+    }
+  }
+
+  private handleProFailure(session: ManagedCameraSession, message: string): void {
+    if (this.session !== session || this.stopping || this.fallbackPromise !== undefined) return;
+    this.deps.log?.(`Pro camera fell back to the plain camera: ${message}`);
+    this.proFallback = true;
+    this.proState = undefined;
+    this.proSeenVideo = false;
+    this.parameterSets = undefined;
+    this.changingRestart = false;
+    this.configDuringChange = false;
+    this.skipConfigRestart = false;
+    this.session = undefined;
+    session.stop();
+    this.stopBackends();
+    this.converter = undefined;
+    this.finishRecorder();
+    const settings = this.settings;
+    if (settings === undefined) return;
+    const options = this.currentOptions;
+    const audioSource = this.audioSource;
+    this.fallbackPromise = (async () => {
+      try {
+        await this.startPlain(settings, options, audioSource);
+      } finally {
+        this.fallbackPromise = undefined;
+      }
+    })();
+  }
+
+  private finishRecorder(): void {
+    const recorder = this.recorder;
+    if (recorder === undefined) return;
+    const files = [...recorder.stop()];
+    this.recorder = undefined;
+    if (files.length > 0) this.lastRecordingFiles = files;
+  }
+
   private onStatus(session: ManagedCameraSession, status: CameraStreamStatus, message?: string): void {
     if (status === "error") {
       this.session = undefined;
+      this.proState = undefined;
       this.stopBackends();
       this.converter = undefined;
+      this.finishRecorder();
       this.deps.emit(message === undefined ? { kind: "status", status } : { kind: "status", status, message });
       this.emitState();
       return;
@@ -312,8 +869,10 @@ export class CameraManager {
     if (status === "stopped") {
       if (this.stopping) return;
       this.session = undefined;
+      this.proState = undefined;
       this.stopBackends();
       this.converter = undefined;
+      this.finishRecorder();
       this.deps.emit({ kind: "status", status });
       this.emitState();
       return;

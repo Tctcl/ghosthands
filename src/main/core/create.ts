@@ -12,7 +12,7 @@ import type { AgentsEvent, TokenStorage } from "../../shared/agents.js";
 import type { ControlState } from "../../shared/control.js";
 import type { AudioSetupPlan, AudioStateEvent } from "../../shared/audio.js";
 import type { WifiDevice } from "../../shared/wifi.js";
-import type { CameraEvent } from "../../shared/camera.js";
+import type { CameraEvent, CameraPhotoPreview } from "../../shared/camera.js";
 import type { DualCameraEvent } from "../../shared/dual-camera.js";
 import type { ScreenEvent } from "../../shared/screen.js";
 import type { ChooseFolderResult } from "../../shared/rescue.js";
@@ -42,6 +42,8 @@ import { UnavailableAudioBackend, type AudioSinkBackend } from "../camera/backen
 import { createCameraBackends } from "../camera/factory.js";
 import { spawnCommand } from "../camera/process.js";
 import { CameraFleet, DualCameraFleet } from "../camera/fleet.js";
+import { ProLensService } from "../camera/pro-lenses.js";
+import { nodeProSettingsFile, ProSettingsStore } from "../camera/pro-settings-store.js";
 import {
   cableInputEndpointId,
   detectAudioSetup,
@@ -149,6 +151,12 @@ export interface CoreDeps {
   readonly tokenCipher: () => TokenCipher | undefined;
   readonly helperRoom: HelperRoom;
   readonly startTextReader: (folder: string) => TextProcess;
+  /** Where camera photos and videos go, next to the window recordings. */
+  readonly cameraFolder?: string | undefined;
+  /** Makes the preview picture of a photo smaller. Electron supplies nativeImage; tests pass a fake. */
+  readonly resizeJpeg?:
+    | ((jpeg: Uint8Array, maxSide: number) => Promise<CameraPhotoPreview> | CameraPhotoPreview)
+    | undefined;
   readonly usage: {
     /** Undefined turns sharing off. */
     readonly endpoint: string | undefined;
@@ -372,6 +380,14 @@ export function createCore(deps: CoreDeps) {
     windowsHelperPath: paths.cameraHelper,
   });
 
+  const proLenses = new ProLensService({
+    runAdb,
+    dexPath: paths.dualCameraDex,
+    exists: (path) => existsSync(path),
+    log: (line) => logAdaptive("camera", line),
+  });
+  const proStore = new ProSettingsStore(nodeProSettingsFile(join(dataDir, "camera-settings.json")));
+
   const camera = new CameraFleet({
     runAdb,
     spawnAdb,
@@ -389,6 +405,12 @@ export function createCore(deps: CoreDeps) {
     platform: process.platform,
     cameraBaseName: appSettings.audio.cameraName,
     micBaseName: appSettings.audio.micName,
+    proLenses,
+    proStore,
+    dexPath: paths.dualCameraDex,
+    exists: (path) => existsSync(path),
+    cameraFolder: deps.cameraFolder,
+    resizeJpeg: deps.resizeJpeg,
   });
 
   const combinedCamera = new CombinedCamera({
@@ -764,6 +786,12 @@ export function createCore(deps: CoreDeps) {
       stop: (serial) => camera.stop(serial),
       isLive: (serial, facing) => mediaRelay.isLive(cameraSource(serial, facing)),
       picture: (serial, facing) => cameraPictures.take(cameraSource(serial, facing)),
+      lenses: (serial) => camera.lenses(serial),
+      retainLenses: (serials) => camera.retainLenses(serials),
+      change: (serial, change) => camera.change(serial, change),
+      photo: (serial, request, previewMaxSide) => camera.photo(serial, request, previewMaxSide),
+      recordStart: (serial) => camera.recordStart(serial),
+      recordStop: (serial) => camera.recordStop(serial),
       onSound: (listener) => {
         phoneSoundListeners.add(listener);
         return () => void phoneSoundListeners.delete(listener);

@@ -8,7 +8,7 @@ import { installTypeFrom, languageOf, osFamily } from "./usage/mapping.js";
 import type { UsageEnvironment } from "./usage/recorder.js";
 import { USAGE_ENDPOINT } from "../shared/usage/index.js";
 import { basename, join } from "node:path";
-import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, safeStorage, screen as electronScreen, shell, utilityProcess, type IpcMainEvent, type IpcMainInvokeEvent, type WebContents } from "electron";
+import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, nativeImage, safeStorage, screen as electronScreen, shell, utilityProcess, type IpcMainEvent, type IpcMainInvokeEvent, type WebContents } from "electron";
 import electronUpdater from "electron-updater";
 const { autoUpdater } = electronUpdater;
 import { z } from "zod";
@@ -56,7 +56,18 @@ import {
 import type { DeviceOrientation } from "../shared/orientation.js";
 import type { DeviceHealth } from "../shared/health.js";
 import type { WifiDevice } from "../shared/wifi.js";
-import type { CameraActionResult, CameraEvent, CameraModeInfo, CameraModeState } from "../shared/camera.js";
+import type {
+  CameraActionResult,
+  CameraChangeResult,
+  CameraEvent,
+  CameraLensesResult,
+  CameraModeInfo,
+  CameraModeState,
+  CameraPhotoResult,
+  CameraRecordStartResult,
+  CameraRecordStopResult,
+} from "../shared/camera.js";
+import { photoRequestSchema, proChangeSchema } from "../shared/pro-camera.js";
 import type { DualCameraEvent } from "../shared/dual-camera.js";
 import { updateSettingsSchema, type UpdateActionResult, type UpdateState } from "../shared/updates.js";
 import {
@@ -379,6 +390,24 @@ function extensionFolder(kind: ExtensionFolder): string {
 }
 const serverPath = resourcePath("scrcpy-server");
 const agentToolsFile = join(dataDir, "agent-tools.json");
+const cameraFolder = join(app.getPath("videos"), "Ghosthands", "Camera");
+
+function resizeJpegPreview(jpeg: Uint8Array, maxSide: number): { jpeg: Uint8Array; width: number; height: number } {
+  const image = nativeImage.createFromBuffer(Buffer.from(jpeg));
+  const size = image.getSize();
+  if (size.width <= 0 || size.height <= 0) return { jpeg, width: 0, height: 0 };
+  const scale = Math.min(1, maxSide / Math.max(size.width, size.height));
+  const resized =
+    scale < 1
+      ? image.resize({
+          width: Math.max(1, Math.round(size.width * scale)),
+          height: Math.max(1, Math.round(size.height * scale)),
+          quality: "good",
+        })
+      : image;
+  const finalSize = resized.getSize();
+  return { jpeg: new Uint8Array(resized.toJPEG(85)), width: finalSize.width, height: finalSize.height };
+}
 
 function sendToWindows(event: ScreenEvent): void {
   for (const window of BrowserWindow.getAllWindows()) {
@@ -605,6 +634,8 @@ const core = createCore({
   pinCipher,
   tokenCipher: secureTokenCipher,
   helperRoom: new LockedRoom(),
+  cameraFolder,
+  resizeJpeg: resizeJpegPreview,
   saveRun: (recording) => {
     const saved = flowRunStore.save(recording);
     if (!saved.ok) console.warn(`[flow runs] ${saved.error}`);
@@ -924,6 +955,7 @@ ipcMain.handle(IPC.listDevices, async (event): Promise<DeviceListResult> => {
   if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
   try {
     const devices = await listDevices(runAdb);
+    camera.retainLenses(devices.filter(isReady).map((device) => device.serial));
     noteDevices(devices);
     usage.noteDevices(devices);
     return { ok: true, devices };
@@ -2532,6 +2564,81 @@ ipcMain.handle(IPC.cameraList, async (event, rawSerial: unknown) => {
   const serial = serialSchema.safeParse(rawSerial);
   if (!serial.success) return { ok: false, error: "That device serial is not valid." };
   return camera.listCameras(serial.data);
+});
+
+ipcMain.handle(IPC.cameraLenses, async (event, rawSerial: unknown): Promise<CameraLensesResult> => {
+  if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
+  const serial = serialSchema.safeParse(rawSerial);
+  if (!serial.success) return { ok: false, error: "That device serial is not valid." };
+  try {
+    return { ok: true, lenses: await camera.lenses(serial.data) };
+  } catch (error) {
+    return { ok: false, error: errorText(error) };
+  }
+});
+
+ipcMain.handle(IPC.cameraChange, async (event, raw: unknown): Promise<CameraChangeResult> => {
+  if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
+  const request = z.object({ serial: serialSchema, change: proChangeSchema }).strict().safeParse(raw);
+  if (!request.success) return { ok: false, error: firstIssue(request.error) };
+  try {
+    const settings = await camera.change(request.data.serial, request.data.change);
+    const state = camera.state(request.data.serial);
+    const measured = state.pro !== undefined && state.pro !== false ? state.pro.measured : undefined;
+    return { ok: true, settings, ...(measured === undefined ? {} : { measured }) };
+  } catch (error) {
+    return { ok: false, error: errorText(error) };
+  }
+});
+
+ipcMain.handle(IPC.cameraPhoto, async (event, raw: unknown): Promise<CameraPhotoResult> => {
+  if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
+  const request = z.object({ serial: serialSchema, request: photoRequestSchema }).strict().safeParse(raw);
+  if (!request.success) return { ok: false, error: firstIssue(request.error) };
+  try {
+    const outcome = await camera.photo(request.data.serial, request.data.request);
+    return {
+      ok: true,
+      files: outcome.files,
+      taken: outcome.taken,
+      settings: outcome.settings,
+      ...(outcome.preview === undefined
+        ? {}
+        : { preview: `data:image/jpeg;base64,${Buffer.from(outcome.preview.jpeg).toString("base64")}` }),
+    };
+  } catch (error) {
+    return { ok: false, error: errorText(error) };
+  }
+});
+
+ipcMain.handle(IPC.cameraRecordStart, async (event, rawSerial: unknown): Promise<CameraRecordStartResult> => {
+  if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
+  const serial = serialSchema.safeParse(rawSerial);
+  if (!serial.success) return { ok: false, error: "That device serial is not valid." };
+  try {
+    const started = await camera.recordStart(serial.data);
+    return { ok: true, ...(started.folder === undefined ? {} : { folder: started.folder }) };
+  } catch (error) {
+    return { ok: false, error: errorText(error) };
+  }
+});
+
+ipcMain.handle(IPC.cameraRecordStop, async (event, rawSerial: unknown): Promise<CameraRecordStopResult> => {
+  if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
+  const serial = serialSchema.safeParse(rawSerial);
+  if (!serial.success) return { ok: false, error: "That device serial is not valid." };
+  try {
+    const stopped = await camera.recordStop(serial.data);
+    return { ok: true, files: stopped.files };
+  } catch (error) {
+    return { ok: false, error: errorText(error) };
+  }
+});
+
+ipcMain.handle(IPC.cameraOpenFolder, async (event): Promise<void> => {
+  if (!isTrusted(event)) return;
+  mkdirSync(cameraFolder, { recursive: true });
+  await shell.openPath(cameraFolder);
 });
 
 ipcMain.handle(IPC.cameraStart, async (event, rawSettings: unknown) => {

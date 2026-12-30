@@ -17,7 +17,16 @@ import type {
 import type {
   CameraModeInfo,
   CameraModeState,
+  CameraPhotoPreview,
 } from "../../shared/camera.js";
+import type { Lens, Measured, PhotoTaken, ProSettings } from "../../shared/pro-camera.js";
+import { shutterText } from "../../shared/pro-camera.js";
+import { describeLens, describeProSettings } from "../../shared/actions/camera.js";
+import {
+  EXPERT_SHOTS_PROMPT,
+  expertShotsArgsSchema,
+  expertShotsPromptText,
+} from "../../shared/guides/expert-shots.js";
 import { displayName, isReady, type Device } from "../../shared/devices.js";
 import { GAME_CONTROL_LABELS } from "../../shared/games.js";
 import type { DeviceHealth } from "../../shared/health.js";
@@ -229,9 +238,19 @@ function describeCameraBackend(label: string, availability: { available: boolean
   return `${label}: ${availability.available ? `available (${availability.backend})` : `unavailable (${availability.reason ?? availability.backend})`}.`;
 }
 
-async function formatCameraStatus(result: { state: CameraModeState; info?: CameraModeInfo }): Promise<string> {
+async function formatCameraStatus(result: {
+  state: CameraModeState;
+  info?: CameraModeInfo;
+  lenses?: readonly Lens[];
+}): Promise<string> {
   const state = result.state;
-  if (!state.running) return "Camera mode is not running.";
+  if (!state.running) {
+    const lines = ["Camera mode is not running."];
+    if (result.lenses !== undefined && result.lenses.length > 0) {
+      lines.push(`Lenses: ${result.lenses.map((lens) => describeLens(lens, result.lenses ?? [])).join("; ")}`);
+    }
+    return lines.join("\n");
+  }
   const what =
     state.audioOnly === true
       ? state.mic
@@ -240,6 +259,11 @@ async function formatCameraStatus(result: { state: CameraModeState; info?: Camer
       : `${state.cameraFacing ?? "back"} camera${state.mic ? " with microphone" : state.phoneSpeaker ? " with phone audio" : ""}`;
   const lines = [`Camera mode is running on ${state.serial ?? "the phone"}: ${what}.`];
   if (state.startedBy !== undefined) lines.push(`Started by ${state.startedBy}.`);
+  if (state.pro === false) {
+    lines.push("Plain camera: this phone fell back to the basic camera without lenses and manual settings.");
+  } else if (state.pro !== undefined) {
+    lines.push(...describeProSettings(state.pro.settings, state.pro.lenses, state.pro.measured));
+  }
   if (result.info !== undefined) {
     lines.push(describeCameraBackend("Virtual camera", result.info.virtualCamera));
     lines.push(describeCameraBackend("Virtual mic", result.info.virtualMic));
@@ -518,7 +542,11 @@ async function formatResult(
       return text(`Copied ${copied.name} to ${copied.path} on ${displayName(copied.device)}.`);
     }
     case "camera_status":
-      return text(await formatCameraStatus(result as { state: CameraModeState; info?: CameraModeInfo }));
+      return text(
+        await formatCameraStatus(
+          result as { state: CameraModeState; info?: CameraModeInfo; lenses?: readonly Lens[] },
+        ),
+      );
     case "start_camera": {
       const started = result as { readonly device: Device; readonly state: CameraModeState };
       const what =
@@ -527,9 +555,78 @@ async function formatResult(
             ? "audio-only mode with the microphone"
             : "audio-only mode with phone audio"
           : `${started.state.cameraFacing ?? "back"} camera${started.state.mic ? " and microphone" : started.state.phoneSpeaker ? " and phone audio" : ""}`;
-      return text(
+      const lines = [
         `Started ${what} on ${displayName(started.device)} (${started.device.serial}). The user sees a live badge for ${agent.nickname}.`,
+      ];
+      if (started.state.pro === false) {
+        lines.push("The phone fell back to the plain camera: lenses and manual settings aren't available.");
+      } else if (started.state.pro !== undefined) {
+        lines.push(...describeProSettings(started.state.pro.settings, started.state.pro.lenses, started.state.pro.measured));
+      }
+      return text(lines.join("\n"));
+    }
+    case "camera_lenses": {
+      const data = result as { readonly device: Device; readonly lenses: readonly Lens[] };
+      const lines = [`Lenses of ${displayName(data.device)} (${data.device.serial}):`];
+      for (const lens of data.lenses) lines.push(`- ${describeLens(lens, data.lenses)}`);
+      return text(lines.join("\n"));
+    }
+    case "set_camera": {
+      const data = result as {
+        readonly device: Device;
+        readonly settings: ProSettings;
+        readonly lenses: readonly Lens[];
+        readonly measured?: Measured | undefined;
+      };
+      return text(
+        [
+          `Changed the camera of ${displayName(data.device)} (${data.device.serial}).`,
+          ...describeProSettings(data.settings, data.lenses, data.measured),
+        ].join("\n"),
       );
+    }
+    case "take_photo": {
+      const data = result as {
+        readonly device: Device;
+        readonly files: readonly string[];
+        readonly taken: readonly PhotoTaken[];
+        readonly settings: ProSettings;
+        readonly lenses?: readonly Lens[] | undefined;
+        readonly preview?: CameraPhotoPreview | undefined;
+      };
+      const lines = [
+        `Saved ${data.files.length} photo file${data.files.length === 1 ? "" : "s"} from ${displayName(data.device)}:`,
+        ...data.files,
+        ...describeProSettings(data.settings, data.lenses ?? [], undefined),
+      ];
+      for (const [index, photo] of data.taken.entries()) {
+        lines.push(
+          `Photo ${index + 1}: ${photo.format === "raw" ? "DNG" : "JPEG"}, ${photo.width}x${photo.height}, ISO ${Math.round(photo.iso)}, ${photo.shutterNs > 0 ? shutterText(photo.shutterNs) : "shutter unknown"}, f/${Number(photo.aperture.toFixed(2))}, ${Math.round(photo.equivalentMm)} mm, EV ${photo.ev >= 0 ? "+" : ""}${Number(photo.ev.toFixed(2))}.`,
+        );
+      }
+      if (data.preview === undefined) return text(lines.join("\n"));
+      return {
+        content: [
+          { type: "image", data: Buffer.from(data.preview.jpeg).toString("base64"), mimeType: "image/jpeg" },
+          { type: "text", text: lines.join("\n") },
+        ],
+      };
+    }
+    case "record_camera": {
+      const data = result as {
+        readonly device: Device;
+        readonly action: "start" | "stop";
+        readonly folder?: string | undefined;
+        readonly files?: readonly string[] | undefined;
+      };
+      if (data.action === "start") {
+        return text(
+          `Started recording the camera of ${displayName(data.device)}${data.folder === undefined ? "" : ` into ${data.folder}`}. Stop it with record_camera stop.`,
+        );
+      }
+      const files = data.files ?? [];
+      if (files.length === 0) return text("Stopped recording. No video was saved.");
+      return text([`Stopped recording. Saved ${files.length} file${files.length === 1 ? "" : "s"}:`, ...files].join("\n"));
     }
     case "camera_picture": {
       const picture = result as {
@@ -1056,7 +1153,7 @@ export function instructionsText(browsers: boolean): string {
     "Look cheapest first: read_state or browser_state where a helper exists, then ui_tree, browser_look or desktop_look; pictures only for games, video and pictures. Use wait tools instead of looking again. " +
     "Act several steps in one call; the answer holds the new state, so trust \"done\" and don't look or repeat it. In a browser, use names instead of numbers for elements on the next page. " +
     "When you repeat a job, save a helper with save_helper; list_adapters guide true explains helpers, adapters and fast rules for games, and rules_replay tests changed rules on kept moments. " +
-    "save_knowledge saves one checked lesson for an app, website or program. more_tools lists the rest, such as macros, files, camera and set_nickname." +
+    "save_knowledge saves one checked lesson for an app, website or program. For photos, read_knowledge with guide expert-shots. more_tools lists the rest, such as macros, files, camera and set_nickname." +
     (browsers ? " Open browsers with browser_open; browser_read reads up to 10 pages in one call." : "")
   );
 }
@@ -1068,6 +1165,23 @@ export function buildMcpServer(agent: AgentSession, hub: AgentHub, browsers?: Br
     { instructions: instructionsText(browsers !== undefined) },
   );
   if (browsers !== undefined) registerCompareProductsPrompt(server);
+  server.registerPrompt(
+    EXPERT_SHOTS_PROMPT.name,
+    {
+      title: EXPERT_SHOTS_PROMPT.title,
+      description: EXPERT_SHOTS_PROMPT.description,
+      argsSchema: expertShotsArgsSchema,
+    },
+    (args) => ({
+      description: EXPERT_SHOTS_PROMPT.description,
+      messages: [
+        {
+          role: "user",
+          content: { type: "text", text: expertShotsPromptText(args) },
+        },
+      ],
+    }),
+  );
 
   const use = (id: string, args: unknown): Promise<CallToolResult> =>
     run(async () => {

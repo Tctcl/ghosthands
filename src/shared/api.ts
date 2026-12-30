@@ -33,12 +33,18 @@ import type {
 } from "./audio.js";
 import type {
   CameraActionResult,
+  CameraChangeResult,
   CameraEvent,
+  CameraLensesResult,
   CameraListResult,
   CameraModeInfo,
   CameraModeState,
+  CameraPhotoResult,
+  CameraRecordStartResult,
+  CameraRecordStopResult,
   CameraSettings,
 } from "./camera.js";
+import type { PhotoRequest, ProChange } from "./pro-camera.js";
 import type { DualCameraEvent } from "./dual-camera.js";
 import type { CombinedFrame, CombinedStartResult, MediaEvent, ObsAddressResult, PictureResult } from "./media.js";
 import type { Device, DoctorCheck, DoctorFixOutcome, DoctorTarget } from "./devices.js";
@@ -585,6 +591,18 @@ export interface GhosthandsApi {
   cameraState(serial?: string): Promise<CameraModeState>;
   /** Asks the phone which cameras it has. */
   listCameras(serial: string): Promise<CameraListResult>;
+  /** Lists the lenses of a phone through the pro camera program. */
+  cameraLenses(serial: string): Promise<CameraLensesResult>;
+  /** Changes pro camera settings on a running camera. */
+  cameraChange(serial: string, change: ProChange): Promise<CameraChangeResult>;
+  /** Takes full size photos and returns their paths and a preview data URL. */
+  cameraPhoto(serial: string, request: PhotoRequest): Promise<CameraPhotoResult>;
+  /** Starts recording the running camera's video. */
+  cameraRecordStart(serial: string): Promise<CameraRecordStartResult>;
+  /** Stops recording the camera and returns the saved files. */
+  cameraRecordStop(serial: string): Promise<CameraRecordStopResult>;
+  /** Opens the folder with camera photos and videos. */
+  openCameraFolder(): Promise<void>;
   /** Starts the phone camera stream, preview and optional audio in camera mode. Only the user can call this. */
   startCamera(settings: CameraSettings): Promise<CameraActionResult>;
   /** Stops one phone's camera, or all of them without a serial. */
@@ -907,6 +925,12 @@ export const IPC = {
   cameraInfo: "camera:info",
   cameraState: "camera:state",
   cameraList: "camera:list",
+  cameraLenses: "camera:lenses",
+  cameraChange: "camera:change",
+  cameraPhoto: "camera:photo",
+  cameraRecordStart: "camera:record-start",
+  cameraRecordStop: "camera:record-stop",
+  cameraOpenFolder: "camera:open-folder",
   cameraStart: "camera:start",
   cameraStop: "camera:stop",
   cameraRegister: "camera:register",
