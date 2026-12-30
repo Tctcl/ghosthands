@@ -290,6 +290,9 @@ const api: GhosthandsApi = {
   setAgentPolicy: async (name: string | null, { level, unasked }: AgentPolicy) => {
     await ipcRenderer.invoke(IPC.agentPolicy, { name, level, unasked });
   },
+  setHelpersInYolo: async (on: boolean) => {
+    await ipcRenderer.invoke(IPC.helpersInYolo, { on });
+  },
   removeAgentPermission: async (request: RemoveAgentPermissionRequest) => {
     await ipcRenderer.invoke(IPC.agentPermissionRemove, request);
   },

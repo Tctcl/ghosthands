@@ -174,6 +174,7 @@ export class FirefoxSession implements Session {
       name,
       states,
       ...(secret ? { secret: true, ...(value === "" && node.exposed !== true ? {} : { exposed: true }) } : value === "" ? {} : { value }),
+      ...(node.address === undefined ? {} : { address: node.address }),
       frameId: "",
       loaderId: document,
       node: key,
@@ -213,6 +214,7 @@ export class FirefoxSession implements Session {
       elements: listed.shown.map(elementOf),
       text: `${shortAddress(view.address)} ${JSON.stringify(view.title.slice(0, 200))}\n${listed.text}`,
       ...(site === undefined ? {} : { scope: site }),
+      ...(view.address === "" ? {} : { address: view.address }),
     };
   }
 

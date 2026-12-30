@@ -1,4 +1,4 @@
-import type { HelperRow } from "../written-helpers.js";
+import type { HelperReadingCard, HelperRow } from "../written-helpers.js";
 import type { AdapterValue } from "./expression.js";
 import type { Area } from "./schema.js";
 
@@ -42,6 +42,8 @@ export interface AdapterReading {
   readonly rows?: readonly HelperRow[];
   /** Where and when the rows were read. */
   readonly rowsFrom?: { readonly scope: string; readonly at: string };
+  /** The card the helper asked to show the user. Page content too. */
+  readonly card?: HelperReadingCard;
 }
 
 export interface AdapterMoveResult {

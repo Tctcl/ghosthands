@@ -5,7 +5,7 @@ import type { RiskyKind } from "../../shared/levels.js";
 import type { AgentHub } from "../agents/hub.js";
 import type { AgentSession } from "../agents/identity.js";
 import { riskyButton, sendButton } from "../agents/risky.js";
-import type { Action, Observation, ObserveRequest, StopStream, Target } from "../drivers/contract.js";
+import type { Action, ActionKind, Observation, ObserveRequest, StopStream, Target } from "../drivers/contract.js";
 import type { BrowserStart } from "../drivers/browser/launch.js";
 import type { BrowserDriver } from "../drivers/browser/driver.js";
 import type { SavedSessions } from "../drivers/browser/saved.js";
@@ -220,6 +220,11 @@ export class Browsers {
     this.checkOwner(agent, id);
     if (this.paused || this.pausedAgents.has(agent.id)) throw new Error("The user paused agents in Ghosthands. Wait until they resume.");
     if (this.yours.has(id)) throw new Error("The user is using this browser themselves. Wait until they hand it back.");
+  }
+
+  /** The actions a browser driver can do, so a helper step outside them is refused before it is sent. */
+  helperActions(): readonly ActionKind[] {
+    return this.deps.driver.capabilities.actions;
   }
 
   async act(agent: AgentSession, id: string, state: string, actions: readonly Action[]): Promise<HostActResult> {

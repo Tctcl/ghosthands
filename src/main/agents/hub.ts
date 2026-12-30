@@ -1579,6 +1579,19 @@ export class AgentHub {
     return this.levels.policy(agent.verified === true ? agent.nickname : null);
   }
 
+  /** Whether agents in YOLO may save helpers that run without a separate OK. Turning it off puts those helpers back to waiting. */
+  setHelpersInYolo(on: boolean): void {
+    if (this.levels.state().helpersInYolo === on) return;
+    this.levels.setHelpersInYolo(on);
+    if (!on) {
+      const released = this.deps.writtenHelpers?.store.releaseYolo() ?? [];
+      for (const scope of released) this.helpers.restart(scope);
+      if (released.length > 0) this.helpersChanged();
+    }
+    this.record(USER, this.pcDevice(), "set_helpers_yolo", on ? "allowed helpers from agents in YOLO" : "put helpers allowed by YOLO back to waiting", true);
+    this.pushState();
+  }
+
   /** Sets how much the agents of a token may do, or of the shared token with null. Open questions it answers close. */
   setAgentPolicy(name: string | null, policy: AgentPolicy): void {
     if (name !== null && !this.tokenNames().includes(name)) return;
@@ -3047,8 +3060,27 @@ export class AgentHub {
         if (store === undefined) throw new AgentError("Written helpers aren't available in this copy of Ghosthands.");
         if (this.helpers.builtIn(where)) throw new AgentError("This app already has a built-in helper. Use read_state.");
         try {
-          const saved = store.propose(helper, agent.id === "user" ? "you" : agent.nickname, this.now().toISOString().slice(0, 10));
-          return { name: saved.helper.name, allowed: saved.allowed };
+          const madeBy = agent.id === "user" ? "you" : agent.nickname;
+          const saved = store.propose(helper, madeBy, this.now().toISOString().slice(0, 10));
+          let allowed = saved.allowed;
+          if (
+            !allowed &&
+            agent.id !== "user" &&
+            this.levels.state().helpersInYolo &&
+            this.policyOf(agent).level === "yolo"
+          ) {
+            const choice = saved.helper.scope !== undefined
+              ? { scope: saved.helper.scope, hash: saved.helper.hash }
+              : { package: saved.helper.package ?? "", hash: saved.helper.hash };
+            try {
+              store.allowByYolo(choice, madeBy);
+              allowed = true;
+            } catch {
+              // Another agent's waiting version, or a changed one: it stays waiting for the user.
+              allowed = false;
+            }
+          }
+          return { name: saved.helper.name, allowed };
         } catch (error) {
           throw new AgentError(error instanceof Error ? error.message : String(error));
         }

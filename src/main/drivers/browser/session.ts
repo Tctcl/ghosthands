@@ -1119,10 +1119,14 @@ export class BrowserSession implements Session {
           this.refs.set(key, ref);
         }
         const secret = FIELDS.has(found.role) ? await this.secret(frame, key, found.node, found.name) : undefined;
-        const { value, ...rest } = found;
+        const { value, address: foundAddress, ...rest } = found;
+        const address = foundAddress !== undefined
+          ? resolveAddress(foundAddress, frame.url)
+          : found.role === "link" ? await this.linkAddress(frame, found.node) : undefined;
         return [
           {
             ...rest,
+            ...(address === undefined ? {} : { address }),
             ref,
             frameId: frame.id,
             loaderId: frame.loaderId,
@@ -1135,6 +1139,19 @@ export class BrowserSession implements Session {
       return (await Promise.all(parts)).flat();
     };
     return read(this.main());
+  }
+
+  /** Links whose address the accessibility tree didn't carry: read the href and make it absolute. */
+  private async linkAddress(frame: FrameInfo, node: number): Promise<string | undefined> {
+    const { node: described } = await this.send<{ node: { attributes?: readonly string[] } }>(
+      "DOM.describeNode",
+      { backendNodeId: node },
+      frame.sessionId,
+    );
+    const attributes = described.attributes ?? [];
+    const at = attributes.findIndex((name, index) => index % 2 === 0 && name === "href");
+    const href = at < 0 ? "" : (attributes[at + 1] ?? "");
+    return href === "" ? undefined : resolveAddress(href, frame.url);
   }
 
   private async secret(frame: FrameInfo, key: string, node: number, name: string): Promise<"hidden" | "readable" | undefined> {
@@ -1202,6 +1219,7 @@ export class BrowserSession implements Session {
       ...more,
       text: `${shortAddress(main.url)}${title === "" ? "" : ` ${quote(title)}`}\n${text}`,
       ...(site === undefined ? {} : { scope: site }),
+      ...(main.url === "" ? {} : { address: main.url }),
       ...(news === 0 ? {} : { events: this.events.slice(-news) }),
     };
   }
@@ -1734,6 +1752,15 @@ export class BrowserSession implements Session {
 }
 
 const publicPart = ({ id, kind, message, suggested }: PageDialog): PageDialog => ({ id, kind, message, ...(suggested === undefined ? {} : { suggested }) });
+
+const resolveAddress = (address: string, base: string): string => {
+  if (URL.canParse(address)) return address.slice(0, 4_000);
+  try {
+    return new URL(address, base).href.slice(0, 4_000);
+  } catch {
+    return address.slice(0, 4_000);
+  }
+};
 
 /** The middle of a shape's visible part, for the first line of a link that wraps. */
 function middleOf(quad: readonly number[], view: Size): Point | undefined {

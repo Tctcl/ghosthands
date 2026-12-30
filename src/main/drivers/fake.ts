@@ -22,6 +22,7 @@ interface Item {
   name: string;
   value?: string;
   readonly secret?: boolean;
+  readonly address?: string;
 }
 
 /** One page of a pretend app: a button, a voucher field, a password field, a link and a clock. */
@@ -45,6 +46,8 @@ export class FakeDevice {
   /** For tests of logs: the lines `observe` returns and the site they belong to. */
   logs: readonly string[] = [];
   site: string | undefined;
+  /** The page's own address, when a test wants one. */
+  pageAddress: string | undefined;
   private lastRef = 0;
 
   constructor(
@@ -124,10 +127,11 @@ class FakeSession implements Session {
       request.log === undefined
         ? undefined
         : this.device.logs.filter((line) => wanted === undefined || line.toLowerCase().includes(wanted));
-    if (this.device.site === undefined && logs === undefined) return seen;
+    if (this.device.site === undefined && this.device.pageAddress === undefined && logs === undefined) return seen;
     return {
       ...seen,
       ...(this.device.site === undefined ? {} : { scope: this.device.site }),
+      ...(this.device.pageAddress === undefined ? {} : { address: this.device.pageAddress }),
       ...(logs === undefined ? {} : { log: logs }),
     };
   }

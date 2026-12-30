@@ -232,10 +232,6 @@ export function scopeLabel(scope: Scope | string): string {
   return parsed.target;
 }
 
-/**
- * An address as a helper may see it: no user name, password or fragment, and every query value
- * replaced by `…`, because queries often carry a key, a search or a private value.
- */
 function redactQuery(search: string): string {
   return search
     .split("&")
@@ -247,6 +243,10 @@ function redactQuery(search: string): string {
     .join("&");
 }
 
+/**
+ * An address as a helper may see it: no user name, password or fragment, and every query value
+ * replaced by `…`, because queries often carry a key, a search or a private value.
+ */
 export function safeAddress(address: string, base?: string): string {
   let parsed: URL | undefined;
   try {

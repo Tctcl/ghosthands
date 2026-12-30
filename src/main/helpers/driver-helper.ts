@@ -4,6 +4,7 @@ import type { AdapterMoveResult, AdapterReading } from "../../shared/adapters/st
 import type { HelperCard } from "../../shared/helpers.js";
 import {
   canonicalScope,
+  formatScope,
   parseScope,
   safeAddress,
   scopeCovers,
@@ -19,12 +20,14 @@ import {
   type HelperStep,
   type HelperVersion,
 } from "../../shared/written-helpers.js";
-import type { Action, Observation } from "../drivers/contract.js";
+import type { Action, Capabilities, Observation } from "../drivers/contract.js";
 import type { HostActResult } from "../drivers/host.js";
 import type { HelperStore } from "./helper-store.js";
 import type { HelperRoom } from "./locked-room.js";
 
-const MAX_ELEMENTS = 400;
+/** A shop page can have more than 1,500 things on it. */
+const MAX_ELEMENTS = 5_000;
+const MAX_ADDRESS = 4_000;
 const MAX_MEMORY = 20_000;
 /** Long enough for most screens to answer a tap. */
 const SETTLE_MS = 300;
@@ -36,15 +39,17 @@ export type DriverHelperPart = Pick<HelperCard, "status" | "message" | "facts" |
 /** What a helper needs from a session of the DriverHost. Every call goes through all of its rules. */
 export interface DriverHelperHost {
   /** The driver kind, such as "browser" or "desktop", for reading bare scopes. */
-  readonly kind?: string;
+  readonly kind: string;
+  /** The driver's capabilities. Steps outside Capabilities.actions are refused and nothing is sent. */
+  readonly capabilities: Pick<Capabilities, "actions">;
   now(): number;
   sleep(ms: number): Promise<void>;
   observe(request?: { readonly all?: boolean }): Promise<Observation>;
   act(stateId: string, actions: readonly Action[]): Promise<HostActResult>;
   /** Throws when the agent may not go on right now, for example because agents are paused. */
-  check?(): void;
-  size?(): { readonly width: number; readonly height: number } | undefined;
-  show?(part: DriverHelperPart): void;
+  check(): void;
+  size(): { readonly width: number; readonly height: number } | undefined;
+  show(part: DriverHelperPart): void;
 }
 
 export interface DriverMove {
@@ -150,24 +155,86 @@ export class DriverHelper {
     return { moves: results, state: this.answer(reading) };
   }
 
+  /**
+   * Sends every step up to the next wait or goto as one batch through the host, so the page rests once
+   * instead of between every step. Scope and allowed version are checked before and after each batch.
+   */
   private async runSteps(steps: readonly HelperStep[], observation: Observation, check: () => void, label: string): Promise<void> {
-    for (const step of steps) {
+    let index = 0;
+    let pageAddress = observation.address;
+    while (index < steps.length) {
       this.ensure(check);
       this.currentVersion();
+      const step = steps[index];
+      if (step === undefined) break;
       if ("wait" in step) {
         await this.sleepChecked(step.wait, check);
-        this.checkObservationScope(await this.host.observe({}));
+        const seen = await this.host.observe({});
+        this.currentVersion();
+        this.afterBatch(seen, pageAddress, index + 1 < steps.length, label);
+        pageAddress = seen.address;
+        index += 1;
         continue;
       }
-      const action = this.actionOf(step);
-      if (action.do === "goto") this.checkGoto(action.address);
+      if ("goto" in step) {
+        this.checkGoto(step.goto);
+        const [action] = this.actionsOf([step]);
+        if (action === undefined) continue;
+        this.currentVersion();
+        const result = await this.host.act(observation.stateId, [action]);
+        this.ensure(check);
+        this.currentVersion();
+        this.checkOutcome(result, label);
+        const after = result.observation ?? (await this.host.observe({}));
+        this.checkObservationScope(after);
+        this.afterBatch(after, pageAddress, false, label);
+        this.currentVersion();
+        index += 1;
+        // Opening another page always changes it, so anything after a goto in the same plan is stale.
+        if (index < steps.length) throw this.staleAfterPage(label);
+        pageAddress = after.address;
+        continue;
+      }
+
+      const batchSteps: HelperStep[] = [];
+      let scan = index;
+      while (scan < steps.length) {
+        const next = steps[scan];
+        if (next === undefined || "wait" in next || "goto" in next) break;
+        batchSteps.push(next);
+        scan += 1;
+      }
+      const actions = this.actionsOf(batchSteps);
       this.currentVersion();
-      const result = await this.host.act(observation.stateId, [action]);
+      const result = await this.host.act(observation.stateId, actions);
       this.ensure(check);
+      this.currentVersion();
       this.checkOutcome(result, label);
-      if (result.observation !== undefined) this.checkObservationScope(result.observation);
-      else this.checkObservationScope(await this.host.observe({}));
+      const after = result.observation ?? (await this.host.observe({}));
+      this.checkObservationScope(after);
+      this.currentVersion();
+      if (result.notRun > 0 || result.stopped !== undefined) {
+        const message = result.stopped?.message ?? "";
+        if (message === "" || /page (changed|moved|left)/i.test(message)) throw this.staleAfterPage(label, message);
+        throw new Error(`The helper ${this.helper.name} failed during ${label}. ${message || "The rest of the batch was not done."} Use a screenshot or the page itself instead, or save a fixed helper for the user to allow.`);
+      }
+      this.afterBatch(after, pageAddress, scan < steps.length, label);
+      pageAddress = after.address;
+      index = scan;
     }
+  }
+
+  private afterBatch(after: Observation, beforeAddress: string | undefined, hasLaterSteps: boolean, label: string): void {
+    this.checkObservationScope(after);
+    const changed = beforeAddress !== undefined && after.address !== undefined && beforeAddress !== after.address;
+    if (changed && hasLaterSteps) throw this.staleAfterPage(label);
+  }
+
+  private staleAfterPage(label: string, driverMessage?: string): Error {
+    const detail = driverMessage === undefined ? "" : ` ${driverMessage}`;
+    return new Error(
+      `The helper ${this.helper.name} failed during ${label}. The page changed, so the remaining steps were refused as stale.${detail} A helper can do one action per page, then read again, or the agent can use names on the next page.`,
+    );
   }
 
   private actionOf(step: HelperStep): Action {
@@ -177,15 +244,47 @@ export class DriverHelper {
     if ("press" in step) return { do: "press", key: step.press };
     if ("goto" in step) return { do: "goto", address: step.goto };
     if ("tap" in step) return { do: "click_at", at: this.point(step.tap) };
-    if ("hold" in step) return { do: "click_at", at: this.point(step.hold) };
     if ("swipe" in step) return { do: "drag_at", from: this.point(step.swipe[0]), to: this.point(step.swipe[1]) };
     if ("key" in step) return step.key === "back" ? { do: "back" } : { do: "press", key: "Enter" };
-    throw this.trouble("act returned something Ghosthands can't use");
+    // hold has no faithful action in the driver contract: a click would drop how long it is held.
+    throw this.trouble("act returned a step Ghosthands can't use for this device. Nothing was done.");
+  }
+
+  /** Refuses anything the driver cannot do exactly, before anything of the batch is sent. */
+  private actionsOf(steps: readonly HelperStep[]): Action[] {
+    const actions: Action[] = [];
+    for (const step of steps) {
+      if ("hold" in step) {
+        throw this.trouble(`It tried to hold a point for ${step.ms} ms, but this device can't hold a point for a set time. Nothing was done.`);
+      }
+      if ("swipe" in step) {
+        throw this.trouble(`It tried to swipe for ${step.ms} ms, but this device can't swipe for a set time. Nothing was done.`);
+      }
+      const can = this.host.capabilities.actions;
+      if ("tap" in step) {
+        if (!can.includes("click_at")) {
+          throw this.trouble("It tried to tap a point, but this device can't tap by position. Nothing was done.");
+        }
+        if (this.host.size() === undefined) {
+          throw this.trouble("It tried to tap a point by position, but the screen size isn't known. Nothing was done.");
+        }
+      }
+      const action = this.actionOf(step);
+      if (!can.includes(action.do)) {
+        throw this.trouble(`It tried to ${stepName(step)}, but this device can't do that. Nothing was done.`);
+      }
+      actions.push(action);
+    }
+    return actions;
   }
 
   private point([x, y]: readonly [number, number]): { readonly x: number; readonly y: number } {
-    const size = this.host.size?.();
-    return size === undefined ? { x, y } : { x: Math.round(x * size.width), y: Math.round(y * size.height) };
+    const size = this.host.size();
+    if (size === undefined) throw this.trouble("The screen size isn't known, so a position can't be sent. Nothing was done.");
+    return {
+      x: Math.min(size.width - 1, Math.max(0, Math.round(x * size.width))),
+      y: Math.min(size.height - 1, Math.max(0, Math.round(y * size.height))),
+    };
   }
 
   private checkOutcome(result: HostActResult, label: string): void {
@@ -198,14 +297,14 @@ export class DriverHelper {
   private checkGoto(address: string): void {
     const url = URL.canParse(address) ? new URL(address) : undefined;
     if (url === undefined || (url.protocol !== "http:" && url.protocol !== "https:")) {
-      throw this.trouble("It tried to open something that isn't an http or https address.");
+      throw this.trouble("It tried to open something that isn't an http or https address. Nothing was done.");
     }
     if (url.username !== "" || url.password !== "") {
-      throw this.trouble("It tried to open an address with a password in it.");
+      throw this.trouble("It tried to open an address with a password in it. Nothing was done.");
     }
     const target = scopeOfAddress(address);
     if (this.scope.kind !== "web" || target === undefined || !scopeCovers(this.scope, target)) {
-      throw this.trouble(`It may only open addresses on ${this.scope.target}.`);
+      throw this.trouble(`It may only open addresses on ${this.scope.target}. Nothing was done.`);
     }
   }
 
@@ -223,14 +322,19 @@ export class DriverHelper {
     const observation = await this.host.observe({ all: true });
     this.ensure(check);
     this.checkObservationScope(observation);
-    const pageAddress = observationAddress(observation);
+    const pageAddress = observation.address;
+    const cut = observation.elements.length > MAX_ELEMENTS;
     const elements = elementsOf(observation.elements, pageAddress);
+    // The page's own address stays shortened because its query often holds the user's search or private values.
+    // Links in elements keep their full address so a helper can return search results as rows; the page's main
+    // content can't be told apart reliably, so every link gets its full address.
     const address = this.scope.kind === "web" && pageAddress !== undefined ? safeAddress(pageAddress) : undefined;
     const input = {
       elements,
       ...(address === undefined ? {} : { address }),
+      ...(cut ? { cut: true } : {}),
       pictures: [],
-      size: this.host.size?.() ?? null,
+      size: this.host.size() ?? null,
     };
     const parsed = helperReadingSchema.nullable().safeParse(await this.call("read", { ...input, memory: this.memory }));
     if (!parsed.success) throw this.trouble("read returned something Ghosthands can't use", parsed.error);
@@ -277,7 +381,7 @@ export class DriverHelper {
 
   private show(status: DriverHelperPart["status"], message: string, reading: HelperReading | undefined): void {
     const card = reading?.card;
-    this.host.show?.({
+    this.host.show({
       status,
       message,
       facts: card?.facts ?? [],
@@ -290,7 +394,7 @@ export class DriverHelper {
   private answer(reading: HelperReading | undefined): AdapterReading {
     const scopeKey = this.scopeKey;
     const rows = reading?.rows ?? [];
-    const pageScope = this.lastPageScope === undefined ? scopeKey : `${this.lastPageScope.kind}:${this.lastPageScope.target}`;
+    const pageScope = this.lastPageScope === undefined ? scopeKey : formatScope(this.lastPageScope);
     return {
       package: this.helper.package ?? (this.scope.kind === "android" ? this.scope.target : scopeKey),
       scope: scopeKey,
@@ -301,12 +405,13 @@ export class DriverHelper {
       changes: [],
       ...(reading?.text === undefined ? {} : { text: reading.text }),
       ...(rows.length === 0 ? {} : { rows, rowsFrom: { scope: pageScope, at: new Date(this.host.now()).toISOString() } }),
+      ...(reading?.card === undefined ? {} : { card: reading.card }),
     };
   }
 
   private ensure(check: () => void): void {
     check();
-    this.host.check?.();
+    this.host.check();
   }
 
   private async sleepChecked(ms: number, check: () => void): Promise<void> {
@@ -325,13 +430,22 @@ export class DriverHelper {
   }
 }
 
-/** Only what the helper may see of an element: no secret value, and link addresses without private queries. */
+function stepName(step: HelperStep): string {
+  if ("click" in step) return `click element ${step.click}`;
+  if ("fill" in step) return `fill element ${step.fill}`;
+  if ("select" in step) return `select in element ${step.select}`;
+  if ("press" in step) return `press ${step.press}`;
+  if ("goto" in step) return "open an address";
+  if ("tap" in step) return "tap a point";
+  if ("key" in step) return `press ${step.key}`;
+  return "do that step";
+}
+
+/** Only what a helper may see of an element: no secret value, and the link's full address. */
 function elementsOf(elements: Observation["elements"], pageAddress: string | undefined): unknown[] {
   return elements.slice(0, MAX_ELEMENTS).map((element) => {
-    const link = linkOf(element);
-    const address = link === undefined ? undefined : safeAddress(link, pageAddress);
-    const secret = secretOf(element);
-    const value = secret ? undefined : element.value;
+    const address = element.address === undefined ? undefined : fullAddress(element.address, pageAddress);
+    const value = element.secret === true ? undefined : element.value;
     return {
       ref: element.ref,
       role: element.role.slice(0, 100),
@@ -342,30 +456,26 @@ function elementsOf(elements: Observation["elements"], pageAddress: string | und
   });
 }
 
-function linkOf(element: Observation["elements"][number]): string | undefined {
-  if ("address" in element && typeof element.address === "string" && element.address !== "") return element.address;
-  if ("link" in element && typeof element.link === "string" && element.link !== "") return element.link;
-  if ("href" in element && typeof element.href === "string" && element.href !== "") return element.href;
-  if ("url" in element && typeof element.url === "string" && element.url !== "") return element.url;
-  return undefined;
-}
-
-function secretOf(element: Observation["elements"][number]): boolean {
-  return "secret" in element && element.secret === true;
-}
-
-function observationAddress(observation: Observation): string | undefined {
-  if ("address" in observation && typeof observation.address === "string" && observation.address !== "") return observation.address;
-  if ("url" in observation && typeof observation.url === "string" && observation.url !== "") return observation.url;
-  return undefined;
+/** A link address in full, with a relative one made absolute against the page. */
+function fullAddress(address: string, base: string | undefined): string {
+  if (URL.canParse(address)) return address.slice(0, MAX_ADDRESS);
+  if (base !== undefined) {
+    try {
+      return new URL(address, base).href.slice(0, MAX_ADDRESS);
+    } catch {
+      // Keep the link as it was if the base can't be parsed.
+    }
+  }
+  return address.slice(0, MAX_ADDRESS);
 }
 
 function changes(before: HelperReading, after: HelperReading | undefined): string[] {
   if (after === undefined) return ["the screen changed"];
+  const show = (value: unknown): string => (typeof value === "string" ? JSON.stringify(value) : String(value ?? "unknown"));
   const names = new Set([...Object.keys(before.values), ...Object.keys(after.values)]);
   const changed = [...names].filter((name) => before.values[name] !== after.values[name]);
   return [
-    ...(before.screen === after.screen ? [] : [`screen ${before.screen} to ${after.screen}`]),
-    ...changed.slice(0, 10).map((name) => `${name} ${String(before.values[name] ?? "unknown")} to ${String(after.values[name] ?? "unknown")}`),
+    ...(before.screen === after.screen ? [] : [`screen ${JSON.stringify(before.screen)} to ${JSON.stringify(after.screen)}`]),
+    ...changed.slice(0, 10).map((name) => `${name} ${show(before.values[name])} to ${show(after.values[name])}`),
   ];
 }

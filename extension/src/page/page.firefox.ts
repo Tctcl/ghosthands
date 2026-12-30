@@ -14,6 +14,7 @@ interface PageNode {
   readonly name: string;
   readonly value?: string;
   readonly secret?: boolean;
+  readonly address?: string;
   readonly states: readonly string[];
 }
 
@@ -616,8 +617,9 @@ describe.skipIf(FIREFOX === undefined)("the Firefox page content script", () => 
     expect(find("button", "Plain input button")).toBeDefined();
     expect(find("button", "Looks disabled")?.states).toContain("disabled");
 
-    expect(find("link", "Next page")).toBeDefined();
-    expect(find("link", "Get help")).toBeDefined();
+    expect(find("link", "Next page")).toMatchObject({ address: expect.stringMatching(/\/next$/) });
+    expect(find("link", "Get help")).toMatchObject({ address: expect.stringMatching(/\/help$/) });
+    expect(find("link", "Fake link")?.address).toBeUndefined();
     expect(find("link", "Fake link")).toBeDefined();
     expect(view.nodes.some((node) => node.role === "link" && node.name === "")).toBe(true);
 

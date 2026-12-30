@@ -115,7 +115,13 @@ export function HelperSection({ helper, run }: { readonly helper: WrittenHelper;
       <div>
         <h3 className="label">Helper: {(waiting ?? allowed)?.name}</h3>
         <p className="small muted">
-          {waiting === undefined ? "Allowed. " : allowed === undefined ? "Waits for your OK. " : "A changed version waits for your OK. The one you allowed keeps working. "}
+          {waiting === undefined
+            ? allowed?.allowedBy === "yolo"
+              ? "Allowed by YOLO. "
+              : "Allowed. "
+            : allowed === undefined
+              ? "Waits for your OK. "
+              : "A changed version waits for your OK. The one you allowed keeps working. "}
           {scope === undefined ? "" : `Only works on ${scopeLabel(parseScope(scope) ?? scope)}. `}
           Helpers run locked away: no internet, no files, no other apps or websites. Their steps use the agent's own permissions, and
           Pause stops them. A helper can still read the screen wrongly or act on the wrong thing, so only allow code you understand or

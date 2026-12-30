@@ -194,6 +194,7 @@ export class ScriptHelper implements Helper {
       ...(rows.length === 0
         ? {}
         : { rows, rowsFrom: { scope: scopeKey, at: new Date(this.host.now()).toISOString() } }),
+      ...(reading?.card === undefined ? {} : { card: reading.card }),
     };
   }
 }
@@ -223,10 +224,11 @@ function elementsOf(nodes: readonly UiNode[], packageName: string, size: { reado
 
 function changes(before: HelperReading, after: HelperReading | undefined): string[] {
   if (after === undefined) return ["the screen changed"];
+  const show = (value: unknown): string => (typeof value === "string" ? JSON.stringify(value) : String(value ?? "unknown"));
   const names = new Set([...Object.keys(before.values), ...Object.keys(after.values)]);
   const changed = [...names].filter((name) => before.values[name] !== after.values[name]);
   return [
-    ...(before.screen === after.screen ? [] : [`screen ${before.screen} to ${after.screen}`]),
-    ...changed.slice(0, 10).map((name) => `${name} ${String(before.values[name] ?? "unknown")} to ${String(after.values[name] ?? "unknown")}`),
+    ...(before.screen === after.screen ? [] : [`screen ${JSON.stringify(before.screen)} to ${JSON.stringify(after.screen)}`]),
+    ...changed.slice(0, 10).map((name) => `${name} ${show(before.values[name])} to ${show(after.values[name])}`),
   ];
 }

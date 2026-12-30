@@ -708,6 +708,7 @@ export class DriverHost {
       ),
       text: seen.text,
       ...(seen.scope === undefined ? {} : { scope: seen.scope }),
+      ...(seen.address === undefined ? {} : { address: seen.address }),
       ...(seen.events === undefined ? {} : { events: seen.events }),
       ...(seen.dialog === undefined ? {} : { dialog: seen.dialog }),
       ...(seen.tabs === undefined ? {} : { tabs: seen.tabs }),

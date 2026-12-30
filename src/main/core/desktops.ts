@@ -8,7 +8,7 @@ import { riskyButton, sendButton } from "../agents/risky.js";
 import { appLabel } from "../drivers/desktop/apps.js";
 import { FIELDS, type DesktopDriver } from "../drivers/desktop/driver.js";
 import type { DesktopHelper, Place } from "../drivers/desktop/helper.js";
-import type { Action, Observation, ObserveRequest } from "../drivers/contract.js";
+import type { Action, ActionKind, Observation, ObserveRequest } from "../drivers/contract.js";
 import { DriverHost, type ActionLogEntry, type HostActResult, type StepContext } from "../drivers/host.js";
 
 export interface DesktopsDeps {
@@ -197,6 +197,19 @@ export class Desktops {
       if (this.drawn !== undefined) void this.deps.helper().cursor(this.drawn, undefined, "", agentColor(1)).catch(() => undefined);
       this.drawn = undefined;
     }
+  }
+
+  /** Throws when a helper may not go on with this app right now: paused, or the user is using the computer. */
+  helperCheck(agent: AgentSession, app: string): void {
+    this.known(agent);
+    if (!this.panels.has(app)) throw new Error("This app isn't open in Ghosthands any more. Ask the user to open it.");
+    if (this.paused || this.pausedAgents.has(agent.id)) throw new Error("The user paused agents in Ghosthands. Wait until they resume.");
+    if (this.hold !== undefined) throw new Error("The user is using this computer themselves. Wait until they hand it back.");
+  }
+
+  /** The actions the desktop driver can do, so a helper step outside them is refused before it is sent. */
+  helperActions(): readonly ActionKind[] {
+    return this.deps.driver.capabilities.actions;
   }
 
   /** Follows the hub: pause, resume and agents that left. */

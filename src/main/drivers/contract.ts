@@ -89,6 +89,8 @@ export interface Observation {
   readonly text: string;
   /** The website or app this shows, for permissions that hold only there. */
   readonly scope?: string;
+  /** The page's own address, when this is a website. */
+  readonly address?: string;
   /** What happened meanwhile, one sentence each: a dialog, a new tab, a download. */
   readonly events?: readonly string[];
   /** Open right now. Everything else waits until it is answered with this state. */
@@ -111,6 +113,8 @@ export interface Element {
   readonly value?: string;
   /** A password or card field. */
   readonly secret?: boolean;
+  /** Where a link leads, when known. */
+  readonly address?: string;
 }
 
 interface Expecting {

@@ -1,5 +1,5 @@
 import { entryText, pagesText } from "../../shared/knowledge.js";
-import { rowsText } from "../../shared/written-helpers.js";
+import { helperReadingText } from "../../shared/helpers.js";
 import type { KnowledgeAnswer } from "../agents/hub.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { ListToolsRequestSchema, type CallToolResult } from "@modelcontextprotocol/sdk/types.js";
@@ -60,7 +60,12 @@ import type { Browsers } from "../core/browsers.js";
 import type { Desktops } from "../core/desktops.js";
 import { DESKTOP_TOOLS, registerDesktopTools } from "./desktop-tools.js";
 import { BROWSER_TOOLS, registerBrowserTools } from "./browser-tools.js";
-import { BROWSER_HELPER_TOOLS, registerBrowserHelperTools } from "./browser-helper-tools.js";
+import {
+  BROWSER_HELPER_TOOLS,
+  DESKTOP_HELPER_TOOLS,
+  registerBrowserHelperTools,
+  registerDesktopHelperTools,
+} from "./browser-helper-tools.js";
 import type { AgentHub, GameProfileSummary } from "../agents/hub.js";
 import type { AgentSession } from "../agents/identity.js";
 import {
@@ -107,21 +112,7 @@ function knowledgeText({ package: packageName, pages, found }: KnowledgeAnswer):
 }
 
 function readingText(reading: AdapterReading): string {
-  if (reading.screen === undefined) return "Screen: unknown to the adapter. Take a screenshot to look.";
-  const say = (value: string | number | boolean | null): string => (value === null ? "unknown" : String(value));
-  const values = Object.entries(reading.values).map(([name, value]) => `${name} ${say(value)}`);
-  const lines = [`Screen: ${reading.screen}${reading.stop ? " (stop here and ask the user)" : ""}`];
-  if (values.length > 0) lines.push(values.join(", "));
-  if (reading.actions.length > 0) lines.push(`Can: ${reading.actions.join("; ")}`);
-  if (reading.text !== undefined) lines.push(reading.text);
-  if (reading.rows !== undefined && reading.rows.length > 0) lines.push(rowsText(reading.rows, reading.rowsFrom));
-  if (reading.changes.length > 0) {
-    lines.push(
-      "Changes:",
-      ...reading.changes.slice(-40).map(({ secondsAgo, name, from, to }) => `  ${secondsAgo} s ago: ${name} ${say(from)} to ${say(to)}`),
-    );
-  }
-  return lines.join("\n");
+  return helperReadingText(reading);
 }
 
 function errorText(error: unknown): string {
@@ -1051,12 +1042,15 @@ export function buildMcpServer(agent: AgentSession, hub: AgentHub, browsers?: Br
       return use(args.name, args.input);
     }),
   );
+  const helpers = hub.writtenHelperService();
   if (browsers !== undefined) {
     registerBrowserTools(server, agent, browsers, (args, work) => counted(args, () => run(work)));
-    const helpers = typeof hub.writtenHelperService === "function" ? hub.writtenHelperService() : undefined;
     registerBrowserHelperTools(server, agent, browsers, helpers, (args, work) => counted(args, () => run(work)));
   }
-  if (desktops !== undefined) registerDesktopTools(server, agent, desktops, (args, work) => counted(args, () => run(work)));
+  if (desktops !== undefined) {
+    registerDesktopTools(server, agent, desktops, (args, work) => counted(args, () => run(work)));
+    registerDesktopHelperTools(server, agent, desktops, helpers, (args, work) => counted(args, () => run(work)));
+  }
   // Every tool can be called by its name, but only a short list is described up front.
   server.server.setRequestHandler(ListToolsRequestSchema, () => {
     const tools = [
@@ -1064,6 +1058,7 @@ export function buildMcpServer(agent: AgentSession, hub: AgentHub, browsers?: Br
       ...(browsers === undefined ? [] : BROWSER_TOOLS),
       ...(browsers === undefined ? [] : BROWSER_HELPER_TOOLS),
       ...(desktops === undefined ? [] : DESKTOP_TOOLS),
+      ...(desktops === undefined ? [] : DESKTOP_HELPER_TOOLS),
     ];
     hub.countUsage(agent, textTokens(JSON.stringify(tools).length), 0);
     return { tools };

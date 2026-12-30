@@ -278,6 +278,7 @@ export function AppsSettings() {
                   <span className="small muted">{summaryOf(app)}</span>
                 </span>
                 {app.helper?.waiting !== undefined && <span className="chip apps-waiting">Waits for your OK</span>}
+                {app.helper?.allowed?.allowedBy === "yolo" && <span className="chip">Allowed by YOLO</span>}
                 <Icon name="chevron" size="sm" className="to-right" />
               </button>
             </li>

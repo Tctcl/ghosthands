@@ -2104,6 +2104,12 @@ ipcMain.handle(IPC.agentPolicy, (event, raw: unknown) => {
   if (parsed.success) hub.setAgentPolicy(parsed.data.name, parsed.data);
 });
 
+ipcMain.handle(IPC.helpersInYolo, (event, raw: unknown) => {
+  if (!isTrusted(event)) return;
+  const parsed = z.object({ on: z.boolean() }).strict().safeParse(raw);
+  if (parsed.success) hub.setHelpersInYolo(parsed.data.on);
+});
+
 ipcMain.handle(IPC.phoneReadOnly, (event, raw: unknown) => {
   if (!isTrusted(event)) return;
   const parsed = readOnlyRequestSchema.safeParse(raw);

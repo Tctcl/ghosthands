@@ -21,6 +21,8 @@ export interface Item {
   readonly secret?: boolean;
   /** A secret field that shows what is in it, such as a card number. */
   readonly exposed?: boolean;
+  /** Where a link leads, when known. */
+  readonly address?: string;
   readonly states: readonly string[];
   readonly frameId: string;
   readonly loaderId: string;
@@ -31,6 +33,7 @@ export interface Found {
   readonly role: string;
   readonly name: string;
   readonly value?: string;
+  readonly address?: string;
   readonly states: readonly string[];
   readonly node: number;
   /** Set for a frame, whose own content belongs here. */
@@ -60,7 +63,9 @@ export function describeAx(node: AxNode): Omit<Found, "node" | "frame"> {
     return value === true || value === "true" || value === "mixed";
   });
   const value = tidy(node.value?.value);
-  return { role: role === "StaticText" ? "text" : role, name: tidy(node.name?.value), states, ...(value === "" ? {} : { value }) };
+  const rawAddress = node.properties?.find((property) => property.name === "url")?.value?.value;
+  const address = typeof rawAddress === "string" && rawAddress !== "" ? rawAddress.slice(0, 4_000) : undefined;
+  return { role: role === "StaticText" ? "text" : role, name: tidy(node.name?.value), states, ...(value === "" ? {} : { value }), ...(address === undefined ? {} : { address }) };
 }
 
 /** The tree in reading order, with only what can be read or used. */
@@ -128,6 +133,7 @@ export function elementOf(item: Item): Element {
     role: item.role,
     name: item.name,
     ...(item.secret === true ? { secret: true } : item.value === undefined ? {} : { value: item.value }),
+    ...(item.address === undefined ? {} : { address: item.address }),
   };
 }
 

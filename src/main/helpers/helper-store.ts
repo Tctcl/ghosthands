@@ -14,7 +14,13 @@ import {
 import type { GameProfileFiles } from "../games/store.js";
 
 const MAX_APPS = 100;
-const versionSchema = z.object({ source: writtenHelperSchema, hash: z.string(), madeBy: z.string().max(100), date: z.string().max(30) });
+const versionSchema = z.object({
+  source: writtenHelperSchema,
+  hash: z.string(),
+  madeBy: z.string().max(100),
+  date: z.string().max(30),
+  allowedBy: z.literal("yolo").optional(),
+});
 const fileSchema = z.object({ allowed: versionSchema.optional(), waiting: versionSchema.optional() });
 
 /** Covers everything the user sees before allowing a helper, so nothing of it can change afterwards. */
@@ -100,6 +106,8 @@ export class HelperStore {
     if (known === undefined && this.files.list().length >= MAX_APPS) throw new Error("There are already 100 helpers. Ask the user to remove some in Settings, Apps.");
     const helper: HelperVersion = { ...source, hash: helperHash(source), madeBy, date };
     if (known?.allowed?.hash === helper.hash) return { helper: known.allowed, allowed: true };
+    // A waiting version someone else saved stays theirs; another agent can't claim it or let YOLO allow it.
+    if (known?.waiting?.hash === helper.hash && known.waiting.madeBy !== madeBy) return { helper: known.waiting, allowed: false };
     this.write(scope, known?.allowed, helper);
     return { helper, allowed: false };
   }
@@ -110,7 +118,31 @@ export class HelperStore {
     if (scope === undefined) throw new Error("That isn't a helper scope.");
     const waiting = this.loadByScope(scope)?.waiting;
     if (waiting?.hash !== choice.hash) throw new Error("This helper changed meanwhile. Look at the new version first.");
-    this.write(scope, waiting, undefined);
+    this.write(scope, withoutYolo(waiting), undefined);
+  }
+
+  /**
+   * Allows a waiting version because its saving agent is in YOLO and the user turned that on.
+   * Only the version that agent itself saved can be allowed this way.
+   */
+  allowByYolo(choice: HelperChoice, madeBy: string): void {
+    const scope = helperChoiceScope(choice);
+    if (scope === undefined) throw new Error("That isn't a helper scope.");
+    const waiting = this.loadByScope(scope)?.waiting;
+    if (waiting?.hash !== choice.hash) throw new Error("This helper changed meanwhile. Look at the new version first.");
+    if (waiting.madeBy !== madeBy) throw new Error("This version was saved by someone else, so YOLO can't allow it.");
+    this.write(scope, { ...waiting, allowedBy: "yolo" }, undefined);
+  }
+
+  /** Turning the YOLO helper setting off puts every version it allowed back to waiting. Returns their scopes. */
+  releaseYolo(): string[] {
+    const released: string[] = [];
+    for (const item of this.list()) {
+      if (item.allowed?.allowedBy !== "yolo") continue;
+      this.write(item.scope, undefined, item.waiting ?? withoutYolo(item.allowed));
+      released.push(item.scope);
+    }
+    return released;
   }
 
   /** Deletes the version with this hash, waiting or allowed. */
@@ -170,10 +202,16 @@ export class HelperStore {
   }
 }
 
+function withoutYolo(version: HelperVersion): HelperVersion {
+  if (version.allowedBy === undefined) return version;
+  const { allowedBy: _allowedBy, ...rest } = version;
+  return rest;
+}
+
 function packed(version: HelperVersion | undefined): z.input<typeof versionSchema> | undefined {
   if (version === undefined) return undefined;
-  const { hash, madeBy, date, ...source } = version;
-  return { source, hash, madeBy, date };
+  const { hash, madeBy, date, allowedBy, ...source } = version;
+  return { source, hash, madeBy, date, ...(allowedBy === "yolo" ? { allowedBy: "yolo" as const } : {}) };
 }
 
 /** A version that was edited in its file no longer fits its hash and doesn't count. */
@@ -183,6 +221,6 @@ function unpacked(version: z.output<typeof versionSchema> | undefined, expectedS
   if (found === undefined) return undefined;
   const scope = formatScope(found);
   if (scope !== expectedScope || helperHash(version.source) !== version.hash) return undefined;
-  const { source, ...rest } = version;
-  return { ...source, ...rest };
+  const { source, allowedBy, ...rest } = version;
+  return { ...source, ...rest, ...(allowedBy === "yolo" ? { allowedBy: "yolo" as const } : {}) };
 }
