@@ -33,6 +33,7 @@ import {
   scheduleInputsFor,
   scheduleLine,
   scheduleUnavailable,
+  scheduleUnavailableTitle,
   splitBlanks,
   waitWords,
   type MacroRunContext,
@@ -507,6 +508,12 @@ describe("run progress text", () => {
     const closedProgram: Schedule = { ...browserSchedule, devices: [{ slot: "notes", device: "app-1" }] };
     expect(scheduleLine(closedProgram, DESKTOP_MACRO, phoneName)).toBe("Daily at 09:00 on A program that was closed");
     expect(scheduleUnavailable(closedProgram, DESKTOP_MACRO)).toBe(true);
+    expect(scheduleUnavailableTitle(closedBrowser, WEB_MACRO)).toBe(
+      "This browser was closed. It can't be switched on again.",
+    );
+    expect(scheduleUnavailableTitle(closedProgram, DESKTOP_MACRO)).toBe(
+      "This program was closed. It can't be switched on again.",
+    );
   });
 
   it("preselects a schedule slot only when it has one choice", () => {

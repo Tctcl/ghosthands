@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { Ghosthands, GhosthandsError, type FetchLike } from "./index.js";
+import {
+  Ghosthands,
+  GhosthandsError,
+  type FetchLike,
+  type Macro,
+  type MacroStep,
+  type RunMacroRequest,
+  type SaveMacroRequest,
+  type UpdateMacroRequest,
+} from "./index.js";
 
 interface RecordedCall {
   readonly url: string;
@@ -475,6 +484,115 @@ describe("Ghosthands TypeScript SDK", () => {
       connectPort: 5555,
     });
     expect(JSON.parse(fake.calls[2]?.body ?? "")).toEqual({ serial: "SERIAL1", folder: "DCIM" });
+  });
+
+  it("sends every macro field for run, save and update and returns notes and macro fields", async () => {
+    const steps: readonly MacroStep[] = [
+      {
+        kind: "tap",
+        target: { role: "button", name: "Buy" },
+        position: { x: 0.5, y: 0.5 },
+        how: "double",
+        allowPositionFallback: true,
+        on: "shop",
+        retries: 1,
+        timeoutMs: 1000,
+      },
+      { kind: "swipe", from: { x: 0, y: 0 }, to: { x: 1, y: 1 }, durationMs: 300 },
+      { kind: "type", text: "Hi {{name}}", on: "phone" },
+      { kind: "key", key: "enter", modifiers: { alt: true } },
+      { kind: "wait", ms: 10 },
+      { kind: "launch_app", package: "com.example.app" },
+      { kind: "game", package: "com.example.game", moves: [{ control: "Jump", direction: { x: 0, y: -1 } }] },
+      { kind: "checkpoint", text: "Done" },
+      { kind: "voice", text: "Open settings" },
+      { kind: "wait_for_element", target: { name: "Done", role: "text" } },
+      { kind: "assert", target: { name: "Done" }, text: "Done" },
+      { kind: "fill", target: { name: "Name", role: "textbox" }, text: "{{name}}" },
+      { kind: "select", target: { name: "Size", role: "combobox" }, option: "Large" },
+      { kind: "press", key: "Ctrl+A" },
+      { kind: "scroll", direction: "down", amount: 2 },
+      { kind: "open", what: "https://example.com" },
+      { kind: "helper", do: "add_to_cart", when: "the cart is empty" },
+      { kind: "goal", goal: "Open settings", doneWhen: "Settings is visible" },
+      { kind: "go_to", place: "Settings" },
+      { kind: "photo", camera: "front", lens: "5x" },
+      { kind: "macro", macro: "Other macro" },
+    ];
+    const macro: Macro = {
+      schemaVersion: 2,
+      id: "macro-1",
+      name: "Shop",
+      about: "Buys the weekly order.",
+      createdBy: "user",
+      changedBy: ["user", "claude"],
+      devices: [
+        { id: "shop", kind: "browser", scope: "web:example.com" },
+        { id: "phone", kind: "phone" },
+      ],
+      steps,
+    };
+    const fake = recordingFetch((call) => {
+      if (call.url.endsWith("/run-macro")) {
+        return jsonResponse({
+          macroId: "macro-1",
+          macroName: "Shop",
+          completed: true,
+          stepsRun: 21,
+          totalSteps: 21,
+        });
+      }
+      if (call.url.endsWith("/save-macro")) {
+        return jsonResponse({ macro, notes: ["Your password was left out. It is a blank now."] });
+      }
+      return jsonResponse({ macro });
+    });
+    const gh = new Ghosthands({ token: "gh_test", fetch: fake.fetch });
+
+    const runWithDevices: RunMacroRequest = {
+      name: "Shop",
+      devices: [{ slot: "shop", device: "saved:work" }, { slot: "phone", device: "SERIAL1", display: "main" }],
+      params: { name: "Luke" },
+    };
+    const runWithSerial: RunMacroRequest = {
+      name: "Shop",
+      serial: "SERIAL1",
+      display: "main",
+      room: "room-1",
+      device: "SERIAL1",
+      params: { name: "Luke" },
+    };
+    await gh.runMacro(runWithDevices);
+    await gh.runMacro(runWithSerial);
+
+    const saveWithLast: SaveMacroRequest = {
+      name: "Shop",
+      about: "Buys the weekly order.",
+      devices: [{ id: "shop", kind: "browser", scope: "web:example.com" }],
+      last: { device: "browser-1", steps: 5 },
+    };
+    const saved = await gh.saveMacro(saveWithLast);
+    const saveWithSteps: SaveMacroRequest = { name: "Shop", steps };
+    await gh.saveMacro(saveWithSteps);
+
+    const update: UpdateMacroRequest = {
+      id: "macro-1",
+      about: "Updated about.",
+      devices: [{ id: "phone", kind: "phone" }],
+    };
+    const updated = await gh.updateMacro(update);
+
+    expect(JSON.parse(fake.calls[0]?.body ?? "")).toEqual(runWithDevices);
+    expect(JSON.parse(fake.calls[1]?.body ?? "")).toEqual(runWithSerial);
+    expect(JSON.parse(fake.calls[2]?.body ?? "")).toEqual(saveWithLast);
+    expect(JSON.parse(fake.calls[3]?.body ?? "")).toEqual(saveWithSteps);
+    expect(JSON.parse(fake.calls[4]?.body ?? "")).toEqual(update);
+    expect(saved.notes).toEqual(["Your password was left out. It is a blank now."]);
+    expect(saved.macro.about).toBe("Buys the weekly order.");
+    expect(saved.macro.devices).toEqual(macro.devices);
+    expect(saved.macro.changedBy).toEqual(["user", "claude"]);
+    expect(saved.macro.schemaVersion).toBe(2);
+    expect(updated.macro.id).toBe("macro-1");
   });
 
   it("shows the server message for other errors and bad responses", async () => {

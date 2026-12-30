@@ -62,7 +62,9 @@ if (signIn !== undefined) await gh.tapElement({ serial: device.serial, index: si
 
 Der Client hat eine Methode pro Aktion in der gemeinsamen Registry: `listDevices`, `deviceHealth`, `setNickname`, `screenshot`, `uiTree`, `findElement`, `screenState`, `listPackages`, `logcat`, `tap`, `tapElement`, `waitForElement`, `longPress`, `swipe`, `scroll`, `typeText`, `clearText`, `key`, `launchApp`, `openUri`, `openSettings`, `installApk`, `clearAppData`, `getClipboard`, `setClipboard`, `openRoom`, `listRooms`, `closeRoom`, `cameraStatus`, `startCamera`, `stopCamera`, `listMacros`, `runMacro`, `saveMacro`, `updateMacro`, `deleteMacro`, `exportMacro`, `importMacro`, `startScreen`, `stopScreen`, `setScreenQuality`, `broadcastInput`, `listNamedTokens`, `createNamedToken`, `revokeNamedToken`, `regenerateToken`, `getToken`, `revokePermission`, `wifiPair`, `wifiConnect`, `fastbootIdentify`, `fastbootReboot`, `emulatorInfo`, `emulatorCreate`, `rescueListFolders`, `rescueChooseFolder`, `rescuePullFolder`, `speechInfo`, `speak`, `rehearsalRecord`, `rehearsalRun`, `rehearsalExport` und `rescueProgress`. Aktionsmethoden nehmen die Body-Felder aus OpenAPI, etwa `then_ui_tree` und `duration_ms`. `findElement` und `waitForElement` nehmen `text`, `resource_id`, `content_description` oder `class` und geben passende Elemente mit `bounds` zurück; `tapElement` nimmt `index` oder dieselben Auswahlfelder.
 
-Rettungsaufrufe folgen denselben Regeln wie MCP: `wifiPair`, `rescueChooseFolder` und `rescuePullFolder` brauchen jedes Mal einen Klick vom Nutzer, und `rescuePullFolder` kopiert nur in den Ordner, den der Nutzer in der App gewählt hat. Agenten können keinen PC-Pfad übergeben. Während der Nutzer ein Gerät bedient, scheitern Eingabeaufrufe mit `held_by_user`; versuche es nach einem Moment erneut. Die SDK-Methodenliste wird durch einen Paritätstest gegen die gemeinsame Aktions-Registry geprüft. Felder für Makros stehen unter [Makros](../macros/). Die aktuellen Typen im TypeScript- und Python-Client enthalten noch kein `devices`, `about` oder `last`.
+`runMacro` nimmt `devices`, `params`, `serial`, `display` und `device`. `saveMacro` nimmt `about`, `devices`, `steps` und `last`, und seine Antwort enthält `notes`. `updateMacro` nimmt `about` und `devices`. Makro-Schritte decken jede Art ab, und `Macro` enthält `about`, `devices`, `changedBy` und `schemaVersion`. Eine Geräteauswahl nennt einen Platz und ein Gerät; ein Browser kann `new` oder `saved:<name>` nutzen.
+
+Rettungsaufrufe folgen denselben Regeln wie MCP: `wifiPair`, `rescueChooseFolder` und `rescuePullFolder` brauchen jedes Mal einen Klick vom Nutzer, und `rescuePullFolder` kopiert nur in den Ordner, den der Nutzer in der App gewählt hat. Agenten können keinen PC-Pfad übergeben. Während der Nutzer ein Gerät bedient, scheitern Eingabeaufrufe mit `held_by_user`; versuche es nach einem Moment erneut. Die SDK-Methodenliste wird durch einen Paritätstest gegen die gemeinsame Aktions-Registry geprüft. Felder für Makros stehen unter [Makros](../macros/).
 
 ## Testläufer
 
@@ -76,10 +78,13 @@ ghosthands-run nightly.json tests/login-flow.mjs
 
 Es braucht die laufende App und ein Token aus den Agenten-Einstellungen oder `GHOSTHANDS_TOKEN`. Testdateien exportieren eine
 Standardfunktion `(gh, context)` oder ein Array aus `{ name, run }`-Fällen. Optionen sind `--macro` (mehrfach
-möglich), `--serial`, `--junit`, `--token`, `--base-url`, `--agent`, `--timeout-ms` und `--help`. JSON-Dateien
-können ein exportiertes Makro, eine Liste von Makronamen oder `{ "macros": [...] }` enthalten. Der Testläufer übergibt
-`--serial` für ein Makro mit einem Handy-Platz und übergibt kein `devices`. Er ist gebaut, aber noch nicht auf echten
-Geräten getestet.
+möglich), `--serial`, `--device`, `--param`, `--junit`, `--token`, `--base-url`, `--agent`, `--timeout-ms` und
+`--help`. `--device <slot>=<device>` ist mehrfach möglich und wählt ein Gerät für einen Makro-Platz, etwa
+`--device browser=new`, `--device browser=saved:work` oder `--device phone=SERIAL1`. Ein Makro mit einem Browser-Platz
+und ohne Auswahl nutzt `new`, und eine fehlende Auswahl scheitert mit einer Meldung, die den Platz nennt. `--serial`
+funktioniert weiter für ein Handy. `--param <name>=<value>` füllt eine Lücke und ist mehrfach möglich. Eine JSON-Datei
+mit einem Makro wird vollständig importiert, samt seinen Geräten. JSON-Dateien können ein exportiertes Makro, eine Liste
+von Makronamen oder `{ "macros": [...] }` enthalten. Er ist gebaut, aber noch nicht auf echten Geräten getestet.
 
 ## Python
 
@@ -115,7 +120,7 @@ Der Python-Client hat dieselben Methoden in Snake Case: `list_devices`, `device_
 `rescue_list_folders`, `rescue_choose_folder`, `rescue_pull_folder`, `speech_info`, `speak`, `rehearsal_record`,
 `rehearsal_run`, `rehearsal_export` und `rescue_progress`. Antworten sind typisierte Dataclasses, wo der Endpunkt eine
 gemeinsame Form hat, und optionale Aktionsargumente sind Keyword-Argumente. Wo die API das Feld `class` nennt, heißt
-der Parameter `class_name`.
+der Parameter `class_name`. Der Python-Client nimmt dieselben Makro-Felder wie der TypeScript-Client.
 
 ## Fehler
 

@@ -41,6 +41,7 @@ import {
   scheduleInputsFor,
   scheduleLine,
   scheduleUnavailable,
+  scheduleUnavailableTitle,
   splitBlanks,
   type MacroPanelTarget,
   type MacroRunContext,
@@ -685,7 +686,7 @@ function ScheduleSection({
                         ? schedule.enabled
                           ? "Turn off"
                           : "Turn on"
-                        : "This browser was closed. It can't be switched on again."
+                        : scheduleUnavailableTitle(schedule, macro)
                     }
                   >
                     <input

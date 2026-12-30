@@ -96,7 +96,13 @@ Every endpoint in `docs/api/openapi.yaml` has a method:
 | `teach_adapter(...)`                     | `POST /api/v1/teach-adapter` |
 
 Action methods use keyword arguments for optional fields, such as
-`then_ui_tree`, `duration_ms`, `serial` and `third_party_only`. `save_helper`
+`then_ui_tree`, `duration_ms`, `serial` and `third_party_only`. `run_macro`
+takes `devices`, `params`, `serial`, `display` and `device`. A device choice
+names a slot and a device; a browser can use `new` or `saved:<name>`.
+`save_macro` takes `about`, `devices`, `steps` and `last`, and its answer
+includes `notes`. `update_macro` takes `about` and `devices`. Macro steps cover
+every kind, and `Macro` includes `about`, `devices`, `changedBy` and
+`schemaVersion`. The macro types are exported from the package. `save_helper`
 takes either `scope` (such as `web:example.com` or `desktop:notes.exe`) or an
 Android `package`; its answer names the scope and whether the user's YOLO
 setting allowed it. A named token from the Agents card fixes the caller name
