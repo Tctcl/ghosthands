@@ -328,6 +328,17 @@ export class AndroidSession implements Session {
     return findAgain(listed, index, tree.listed);
   }
 
+  /** Lists nodes from a read the hub already has, without a secret field's value. */
+  formatTree(
+    nodes: readonly UiNode[],
+    deviceSize: Size,
+    shot: Size,
+  ): { readonly text: string; readonly elements: readonly UiTreeElement[] } {
+    const redacted = this.redactedNodes(nodes);
+    const listing = formatUiTreeListing(redacted, deviceSize, shot);
+    return { text: listing.text, elements: uiTreeElementsFrom(redacted, deviceSize, listing.centres) };
+  }
+
   /** Taps a point in the screenshot pixels of the agent's latest picture. */
   async tapAt(point: Point, hooks?: AndroidHooks): Promise<void> {
     const at = this.toVideoPoint(point);

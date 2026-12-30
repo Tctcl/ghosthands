@@ -220,7 +220,7 @@ import {
 import type { Recording, RecordingState } from "../../shared/flows/recording.js";
 import { tapText, WayRecording } from "../flows/way-recording.js";
 import type { ScreenRead, ScreenReader, SettleOptions } from "../reader/screen-reader.js";
-import { deviceSizeOf, extractDumpXml, formatUiTreeListing, isInteresting, parseUiDump, silentWebPage, type UiNode } from "../ui-tree.js";
+import { deviceSizeOf, extractDumpXml, parseUiDump, silentWebPage, type UiNode } from "../ui-tree.js";
 import { uriSchema, type SettingsPage } from "../validate.js";
 import {
   buildLogcatArgs,
@@ -239,13 +239,7 @@ import type { UsageHubEvent } from "../usage/hub-event.js";
 import { PermissionStore } from "./permission-store.js";
 import { AgentControlStore, agentControlCandidates, agentControlTarget } from "./agent-controls.js";
 import type { ReadOnlyPhones } from "./read-only.js";
-import {
-  AGENT_KEYS,
-  linePath,
-  type AgentKey,
-  type ScrollAmount,
-  type ScrollDirection,
-} from "./gestures.js";
+import { linePath, type AgentKey, type ScrollAmount, type ScrollDirection } from "./gestures.js";
 import { connectedAgents, nextSlot, slugNickname, uniqueNickname, type AgentSession } from "./identity.js";
 import { AgentLevels } from "./levels.js";
 import { riskyFocus, riskyTapAt, type RiskyTap } from "./risky.js";
@@ -333,35 +327,6 @@ function assertMainScreen(display: string, what: string): void {
 
 /** One useful element of the latest ui_tree, with its centre in screenshot coordinates. */
 export type { UiTreeElement };
-
-function uiTreeElementFlags(node: UiNode): string[] {
-  return [
-    node.clickable ? "clickable" : "",
-    node.scrollable ? "scrollable" : "",
-    node.focused ? "focused" : "",
-    node.checked === true ? "checked" : node.checked === false ? "unchecked" : "",
-    node.enabled ? "" : "disabled",
-  ].filter((flag) => flag !== "");
-}
-
-/** Builds the JSON elements matching the numbered ui_tree listing, in the same order and limits. */
-function uiTreeElementsFrom(nodes: readonly UiNode[], deviceSize: Size, centres: readonly Point[]): UiTreeElement[] {
-  const elements: UiTreeElement[] = [];
-  for (const [i, node] of nodes.filter((candidate) => isInteresting(candidate, deviceSize)).entries()) {
-    const center = centres[i];
-    if (center === undefined) break;
-    elements.push({
-      index: i + 1,
-      text: node.text,
-      desc: node.description,
-      id: node.resourceId,
-      class: node.className,
-      center,
-      flags: uiTreeElementFlags(node),
-    });
-  }
-  return elements;
-}
 
 /** The parts of ScreenManager the hub uses. */
 export interface ScreenControl {
@@ -1348,17 +1313,29 @@ export class AgentHub {
     });
   }
 
-  private async androidSession(serial: string, display: string): Promise<AndroidSession> {
+  private androidSessionNow(serial: string, display: string): AndroidSession {
     const key = `${serial}\u0000${display}`;
     const existing = this.androidSessions.get(key);
     if (existing !== undefined && existing.connected()) return existing;
     if (existing !== undefined) {
       this.androidSessions.delete(key);
-      await existing.close();
+      void existing.close();
     }
     const session = this.androidDriver.openSession(serial, display);
     this.androidSessions.set(key, session);
     return session;
+  }
+
+  private async androidSession(serial: string, display: string): Promise<AndroidSession> {
+    return this.androidSessionNow(serial, display);
+  }
+
+  private closeAndroidSession(serial: string, display: string): void {
+    const key = `${serial}\u0000${display}`;
+    const session = this.androidSessions.get(key);
+    if (session === undefined) return;
+    this.androidSessions.delete(key);
+    void session.close();
   }
 
   private async readUiTreeForDriver(serial: string, display: string): Promise<AndroidUiSnapshot> {
@@ -2460,9 +2437,9 @@ export class AgentHub {
     shot: Size,
   ): string {
     const size = deviceSize ?? deviceSizeOf(nodes) ?? shot;
-    const listing = formatUiTreeListing(nodes, size, shot);
-    this.uiElements.set(elementKey(agent.id, device.serial, display), uiTreeElementsFrom(nodes, size, listing.centres));
-    return listing.text;
+    const tree = this.androidSessionNow(device.serial, display).formatTree(nodes, size, shot);
+    this.uiElements.set(elementKey(agent.id, device.serial, display), tree.elements);
+    return tree.text;
   }
 
   private stuckAt(
@@ -2681,7 +2658,7 @@ export class AgentHub {
       this.cursor(agent, device, display, "key", [], 0, "achieve");
       trace?.saw(current.nodes);
       trace?.acts("back", "Go back to the first page");
-      this.sendInput(device.serial, display, { kind: "key", keycode: AGENT_KEYS.back, ctrl: false });
+      await this.pressKeyOnScreen(agent, device, display, "back");
       current = await this.appNodesAgain(agent, device, await this.settledScreen(device.serial, current.events));
       if (frontPackage(current.nodes) === way.package) continue;
       // That was the first page already, so it only has to be scrolled.
@@ -2874,7 +2851,7 @@ export class AgentHub {
     const before = screenSignature(current.nodes);
     this.cursor(agent, device, display, "key", [], 0, "achieve");
     trace?.acts("back", "Go back");
-    this.sendInput(device.serial, display, { kind: "key", keycode: AGENT_KEYS.back, ctrl: false });
+    await this.pressKeyOnScreen(agent, device, display, "back");
     return { kind: "ok", before, current: await this.settledScreen(device.serial, current.events) };
   }
 
@@ -2892,7 +2869,7 @@ export class AgentHub {
     const before = screenSignature(current.nodes);
     this.cursor(agent, device, display, "key", [], 0, "achieve");
     trace?.acts("enter", "Press Enter");
-    this.sendInput(device.serial, display, { kind: "key", keycode: AGENT_KEYS.enter, ctrl: false });
+    await this.pressKeyOnScreen(agent, device, display, "enter");
     return { kind: "ok", before, current: await this.settledScreen(device.serial, current.events) };
   }
 
@@ -2957,9 +2934,9 @@ export class AgentHub {
       if (where(read.nodes) === at) throw new AgentError(`Step ${steps} on the way to "${destination}" had no effect. Go on with ui_tree.`);
     }
     const deviceSize = read.size ?? size;
-    const listing = formatUiTreeListing(read.nodes, deviceSize, size);
-    this.uiElements.set(elementKey(agent.id, device.serial, display), uiTreeElementsFrom(read.nodes, deviceSize, listing.centres));
-    return { steps, text: listing.text };
+    const tree = this.androidSessionNow(device.serial, display).formatTree(read.nodes, deviceSize, size);
+    this.uiElements.set(elementKey(agent.id, device.serial, display), tree.elements);
+    return { steps, text: tree.text };
   }
 
   /** One step of a walk: finds the entry, scrolling down if needed, and taps it. */
@@ -2976,7 +2953,7 @@ export class AgentHub {
     if (way.by === "back") {
       this.assertGestureAllowed(agent, device);
       this.cursor(agent, device, display, "key", [], 0, label);
-      this.sendInput(device.serial, display, { kind: "key", keycode: AGENT_KEYS.back, ctrl: false });
+      await this.pressKeyOnScreen(agent, device, display, "back");
       return this.settledScreen(device.serial, from.events);
     }
     let read = from;
@@ -4067,6 +4044,7 @@ export class AgentHub {
         }
         if (activeDisplay === MAIN_DISPLAY) this.deps.screens.stop?.(device.serial);
         else this.deps.screens.stop?.(device.serial, activeDisplay);
+        this.closeAndroidSession(device.serial, activeDisplay);
         this.lastTrees.delete(screenKey(device.serial, activeDisplay));
         this.deps.send({ kind: "closeScreen", serial: device.serial, display: activeDisplay });
         return { ok: true as const };
@@ -5438,6 +5416,7 @@ export class AgentHub {
     if (!room.fallback) {
       if (room.display === MAIN_DISPLAY) this.deps.screens.stop?.(room.serial);
       else this.deps.screens.stop?.(room.serial, room.display);
+      this.closeAndroidSession(room.serial, room.display);
       this.lastTrees.delete(screenKey(room.serial, room.display));
       this.deps.send({ kind: "closeScreen", serial: room.serial, display: room.display });
     }
@@ -5633,11 +5612,10 @@ export class AgentHub {
       const last = latest;
       const deviceSize = last?.read.size ?? deviceSizeOf(nodes);
       if (deviceSize === undefined) return slow();
-      const listing = formatUiTreeListing(nodes, deviceSize, shot);
-      const elements = uiTreeElementsFrom(nodes, deviceSize, listing.centres);
-      this.uiElements.set(elementKey(agent.id, device.serial, activeDisplay), elements);
+      const tree = this.androidSessionNow(device.serial, activeDisplay).formatTree(nodes, deviceSize, shot);
+      this.uiElements.set(elementKey(agent.id, device.serial, activeDisplay), tree.elements);
       this.rememberTree(device.serial, activeDisplay, nodes, last?.read.events);
-      return listing.text;
+      return tree.text;
     });
   }
 
@@ -6494,6 +6472,17 @@ export class AgentHub {
       this.videoToShot(device.serial, display, at),
       this.androidHooks(agent, device, display, { cursor: false }),
     );
+  }
+
+  /** Presses a key with the driver, for the hub's own replays that drew their cursor already. */
+  private async pressKeyOnScreen(
+    agent: AgentSession,
+    device: Device,
+    display: string,
+    key: AgentKey,
+  ): Promise<void> {
+    const session = await this.androidSession(device.serial, display);
+    await session.pressKey(key, this.androidHooks(agent, device, display, { cursor: false }));
   }
 
   /** Holds a press in video pixels in short slices so a pause or hold stops it within about 100 ms. */
