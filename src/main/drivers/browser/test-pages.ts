@@ -267,6 +267,9 @@ const PAGES: Record<string, string> = {
   "/busy-found": `<!doctype html><title>Found</title>${ADS}<button>Add to cart</button><div id="list"></div><script>setTimeout(()=>{list.innerHTML='<a href="/busy-lamp">Ghost lamp, changes colour</a> <a href="/busy">Other lamp</a>'},300)</script>`,
   "/busy-lamp": `<!doctype html><title>Lamp</title>${ADS}<button onclick="this.after(' In your cart: 1 lamp')">Add to cart</button><button>Remove</button><button>Remove</button><a href="http://localhost:0/">Away</a>`,
   "/frame": `<!doctype html><button onclick="this.textContent='Frame clicked'">In frame</button>`,
+  // The focus stays in this frame, but on nothing in it.
+  "/blurring": `<!doctype html><button onclick="this.blur()">Let go</button>`,
+  "/moving-focus": `<!doctype html><title>Moving</title><input aria-label="First" onfocus="setTimeout(()=>second.focus(),1500)"><input id="second" aria-label="Second" onkeydown="out.textContent='typed'"><p id="out">nothing</p>`,
   "/framed": `<!doctype html><title>Framed</title><iframe src="/frame"></iframe>`,
   "/card": `<!doctype html><title>Pay</title><label>Card <input autocomplete="cc-number" value="${CARD}"></label>`,
   "/show": `<!doctype html><label>Password <input id="p" type="password" value="${SECRET}"></label><button onclick="p.type='text'">Show</button>`,
@@ -440,6 +443,11 @@ export async function startPages(): Promise<void> {
     }
     if (name.startsWith("/to?")) {
       response.writeHead(302, { location: name.slice(4) }).end();
+      return;
+    }
+    if (name === "/around-blurring") {
+      response.setHeader("content-type", "text/html; charset=utf-8");
+      response.end(`<!doctype html><title>Around</title><iframe src="http://localhost:${port}/blurring"></iframe>`);
       return;
     }
     if (name === "/away") {

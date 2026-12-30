@@ -260,7 +260,6 @@ describe("the managed browser", () => {
     const scopes: (string | undefined)[] = [];
     rules = { permission: async ({ capability, scope }) => (capability === "control" && void scopes.push(scope), true) };
     await act({ do: "click", element: ref("In frame") });
-    now = await look();
     await act({ do: "press", key: "Space" });
     now = await look();
     await act({ do: "click", element: ref("Check out") });
@@ -268,6 +267,24 @@ describe("the managed browser", () => {
     rules = { permission: async ({ scope }) => scope !== `localhost:${port}` };
     now = await look();
     expect(outcomes(await act({ do: "click", element: ref("Frame clicked") }))).toEqual(["refused"]);
+  });
+
+  it("asks about the frame's website for a key even when nothing in the frame has the focus", async () => {
+    await go("/around-blurring");
+    const scopes: (string | undefined)[] = [];
+    rules = { permission: async ({ capability, scope }) => (capability === "control" && void scopes.push(scope), true) };
+    await act({ do: "click", element: ref("Let go") });
+    await act({ do: "press", key: "x" });
+    expect(scopes).toEqual([`localhost:${port}`, `localhost:${port}`]);
+  });
+
+  it("doesn't press a key when the focus moved while the question was open", async () => {
+    await go("/moving-focus");
+    await act({ do: "click", element: ref("First") });
+    rules = { permission: () => new Promise((resolve) => setTimeout(() => resolve(true), 2_000)) };
+    expect(outcomes(await act({ do: "press", key: "x" }))).toEqual(["stale"]);
+    rules = {};
+    expect((await look()).text).not.toContain("typed");
   });
 
   it("knows the words around a button that a search left out", async () => {

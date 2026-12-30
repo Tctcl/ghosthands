@@ -101,6 +101,8 @@ interface OpenDialog extends PageDialog {
 
 /** What is about to be sent, checked and ready. */
 interface Prepared {
+  /** What had the focus, for a key. */
+  readonly focus?: string;
   readonly step: Omit<Step, "index">;
   /** Runs `sent` right before the first input. */
   readonly send: (sent: () => void, signal: AbortSignal) => Promise<void>;
@@ -148,6 +150,13 @@ interface RawForm {
 }
 
 /** An end that is certain: nothing was sent, or it surely didn't work. */
+interface Focused {
+  /** The same as long as the focus stays where it is. */
+  readonly id: string;
+  readonly frame: FrameInfo;
+  readonly on?: { readonly element: Element; readonly objectId: string };
+}
+
 class Failed extends Error {
   constructor(
     readonly outcome: "stale" | "failed" | "refused",
@@ -162,6 +171,8 @@ class DialogOpen extends Error {}
 const ANSWER_FIRST = "The page asks something and waits. Nothing was sent. Answer the dialog first.";
 
 const QUIET_MS = 120;
+/** How long the focus may take to follow a click into a frame. */
+const FOCUS_MS = 500;
 /** Some pages never rest, because of their ads, so it isn't waited for longer than this once they are there. */
 const SETTLE_MS = 800;
 /** How long a new page may take to be drawn before it is clicked anyway. */
@@ -407,6 +418,8 @@ export class BrowserSession implements Session {
   private chooser: ((asked: FileAsked) => void) | undefined;
   private alive = true;
   /** The user sees this tab. Another one can come to the front in the middle of a batch. */
+  /** Where the last click went, until a key follows it. */
+  private clickedFrame: string | undefined;
   private inFront = true;
   private button: Point | undefined;
   private readonly keys = new Map<string, Readonly<Record<string, unknown>>>();
@@ -1669,6 +1682,8 @@ export class BrowserSession implements Session {
       const again = await this.prepare(state, action);
       if (signal.aborted) return { result: { outcome: "held" }, form: false };
       if (again.step.scope !== first.step.scope) return { result: { outcome: "stale", message: "The page moved to another site. Look again." }, form: false };
+      // The question was about the place that had the focus then. The key must not land anywhere else.
+      if (again.focus !== first.focus) return { result: { outcome: "stale", message: "The focus moved to something else before the key was pressed, so nothing was sent. Look again." }, form: false };
       await again.send(() => {
         sent = true;
         this.lastBy = "agent";
@@ -1761,12 +1776,13 @@ export class BrowserSession implements Session {
       case "press": {
         const key = parseKey(action.key);
         if (key === undefined) throw new Failed("failed", `That key can't be pressed. Use one character, ${KEY_NAMES.join(", ")}, or Shift+ with one of them.`);
-        const focused = await this.focused();
-        const element = focused?.element;
+        const focused = await this.focusedAfterClick();
+        const element = focused.on?.element;
         const around = namesAround(state.all, element?.ref);
-        const form = key.key === "Enter" && focused !== undefined ? await this.pressForm(focused, around) : undefined;
+        const form = key.key === "Enter" && focused.on !== undefined ? await this.pressForm({ ...focused.on, frame: focused.frame }, around) : undefined;
         return {
-          step: { ...this.stepScope(focused?.frame), ...(element === undefined ? {} : { element }), around, ...(form === undefined ? {} : { form }) },
+          focus: focused.id,
+          step: { ...this.stepScope(focused.frame), ...(element === undefined ? {} : { element }), around, ...(form === undefined ? {} : { form }) },
           send: async (sent, signal) => {
             sent();
             await this.press(key, signal);
@@ -1809,6 +1825,7 @@ export class BrowserSession implements Session {
               return;
             }
             if (action.do === "upload") return this.upload(at, action.files, signal);
+            this.clickedFrame = frame.id;
             await this.click(at, signal).catch((error: unknown) => {
               if (action.do !== "fill" || !(error instanceof DialogOpen)) throw error;
               throw new Failed("stale", "A dialog opened when the field was clicked, so nothing was typed. Answer it first.");
@@ -1900,8 +1917,24 @@ export class BrowserSession implements Session {
     return point;
   }
 
-  /** The element that has the focus, because a key goes there. */
-  private async focused(): Promise<{ readonly element: Element; readonly objectId: string; readonly frame: FrameInfo } | undefined> {
+  /**
+   * After a click into a frame the browser moves the focus a moment later. Without waiting for it, a key would be
+   * asked about for the page around the frame and then land in the frame, which can be another website.
+   */
+  private async focusedAfterClick(): Promise<Focused> {
+    let focused = await this.focused();
+    const clicked = this.clickedFrame;
+    this.clickedFrame = undefined;
+    if (clicked === undefined || clicked === this.main().id) return focused;
+    for (let waited = 0; waited < FOCUS_MS && focused.frame.id !== clicked; waited += 25) {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+      focused = await this.focused();
+    }
+    return focused;
+  }
+
+  /** The frame that has the focus and the element in it, if any, because a key goes there. */
+  private async focused(): Promise<Focused> {
     let frame = this.main();
     // The focus can be in a frame, and in a frame of that one.
     for (let depth = 0; depth < 10; depth += 1) {
@@ -1910,7 +1943,7 @@ export class BrowserSession implements Session {
         { expression: "document.activeElement === document.body ? null : document.activeElement", contextId: await this.world(frame) },
         frame.sessionId,
       );
-      if (result.objectId === undefined || result.subtype === "null") return undefined;
+      if (result.objectId === undefined || result.subtype === "null") return { id: `${frame.id} ${frame.loaderId}`, frame };
       const { node: described } = await this.send<{ node: { frameId?: string; nodeName?: string } }>("DOM.describeNode", { objectId: result.objectId }, frame.sessionId);
       const inner = /^i?frame$/i.test(described.nodeName ?? "") ? this.frames.get(described.frameId ?? "") : undefined;
       if (inner !== undefined) {
@@ -1919,12 +1952,12 @@ export class BrowserSession implements Session {
       }
       const { nodes } = await this.send<{ nodes: readonly AxNode[] }>("Accessibility.getPartialAXTree", { objectId: result.objectId, fetchRelatives: false }, frame.sessionId);
       const node = nodes[0];
-      if (node?.backendDOMNodeId === undefined) return undefined;
+      if (node?.backendDOMNodeId === undefined) return { id: `${frame.id} ${frame.loaderId}`, frame };
       const { role, name } = describeAx(node);
       const element: Element = { ref: this.refs.get(`${frame.id} ${frame.loaderId} ${node.backendDOMNodeId}`) ?? 0, role, name };
-      return { element, objectId: result.objectId, frame };
+      return { id: `${frame.id} ${frame.loaderId} ${node.backendDOMNodeId}`, on: { element, objectId: result.objectId }, frame };
     }
-    return undefined;
+    return { id: `${frame.id} ${frame.loaderId}`, frame };
   }
 
   private async rawForm(objectId: string, frame: FrameInfo, mode: "click" | "press"): Promise<RawForm | undefined> {
