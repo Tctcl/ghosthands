@@ -101,6 +101,8 @@ export type {
   AdapterRuleTiming,
   AdapterSummary,
   AdapterValue,
+  HelperCard,
+  HelperRow,
   DoActionsRequest,
   DoActionsResponse,
   ListAdaptersQuery,

@@ -388,7 +388,7 @@ export class Ghosthands {
     return this.postJson<SaveAdapterResponse>("/api/v1/save-adapter", request);
   }
 
-  /** Saves a helper for one app. It only runs after the user allowed exactly this code. */
+  /** Saves a helper for one scope: an app, website or desktop program. It only runs after the user allowed exactly this code (or YOLO allows helpers for that agent). */
   saveHelper(request: SaveHelperRequest): Promise<SaveHelperResponse> {
     return this.postJson<SaveHelperResponse>("/api/v1/save-helper", request);
   }

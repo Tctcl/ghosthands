@@ -1126,17 +1126,19 @@ class Ghosthands:
     def save_helper(
         self,
         *,
-        package: str,
         name: str,
         about: str,
         code: str,
+        package: str | None = None,
+        scope: str | None = None,
         pictures: Sequence[Mapping[str, object]] | None = None,
         serial: str | None = None,
     ) -> dict[str, object]:
-        """Save a helper for one app. It only runs after the user allowed exactly this code."""
+        """Save a helper for one scope: an app, website or desktop program. Give package or scope. It only runs after the user allowed exactly this code (or YOLO allows helpers for that agent)."""
         body = _compact(
             {
                 "package": package,
+                "scope": scope,
                 "name": name,
                 "about": about,
                 "code": code,

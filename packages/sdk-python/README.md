@@ -80,11 +80,27 @@ Every endpoint in `docs/api/openapi.yaml` has a method:
 | `set_clipboard(text, ...)`               | `POST /api/v1/clipboard`     |
 | `copy_file_to_pc(path, serial=None)`     | `POST /api/v1/copy-file-to-pc` |
 | `copy_file_to_phone(...)`                | `POST /api/v1/copy-file-to-phone` |
+| `list_adapters(...)`                     | `GET /api/v1/adapters`       |
+| `save_adapter(adapter)`                  | `POST /api/v1/save-adapter`  |
+| `save_helper(...)`                       | `POST /api/v1/save-helper`   |
+| `read_state(...)`                        | `GET /api/v1/state`          |
+| `wait_state(condition, ...)`             | `POST /api/v1/wait-state`    |
+| `do_actions(moves, ...)`                 | `POST /api/v1/do-actions`    |
+| `set_rules(on, ...)`                     | `POST /api/v1/set-rules`     |
+| `rules_replay(...)`                      | `POST /api/v1/rules-replay`  |
+| `go_to(destination, ...)`                | `POST /api/v1/go-to`         |
+| `achieve(goal, done_when, ...)`          | `POST /api/v1/achieve`       |
+| `play_game(moves, ...)`                  | `POST /api/v1/play-game`     |
+| `read_knowledge(...)`                    | `GET /api/v1/knowledge`      |
+| `save_knowledge(...)`                    | `POST /api/v1/save-knowledge` |
+| `teach_adapter(...)`                     | `POST /api/v1/teach-adapter` |
 
 Action methods use keyword arguments for optional fields, such as
-`then_ui_tree`, `duration_ms`, `serial` and `third_party_only`. Responses are
-dataclasses from `ghosthands.types`. A named token from the Agents card fixes
-the caller name and colour; `agent` is ignored for it.
+`then_ui_tree`, `duration_ms`, `serial` and `third_party_only`. `save_helper`
+takes either `scope` (such as `web:example.com` or `desktop:notes.exe`) or an
+Android `package`; its answer names the scope and whether the user's YOLO
+setting allowed it. A named token from the Agents card fixes the caller name
+and colour; `agent` is ignored for it.
 
 ## Options
 

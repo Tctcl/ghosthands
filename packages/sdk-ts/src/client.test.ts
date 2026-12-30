@@ -398,6 +398,28 @@ describe("Ghosthands TypeScript SDK", () => {
     }
   });
 
+  it("saves a helper for a website scope and returns whether YOLO allowed it", async () => {
+    const fake = recordingFetch(() =>
+      jsonResponse({ name: "Reader", allowed: true, scope: "web:example.com", yolo: true }),
+    );
+    const gh = new Ghosthands({ token: "gh_test", fetch: fake.fetch });
+
+    const saved = await gh.saveHelper({
+      scope: "web:example.com",
+      name: "Reader",
+      about: "Reads offers on the example website.",
+      code: "function read() { return null; }",
+    });
+
+    expect(saved).toEqual({ name: "Reader", allowed: true, scope: "web:example.com", yolo: true });
+    expect(JSON.parse(fake.calls[0]?.body ?? "")).toEqual({
+      scope: "web:example.com",
+      name: "Reader",
+      about: "Reads offers on the example website.",
+      code: "function read() { return null; }",
+    });
+  });
+
   it("calls rescue endpoints with their paths and bodies", async () => {
     const fake = recordingFetch((call) => {
       if (call.url.includes("/rescue/progress")) {

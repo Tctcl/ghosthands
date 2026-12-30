@@ -83,11 +83,28 @@ The client covers these endpoints:
 | `saveMacro(request)`         | `POST /api/v1/save-macro`   |
 | `exportMacro(query)`         | `GET /api/v1/export-macro`  |
 | `importMacro(macro)`         | `POST /api/v1/import-macro` |
+| `listAdapters(query)`        | `GET /api/v1/adapters`      |
+| `saveAdapter(request)`       | `POST /api/v1/save-adapter` |
+| `saveHelper(request)`        | `POST /api/v1/save-helper`  |
+| `readState(query)`           | `GET /api/v1/state`         |
+| `waitState(request)`         | `POST /api/v1/wait-state`   |
+| `doActions(request)`         | `POST /api/v1/do-actions`   |
+| `setRules(request)`          | `POST /api/v1/set-rules`    |
+| `rulesReplay(request)`       | `POST /api/v1/rules-replay` |
+| `goTo(request)`              | `POST /api/v1/go-to`        |
+| `achieve(request)`           | `POST /api/v1/achieve`      |
+| `playGame(request)`          | `POST /api/v1/play-game`    |
+| `readKnowledge(query)`       | `GET /api/v1/knowledge`     |
+| `saveKnowledge(request)`     | `POST /api/v1/save-knowledge` |
+| `teachAdapter(request)`      | `POST /api/v1/teach-adapter` |
 
 Action methods take the JSON body fields from the OpenAPI file directly, such
-as `then_ui_tree`, `duration_ms` and `third_party_only`. A named token from the
-Agents card fixes the caller name and colour; the `agent` option is ignored for
-it.
+as `then_ui_tree`, `duration_ms` and `third_party_only`. `saveHelper` takes either
+a `scope` such as `web:example.com` or `desktop:notes.exe`, or an Android
+`package`, and its answer says the scope and whether the user's YOLO setting
+allowed it. `AdapterReading` carries `scope`, `rows`, `rowsFrom` and `card` when
+a helper returns them. A named token from the Agents card fixes the caller name
+and colour; the `agent` option is ignored for it.
 
 ## Test runner
 

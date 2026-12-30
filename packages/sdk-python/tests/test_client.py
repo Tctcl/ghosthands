@@ -323,6 +323,27 @@ class GhosthandsTestCase(unittest.TestCase):
             },
         )
 
+    def test_saves_a_scoped_helper_with_package_left_out(self) -> None:
+        fake = FakeTransport(
+            lambda _request: json_response(
+                {"name": "Reader", "allowed": True, "scope": "web:example.com", "yolo": True}
+            )
+        )
+        client = Ghosthands(token="gh_test", transport=fake)
+
+        saved = client.save_helper(
+            scope="web:example.com",
+            name="Reader",
+            about="Reads offers on the example website.",
+            code="function read() { return null; }",
+        )
+
+        self.assertEqual(saved["scope"], "web:example.com")
+        self.assertTrue(saved["yolo"])
+        body = json.loads(fake.requests[0].body.decode("utf-8"))
+        self.assertEqual(body["scope"], "web:example.com")
+        self.assertNotIn("package", body)
+
     def test_explains_unreachable_app_and_wrong_token(self) -> None:
         def refuse(_request: TransportRequest) -> TransportResponse:
             raise ConnectionRefusedError("refused")
