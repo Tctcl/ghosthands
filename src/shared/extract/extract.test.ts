@@ -485,4 +485,108 @@ describe("extractPage", () => {
     expect(page.text).toContain("# How to choose a lamp");
     expect(page.published).toBe("2026-01-15T09:30:00Z");
   });
+
+  it("writes the name of a picture that stands alone in its link, button, table cell or block", () => {
+    const html = `<main>
+      <a href="/galaxus"><img alt="Galaxus"></a>
+      <button aria-label="Search"><svg><title>Search icon</title><path></path></svg></button>
+      <table><tr><td><img alt="Shop logo"></td><td>Ships today</td></tr></table>
+      <div class="block"><span role="img" aria-label="Trusted seller"></span></div>
+    </main>`;
+    const page = extractPage(parseHtml(html), { what: "text", address: "https://compare.test/" });
+    expect(page.text).toContain("Galaxus");
+    expect(page.text).toContain("Search icon");
+    expect(page.text).toContain("| Shop logo | Ships today |");
+    expect(page.text).toContain("Trusted seller");
+    const links = extractPage(parseHtml(html), { what: "links", address: "https://compare.test/" });
+    expect(links.links).toEqual([{ name: "Galaxus", address: "https://compare.test/galaxus" }]);
+  });
+
+  it("leaves picture names out when the link, button, cell or block also has visible words", () => {
+    const html = `<main>
+      <a href="/glow"><img alt="ALT-SECRET"> Glow Lamp</a>
+      <a href="/wrapped"><span><img alt="WRAPPED-SECRET"></span> Wrapped Lamp</a>
+      <button><img alt="BUTTON-SECRET"> Save</button>
+      <table><tr><td><img alt="CELL-SECRET"> Pocket</td></tr></table>
+      <p><img alt="BLOCK-SECRET"> Floor</p>
+    </main>`;
+    const text = extractPage(parseHtml(html), { what: "text", address: "https://compare.test/" });
+    const links = extractPage(parseHtml(html), { what: "links", address: "https://compare.test/" });
+    expect(text.text).toContain("Glow Lamp");
+    expect(text.text).toContain("Wrapped Lamp");
+    expect(text.text).toContain("Save");
+    expect(text.text).toContain("Pocket");
+    expect(text.text).toContain("Floor");
+    for (const secret of ["ALT-SECRET", "WRAPPED-SECRET", "BUTTON-SECRET", "CELL-SECRET", "BLOCK-SECRET"]) {
+      expect(JSON.stringify(text)).not.toContain(secret);
+      expect(JSON.stringify(links)).not.toContain(secret);
+    }
+    expect(links.links?.map((link) => link.name)).toEqual(["Glow Lamp", "Wrapped Lamp"]);
+  });
+
+  it("leaves out picture names that are hidden, too long or a file name", () => {
+    const html = `<main>
+      <div><img alt="HIDDEN-ATTR-SECRET" hidden></div>
+      <div><a href="/hidden"><img alt="HIDDEN-ARIA-SECRET" aria-hidden="true"></a></div>
+      <div><button><img alt="HIDDEN-STYLE-SECRET" style="display:none"></button></div>
+      <div style="display:none"><img alt="HIDDEN-PARENT-SECRET"></div>
+      <div><img alt="${"A".repeat(81)}"></div>
+      <div><img alt="${"B".repeat(80)}"></div>
+      <div><img alt="logo_2x.png"></div>
+      <div><img alt="https://cdn.test/images/logo.png"></div>
+    </main>`;
+    const page = extractPage(parseHtml(html), { what: "text", address: "https://compare.test/" });
+    const text = page.text ?? "";
+    for (const secret of ["HIDDEN-ATTR-SECRET", "HIDDEN-ARIA-SECRET", "HIDDEN-STYLE-SECRET", "HIDDEN-PARENT-SECRET", "logo_2x.png", "https://cdn.test/images/logo.png"]) {
+      expect(text).not.toContain(secret);
+    }
+    expect(text).not.toContain("A".repeat(81));
+    expect(text).toContain("B".repeat(80));
+  });
+
+  it("reads offers whose shop is only a logo, names the title and keeps the shops in the text", () => {
+    const page = extract("shop-logos.html", "list", undefined, "https://compare.test/lamps");
+    expect(page.list?.map((row) => row.name)).toEqual(["Halo Desk Lamp", "Pocket Lamp", "Floor Lamp"]);
+    expect(page.list?.[0]?.text).toContain("99,95 €");
+    expect(page.list?.[0]?.text).toContain("Galaxus");
+    expect(page.list?.[1]?.text).toContain("Leuchtenwelt");
+    expect(page.list?.[2]?.text).toContain("Lichtladen");
+    expect(page.list?.[0]?.text).not.toContain("Halo Desk Lamp");
+  });
+
+  it("keeps list row picture names in reading order, without repeats or a logo as the name", () => {
+    const rows = [
+      `<li><div class="title">Plain Lamp</div><p>19,00 €</p><a href="/shop/1"><img alt="Galaxus Shop"></a></li>`,
+      `<li><div class="title">Second Lamp</div><p>29,00 €</p><a href="/shop/2"><img alt="Leuchtenwelt"></a></li>`,
+      `<li><div class="title">Third Lamp</div><p>39,00 €</p><a href="/shop/3"><img alt="Lichtladen"></a></li>`,
+    ].join("");
+    const list = extractPage(parseHtml(`<main><ul>${rows}</ul></main>`), { what: "list", address: "https://compare.test/" }).list;
+    expect(list?.map((row) => row.name)).toEqual(["Plain Lamp", "Second Lamp", "Third Lamp"]);
+    expect(list?.[0]?.text).toBe("19,00 € · Galaxus Shop");
+
+    const orderedRows = [1, 2, 3].map((index) =>
+      `<li><h3>Lamp ${index}</h3><a href="/a/${index}"><img alt="First ${index}"></a><p>${index}9,00 €</p><a href="/b/${index}"><img alt="Second ${index}"></a></li>`,
+    ).join("");
+    const ordered = extractPage(parseHtml(`<main><ul>${orderedRows}</ul></main>`), { what: "list", address: "https://compare.test/" }).list;
+    expect(ordered?.[0]?.text).toBe("First 1 · 19,00 € · Second 1");
+
+    const repeatRows = [1, 2, 3].map((index) =>
+      `<li><h3>Lamp ${index}</h3><p>Warm light · ${index}9,00 €</p><a href="/p/${index}"><img alt="Warm light"></a><a href="/shop/${index}"><img alt="Galaxus"></a></li>`,
+    ).join("");
+    const repeated = extractPage(parseHtml(`<main><ul>${repeatRows}</ul></main>`), { what: "list", address: "https://compare.test/" }).list;
+    expect(repeated?.[0]?.text).toBe("Warm light · 19,00 € · Galaxus");
+    expect(repeated?.[0]?.text?.match(/Warm light/gu)).toHaveLength(1);
+  });
+
+  it("finds picture names and cuts long list rows with them like other text", () => {
+    const html = `<main><p>Shop <a href="/galaxus"><img alt="Galaxus"></a> sells lamps.</p></main>`;
+    const found = extractPage(parseHtml(html), { what: "find", find: "Galaxus", address: "https://compare.test/" });
+    expect(found.matches?.join(" ")).toContain("Galaxus");
+    const rows = [1, 2, 3].map((index) =>
+      `<li><a href="/p/${index}">Lamp ${index}</a><a href="/shop/${index}"><img alt="Galaxus"></a><p>${"detail ".repeat(60)}</p></li>`,
+    ).join("");
+    const list = extractPage(parseHtml(`<main><ul>${rows}</ul></main>`), { what: "list", address: "https://compare.test/" }).list;
+    expect(list?.[0]?.text?.length).toBeLessThanOrEqual(300);
+    expect(list?.[0]?.text).toContain("Galaxus");
+  });
 });

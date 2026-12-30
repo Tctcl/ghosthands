@@ -171,8 +171,7 @@ function snapshotDocument(): DocLike {
   } catch {
     hasStyles = false;
   }
-  const hiddenByStyle = (el: Element, attrs: Map<string, string>, directText: boolean): boolean => {
-    if (!directText) return false;
+  const hiddenByStyle = (el: Element, attrs: Map<string, string>, checkGeometry: boolean): boolean => {
     const check = (el as unknown as { checkVisibility?: (options?: Record<string, boolean>) => boolean }).checkVisibility;
     if (typeof check === "function") {
       try {
@@ -195,7 +194,7 @@ function snapshotDocument(): DocLike {
         if (style.display === "contents") return false;
       }
     }
-    if (attrs.has("id") || attrs.has("class") || attrs.has("style")) {
+    if (checkGeometry && (attrs.has("id") || attrs.has("class") || attrs.has("style"))) {
       try {
         const rect = el.getBoundingClientRect();
         if (rect.width <= 0.5 || rect.height <= 0.5 || (rect.width <= 1 && rect.height <= 1)) return true;
@@ -261,8 +260,12 @@ function snapshotDocument(): DocLike {
     }
     // Only CSS and layout hide here. aria-hidden, inert and editable are left for the extractor,
     // so it can still read the page behind an open dialog.
+    const tag = writable.tagName.toLowerCase();
+    const picture = tag === "img" || tag === "svg" || (attrs.get("role") ?? "").trim().toLowerCase() === "img";
     let hidden = attrs.has("hidden") || styleHides(attrs.get("style"));
-    if (!hidden && (hasStyles || attrs.has("style"))) hidden = hiddenByStyle(el, attrs, directText);
+    if (!hidden && (hasStyles || attrs.has("style")) && (directText || picture)) {
+      hidden = hiddenByStyle(el, attrs, directText);
+    }
     writable.hiddenByStyle = hidden;
     return plain;
   };
