@@ -26,6 +26,8 @@ import {
   type ActionLogInfo,
   type AdbDownloadResult,
   type AdbSetupInfo,
+  type BrowserSessionForgetResult,
+  type BrowserSessionsResult,
   type ClientConfigPreview,
   type DeviceListResult,
   type DevicePinResult,
@@ -37,7 +39,7 @@ import {
   type StartVirtualDisplayResult,
   type UnlockActionResult,
 } from "../shared/api.js";
-import { browserInputSchema } from "../shared/browsers.js";
+import { browserInputSchema, sessionNameSchema } from "../shared/browsers.js";
 import { controlSetRequestSchema, type ControlState } from "../shared/control.js";
 import {
   audioPlatformFor,
@@ -925,6 +927,24 @@ function followScreenWindow(contents: WebContents): void {
 const browserIdSchema = z.string().regex(/^browser-[1-9]$/);
 
 ipcMain.handle(IPC.browsersList, (event) => (isTrusted(event) ? (browsers?.list() ?? []) : []));
+
+ipcMain.handle(IPC.browserSessions, (event): BrowserSessionsResult => {
+  if (!isTrusted(event) || browsers === undefined) return { enabled: false, sessions: [] };
+  return { enabled: true, sessions: browsers.savedSessions() };
+});
+
+ipcMain.handle(IPC.browserSessionForget, async (event, rawName: unknown): Promise<BrowserSessionForgetResult> => {
+  if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
+  const name = sessionNameSchema.safeParse(rawName);
+  if (!name.success) return { ok: false, error: firstIssue(name.error) };
+  if (browsers === undefined) return { ok: false, error: "Saved browser sessions aren't available." };
+  try {
+    await browsers.forgetSession(name.data);
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, error: errorText(error) };
+  }
+});
 
 ipcMain.handle(IPC.browserWatch, (event, rawId: unknown, shows: unknown) => {
   const id = browserIdSchema.safeParse(rawId);

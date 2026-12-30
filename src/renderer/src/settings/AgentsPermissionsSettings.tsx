@@ -13,7 +13,7 @@ import { AgentClients } from "../AgentClients";
 import { McpServerSection, capabilityWords, presenceText } from "../AgentSections";
 import { LevelControl, AgentControlDetails, OwnPhoneControl, AgentPauseButton, StoredAgentControls } from "../agentcontrols";
 import { Icon } from "../Icons";
-import { ScriptApiSettings } from "../SettingsPanels";
+import { SavedBrowserSessionsCard, ScriptApiSettings } from "../SettingsPanels";
 import type { AgentsView } from "../useAgents";
 import { DeviceIconGlyph } from "./DeviceIcon";
 import type { DeviceLooksView } from "./useDeviceLooks";
@@ -378,6 +378,8 @@ export function AgentsPermissionsSettings({
           <Icon name="key" size="sm" /> Add outside agent
         </button>
       </div>
+
+      <SavedBrowserSessionsCard />
 
       {adding && (
         <div className="settings-card agent-add-card">

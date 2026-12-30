@@ -1,4 +1,4 @@
-import type { BrowserInput, BrowsersEvent, OpenBrowser } from "./browsers.js";
+import type { BrowserInput, BrowsersEvent, OpenBrowser, SavedSession } from "./browsers.js";
 import type { RecognitionPart, RecognitionState } from "./recognition.js";
 import type { HelperChoice, HelperChoiceResult, WrittenHelper } from "./written-helpers.js";
 import type { KnowledgeFile, KnowledgeResult } from "./knowledge.js";
@@ -235,6 +235,14 @@ export interface PopoutStageRequest {
 
 export type PopoutStageResult = { readonly ok: true } | { readonly ok: false; readonly error: string };
 
+/** Saved browser sessions that keep their sign-ins for agents. */
+export interface BrowserSessionsResult {
+  readonly enabled: boolean;
+  readonly sessions: readonly SavedSession[];
+}
+
+export type BrowserSessionForgetResult = { readonly ok: true } | { readonly ok: false; readonly error: string };
+
 export interface PopoutAlwaysOnTopRequest {
   readonly serial: string;
   readonly display?: string;
@@ -453,6 +461,10 @@ export interface GhosthandsApi {
   browserWatch(id: string, shows: boolean): Promise<void>;
   /** Closes a browser and deletes everything in it. */
   browserClose(id: string): Promise<void>;
+  /** Saved browser sessions and whether saved sessions are available on this PC. */
+  browserSessions(): Promise<BrowserSessionsResult>;
+  /** Deletes a saved browser session with everything that is signed in there. Only the user does this. */
+  browserSessionForget(name: string): Promise<BrowserSessionForgetResult>;
   /** The user's own mouse and keyboard in the panel of a browser. Its agent waits meanwhile. */
   browserInput(id: string, input: BrowserInput): void;
   /** Keeps a browser until the user hands it back, or hands it back. */
@@ -789,6 +801,8 @@ export const IPC = {
   browsersList: "browsers:list",
   browserWatch: "browsers:watch",
   browserClose: "browsers:close",
+  browserSessions: "browsers:sessions",
+  browserSessionForget: "browsers:session-forget",
   browserInput: "browsers:input",
   browserKeep: "browsers:keep",
   browsersEvent: "browsers:event",
