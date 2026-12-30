@@ -22,6 +22,8 @@ describe("app settings", () => {
       flowRuns: { record: false, keepDays: 7 },
       shortcuts: { changed: {}, custom: [] },
       chatAgent: null,
+      earlyBrowser: false,
+      earlyDesktop: false,
     });
     expect(FLOW_RUN_KEEP_DAYS).toEqual([1, 7, 30]);
   });
@@ -85,6 +87,27 @@ describe("app settings", () => {
     expect(old.shortcuts).toEqual({ changed: { pause: null }, custom: [] });
     expect(old.chatAgent).toBe("opencode");
     expect(old.flowRuns).toEqual({ record: false, keepDays: 7 });
+    expect(old.earlyBrowser).toBe(false);
+    expect(old.earlyDesktop).toBe(false);
+  });
+
+  it("saves early browser and desktop switches after a restart and reads old files as off", () => {
+    expect(
+      appSettingsSchema.safeParse({ ...DEFAULT_APP_SETTINGS, earlyBrowser: true, earlyDesktop: true }).success,
+    ).toBe(true);
+    expect(
+      appSettingsSchema.safeParse({ ...DEFAULT_APP_SETTINGS, earlyBrowser: "yes" }).success,
+    ).toBe(false);
+    expect(
+      parseStoredAppSettings({ ...DEFAULT_APP_SETTINGS, earlyBrowser: true, earlyDesktop: true }),
+    ).toMatchObject({ earlyBrowser: true, earlyDesktop: true });
+    expect(parseStoredAppSettings({ video: DEFAULT_APP_SETTINGS.video })).toMatchObject({
+      earlyBrowser: false,
+      earlyDesktop: false,
+    });
+    expect(
+      parseStoredAppSettings({ ...DEFAULT_APP_SETTINGS, earlyBrowser: 1, earlyDesktop: "true" }),
+    ).toMatchObject({ earlyBrowser: false, earlyDesktop: false });
   });
 
   it("validates names and audio choices", () => {

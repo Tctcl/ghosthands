@@ -137,7 +137,9 @@ import { LockedRoom } from "./helpers/locked-room.js";
 import { helperChoiceSchema, type HelperChoiceResult, type WrittenHelper } from "../shared/written-helpers.js";
 import type { KnowledgeFile, KnowledgeResult } from "../shared/knowledge.js";
 import { listDevices } from "./adb.js";
-import { loadConfig, readPathEnv, readUsageEndpointOverride, readAppImageEnv } from "./config.js";
+import { loadConfig, readPathEnv, readUsageEndpointOverride, readAppImageEnv, applyEarlySettings } from "./config.js";
+import { parseSettings } from "./settings-store.js";
+import { earlyVariableReason, type EarlyControlsStatus, type RestartAppResult } from "../shared/early.js";
 import { buildEmulatorInfo } from "./emulator.js";
 import { listMdnsServices } from "./connect/mdns.js";
 import { pairWithQr } from "./connect/pair-qr.js";
@@ -307,8 +309,28 @@ if (!hasSingleInstanceLock) {
 
 // Only the first instance opens stores, writes files or starts windows.
 if (hasSingleInstanceLock) {
-const config = loadConfig();
+const loadedConfig = loadConfig();
 const dataDir = app.getPath("userData");
+const savedSettingsFile = join(dataDir, "settings.json");
+const savedAppSettings = parseSettings(
+  existsSync(savedSettingsFile) ? readFileSync(savedSettingsFile, "utf8") : undefined,
+).app;
+// Early browser and desktop control count from the saved switch or the variable, with "0" keeping them off.
+const config = applyEarlySettings(loadedConfig, savedAppSettings);
+const desktopSupported = process.platform === "win32";
+const earlyControlsStatus: EarlyControlsStatus = {
+  desktopSupported,
+  browser: {
+    running: config.browser.enabled,
+    fixed: config.earlyEnv.browser !== undefined,
+    reason: earlyVariableReason("GHOSTHANDS_BROWSER", config.earlyEnv.browser),
+  },
+  desktop: {
+    running: config.desktop,
+    fixed: desktopSupported && config.earlyEnv.desktop !== undefined,
+    reason: desktopSupported ? earlyVariableReason("GHOSTHANDS_DESKTOP", config.earlyEnv.desktop) : undefined,
+  },
+};
 initializeEarlyDiagnostics(dataDir);
 const pinCipher: SecretCipher = {
   encrypt: (text) => {
@@ -1322,6 +1344,25 @@ ipcMain.handle(IPC.settingsSet, (event, raw: unknown): SettingsUpdateResult => {
   } catch (error) {
     return { ok: false, error: `Could not save settings: ${errorText(error)}` };
   }
+});
+
+ipcMain.handle(IPC.earlyControlsState, (event): EarlyControlsStatus => {
+  if (!isTrusted(event)) {
+    return {
+      desktopSupported: false,
+      browser: { running: false, fixed: false, reason: undefined },
+      desktop: { running: false, fixed: false, reason: undefined },
+    };
+  }
+  return earlyControlsStatus;
+});
+
+ipcMain.handle(IPC.restartApp, (event): RestartAppResult => {
+  if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
+  logAdaptive("settings", "Restarting Ghosthands from Settings.");
+  app.relaunch();
+  app.quit();
+  return { ok: true };
 });
 
 ipcMain.handle(IPC.evidencePicture, (event, raw: unknown): EvidencePictureResult => {
