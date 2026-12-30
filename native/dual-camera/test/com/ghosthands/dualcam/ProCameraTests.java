@@ -277,6 +277,7 @@ public final class ProCameraTests {
     eq(LensMath.filterDuplicatePhysicals(zoomOnly).get(0).id, "0:5", "wider zoom range kept");
 
     eq(LensMath.activeLensId("0", "0", "5"), "0:5", "active physical lens id");
+    eq(LensMath.activeLensId("0", "0:3", "5"), "0:3", "a picked lens stays the picked lens");
     eq(LensMath.activeLensId("0", "0:3", null), "0:3", "requested physical lens id");
     eq(LensMath.activeLensId("0", "0", null), "0", "logical lens id");
     eq(LensMath.activeLensId("0", "0", "not-a-number"), "0", "invalid active id ignored");

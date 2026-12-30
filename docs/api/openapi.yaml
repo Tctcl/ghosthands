@@ -2294,7 +2294,7 @@ paths:
                   type: string
                   minLength: 1
                   maxLength: 32
-                  pattern: "^(?:\\d{1,4}(?::\\d{1,4})?|front|back|\\d+(?:\\.\\d+)?x)$"
+                  pattern: "^(?:\\d{1,4}(?::\\d{1,4})?|auto|front|back|\\d+(?:\\.\\d+)?x)$"
                 zoom:
                   type: number
                   minimum: 0.1
@@ -2567,7 +2567,7 @@ paths:
                   type: string
                   minLength: 1
                   maxLength: 32
-                  pattern: "^(?:\\d{1,4}(?::\\d{1,4})?|front|back|\\d+(?:\\.\\d+)?x)$"
+                  pattern: "^(?:\\d{1,4}(?::\\d{1,4})?|auto|front|back|\\d+(?:\\.\\d+)?x)$"
                 zoom:
                   type: number
                   minimum: 0.1

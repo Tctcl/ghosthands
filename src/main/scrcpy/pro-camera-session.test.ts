@@ -358,7 +358,7 @@ describe("ProCameraSession", () => {
   it("fails when the pictures stop, but not during a long exposure", async () => {
     vi.useFakeTimers();
     try {
-      const { session, events, control, controlWritten } = setup();
+      const { session, events, control, controlWritten, adbCalls } = setup();
       await session.start();
       await flush();
       const failed = (): boolean => events.some((event) => event.type === "status" && event.status === "error");
@@ -371,6 +371,8 @@ describe("ProCameraSession", () => {
       expect(failed()).toBe(false);
       await vi.advanceTimersByTimeAsync(20_000);
       expect(failed()).toBe(true);
+      const name = adbCalls.flat().find((arg) => arg.startsWith("localabstract:ghosthands_pro_video_"))?.split("_").at(-1);
+      expect(adbCalls).toContainEqual(["-s", "SERIAL", "shell", "pkill", "-9", "-f", `'[g]hosthands_pro_video_${name}'`]);
     } finally {
       vi.useRealTimers();
     }

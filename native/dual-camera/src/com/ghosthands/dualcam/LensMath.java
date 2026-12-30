@@ -97,8 +97,9 @@ public final class LensMath {
     return candidate.index < current.index;
   }
 
-  /** The lens id of the picture that was just taken, using the active physical lens of a logical camera. */
+  /** The lens id of the picture that was just taken. Only the automatic camera changes lenses by itself. */
   public static String activeLensId(String cameraId, String requestedLensId, String activePhysicalId) {
+    if (requestedLensId != null && requestedLensId.matches("\\d{1,4}:\\d{1,4}")) return requestedLensId;
     if (activePhysicalId != null && !activePhysicalId.isEmpty() && activePhysicalId.matches("\\d{1,4}")
         && cameraId != null && cameraId.matches("\\d{1,4}")) {
       return cameraId + ":" + activePhysicalId;

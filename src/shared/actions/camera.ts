@@ -80,8 +80,8 @@ export const lensInputSchema = z
   .min(1)
   .max(32)
   .regex(
-    /^(?:\d{1,4}(?::\d{1,4})?|front|back|\d+(?:\.\d+)?x)$/i,
-    "a lens id, front, or a zoom such as 0.5x, 1x or 5x",
+    /^(?:\d{1,4}(?::\d{1,4})?|auto|front|back|\d+(?:\.\d+)?x)$/i,
+    "a lens id, auto, front, back, or a zoom such as 0.5x, 1x or 5x",
   );
 
 export const cameraProFieldSchemas = {
@@ -248,13 +248,13 @@ export function resolveLensInput(
   const current = options.currentLens === undefined ? undefined : lenses.find((lens) => lens.id === options.currentLens);
   const facing: CameraFacing = text === "front" ? "front" : text === "back" ? "back" : (options.facing ?? (current === undefined ? "back" : sideFacing(current)));
   const onSide = lenses.filter((lens) => sideFacing(lens) === facing);
-  if (text === "front" || text === "back") {
+  if (text === "auto" || text === "front" || text === "back") {
     const main = onSide.find((lens) => lens.automatic) ?? onSide[0];
     if (main === undefined) throw new Error(`This phone has no ${facing} camera.`);
     return main;
   }
   const factor = Number(text.replace(/x$/, ""));
-  if (!Number.isFinite(factor)) throw new Error(`Unknown lens ${wanted}. Use a lens id, front, or a zoom such as 1x or 5x.`);
+  if (!Number.isFinite(factor)) throw new Error(`Unknown lens ${wanted}. Use a lens id, auto, front, back, or a zoom such as 1x or 5x.`);
   const match = onSide.find((lens) => Math.abs(lensFactor(lens, lenses) - factor) < 0.05);
   if (match === undefined) {
     const available = onSide.map((lens) => `${lensFactor(lens, lenses)}x`).join(", ");
@@ -329,6 +329,7 @@ export function agentLens(lens: Lens): AgentLens {
 
 export function describeLens(lens: Lens, lenses: readonly Lens[]): string {
   const parts = [`${lensName(lens, lenses)} (${lens.id}, ${lens.facing})`];
+  if (lens.automatic) parts.push("auto: the phone picks the lens");
   if (lens.equivalentMm > 0) parts.push(`${Math.round(lens.equivalentMm)} mm`);
   if (lens.aperture > 0) parts.push(`f/${trimNumber(lens.aperture, 2)}`);
   parts.push(`zoom ${trimNumber(lens.zoom[0])}x to ${trimNumber(lens.zoom[1])}x`);

@@ -57,6 +57,7 @@ describe("friendly camera settings", () => {
     expect(resolveLensInput("5x", LENSES, { facing: "back" }).id).toBe("0:5");
     expect(resolveLensInput("0.5x", LENSES, { currentLens: "0:5" }).id).toBe("0:3");
     expect(resolveLensInput("front", LENSES).id).toBe("1");
+    expect(resolveLensInput("auto", LENSES, { currentLens: "0:5" }).id).toBe("0");
     expect(resolveLensInput("0:3", LENSES).id).toBe("0:3");
     expect(() => resolveLensInput("10x", LENSES, { facing: "back" })).toThrow(/no 10x lens/);
   });

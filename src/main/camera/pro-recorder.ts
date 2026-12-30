@@ -21,6 +21,9 @@ export interface CameraRecorderStart {
   readonly parameterSets?: { readonly sps: readonly Uint8Array[]; readonly pps: readonly Uint8Array[] } | undefined;
 }
 
+/** Smaller differences come from the network and even out by themselves. */
+const SOUND_GAP_SECONDS = 0.25;
+
 interface VideoSample {
   readonly key: boolean;
   readonly pts: number;
@@ -151,6 +154,14 @@ export class CameraRecorder {
     if (usable <= 0) return;
     const frames = usable / frameBytes;
     const data = pcm.subarray(0, usable);
+    // Sound that starts late or breaks off must not move forward in time, so the gap to the video becomes silence.
+    const videoFrames = Math.round((((part.pending?.pts ?? part.timeBaseUs) - part.timeBaseUs) / 1e6) * part.audio.sampleRate);
+    const missing = videoFrames - frames - part.audioFrames;
+    if (missing > part.audio.sampleRate * SOUND_GAP_SECONDS) {
+      const silence = part.muxer.audioFragment(new Uint8Array(missing * frameBytes), part.audioFrames, missing);
+      part.audioFrames += missing;
+      if (!this.appendPart(part, silence)) return;
+    }
     const fragment = part.muxer.audioFragment(data, part.audioFrames, frames);
     part.audioFrames += frames;
     this.appendPart(part, fragment);

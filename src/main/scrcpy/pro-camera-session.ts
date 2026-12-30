@@ -164,6 +164,7 @@ export class ProCameraSession implements ManagedProCameraSession {
   private height: number;
   private running = false;
   private listening = false;
+  private suffix = "";
   private lastFrameAt = 0;
   private stallTimer: ReturnType<typeof setInterval> | undefined;
   /** Time allowed for the photos the phone still has to finish. */
@@ -190,7 +191,7 @@ export class ProCameraSession implements ManagedProCameraSession {
       if (this.stopping) return;
       this.firstFrameTimer = setTimeout(() => {
         this.firstFrameTimer = undefined;
-        if (!this.stopping) this.fail("The camera program sent no picture in time.");
+        if (!this.stopping) this.endStuck("The camera program sent no picture in time.");
       }, PRO_FIRST_FRAME_TIMEOUT_MS);
       // The phone sends nothing before both sockets are open, so open both without waiting for video.
       this.attachVideo();
@@ -259,6 +260,7 @@ export class ProCameraSession implements ManagedProCameraSession {
     });
     if (this.stopping) return;
     const suffix = randomInt(0, 0x7fffffff).toString(16).padStart(8, "0");
+    this.suffix = suffix;
     const videoName = `ghosthands_pro_video_${suffix}`;
     const controlName = `ghosthands_pro_control_${suffix}`;
     await this.addForward("video", videoName);
@@ -548,12 +550,21 @@ export class ProCameraSession implements ManagedProCameraSession {
     this.onEvent({ type: "status", status: "error", message });
   }
 
+  /** A stuck program would keep the camera, so nothing else could open it. Its socket name picks out only this one. */
+  private endStuck(message: string): void {
+    const suffix = this.suffix;
+    this.fail(message);
+    if (suffix === "") return;
+    // The brackets keep the pattern from matching the shell that runs it.
+    void this.deps.runAdb(["-s", this.serial, "shell", "pkill", "-9", "-f", `'[g]hosthands_pro_video_${suffix}'`]).catch(() => undefined);
+  }
+
   private watchForStall(): void {
     this.lastFrameAt = Date.now();
     this.stallTimer ??= setInterval(() => {
       const exposureMs = typeof this.currentSettings.shutterNs === "number" ? this.currentSettings.shutterNs / 1e6 : 0;
       if (Date.now() - this.lastFrameAt > PRO_STALL_MS + 2 * exposureMs + this.photosTakeMs) {
-        this.fail("The camera stopped sending pictures.");
+        this.endStuck("The camera stopped sending pictures.");
       }
     }, STALL_CHECK_MS);
   }

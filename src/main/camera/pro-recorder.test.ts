@@ -167,6 +167,26 @@ describe("CameraRecorder", () => {
     expect(recorder.recording).toBe(false);
   });
 
+  it("fills late or missing sound with silence, so it stays with the video", () => {
+    const files = memoryFiles();
+    const recorder = new CameraRecorder({ folder: "/c", files, now: () => new Date(2026, 11, 30, 14, 30, 12) });
+    recorder.start({ deviceName: "Pixel 7 Pro", lensLabel: "1x", width: 1280, height: 720, fps: 30, audio: { sampleRate: 48_000, channels: 1 } });
+    recorder.pushFrame({ key: true, pts: 5_000_000, data: Uint8Array.from([...SPS, ...PPS, ...IDR]) });
+    recorder.pushFrame({ key: false, pts: 6_200_000, data: Uint8Array.from(PFRAME) });
+    const size = (): number => files.written.values().next().value?.length ?? 0;
+    const before = size();
+    const sound = new Uint8Array(1_920 * 2).fill(7);
+    recorder.pushAudio(sound);
+    const withGap = size() - before;
+    // 1.2 seconds of 16-bit sound, plus the boxes around it.
+    expect(withGap).toBeGreaterThanOrEqual(1.2 * 48_000 * 2);
+    expect(withGap).toBeLessThan(1.2 * 48_000 * 2 + 1_000);
+    const next = size();
+    recorder.pushAudio(sound);
+    expect(size() - next).toBeLessThan(sound.length + 500);
+    recorder.stop();
+  });
+
   it("keeps one open file per part and closes it on restart and stop", () => {
     const files = openFiles();
     const recorder = new CameraRecorder({
