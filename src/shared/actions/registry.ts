@@ -791,7 +791,7 @@ export const ALL_ACTIONS = [
     id: "save_helper",
     title: "Write a helper",
     description:
-      "Saves a small JavaScript helper you wrote for one app, for screens an adapter can't describe, such as a whole board. Call list_adapters with guide true for the format. It never runs before the user allowed exactly this code in Settings, Apps, so tell them what it does and wait. about says what it does and where it may be used. pictures lists areas of the screen the code needs as pixels.",
+      "Saves a small JavaScript helper you wrote for one app, website or computer program, for screens an adapter or the generic tools can't handle, such as a whole board or a list of offers. Give its scope (such as web:example.com or desktop:example.exe) or an Android package. Call list_adapters with guide true for the format. It never runs before the user allowed exactly this code in Settings, Apps, so tell them what it does and wait. about says what it does and where it may be used. pictures lists areas of the screen the code needs as pixels.",
     input: saveHelperInputSchema,
     output: "{ name: string, allowed: boolean }",
     permission: "view",

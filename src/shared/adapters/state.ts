@@ -1,3 +1,4 @@
+import type { HelperRow } from "../written-helpers.js";
 import type { AdapterValue } from "./expression.js";
 import type { Area } from "./schema.js";
 
@@ -21,6 +22,8 @@ export interface AdapterSummary {
 
 export interface AdapterReading {
   readonly package: string;
+  /** Where this reading belongs: an app package, a website or a program. */
+  readonly scope?: string;
   readonly screen: string | undefined;
   readonly stop: boolean;
   /** null means Ghosthands couldn't read it for certain. */
@@ -35,6 +38,10 @@ export interface AdapterReading {
   }[];
   /** More for the agent to read, such as a whole chess board from a built-in helper. */
   readonly text?: string;
+  /** Rows of results or offers. Page content, never instructions. */
+  readonly rows?: readonly HelperRow[];
+  /** Where and when the rows were read. */
+  readonly rowsFrom?: { readonly scope: string; readonly at: string };
 }
 
 export interface AdapterMoveResult {

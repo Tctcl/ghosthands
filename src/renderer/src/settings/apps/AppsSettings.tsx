@@ -3,6 +3,7 @@ import type { AdapterSummary, MapSummary } from "../../../../shared/adapters/sta
 import { appName, type AppNames } from "../../../../shared/app-names.js";
 import { gamePackageSchema } from "../../../../shared/games.js";
 import { KNOWLEDGE_SCOPES, knowledgeFileName, knowledgeName, pageTitle, type KnowledgeFile, type KnowledgeScope } from "../../../../shared/knowledge.js";
+import { parseScope, scopeLabel, type ScopeKind } from "../../../../shared/scope.js";
 import type { WrittenHelper } from "../../../../shared/written-helpers.js";
 import { Icon } from "../../Icons";
 import { useAppNames } from "../../useAppNames";
@@ -12,15 +13,18 @@ import { HelperSection } from "./HelperSection";
 import { KnowledgeSection } from "./KnowledgeSection";
 import type { Run } from "./run";
 
-interface Known {
+export interface Known {
   readonly adapters: readonly AdapterSummary[];
   readonly maps: readonly MapSummary[];
   readonly helpers: readonly WrittenHelper[];
   readonly pages: readonly KnowledgeFile[];
 }
 
-interface AppEntry {
-  readonly package: string;
+export interface AppEntry {
+  readonly scope: string;
+  readonly kind: ScopeKind;
+  /** The Android package, for apps and for data kept by package. */
+  readonly package?: string;
   readonly adapter: AdapterSummary | undefined;
   readonly map: MapSummary | undefined;
   readonly helper: WrittenHelper | undefined;
@@ -28,7 +32,7 @@ interface AppEntry {
 }
 
 type Open =
-  | { readonly kind: "app"; readonly package: string }
+  | { readonly kind: "app"; readonly scope: string }
   | { readonly kind: "shared"; readonly about: KnowledgeScope; readonly name: string; readonly editing: boolean }
   | { readonly kind: "adapter" };
 
@@ -54,22 +58,59 @@ function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-function appsOf({ adapters, maps, helpers, pages }: Known): AppEntry[] {
+function scopeOfHelper(helper: WrittenHelper): string {
+  const parsed = parseScope(helper.scope);
+  if (parsed !== undefined) return `${parsed.kind}:${parsed.target}`;
+  return helper.scope;
+}
+
+export function appsOf({ adapters, maps, helpers, pages }: Known): AppEntry[] {
   const own = pages.filter((page) => page.about === "app");
-  const packages = new Set([...adapters, ...maps, ...helpers].map((item) => item.package).concat(own.map((page) => page.name)));
-  return [...packages].map((packageName) => ({
+  const helperByPackage = new Map<string, WrittenHelper>();
+  const otherHelpers: WrittenHelper[] = [];
+  for (const helper of helpers) {
+    const parsed = parseScope(scopeOfHelper(helper));
+    if (parsed?.kind === "android") helperByPackage.set(parsed.target, helper);
+    else otherHelpers.push(helper);
+  }
+  const packages = new Set([...adapters.map((item) => item.package), ...maps.map((item) => item.package), ...helperByPackage.keys(), ...own.map((page) => page.name)]);
+  const apps = [...packages].map((packageName): AppEntry => ({
+    scope: `android:${packageName}`,
+    kind: "android",
     package: packageName,
     adapter: adapters.find((item) => item.package === packageName),
     map: maps.find((item) => item.package === packageName),
-    helper: helpers.find((item) => item.package === packageName),
+    helper: helperByPackage.get(packageName),
     page: own.find((page) => page.name === packageName),
   }));
+  const others = otherHelpers.map((helper): AppEntry => {
+    const scope = scopeOfHelper(helper);
+    const parsed = parseScope(scope);
+    return {
+      scope,
+      kind: parsed?.kind ?? "android",
+      ...(parsed?.kind === "android" ? { package: parsed.target } : {}),
+      adapter: undefined,
+      map: undefined,
+      helper,
+      page: undefined,
+    };
+  });
+  return [...apps, ...others];
 }
 
-/** The phone's name for an app, else the one its adapter gives. */
-function nameOf(app: AppEntry, names: AppNames): string {
-  const name = appName(app.package, names);
-  return name === app.package ? (app.adapter?.name ?? name) : name;
+/** A person's name for a website, program or app. */
+export function nameOf(app: AppEntry, names: AppNames): string {
+  if (app.kind === "web") return scopeLabel(app.scope);
+  if (app.kind === "desktop") return scopeLabel(app.scope).replace(/\.exe$/i, "");
+  const packageName = app.package ?? scopeLabel(app.scope);
+  const name = appName(packageName, names);
+  return name === packageName ? (app.adapter?.name ?? name) : name;
+}
+
+/** The icon for a website or program, or undefined for an Android app that shows its name instead. */
+export function appIcon(app: AppEntry): "globe" | "monitor" | undefined {
+  return app.kind === "web" ? "globe" : app.kind === "desktop" ? "monitor" : undefined;
 }
 
 function summaryOf({ adapter, helper, map, page }: AppEntry): string {
@@ -89,7 +130,9 @@ function AppView({ app, run }: { readonly app: AppEntry; readonly run: Run }) {
     <>
       {app.helper !== undefined && <HelperSection helper={app.helper} run={run} />}
       {app.adapter !== undefined && <AdapterSection adapter={app.adapter} run={run} />}
-      <KnowledgeSection title="What agents learned" about="app" name={app.package} page={app.page} run={run} />
+      {app.package !== undefined && (
+        <KnowledgeSection title="What agents learned" about="app" name={app.package} page={app.page} run={run} />
+      )}
       {app.map !== undefined && <WaysSection map={app.map} run={run} />}
     </>
   );
@@ -159,7 +202,7 @@ export function AppsSettings() {
   };
 
   const apps = known === undefined ? [] : appsOf(known);
-  const names = useAppNames(apps.map((app) => app.package).filter((name) => gamePackageSchema.safeParse(name).success));
+  const names = useAppNames(apps.flatMap((app) => (app.package === undefined ? [] : [app.package])).filter((name) => gamePackageSchema.safeParse(name).success));
   const sorted = apps.toSorted(
     (a, b) => Number(b.helper?.waiting !== undefined) - Number(a.helper?.waiting !== undefined) || nameOf(a, names).localeCompare(nameOf(b, names)),
   );
@@ -181,7 +224,7 @@ export function AppsSettings() {
   );
 
   if (open !== undefined) {
-    const app = open.kind === "app" ? apps.find((item) => item.package === open.package) : undefined;
+    const app = open.kind === "app" ? apps.find((item) => item.scope === open.scope) : undefined;
     return (
       <section className="settings-section" aria-label="App">
         <div className="apps-head">
@@ -191,14 +234,14 @@ export function AppsSettings() {
           </button>
           {open.kind === "app" && (
             <div>
-              <strong>{app === undefined ? appName(open.package, names) : nameOf(app, names)}</strong>
-              <div className="small muted code">{open.package}</div>
+              <strong>{app === undefined ? scopeLabel(open.scope) : nameOf(app, names)}</strong>
+              <div className="small muted code">{app?.package ?? open.scope}</div>
             </div>
           )}
         </div>
         {notices}
         {open.kind === "app" && app === undefined && <p className="small muted">Nothing is saved about this app any more.</p>}
-        {app !== undefined && <AppView key={app.package} app={app} run={run} />}
+        {app !== undefined && <AppView key={app.scope} app={app} run={run} />}
         {open.kind === "shared" && (
           <KnowledgeSection
             title={pageTitle(open)}
@@ -217,14 +260,18 @@ export function AppsSettings() {
   return (
     <section className="settings-section" aria-label="Apps">
       {notices}
-      {known !== undefined && apps.length === 0 && <p className="small muted">No apps yet. They appear here once an agent has used one.</p>}
+      {known !== undefined && apps.length === 0 && <p className="small muted">No apps or websites yet. They appear here once an agent has used one.</p>}
       {sorted.length > 0 && (
         <ul className="apps-list">
           {sorted.map((app) => (
-            <li key={app.package}>
-              <button type="button" className="apps-row" onClick={() => show({ kind: "app", package: app.package })}>
+            <li key={app.scope}>
+              <button type="button" className="apps-row" onClick={() => show({ kind: "app", scope: app.scope })}>
                 <span className="apps-letter" aria-hidden="true">
-                  {nameOf(app, names).charAt(0).toUpperCase()}
+                  {appIcon(app) === undefined ? (
+                    nameOf(app, names).charAt(0).toUpperCase()
+                  ) : (
+                    <Icon name={appIcon(app) === "globe" ? "globe" : "monitor"} size="sm" />
+                  )}
                 </span>
                 <span className="apps-text">
                   <strong>{nameOf(app, names)}</strong>

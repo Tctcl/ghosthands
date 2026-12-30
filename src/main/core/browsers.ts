@@ -214,6 +214,14 @@ export class Browsers {
     return result.observation;
   }
 
+  /** Throws when a helper may not go on with this browser right now: paused, or the user has it. */
+  helperCheck(agent: AgentSession, id: string): void {
+    this.known(agent);
+    this.checkOwner(agent, id);
+    if (this.paused || this.pausedAgents.has(agent.id)) throw new Error("The user paused agents in Ghosthands. Wait until they resume.");
+    if (this.yours.has(id)) throw new Error("The user is using this browser themselves. Wait until they hand it back.");
+  }
+
   async act(agent: AgentSession, id: string, state: string, actions: readonly Action[]): Promise<HostActResult> {
     const known = this.known(agent);
     this.checkOwner(agent, id);

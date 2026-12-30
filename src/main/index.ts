@@ -134,7 +134,7 @@ import type { RecognitionState } from "../shared/recognition.js";
 // oxlint-disable-next-line import/default
 import textWorkerPath from "./recognition/worker?modulePath";
 import { LockedRoom } from "./helpers/locked-room.js";
-import { helperChoiceSchema, type HelperChoiceResult, type WrittenHelper } from "../shared/written-helpers.js";
+import { helperChoiceSchema, helperChoiceScope, type HelperChoice, type HelperChoiceResult, type WrittenHelper } from "../shared/written-helpers.js";
 import type { KnowledgeFile, KnowledgeResult } from "../shared/knowledge.js";
 import { listDevices } from "./adb.js";
 import { loadConfig, readPathEnv, readUsageEndpointOverride, readAppImageEnv, applyEarlySettings } from "./config.js";
@@ -2822,13 +2822,14 @@ ipcMain.handle(IPC.helpersList, (event): readonly WrittenHelper[] => (isTrusted(
 for (const [channel, choose] of [
   [IPC.helpersAllow, (choice) => helperStore.allow(choice)],
   [IPC.helpersRemove, (choice) => helperStore.remove(choice)],
-] as const satisfies readonly (readonly [string, (choice: { readonly package: string; readonly hash: string }) => void])[]) {
+] as const satisfies readonly (readonly [string, (choice: HelperChoice) => void])[]) {
   ipcMain.handle(channel, (event, raw: unknown): HelperChoiceResult => {
     const choice = helperChoiceSchema.safeParse(raw);
     if (!isTrusted(event) || !choice.success) return { ok: false, error: "Not allowed." };
     try {
       choose(choice.data);
-      hub.helpersChanged(choice.data.package);
+      const scope = helperChoiceScope(choice.data);
+      if (scope !== undefined) hub.helpersChanged(scope);
       return { ok: true };
     } catch (error) {
       return { ok: false, error: errorText(error) };

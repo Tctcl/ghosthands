@@ -3,7 +3,8 @@ import { evaluate, parseExpression } from "../../shared/adapters/expression.js";
 import type { Crop } from "../../shared/adapters/readers.js";
 import type { AdapterMoveResult, AdapterReading } from "../../shared/adapters/state.js";
 import type { HelperCard } from "../../shared/helpers.js";
-import { helperPlanSchema, helperReadingSchema, type HelperReading, type HelperStep, type HelperVersion } from "../../shared/written-helpers.js";
+import { formatScope } from "../../shared/scope.js";
+import { helperSourceScope, helperPlanSchema, helperReadingSchema, type HelperReading, type HelperStep, type HelperVersion } from "../../shared/written-helpers.js";
 import type { AdapterHands, AdapterMove } from "../adapters/service.js";
 import type { LookArea } from "../adapters/watcher.js";
 import type { UiNode } from "../ui-tree.js";
@@ -111,7 +112,8 @@ export class ScriptHelper implements Helper {
     if ("hold" in step) return hands.hold(step.hold, step.ms, label);
     if ("swipe" in step) return hands.swipe(step.swipe[0], step.swipe[1], step.ms, label);
     if ("key" in step) return hands.key(step.key, label);
-    return this.host.sleep(step.wait);
+    if ("wait" in step) return this.host.sleep(step.wait);
+    throw new Error(`The helper ${this.helper.name} used an element step on an app it can't see elements for.`);
   }
 
   private async observe(check: () => void): Promise<{ readonly input: Record<string, unknown>; readonly reading: HelperReading | undefined }> {
@@ -121,9 +123,11 @@ export class ScriptHelper implements Helper {
       this.helper.pictures.length === 0 ? [] : this.host.look(this.helper.pictures.map((picture) => ({ ...picture, smooth: true }))),
     ]);
     const size = screen?.size;
+    const parsedScope = helperSourceScope(this.helper);
+    const packageName = this.helper.package ?? (parsedScope?.kind === "android" ? parsedScope.target : "");
     const input = {
       size: size === undefined ? null : { width: size.width, height: size.height },
-      elements: size === undefined ? [] : elementsOf(screen?.nodes ?? [], this.helper.package, size),
+      elements: size === undefined ? [] : elementsOf(screen?.nodes ?? [], packageName, size),
       pictures: crops.map(({ width, height, data }) => ({ width, height, data: Buffer.from(data).toString("base64") })),
     };
     const parsed = helperReadingSchema.nullable().safeParse(await this.call("read", { ...input, memory: this.memory }));
@@ -174,14 +178,22 @@ export class ScriptHelper implements Helper {
   }
 
   private answer(reading: HelperReading | undefined): AdapterReading {
+    const parsedScope = helperSourceScope(this.helper);
+    const scopeKey = parsedScope === undefined ? this.helper.package ?? "" : formatScope(parsedScope);
+    const packageName = this.helper.package ?? (parsedScope?.kind === "android" ? parsedScope.target : scopeKey);
+    const rows = reading?.rows ?? [];
     return {
-      package: this.helper.package,
+      package: packageName,
+      scope: scopeKey,
       screen: reading?.screen,
       stop: reading?.stop ?? false,
       values: reading?.values ?? {},
       actions: reading === undefined || reading.stop ? [] : reading.actions,
       changes: [],
       ...(reading?.text === undefined ? {} : { text: reading.text }),
+      ...(rows.length === 0
+        ? {}
+        : { rows, rowsFrom: { scope: scopeKey, at: new Date(this.host.now()).toISOString() } }),
     };
   }
 }
