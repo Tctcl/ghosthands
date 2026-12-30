@@ -26,13 +26,24 @@ export const extractionResultSchema = z.object({
       }),
     )
     .optional(),
+  dialog: z.string().optional(),
   seenPrices: z.array(z.string()).optional(),
   links: z.array(z.object({ name: z.string(), address: z.string() })).optional(),
+  list: z
+    .array(
+      z.object({
+        name: z.string(),
+        address: z.string().optional(),
+        text: z.string().optional(),
+        ad: z.boolean().optional(),
+      }),
+    )
+    .optional(),
   matches: z.array(z.string()).optional(),
   cut: z
     .object({
       count: z.number().int().nonnegative(),
-      unit: z.enum(["characters", "links", "offers", "matches"]),
+      unit: z.enum(["characters", "links", "rows", "offers", "matches"]),
     })
     .optional(),
 });
@@ -67,6 +78,8 @@ export function parseExtracted(value: unknown): ExtractedPage {
 /** What the page says about its own readiness and main text, without waiting for ads or pictures. */
 export function readyExpression(what: ReadWhat | undefined): string {
   const wantProduct = what === "product";
+  const wantCount = what === "list" || what === "links" || what === "product";
+  const countLinksOnly = what === "links";
   return `(() => {
     const skip = new Set(["script", "style", "noscript", "template", "header", "footer", "nav", "aside"]);
     const readNode = (node, shell) => {
@@ -96,6 +109,22 @@ export function readyExpression(what: ReadWhat | undefined): string {
     }
     const loadingLike = text.length < 80 && /^(?:loading|please wait|just a moment|redirecting|one moment|checking your browser)\\b/i.test(text);
     const quiet = main !== null && typeof globalThis.ghosthandsChangedAt === "number" ? performance.now() - globalThis.ghosthandsChangedAt : -1;
+    let count = 0;
+    if (${wantCount ? "true" : "false"}) {
+      try {
+        const root = document.body || document.documentElement;
+        if (root !== null && root !== undefined) {
+          const links = root.querySelectorAll("a[href]").length;
+          if (${countLinksOnly ? "true" : "false"}) count = links;
+          else {
+            const items = root.querySelectorAll("li, article, [role=listitem], tr, [itemprop=price], [itemprop=offers], [itemtype*='Product' i]").length;
+            count = links + items;
+          }
+        }
+      } catch {
+        count = 0;
+      }
+    }
     let product = false;
     if (${wantProduct ? "true" : "false"}) {
       try {
@@ -119,6 +148,7 @@ export function readyExpression(what: ReadWhat | undefined): string {
       loadingLike,
       product,
       quiet,
+      count,
       address: String(document.location.href),
       title: String(document.title || ""),
     };
@@ -131,6 +161,7 @@ export const readyStateSchema = z.object({
   loadingLike: z.boolean(),
   product: z.boolean(),
   quiet: z.number(),
+  count: z.number().nonnegative(),
   address: z.string(),
   title: z.string(),
 });

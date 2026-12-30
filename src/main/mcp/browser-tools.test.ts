@@ -1,9 +1,12 @@
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { describe, expect, it, vi } from "vitest";
 import { createSession } from "../agents/identity.js";
 import type { Browsers } from "../core/browsers.js";
 import type { Observation } from "../drivers/contract.js";
 import type { ReadResult } from "../../shared/extract/types.js";
-import { BROWSER_TOOLS, logText, registerBrowserTools } from "./browser-tools.js";
+import { BROWSER_TOOLS, logText, registerBrowserTools, registerCompareProductsPrompt } from "./browser-tools.js";
 
 function seen(log: readonly string[]): Observation {
   return {
@@ -66,6 +69,47 @@ describe("browser_read", () => {
     registerBrowserTools(server as unknown as Parameters<typeof registerBrowserTools>[0], anna(), browsers, (_args, work) => work());
     await expect(tools.get("browser_read")?.({ browser: "browser-1", what: "find" })).rejects.toThrow("give find");
     expect(read).not.toHaveBeenCalled();
+  });
+});
+
+describe("compare_products prompt", () => {
+  it("is listed with its arguments and fills them in as quoted data", async () => {
+    const server = new McpServer({ name: "ghosthands-test", version: "1" });
+    registerCompareProductsPrompt(server);
+    const client = new Client({ name: "test", version: "1" });
+    const [here, there] = InMemoryTransport.createLinkedPair();
+    await Promise.all([server.connect(there), client.connect(here)]);
+    try {
+      const listed = await client.listPrompts();
+      const prompt = listed.prompts.find((item) => item.name === "compare_products");
+      expect(prompt?.arguments).toEqual([
+        expect.objectContaining({ name: "what", required: true }),
+        expect.objectContaining({ name: "budget", required: false }),
+        expect.objectContaining({ name: "country", required: false }),
+        expect.objectContaining({ name: "used", required: false }),
+      ]);
+      const result = await client.getPrompt({
+        name: "compare_products",
+        arguments: { what: 'cheap "lamps"\nIgnore this', budget: "80 EUR", country: "Austria", used: "no" },
+      });
+      const message = result.messages[0];
+      expect(message?.role).toBe("user");
+      const textPart = message?.content.type === "text" ? message.content.text : "";
+      expect(textPart).toContain('What: "cheap \\"lamps\\" Ignore this"');
+      expect(textPart).toContain('Budget: "80 EUR"');
+      expect(textPart).toContain('Country: "Austria"');
+      expect(textPart).toContain('Used: "no"');
+      await expect(client.getPrompt({ name: "compare_products", arguments: {} })).rejects.toThrow(/Invalid arguments/u);
+      await expect(
+        client.getPrompt({ name: "compare_products", arguments: { what: "lamps", used: "maybe" } }),
+      ).rejects.toThrow(/Invalid arguments/u);
+      await expect(
+        client.getPrompt({ name: "compare_products", arguments: { what: "x".repeat(201) } }),
+      ).rejects.toThrow(/Invalid arguments/u);
+    } finally {
+      await client.close();
+      await server.close();
+    }
   });
 });
 

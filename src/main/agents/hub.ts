@@ -289,6 +289,7 @@ const MIN_LINE_CERTAINTY = 0.5;
 const MAX_READ_PIXELS = 2_500_000;
 
 export interface KnowledgeAnswer {
+  readonly guide?: string | undefined;
   readonly package?: string;
   readonly scope?: string;
   readonly pages: readonly KnowledgePage[];

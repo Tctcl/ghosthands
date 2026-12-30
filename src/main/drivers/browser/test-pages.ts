@@ -88,6 +88,66 @@ const PAGES: Record<string, string> = {
       <textarea name="note">TEXTAREA-PRIVATE</textarea><div contenteditable="true">EDITABLE-PRIVATE</div>
       <button>In den Warenkorb</button>
     </article></main></form>`,
+  "/list": `<!doctype html><title>Lamps for sale</title>
+    <header><nav><a href="/form">Menu secret</a></nav></header>
+    <main><h1>Lamps for sale</h1>
+      <div id="results">
+        <div class="row"><h3><a href="/item/1?utm_source=list">Halo Lamp</a></h3><p>New · 49,95 € · Free shipping</p></div>
+        <div class="row ad"><span>Anzeige</span><a href="https://ads.test/click?utm_source=ad"><img alt="ALT-SECRET"> Glow Lamp</a><p>from 79,00 €</p></div>
+        <div class="row"><h3><a href="/item/2">Pocket Lamp</a></h3><p>Used · 31,00 € · + 4,99 € shipping</p></div>
+        <div class="row"><h3><a href="/item/3">Floor Lamp</a></h3><p>Auction · 12,50 € · Shipping 6,00 €</p></div>
+        <div class="row"><h3>Pendant Lamp</h3><p>New · 44,00 € · North Shop</p></div>
+      </div>
+    </main>`,
+  "/waves": `<!doctype html><title>Waves</title>
+    <main><h1>Results</h1>
+      <ol id="results" class="results"><li class="result"><a href="/result/1">Result 1</a><p>Arrives first</p></li></ol>
+    </main>
+    <script>
+      const list = document.getElementById("results");
+      const add = (n) => {
+        const li = document.createElement("li");
+        li.className = "result";
+        li.innerHTML = '<a href="/result/' + n + '">Result ' + n + '</a><p>Arrived later</p>';
+        list.appendChild(li);
+      };
+      setTimeout(() => { add(2); add(3); add(4); }, 250);
+      setTimeout(() => { add(5); add(6); add(7); }, 500);
+      setTimeout(() => { add(8); add(9); add(10); }, 750);
+    </script>`,
+  "/waves-product": `<!doctype html><title>Waves product</title>
+    <script type="application/ld+json" id="data">{"@context":"https://schema.org","@type":"Product","name":"Halo Lamp","offers":[{"@type":"Offer","price":"19.90","priceCurrency":"EUR"}]}</script>
+    <main><h1>Halo Lamp</h1><span itemprop="price" content="19.90"></span><div id="more"></div></main>
+    <script>
+      const addOffer = (price) => {
+        const data = document.getElementById("data");
+        const parsed = JSON.parse(data.textContent);
+        parsed.offers.push({"@type":"Offer","price":price,"priceCurrency":"EUR"});
+        data.textContent = JSON.stringify(parsed);
+        const span = document.createElement("span");
+        span.setAttribute("itemprop", "price");
+        span.setAttribute("content", price);
+        document.getElementById("more").appendChild(span);
+      };
+      setTimeout(() => addOffer("21.00"), 250);
+      setTimeout(() => addOffer("22.50"), 500);
+    </script>`,
+  "/consent": `<!doctype html><title>Compare lamps</title>
+    <style>.hide-me{display:none}</style>
+    <div id="page" aria-hidden="true"><main><h1>Compare lamps</h1>
+      <p>Halo lamp from 99,95 € at 12 offers, with shipping from 4,95 €.</p>
+      <div class="offers">
+        <article class="offer"><h2><a href="/p/halo">Halo Lamp</a></h2><p>from 99,95 € · 12 offers</p></article>
+        <article class="offer"><h2><a href="/p/pocket">Pocket Lamp</a></h2><p>from 39,90 € · 7 offers</p></article>
+        <article class="offer"><h2><a href="/p/floor">Floor Lamp</a></h2><p>from 74,00 € · 4 offers</p></article>
+      </div>
+      <div class="hide-me">CSS-HIDDEN-CLASS-SECRET</div>
+      <div style="display:none">CSS-HIDDEN-INLINE-SECRET</div>
+      <div hidden>HIDDEN-ATTR-SECRET</div>
+    </main></div>
+    <div role="dialog" aria-modal="true" class="consent-dialog"><h2>Cookies</h2>
+      <p>DIALOG-SECRET-TEXT</p><button>Accept all</button><button>Decline</button>
+    </div>`,
   "/hidden-style": `<!doctype html><title>Hidden style</title>
     <style>.gone{display:none}.invisible{visibility:hidden}.transparent{opacity:0}.offscreen{position:absolute;left:-9999px}.zero{width:0;height:0;overflow:hidden}.tiny{font-size:0}.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}</style>
     <main><article><h1>Visible heading</h1><p>Real visible text.</p>

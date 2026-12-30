@@ -199,6 +199,156 @@ describe("extractPage", () => {
     expect(signIn.challenge).toMatchObject({ kind: "sign-in" });
   });
 
+  it("reads search results as list rows with addresses, prices, ad marks and one address per page", () => {
+    const page = extract("search-ads.html", "list", undefined, "https://search.test/results?q=lamps&utm_source=here");
+    expect(page.list).toHaveLength(6);
+    const first = page.list?.[0];
+    expect(first?.name).toBe("Halo Desk Lamp");
+    expect(first?.address).toBe("https://search.test/offer/1?ref=list");
+    expect(first?.text).toContain("Warm light");
+    expect(first?.text).toContain("€49.95");
+    expect(first?.text).not.toContain("Halo Desk Lamp");
+    expect(first?.ad).toBeUndefined();
+    const anzeige = page.list?.[1];
+    expect(anzeige?.name).toBe("Glow Lamp Pro");
+    expect(anzeige?.ad).toBe(true);
+    expect(anzeige?.address).toBe("https://ads.example.test/click?ad=1");
+    expect(anzeige?.text).toContain("Anzeige");
+    expect(anzeige?.text).toContain("€79.00");
+    const pocket = page.list?.[2];
+    expect(pocket?.name).toBe("Pocket Lamp");
+    expect(pocket?.address).toBe("https://search.test/offer/2");
+    expect(pocket?.text).toContain("€19.90");
+    expect(page.list?.[3]?.ad).toBe(true);
+    expect(page.list?.[3]?.name).toBe("Bright Desk Lamp");
+    const blue = page.list?.[4];
+    expect(blue?.name).toBe("Blue Lamp");
+    expect(blue?.name).not.toContain("PICTURE-ALT-NOT-NAME");
+    expect(blue?.address).toBe("https://search.test/offer/4");
+    expect(page.list?.[5]?.address).toBe("https://search.test/offer/5?ref=list");
+  });
+
+  it("reads marketplace offers with new, used, auction, shipping, place and rows without a link", () => {
+    const page = extract("marketplace.html", "list");
+    expect(page.list).toHaveLength(5);
+    expect(page.list?.map((row) => row.name)).toEqual(["Halo Desk Lamp", "Pocket Lamp", "Floor Lamp", "Camping Lamp", "Pendant Lamp"]);
+    expect(page.list?.[0]).toMatchObject({ address: "https://example.test/item/1" });
+    expect(page.list?.[0]?.text).toContain("New");
+    expect(page.list?.[0]?.text).toContain("€49.95");
+    expect(page.list?.[0]?.text).toContain("Free shipping");
+    expect(page.list?.[1]?.text).toContain("Used, very good");
+    expect(page.list?.[1]?.text).toContain("€4.99 shipping");
+    expect(page.list?.[2]?.text).toContain("Auction");
+    expect(page.list?.[2]?.text).toContain("Shipping €6.00");
+    expect(page.list?.[4]).toMatchObject({ name: "Pendant Lamp" });
+    expect(page.list?.[4]?.address).toBeUndefined();
+    expect(page.list?.[4]?.text).toContain("North Shop");
+  });
+
+  it("reads classifieds with place and date, a price comparison and a test ranking", () => {
+    const classifieds = extract("classifieds.html", "list");
+    expect(classifieds.list?.map((row) => row.name)).toEqual(["Reading Lamp", "Desk Lamp", "Wall Lamp", "Floor Lamp"]);
+    expect(classifieds.list?.[0]?.text).toContain("München");
+    expect(classifieds.list?.[0]?.text).toContain("Today 14:20");
+    expect(classifieds.list?.[0]?.text).toContain("€18.00");
+    expect(classifieds.list?.[0]?.address).toBe("https://example.test/ad/101");
+
+    const compare = extract("price-compare.html", "list", undefined, "https://compare.test/");
+    expect(compare.list).toHaveLength(4);
+    expect(compare.list?.[0]?.name).toBe("Halo Schreibtischlampe");
+    expect(compare.list?.[0]?.text).toContain("ab 99,95 €");
+    expect(compare.list?.[0]?.text).toContain("12 Angebote");
+    expect(compare.list?.[0]?.text).toContain("Versand ab 4,95 €");
+
+    const ranking = extract("ranking.html", "list");
+    expect(ranking.published).toBe("2026-11-18T10:00:00Z");
+    expect(ranking.list?.map((row) => row.name)).toEqual(["Halo Desk Lamp", "Pocket Lamp", "Blue Lamp", "Nord Floor Lamp"]);
+    expect(ranking.list?.[0]?.text).toContain("9.2/10");
+    expect(ranking.list?.[0]?.text).toContain("Measured 312 lux");
+    expect(ranking.list?.[0]?.address).toBe("https://example.test/reviews/halo");
+  });
+
+  it("reads the page behind a consent dialog, names the dialog and keeps CSS-hidden text hidden", () => {
+    const page = extract("consent.html", "text", undefined, "https://compare.test/");
+    expect(page.dialog).toBe("cookies");
+    expect(page.text).toContain("Halo Schreibtischlampe ab 99,95 €");
+    expect(page.text).toContain("Weitere Angebote");
+    for (const secret of ["Wir verwenden Cookies", "Alle akzeptieren", "Ablehnen", "INLINE-CSS-SECRET", "CLASS-CSS-SECRET"]) {
+      expect(page.text).not.toContain(secret);
+    }
+    const list = extract("consent.html", "list", undefined, "https://compare.test/");
+    expect(list.dialog).toBe("cookies");
+    expect(list.list?.map((row) => row.name)).toEqual(["Halo Schreibtischlampe", "Pocket Lampe", "Stehlampe Nord"]);
+    expect(list.list?.[0]?.text).toContain("ab 99,95 €");
+  });
+
+  it("uses a dialog heading when it is not a cookie dialog and only bypasses aria-hidden when it hides most of the page", () => {
+    const region = extractPage(
+      parseHtml(
+        `<body><div id="page"><main><p>Visible page text that is long enough to dominate the page.</p></main></div>
+        <div role="dialog"><h2>Choose your region</h2><p>Pick a country to see prices.</p><button>Continue</button></div>
+        <script>document.getElementById("page").setAttribute("aria-hidden","true")</script></body>`,
+      ),
+      { what: "text", address: "https://shop.test/" },
+    );
+    expect(region.dialog).toBeUndefined();
+    const heading = extractPage(
+      parseHtml(
+        `<body><div id="page" aria-hidden="true"><main><p>Visible page text that is long enough to dominate the page.</p></main></div>
+        <div role="dialog"><h2>Choose your region</h2><p>Pick a country to see prices.</p><button>Continue</button></div></body>`,
+      ),
+      { what: "text", address: "https://shop.test/" },
+    );
+    expect(heading.dialog).toBe("Choose your region");
+    expect(heading.text).toContain("Visible page text");
+    const shown = extractPage(
+      parseHtml(
+        `<body><main><p>Most of the page is visible here, and this paragraph is long enough to stay above four fifths of the text.</p></main>
+        <aside aria-hidden="true">Small hidden note.</aside>
+        <div role="dialog"><h2>Notice</h2><p>Small dialog.</p></div></body>`,
+      ),
+      { what: "text", address: "https://shop.test/" },
+    );
+    expect(shown.dialog).toBeUndefined();
+    expect(shown.text).toContain("Most of the page is visible here");
+    expect(shown.text).not.toContain("Small hidden note");
+  });
+
+  it("uses the largest content block when results are outside main or after a small article", () => {
+    const page = extract("search-outside-main.html", "list", undefined, "https://search.test/");
+    expect(page.list?.map((row) => row.name)).toEqual(["Halo Desk Lamp", "Pocket Lamp", "Blue Lamp", "Floor Lamp"]);
+    expect(page.list?.[0]?.address).toBe("https://search.test/offer/a");
+    expect(page.list?.some((row) => row.name.includes("Advert"))).toBe(false);
+    const links = extract("search-outside-main.html", "links", undefined, "https://search.test/");
+    expect(links.links?.some((link) => link.name === "Halo Desk Lamp")).toBe(true);
+    expect(links.links?.some((link) => link.name === "Advert one")).toBe(false);
+  });
+
+  it("gives the visible text instead of a list for an error page, an article or fewer than three items", () => {
+    const article = extract("article.html", "list");
+    expect(article.list).toEqual([]);
+    expect(article.text).toContain("# How to choose a lamp");
+    const error = extract("search-error.html", "list", undefined, "https://search.test/");
+    expect(error.list).toEqual([]);
+    expect(error.text).toContain("Sorry, we ran into an error displaying these results.");
+    expect(error.text).toContain("0 results");
+    const two = extractPage(parseHtml("<main><h1>Results</h1><ul><li><a href='/a'>One</a> 1 €</li><li><a href='/b'>Two</a> 2 €</li></ul></main>"), {
+      what: "list",
+      address: "https://search.test/",
+    });
+    expect(two.list).toEqual([]);
+    expect(two.text).toContain("One");
+    expect(two.text).toContain("Two");
+  });
+
+  it("keeps at most 40 list rows and plans a line of at most 300 characters", () => {
+    const rows = Array.from({ length: 45 }, (_, index) => `<li><a href="/item/${index}">Item ${index}</a><p>${"detail ".repeat(60)}</p></li>`).join("");
+    const page = extractPage(parseHtml(`<main><ul>${rows}</ul></main>`), { what: "list", address: "https://shop.test/" });
+    expect(page.list).toHaveLength(40);
+    expect(page.cut).toEqual({ count: 5, unit: "rows" });
+    expect(page.list?.[0]?.text?.length).toBeLessThanOrEqual(300);
+  });
+
   it("is self-contained and works when serialized into a page", () => {
     const doc: DocLike = parseHtml(fixture("article.html"));
     const run = new Function("document", "options", `return (${extractPage.toString()})(document, options);`) as (document: DocLike, options: ExtractOptions) => ExtractedPage;

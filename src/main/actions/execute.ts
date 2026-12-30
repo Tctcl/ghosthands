@@ -1,5 +1,6 @@
 import { HELPER_GUIDE } from "../../shared/written-helpers.js";
 import { ADAPTER_GUIDE } from "../../shared/adapters/guide.js";
+import { COMPARE_PRODUCTS_GUIDE, COMPARE_PRODUCTS_GUIDE_LINE } from "../../shared/guides/compare-products.js";
 import { AgentError, type AgentHub } from "../agents/hub.js";
 import type { AgentSession } from "../agents/identity.js";
 import type { ElementSelector } from "../qa.js";
@@ -533,7 +534,11 @@ export async function executeAction(ctx: ActionContext, id: string, rawInput: un
       const data = listAdaptersInputSchema.parse(input);
       const adapters = [...hub.helperSummaries(), ...hub.listAdapters()].filter((adapter) => data.package === undefined || adapter.package === data.package);
       const maps = hub.listMaps().filter((map) => data.package === undefined || map.package === data.package);
-      return { adapters, maps, ...(data.guide === true ? { guide: `${ADAPTER_GUIDE}\n\n${HELPER_GUIDE}` } : {}) };
+      return {
+        adapters,
+        maps,
+        ...(data.guide === true ? { guide: `${ADAPTER_GUIDE}\n\n${HELPER_GUIDE}\n\n${COMPARE_PRODUCTS_GUIDE_LINE}` } : {}),
+      };
     }
     case "save_adapter":
       return { adapter: hub.saveAdapter(agent, saveAdapterInputSchema.parse(input).adapter) };
@@ -543,6 +548,7 @@ export async function executeAction(ctx: ActionContext, id: string, rawInput: un
     }
     case "read_knowledge": {
       const data = readKnowledgeInputSchema.parse(input);
+      if (data.guide !== undefined) return { pages: [], guide: COMPARE_PRODUCTS_GUIDE };
       return hub.readKnowledge(
         agent,
         serialOf(data),

@@ -45,7 +45,7 @@ export const pageAskSchema: z.ZodType<PageAsk> = z.discriminatedUnion("do", [
   z
     .object({
       do: z.literal("extract"),
-      what: z.enum(["text", "product", "links", "find"]).optional(),
+      what: z.enum(["text", "product", "links", "list", "find"]).optional(),
       find: z.string().optional(),
     })
     .strict(),

@@ -35,7 +35,12 @@ built, what went differently from the proposal and what is still open.
   can return the new state and what changed.
 - **Reading many pages**: `browser_read` is its own browser tool, not part of a helper.
   It reads up to 10 addresses one after the other in one call, or the page in front, and returns
-  text, product data, links or matching parts, with failed pages named and never worked around.
+  text, product data, links, list rows or matching parts, with failed pages named and never worked around.
+  It also reads the page behind a cookie dialog and names the dialog.
+- **Comparing products**: `src/shared/guides/compare-products.ts` holds a short guide for
+  agents. It is offered as the MCP prompt `compare_products` (arguments `what`, `budget`,
+  `country` and `used`), and through `read_knowledge` with `guide: "compare-products"`.
+  `list_adapters` with `guide: true` ends with one line pointing to it.
 - **Rows**: a helper may return up to 200 rows of short fields. They are shown once, marked as page
   content, with where and when they were read.
 - **YOLO helpers**: off by default. When the user turns it on in Settings, Agents and permissions,
@@ -71,6 +76,5 @@ built, what went differently from the proposal and what is still open.
 ## Still open
 
 1. Put phone written helpers on the same driver session path as websites and programs, instead of
-   keeping the older Android input shape and position steps.
-2. Build the shopping helper as a skill on top: search, tests, offers and a recommendation with
-   sources and dates.
+   keeping the older Android input shape and position steps. The compare-products guide is a prompt
+   and text, not a helper by itself; a repeated site still needs its own `save_helper`.

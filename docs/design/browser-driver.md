@@ -178,12 +178,25 @@ connection on the same local port, and **Settings**, **Agents and permissions** 
   are kept with older ones counted as left out.
 - `browser_read` reads up to 10 pages in one call, one after the other in this browser's
   front tab, or the page in front when no address is given. `what` is `text` (default, as
-  short Markdown), `product` (offer fields), `links` in the main part, or `find` with the
-  words to look for. Each page gives its final address, title, site, the page's own dates
-  when it has them, and when it was read. A failed page gives its reason and the others go
-  on. Captchas, sign-in walls and blocks are named and never worked around. Only http and
-  https pages can be read. Reading goes through the driver host with the same permissions,
-  log, cursor and pause as acting.
+  short Markdown), `product` (offer fields), `links` in the main part, `list` (rows with
+  name, address and the rest of the row's short text, up to 40, with sponsored rows marked
+  `ad`), or `find` with the words to look for. A list is found by structure, not site
+  names: repeated items with a link, list items, articles, table rows and nested wrappers,
+  preferring the list with the most text and links over menus and filters. Addresses are
+  resolved without tracking, rows without a link stay without one, and fewer than 3 items
+  gives the page's visible text instead. Each page gives its final address, title, site,
+  the page's own dates when it has them, and when it was read. A failed page gives its
+  reason and the others go on. Captchas, sign-in walls and blocks are named and never
+  worked around. Only http and https pages can be read. Reading goes through the driver
+  host with the same permissions, log, cursor and pause as acting.
+- When a cookie or consent dialog leaves most of the page behind it (`aria-hidden="true"`
+  or `inert` hides more than 80% of its visible text), `browser_read` still reads that page,
+  says `dialog open: cookies` (or the dialog's heading), and leaves out the dialog's own
+  text. It never clicks or answers the dialog, and text hidden with CSS stays hidden.
+- `what` set to `list`, `links` or `product` waits until the number of items or links has
+  stayed the same for 500 ms, and at most 3 s after the page is usable. `text` keeps the
+  150 ms wait. The root for reading is `main` or the largest block of content, never a
+  small first `article`.
 - `browser_state` and `browser_do` run a website's allowed helper; see
   [helpers everywhere](helpers-everywhere.md).
 

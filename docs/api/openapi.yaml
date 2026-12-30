@@ -3047,14 +3047,20 @@ paths:
             type: string
             minLength: 2
             maxLength: 200
+        - name: guide
+          in: query
+          required: false
+          schema:
+            type: string
+            const: compare-products
       responses:
         '200':
-          description: "{ package?: string, scope?: string, pages: KnowledgePage[], found?: { page: string, entry: KnowledgeEntry }[] }"
+          description: "{ package?: string, scope?: string, pages: KnowledgePage[], found?: { page: string, entry: KnowledgeEntry }[], guide?: string }"
           content:
             "application/json":
               schema:
                 type: object
-                description: "{ package?: string, scope?: string, pages: KnowledgePage[], found?: { page: string, entry: KnowledgeEntry }[] }"
+                description: "{ package?: string, scope?: string, pages: KnowledgePage[], found?: { page: string, entry: KnowledgeEntry }[], guide?: string }"
         '400':
           "$ref": "#/components/responses/BadRequest"
         '401':

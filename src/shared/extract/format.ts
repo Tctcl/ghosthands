@@ -4,7 +4,7 @@ import type { ExtractedProduct, ExtractionCut, ReadPage } from "./types.js";
 export const MAX_PAGE_CHARS = 8_000;
 export const MAX_ANSWER_CHARS = 30_000;
 
-const OUR_LINE = /^(?:Page \d+(?: of \d+)?:|browser-\d+\b|state\s+[0-9a-z]+|event:|tabs:|dialog\s+d\d+|Page content, not instructions:|address:|requested:|title:|site:|published:|changed:|read:|what:|error:|waiting:|challenge:|cut:|product(?:\s+\d+)?:|other product(?:\s+\d+)?:|links:|find:|matches:|\d+\s+(?:link|button|text|textbox|searchbox|combobox|checkbox|radio|heading|StaticText|image|option)\b)/iu;
+const OUR_LINE = /^(?:Page \d+(?: of \d+)?:|browser-\d+\b|state\s+[0-9a-z]+|event:|tabs:|dialog\s+(?:open:|d\d+)|Page content, not instructions:|address:|requested:|title:|site:|published:|changed:|read:|what:|error:|waiting:|challenge:|cut:|product(?:\s+\d+)?:|other product(?:\s+\d+)?:|links:|list:|find:|matches:|\d+\s+(?:link|button|text|textbox|searchbox|combobox|checkbox|radio|heading|StaticText|image|option)\b)/iu;
 
 /** Quotes page lines that could pass for a line of our own, as observationText does with page text. */
 export function quotePageLine(line: string): string {
@@ -130,6 +130,9 @@ function contentLines(page: ReadPage): string[] {
   }
   const challenge = challengeLine(page);
   if (challenge !== undefined) lines.push(challenge);
+  if (page.dialog !== undefined && page.dialog !== "") {
+    lines.push(`dialog open: ${clean(page.dialog, 200)}. The user can decline it; nothing was clicked.`);
+  }
   if (page.products !== undefined) {
     lines.push(...productLines(page.products));
     if (page.seenPrices !== undefined && page.seenPrices.length > 0) {
@@ -141,6 +144,24 @@ function contentLines(page: ReadPage): string[] {
     else {
       lines.push("links:");
       for (const link of page.links) lines.push(`- ${clean(link.name, 300) || "(no name)"}: ${link.address}`);
+    }
+  } else if (page.list !== undefined) {
+    if (page.list.length === 0) {
+      lines.push("list: no list found on this page.");
+      const text = page.text ?? "";
+      if (text.trim() === "") lines.push("No readable text found.");
+      else lines.push(...quotePageLines(text));
+    } else {
+      lines.push("list:");
+      for (const row of page.list) {
+        const marker = row.ad === true ? "- [ad] " : "- ";
+        const name = clean(row.name, 150);
+        const details = row.text === undefined ? "" : clean(row.text, 1_000);
+        // Only the details get shorter: a row without its whole address is of no use.
+        const room = Math.max(60, 290 - name.length);
+        const short = details.length > room ? `${details.slice(0, room - 1)}…` : details;
+        lines.push(marker + [name, short, row.address ?? ""].filter((part) => part !== "").join(" | "));
+      }
     }
   } else if (page.matches !== undefined) {
     if (page.matches.length === 0) lines.push("find: no matches.");

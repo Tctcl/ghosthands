@@ -71,6 +71,43 @@ describe("formatReadPages", () => {
     expect(answer).not.toContain("missing");
   });
 
+  it("marks a list, ad rows, the cut rows and page lines of at most 300 characters", () => {
+    const answer = formatReadPages([
+      {
+        ...base,
+        what: "list",
+        list: [
+          { name: "Halo Lamp", text: "19,90 € · used · Berlin", address: "https://shop.test/lamp" },
+          { name: "Ad Lamp", text: "9,00 €", ad: true, address: "https://ads.test/click" },
+          { name: "Long Lamp", text: "detail ".repeat(100) },
+        ],
+        cut: { count: 3, unit: "rows" },
+      },
+    ]);
+    expect(answer).toContain("list:");
+    expect(answer).toContain("- Halo Lamp | 19,90 € · used · Berlin | https://shop.test/lamp");
+    expect(answer).toContain("- [ad] Ad Lamp | 9,00 € | https://ads.test/click");
+    expect(answer).toContain("cut: 3 rows cut.");
+    for (const line of answer.split("\n").filter((item) => item.startsWith("- "))) {
+      expect(line.length).toBeLessThanOrEqual(300);
+    }
+  });
+
+  it("says in one line when a page has no list and gives its visible text instead", () => {
+    const answer = formatReadPages([
+      { ...base, what: "list", list: [], text: "Sorry, we ran into an error displaying these results." },
+    ]);
+    expect(answer).toContain("list: no list found on this page.");
+    expect(answer).toContain("Sorry, we ran into an error displaying these results.");
+  });
+
+  it("names a dialog that is open and says nothing was clicked", () => {
+    const answer = formatReadPages([{ ...base, dialog: "cookies", text: "Page behind the dialog." }]);
+    expect(answer).toContain("dialog open: cookies.");
+    expect(answer).toContain("nothing was clicked");
+    expect(answer).toContain("Page behind the dialog.");
+  });
+
   it("keeps the text of a captcha wall with the challenge note and marks a waiting page", () => {
     const answer = formatReadPages([
       { ...base, challenge: { kind: "captcha", reason: "The page shows a captcha." }, text: "Verify you are human" },
@@ -113,5 +150,15 @@ describe("formatReadPages", () => {
       expect(answer).toContain(`: https://example.test/page-${index}`);
       expect(answer).toContain(`\n${index} x`);
     }
+  });
+});
+
+describe("rows of a list", () => {
+  it("shortens the details of a long row, never its address", () => {
+    const address = "https://shop.test/item/123";
+    const answer = formatReadPages([{ ...base, what: "list", list: [{ name: "Lamp ".repeat(60), text: "Details ".repeat(80), address }] }]);
+    const row = answer.split("\n").find((line) => line.startsWith("- Lamp")) ?? "";
+    expect(row.endsWith(`| ${address}`)).toBe(true);
+    expect(row.length).toBeLessThan(360);
   });
 });
