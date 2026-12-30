@@ -10,6 +10,7 @@ export const WHATS_NEW = {
     { title: "Apps on this computer", text: "Agents can read and use an app you allow on Windows. They let go when you move the mouse or type." },
     { title: "Helpers on every device", text: "Agents can write helpers for apps, websites and desktop programs. Each waits for your OK unless you allow helpers in YOLO." },
     { title: "Fast rules for games", text: "Adapters can look on every new frame while rules run and replay changed rules on the last moments without touching the phone." },
+    { title: "Macros on every device", text: "Record and run macros on phones, browsers and programs from a side panel. One macro can use several devices, and schedules run it for you." },
     { title: "Choose how much agents ask", text: "Ask, YOLO light or YOLO, for each agent. YOLO light still asks before risky steps." },
     { title: "Recorded runs", text: "See what a flow did as a tree, a timeline or side by side, without the text that was typed." },
   ],

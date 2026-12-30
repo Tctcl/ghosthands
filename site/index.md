@@ -39,7 +39,7 @@ Alpha, Android only: things break, and the API and app change without notice.
 - [FAQ](./docs/faq/): common questions answered.
 - [Script API](./docs/script-api/): call Ghosthands from scripts over HTTP on localhost.
 - [SDKs](./docs/sdks/): typed TypeScript and Python clients for the script API.
-- [Macros](./docs/macros/): record, edit and replay steps, for you and for agents.
+- [Macros](./docs/macros/): record, edit and run steps on phones, browsers and programs, for you and for agents.
 - [adb](./docs/adb/): how Ghosthands finds adb, and how to download platform-tools from the app.
 - [Rescue a phone with a dead screen](./docs/rescue/): reach it with a keyboard, pair over Wi-Fi and copy files off.
 - [Secure screens](./docs/secure-screens/): why banking apps and other FLAG_SECURE windows show black, and what is and is not possible.
@@ -54,7 +54,8 @@ Alpha, Android only: things break, and the API and app change without notice.
 | **Built, not yet tested on hardware** | The Back, Home and Recents buttons | |
 | **Built, not yet tested on hardware** | Agents: screenshots, UI tree, input tools, QA tools, install and clear, logcat, phone clipboard behind its own permission, named tokens, always-allow permissions, cursors, activity list, the chat sidebar, pause, action log and stdio bridge | |
 | **Built, not yet tested on hardware** | Script API, typed TypeScript and Python SDKs in the repository (not published), and the SDK test runner with JUnit output | |
-| **Built, not yet tested on hardware** | Macros: record, edit, replay, parameters, agent-saved macros, retries, asserts, wait_for_element, export and import, and schedules | |
+| **Tested** | Macros in browsers: saving an agent's last steps, recording with a password, Stop, taking over, a schedule. Tried by hand in the real app on 2026-12-30 | |
+| **Built, not yet tested by hand** | Macros in programs and on phones with the new macros | |
 | **Built, not yet tested on hardware** | Several phones on one canvas, saved rooms, virtual displays for agents, own shortcuts, and one macro or your input on several screens | |
 | **Built, not yet tested on hardware** | Connection check with next steps, per-device health (connection, screen and battery), and remembered Wi-Fi devices with automatic reconnect | |
 | **Built, not yet tested on hardware** | One-click adb download (Windows) | |

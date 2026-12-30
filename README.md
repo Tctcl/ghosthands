@@ -68,7 +68,8 @@ Tested on a Pixel 7 Pro and a Nothing Phone (A059). See the [device support matr
 | **Built, not yet tested on hardware** | The Back, Home and Recents buttons | |
 | **Built, not yet tested on hardware** | Agents: screenshots, UI tree, input tools, QA tools, install and clear, logcat, phone clipboard behind its own permission, named tokens, always-allow permissions, cursors, activity list, the chat sidebar, pause, action log and stdio bridge | |
 | **Built, not yet tested on hardware** | Script API, typed TypeScript and Python SDKs in the repository (not published), and the SDK test runner with JUnit output | |
-| **Built, not yet tested on hardware** | Macros: record, edit, replay, parameters, agent-saved macros, retries, asserts, wait_for_element, export and import, and schedules | |
+| **Tested** | Macros in browsers: saving an agent's last steps, recording with a password, Stop, taking over, a schedule. Tried by hand in the real app on 2026-12-30 | |
+| **Built, not yet tested by hand** | Macros in programs and on phones with the new macros | |
 | **Built, not yet tested on hardware** | Several phones on one canvas, saved rooms, virtual displays for agents, own shortcuts, and one macro or your input on several screens | |
 | **Built, not yet tested on hardware** | Connection check with next steps, per-device health (connection, screen and battery), and remembered Wi-Fi devices with automatic reconnect | |
 | **Built, not yet tested on hardware** | One-click adb download (Windows) | |
@@ -89,8 +90,8 @@ Tested on a Pixel 7 Pro and a Nothing Phone (A059). See the [device support matr
 | **Built, automated tests only** | Desktop apps on Windows: list, read, click, type, scroll and press keys, with panels, pictures and program helpers | Unit tests with a fake helper and the native helper's Rust tests; not tried by hand |
 | **Built, automated tests only** | Helpers on websites and desktop programs, their scopes, and fast rules with rule replay for games | Unit tests; not tried by hand |
 
-Everything under **Built, not yet tested on hardware** or **Built, automated tests
-only** exists in the code but has not been checked by hand in full. Installers for
+Everything under **Built, not yet tested on hardware**, **Built, not yet tested by hand**
+or **Built, automated tests only** exists in the code but has not been checked by hand in full. Installers for
 Windows and Linux (x64) are on GitHub Releases; package manager packages come with 1.0.
 
 </details>
@@ -114,7 +115,7 @@ Windows and Linux (x64) are on GitHub Releases; package manager packages come wi
 - **Few tokens.** An agent starts with a short list of tools for most jobs; `more_tools` lists the rest, so every request pays for less. The Agents page shows what each agent used.
 - **The canvas.** Put screens, extra screens and cameras of several phones side by side. Rooms save the layouts. Live screen, touch, scroll, typing and clipboard are tested on a Pixel 7 Pro and the Android emulator (2026-12-21). When the phone's screen turns off, Ghosthands says so and brings the picture back; tested on a Pixel 7 Pro.
 - **Screens and input.** Live tiles, device list and status, with screens starting only when you pick a device or an agent needs one. Live screen, touch, scroll and typing are tested on a Pixel 7 Pro and the Android emulator (2026-12-21).
-- **Macros.** Record, edit and replay steps in the app, including retries, step timeouts, `wait_for_element` and `assert` checks. Agents and scripts can list, run and save macros, with the same permissions, cursor, pause and action log. Macros can be exported to and imported from JSON files, and scheduled daily or every set number of minutes on chosen devices while the app is open. Built, not yet tested on hardware.
+- **Macros.** Record, edit and run steps on phones, browsers and programs from the **Macros** side panel, also over several devices in one macro. Passwords become blanks, a recording starts on the page or app it began on, and the last steps on a device can be saved as a draft. Agents and scripts can list, run and save macros, with the same permissions, cursor, pause and action log. Macros are JSON files, can be imported and exported, and can be scheduled daily or every set number of minutes on phones and in browsers while the app is open. Built; see the [status table](#status) and [how macros work](https://ghosthands.top/docs/macros/).
 - **Script API and SDKs.** A local HTTP API next to MCP for scripts, plus typed TypeScript and Python clients in `packages/sdk-ts` and `packages/sdk-python`. The TypeScript package includes `ghosthands-run`, a test runner for saved macros and SDK test files that writes JUnit XML for CI. Built, not yet tested on hardware. The SDKs are not published to npm or PyPI.
 - **Device page.** Doctor checks the connection and the phone's settings and offers fixes. Overview shows the connection, screen and battery. Remembered Wi-Fi phones are in the Connect window and reconnect by themselves unless you turn that off. Built, not yet tested on hardware.
 - **One-click adb.** If Ghosthands finds no adb, it can download Google's platform-tools into its app data folder after showing Google's terms. Built, not yet tested on hardware.

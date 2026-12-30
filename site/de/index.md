@@ -42,7 +42,7 @@ Du willst beim Testen helfen? [So geht es, Schritt für Schritt](https://ghostha
 - [FAQ](./docs/faq/): häufige Fragen beantwortet.
 - [Script-API](./docs/script-api/): rufe Ghosthands aus Skripten per HTTP auf localhost auf.
 - [SDKs](./docs/sdks/): typisierte TypeScript- und Python-Clients für die Script-API.
-- [Makros](./docs/macros/): Schritte aufzeichnen, bearbeiten und abspielen, für dich und für Agenten.
+- [Makros](./docs/macros/): Schritte auf Handys, in Browsern und in Programmen aufzeichnen, bearbeiten und starten, für dich und für Agenten.
 - [adb](./docs/adb/): wie Ghosthands adb findet und wie du Platform-Tools aus der App herunterlädst.
 - [Ein Handy mit defektem Bildschirm retten](./docs/rescue/): mit einer Tastatur bedienen, über WLAN koppeln und Dateien herunterkopieren.
 - [Geschützte Bildschirme](./docs/secure-screens/): warum Banking-Apps und andere FLAG_SECURE-Fenster schwarz bleiben und was möglich ist.
@@ -57,7 +57,8 @@ Du willst beim Testen helfen? [So geht es, Schritt für Schritt](https://ghostha
 | **Gebaut, noch nicht auf echten Geräten getestet** | Die Buttons Back, Home und Recents | |
 | **Gebaut, noch nicht auf echten Geräten getestet** | Agenten: Screenshots, UI-Baum, Eingabe-Tools, QA-Tools, Installieren und Leeren, logcat, Handy-Zwischenablage hinter eigener Berechtigung, benannte Tokens, dauerhafte Freigaben, Cursor, Aktivitätsliste, Chat-Seitenleiste, Pause, Aktionsprotokoll und Stdio-Bridge | |
 | **Gebaut, noch nicht auf echten Geräten getestet** | Script-API, typisierte TypeScript- und Python-SDKs im Repository (nicht veröffentlicht) und der SDK-Testläufer mit JUnit-Ausgabe | |
-| **Gebaut, noch nicht auf echten Geräten getestet** | Makros: aufzeichnen, bearbeiten, abspielen, Parameter, von Agenten gespeicherte Makros, Wiederholungen, Prüfungen, wait_for_element, Export und Import sowie Zeitpläne | |
+| **Getestet** | Makros in Browsern: die letzten Schritte eines Agenten speichern, mit einem Passwort aufzeichnen, Stop, Übernehmen, ein Zeitplan. Am 2026-12-30 von Hand in der echten App ausprobiert | |
+| **Gebaut, noch nicht von Hand getestet** | Makros in Programmen und auf Handys mit den neuen Makros | |
 | **Gebaut, noch nicht auf echten Geräten getestet** | Mehrere Handys auf einer Arbeitsfläche, gespeicherte Räume, virtuelle Displays für Agenten, eigene Tastenkürzel und ein Makro oder deine Eingabe auf mehreren Bildschirmen | |
 | **Gebaut, noch nicht auf echten Geräten getestet** | Verbindungsprüfung mit nächsten Schritten, Gerätezustand pro Gerät (Verbindung, Bildschirm und Akku) und gemerkte WLAN-Geräte mit automatischer Wiederverbindung | |
 | **Gebaut, noch nicht auf echten Geräten getestet** | adb-Download mit einem Klick (Windows) | |

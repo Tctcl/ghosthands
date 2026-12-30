@@ -69,12 +69,13 @@ A button there opens the phones that aren't on the canvas yet.
 
 - **Same input.** Turn on **Send my input to all ticked**. What you tap, scroll or type on one goes to the others. Taps use
   the relative position on each screen.
-- **Same macro.** Pick a macro and press **Run**. Every phone has its own lock, so the runs don't wait for each other.
+- **Same macro.** Pick a macro and press **Run on ... screens**. It runs a macro for one phone. Every phone has its own
+  lock, so the runs don't wait for each other.
 
 Phones that are warm or low on battery are listed at the bottom. Pause (Ctrl+Alt+P) stops the macro steps on every screen.
 
-To run a macro at set times, open **Schedule** on the **Macros** page and tick the phones. Scripts and agents can send the
-same input with `broadcast_input`.
+To run a macro at set times, open it in the **Macros** side panel, open **Schedule** and tick the phones. Scripts and
+agents can send the same input with `broadcast_input`.
 
 Everything on this page is built, not yet tested on hardware.
 

@@ -11,9 +11,9 @@ Status: **Gebaut, noch nicht auf echten Geräten getestet.** Die SDK-Pakete sind
 :::
 
 Ghosthands hat zwei kleine Clients für die [Script-API](../script-api/): ein TypeScript-Paket (`@ghosthands/sdk`) und
-ein Python-Paket (`ghosthands`). Beide decken die unten genutzten Endpunkte der Script-API ab, und das
-TypeScript-Paket ergänzt Makro-Methoden und den Testläufer `ghosthands-run`. Sie nutzen dasselbe Token und denselben
-Namen und haben keine Laufzeit-Abhängigkeiten.
+ein Python-Paket (`ghosthands`). Beide decken die unten genutzten Endpunkte der Script-API ab, einschließlich der
+Makro-Endpunkte, und das TypeScript-Paket ergänzt den Testläufer `ghosthands-run`. Sie nutzen dasselbe Token und
+denselben Namen und haben keine Laufzeit-Abhängigkeiten.
 
 Die Pakete liegen im Repository unter `packages/sdk-ts` und `packages/sdk-python`. Sie sind noch nicht auf npm oder
 PyPI veröffentlicht. Installiere sie aus dem Repository:
@@ -62,7 +62,7 @@ if (signIn !== undefined) await gh.tapElement({ serial: device.serial, index: si
 
 Der Client hat eine Methode pro Aktion in der gemeinsamen Registry: `listDevices`, `deviceHealth`, `setNickname`, `screenshot`, `uiTree`, `findElement`, `screenState`, `listPackages`, `logcat`, `tap`, `tapElement`, `waitForElement`, `longPress`, `swipe`, `scroll`, `typeText`, `clearText`, `key`, `launchApp`, `openUri`, `openSettings`, `installApk`, `clearAppData`, `getClipboard`, `setClipboard`, `openRoom`, `listRooms`, `closeRoom`, `cameraStatus`, `startCamera`, `stopCamera`, `listMacros`, `runMacro`, `saveMacro`, `updateMacro`, `deleteMacro`, `exportMacro`, `importMacro`, `startScreen`, `stopScreen`, `setScreenQuality`, `broadcastInput`, `listNamedTokens`, `createNamedToken`, `revokeNamedToken`, `regenerateToken`, `getToken`, `revokePermission`, `wifiPair`, `wifiConnect`, `fastbootIdentify`, `fastbootReboot`, `emulatorInfo`, `emulatorCreate`, `rescueListFolders`, `rescueChooseFolder`, `rescuePullFolder`, `speechInfo`, `speak`, `rehearsalRecord`, `rehearsalRun`, `rehearsalExport` und `rescueProgress`. Aktionsmethoden nehmen die Body-Felder aus OpenAPI, etwa `then_ui_tree` und `duration_ms`. `findElement` und `waitForElement` nehmen `text`, `resource_id`, `content_description` oder `class` und geben passende Elemente mit `bounds` zurück; `tapElement` nimmt `index` oder dieselben Auswahlfelder.
 
-Rettungsaufrufe folgen denselben Regeln wie MCP: `wifiPair`, `rescueChooseFolder` und `rescuePullFolder` brauchen jedes Mal einen Klick vom Nutzer, und `rescuePullFolder` kopiert nur in den Ordner, den der Nutzer in der App gewählt hat. Agenten können keinen PC-Pfad übergeben. Während der Nutzer ein Gerät bedient, scheitern Eingabeaufrufe mit `held_by_user`; versuche es nach einem Moment erneut. Die SDK-Methodenliste wird durch einen Paritätstest gegen die gemeinsame Aktions-Registry geprüft.
+Rettungsaufrufe folgen denselben Regeln wie MCP: `wifiPair`, `rescueChooseFolder` und `rescuePullFolder` brauchen jedes Mal einen Klick vom Nutzer, und `rescuePullFolder` kopiert nur in den Ordner, den der Nutzer in der App gewählt hat. Agenten können keinen PC-Pfad übergeben. Während der Nutzer ein Gerät bedient, scheitern Eingabeaufrufe mit `held_by_user`; versuche es nach einem Moment erneut. Die SDK-Methodenliste wird durch einen Paritätstest gegen die gemeinsame Aktions-Registry geprüft. Felder für Makros stehen unter [Makros](../macros/). Die aktuellen Typen im TypeScript- und Python-Client enthalten noch kein `devices`, `about` oder `last`.
 
 ## Testläufer
 
@@ -77,8 +77,9 @@ ghosthands-run nightly.json tests/login-flow.mjs
 Es braucht die laufende App und ein Token aus den Agenten-Einstellungen oder `GHOSTHANDS_TOKEN`. Testdateien exportieren eine
 Standardfunktion `(gh, context)` oder ein Array aus `{ name, run }`-Fällen. Optionen sind `--macro` (mehrfach
 möglich), `--serial`, `--junit`, `--token`, `--base-url`, `--agent`, `--timeout-ms` und `--help`. JSON-Dateien
-können ein exportiertes Makro, eine Liste von Makronamen oder `{ "macros": [...] }` enthalten. Der Testläufer ist
-gebaut, aber noch nicht auf echten Geräten getestet.
+können ein exportiertes Makro, eine Liste von Makronamen oder `{ "macros": [...] }` enthalten. Der Testläufer übergibt
+`--serial` für ein Makro mit einem Handy-Platz und übergibt kein `devices`. Er ist gebaut, aber noch nicht auf echten
+Geräten getestet.
 
 ## Python
 

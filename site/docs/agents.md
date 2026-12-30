@@ -183,7 +183,7 @@ called by its own name. For a client that searches tools by itself, add `?tools=
 | `device_health` | Reads connection, screen and battery health for one device or all devices without opening a screen. |
 | `start_screen` / `stop_screen` / `set_screen_quality` | Opens or closes a device screen in the window, or asks scrcpy for lower picture quality. |
 | `broadcast_input` | Sends one tap, swipe, scroll, key or text to several selected screens at once. |
-| `update_macro` / `delete_macro` / `export_macro` / `import_macro` | Edits, removes, exports and imports saved macros. |
+| `list_macros` / `run_macro` / `save_macro` / `update_macro` / `delete_macro` / `export_macro` / `import_macro` | Lists, runs, saves, edits, exports and imports saved macros. See [Macros](../macros/) for devices, blanks and `last`. |
 | `list_named_tokens` / `create_named_token` / `revoke_named_token` / `regenerate_token` / `get_token` / `revoke_permission` | Admin tools for named tokens, the shared token and saved permissions. Every call needs a click from you. |
 | `wifi_pair` / `wifi_connect` | Pairs with a new phone over Wi-Fi and connects to a paired phone. Pairing needs a click from you every time. |
 | `fastboot_identify` / `fastboot_reboot` | Reads a phone in fastboot, or reboots it out of the bootloader. Rebooting needs a click from you. |

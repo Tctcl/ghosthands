@@ -328,59 +328,61 @@ Then the agent works on the **main screen** instead, and the UI says so.
 
 ## 10. Macros
 
-A macro is a saved sequence of steps that replays on a device. Users record
-one to automate a chore. Agents run one instead of spending a screenshot and
-a decision on every tap of a task they've done before.
+A macro is a saved list of steps with a name, run on a phone, browser or program, or on several devices in one run.
+It runs without a model, aims at elements by role and name, and stops with a clear reason when something looks
+different. The schema is `src/shared/macros.ts`, version 2; version 1 files load as version 2. The built design,
+and what changed from the first plan, is in [design/macros.md](design/macros.md).
 
-### What a step is
+### How it runs
 
-The obvious design is to record raw taps at pixel positions and replay them.
-That breaks as soon as anything moves: another screen size, a notification,
-an app update, a slow network. So steps aim at **what** to touch, with the
-position only as a fallback:
+One runner (`src/main/macros/runner.ts`) works over `MacroDevice`: phones through the hub, browsers and programs over
+the driver host. Permissions, questions, cursor, pause, holds, limits and the action log are the same as for an
+agent's steps. Devices are chosen when a macro starts: a phone serial, an open browser id, `new` for an empty browser,
+`saved:<name>` for a saved session, or a program id. Each device runs one macro at a time. Every run has an id and
+sends a step event, so the window shows progress and can stop it; the last 20 finished runs stay in memory.
 
-| Step                | Meaning                                                                     |
-| ------------------- | --------------------------------------------------------------------------- |
-| `launch_app`        | Start an app by package name.                                               |
-| `tap`               | Tap an element found by text, resource id or content description (from `ui_tree`), else a position stored as a fraction of the screen (0..1). |
-| `swipe` / `scroll`  | Gestures, positions as fractions of the screen.                             |
-| `type_text`         | Type text. May hold parameters: `Search for {{query}}`.                     |
-| `key`               | Back, Home, Enter and so on.                                                |
-| `wait_for`          | Wait until an element appears (or disappears), with a timeout.              |
-| `wait`              | A fixed pause. Discouraged: `wait_for` is more reliable.                    |
-
-No shell commands, no file access, no clipboard reads. A macro can't do
-anything its runner isn't allowed to do by hand.
+- **Steps.** Tap, fill, press, scroll, open, wait, wait_for_element, assert, checkpoint, helper and macro steps work
+  on all three device kinds. Select works in browsers and programs only. Type, key, swipe, voice, game, goal, go_to,
+  photo and launch_app work on phones only. `stepProblem` holds the table; a macro with a step its device cannot do is
+  not saved. No shell commands, no file access and no clipboard reads.
+- **Who asks.** A macro the user made and last changed, with only the user in `changedBy` and the same true of every
+  nested macro, needs no question before risky steps when the user starts or schedules it. `macroTreeIsUsersOwn`
+  decides this. A macro made or changed by an agent asks, and a file import is marked `createdBy: "file"` with
+  `changedBy` cleared so it asks too. An agent runs with its own level: Ask and YOLO light ask before risky steps,
+  YOLO never asks. Agents still need permission for the device and follow pause, cursor and log.
+- **Never twice.** A step whose result is unknown is not repeated, whatever `retries` says. A press or click with
+  retries repeats only when nothing was sent.
+- **Stopping.** Stop ends a run in the window, and the devices are released after their current call ends. Pause and
+  Ctrl+Alt+P stop macros too. Using a browser or program yourself stops its macro and gives it back to you. On a
+  phone, a macro the user started keeps running while the user touches the phone; a macro an agent started stops when
+  the user uses it.
 
 ### Making macros
 
-- **Recording (user):** a Record button on a tile. Each tap also captures the
-  `ui_tree` element under the finger, so the step stores a selector plus the
-  position. After recording, the user sees the steps, can rename, delete or
-  reorder them, turn a typed text into a `{{parameter}}`, and add waits.
-- **From an agent:** every agent action is already in the audit log. An agent
-  can save its last successful actions as a macro (`save_macro`). Macros
-  saved by an agent are marked with the agent's name and can run right away
-  (decided with Luke, 2026-12-21).
+- **Record.** The user presses Record in the Macros side panel and works in the panels of any device. A recording over
+  several devices becomes one macro with a slot per device. Password and card fields, and typing in a field
+  Ghosthands cannot identify, become blanks; touches on the phone's own keyboard are left out with a note. The
+  recording starts with the page or app it began on: a browser opens its address, a phone opens its app or presses
+  Home from the launcher. A program must already be open. Steps a macro cannot do are left out with a note.
+- **From the last steps.** Ghosthands keeps the last 100 steps that worked per device in memory only. "Use the last
+  steps" makes a draft from the selected panel's device; an agent gets only its own steps with `save_macro` and
+  `last`. Agent-typed text and passwords become blanks.
+- **By hand.** The panel editor changes steps, order and description and adds steps to existing slots; agent tools or
+  a JSON file can change device slots too.
 
-### Running macros
+### Agents, storage and schedules
 
-- In the app: a macro list per device, with Run and parameter fields.
-- For agents: MCP tools `list_macros`, `run_macro(name, params, device)` and
-  `save_macro`. `run_macro` returns which steps ran and, when it stops early,
-  the step that failed with a screenshot, so the agent can take over from
-  there.
-- **Never hidden:** a running macro draws its cursor like an agent does,
-  labelled with the macro's name and who started it ("Order coffee, run by
-  claude-code"). The pause-all hotkey stops macros too.
-- Permissions are the runner's: an agent without input permission on a
-  device can't run macros there.
+Agents and scripts have `list_macros`, `run_macro`, `save_macro`, `update_macro`, `delete_macro`, `export_macro` and
+`import_macro`. `run_macro` takes `devices` with one entry per slot and `params`; a single-phone macro can also take
+a serial. `save_macro` takes steps or `last` for the agent's own steps on a device. A failed run names the step and
+reason, with a screenshot for a phone.
 
-### Storage
-
-One JSON file per macro in the app's data folder, with a schema version, so
-macros can be backed up, shared and edited by hand. Export and import come
-with the macro list.
+One JSON file per macro lives in the `macros` folder of the app's data folder. Export and import use the same JSON,
+and an imported id that already exists gets a new id. Schedules live in `schedules.json`: daily at a local time or
+every 1 to 1440 minutes, while Ghosthands is open, skipped while paused. Phones are ticked, several can be chosen;
+browsers allow only Empty browser and saved sessions; programs are left out because their ids change when they close
+and open again. Combinations over several slots become separate schedules, up to 32. The panel shows schedules under
+an opened macro.
 
 ---
 
@@ -453,7 +455,7 @@ with the macro list.
 | 1     | App shell in the brand's style, device list from adb, CI                                | built       |
 | 2     | Bundled scrcpy-server, main-screen sessions, live tiles (WebCodecs), user input         | built       |
 | 3     | MCP server, agent tokens, screenshot/ui_tree/input tools, agent cursors, permissions, action log | built, testing |
-| 4     | Macros: record, edit and replay; run_macro and save_macro for agents                    | built       |
+| 4     | Macros: record, edit, run and schedule on phones, browsers and programs, several devices in one macro; MCP and script API tools | built; browsers tried by hand in the real app 2026-12-30; programs and phones with the new macros not tried by hand |
 | 5     | Rooms (virtual displays) with main-screen fallback, auto-opening tiles                  | built, untested on real hardware |
 | 6     | Cameras, mic, device audio for agents; presence badges                                  | camera and audio mode built, untested on real hardware; Windows virtual camera built, tested with OBS on Windows 11 |
 | 7     | Installers and releases (unsigned); OBS output                                          | alphas released; OBS output built, tested with OBS on Windows 11 and the emulator |
@@ -509,15 +511,18 @@ in [docs/design/ui-model.md](design/ui-model.md).
 - **Top bar (56 px).** Wordmark; room picker; command bar; audio routing;
   per-device control switch (You only, Shared, Agents); request chip; global
   Pause; Connect; theme.
-- **Left rail (72 px).** One button per open device, phone, browser or app,
-  then Macros, Agent and Settings. Clicking a device pops out its screens (main,
-  virtual, cameras) or opens its panel, each one click from the canvas, and
-  links to its files and device page.
+- **Left rail (72 px).** One button per device, phone, browser or app, then two
+  groups. **Panels** (Macros, Activity, Agent) sit together in one tray as
+  switches that stay lit while open. **Pages** (Settings) stand below, apart.
+  Clicking a device pops out its screens (main, virtual, cameras) or opens its
+  panel, each one click from the canvas, and links to its files and device
+  page.
 - **Canvas.** A grid of panels per room (`src/renderer/src/canvas/`). A panel
   shows a phone screen, a virtual screen or a camera, can be moved and resized,
   and has its own menu. A saved panel waits for a click before it starts.
 - **Right sidebar (360 px).** One at a time: the agent chat, Game controls,
-  Many phones or Combined camera (`src/renderer/src/tools/`).
+  Many phones, Combined camera or Macros (`src/renderer/src/tools/` and
+  `src/renderer/src/macros/`).
 - **Activity (collapses to one line).** One newest-first list for you, agents
   and scripts. Filters run across All, You, Agents and Scripts, and held or
   paused rows say so.
@@ -548,7 +553,7 @@ in [docs/design/ui-model.md](design/ui-model.md).
 | **Broken screen or touch** | Seven rescue steps: check, fastboot identify, emulator twin, rehearse, run on the phone, pair, copy files (`src/renderer/src/rescue/`). | Connect, a device's Rescue page, command bar |
 | **Connect** | One dialog with tabs for Phone, Browser and This computer. | Top bar, `Ctrl+Alt+N` |
 | **Device page** | Overview, doctor, files, mods, backups, rescue. | Left rail |
-| **Macros** | Record, edit, run and schedule. | Left rail |
+| **Macros** | Side panel. Record on any panel, edit, run, schedule, import and export. | Left rail, command bar, shortcut, Many phones, setup |
 | **Audio routing** | Links between phones and this PC's audio devices, setup of the virtual camera and mic, and the key for OBS addresses. | Top bar, a panel's menu |
 
 While input is linked to several phones or mapped to a game, that panel has a

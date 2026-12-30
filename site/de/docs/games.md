@@ -72,7 +72,7 @@ Deine eigene Eingabe ist von den Agenten getrennt und läuft weiter, während Ag
 Ein Agent kann die Bedienelemente nutzen, die du angelegt hast, und zwar mit ihrem Namen. `list_game_profiles` listet
 sie auf, und `play_game` drückt mehrere zugleich, etwa den Joystick halten und dabei springen, bis zu 30 Sekunden pro
 Aufruf. Dafür braucht er das Recht, das Handy zu steuern. Dieselben Züge können auch ein Schritt in einem
-[Makro](../macros/) sein. Das ist bisher nur auf dem Android-Emulator getestet.
+Makro auf einem Handy sein; siehe [Makros](../macros/). Das ist bisher nur auf dem Android-Emulator getestet.
 
 ## Grenzen
 

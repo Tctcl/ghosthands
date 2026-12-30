@@ -91,7 +91,7 @@ Sende JSON per `POST`. Die Felder im Body entsprechen den Argumenten der MCP-Too
 | `POST /screen-quality`   | `serial`, optional `display` und `quality` (`full` oder `grid`).                      |
 | `POST /broadcast-input`  | `targets` (jeweils `serial` und optional `display`) und ein `input` aus Tap, Wisch, Scroll, Taste oder Text. |
 | `POST /nickname`         | `nickname`. Ändert den Anzeigenamen des Aufrufers.                                    |
-| `POST /update-macro` / `POST /delete-macro` | `id` und optional `name` und `steps`; oder `id` zum Löschen eines Makros. |
+| `POST /update-macro` / `POST /delete-macro` | `id` und optional `name`, `about`, `devices` und `steps`; oder `id` zum Löschen eines Makros. Felder stehen unter [Makros](../macros/). |
 
 ## Rettungsaktionen
 
@@ -118,9 +118,9 @@ Rettungs-Endpunkte nutzen dasselbe Token, dieselbe Aufrufer-Identität, dasselbe
 
 Jedes Gerät hat einen Steuerungsmodus: `shared` (Standard), `user` (nur Nutzer) und `agents`. Das Fenster setzt ihn per IPC `control:set` (`{ serial, mode }`) und liest ihn per `control:state` (`{ serial, mode, holding }`). Wenn der Nutzer ein Gerät bedient, ist `holding` zwei Sekunden nach der letzten Eingabe wahr; Eingabeaktionen von Agenten auf diesem Gerät liefern 409 mit einer Meldung, die `held by user` enthält, während Lesen weiterläuft. Eine Antwort `needs_user` bedeutet, dass eine Einmal-Aktion einen Klick in Ghosthands braucht; beantworte die Abfrage oder bitte den Nutzer darum und versuche es dann erneut. Einmal-Aktionen bekommen nie always-allow.
 
-Makro-Endpunkte (`GET /api/v1/macros`, `POST /api/v1/run-macro`, `POST /api/v1/save-macro`, `GET /api/v1/export-macro`
-und `POST /api/v1/import-macro`) stehen unter [Makros](../macros/). Raum-Endpunkte stehen unter
-[Räume und viele Handys](../rooms-and-many-phones/).
+Makro-Endpunkte (`GET /api/v1/macros`, `POST /api/v1/run-macro`, `POST /api/v1/save-macro`, `POST /api/v1/update-macro`,
+`POST /api/v1/delete-macro`, `GET /api/v1/export-macro` und `POST /api/v1/import-macro`) stehen unter
+[Makros](../macros/). Raum-Endpunkte stehen unter [Räume und viele Handys](../rooms-and-many-phones/).
 
 Koordinaten sind Pixel des neuesten Screenshots, mit `(0, 0)` oben links. Punkte außerhalb des Screenshots werden
 abgelehnt. Jede Aktion gibt `{ "device": ... }` zurück. Mit `then_ui_tree: true` enthält die Antwort zusätzlich

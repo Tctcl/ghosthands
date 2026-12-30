@@ -177,7 +177,7 @@ die Adresse, dann stehen alle in der Liste.
 | `device_health` | Liest Verbindung, Bildschirm- und Akkuzustand für ein Gerät oder alle Geräte, ohne einen Bildschirm zu öffnen. |
 | `start_screen` / `stop_screen` / `set_screen_quality` | Öffnet oder schließt einen Gerätebildschirm im Fenster oder fragt scrcpy nach geringerer Bildqualität. |
 | `broadcast_input` | Sendet einen Tap, Wisch, Scroll, eine Taste oder Text an mehrere ausgewählte Bildschirme zugleich. |
-| `update_macro` / `delete_macro` / `export_macro` / `import_macro` | Bearbeitet, löscht, exportiert und importiert gespeicherte Makros. |
+| `list_macros` / `run_macro` / `save_macro` / `update_macro` / `delete_macro` / `export_macro` / `import_macro` | Listet, startet, speichert, bearbeitet, exportiert und importiert gespeicherte Makros. Siehe [Makros](../macros/) für Geräte, Platzhalter und `last`. |
 | `list_named_tokens` / `create_named_token` / `revoke_named_token` / `regenerate_token` / `get_token` / `revoke_permission` | Admin-Tools für benannte Tokens, das gemeinsame Token und gespeicherte Rechte. Jeder Aufruf braucht einen Klick von dir. |
 | `wifi_pair` / `wifi_connect` | Koppelt ein neues Handy per WLAN und verbindet sich mit einem gekoppelten Handy. Koppeln braucht jedes Mal einen Klick von dir. |
 | `fastboot_identify` / `fastboot_reboot` | Liest ein Handy im Fastboot oder startet es aus dem Bootloader neu. Neustarten braucht einen Klick von dir. |

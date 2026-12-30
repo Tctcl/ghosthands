@@ -11,9 +11,9 @@ Status: **Built, not yet tested on hardware.** The SDK packages are not publishe
 :::
 
 Ghosthands has two small clients for the [script API](../script-api/): a TypeScript package
-(`@ghosthands/sdk`) and a Python package (`ghosthands`). Both cover the script API endpoints used below, and the
-TypeScript package also adds macro methods and the `ghosthands-run` test runner. They use the same token and caller
-name, and add no runtime dependencies.
+(`@ghosthands/sdk`) and a Python package (`ghosthands`). Both cover the script API endpoints used below, including the
+macro endpoints, and the TypeScript package also adds the `ghosthands-run` test runner. They use the same token and
+caller name, and add no runtime dependencies.
 
 The packages are in the repository at `packages/sdk-ts` and `packages/sdk-python`. They are not published to npm or
 PyPI yet. Install them from the repository:
@@ -60,7 +60,7 @@ if (signIn !== undefined) await gh.tapElement({ serial: device.serial, index: si
 
 The client has one method per action in the shared registry: `listDevices`, `deviceHealth`, `setNickname`, `screenshot`, `uiTree`, `findElement`, `screenState`, `listPackages`, `logcat`, `tap`, `tapElement`, `waitForElement`, `longPress`, `swipe`, `scroll`, `typeText`, `clearText`, `key`, `launchApp`, `openUri`, `openSettings`, `installApk`, `clearAppData`, `getClipboard`, `setClipboard`, `openRoom`, `listRooms`, `closeRoom`, `cameraStatus`, `startCamera`, `stopCamera`, `listMacros`, `runMacro`, `saveMacro`, `updateMacro`, `deleteMacro`, `exportMacro`, `importMacro`, `startScreen`, `stopScreen`, `setScreenQuality`, `broadcastInput`, `listNamedTokens`, `createNamedToken`, `revokeNamedToken`, `regenerateToken`, `getToken`, `revokePermission`, `wifiPair`, `wifiConnect`, `fastbootIdentify`, `fastbootReboot`, `emulatorInfo`, `emulatorCreate`, `rescueListFolders`, `rescueChooseFolder`, `rescuePullFolder`, `speechInfo`, `speak`, `rehearsalRecord`, `rehearsalRun`, `rehearsalExport` and `rescueProgress`. Action methods take the OpenAPI body fields, such as `then_ui_tree` and `duration_ms`. `findElement` and `waitForElement` accept `text`, `resource_id`, `content_description` or `class` and return matched elements with `bounds`; `tapElement` accepts an `index` or the same selector fields.
 
-Rescue calls follow the same rules as MCP: `wifiPair`, `rescueChooseFolder` and `rescuePullFolder` need a click from the user every time, and `rescuePullFolder` copies only into the folder the user picked in the app. Agents cannot pass a PC path. While the user is acting on a device, input calls fail with `held_by_user`; retry after a moment. The SDK method list is checked against the shared action registry by a parity test.
+Rescue calls follow the same rules as MCP: `wifiPair`, `rescueChooseFolder` and `rescuePullFolder` need a click from the user every time, and `rescuePullFolder` copies only into the folder the user picked in the app. Agents cannot pass a PC path. While the user is acting on a device, input calls fail with `held_by_user`; retry after a moment. The SDK method list is checked against the shared action registry by a parity test. See [Macros](../macros/) for the macro fields. The current TypeScript and Python client types do not yet include `devices`, `about` or `last`.
 
 ## Test runner
 
@@ -75,7 +75,8 @@ ghosthands-run nightly.json tests/login-flow.mjs
 It needs the app open and a token from the agent settings or `GHOSTHANDS_TOKEN`. Test files export a default function
 `(gh, context)` or an array of `{ name, run }` cases. Options include `--macro` (repeatable), `--serial`, `--junit`,
 `--token`, `--base-url`, `--agent`, `--timeout-ms` and `--help`. JSON files can hold one exported macro, a list of
-macro names, or `{ "macros": [...] }`. The runner is built, not yet tested on hardware.
+macro names, or `{ "macros": [...] }`. The runner passes `--serial` for a macro with one phone slot and does not pass
+`devices`. It is built, not yet tested on hardware.
 
 ## Python
 

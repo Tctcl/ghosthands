@@ -89,7 +89,7 @@ Send JSON with `POST`. The body fields match the MCP tool arguments.
 | `POST /screen-quality` | `serial`, optional `display`, and `quality` (`full` or `grid`).                         |
 | `POST /broadcast-input` | `targets` (each `serial` and optional `display`) and one `input` tap, swipe, scroll, key or text. |
 | `POST /nickname`       | `nickname`. Changes the caller's display name.                                         |
-| `POST /update-macro` / `POST /delete-macro` | `id` and optional `name` and `steps`; or `id` to delete a macro. |
+| `POST /update-macro` / `POST /delete-macro` | `id` and optional `name`, `about`, `devices` and `steps`; or `id` to delete a macro. Fields are in [Macros](../macros/). |
 
 ## Rescue actions
 
@@ -116,9 +116,9 @@ Rescue endpoints use the same token, caller identity, activity log and permissio
 
 Each device has a control mode: `shared` (default), `user` (user only) and `agents`. The window sets it with the `control:set` IPC message (`{ serial, mode }`) and reads it with `control:state` (`{ serial, mode, holding }`). When the user acts on a device, `holding` is true for two seconds after the last input; agent input actions on that device return 409 with a message containing `held by user`, while reads continue. A `needs_user` answer means a one-shot action needs a click in Ghosthands; answer the prompt or ask the user to do it, then retry. One-shot actions never get always-allow.
 
-Macro endpoints (`GET /api/v1/macros`, `POST /api/v1/run-macro`, `POST /api/v1/save-macro`, `GET /api/v1/export-macro`
-and `POST /api/v1/import-macro`) are described in [Macros](../macros/). Room endpoints are described in
-[Rooms and many phones](../rooms-and-many-phones/).
+Macro endpoints (`GET /api/v1/macros`, `POST /api/v1/run-macro`, `POST /api/v1/save-macro`, `POST /api/v1/update-macro`,
+`POST /api/v1/delete-macro`, `GET /api/v1/export-macro` and `POST /api/v1/import-macro`) are described in
+[Macros](../macros/). Room endpoints are described in [Rooms and many phones](../rooms-and-many-phones/).
 
 Coordinates are pixels of the latest screenshot, with `(0, 0)` at the top left. Points outside the screenshot are
 refused. Each action returns `{ "device": ... }`. With `then_ui_tree: true`, it also returns `ui_tree` with a fresh
