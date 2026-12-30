@@ -36,4 +36,26 @@ Normal apps need no boxes and no teaching. Use the elements ui_tree shows, by te
 A parameter without values takes any text: do_actions with add_note "Buy milk". When a step fails you are told which one: do it yourself, then save the corrected adapter.
 Steps in do: tap, hold (with ms), swipe, wait, type, key (back, enter), goTo (a screen go_to knows). expect: a condition that shows it worked.
 Conditions: == != < <= > >= and or not + - and table[value]. Something unread is never true.
-Mark screens with "stop": true for purchases, sign-in and matches against real people. Nothing is done there.`;
+Mark screens with "stop": true for purchases, sign-in and matches against real people. Nothing is done there.
+
+A fast runner game:
+{
+  "package": "com.example.runner", "name": "Runner", "fast": true,
+  "points": { "jump": [0.8, 0.7] },
+  "screens": {
+    "run": {
+      "when": [{ "area": [0, 0, 0.1, 0.05], "color": [40, 180, 90] }],
+      "values": {
+        "obstacle": { "read": "picture", "set": "obstacles", "area": [0.4, 0.55, 0.2, 0.15], "looks": 1 },
+        "safe": { "read": "color", "area": [0.7, 0.55, 0.1, 0.1], "color": [60, 200, 120], "looks": 1 }
+      },
+      "actions": { "jump": { "do": [{ "tap": "jump" }] } }
+    }
+  },
+  "rules": [{ "when": "obstacle == 'log' and safe == false", "do": "jump", "atMostEveryMs": 50, "wait": false }]
+}
+"fast": true makes Ghosthands look on every new frame while rules run, up to 60 times a second, never two looks at once and always on the newest frame. Without rules or without fast it looks ten times a second as before.
+"looks": 1 on a color or picture value counts the first reading while rules run. The default is 2 equal readings.
+A rule with "wait": false does not wait for an effect after its steps are sent, so other rules can act right after it. Only these rules may use atMostEveryMs down to 50; otherwise the least is 200. Two actions never overlap on the touch screen.
+read_state shows one short line for running rules: the middle and slowest time in ms, split into wait, read, decide and send, from the frame's arrival to the input being sent.
+rules_replay runs changed rules against the last 5 seconds kept in memory while rules ran and says what they would have done and when. It keeps values, which rule acted and small pictures of the boxes, never touches the phone, writes nothing to disk and never uses a screen marked stop. Pass rules to try new ones, or leave them out to use the saved rules. Turn rules on for a few seconds first so there is history.`;
