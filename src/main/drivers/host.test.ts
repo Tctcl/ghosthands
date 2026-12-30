@@ -308,6 +308,43 @@ describe("DriverHost", () => {
     });
   });
 
+  it("marks declined answers and permissions with a real field", async () => {
+    const denied = vi.fn<HostRules["confirm"]>(async () => false);
+    const skipped = vi.fn<HostRules["confirm"]>(async () => "skipped");
+    for (const confirm of [denied, skipped]) {
+      const { host, look } = setup({ risk: () => "buys something", confirm });
+      const { stateId } = await look();
+      const result = await host.act(ANNA, TAB, stateId, [ENTER]);
+      expect(result.steps[0]?.outcome).toBe("refused");
+      expect(result.stopped).toMatchObject({ reason: "permission", declined: true });
+    }
+    const { host } = setup({ permission: async () => false });
+    expect(await host.observe(ANNA, TAB)).toMatchObject({ ok: false, outcome: "refused", declined: true });
+  });
+
+  it("lets a macro holder's lease go on handBack", async () => {
+    const { host, look } = setup();
+    const MACRO = { id: "user-macro", name: "you" };
+    await host.takeOver(TAB, MACRO.id);
+    const seen = await look(MACRO);
+    expect(outcomes(await host.act(MACRO, TAB, seen.stateId, [ENTER]))).toEqual(["done"]);
+    host.handBack(TAB);
+    const ben = await look(BEN);
+    expect(outcomes(await host.act(BEN, TAB, ben.stateId, [ENTER]))).toEqual(["done"]);
+  });
+
+  it("aborts observe and act when the caller's signal is aborted", async () => {
+    const { host, look, device } = setup();
+    const aborted = new AbortController();
+    aborted.abort();
+    expect(await host.observe(ANNA, TAB, {}, aborted.signal)).toMatchObject({ ok: false, outcome: "held" });
+    const { stateId } = await look();
+    const before = device.received.length;
+    const result = await host.act(ANNA, TAB, stateId, [ENTER], aborted.signal);
+    expect(result.steps[0]?.outcome).toBe("held");
+    expect(device.received.length).toBe(before);
+  });
+
   describe("the pool", () => {
     it("never gives one target to two agents, and says how many are ahead", async () => {
       const { host } = setup({}, { maxTargets: { fake: 2 } });

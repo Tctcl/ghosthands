@@ -30,6 +30,8 @@ export type TrailSource = "agent" | "user";
 interface EventBase {
   readonly device: TrailDevice;
   readonly source: TrailSource;
+  /** For an agent's step: the agent session that did it. */
+  readonly agentId?: string | undefined;
 }
 
 /** One completed step, in the words the recorder needs. */
@@ -52,12 +54,14 @@ export type TrailEvent =
       readonly target: MacroTarget;
       readonly text: string;
       readonly secret?: boolean | undefined;
+      readonly known?: boolean | undefined;
       readonly field?: string | undefined;
     })
   | (EventBase & {
       readonly type: "type";
       readonly text: string;
       readonly secret?: boolean | undefined;
+      readonly known?: boolean | undefined;
       readonly field?: string | undefined;
     })
   | (EventBase & { readonly type: "select"; readonly target: MacroTarget; readonly option: string })
@@ -76,6 +80,7 @@ export interface TrailHostAction {
   readonly device: string;
   readonly scope?: string | undefined;
   readonly source: TrailSource;
+  readonly agentId?: string | undefined;
   readonly action: Action;
   readonly element?: Element | undefined;
 }
@@ -85,14 +90,27 @@ export interface TrailUserText {
   readonly text: string;
   /** The field that has the focus, for a browser fill or a phone type. */
   readonly target?: MacroTarget | undefined;
+  /** True only when Ghosthands knew at this moment which field had the focus. */
+  readonly known: boolean;
   readonly secret?: boolean | undefined;
   readonly field?: string | undefined;
 }
 
+interface MemoryNote {
+  readonly text: string;
+  readonly source: TrailSource;
+  readonly agentId?: string | undefined;
+}
+
 interface DeviceMemory {
   device: TrailDevice;
-  readonly entries: { readonly step: MacroStep; readonly scope?: string | undefined }[];
-  readonly notes: string[];
+  readonly entries: {
+    readonly step: MacroStep;
+    readonly scope?: string | undefined;
+    readonly source: TrailSource;
+    readonly agentId?: string | undefined;
+  }[];
+  readonly notes: MemoryNote[];
 }
 
 interface RecordingEntry {
@@ -106,13 +124,26 @@ interface PendingText {
   device: TrailDevice;
   text: string;
   target?: MacroTarget | undefined;
+  known: boolean;
   secret: boolean;
   field?: string | undefined;
 }
 
 const MAX_REMEMBERED = 100;
 const SCROLL_UNIT = 600;
+const UNKNOWN_TYPING_NOTE = "Typing in an unknown field was left out. It is a blank now.";
 const EMPTY_DRAFT: MacroDraft = { devices: [], steps: [], choices: [], notes: [] };
+
+const UNSUPPORTED_NOTES: Readonly<Record<string, string>> = {
+  upload: "The upload action was left out because a macro can't do it.",
+  answer: "The dialog answer was left out because a macro can't do it.",
+  back: "Going back was left out because a macro can't do it.",
+  wait_for: "Waiting for text was left out because a macro can't do it.",
+  tab: "Switching tabs was left out because a macro can't do it.",
+  close_tab: "Closing a tab was left out because a macro can't do it.",
+  click_at: "A click by position was left out because a macro can't do it.",
+  drag_at: "A drag was left out because a macro can't do it.",
+};
 
 const deviceKey = (device: Pick<TrailDevice, "kind" | "id">): string => `${device.kind}\u0000${device.id}`;
 
@@ -202,6 +233,10 @@ export class MacroTrail {
     return () => void this.listeners.delete(listener);
   }
 
+  isRecording(): boolean {
+    return this.recording;
+  }
+
   recordingState(): MacroRecordingState {
     if (this.recording) return { recording: true, draft: this.buildRecordingDraft() };
     if (this.draft !== undefined) return { recording: false, draft: this.draft };
@@ -239,14 +274,17 @@ export class MacroTrail {
     if (changed) this.notify();
   }
 
-  /** The last steps that worked on one device, oldest first, at most 100. */
-  lastMacroSteps(device: string): MacroDraft {
+  /** The last steps that worked on one device, oldest first, at most 100. With an agent id, only that agent's own steps. */
+  lastMacroSteps(device: string, options: { readonly agentId?: string | undefined } = {}): MacroDraft {
     this.flushText();
     const memory = this.findMemory(device);
     if (memory === undefined) return EMPTY_DRAFT;
+    const agentId = options.agentId;
+    const entries = agentId === undefined ? memory.entries : memory.entries.filter((entry) => entry.source === "agent" && entry.agentId === agentId);
+    const notes = agentId === undefined ? memory.notes.map((note) => note.text) : memory.notes.filter((note) => note.source === "agent" && note.agentId === agentId).map((note) => note.text);
     const kind = memory.device.kind;
-    const slot: MacroDeviceSlot = { id: kind, kind, ...scopeSlot(memory.entries) };
-    const stepList = memory.entries.map(({ step }) => stripOn(step));
+    const slot: MacroDeviceSlot = { id: kind, kind, ...scopeSlot(entries) };
+    const stepList = entries.map(({ step }) => stripOn(step));
     const choices: MacroDeviceChoice[] = [
       {
         slot: slot.id,
@@ -258,8 +296,15 @@ export class MacroTrail {
       devices: [slot],
       steps: stepList,
       choices,
-      notes: [...memory.notes],
+      notes,
     };
+  }
+
+  /** Forgets a device's remembered steps and pending typing, as when its browser closes and the number is used again. */
+  forgetDevice(kind: MacroDeviceKind, id: string): void {
+    const key = `${kind}\u0000${id}`;
+    this.last.delete(key);
+    this.pending.delete(key);
   }
 
   /** Remembers one action that the driver host finished with the outcome done. */
@@ -267,17 +312,18 @@ export class MacroTrail {
     const device: TrailDevice = { kind: input.kind, id: input.device, ...(input.scope === undefined ? {} : { scope: input.scope }) };
     const action = input.action;
     const element = input.element;
+    const who = { source: input.source, ...(input.agentId === undefined ? {} : { agentId: input.agentId }) };
+    const base = { device, source: input.source, ...(input.agentId === undefined ? {} : { agentId: input.agentId }) };
     switch (action.do) {
       case "click": {
         const target = targetOf(element?.role, element?.name);
         if (target?.name === undefined) {
-          this.leaveOut(device, "A click on something without a name was left out.");
+          this.leaveOut(device, "A click on something without a name was left out.", who);
           return;
         }
         this.record({
+          ...base,
           type: "tap",
-          device,
-          source: input.source,
           target,
           ...(action.how === undefined ? {} : { how: action.how }),
         });
@@ -286,15 +332,15 @@ export class MacroTrail {
       case "fill": {
         const target = targetOf(element?.role, element?.name);
         if (target?.name === undefined) {
-          this.leaveOut(device, "Typing into something without a name was left out.");
+          this.leaveOut(device, "Typing into something without a name was left out.", who);
           return;
         }
         this.record({
+          ...base,
           type: "fill",
-          device,
-          source: input.source,
           target,
           text: action.text,
+          known: true,
           ...(element?.secret === true ? { secret: true } : {}),
           ...(element?.name === undefined ? {} : { field: element.name }),
         });
@@ -303,25 +349,32 @@ export class MacroTrail {
       case "select": {
         const target = targetOf(element?.role, element?.name);
         if (target?.name === undefined) {
-          this.leaveOut(device, "A choice in something without a name was left out.");
+          this.leaveOut(device, "A choice in something without a name was left out.", who);
           return;
         }
-        this.record({ type: "select", device, source: input.source, target, option: action.option });
+        this.record({ ...base, type: "select", target, option: action.option });
         return;
       }
       case "press":
-        this.record({ type: "press", device, source: input.source, key: action.key });
+        if (input.source === "agent" && /^[a-zA-Z0-9]$/.test(action.key)) {
+          this.leaveOut(device, "A single-letter key press was left out because it could spell a password.", who);
+          return;
+        }
+        this.record({ ...base, type: "press", key: action.key });
         return;
       case "scroll": {
         const scroll = scrollFromBy(action.by);
-        if (scroll !== undefined) this.record({ type: "scroll", device, source: input.source, ...scroll });
+        if (scroll !== undefined) this.record({ ...base, type: "scroll", ...scroll });
         return;
       }
       case "goto":
-        this.record({ type: "open", device, source: input.source, address: action.address });
+        this.record({ ...base, type: "open", address: action.address });
         return;
-      default:
+      default: {
+        const note = UNSUPPORTED_NOTES[action.do];
+        if (note !== undefined) this.leaveOut(device, note, who);
         return;
+      }
     }
   }
 
@@ -345,6 +398,7 @@ export class MacroTrail {
         device: input.device,
         text: input.text,
         ...(input.target === undefined ? {} : { target: input.target }),
+        known: input.known,
         secret: input.secret === true,
         ...(input.field === undefined ? {} : { field: input.field }),
       });
@@ -353,6 +407,7 @@ export class MacroTrail {
     }
     existing.text += input.text;
     if (existing.target === undefined && input.target !== undefined) existing.target = input.target;
+    existing.known = existing.known && input.known;
     if (input.secret === true) existing.secret = true;
     if (existing.field === undefined && input.field !== undefined) existing.field = input.field;
     existing.device = { ...existing.device, ...input.device };
@@ -386,9 +441,9 @@ export class MacroTrail {
   }
 
   /** A click or input that could not be remembered is left out, and the user is told why. */
-  leaveOut(device: TrailDevice, note: string): void {
+  leaveOut(device: TrailDevice, note: string, who: { readonly source?: TrailSource; readonly agentId?: string | undefined } = {}): void {
     const memory = this.memory(device);
-    addNote(memory.notes, note);
+    addMemoryNote(memory.notes, note, who.source ?? "user", who.agentId);
     if (this.recording && addNote(this.recordingNotes, note)) this.notify();
   }
 
@@ -403,13 +458,14 @@ export class MacroTrail {
         device: pending.device,
         source: "user",
         text: pending.text,
+        known: pending.known,
         ...(pending.secret ? { secret: true } : {}),
         ...(pending.field === undefined ? {} : { field: pending.field }),
       });
       return;
     }
     if (pending.target === undefined || pending.target.name === undefined) {
-      this.leaveOut(pending.device, "Typing was left out because no field had the focus.");
+      this.leaveOut(pending.device, pending.known ? "Typing was left out because no field had the focus." : UNKNOWN_TYPING_NOTE, { source: "user" });
       return;
     }
     this.addEvent({
@@ -418,6 +474,7 @@ export class MacroTrail {
       source: "user",
       target: pending.target,
       text: pending.text,
+      known: pending.known,
       ...(pending.secret ? { secret: true } : {}),
       ...(pending.field === undefined ? {} : { field: pending.field }),
     });
@@ -428,11 +485,16 @@ export class MacroTrail {
     const builtForLast = this.build(event, false, lastMemory.entries.map(({ step }) => step));
     if (builtForLast.step !== undefined) {
       const scope = scopeFor(event.device.kind, event.device.scope);
-      lastMemory.entries.push({ step: builtForLast.step, ...(scope === undefined ? {} : { scope }) });
+      lastMemory.entries.push({
+        step: builtForLast.step,
+        ...(scope === undefined ? {} : { scope }),
+        source: event.source,
+        ...(event.agentId === undefined ? {} : { agentId: event.agentId }),
+      });
       if (lastMemory.entries.length > MAX_REMEMBERED) lastMemory.entries.splice(0, lastMemory.entries.length - MAX_REMEMBERED);
       lastMemory.device = { ...lastMemory.device, ...event.device };
     }
-    if (builtForLast.note !== undefined) addNote(lastMemory.notes, builtForLast.note);
+    if (builtForLast.note !== undefined) addMemoryNote(lastMemory.notes, builtForLast.note, event.source, event.agentId);
 
     if (this.recording) {
       const slot = this.slotFor(event.device);
@@ -458,15 +520,20 @@ export class MacroTrail {
   ): { readonly step?: MacroStep; readonly note?: string } {
     const kind = event.device.kind;
     if (event.type === "fill" || event.type === "type") {
+      const known = event.known !== false;
       const secret = event.secret === true;
-      const text = secret
+      const text = !known || secret
         ? `{{${nextPassword(existing)}}}`
         : event.text === ""
           ? ""
           : event.source === "user" && keepUserText
             ? event.text
             : `{{${blankName(event.field)}}}`;
-      const note = secret ? "Your password was left out. It is a blank now." : undefined;
+      const note = !known
+        ? UNKNOWN_TYPING_NOTE
+        : secret
+          ? "Your password was left out. It is a blank now."
+          : undefined;
       if (event.type === "type") {
         const step: MacroStep = { kind: "type", text };
         const valid = checked(step, kind);
@@ -557,6 +624,7 @@ export class MacroTrail {
               device: pending.device,
               source: "user",
               text: pending.text,
+              known: pending.known,
               ...(pending.secret ? { secret: true } : {}),
               ...(pending.field === undefined ? {} : { field: pending.field }),
             }
@@ -566,6 +634,7 @@ export class MacroTrail {
               source: "user",
               target: pending.target ?? { name: pending.field ?? "text" },
               text: pending.text,
+              known: pending.known,
               ...(pending.secret ? { secret: true } : {}),
               ...(pending.field === undefined ? {} : { field: pending.field }),
             };
@@ -629,13 +698,26 @@ export class MacroTrail {
 function sameTarget(current: PendingText, next: TrailUserText): boolean {
   const before = current.target;
   const after = next.target;
-  if (before === undefined || after === undefined) return true;
-  return before.role === after.role && before.name === after.name && current.secret === (next.secret === true);
+  if (before === undefined || after === undefined) return before === after && current.known === next.known && current.secret === (next.secret === true);
+  return (
+    before.role === after.role &&
+    before.name === after.name &&
+    current.known === next.known &&
+    current.secret === (next.secret === true) &&
+    current.field === next.field
+  );
 }
 
 function addNote(notes: string[], note: string): boolean {
   if (notes.includes(note)) return false;
   notes.push(note);
+  if (notes.length > 20) notes.shift();
+  return true;
+}
+
+function addMemoryNote(notes: MemoryNote[], text: string, source: TrailSource, agentId: string | undefined): boolean {
+  if (notes.some((note) => note.text === text && note.source === source && note.agentId === agentId)) return false;
+  notes.push({ text, source, ...(agentId === undefined ? {} : { agentId }) });
   if (notes.length > 20) notes.shift();
   return true;
 }

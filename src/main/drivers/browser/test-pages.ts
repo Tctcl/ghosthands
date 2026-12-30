@@ -26,6 +26,15 @@ const shop = (port: number): string => `<!doctype html><title>Shop</title>
 <button id="far" onclick="this.textContent='Reached'">Far down</button>
 <iframe src="http://localhost:${port}/frame" width="300" height="80"></iframe>`;
 
+/** Things whose innermost node is not the control itself, and a field inside a frame of another site. */
+const pressable = (port: number): string => `<!doctype html><title>Pressable</title><style>body{margin:0}button,a,label{position:absolute;left:0;width:240px;height:40px;box-sizing:border-box;display:block;margin:0;padding:0;border:0;font-size:16px}button span{display:block;width:100%;height:100%;line-height:40px}svg{display:block}</style>
+<button style="top:0px" onclick="this.dataset.hit='1'"><span>Inner button</span></button>
+<a href="/form" style="top:50px"><img alt="Image link" src="/frame" width="240" height="40"></a>
+<label style="top:100px">Field label <input style="width:100px;height:20px"></label>
+<button style="top:150px" aria-label="Icon save"><svg width="40" height="40"><rect width="40" height="40" fill="black"/></svg></button>
+<iframe src="http://localhost:${port}/frame-field" style="position:absolute;left:0px;top:200px;width:300px;height:80px;border:0"></iframe>
+<iframe src="/frame-field-same" style="position:absolute;left:0px;top:280px;width:300px;height:80px;border:0"></iframe>`;
+
 /** Ads that never stop changing and one that takes long to come, as on big shops. */
 const ADS = `<div id="ads"></div><iframe src="/slow-ad" title="Ad"></iframe><script>setInterval(()=>{ads.innerHTML='<a href="#">Ad '+Date.now()+'</a>'},25)</script>`;
 
@@ -398,6 +407,15 @@ export async function startPages(): Promise<void> {
     }
     if (name.startsWith("/reach?")) {
       response.end(reach(name.slice(7)));
+      return;
+    }
+    if (pathName === "/pressable") {
+      response.end(pressable(port));
+      return;
+    }
+    if (pathName === "/frame-field" || pathName === "/frame-field-same") {
+      const name = pathName === "/frame-field" ? "Frame field" : "Same field";
+      response.end(`<!doctype html><style>body{margin:0}label{display:block;width:300px;height:40px}</style><label>${name} <input style="width:150px;height:30px"></label>`);
       return;
     }
     response.end(pathName.startsWith("/shop") ? shop(port) : (PAGES[pathName] ?? "hello"));

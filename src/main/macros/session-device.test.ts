@@ -40,8 +40,8 @@ function browserFakes(options: { readonly observe?: ObserveResult; readonly act?
       return { id, name: "Browser 2" };
     }),
     macroHold: vi.fn<() => Promise<void>>(async () => undefined),
-    macroObserve: vi.fn<() => Promise<ObserveResult>>(async () => observeResult),
-    macroAct: vi.fn<(actor: MacroActor, session: AgentSession, id: string, state: string, list: readonly Action[]) => Promise<HostActResult>>(async (_actor, _session, _id, _state, list) => {
+    macroObserve: vi.fn<(actor: MacroActor, session: AgentSession, id: string, request?: unknown, signal?: AbortSignal) => Promise<ObserveResult>>(async () => observeResult),
+    macroAct: vi.fn<(actor: MacroActor, session: AgentSession, id: string, state: string, list: readonly Action[], signal?: AbortSignal) => Promise<HostActResult>>(async (_actor, _session, _id, _state, list) => {
       actions.push(...list);
       return actResult;
     }),
@@ -71,14 +71,15 @@ function desktopFakes() {
   const macroCheck = vi.fn<() => void>();
   const desktops = {
     list: () => [{ id: "app-1", name: "notes", title: "Notes", agentName: "anna", slot: 2 }],
-    macroObserve: vi.fn<() => Promise<ObserveResult>>(async () => observeResult),
-    macroAct: vi.fn<(actor: MacroActor, session: AgentSession, id: string, state: string, list: readonly Action[]) => Promise<HostActResult>>(async (_actor, _session, _id, _state, list) => {
+    macroObserve: vi.fn<(actor: MacroActor, session: AgentSession, id: string, request?: unknown, signal?: AbortSignal) => Promise<ObserveResult>>(async () => observeResult),
+    macroAct: vi.fn<(actor: MacroActor, session: AgentSession, id: string, state: string, list: readonly Action[], signal?: AbortSignal) => Promise<HostActResult>>(async (_actor, _session, _id, _state, list) => {
       actions.push(...list);
       return actResult;
     }),
     macroScope: vi.fn<() => Promise<string>>(async () => "C:\\Apps\\notes.exe"),
-    macroActivate: vi.fn<(actor: MacroActor, session: AgentSession, what: string) => Promise<{ id: string; name: string }>>(async (_actor, _session, what) => ({ id: "app-1", name: what === "notes" ? "notes" : "notes" })),
+    macroActivate: vi.fn<(actor: MacroActor, session: AgentSession, what: string, signal?: AbortSignal) => Promise<{ id: string; name: string }>>(async (_actor, _session, what) => ({ id: "app-1", name: what === "notes" ? "notes" : "notes" })),
     macroCheck,
+    macroRelease: vi.fn<(actor: MacroActor, session: AgentSession, app: string) => void>(),
     macroHelper: vi.fn<() => Promise<void>>(async () => undefined),
   };
   return {
@@ -169,9 +170,9 @@ describe("session macro devices", () => {
     }
   });
 
-  it("stops when the user declined a risk question", async () => {
+  it("stops using the host's declined field, not the words in a message", async () => {
     const fake = browserFakes({
-      act: { steps: [{ outcome: "refused", message: "The user did not allow this: it spends money." }], notRun: 0, stopped: { reason: "permission", message: "The user did not allow this: it spends money." } },
+      act: { steps: [{ outcome: "refused", message: "no" }], notRun: 0, stopped: { reason: "permission", message: "no", declined: true } },
     });
     const device = await openSessionDevice({ kind: "browser", device: "browser-1", actor: USER, browsers: fake.browsers });
     const seen = await device.look(new AbortController().signal);
@@ -180,6 +181,9 @@ describe("session macro devices", () => {
     const error = await failure(device.click(seen, element, undefined, new AbortController().signal));
     expect(error.sent).toBe(false);
     expect(error.stops).toBe(true);
+    fake.setAct({ steps: [{ outcome: "refused", message: "The user did not allow this." }], notRun: 0 });
+    const plain = await failure(device.click(seen, element, undefined, new AbortController().signal));
+    expect(plain.stops).toBe(false);
   });
 
   it("maps held and refused look results too", async () => {
@@ -194,7 +198,7 @@ describe("session macro devices", () => {
     const fake = browserFakes();
     const device = await openSessionDevice({ kind: "browser", device: "browser-1", actor: USER, browsers: fake.browsers });
     await device.special({ kind: "helper", do: "search" }, new AbortController().signal);
-    expect(fake.raw.macroHelper).toHaveBeenCalledWith(USER, expect.anything(), "browser-1", expect.objectContaining({ do: "search" }));
+    expect(fake.raw.macroHelper).toHaveBeenCalledWith(USER, expect.anything(), "browser-1", expect.objectContaining({ do: "search" }), expect.any(AbortSignal));
     const error = await failure(device.special({ kind: "goal", goal: "buy", doneWhen: "done" }, new AbortController().signal));
     expect(error.message).toBe("The step goal works on phones, not on browsers.");
     expect(error.sent).toBe(false);
@@ -227,8 +231,9 @@ describe("session macro devices", () => {
       { do: "press", key: "Ctrl+S" },
       { do: "scroll", by: { x: 0, y: -300 } },
     ]);
-    expect(fake.raw.macroActivate).toHaveBeenCalledWith(USER, expect.anything(), "notes");
+    expect(fake.raw.macroActivate).toHaveBeenCalledWith(USER, expect.anything(), "notes", expect.any(AbortSignal));
     await device.close();
+    expect(fake.raw.macroRelease).toHaveBeenCalledWith(USER, expect.anything(), "app-1");
   });
 
   it("fails a program open with a clear sentence when Desktops cannot bring it forward", async () => {
@@ -244,5 +249,91 @@ describe("session macro devices", () => {
     expect(noBrowsers.message).toMatch(/Browsers aren't turned on/);
     const noDesktops = await failure(openSessionDevice({ kind: "desktop", device: "app-1", actor: USER }));
     expect(noDesktops.message).toMatch(/aren't turned on/);
+  });
+
+  it("refuses an agent macro without a real agent session", async () => {
+    const fake = browserFakes();
+    const error = await failure(openSessionDevice({ kind: "browser", device: "browser-1", actor: AGENT_ACTOR, browsers: fake.browsers }));
+    expect(error.message).toMatch(/needs the agent's own session/);
+    expect(fake.raw.macroObserve).not.toHaveBeenCalled();
+  });
+
+  it("uses the look that was handed in, not the newest state after an action", async () => {
+    const fake = browserFakes();
+    fake.setAct({ steps: [{ outcome: "done" }], notRun: 0, observation: { ...observation(), stateId: "state-2" } });
+    const device = await openSessionDevice({ kind: "browser", device: "browser-1", actor: USER, browsers: fake.browsers });
+    const seen = await device.look(new AbortController().signal);
+    const element = seen.elements[0];
+    if (element === undefined) throw new Error("No element.");
+    await device.fill(seen, element, "a", new AbortController().signal);
+    await device.click(seen, element, undefined, new AbortController().signal);
+    expect(fake.raw.macroAct.mock.calls.map((call) => call[3])).toEqual(["state-1", "state-1"]);
+
+    await device.press("Enter", new AbortController().signal);
+    expect(fake.raw.macroAct.mock.calls.at(-1)?.[3]).toBe("state-1");
+
+    const withoutLook = browserFakes();
+    const second = await openSessionDevice({ kind: "browser", device: "browser-1", actor: USER, browsers: withoutLook.browsers });
+    await second.press("Enter", new AbortController().signal);
+    expect(withoutLook.raw.macroObserve).toHaveBeenCalled();
+    expect(withoutLook.raw.macroAct.mock.calls[0]?.[3]).toBe("state-1");
+  });
+
+  it("normalizes bare hosts to https and refuses other schemes with the driver's words", async () => {
+    const fake = browserFakes();
+    const device = await openSessionDevice({ kind: "browser", device: "browser-1", actor: USER, browsers: fake.browsers });
+    await device.look(new AbortController().signal);
+    const signal = new AbortController().signal;
+    await device.open("example.com/path", signal);
+    await device.open("example.com:8080/path", signal);
+    await device.open("http://example.com/a", signal);
+    expect(fake.actions.filter((action) => action.do === "goto")).toEqual([
+      { do: "goto", address: "https://example.com/path" },
+      { do: "goto", address: "https://example.com:8080/path" },
+      { do: "goto", address: "http://example.com/a" },
+    ]);
+    for (const address of ["ftp://example.com/a", "javascript:alert(1)", "mailto:a@example.com"]) {
+      const error = await failure(device.open(address, signal));
+      expect(error.message).toBe("Only http and https pages can be opened.");
+    }
+  });
+
+  it("closes a newly opened browser when macroHold fails or the signal aborts while it starts", async () => {
+    const fake = browserFakes();
+    fake.raw.macroHold.mockRejectedValueOnce(new Error("The user took it."));
+    const failed = await failure(openSessionDevice({ kind: "browser", device: "new", actor: USER, browsers: fake.browsers }));
+    expect(failed.message).toContain("The user took it.");
+    expect(fake.releases.at(-1)).toEqual({ id: "browser-2", closeOpened: true });
+
+    let finish: (() => void) | undefined;
+    const started = new Promise<void>((resolve) => { finish = resolve; });
+    fake.raw.macroOpen.mockImplementationOnce(async () => {
+      await started;
+      return { id: "browser-9", name: "Browser 9" };
+    });
+    const controller = new AbortController();
+    const opening = openSessionDevice({ kind: "browser", device: "new", actor: USER, browsers: fake.browsers, signal: controller.signal });
+    finish?.();
+    controller.abort();
+    const aborted = await failure(opening);
+    expect(aborted.stops).toBe(true);
+    await vi.waitFor(() => expect(fake.releases.at(-1)).toEqual({ id: "browser-9", closeOpened: true }));
+  });
+
+  it("passes the signal to the host and stops before sending when it is already aborted", async () => {
+    const fake = browserFakes();
+    const device = await openSessionDevice({ kind: "browser", device: "browser-1", actor: USER, browsers: fake.browsers });
+    const seen = await device.look(new AbortController().signal);
+    const controller = new AbortController();
+    const element = seen.elements[0];
+    if (element === undefined) throw new Error("No element.");
+    await device.click(seen, element, undefined, controller.signal);
+    expect(fake.raw.macroAct.mock.calls[0]?.[5]).toBe(controller.signal);
+    expect(fake.raw.macroObserve.mock.calls[0]?.[4]).toBeInstanceOf(AbortSignal);
+    controller.abort();
+    const calls = fake.raw.macroAct.mock.calls.length;
+    const error = await failure(device.click(seen, element, undefined, controller.signal));
+    expect(error.stops).toBe(true);
+    expect(fake.raw.macroAct.mock.calls.length).toBe(calls);
   });
 });

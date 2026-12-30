@@ -26,6 +26,8 @@ export interface DesktopsDeps {
   readonly drawMs?: number;
   readonly holdMs?: number;
   readonly now?: () => number;
+  /** How long a user's macro waits for an action that is already running. */
+  readonly turnWaitMs?: number;
   readonly trail?: MacroTrail | undefined;
   readonly writtenHelpers?: (() => ScopedHelperService | undefined) | undefined;
 }
@@ -41,6 +43,7 @@ const IDLE_MS = 60_000;
 /** How often an open panel gets a new picture, and an app that closed is noticed. */
 const SHOW_MS = 400;
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => void setTimeout(resolve, ms));
+const isAborted = (signal: AbortSignal | undefined): boolean => signal?.aborted === true;
 
 /** Lets agents use the apps on this computer: permissions, taking turns, the cursor and the log. */
 export class Desktops {
@@ -51,7 +54,8 @@ export class Desktops {
   /** Apps an agent has seen, to give them back all at once. */
   private readonly used = new Set<string>();
   private readonly sending = new Map<string, { readonly agent: AgentSession; readonly app: string; readonly action: string }>();
-  private turn: { readonly agentId: string; last: number } | undefined;
+  private turn: { readonly agentId: string; last: number; readonly userMacro?: true } | undefined;
+  private running: Promise<void> | undefined;
   private hold: NodeJS.Timeout | undefined;
   private listening: DesktopHelper | undefined;
   private paused = false;
@@ -70,8 +74,8 @@ export class Desktops {
     this.host = new DriverHost({
       drivers: [deps.driver],
       rules: {
-        permission: async ({ agent, capability, scope }) => {
-          const macro = this.macroSessions.get(agent.id);
+        permission: async ({ agent, target, capability, scope }) => {
+          const macro = this.macroFor(agent.id, target.id);
           if (macro?.actor.kind === "user") return true;
           const session = this.agents.get(agent.id) ?? macro?.session;
           if (session === undefined) return false;
@@ -80,9 +84,9 @@ export class Desktops {
         },
         risk: (context) => (this.risk(context) === undefined ? undefined : "its button is on the list of things you are asked about"),
         confirm: async (context) => {
-          const macro = this.macroSessions.get(context.agent.id);
+          const macro = this.macroFor(context.agent.id, context.target.id);
           if (macro?.actor.kind === "user" && macro.actor.riskAllowed) return true;
-          const session = this.sessionOf(context.agent.id);
+          const session = this.sessionOf(context.agent.id, context.target.id);
           const risk = this.risk(context);
           if (session === undefined || risk === undefined) return false;
           const answer = await deps.hub.askForDesktopClick(session, context.step.scope ?? "", risk);
@@ -110,18 +114,27 @@ export class Desktops {
     this.writtenHelpers = provider;
   }
 
-  private sessionOf(id: string): AgentSession | undefined {
-    return this.agents.get(id) ?? this.macroSessions.get(id)?.session;
+  private macroKey(sessionId: string, app: string): string {
+    return `${sessionId}\u0000${app}`;
+  }
+
+  private macroFor(sessionId: string, app: string): MacroSession | undefined {
+    return this.macroSessions.get(this.macroKey(sessionId, app));
+  }
+
+  private sessionOf(id: string, app: string): AgentSession | undefined {
+    return this.agents.get(id) ?? this.macroFor(id, app)?.session;
   }
 
   private stepDone(context: StepContext, result: StepResult): void {
     if (result.outcome !== "done" || this.trail === undefined) return;
-    if (!this.agents.has(context.agent.id)) return;
+    if (!this.agents.has(context.agent.id) || this.macroFor(context.agent.id, context.target.id) !== undefined) return;
     this.trail.recordHostAction({
       kind: KIND,
       device: context.target.id,
       ...(context.step.scope === undefined ? {} : { scope: context.step.scope }),
       source: "agent",
+      agentId: context.agent.id,
       action: context.action,
       ...(context.step.element === undefined ? {} : { element: context.step.element }),
     });
@@ -151,62 +164,91 @@ export class Desktops {
   }
 
   /** Looks at an app for a running macro. A user's macro may use every app shown in Ghosthands. */
-  async macroObserve(actor: MacroActor, session: AgentSession, app: string, request: ObserveRequest = {}): Promise<ObserveResult> {
-    const known = this.registerMacro(actor, session);
+  async macroObserve(actor: MacroActor, session: AgentSession, app: string, request: ObserveRequest = {}, signal?: AbortSignal): Promise<ObserveResult> {
+    const known = this.registerMacro(actor, session, app);
     if (actor.kind === "user" && !this.panels.has(app)) {
       return { ok: false, outcome: "refused", reason: "permission", message: "This app isn't shown in Ghosthands. Ask the user to open it." };
     }
     if (this.hold !== undefined && !this.used.has(app)) void this.host.takeOver({ kind: KIND, id: app });
     this.used.add(app);
-    const result = await this.host.observe(known, { kind: KIND, id: app }, request);
+    const result = await this.host.observe(known, { kind: KIND, id: app }, request, signal);
     if (result.ok && actor.kind !== "user") await this.show(session, app);
     return result;
   }
 
   /** Runs actions in an app for a running macro through the same host as an agent's own steps. */
-  async macroAct(actor: MacroActor, session: AgentSession, app: string, state: string, actions: readonly Action[]): Promise<HostActResult> {
-    const known = this.registerMacro(actor, session);
+  async macroAct(actor: MacroActor, session: AgentSession, app: string, state: string, actions: readonly Action[], signal?: AbortSignal): Promise<HostActResult> {
+    const known = this.registerMacro(actor, session, app);
     if (actor.kind === "user" && !this.panels.has(app)) {
       const message = "This app isn't shown in Ghosthands. Ask the user to open it.";
       return { steps: [{ outcome: "refused", message }], notRun: Math.max(0, actions.length - 1), stopped: { reason: "permission", message } };
     }
     const now = this.deps.now ?? Date.now;
     this.used.add(app);
-    if (actor.kind === "agent" && this.turn !== undefined && this.turn.agentId !== session.id && now() - this.turn.last < IDLE_MS) {
-      throw new Error("Another agent is using the mouse and keyboard. Try again in a minute.");
-    }
-    if (actor.kind !== "agent") {
-      try {
-        return await this.host.act(known, { kind: KIND, id: app }, state, actions);
-      } finally {
-        if (this.drawn !== undefined) void this.deps.helper().cursor(this.drawn, undefined, "", agentColor(1)).catch(() => undefined);
-        this.drawn = undefined;
+    const userMacro = actor.kind === "user";
+    const token = userMacro ? this.userMacroTurn(session.id) : session.id;
+    if (userMacro) {
+      await this.waitForRunning();
+      await this.host.takeOver({ kind: KIND, id: app }, session.id);
+      this.turn = { agentId: token, last: Infinity, userMacro: true };
+    } else {
+      if (this.turn !== undefined && this.turn.agentId !== token && now() - this.turn.last < IDLE_MS) {
+        if (this.turn.userMacro === true) throw new Error("The user's macro is using the mouse and keyboard. Try again in a moment.");
+        throw new Error("Another agent is using the mouse and keyboard. Try again in a minute.");
       }
+      this.turn = { agentId: token, last: Infinity };
     }
-    const turn = { agentId: session.id, last: Infinity };
-    this.turn = turn;
+    const turn = this.turn;
+    const work = this.host.act(known, { kind: KIND, id: app }, state, actions, signal);
+    this.running = work.then(
+      () => undefined,
+      () => undefined,
+    );
+    const running = this.running;
     try {
-      return await this.host.act(known, { kind: KIND, id: app }, state, actions);
+      return await work;
     } finally {
       turn.last = now();
+      if (this.running === running) this.running = undefined;
       if (this.drawn !== undefined) void this.deps.helper().cursor(this.drawn, undefined, "", agentColor(1)).catch(() => undefined);
       this.drawn = undefined;
     }
   }
 
+  private userMacroTurn(sessionId: string): string {
+    return `user-macro:${sessionId}`;
+  }
+
+  private async waitForRunning(): Promise<void> {
+    const work = this.running;
+    if (work === undefined) return;
+    const waitMs = this.deps.turnWaitMs ?? 5_000;
+    let timer: NodeJS.Timeout | undefined;
+    const done = await Promise.race([
+      work.then(() => true, () => true),
+      new Promise<false>((resolve) => {
+        timer = setTimeout(() => resolve(false), waitMs);
+      }),
+    ]);
+    if (timer !== undefined) clearTimeout(timer);
+    if (!done) {
+      throw new MacroStepError("Another action is still using the mouse and keyboard. Wait a moment, then try again.", false, false);
+    }
+  }
+
   /** The program of a macro's app, without reading its window. */
-  async macroScope(actor: MacroActor, session: AgentSession, app: string): Promise<string | undefined> {
-    const known = this.registerMacro(actor, session);
+  async macroScope(actor: MacroActor, session: AgentSession, app: string, signal?: AbortSignal): Promise<string | undefined> {
+    const known = this.registerMacro(actor, session, app);
     if (actor.kind === "user" && !this.panels.has(app)) throw new Error("This app isn't shown in Ghosthands. Ask the user to open it.");
-    const result = await this.host.scope(known, { kind: KIND, id: app });
+    const result = await this.host.scope(known, { kind: KIND, id: app }, signal);
     if (!result.ok) throw new Error(result.message);
     return result.scope;
   }
 
   /** Throws a MacroStepError with stops when the macro may not go on right now. */
   macroCheck(actor: MacroActor, session: AgentSession, app: string): void {
-    this.macroSessions.set(session.id, { actor, session });
-    if (!this.panels.has(app)) {
+    this.macroSessions.set(this.macroKey(session.id, app), { actor, session });
+    if (actor.kind === "user" && !this.panels.has(app)) {
       throw new MacroStepError("This app isn't open in Ghosthands any more. Ask the user to open it.", false, false);
     }
     if (this.paused || this.pausedAgents.has(session.id)) {
@@ -217,15 +259,24 @@ export class Desktops {
     }
   }
 
+  /** Ends a macro's hold on the mouse and keyboard turn. */
+  macroRelease(actor: MacroActor, session: AgentSession, app: string): void {
+    this.macroSessions.delete(this.macroKey(session.id, app));
+    if (actor.kind === "user") this.host.handBack({ kind: KIND, id: app });
+    const token = actor.kind === "user" ? this.userMacroTurn(session.id) : session.id;
+    if (this.turn?.agentId === token) this.turn = undefined;
+  }
+
   /** Brings an open program to the front for a macro. It never starts anything new. */
-  async macroActivate(actor: MacroActor, session: AgentSession, what: string): Promise<{ readonly id: string; readonly name: string }> {
+  async macroActivate(actor: MacroActor, session: AgentSession, what: string, signal?: AbortSignal): Promise<{ readonly id: string; readonly name: string }> {
+    if (isAborted(signal)) throw new MacroStepError("The macro stopped before this step ran.", false, true);
     const wanted = what.trim().toLowerCase();
     const panel = [...this.panels.values()].find(({ app }) => app.id === what || app.name.toLowerCase() === wanted || app.title.toLowerCase() === wanted);
     if (panel === undefined) {
       throw new MacroStepError("That program isn't open in Ghosthands. Open it yourself, then try again.", false, false);
     }
     if (actor.kind !== "user") {
-      const scope = await this.macroScope(actor, session, panel.app.id).catch(() => undefined);
+      const scope = await this.macroScope(actor, session, panel.app.id, signal).catch(() => undefined);
       const answer = await this.deps.hub.askForDesktop(session, "control", scope);
       if (answer === "pending") throw new MacroStepError("The user hasn't answered the question in Ghosthands yet. Wait a moment, then try again.", false, true);
       if (answer !== "allow") throw new MacroStepError("The user did not allow this program to be used.", false, false);
@@ -235,6 +286,7 @@ export class Desktops {
     const found = (await this.deps.driver.apps().catch(() => [])).find(({ id }) => id === panel.app.id);
     const window = found?.windows.find(({ front }) => front) ?? found?.windows.find(({ minimized }) => !minimized) ?? found?.windows[0];
     if (window === undefined) throw new MacroStepError("This program isn't open any more. Open it yourself, then try again.", false, false);
+    if (isAborted(signal)) throw new MacroStepError("The macro stopped before this step ran.", false, true);
     try {
       await helper.front(window);
     } catch {
@@ -245,17 +297,17 @@ export class Desktops {
   }
 
   /** Runs one helper step of a macro through the same code as desktop_do. */
-  async macroHelper(actor: MacroActor, session: AgentSession, app: string, step: Extract<MacroStep, { kind: "helper" }>): Promise<void> {
+  async macroHelper(actor: MacroActor, session: AgentSession, app: string, step: Extract<MacroStep, { kind: "helper" }>, signal?: AbortSignal): Promise<void> {
     const target: ScopedHelperTarget = {
       prefix: "desktop",
       kind: "desktop",
       look: async (targetId, request) => {
-        const seen = await this.macroObserve(actor, session, targetId, request ?? {});
+        const seen = await this.macroObserve(actor, session, targetId, request ?? {}, signal);
         if (!seen.ok) throw new Error(seen.message);
         return seen.observation;
       },
-      scope: (targetId) => this.macroScope(actor, session, targetId),
-      act: (targetId, stateId, actions) => this.macroAct(actor, session, targetId, stateId, actions),
+      scope: (targetId) => this.macroScope(actor, session, targetId, signal),
+      act: (targetId, stateId, actions) => this.macroAct(actor, session, targetId, stateId, actions, signal),
       check: (targetId) => this.macroCheck(actor, session, targetId),
       actions: () => this.helperActions(),
       noun: "app",
@@ -272,9 +324,9 @@ export class Desktops {
     if (failed !== undefined) throw new Error(failed.problem ?? `The helper couldn't do ${step.do}.`);
   }
 
-  private registerMacro(actor: MacroActor, session: AgentSession): { readonly id: string; readonly name: string } {
+  private registerMacro(actor: MacroActor, session: AgentSession, app: string): { readonly id: string; readonly name: string } {
     this.deps.hub.assertAgentCanAct(session);
-    this.macroSessions.set(session.id, { actor, session });
+    this.macroSessions.set(this.macroKey(session.id, app), { actor, session });
     return { id: session.id, name: session.nickname };
   }
 
@@ -362,14 +414,22 @@ export class Desktops {
     const known = this.known(agent);
     const now = this.deps.now ?? Date.now;
     if (this.turn !== undefined && this.turn.agentId !== agent.id && now() - this.turn.last < IDLE_MS) {
+      if (this.turn.userMacro === true) throw new Error("The user's macro is using the mouse and keyboard. Try again in a moment.");
       throw new Error("Another agent is using the mouse and keyboard. Try again in a minute.");
     }
     const turn = { agentId: agent.id, last: Infinity };
     this.turn = turn;
+    const work = this.host.act(known, { kind: KIND, id: app }, state, actions);
+    this.running = work.then(
+      () => undefined,
+      () => undefined,
+    );
+    const running = this.running;
     try {
-      return await this.host.act(known, { kind: KIND, id: app }, state, actions);
+      return await work;
     } finally {
       turn.last = now();
+      if (this.running === running) this.running = undefined;
       if (this.drawn !== undefined) void this.deps.helper().cursor(this.drawn, undefined, "", agentColor(1)).catch(() => undefined);
       this.drawn = undefined;
     }
@@ -422,11 +482,11 @@ export class Desktops {
         this.host.resume(id);
       }
     }
-    for (const [id, macro] of this.macroSessions) {
-      if (macro.actor.kind === "agent" && !this.deps.hub.hasSession(id)) {
-        this.macroSessions.delete(id);
-        if (this.turn?.agentId === id) this.turn = undefined;
-        void this.host.agentLeft(id);
+    for (const [key, macro] of this.macroSessions) {
+      if (macro.actor.kind === "agent" && !this.deps.hub.hasSession(macro.session.id)) {
+        this.macroSessions.delete(key);
+        if (this.turn?.agentId === macro.session.id) this.turn = undefined;
+        void this.host.agentLeft(macro.session.id);
         for (const app of this.list()) if (app.agentName === macro.session.nickname) this.hide(app.id);
       }
     }
@@ -472,7 +532,7 @@ export class Desktops {
   }
 
   private async draw({ agent, action, step, target }: StepContext): Promise<void> {
-    const session = this.sessionOf(agent.id);
+    const session = this.sessionOf(agent.id, target.id);
     if (session === undefined || step.at === undefined) return;
     const window = (await this.deps.driver.apps()).find(({ id }) => id === target.id)?.windows.find(({ minimized }) => !minimized);
     if (window === undefined) return;
@@ -487,7 +547,12 @@ export class Desktops {
   private log(entry: ActionLogEntry): void {
     this.deps.appendLog(JSON.stringify(entry));
     if (entry.phase === "sending") {
-      const agent = [...this.agents.values(), ...[...this.macroSessions.values()].map(({ session }) => session)].find((other) => other.nickname === entry.agent);
+      const normal = [...this.agents.values()].find((other) => other.nickname === entry.agent);
+      const macro = [...this.macroSessions.entries()]
+        .filter(([key]) => key.endsWith(`\u0000${entry.target}`))
+        .map(([, value]) => value.session)
+        .find((other) => other.nickname === entry.agent);
+      const agent = normal ?? macro;
       if (agent !== undefined) this.sending.set(entry.id, { agent, app: entry.target, action: entry.action });
     }
     if (entry.phase !== "ended") return;

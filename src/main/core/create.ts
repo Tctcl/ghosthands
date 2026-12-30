@@ -1087,7 +1087,6 @@ export function createCore(deps: CoreDeps) {
   desktops?.setMacroTrail(macroTrail);
   browsers?.setWrittenHelpers(() => hub.writtenHelperService());
   desktops?.setWrittenHelpers(() => hub.writtenHelperService());
-  screens.setInputHook((serial, input, display) => hub.noteScreenInput(serial, input, display));
 
   return {
     start, listen, stop,

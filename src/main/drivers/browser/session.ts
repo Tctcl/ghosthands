@@ -231,6 +231,20 @@ const REACHES = `function (hit) {
   return false;
 }`;
 
+/** The nearest thing under a click that can be pressed or filled, from an icon or text inside it up to its control. */
+const PRESSABLE_ANCESTOR = `function () {
+  const SELECTOR = 'button,a[href],input:not([type="hidden"]),select,textarea,summary,[role="button"],[role="link"],[role="textbox"],[role="searchbox"],[role="combobox"],[role="checkbox"],[role="radio"],[role="switch"],[role="slider"],[role="spinbutton"],[role="tab"],[role="menuitem"],[role="menuitemcheckbox"],[role="menuitemradio"],[role="option"],[role="treeitem"],[contenteditable=""],[contenteditable="true"]';
+  let node = this.nodeType === 1 ? this : this.parentElement;
+  while (node) {
+    if (node.matches && node.matches(SELECTOR)) return node;
+    if (node.tagName === 'LABEL' && node.control) return node.control;
+    if (node.isContentEditable) return node;
+    const parent = node.parentElement ?? (node.parentNode && node.parentNode.host ? node.parentNode.host : null);
+    node = parent;
+  }
+  return null;
+}`;
+
 /** The one action that isn't an input event: input can't reach the list that a <select> opens outside the page. */
 const CHOOSE = `function (wanted) {
   if (!(this instanceof HTMLSelectElement)) return { error: "This isn't a simple list. Click it and then the entry." };
@@ -947,26 +961,74 @@ export class BrowserSession implements Session {
     }
   }
 
-  /** What is under a point of the page right now, for the macro recorder. Never waits long. */
+  /** The frame and point inside its viewport where a page point lands, also inside a frame of another site. */
+  private async frameAt(point: Point): Promise<{ readonly frame: FrameInfo; readonly point: Point }> {
+    let frame = this.main();
+    let local = point;
+    for (let depth = 0; depth < 10; depth += 1) {
+      let next: FrameInfo | undefined;
+      for (const child of this.frames.values()) {
+        if (child.parentId !== frame.id) continue;
+        try {
+          const { backendNodeId } = await this.send<{ backendNodeId: number }>("DOM.getFrameOwner", { frameId: child.id }, frame.sessionId);
+          const { model } = await this.send<{ model: { content: readonly number[] } }>("DOM.getBoxModel", { backendNodeId }, frame.sessionId);
+          const xs: number[] = [];
+          const ys: number[] = [];
+          for (let index = 0; index + 1 < model.content.length; index += 2) {
+            const x = model.content[index];
+            const y = model.content[index + 1];
+            if (x !== undefined && y !== undefined) {
+              xs.push(x);
+              ys.push(y);
+            }
+          }
+          if (xs.length === 0 || ys.length === 0) continue;
+          const left = Math.min(...xs);
+          const top = Math.min(...ys);
+          const right = Math.max(...xs);
+          const bottom = Math.max(...ys);
+          if (local.x < left || local.x >= right || local.y < top || local.y >= bottom) continue;
+          if ((await this.hit(frame, local)) !== backendNodeId) continue;
+          next = child;
+          local = { x: local.x - left, y: local.y - top };
+          break;
+        } catch {
+          continue;
+        }
+      }
+      if (next === undefined) break;
+      frame = next;
+    }
+    return { frame, point: local };
+  }
+
+  /** What is under a point of the page right now, for the macro recorder. Goes up to the control that can be pressed. */
   async describeAt(at: Point): Promise<BrowserElementInfo | undefined> {
     try {
       if (this.dialog !== undefined || this.preparing > 0) return undefined;
-      const frame = this.main();
-      const hit = await this.hit(frame, at);
-      const { nodes } = await this.send<{ nodes: readonly AxNode[] }>(
-        "Accessibility.getPartialAXTree",
-        { backendNodeId: hit, fetchRelatives: false },
+      const { frame, point } = await this.frameAt(at);
+      const hit = await this.hit(frame, point);
+      const { object } = await this.send<{ object: { objectId: string } }>("DOM.resolveNode", { backendNodeId: hit }, frame.sessionId);
+      const { result } = await this.send<{ result: { objectId?: string; subtype?: string } }>(
+        "Runtime.callFunctionOn",
+        { functionDeclaration: PRESSABLE_ANCESTOR, objectId: object.objectId, returnByValue: false },
         frame.sessionId,
       );
-      const node = nodes.find((other) => other.backendDOMNodeId === hit) ?? nodes[0];
+      if (result.objectId === undefined || result.subtype === "null") return undefined;
+      const { node: described } = await this.send<{ node: { backendNodeId?: number } }>("DOM.describeNode", { objectId: result.objectId }, frame.sessionId);
+      const backendNodeId = described.backendNodeId;
+      if (backendNodeId === undefined) return undefined;
+      const { nodes } = await this.send<{ nodes: readonly AxNode[] }>(
+        "Accessibility.getPartialAXTree",
+        { backendNodeId, fetchRelatives: false },
+        frame.sessionId,
+      );
+      const node = nodes.find((other) => other.backendDOMNodeId === backendNodeId) ?? nodes[0];
       if (node === undefined) return undefined;
       const { role, name } = describeAx(node);
       if (role === "" && name === "") return undefined;
-      const { node: described } = await this.send<{ node: { attributes?: readonly string[] } }>("DOM.describeNode", { backendNodeId: hit }, frame.sessionId).catch(
-        (): { node: { attributes?: readonly string[] } } => ({ node: {} }),
-      );
-      const attributes = attributesOf(described.attributes ?? []);
-      const secret = FIELDS.has(role) && isSecretField(attributes, name);
+      const key = `${frame.id} ${frame.loaderId} ${backendNodeId}`;
+      const secret = FIELDS.has(role) && (await this.secret(frame, key, backendNodeId, name)) !== undefined;
       return { role, name, ...(secret ? { secret: true as const } : {}) };
     } catch {
       return undefined;
@@ -980,11 +1042,8 @@ export class BrowserSession implements Session {
       if (focused === undefined) return undefined;
       const { role, name } = focused.element;
       if (role === "" && name === "") return undefined;
-      const { node: described } = await this.send<{ node: { attributes?: readonly string[] } }>("DOM.describeNode", { objectId: focused.objectId }, focused.frame.sessionId).catch(
-        (): { node: { attributes?: readonly string[] } } => ({ node: {} }),
-      );
-      const attributes = attributesOf(described.attributes ?? []);
-      const secret = FIELDS.has(role) && isSecretField(attributes, name);
+      const key = `${focused.frame.id} ${focused.frame.loaderId} ${focused.node}`;
+      const secret = FIELDS.has(role) && (await this.secret(focused.frame, key, focused.node, name)) !== undefined;
       return { role, name, ...(secret ? { secret: true as const } : {}) };
     } catch {
       return undefined;
@@ -1946,7 +2005,7 @@ export class BrowserSession implements Session {
   }
 
   /** The element that has the focus, because a key goes there. */
-  private async focused(): Promise<{ readonly element: Element; readonly objectId: string; readonly frame: FrameInfo } | undefined> {
+  private async focused(): Promise<{ readonly element: Element; readonly objectId: string; readonly frame: FrameInfo; readonly node: number } | undefined> {
     let frame = this.main();
     // The focus can be in a frame, and in a frame of that one.
     for (let depth = 0; depth < 10; depth += 1) {
@@ -1967,7 +2026,7 @@ export class BrowserSession implements Session {
       if (node?.backendDOMNodeId === undefined) return undefined;
       const { role, name } = describeAx(node);
       const element: Element = { ref: this.refs.get(`${frame.id} ${frame.loaderId} ${node.backendDOMNodeId}`) ?? 0, role, name };
-      return { element, objectId: result.objectId, frame };
+      return { element, objectId: result.objectId, frame, node: node.backendDOMNodeId };
     }
     return undefined;
   }

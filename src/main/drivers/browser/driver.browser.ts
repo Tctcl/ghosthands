@@ -1,6 +1,6 @@
 import { createSocket } from "node:dgram";
 import { networkInterfaces } from "node:os";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFailed, onTestFinished } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFailed, onTestFinished, vi } from "vitest";
 import { placeOf } from "../../../shared/addresses.js";
 import { browserPage, startTake } from "../../../../scripts/take/take.ts";
 import type { Action, Observation } from "../contract.js";
@@ -457,6 +457,21 @@ describe("the managed browser", () => {
     await go("/show");
     await act({ do: "click", element: ref("Show") });
     expect(JSON.stringify([now, await look()])).not.toContain(SECRET);
+    now = await look();
+    await act({ do: "click", element: ref("Password") });
+    expect(await driver.describeFocused("browser-1")).toMatchObject({ role: "textbox", name: "Password", secret: true });
+  });
+
+  it("describes the control under a point, from a span, image, label, icon or another site's frame", async () => {
+    await go("/pressable");
+    await vi.waitFor(async () => {
+      expect(await driver.describeAt("browser-1", { x: 60, y: 220 })).toEqual({ role: "textbox", name: "Frame field" });
+      expect(await driver.describeAt("browser-1", { x: 60, y: 300 })).toEqual({ role: "textbox", name: "Same field" });
+    }, 8_000);
+    expect(await driver.describeAt("browser-1", { x: 100, y: 20 })).toEqual({ role: "button", name: "Inner button" });
+    expect(await driver.describeAt("browser-1", { x: 100, y: 70 })).toEqual({ role: "link", name: "Image link" });
+    expect(await driver.describeAt("browser-1", { x: 20, y: 115 })).toEqual({ role: "textbox", name: "Field label" });
+    expect(await driver.describeAt("browser-1", { x: 20, y: 170 })).toEqual({ role: "button", name: "Icon save" });
   });
 
   it("waits for text, and searches what a long page leaves out", async () => {
