@@ -284,6 +284,8 @@ export interface CameraModeState {
   readonly webcam?: boolean;
   /** Lenses and settings of the pro camera, or false when it fell back to the plain camera. */
   readonly pro?: CameraProState | false | undefined;
+  /** Present while the camera's video is saved to a file. `since` is the time in milliseconds when that began. */
+  readonly recording?: { readonly since: number } | undefined;
 }
 
 /** What one phone's camera session reports. */

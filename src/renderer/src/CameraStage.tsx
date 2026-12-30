@@ -1,7 +1,7 @@
 import { sanitizeDeviceName, type CameraModeState, type CameraModeInfo } from "../../shared/camera.js";
 import { cameraSource } from "../../shared/media.js";
-import { CameraPreview } from "./CameraPage";
 import { Icon } from "./Icons";
+import { ProCameraPicture } from "./pro-camera/ProCameraOverlay";
 import type { CameraView } from "./useCamera";
 import { formatBitrate } from "./useScreenStats";
 
@@ -20,6 +20,7 @@ export function CameraStage({
   const model = sanitizeDeviceName(state?.deviceName ?? deviceName);
   const stream = camera.stream;
   const info: CameraModeInfo | undefined = camera.info;
+  const facing = state?.cameraFacing ?? "back";
   const micLabel =
     state?.mic === true
       ? audioOnly
@@ -31,12 +32,15 @@ export function CameraStage({
 
   return (
     <div className="camera-scene">
-      <div className="camera-frame">
-        <CameraPreview
-          source={live && state?.serial !== undefined ? cameraSource(state.serial, state.cameraFacing ?? "back") : undefined}
+      <div className={state?.pro === undefined ? "camera-frame" : "camera-frame has-pro"}>
+        <ProCameraPicture
+          source={live && state?.serial !== undefined ? cameraSource(state.serial, facing) : undefined}
           running={live}
           audioOnly={audioOnly}
           problem={stream.status === "error" ? stream.message : undefined}
+          serial={state?.serial}
+          facing={facing}
+          camera={camera}
         />
         <div className="cam-top">
           {running ? (

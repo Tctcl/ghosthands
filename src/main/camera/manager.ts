@@ -142,6 +142,7 @@ export class CameraManager {
   private fallbackPromise: Promise<void> | undefined;
   private parameterSets: { readonly sps: readonly Uint8Array[]; readonly pps: readonly Uint8Array[] } | undefined;
   private recorder: CameraRecorder | undefined;
+  private recordingSince = 0;
   private lastRecordingFiles: readonly string[] = [];
   private changingRestart = false;
   private configDuringChange = false;
@@ -206,6 +207,7 @@ export class CameraManager {
       cameraFacing: facing,
       ...(this.deviceName === undefined ? {} : { deviceName: this.deviceName }),
       ...(pro === undefined ? {} : { pro }),
+      ...(this.recorder?.recording === true ? { recording: { since: this.recordingSince } } : {}),
     };
   }
 
@@ -573,6 +575,8 @@ export class CameraManager {
       ...(parameterSets === undefined ? {} : { parameterSets }),
     });
     this.recorder = recorder;
+    this.recordingSince = Date.now();
+    this.emitState();
     return { folder };
   }
 
@@ -589,6 +593,7 @@ export class CameraManager {
     }
     const files = [...recorder.stop()];
     this.recorder = undefined;
+    this.emitState();
     return { files };
   }
 

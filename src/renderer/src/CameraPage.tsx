@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import type { DeviceListResult } from "../../shared/api.js";
 import {
   AUDIO_BUFFER_OPTIONS,
@@ -21,8 +21,9 @@ import {
   type CameraSource,
 } from "../../shared/camera.js";
 import { displayName, isReady, type Device } from "../../shared/devices.js";
+import { cameraSource } from "../../shared/media.js";
 import { ReportProblemLink } from "./diagnostics/ReportProblemLink";
-import { drawOn, playSource } from "./media/player";
+import { ProCameraPicture } from "./pro-camera/ProCameraOverlay";
 import type { CameraView } from "./useCamera";
 
 const STATUS_TEXT: Readonly<Record<string, string>> = {
@@ -485,10 +486,17 @@ export function CameraPage({
                 {running ? (liveState?.audioOnly === true ? "Audio only" : "Streaming") : "Stopped"}
               </span>
             </header>
-            <CameraPreview
-              source={undefined}
+            <ProCameraPicture
+              source={
+                running && liveState?.audioOnly !== true && (liveState?.serial ?? activeSerial) !== undefined
+                  ? cameraSource(liveState?.serial ?? activeSerial ?? "", liveState?.cameraFacing ?? (source.kind === "facing" ? source.facing : "back"))
+                  : undefined
+              }
               running={running && liveState?.audioOnly !== true}
               audioOnly={audioOnly || liveState?.audioOnly === true}
+              serial={liveState?.serial ?? activeSerial}
+              facing={liveState?.cameraFacing ?? (source.kind === "facing" ? source.facing : "back")}
+              camera={camera}
             />
           </div>
           <BackendCards info={camera.info} cameraName={cameraName} micName={micName} />
@@ -666,51 +674,3 @@ export function DriverChecklist({
   );
 }
 
-/** The live picture of one running camera. */
-export function CameraPreview({
-  source,
-  running,
-  audioOnly,
-  problem,
-}: {
-  source: string | undefined;
-  running: boolean;
-  audioOnly: boolean;
-  /** Why the camera stopped. */
-  problem?: string | undefined;
-}) {
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-  const [showing, setShowing] = useState(false);
-  const [decodeProblem, setDecodeProblem] = useState<string>();
-
-  useEffect(() => {
-    if (source === undefined) return;
-    return playSource(source, {
-      onFrame: (frame) => {
-        drawOn(canvasRef.current, frame);
-        setShowing(true);
-        setDecodeProblem(undefined);
-      },
-      onStop: (message) => {
-        setShowing(false);
-        setDecodeProblem(message);
-      },
-    });
-  }, [source]);
-
-  const showCanvas = running && showing;
-  return (
-    <div className="camera-preview">
-      <canvas ref={canvasRef} className={showCanvas ? "camera-canvas" : "camera-canvas hidden"} />
-      {!showCanvas && (
-        <p className="body muted camera-preview-text">
-          {audioOnly && !running
-            ? "Audio-only mode does not start the camera. Other programs use the virtual microphone."
-            : !running
-              ? "Start the camera to see a live preview."
-              : problem ?? decodeProblem ?? "Connecting to the phone camera."}
-        </p>
-      )}
-    </div>
-  );
-}
