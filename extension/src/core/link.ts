@@ -9,12 +9,12 @@ import {
 import type { StorageArea, TimerApi } from "./browser.js";
 import {
   decryptAesGcm,
-  decodeBytes,
-  fromUtf8,
+  fromHex,
   hmacHex,
   pbkdf2,
   randomHex,
   sameHex,
+  toHex,
   webCrypto,
   type CryptoLike,
 } from "./crypto.js";
@@ -130,7 +130,7 @@ export class Link {
   }
 
   async pair(code: string): Promise<void> {
-    const trimmed = code.trim();
+    const trimmed = code.replaceAll(/[\s-]/g, "").toUpperCase();
     if (trimmed.length === 0) throw new Error("Type the code Ghosthands shows.");
     if (this.secret !== undefined) throw new Error("This browser is already paired. Remove the pairing first to pair again.");
     this.error = undefined;
@@ -365,7 +365,7 @@ export class Link {
     this.mode = "prove";
     this.ownNonce = ownNonce;
     try {
-      const proof = await hmacHex(this.crypto, secret, `extension:${appNonce}:${ownNonce}`);
+      const proof = await hmacHex(this.crypto, fromHex(secret), `extension:${appNonce}:${ownNonce}`);
       if (this.socket !== socket || this.appNonce !== appNonce || this.mode !== "prove") return;
       const message = extensionHandshakeSchema.parse({
         kind: "prove",
@@ -435,7 +435,7 @@ export class Link {
           this.dropSocket(socket, "This browser hasn't been paired yet.");
           return;
         }
-        const expected = await hmacHex(this.crypto, secret, `app:${ownNonce}:${appNonce}`);
+        const expected = await hmacHex(this.crypto, fromHex(secret), `app:${ownNonce}:${appNonce}`);
         if (this.socket !== socket) return;
         if (!sameHex(welcome.proof, expected)) {
           this.dropSocket(socket, "Ghosthands couldn't prove it knows the pairing.");
@@ -464,11 +464,12 @@ export class Link {
       }
       const wrapKey = await pbkdf2(this.crypto, pairCode, `wrap:${pairSalt}`);
       if (this.socket !== socket) return;
-      const iv = decodeBytes(welcome.paired.iv);
-      const ciphertext = decodeBytes(welcome.paired.secret);
+      const iv = fromHex(welcome.paired.iv);
+      const ciphertext = fromHex(welcome.paired.secret);
       const plain = await decryptAesGcm(this.crypto, wrapKey, iv, ciphertext);
       if (this.socket !== socket) return;
-      const secret = fromUtf8(plain);
+      if (plain.length !== 32) throw new Error("The secret has the wrong length.");
+      const secret = toHex(plain);
       const id = welcome.paired.id;
       if (secret.length === 0 || id.length === 0) {
         this.dropSocket(socket, "Ghosthands sent an empty pairing.");

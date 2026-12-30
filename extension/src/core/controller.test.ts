@@ -371,7 +371,7 @@ describe("tab list changes", () => {
 });
 
 describe("restoring and user input", () => {
-  it("restores handed tabs from storage.session after the worker stops", async () => {
+  it("restores the tabs the user handed over after the worker stops, but not the agent's own", async () => {
     const browser = new FakeBrowser();
     const app = new FakeApp();
     browser.local.data.set(SECRET_KEY, app.secret);
@@ -383,12 +383,12 @@ describe("restoring and user input", () => {
     const harness = makeHarness({ browser, app });
     await startConnected(harness);
     await waitFor(() => tabMessages(harness).length > 0);
-    expect(harness.browser.session.data.get(HANDED_IDS_KEY)).toEqual([1, 2]);
-    expect(harness.browser.session.data.get(OPENED_IDS_KEY)).toEqual([2]);
-    expect(lastTabs(harness).map((tab) => tab.tab)).toEqual([1, 2]);
+    expect(harness.browser.session.data.get(HANDED_IDS_KEY)).toEqual([1]);
+    expect(harness.browser.session.data.get(OPENED_IDS_KEY)).toEqual([]);
+    expect(lastTabs(harness).map((tab) => tab.tab)).toEqual([1]);
     expect(harness.browser.badges.get(1)).toBe("on");
-    expect(harness.browser.badges.get(2)).toBe("on");
-    expect(harness.browser.scriptCalls.filter((call) => call.injection.files.includes("content.js")).length).toBeGreaterThanOrEqual(2);
+    expect(harness.browser.badges.get(2)).not.toBe("on");
+    expect(harness.browser.scriptCalls.filter((call) => call.injection.files.includes("content.js")).length).toBeGreaterThanOrEqual(1);
     harness.controller.stop();
   });
 
@@ -422,8 +422,8 @@ describe("restoring and user input", () => {
       kind: "cdp",
       id: 50,
       tab: 1,
-      method: "Runtime.evaluate",
-      params: { expression: "1" },
+      method: "Input.insertText",
+      params: { text: "1" },
     });
     await waitFor(() => harness.browser.debuggerCalls.commands.length > 0 && releaseCommand !== undefined);
     await harness.controller.handleUserInput(1);
@@ -479,7 +479,7 @@ describe("Firefox page requests and agent cursor", () => {
 
     const stale = await sendRequest(harness, { kind: "page", id: 31, tab: 1, ask: { do: "state" } });
     expect(stale.kind).toBe("error");
-    expect(stale.message).toBe("stale");
+    expect(stale).toMatchObject({ message: "gone", stale: true });
 
     const chromeHarness = makeHarness();
     chromeHarness.browser.addTab({ id: 1, url: "https://example.com/", title: "Example", active: true });

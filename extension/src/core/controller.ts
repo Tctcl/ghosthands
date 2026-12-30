@@ -46,10 +46,12 @@ export interface PopupMessage {
 
 export class RequestError extends Error {
   readonly lost: boolean;
-  constructor(message: string, lost = false) {
+  readonly stale: boolean;
+  constructor(message: string, lost = false, stale = false) {
     super(message);
     this.name = "RequestError";
     this.lost = lost;
+    this.stale = stale;
   }
 }
 
@@ -276,6 +278,10 @@ export class Controller {
         }
       }
     }
+    // The agent that opened them is gone, and the user never chose to hand them over.
+    for (const tab of this.opened) {
+      await this.removeHandover(tab, { detach: true, sendDetached: false, ungroup: true, clearCursor: true });
+    }
     const handed = [...this.handed];
     for (const tab of handed) await this.clearCursor(tab);
     this.lastTabsJson = "";
@@ -285,15 +291,16 @@ export class Controller {
 
   private async processRequest(request: ToExtension): Promise<void> {
     const tab = "tab" in request ? request.tab : undefined;
-    const suppress = tab !== undefined;
+    // Input of the debugger looks like the user's own to the page. Nothing else that is asked for does.
+    const suppress = request.kind === "cdp" && request.method.startsWith("Input.");
     if (suppress && tab !== undefined) this.beginBusy(tab);
-    let outcome: { readonly ok: true; readonly result: unknown } | { readonly ok: false; readonly message: string; readonly lost: boolean };
+    let outcome: { readonly ok: true; readonly result: unknown } | { readonly ok: false; readonly message: string; readonly lost: boolean; readonly stale: boolean };
     try {
       const result = await this.dispatch(request);
       outcome = { ok: true, result: result === undefined ? null : result };
     } catch (error) {
       const lost = error instanceof RequestError ? error.lost : false;
-      outcome = { ok: false, message: errorMessage(error), lost };
+      outcome = { ok: false, message: errorMessage(error), lost, stale: error instanceof RequestError && error.stale };
     } finally {
       if (suppress && tab !== undefined) this.endBusy(tab);
     }
@@ -302,6 +309,7 @@ export class Controller {
     } else {
       const message = outcome.message.slice(0, 1_000);
       if (outcome.lost) this.link.send({ kind: "error", id: request.id, message, lost: true });
+      else if (outcome.stale) this.link.send({ kind: "error", id: request.id, message, stale: true });
       else this.link.send({ kind: "error", id: request.id, message });
     }
   }
@@ -320,6 +328,10 @@ export class Controller {
         return this.requestCdp(request.tab, request.method, request.params, request.sessionId);
       case "page":
         return this.requestPage(request.tab, request.ask);
+      case "go":
+        return this.requestGo(request.tab, request.address);
+      case "picture":
+        return this.requestPicture(request.tab);
       case "cursor":
         return this.requestCursor(request.tab, request.at, request.label, request.color);
     }
@@ -433,7 +445,10 @@ export class Controller {
           ? await debuggerApi.sendCommand({ tabId }, method, commandParams)
           : await debuggerApi.sendCommand({ tabId }, method, commandParams, sessionId);
     } catch (error) {
-      throw new RequestError(`The tab couldn't run ${method}: ${errorMessage(error)}`, true);
+      const message = errorMessage(error);
+      // An answer of the protocol is JSON with a code: it certainly didn't run. Everything else means that nobody knows.
+      const definite = /^\{.*"code":-?\d+/.test(message);
+      throw new RequestError(`The tab couldn't run ${method}: ${message}`, !definite);
     }
     return result === undefined ? null : result;
   }
@@ -444,16 +459,43 @@ export class Controller {
     let response: unknown;
     try {
       await this.api.scripting.executeScript({ target: { tabId, allFrames: true }, files: [PAGE_FILE] });
+    } catch (error) {
+      throw new RequestError(`The page can't be read: ${errorMessage(error)}`);
+    }
+    try {
       response = await this.api.tabs.sendMessage(tabId, { ghosthands: ask }, { frameId: 0 });
     } catch (error) {
-      throw new RequestError(`The page script couldn't answer: ${errorMessage(error)}`);
+      // The page may have gone while it acted.
+      throw new RequestError(`The page script didn't answer: ${errorMessage(error)}`, true);
     }
     if (!isRecord(response) || typeof response.ok !== "boolean") {
       throw new RequestError("The page script didn't answer.");
     }
     if (response.ok) return response.result === undefined ? null : response.result;
-    if (response.stale === true) throw new RequestError("stale");
+    if (response.stale === true) throw new RequestError(typeof response.message === "string" ? response.message : "The page changed.", false, true);
     throw new RequestError(typeof response.message === "string" && response.message.length > 0 ? response.message : "The page script failed.");
+  }
+
+  private async requestGo(tabId: number, address: string | undefined): Promise<null> {
+    await this.requireHanded(tabId);
+    if (address === undefined) {
+      await this.api.tabs.goBack(tabId);
+      return null;
+    }
+    const refusal = navigationRefusal(address);
+    if (refusal !== undefined) throw new RequestError(refusal);
+    await this.api.tabs.update(tabId, { url: address });
+    return null;
+  }
+
+  private async requestPicture(tabId: number): Promise<{ readonly jpeg: string }> {
+    await this.requireHanded(tabId);
+    const tab = await this.api.tabs.get(tabId);
+    if (!tab.active) throw new RequestError("This tab isn't visible, so there is no picture.");
+    const data = await this.api.tabs.captureVisibleTab(tab.windowId, { format: "jpeg", quality: 60 });
+    // It takes the picture of whatever tab is in front by then.
+    if (!(await this.api.tabs.get(tabId)).active || !this.handed.has(tabId)) throw new RequestError("Another tab came to the front, so there is no picture.");
+    return { jpeg: data.replace(/^data:image\/jpeg;base64,/, "") };
   }
 
   private async requestCursor(
@@ -553,8 +595,7 @@ export class Controller {
   async handleTabRemoved(tabId: number): Promise<void> {
     await this.ensureLoaded();
     const wasHanded = this.handed.has(tabId);
-    const wasAttached = this.attached.has(tabId);
-    if (wasHanded && wasAttached && !this.ignoredDetach.has(tabId)) {
+    if (wasHanded) {
       this.link.send({ kind: "detached", tab: tabId });
     }
     if (this.handed.delete(tabId)) {
@@ -581,7 +622,7 @@ export class Controller {
     const address = tab.url ?? tab.pendingUrl;
     const refusal = handedTabRefusal(address, this.opened.has(tabId));
     if (refusal !== undefined) {
-      await this.removeHandover(tabId, { detach: true, sendDetached: false, ungroup: true, clearCursor: true });
+      await this.removeHandover(tabId, { detach: true, sendDetached: true, ungroup: true, clearCursor: true });
       await this.voidRefreshTabs(false);
       return;
     }
@@ -629,7 +670,7 @@ export class Controller {
       try {
         const tab = await this.api.tabs.get(tabId);
         const refusal = handedTabRefusal(tab.url ?? tab.pendingUrl, this.opened.has(tabId));
-        if (refusal !== undefined) {
+        if (refusal !== undefined || this.opened.has(tabId)) {
           this.handed.delete(tabId);
           this.opened.delete(tabId);
           changed = true;

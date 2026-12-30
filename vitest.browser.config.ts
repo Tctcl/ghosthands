@@ -4,7 +4,7 @@ import { defineConfig } from "vitest/config";
 export default defineConfig({
   test: {
     globals: false,
-    include: ["src/**/*.browser.ts"],
+    include: ["src/**/*.browser.ts", "extension/**/*.browser.ts"],
     environment: "node",
     testTimeout: 30_000,
     hookTimeout: 40_000,

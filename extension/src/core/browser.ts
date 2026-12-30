@@ -54,6 +54,8 @@ export interface TabsApi {
   create(options: TabCreateOptions): Promise<TabInfo>;
   update(tabId: number, options: TabUpdateOptions): Promise<TabInfo>;
   remove(tabId: number): Promise<void>;
+  goBack(tabId: number): Promise<void>;
+  captureVisibleTab(windowId: number, options: { readonly format: "jpeg"; readonly quality: number }): Promise<string>;
   sendMessage(tabId: number, message: unknown, options?: { readonly frameId?: number }): Promise<unknown>;
   group?(options: TabGroupOptions): Promise<number>;
   ungroup?(tabIds: number | number[]): Promise<void>;

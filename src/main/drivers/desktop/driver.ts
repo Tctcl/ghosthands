@@ -41,7 +41,7 @@ export interface OwnApp {
 /** The apps on this computer's desktop. One target is one running app with all its windows, because a dialog is one too. */
 export class DesktopDriver implements Driver {
   readonly kind = "desktop";
-  readonly capabilities: Capabilities = { actions: ["click", "fill", "press", "scroll", "wait_for"], streams: [], maxTargets: 8 };
+  readonly capabilities: Capabilities = { actions: ["click", "fill", "press", "scroll", "wait_for"], streams: [], maxTargets: 200 };
   private readonly ids = new Map<number, string>();
   private lastId = 0;
 

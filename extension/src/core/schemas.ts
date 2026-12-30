@@ -106,6 +106,8 @@ export const toExtensionSchema: z.ZodType<ToExtension> = z.discriminatedUnion("k
     })
     .strict(),
   z.object({ kind: z.literal("page"), id: requestId, tab, ask: pageAskSchema }).strict(),
+  z.object({ kind: z.literal("go"), id: requestId, tab, address: z.string().max(4_000).optional() }).strict(),
+  z.object({ kind: z.literal("picture"), id: requestId, tab }).strict(),
   z
     .object({
       kind: z.literal("cursor"),

@@ -60,6 +60,8 @@ function createApi(raw: RawExtensionApi): BrowserApi {
     create: async (options) => toTabInfo(await raw.tabs.create(options)),
     update: async (tabId, options) => toTabInfo(await raw.tabs.update(tabId, options)),
     remove: (tabId) => raw.tabs.remove(tabId),
+    goBack: (tabId) => raw.tabs.goBack(tabId),
+    captureVisibleTab: (windowId, options) => raw.tabs.captureVisibleTab(windowId, options),
     sendMessage: (tabId, message, options) =>
       options === undefined ? raw.tabs.sendMessage(tabId, message) : raw.tabs.sendMessage(tabId, message, { frameId: options.frameId }),
   };
@@ -109,11 +111,7 @@ function createApi(raw: RawExtensionApi): BrowserApi {
     debuggerApi = {
       attach: (target, version) => debug.attach(target, version),
       detach: (target) => debug.detach(target),
-      sendCommand: (target, method, params, sessionId) => {
-        if (params === undefined) return debug.sendCommand(target, method);
-        if (sessionId === undefined) return debug.sendCommand(target, method, params);
-        return debug.sendCommand(target, method, params, sessionId);
-      },
+      sendCommand: (target, method, params, sessionId) => debug.sendCommand({ ...target, ...(sessionId === undefined ? {} : { sessionId }) }, method, params),
     };
   }
 
@@ -211,6 +209,8 @@ function isPopupMessage(value: unknown): value is PopupMessage {
 }
 
 const raw = getRawExtension();
+// Content scripts never need the pairing.
+void Promise.resolve(raw.storage.local.setAccessLevel?.({ accessLevel: "TRUSTED_CONTEXTS" })).catch(() => undefined);
 const api = createApi(raw);
 const controller = new Controller({
   api,
@@ -220,7 +220,9 @@ const controller = new Controller({
 });
 
 raw.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  // Only the extension's own pages may hand over tabs. A content script runs next to a website's code.
   if (isPopupMessage(message)) {
+    if (sender.url?.startsWith(raw.runtime.getURL("")) !== true) return undefined;
     handlePopupMessage(controller, message, sendResponse);
     return true;
   }
@@ -254,9 +256,9 @@ raw.windows.onBoundsChanged?.addListener(() => {
 raw.windows.onRemoved?.addListener(() => {
   void controller.handleWindowChanged();
 });
-raw.debugger?.onEvent.addListener((source, method, params, sessionId) => {
+raw.debugger?.onEvent.addListener((source, method, params) => {
   if (typeof source.tabId !== "number") return;
-  void controller.handleDebuggerEvent({ tabId: source.tabId }, method, params, sessionId);
+  void controller.handleDebuggerEvent({ tabId: source.tabId }, method, params, source.sessionId);
 });
 raw.debugger?.onDetach.addListener((source, reason) => {
   if (typeof source.tabId !== "number") return;

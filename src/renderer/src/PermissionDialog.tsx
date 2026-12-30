@@ -60,7 +60,7 @@ export function PermissionDialog({
         </h2>
         <p className="body">{body}</p>
         {prompt.needsUserClick !== true && (
-          <p className="small muted">Always allow remembers this {prompt.site === undefined ? "on this phone " : ""}until you revoke it in Settings under Agents and permissions.</p>
+          <p className="small muted">Always allow remembers this {prompt.site === undefined && prompt.desktopApp === undefined ? "on this phone " : ""}until you revoke it in Settings under Agents and permissions.</p>
         )}
         {hint !== undefined && <p className="small muted">{hint}</p>}
         <div className="dialog-actions">

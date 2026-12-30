@@ -33,25 +33,11 @@ export function fromHex(value: string): Bytes {
   return bytes;
 }
 
-/** Protocol values are hex, but accepting base64 too keeps pairing tolerant of either encoding. */
-export function decodeBytes(value: string): Bytes {
-  if (value.length > 0 && value.length % 2 === 0 && /^[0-9a-fA-F]+$/.test(value)) return fromHex(value);
-  const binary = atob(value);
-  const bytes = new Uint8Array(binary.length);
-  for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index);
-  return bytes;
-}
-
 const encoder = new TextEncoder();
-const decoder = new TextDecoder();
 
 export function utf8(value: string): Bytes {
   const encoded = encoder.encode(value);
   return new Uint8Array(encoded);
-}
-
-export function fromUtf8(bytes: Uint8Array): string {
-  return decoder.decode(bytes);
 }
 
 export function randomHex(crypto: CryptoLike, bytes: number): string {

@@ -222,7 +222,7 @@ export class FakeApp {
 
   constructor(options: FakeAppOptions = {}) {
     this.options = options;
-    this.code = options.code ?? "TEST-CODE";
+    this.code = (options.code ?? "TEST-CODE").replaceAll("-", "");
     this.secret = options.secret ?? randomBytes(32).toString("hex");
     this.id = options.id ?? randomUUID();
   }
@@ -273,14 +273,14 @@ export class FakeApp {
       const nonce = parsed.nonce;
       const proof = parsed.proof;
       if (typeof nonce !== "string" || typeof proof !== "string") return;
-      const expected = createHmac("sha256", this.secret).update(`extension:${appNonce}:${nonce}`).digest("hex");
+      const expected = createHmac("sha256", Buffer.from(this.secret, "hex")).update(`extension:${appNonce}:${nonce}`).digest("hex");
       if (proof !== expected || parsed.id !== this.id) {
         this.refused.push("prove");
         socket.send(JSON.stringify({ kind: "refused", message: "Wrong proof." }));
         socket.close();
         return;
       }
-      const answer = createHmac("sha256", this.secret).update(`app:${nonce}:${appNonce}`).digest("hex");
+      const answer = createHmac("sha256", Buffer.from(this.secret, "hex")).update(`app:${nonce}:${appNonce}`).digest("hex");
       const sent = this.options.sendBadWelcomeProof === true ? "0".repeat(64) : answer;
       socket.send(JSON.stringify({ kind: "welcome", proof: sent }));
       return;
@@ -301,7 +301,7 @@ export class FakeApp {
       const wrapKey = pbkdf2Sync(this.code, `wrap:${salt}`, 600_000, 32, "sha256");
       const iv = randomBytes(12);
       const cipher = createCipheriv("aes-256-gcm", wrapKey, iv);
-      const encrypted = Buffer.concat([cipher.update(this.secret, "utf8"), cipher.final(), cipher.getAuthTag()]);
+      const encrypted = Buffer.concat([cipher.update(Buffer.from(this.secret, "hex")), cipher.final(), cipher.getAuthTag()]);
       const answer = createHmac("sha256", pairKey).update(`app:${nonce}:${appNonce}`).digest("hex");
       const sent = this.options.sendBadWelcomeProof === true ? "0".repeat(64) : answer;
       socket.send(
@@ -398,6 +398,8 @@ export class FakeBrowser {
       create: async (createOptions: TabCreateOptions) => this.createTab(createOptions),
       update: async (tabId, updateOptions: TabUpdateOptions) => this.updateTab(tabId, updateOptions),
       remove: async (tabId) => this.removeTab(tabId),
+      goBack: async () => undefined,
+      captureVisibleTab: async () => "data:image/jpeg;base64,AAAA",
       sendMessage: async (tabId, message, sendOptions) => {
         if (!this.tabsMap.has(tabId)) throw new Error("No tab with id " + tabId);
         this.sentTabMessages.push({ tabId, message, options: sendOptions });

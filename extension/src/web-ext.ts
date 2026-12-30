@@ -8,6 +8,7 @@ export interface RawStorageArea {
   get(keys: string[]): Promise<Record<string, unknown>>;
   set(items: Record<string, unknown>): Promise<void>;
   remove(keys: string[]): Promise<void>;
+  setAccessLevel?(options: unknown): Promise<void>;
 }
 
 export interface RawTab {
@@ -30,6 +31,7 @@ export interface RawWindow {
 }
 
 export interface RawSender {
+  readonly url?: string | undefined;
   readonly tab?: RawTab | undefined;
   readonly frameId?: number | undefined;
 }
@@ -55,6 +57,8 @@ export interface RawAlarm {
 
 export interface RawExtensionApi {
   readonly runtime: {
+    readonly id?: string;
+    getURL(path: string): string;
     readonly onMessage: RawEvent<
       [unknown, RawSender, (response?: unknown) => void]
     >;
@@ -72,6 +76,8 @@ export interface RawExtensionApi {
     create(options: unknown): Promise<RawTab>;
     update(tabId: number, options: unknown): Promise<RawTab>;
     remove(tabId: number): Promise<void>;
+    goBack(tabId: number): Promise<void>;
+    captureVisibleTab(windowId: number, options: unknown): Promise<string>;
     sendMessage(tabId: number, message: unknown, options?: unknown): Promise<unknown>;
     group?(options: unknown): Promise<number>;
     ungroup?(tabIds: number | number[]): Promise<void>;
@@ -107,8 +113,8 @@ export interface RawExtensionApi {
   readonly debugger?: {
     attach(target: { tabId: number }, version: string): Promise<void>;
     detach(target: { tabId: number }): Promise<void>;
-    sendCommand(target: { tabId: number }, method: string, params?: Record<string, unknown>, sessionId?: string): Promise<unknown>;
-    readonly onEvent: RawEvent<[RawDebuggee, string, unknown, string | undefined]>;
+    sendCommand(target: { tabId: number; sessionId?: string }, method: string, params?: Record<string, unknown>): Promise<unknown>;
+    readonly onEvent: RawEvent<[RawDebuggee & { readonly sessionId?: string }, string, unknown]>;
     readonly onDetach: RawEvent<[RawDebuggee, string]>;
   };
 }
@@ -120,7 +126,8 @@ interface ExtensionGlobals {
 
 export function getRawExtension(): RawExtensionApi {
   const globals = globalThis as unknown as ExtensionGlobals;
-  const raw = globals.browser ?? globals.chrome;
+  // A page can put an element with the id "browser" there, which a content script would find.
+  const raw = [globals.browser, globals.chrome].find((api) => typeof api?.runtime?.id === "string");
   if (raw === undefined) throw new Error("Browser extension APIs are not available on this page.");
   return raw;
 }
