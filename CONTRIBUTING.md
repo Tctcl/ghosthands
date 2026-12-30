@@ -32,8 +32,9 @@ staged file is Markdown (`.md`), in which case it skips them. CI runs all four
 gates on every pull request.
 
 `pnpm test:browser` runs the browser driver against a real Chrome, Edge or
-Chromium on your computer. Run it when you change `src/main/drivers`. It isn't
-part of the hook or CI. `GHOSTHANDS_BROWSER_PATH` picks the browser.
+Chromium on your computer. Run it when you change `src/main/drivers`. CI runs
+it on windows-latest with the installed Chrome; it isn't part of the hook.
+`GHOSTHANDS_BROWSER_PATH` picks the browser.
 
 [bench/browser](bench/browser/README.md) compares the browser driver with
 Playwright MCP.
