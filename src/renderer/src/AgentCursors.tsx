@@ -3,7 +3,7 @@ import type { AgentAction, ConnectedAgent } from "../../shared/agents.js";
 import { DEFAULT_CURSOR_LOOK, type CursorLook } from "../../shared/cursors.js";
 import { MAIN_DISPLAY } from "../../shared/screen.js";
 import { CursorMark } from "./CursorMark";
-import { placeCursor, type CursorBounds } from "./cursorPlacement";
+import { CURSOR_LABEL_MS, placeCursor, type CursorBounds } from "./cursorPlacement";
 import { parseTranslate, planMove } from "./cursorMotion";
 import "./agentcontrols/agentcontrols.css";
 
@@ -206,6 +206,13 @@ function Cursor({
   const drawnSeq = useRef<number>(undefined);
   const labelText = `${cursor.agentName}${paused ? " · paused" : ""}${cursor.label === undefined ? "" : ` · ${cursor.label}`}`;
   const [labelSize, setLabelSize] = useState({ width: 0, height: 18 });
+  const labelKey = `${cursor.seq}|${cursor.agentName}|${paused ? "paused" : "active"}`;
+  const [labelHiddenFor, setLabelHiddenFor] = useState<string>();
+  const labelVisible = labelHiddenFor !== labelKey;
+  useEffect(() => {
+    const timer = setTimeout(() => setLabelHiddenFor(labelKey), CURSOR_LABEL_MS);
+    return () => clearTimeout(timer);
+  }, [labelKey]);
   useLayoutEffect(() => {
     const label = labelRef.current;
     if (label === null) return;
@@ -278,7 +285,7 @@ function Cursor({
       )}
       <div
         ref={elementRef}
-        className={`agent-cursor${paused ? " agent-cursor-paused" : ""}${labelSide === "left" ? " label-left" : ""}`}
+        className={`agent-cursor${paused ? " agent-cursor-paused" : ""}${labelSide === "left" ? " label-left" : ""}${labelVisible ? "" : " label-hidden"}`}
       >
         <span ref={bodyRef} className="agent-cursor-body">
           <CursorMark slot={slot} look={look} />

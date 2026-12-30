@@ -256,6 +256,8 @@ function usePhonePanel(props: SurfaceProps): SurfacePanel {
 export const phoneSurface: Surface = {
   kinds: ["display", "virtual"],
   size: (screen) => (screen.kind === "virtual" ? { w: 2, h: 1 } : { w: 1, h: 2 }),
+  // Phone screens are upright. Virtual screens are wide.
+  pictureAspect: (screen) => (screen.kind === "virtual" ? 16 / 9 : 9 / 19.5),
   saved: true,
   doctorTarget: (screen, device) =>
     device !== undefined && isReady(device) ? { kind: "android", id: screen.deviceKey } : undefined,

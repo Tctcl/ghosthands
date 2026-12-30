@@ -11,6 +11,7 @@ import {
   movePanel,
   nextPanelSelection,
   panelContentAspect,
+  panelFillRatio,
   parseRoomLayout,
   preferredPanelSize,
   rectsOverlap,
@@ -192,20 +193,22 @@ describe("auto placement", () => {
     layout = addPanel(layout, SWITCH_2);
     expect(layout.panels).toHaveLength(3);
     expect(noOverlap(layout.panels)).toBe(true);
-    const added = layout.panels[2];
+    const added = layout.panels.find((item) => item.screen.id === SWITCH_2.id);
     expect(added?.screen.id).toBe(SWITCH_2.id);
-    // The original 2 x 2 auto panel gave up a column so the new panel could keep its size.
-    expect(layout.panels.find((item) => item.id === "auto")?.rect.w).toBeLessThan(2);
+    // The finer grid gives every panel its preferred shape instead of squashing one.
+    expect(layout.panels.find((item) => item.id === "auto")?.rect).toEqual({ x: 1, y: 0, w: 2, h: 2 });
+    expect(layout.grid.cols * layout.grid.rows).toBeGreaterThanOrEqual(10);
   });
 });
 
 describe("a full canvas", () => {
-  it("shrinks a panel the user stretched over everything, so a new screen is never hidden", () => {
+  it("uses a finer grid instead of squashing a new screen when the pinned panel fills the grid", () => {
     const full = layoutOf({ cols: 4, rows: 3 }, [panel("panel-1", PIXEL, 0, 0, 4, 3, true)]);
     const next = addPanel(full, SWITCH);
     expect(next.panels.map((item) => item.screen.id)).toEqual([PIXEL.id, SWITCH.id]);
     expect(next.selectedId).toBe(next.panels[1]?.id);
-    expect(next.grid).toEqual(full.grid);
+    expect(next.grid.cols * next.grid.rows).toBeGreaterThan(full.grid.cols * full.grid.rows);
+    expect(next.panels.find((item) => item.id === "panel-1")?.rect).toEqual({ x: 0, y: 0, w: 4, h: 3 });
     expect(noOverlap(next.panels)).toBe(true);
   });
 
@@ -286,12 +289,14 @@ describe("grid size changes", () => {
     expect(next.grid).toEqual({ cols: 6, rows: 4 });
     expect(next.selectedId).toBe("pinned");
     expect(next.panels.find((item) => item.id === "pinned")?.rect).toEqual({ x: 3, y: 2, w: 1, h: 1 });
-    // The auto panel prefers 2 x 2 for a Switch and reflows to the first free area.
-    expect(next.panels.find((item) => item.id === "auto")?.rect).toEqual({ x: 0, y: 0, w: 2, h: 2 });
+    // The auto panel now has the room for a fuller picture.
+    const moved = next.panels.find((item) => item.id === "auto");
+    expect(moved?.rect.w).toBeGreaterThanOrEqual(2);
+    expect(moved?.rect.h).toBeGreaterThanOrEqual(2);
     expect(noOverlap(next.panels)).toBe(true);
   });
 
-  it("clamps pinned panels and refits auto panels when the grid shrinks", () => {
+  it("clamps pinned panels and refits auto panels, with a finer grid when needed", () => {
     const pinned = panel("pinned", PIXEL, 3, 2, 2, 1, true);
     const auto = panel("auto", PIXEL_BACK, 0, 0, 1, 2, false);
     const layout = layoutOf({ cols: 4, rows: 3 }, [pinned, auto]);
@@ -299,9 +304,10 @@ describe("grid size changes", () => {
     expect(next.panels).toHaveLength(2);
     expect(noOverlap(next.panels)).toBe(true);
     for (const item of next.panels) {
-      expect(item.rect.x + item.rect.w).toBeLessThanOrEqual(2);
-      expect(item.rect.y + item.rect.h).toBeLessThanOrEqual(2);
+      expect(item.rect.x + item.rect.w).toBeLessThanOrEqual(next.grid.cols);
+      expect(item.rect.y + item.rect.h).toBeLessThanOrEqual(next.grid.rows);
     }
+    expect(panelFillRatio(PIXEL_BACK, next.panels.find((item) => item.id === "auto")?.rect ?? { x: 0, y: 0, w: 1, h: 2 }, next.grid)).toBeGreaterThanOrEqual(0.6);
   });
 
   it("ignores an unchanged grid size", () => {
@@ -355,6 +361,104 @@ describe("selection, removal and source changes", () => {
     expect(nextPanelSelection(fromB, "left")).toBe("a");
     expect(nextPanelSelection(layoutOf(layout.grid, layout.panels), "right")).toBe("a");
     expect(nextPanelSelection(layoutOf(layout.grid, []), "right")).toBeUndefined();
+  });
+});
+
+describe("automatic layout of panels nobody moved", () => {
+  const BROWSER_1 = browserScreenRef({ id: "browser-1", name: "Browser 1" });
+  const BROWSER_2 = browserScreenRef({ id: "browser-2", name: "Browser 2" });
+  const BROWSER_3 = browserScreenRef({ id: "browser-3", name: "Browser 3" });
+  const BROWSER_4 = browserScreenRef({ id: "browser-4", name: "Browser 4" });
+  const APP = appScreenRef({ id: "app-1", name: "Notes" });
+  const options = { area: { width: 872, height: 667 }, gapX: 16, gapY: 16 };
+  const small = { area: { width: 608, height: 546 }, gapX: 16, gapY: 16 };
+
+  function fills(layout: RoomLayout, config = options): number[] {
+    return layout.panels.map((panel) => panelFillRatio(panel.screen, panel.rect, layout.grid, config));
+  }
+
+  function expectGood(layout: RoomLayout, config = options): void {
+    expect(noOverlap(layout.panels)).toBe(true);
+    expect(fills(layout, config).every((fill) => fill >= 0.6)).toBe(true);
+  }
+
+  function addBrowsers(count: number, config = options): RoomLayout {
+    const refs = [BROWSER_1, BROWSER_2, BROWSER_3, BROWSER_4];
+    let layout = DEFAULT_ROOM_LAYOUT;
+    for (let index = 0; index < count; index++) {
+      layout = addPanel(layout, refs[index] ?? BROWSER_1, undefined, config);
+    }
+    return layout;
+  }
+
+  it("keeps one browser wide and well filled", () => {
+    const one = addBrowsers(1);
+    expect(one.panels[0]?.rect).toEqual({ x: 0, y: 0, w: 3, h: 2 });
+    expectGood(one);
+  });
+
+  it("lays out 1, 2, 3 and 4 browsers together without a sliver", () => {
+    for (const count of [1, 2, 3, 4]) {
+      const layout = addBrowsers(count);
+      expect(layout.panels).toHaveLength(count);
+      expectGood(layout);
+    }
+  });
+
+  it("grows the grid when two or more browsers share the canvas", () => {
+    for (const count of [2, 3, 4]) {
+      const layout = addBrowsers(count);
+      expect(layout.grid.cols * layout.grid.rows).toBeGreaterThan(DEFAULT_GRID.cols * DEFAULT_GRID.rows);
+    }
+  });
+
+  it("keeps a browser and a phone both full", () => {
+    let layout = addPanel(DEFAULT_ROOM_LAYOUT, BROWSER_1, undefined, options);
+    layout = addPanel(layout, PIXEL, undefined, options);
+    expectGood(layout);
+    const browser = layout.panels.find((panel) => panel.screen.id === BROWSER_1.id);
+    const phone = layout.panels.find((panel) => panel.screen.id === PIXEL.id);
+    expect((browser?.rect.w ?? 0) > (browser?.rect.h ?? 0)).toBe(true);
+    expect((phone?.rect.h ?? 0) > (phone?.rect.w ?? 0)).toBe(true);
+  });
+
+  it("keeps two phones and a browser full and in order", () => {
+    let layout = addPanel(DEFAULT_ROOM_LAYOUT, PIXEL, undefined, options);
+    layout = addPanel(layout, PIXEL_BACK, undefined, options);
+    layout = addPanel(layout, BROWSER_1, undefined, options);
+    expectGood(layout);
+    expect(layout.panels.map((panel) => panel.screen.id)).toEqual([PIXEL.id, PIXEL_BACK.id, BROWSER_1.id]);
+    const keys = layout.panels.map((panel) => panel.rect.y * layout.grid.cols + panel.rect.x);
+    expect(keys).toEqual([...keys].toSorted((a, b) => a - b));
+  });
+
+  it("expands the first browser again when the second closes", () => {
+    let layout = addBrowsers(2);
+    const second = layout.panels.find((panel) => panel.screen.id === BROWSER_2.id);
+    expect(second).toBeDefined();
+    layout = removePanel(layout, second?.id ?? "", options);
+    expect(layout.panels).toHaveLength(1);
+    expectGood(layout);
+    const browser = layout.panels[0];
+    expect(browser?.rect.w).toBeGreaterThanOrEqual(3);
+    expect(browser?.rect.h).toBeGreaterThanOrEqual(2);
+  });
+
+  it("leaves a pinned panel exactly where it is while the others arrange around it", () => {
+    const pinned = panel("pinned", PIXEL, 1, 0, 1, 2, true);
+    let layout = layoutOf(DEFAULT_GRID, [pinned], "pinned");
+    layout = addPanel(layout, BROWSER_1, undefined, options);
+    layout = addPanel(layout, BROWSER_2, undefined, options);
+    expect(layout.panels.find((panel) => panel.id === "pinned")?.rect).toEqual({ x: 1, y: 0, w: 1, h: 2 });
+    expectGood(layout);
+  });
+
+  it("also arranges well in a small window", () => {
+    let layout = addPanel(DEFAULT_ROOM_LAYOUT, BROWSER_1, undefined, small);
+    layout = addPanel(layout, BROWSER_2, undefined, small);
+    layout = addPanel(layout, APP, undefined, small);
+    expect(layout.panels).toHaveLength(3);
+    expectGood(layout, small);
   });
 });
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { placeCursor } from "./cursorPlacement";
+import { CURSOR_LABEL_MS, placeCursor } from "./cursorPlacement";
 
 const bounds = { width: 400, height: 300 };
 const label = { width: 80, height: 18 };
@@ -44,5 +44,9 @@ describe("placing an agent cursor inside a panel", () => {
     expect(placed.labelSide).toBe("left");
     expect(placed.left - 11 - placed.labelMaxWidth).toBeGreaterThanOrEqual(0);
     expect(placed.left + 17).toBeLessThanOrEqual(narrow.width);
+  });
+
+  it("keeps a cursor label for one and a half seconds", () => {
+    expect(CURSOR_LABEL_MS).toBe(1500);
   });
 });

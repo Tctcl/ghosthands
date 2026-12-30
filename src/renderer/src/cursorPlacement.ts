@@ -36,6 +36,9 @@ const LABEL_RIGHT_OFFSET = MARK_RIGHT_LIMIT + LABEL_GAP;
 const LABEL_LEFT_OFFSET = -MARK_LEFT + LABEL_GAP;
 const LABEL_CLEARANCE = 28;
 
+/** How long a cursor keeps its name label after it appears or acts, before only the cursor stays. */
+export const CURSOR_LABEL_MS = 1500;
+
 function clamp(value: number, min: number, max: number): number {
   if (max < min) return min;
   return Math.min(max, Math.max(min, value));

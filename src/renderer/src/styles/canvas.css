@@ -169,8 +169,8 @@
   color: var(--lantern);
 }
 .panel-title {
-  flex: none;
-  max-width: 42%;
+  flex: 0 1 auto;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1141,19 +1141,90 @@ button.pop-row:hover {
   color: var(--muted);
 }
 
+/* Header priorities: name, state and close stay; less important things go first. */
+.canvas-panel.head-compact .panel-active-icons,
+.canvas-panel.head-compact .panel-subtitle,
+.canvas-panel.head-compact .panel-control-chip,
+.canvas-panel.head-compact .panel-share-chip,
+.canvas-panel.head-compact .panel-doctor-chip,
+.canvas-panel.head-compact .panel-source-toggles {
+  display: none;
+}
+
+.canvas-panel.head-narrow .panel-active-icons,
+.canvas-panel.head-narrow .panel-subtitle,
+.canvas-panel.head-narrow .panel-control-chip,
+.canvas-panel.head-narrow .panel-share-chip,
+.canvas-panel.head-narrow .panel-doctor-chip,
+.canvas-panel.head-narrow .panel-controls {
+  display: none;
+}
+
+.canvas-panel.head-minimal .panel-device-icon {
+  display: none;
+}
+
+.canvas-panel.head-minimal .panel-head {
+  gap: var(--space-1);
+  padding: 6px 6px 4px 8px;
+}
+
+.canvas-panel.head-minimal .panel-status {
+  padding: 0 6px;
+}
+
+.canvas-panel.head-narrow .panel-grab,
+.canvas-panel.head-minimal .panel-grab {
+  overflow: hidden;
+}
+
+.canvas-panel .panel-close-ctl {
+  margin-left: 2px;
+  color: var(--muted);
+  opacity: 0.85;
+}
+
+.canvas-panel:hover .panel-close-ctl,
+.canvas-panel.is-selected .panel-close-ctl {
+  color: var(--ink);
+  opacity: 1;
+}
+
 /* ---- Small panels ---- */
 
 .canvas-panel.is-small .panel-subtitle,
 .canvas-panel.is-small .panel-share-chip,
-.canvas-panel.is-small .panel-status,
 .canvas-panel.is-small .panel-control-chip {
   display: none;
 }
+.canvas-panel.is-small .canvas-camera-view {
+  padding: var(--space-1);
+}
+.canvas-panel.is-small .canvas-camera-view .cam-top .chip:not(:first-child),
+.canvas-panel.is-small .canvas-camera-view .cam-bottom,
+.canvas-panel.is-small .canvas-camera-view .cam-off-icon,
+.canvas-panel.is-small .canvas-camera-view .cam-off span:last-child {
+  display: none;
+}
+.canvas-panel.is-small .canvas-camera-view .cam-off {
+  gap: var(--space-1);
+  padding: var(--space-2);
+}
+.canvas-panel.is-small .canvas-camera-view .cam-off strong {
+  font-size: 12px;
+}
 .canvas-panel.is-small .panel-title {
-  max-width: 58%;
+  max-width: none;
 }
 .canvas-panel.is-small .panel-head {
   padding-left: 24px;
+}
+.canvas-panel.head-minimal .panel-head {
+  gap: var(--space-1);
+  padding: 6px 6px 4px 20px;
+}
+.canvas-panel.head-narrow .panel-head {
+  padding-left: 20px;
 }
 
 /* ---- Motion ---- */

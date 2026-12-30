@@ -17,6 +17,8 @@ export interface Surface {
   readonly size: (screen: ScreenRef) => { readonly w: number; readonly h: number };
   /** The content width divided by height the panel keeps when resized, for a panel with a picture. */
   readonly contentAspect?: (screen: ScreenRef) => number | undefined;
+  /** The picture's own width divided by height, for panels that hold a picture. */
+  readonly pictureAspect?: (screen: ScreenRef) => number | undefined;
   /** The fixed height above the picture (header, tabs or note) that the aspect leaves out. */
   readonly chromeHeight?: (screen: ScreenRef) => number;
   /** Kept when Ghosthands restarts. Browsers and apps belong to an agent's session, so they aren't. */
@@ -38,9 +40,11 @@ export interface SurfaceProps {
 }
 
 export interface SurfacePanel {
-  /** Such as "Pixel 7 Pro", "Browser 1", "notepad". */
+  /** Such as "Pixel 7 Pro", "wikipedia.org" or "notepad". */
   readonly title: string;
-  /** Such as "virtual display", the website, or the title of the app's window. */
+  /** The full name in a tooltip, such as "Browser 1 · wikipedia.org". */
+  readonly titleTooltip?: string;
+  /** Such as "virtual display", "In your Chrome", or the title of the app's window. */
   readonly subtitle?: string;
   readonly icon: ReactNode;
   /** The user's own colour for it. */

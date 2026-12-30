@@ -145,6 +145,7 @@ function useCameraPanel(props: SurfaceProps): SurfacePanel {
 export const cameraSurface: Surface = {
   kinds: ["front-cam", "back-cam", "dual-front-cam", "dual-back-cam"],
   size: () => ({ w: 1, h: 2 }),
+  pictureAspect: () => 9 / 19.5,
   saved: true,
   doctorTarget: (screen, device) =>
     device !== undefined && isReady(device) ? { kind: "android", id: screen.deviceKey } : undefined,
