@@ -1005,6 +1005,7 @@ export function createCore(deps: CoreDeps) {
         mkdirSync(logDir, { recursive: true });
         appendFileSync(logFile, `${line}\n`, "utf8");
       },
+      draw: (action) => pane.agents({ kind: "action", action }),
       emit: (event) => pane.apps(event),
     });
   }

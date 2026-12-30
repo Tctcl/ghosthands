@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import type { BrowserTab, OpenBrowser, PageDialog } from "../../../../shared/browsers.js";
 import type { BrowserKind } from "../../../../shared/extension-protocol.js";
 import { AgentCursors } from "../../AgentCursors";
@@ -18,7 +18,10 @@ export function ownBrowserName(kind: BrowserKind): string {
   return OWN_BROWSER_NAMES[kind];
 }
 
-const watchBrowser = (id: string, shown: boolean): Promise<void> => window.ghosthands.browserWatch(id, shown);
+export const watchBrowser = (id: string, shown: boolean): Promise<void> => window.ghosthands.browserWatch(id, shown);
+
+/** What the page panel says before its first picture. */
+export const BROWSER_WAITING = "Waiting for the page.";
 
 /** Every browser open right now, so panel names and tab rows stay current. */
 function useOpenBrowsers(): readonly OpenBrowser[] {
@@ -154,6 +157,41 @@ export function visibleTabs(browser: Pick<OpenBrowser, "tabs">): readonly Browse
   return browser.tabs !== undefined && browser.tabs.length > 1 ? browser.tabs : [];
 }
 
+/** The page picture, its agent cursors and whether a window sees it. Input and overlays go inside. */
+export function BrowserPicture({
+  id,
+  canvasRef,
+  frameRef,
+  onPicture,
+  children,
+}: {
+  readonly id: string;
+  readonly canvasRef: RefObject<HTMLCanvasElement | null>;
+  readonly frameRef: RefObject<HTMLDivElement | null>;
+  readonly onPicture?: () => void;
+  readonly children?: ReactNode;
+}) {
+  const subscribe = useCallback(
+    (onPictureData: (data: Uint8Array) => void) =>
+      window.ghosthands.onBrowsersEvent((event) => {
+        if (event.kind === "picture" && event.id === id) onPictureData(event.data);
+      }),
+    [id],
+  );
+  useSeenWatch(frameRef, id, watchBrowser);
+  return (
+    <PictureStage
+      canvasRef={canvasRef}
+      frameRef={frameRef}
+      subscribe={subscribe}
+      {...(onPicture === undefined ? {} : { onPicture })}
+    >
+      <AgentCursors serial={id} canvasRef={canvasRef} />
+      {children}
+    </PictureStage>
+  );
+}
+
 function PageBrowserBody({ browser }: { browser: OpenBrowser }) {
   const { id, yours, dialog } = browser;
   const label = browserLabel(browser, [browser]);
@@ -161,30 +199,21 @@ function PageBrowserBody({ browser }: { browser: OpenBrowser }) {
   const pageRef = useRef<HTMLDivElement>(null);
   const [hasPicture, setHasPicture] = useState(false);
   const tabs = visibleTabs(browser);
-  const subscribe = useCallback(
-    (onPicture: (data: Uint8Array) => void) =>
-      window.ghosthands.onBrowsersEvent((event) => {
-        if (event.kind === "picture" && event.id === id) onPicture(event.data);
-      }),
-    [id],
-  );
-  useSeenWatch(pageRef, id, watchBrowser);
 
   return (
     <div className="browser-surface">
       {tabs.length > 0 && <BrowserTabs id={id} name={label.display} tabs={tabs} />}
-      <PictureStage canvasRef={canvasRef} frameRef={pageRef} subscribe={subscribe} onPicture={() => setHasPicture(true)}>
+      <BrowserPicture id={id} canvasRef={canvasRef} frameRef={pageRef} onPicture={() => setHasPicture(true)}>
         <PageInput id={id} name={label.display} canvasRef={canvasRef} />
-        <AgentCursors serial={id} canvasRef={canvasRef} />
         {!hasPicture && (
           <div className="surface-message picture-message">
-            <p className="small muted">Waiting for the page.</p>
+            <p className="small muted">{BROWSER_WAITING}</p>
           </div>
         )}
         {dialog !== undefined && (
           <PageDialogCard key={dialog.id} id={id} dialog={dialog} waiting={yours === undefined ? browser.agentName : undefined} />
         )}
-      </PictureStage>
+      </BrowserPicture>
     </div>
   );
 }

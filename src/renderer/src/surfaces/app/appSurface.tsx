@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import type { OpenApp } from "../../../../shared/desktops.js";
+import { AgentCursors } from "../../AgentCursors";
 import { kindIcon } from "../../deviceKind";
 import { Icon } from "../../Icons";
 import type { Surface, SurfacePanel, SurfaceProps } from "../contract";
@@ -15,7 +16,7 @@ const STALE_MS = 1500;
 const APP_NOTE = "Use the app itself. The agent lets go when you do.";
 const APP_CLOSING = "The agent stops here. The app stays open.";
 
-const watchApp = (id: string, shown: boolean): Promise<void> => window.ghosthands.appWatch(id, shown);
+export const watchApp = (id: string, shown: boolean): Promise<void> => window.ghosthands.appWatch(id, shown);
 
 /** The plain message before the first picture, or while the app's window is minimised. */
 export function appPlaceholder(hasPicture: boolean, stale: boolean): string | undefined {
@@ -53,7 +54,8 @@ function useOpenApp(id: string): OpenApp | undefined {
   return app;
 }
 
-function AppBody({ app }: { app: OpenApp }) {
+/** An app's picture, its agent cursors, its waiting or minimised message, and whether a window sees it. */
+export function AppPicture({ id }: { readonly id: string }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const frameRef = useRef<HTMLDivElement>(null);
   const [hasPicture, setHasPicture] = useState(false);
@@ -62,9 +64,9 @@ function AppBody({ app }: { app: OpenApp }) {
   const subscribe = useCallback(
     (onPicture: (data: Uint8Array) => void) =>
       window.ghosthands.onAppsEvent((event) => {
-        if (event.kind === "picture" && event.id === app.id) onPicture(event.data);
+        if (event.kind === "picture" && event.id === id) onPicture(event.data);
       }),
-    [app.id],
+    [id],
   );
   const onPicture = useCallback(() => {
     lastPicture.current = Date.now();
@@ -80,18 +82,25 @@ function AppBody({ app }: { app: OpenApp }) {
     return () => clearInterval(timer);
   }, []);
 
-  useSeenWatch(frameRef, app.id, watchApp);
+  useSeenWatch(frameRef, id, watchApp);
 
   const message = appPlaceholder(hasPicture, stale);
   return (
+    <PictureStage canvasRef={canvasRef} frameRef={frameRef} subscribe={subscribe} onPicture={onPicture}>
+      <AgentCursors serial={id} canvasRef={canvasRef} />
+      {message !== undefined && (
+        <div className="surface-message picture-message">
+          <p className="small muted">{message}</p>
+        </div>
+      )}
+    </PictureStage>
+  );
+}
+
+function AppBody({ app }: { app: OpenApp }) {
+  return (
     <div className="app-surface">
-      <PictureStage canvasRef={canvasRef} frameRef={frameRef} subscribe={subscribe} onPicture={onPicture}>
-        {message !== undefined && (
-          <div className="surface-message picture-message">
-            <p className="small muted">{message}</p>
-          </div>
-        )}
-      </PictureStage>
+      <AppPicture id={app.id} />
       <p className="small muted app-note">{APP_NOTE}</p>
     </div>
   );

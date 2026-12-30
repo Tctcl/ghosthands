@@ -3120,6 +3120,8 @@ select:not([multiple]) {
   -webkit-app-region: no-drag;
 }
 .live-name {
+  flex: 1 1 auto;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -3130,7 +3132,31 @@ select:not([multiple]) {
   flex: 1;
   align-items: center;
   justify-content: center;
+  min-width: 0;
   min-height: 0;
+  padding: var(--space-2);
+  overflow: hidden;
+}
+.live-device {
+  display: flex;
+  flex: 1 1 auto;
+  align-self: stretch;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+}
+.live-message-text {
+  flex: 1 1 auto;
+  max-width: 100%;
+  margin: 0;
+  padding: var(--space-4);
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+.live-device > .live-message-text {
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 .live-stage .screen {
   width: 100%;
@@ -3143,10 +3169,21 @@ select:not([multiple]) {
 .live-stage .nav-keys {
   display: none;
 }
+.live-stage .picture-area {
+  background: transparent;
+}
+.live-stage .picture-frame {
+  background: var(--ground);
+  box-shadow: 0 0 0 1px var(--line);
+}
+.live-stage .picture-message {
+  background: transparent;
+}
 .live-foot {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
+  min-width: 0;
   padding: var(--space-3);
 }
 .live-now {
@@ -3158,8 +3195,13 @@ select:not([multiple]) {
 }
 .live-now .code {
   flex: none;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .live-now span:last-child {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -3167,6 +3209,7 @@ select:not([multiple]) {
 .live-actions {
   display: flex;
   gap: var(--space-2);
+  min-width: 0;
 }
 .live-actions .btn {
   flex: 1;
