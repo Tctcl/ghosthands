@@ -460,6 +460,14 @@ public final class ProCameraTests {
     check(!CaptureMath.keepsUp(33_333_333, 60), "a 33 ms photo output is too slow at 60 fps");
     check(CaptureMath.keepsUp(16_666_667, 60), "a 17 ms photo output is fine at 60 fps");
     check(CaptureMath.keepsUp(0, 60), "an unknown time doesn't stop photos while filming");
+    check(!CaptureMath.photoFitsVideo(true, 0, 30), "a full-resolution photo never shares the video session");
+    check(CaptureMath.photoFitsVideo(false, 33_333_333, 30), "a normal photo shares the video session");
+    check(!CaptureMath.photoFitsVideo(false, 33_333_333, 60), "a slow photo output gets its own session");
+    check(CaptureMath.photoInMaxResolution(true, false, false, true), "a plain photo uses the full resolution");
+    check(!CaptureMath.photoInMaxResolution(true, true, false, true), "flash and automatic brackets need metering");
+    check(!CaptureMath.photoInMaxResolution(true, false, true, true), "a refused full resolution isn't tried again");
+    check(CaptureMath.photoInMaxResolution(true, true, true, false), "without a normal size only the full resolution is left");
+    check(!CaptureMath.photoInMaxResolution(false, false, false, true), "a normal lens needs no full resolution");
   }
 
   private static void testBitrateControl() {

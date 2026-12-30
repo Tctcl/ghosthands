@@ -225,7 +225,8 @@ function ProCameraOverlayContent({
 
   const focusPosition =
     focusFrame === undefined || pictureRect === undefined ? undefined : pointInRect(pictureRect, focusFrame.point);
-  const errors = [control.changeError, control.photoError, control.recordError].filter(
+  // The open settings show their own error.
+  const errors = [panelOpen ? undefined : control.changeError, control.photoError, control.recordError].filter(
     (entry): entry is string => entry !== undefined,
   );
 

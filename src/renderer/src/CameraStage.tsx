@@ -9,9 +9,12 @@ import { formatBitrate } from "./useScreenStats";
 export function CameraStage({
   camera,
   deviceName,
+  inPanel = false,
 }: {
   camera: CameraView;
   deviceName: string;
+  /** The panel's title already says which camera is live. */
+  inPanel?: boolean;
 }) {
   const state: CameraModeState | undefined = camera.state;
   const running = state?.running === true;
@@ -43,7 +46,7 @@ export function CameraStage({
           camera={camera}
         />
         <div className="cam-top">
-          {running ? (
+          {inPanel ? null : running ? (
             <span className="chip live">
               <span className="dot live" />
               Live · {audioOnly ? "Audio only" : `${state?.cameraFacing === "front" ? "Front" : "Back"} camera`}
@@ -57,7 +60,7 @@ export function CameraStage({
               {stream.fps === undefined ? "" : ` · ${stream.fps} fps`}
             </span>
           )}
-          {state?.startedBy !== undefined && running && <span className="chip">Started by {state.startedBy}</span>}
+          {!inPanel && state?.startedBy !== undefined && running && <span className="chip">Started by {state.startedBy}</span>}
         </div>
         {!running && (
           <div className="cam-off" role="status">
@@ -71,7 +74,7 @@ export function CameraStage({
             </span>
           </div>
         )}
-        {running && (
+        {running && !inPanel && (
           <div className="cam-bottom">
             <div className="cam-chip">
               {state?.mic === true || state?.phoneSpeaker === true ? micLabel : "No audio"}

@@ -1207,7 +1207,10 @@ button.pop-row:hover {
 .canvas-panel.is-small .canvas-camera-view {
   padding: var(--space-1);
 }
-.canvas-panel.is-small .canvas-camera-view .cam-top .chip:not(:first-child),
+.canvas-camera-view .cam-top {
+  z-index: 1;
+}
+.canvas-panel.is-small .canvas-camera-view .cam-top .chip,
 .canvas-panel.is-small .canvas-camera-view .cam-bottom,
 .canvas-panel.is-small .canvas-camera-view .cam-off-icon,
 .canvas-panel.is-small .canvas-camera-view .cam-off span:last-child {

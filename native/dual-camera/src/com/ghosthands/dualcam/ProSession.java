@@ -16,6 +16,9 @@ import java.util.concurrent.TimeUnit;
 /** The two sockets of a running camera session and the command loop between them. */
 final class ProSession {
   private static final int MAX_COMMANDS = 32;
+  /** The program ignores the hang-up of adb so it can close the camera, so it has to notice by itself that nobody comes. */
+  private static final long CONNECT_LIMIT_MS = 30_000;
+  private static final long CLEANUP_LIMIT_MS = 8_000;
 
   private final String videoSocketName;
   private final String controlSocketName;
@@ -29,7 +32,7 @@ final class ProSession {
   private LocalServerSocket videoServer;
   private LocalServerSocket controlServer;
   private LocalSocket videoSocket;
-  private LocalSocket controlSocket;
+  private volatile LocalSocket controlSocket;
   private VideoSender videoSender;
   private ControlSender controlSender;
   private CameraWorker worker;
@@ -57,6 +60,7 @@ final class ProSession {
       controlServer = new LocalServerSocket(controlSocketName);
       System.out.println("Ghosthands pro camera listening");
       System.out.flush();
+      endUnless(CONNECT_LIMIT_MS, () -> controlSocket != null);
       videoSocket = videoServer.accept();
       controlSocket = controlServer.accept();
       videoSender = new VideoSender(videoSocket, this::requestStop);
@@ -73,6 +77,20 @@ final class ProSession {
     }
     cleanup();
     return exitCode;
+  }
+
+  /** Ends the whole program after a while, so a stuck camera service never leaves it running on the phone. */
+  private void endUnless(long afterMs, java.util.function.BooleanSupplier fine) {
+    Thread guard = new Thread(() -> {
+      try {
+        Thread.sleep(afterMs);
+      } catch (InterruptedException interrupted) {
+        return;
+      }
+      if (!fine.getAsBoolean()) Runtime.getRuntime().halt(exitCode == 0 ? 2 : exitCode);
+    }, "pro-guard");
+    guard.setDaemon(true);
+    guard.start();
   }
 
   private void startThreads() {
@@ -190,6 +208,7 @@ final class ProSession {
     if (stopping) return;
     stopping = true;
     exitCode = code;
+    endUnless(CLEANUP_LIMIT_MS, () -> false);
     stopped.countDown();
     closeQuietly(videoSocket);
     closeQuietly(controlSocket);

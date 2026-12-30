@@ -196,7 +196,7 @@ describe("auto placement", () => {
     const added = layout.panels.find((item) => item.screen.id === SWITCH_2.id);
     expect(added?.screen.id).toBe(SWITCH_2.id);
     // The finer grid gives every panel its preferred shape instead of squashing one.
-    expect(layout.panels.find((item) => item.id === "auto")?.rect).toEqual({ x: 1, y: 0, w: 2, h: 2 });
+    expect(layout.panels.find((item) => item.id === "auto")?.rect).toEqual({ x: 2, y: 0, w: 2, h: 2 });
     expect(layout.grid.cols * layout.grid.rows).toBeGreaterThanOrEqual(10);
   });
 });
@@ -581,5 +581,21 @@ describe("followConnection", () => {
     const panels = [panel("a", usb, 0, 0, 3, 3), panel("b", wifi, 3, 0, 1, 2), panel("c", SWITCH, 3, 2, 1, 1)];
     const moved = followConnection({ grid: DEFAULT_GRID, panels }, isUsb, wifi.deviceKey);
     expect(moved.panels.map((item) => item.id)).toEqual(["b", "c"]);
+  });
+});
+
+describe("readable panels", () => {
+  it("gives a camera more cells on a fine grid, so its buttons fit", () => {
+    const area = { width: 1_152, height: 668 };
+    const options = { area, gapX: 12, gapY: 12 };
+    const camera = { id: "phone#cam-front", deviceKey: "phone", kind: "front-cam", title: "Front camera", subtitle: "Phone" } as const;
+    const width = (grid: GridSize): number => {
+      const rect = addPanel({ grid, panels: [] }, camera, undefined, options).panels[0]?.rect;
+      const cell = gridCellSize(area, grid, 12, 12);
+      return rect === undefined ? 0 : rect.w * cell.cellWidth + (rect.w - 1) * 12;
+    };
+    expect(width({ cols: 8, rows: 4 })).toBeGreaterThan(240);
+    expect(width({ cols: 8, rows: 8 })).toBeGreaterThan(240);
+    expect(width({ cols: 4, rows: 3 })).toBeGreaterThan(200);
   });
 });

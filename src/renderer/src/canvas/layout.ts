@@ -153,7 +153,23 @@ interface FixedItem {
   readonly rect: CellRect;
 }
 
-function panelVisual(screen: ScreenRef, grid: GridSize, canvas: CanvasMetrics): PanelVisual {
+/** Narrower than this, a panel's title and buttons don't fit. */
+const READABLE_WIDTH = 240;
+
+/** On a fine grid a panel asks for more cells in the same shape, as long as the grid has them. */
+function readableSize(preferred: PanelVisual["preferred"], cellWidth: number, gapX: number, grid: GridSize): PanelVisual["preferred"] {
+  let factor = 1;
+  while (
+    preferred.w * factor * (cellWidth + gapX) - gapX < READABLE_WIDTH &&
+    preferred.w * (factor + 1) <= grid.cols &&
+    preferred.h * (factor + 1) <= grid.rows
+  ) {
+    factor += 1;
+  }
+  return { w: preferred.w * factor, h: preferred.h * factor };
+}
+
+function panelVisual(screen: ScreenRef, grid: GridSize, canvas: CanvasMetrics, readable = false): PanelVisual {
   const cell = gridCellSize(canvas.area, grid, canvas.gapX, canvas.gapY);
   const surface = surfaceFor(screen);
   const chromeHeight = surface?.chromeHeight?.(screen) ?? 42;
@@ -164,9 +180,10 @@ function panelVisual(screen: ScreenRef, grid: GridSize, canvas: CanvasMetrics): 
     chromeHeight,
     aspect: 1,
   };
-  const preferred = preferredPanelSize(screen);
+  const wanted = preferredPanelSize(screen);
+  const preferred = readable ? readableSize(wanted, cell.cellWidth, canvas.gapX, grid) : wanted;
   const explicit = surface?.contentAspect?.(screen) ?? surface?.pictureAspect?.(screen);
-  const fallback = panelContentAspect(clampRect({ x: 0, y: 0, ...preferred }, grid), base);
+  const fallback = panelContentAspect(clampRect({ x: 0, y: 0, ...wanted }, grid), base);
   const aspect = explicit !== undefined && explicit > 0 ? explicit : fallback > 0 ? fallback : 1;
   const metrics: PanelPixelMetrics = { ...base, aspect };
   return {
@@ -279,10 +296,11 @@ function packOnGrid(
   beamWidth: number,
   sizeLimit: number,
   allowShrink = false,
+  readable = false,
 ): ArrangementResult | undefined {
   if (items.length === 0) return undefined;
   const fixed = fixedPanels.map((panel) => panel.rect);
-  const visuals = items.map((item) => panelVisual(item.screen, grid, canvas));
+  const visuals = items.map((item) => panelVisual(item.screen, grid, canvas, readable));
   const choices = visuals.map((visual) => sizeChoices(visual, grid, sizeLimit, allowShrink));
   const fixedVisuals = fixedPanels.map((panel) => panelVisual(panel.screen, grid, canvas));
   const fixedFills = fixedPanels.map((panel, index) => {
@@ -393,7 +411,9 @@ export function arrangeAutoPanels(layout: RoomLayout, options?: LayoutOptions): 
 
   let best: { readonly grid: GridSize; readonly result: ArrangementResult; readonly score: number } | undefined;
   const consider = (grid: GridSize, allowShrink = false): void => {
-    const result = packOnGrid(grid, items, fixedItems, canvas, 24, 8, allowShrink);
+    const result =
+      (allowShrink ? undefined : packOnGrid(grid, items, fixedItems, canvas, 24, 8, false, true)) ??
+      packOnGrid(grid, items, fixedItems, canvas, 24, 8, allowShrink);
     if (result === undefined) return;
     const extra = Math.abs(grid.cols - baseGrid.cols) + Math.abs(grid.rows - baseGrid.rows);
     const score = result.score - extra * 0.001;

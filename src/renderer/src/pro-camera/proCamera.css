@@ -676,3 +676,15 @@
 [data-motion="reduced"] .pro-cam-shutter.is-busy .pro-cam-shutter-ring {
   animation: none;
 }
+
+/* With enough room the picture moves over, so it stays visible while the settings are open. */
+.camera-frame.has-pro {
+  container: camera-frame / inline-size;
+}
+
+@container camera-frame (min-width: 560px) {
+  .camera-preview:has(.pro-cam-settings) .camera-canvas {
+    width: calc(100% - 320px - var(--space-4));
+    margin-right: auto;
+  }
+}

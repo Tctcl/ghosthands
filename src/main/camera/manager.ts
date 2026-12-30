@@ -130,6 +130,9 @@ function lensZoomLabel(lensId: string, lenses: readonly Lens[]): string {
 }
 
 /** Owns one phone's session in camera and audio mode and reports backend availability. */
+/** A camera that breaks again this soon is reported instead of started again. */
+const PRO_RESTART_AGAIN_MS = 60_000;
+
 export class CameraManager {
   private session: ManagedCameraSession | undefined;
   private serial: string | undefined;
@@ -146,6 +149,7 @@ export class CameraManager {
   private proRequested = false;
   private proFallback = false;
   private proSeenVideo = false;
+  private lastProRestartAt: number | undefined;
   private fallbackPromise: Promise<void> | undefined;
   private parameterSets: { readonly sps: readonly Uint8Array[]; readonly pps: readonly Uint8Array[] } | undefined;
   private recorder: CameraRecorder | undefined;
@@ -276,6 +280,7 @@ export class CameraManager {
     this.configDuringChange = false;
     this.skipConfigRestart = false;
     this.fallbackSettings = undefined;
+    this.lastProRestartAt = undefined;
     this.currentTurn = undefined;
     this.lastSentTurn = 0;
     const audioSource = resolveAudioSource(settings);
@@ -356,9 +361,11 @@ export class CameraManager {
       ...settings,
       camera: { kind: "facing", facing: fallbackFacing },
     };
+    const before = this.session;
     let lenses: readonly Lens[];
     try {
       lenses = await this.requireLenses(settings.serial);
+      if (this.session !== before) return;
     } catch (error) {
       this.deps.log?.(`Pro camera unavailable: ${error instanceof Error ? error.message : String(error)}; using the plain camera.`);
       this.proFallback = true;
@@ -803,6 +810,7 @@ export class CameraManager {
             this.handleProFailure(session, event.message ?? "The camera program stopped.");
             return;
           }
+          if (this.restartPro(session, event.message ?? "The camera program stopped.")) return;
           this.onStatus(session, event.status, event.message);
           return;
         }
@@ -937,6 +945,39 @@ export class CameraManager {
         this.fallbackPromise = undefined;
       }
     })();
+  }
+
+  /**
+   * A camera that already worked and then broke, for example because another app needed it for a moment, starts again
+   * once with the settings that worked. False when it broke again shortly after.
+   */
+  private restartPro(session: ManagedCameraSession, message: string): boolean {
+    const settings = this.fallbackSettings;
+    const pro = this.proState?.settings;
+    if (this.stopping || settings === undefined || pro === undefined) return false;
+    const now = (this.deps.now?.() ?? new Date()).getTime();
+    if (this.lastProRestartAt !== undefined && now - this.lastProRestartAt < PRO_RESTART_AGAIN_MS) return false;
+    this.lastProRestartAt = now;
+    this.deps.log?.(`Pro camera starts again: ${message}`);
+    this.clearProFirstFrameTimer();
+    this.proSeenVideo = false;
+    this.parameterSets = undefined;
+    this.changingRestart = false;
+    this.configDuringChange = false;
+    this.skipConfigRestart = false;
+    this.stopBackends();
+    this.converter = undefined;
+    if (this.recorder?.recording === true) {
+      this.finishRecorder();
+      this.recordError = "Recording stopped because the camera broke off. The parts already saved are kept.";
+    }
+    this.deps.emit({ kind: "status", status: "starting" });
+    this.emitState();
+    // The broken session stays in place until the new one replaces it, so stopping the camera still works meanwhile.
+    void this.startPro({ ...settings, pro }, this.startedBy, this.currentOptions, this.audioSource).catch((error: unknown) => {
+      if (this.session === session) this.onStatus(session, "error", error instanceof Error ? error.message : String(error));
+    });
+    return true;
   }
 
   private startProFirstFrameTimer(session: ManagedProCameraSession): void {

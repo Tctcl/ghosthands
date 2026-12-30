@@ -341,6 +341,36 @@ describe("CameraManager pro camera", () => {
     expect(fixture.events.some((event) => event.kind === "status" && event.status === "error")).toBe(false);
   });
 
+  it("starts the pro camera again once when it breaks after the first picture", async () => {
+    const fixture = setup();
+    await fixture.manager.start(settingsWithPro({ lens: "0:5", iso: 200 }));
+    fixture.emitPro({ type: "frame", key: true, pts: 1_000_000, data: Uint8Array.from([...SPS, ...PPS, ...IDR]) });
+    await fixture.manager.recordStart("SERIAL1");
+    const broken = { type: "status", status: "error", message: "The camera stopped sending pictures." } as const;
+    fixture.emitPro(broken);
+    expect(fixture.manager.state()).toMatchObject({ running: true, recordError: expect.stringContaining("Recording stopped") });
+    await vi.waitFor(() => expect(fixture.logs.some((line) => line.includes("starts again"))).toBe(true));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(fixture.manager.state().pro).toMatchObject({ settings: { lens: "0:5", iso: 200 } });
+    expect(fixture.plainCreates()).toBe(0);
+    expect(fixture.events.some((event) => event.kind === "status" && event.status === "error")).toBe(false);
+
+    fixture.emitPro({ type: "frame", key: true, pts: 1_000_000, data: Uint8Array.from([...SPS, ...PPS, ...IDR]) });
+    fixture.emitPro(broken);
+    expect(fixture.manager.state().running).toBe(false);
+    expect(fixture.events).toContainEqual({ kind: "status", status: "error", message: broken.message });
+  });
+
+  it("stays off when the camera is stopped while it starts again", async () => {
+    const fixture = setup();
+    await fixture.manager.start(settingsWithPro({ lens: "0:5" }));
+    fixture.emitPro({ type: "frame", key: true, pts: 1_000_000, data: Uint8Array.from([...SPS, ...PPS, ...IDR]) });
+    fixture.emitPro({ type: "status", status: "error", message: "The connection to the camera closed." });
+    fixture.manager.stop();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(fixture.manager.state().running).toBe(false);
+  });
+
   it("falls back once when the first picture never comes", async () => {
     vi.useFakeTimers();
     try {
@@ -596,10 +626,10 @@ describe("CameraManager pro camera", () => {
     failedFixture.emitPro({ type: "frame", key: true, pts: 1_066_666, data: Uint8Array.from([...SPS, ...PPS, ...IDR]) });
     failedFixture.emitPro({ type: "frame", key: false, pts: 1_100_000, data: Uint8Array.from(PFRAME) });
     failedFixture.emitPro({ type: "status", status: "error", message: "The connection to the camera closed." });
-    expect(failedFixture.manager.state().running).toBe(false);
+    // The camera starts again by itself; the recording doesn't.
+    expect(failedFixture.manager.state().running).toBe(true);
     expect(failedFixture.manager.state().recording).toBeUndefined();
     const failedState = failedFixture.events.toReversed().find((event) => event.kind === "state");
-    expect(failedState?.kind === "state" ? failedState.state.running : true).toBe(false);
     expect(failedState?.kind === "state" ? failedState.state.recording : "missing").toBeUndefined();
     const failedFiles = await failedFixture.manager.recordStop("SERIAL1");
     expect(failedFiles.files).toHaveLength(1);

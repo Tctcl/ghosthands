@@ -2,6 +2,7 @@ import { randomInt } from "node:crypto";
 import type { Duplex } from "node:stream";
 import type { AudioSource, CameraSource } from "../../shared/camera.js";
 import {
+  RESTART_SETTINGS,
   photoRequestSchema,
   proChangeSchema,
   proSettingsSchema,
@@ -26,6 +27,11 @@ export const DEVICE_PRO_CAMERA_DEX_PATH = DEVICE_DUAL_CAMERA_DEX_PATH;
 export const PRO_CAMERA_PUSH_TIMEOUT_MS = 30_000;
 export const PRO_FIRST_FRAME_TIMEOUT_MS = 15_000;
 export const PRO_SET_TIMEOUT_MS = 5_000;
+/** Another lens, size, frame rate or bit rate means a new camera session on the phone. */
+export const PRO_RESTART_SET_TIMEOUT_MS = 12_000;
+/** Without a picture for this long, plus the exposure and any photo, the camera counts as broken. */
+export const PRO_STALL_MS = 15_000;
+const STALL_CHECK_MS = 1_000;
 export const PRO_PHOTO_TIMEOUT_MS = 60_000;
 const PRO_PHOTO_EXTRA_SHOT_MS = 15_000;
 const PRO_PHOTO_RAW_MS = 15_000;
@@ -116,6 +122,8 @@ export function proCameraRunShellArgs(
   const encoded = Buffer.from(JSON.stringify(settings), "utf8").toString("base64");
   return [
     "shell",
+    // Without this the phone kills the program when adb ends, before it has closed the camera.
+    "trap '' HUP;",
     `CLASSPATH=${dexPath}`,
     "app_process",
     "/",
@@ -127,8 +135,9 @@ export function proCameraRunShellArgs(
   ];
 }
 
-const CONNECT_ATTEMPTS = 100;
-const CONNECT_DELAY_MS = 100;
+const LISTENING_LINE = "Ghosthands pro camera listening";
+const LISTEN_ATTEMPTS = 300;
+const LISTEN_DELAY_MS = 50;
 const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /**
@@ -154,6 +163,9 @@ export class ProCameraSession implements ManagedProCameraSession {
   private width: number;
   private height: number;
   private running = false;
+  private listening = false;
+  private lastFrameAt = 0;
+  private stallTimer: ReturnType<typeof setInterval> | undefined;
   /** Time allowed for the photos the phone still has to finish. */
   private photosTakeMs = 0;
   private lastServerLine = "";
@@ -171,17 +183,17 @@ export class ProCameraSession implements ManagedProCameraSession {
 
   async start(): Promise<void> {
     this.onEvent({ type: "status", status: "starting" });
-    this.firstFrameTimer = setTimeout(() => {
-      this.firstFrameTimer = undefined;
-      if (!this.stopping) this.fail("The camera program sent no picture in time.");
-    }, PRO_FIRST_FRAME_TIMEOUT_MS);
     try {
       await this.startServer();
       if (this.stopping) return;
-      const video = await this.connectFirstData("Could not reach the pro camera on the device. Check that the phone is unlocked and no other app is using the camera.");
-      if (video === undefined) return;
-      this.video = video.socket;
-      this.attachVideo(video.data);
+      await this.waitUntilListening();
+      if (this.stopping) return;
+      this.firstFrameTimer = setTimeout(() => {
+        this.firstFrameTimer = undefined;
+        if (!this.stopping) this.fail("The camera program sent no picture in time.");
+      }, PRO_FIRST_FRAME_TIMEOUT_MS);
+      // The phone sends nothing before both sockets are open, so open both without waiting for video.
+      this.attachVideo();
       this.attachControl();
       if (this.deps.options.audioSource !== undefined) await this.startSound();
     } catch (error) {
@@ -201,7 +213,7 @@ export class ProCameraSession implements ManagedProCameraSession {
     const result = await this.send(
       (id) => ({ id, do: "set", change: parsed }),
       // The phone works through its commands one by one, so a change waits for a photo that is still coming.
-      PRO_SET_TIMEOUT_MS + this.photosTakeMs,
+      (RESTART_SETTINGS.some((key) => parsed[key] !== undefined) ? PRO_RESTART_SET_TIMEOUT_MS : PRO_SET_TIMEOUT_MS) + this.photosTakeMs,
       "set",
       "The camera did not answer the setting in time.",
     );
@@ -259,7 +271,12 @@ export class ProCameraSession implements ManagedProCameraSession {
       ...proCameraRunShellArgs(DEVICE_PRO_CAMERA_DEX_PATH, videoName, controlName, this.currentSettings),
     ]);
     this.server = server;
+    let output = "";
     const onLine = (chunk: Buffer) => {
+      if (!this.listening) {
+        output += chunk.toString("utf8");
+        this.listening = output.includes(LISTENING_LINE);
+      }
       for (const line of chunk.toString("utf8").split(/\r?\n/)) {
         const trimmed = line.trim();
         if (trimmed === "") continue;
@@ -287,40 +304,23 @@ export class ProCameraSession implements ManagedProCameraSession {
     this.deps.forwards?.add(this.serial, port);
   }
 
-  private async connectFirstData(failureMessage: string): Promise<{ socket: Duplex; data: Buffer } | undefined> {
-    const port = this.ports.video;
-    if (port === undefined || this.stopping) return undefined;
+  /** adb accepts a connection even when nobody listens on the phone, so wait for the program to say it's ready. */
+  private async waitUntilListening(): Promise<void> {
     const sleep = this.deps.sleep ?? defaultSleep;
-    for (let attempt = 0; attempt < CONNECT_ATTEMPTS; attempt++) {
-      if (this.stopping) return undefined;
-      const first = await this.tryConnect(port);
-      if (first !== undefined) return first;
-      await sleep(CONNECT_DELAY_MS);
+    for (let attempt = 0; attempt < LISTEN_ATTEMPTS && !this.listening; attempt++) {
+      if (this.stopping) return;
+      await sleep(LISTEN_DELAY_MS);
     }
-    throw new Error(failureMessage);
+    if (!this.listening && !this.stopping) {
+      throw new Error("Could not reach the pro camera on the device. Check that the phone is unlocked and no other app is using the camera.");
+    }
   }
 
-  private tryConnect(port: number): Promise<{ socket: Duplex; data: Buffer } | undefined> {
-    return new Promise((resolve) => {
-      const socket = this.deps.connect(port);
-      const onData = (data: Buffer) => {
-        socket.pause();
-        socket.off("close", onClose);
-        socket.off("error", onClose);
-        resolve({ socket, data });
-      };
-      const onClose = () => {
-        socket.off("data", onData);
-        socket.destroy();
-        resolve(undefined);
-      };
-      socket.once("data", onData);
-      socket.once("close", onClose);
-      socket.once("error", onClose);
-    });
-  }
-
-  private attachVideo(first: Buffer): void {
+  private attachVideo(): void {
+    const port = this.ports.video;
+    if (port === undefined || this.stopping) return;
+    const video = this.deps.connect(port);
+    this.video = video;
     const parser = new DualCameraWireParser(this.deps.options.facing, this.width, this.height);
     const assembler = new VideoAssembler();
     assembler.session(this.width, this.height);
@@ -350,7 +350,10 @@ export class ProCameraSession implements ManagedProCameraSession {
               this.running = true;
               this.onEvent({ type: "status", status: "running" });
             }
-            if (event.type === "frame") this.clearFirstFrameTimer();
+            if (event.type === "frame") {
+              this.clearFirstFrameTimer();
+              this.watchForStall();
+            }
             this.onEvent(event);
           }
         }
@@ -358,13 +361,12 @@ export class ProCameraSession implements ManagedProCameraSession {
         this.fail(error instanceof Error ? error.message : String(error));
       }
     };
-    handle(first);
-    this.video?.on("data", handle);
-    this.video?.once("close", () => {
+    video.on("data", handle);
+    video.once("close", () => {
       if (!this.stopping) this.fail("The connection to the camera closed.");
     });
-    this.video?.on("error", () => undefined);
-    this.video?.resume();
+    video.on("error", () => undefined);
+    video.resume();
   }
 
   private attachControl(): void {
@@ -546,6 +548,16 @@ export class ProCameraSession implements ManagedProCameraSession {
     this.onEvent({ type: "status", status: "error", message });
   }
 
+  private watchForStall(): void {
+    this.lastFrameAt = Date.now();
+    this.stallTimer ??= setInterval(() => {
+      const exposureMs = typeof this.currentSettings.shutterNs === "number" ? this.currentSettings.shutterNs / 1e6 : 0;
+      if (Date.now() - this.lastFrameAt > PRO_STALL_MS + 2 * exposureMs + this.photosTakeMs) {
+        this.fail("The camera stopped sending pictures.");
+      }
+    }, STALL_CHECK_MS);
+  }
+
   private clearFirstFrameTimer(): void {
     if (this.firstFrameTimer === undefined) return;
     clearTimeout(this.firstFrameTimer);
@@ -555,6 +567,7 @@ export class ProCameraSession implements ManagedProCameraSession {
   private shutdown(): void {
     if (this.stopping) return;
     this.stopping = true;
+    clearInterval(this.stallTimer);
     this.clearFirstFrameTimer();
     this.video?.destroy();
     this.control?.destroy();

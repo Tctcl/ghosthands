@@ -9,6 +9,16 @@ public final class CaptureMath {
     return frameNs <= Math.round(1.02e9 / Math.max(1, fps));
   }
 
+  /** A size the sensor only has in its full-resolution mode can't share a session with the video. */
+  public static boolean photoFitsVideo(boolean needsMaxResolution, long frameNs, int fps) {
+    return !needsMaxResolution && keepsUp(frameNs, fps);
+  }
+
+  /** The full-resolution mode has no light metering, so flash and automatic brackets use the normal size. */
+  public static boolean photoInMaxResolution(boolean needsMaxResolution, boolean needsMeter, boolean refusedBefore, boolean hasNormalSize) {
+    return needsMaxResolution && (!hasNormalSize || (!needsMeter && !refusedBefore));
+  }
+
   /** Picks the closest available target frame rate range for a requested fps. */
   public static int[] chooseFpsRange(int fps, int[][] ranges) {
     if (ranges == null || ranges.length == 0) return null;

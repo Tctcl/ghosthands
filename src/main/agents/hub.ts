@@ -436,6 +436,9 @@ export interface CameraStatusResult {
   readonly lenses?: readonly Lens[] | undefined;
 }
 
+const NEW_MEASUREMENT_LIMIT_MS = 1_000;
+const NEW_MEASUREMENT_STEP_MS = 50;
+
 export interface CameraLensesAnswer {
   readonly device: Device;
   readonly lenses: readonly AgentLens[];
@@ -2308,6 +2311,24 @@ export class AgentHub {
     }
   }
 
+  /** The first values after a change can still be from the picture before it, so wait for the second. */
+  private async waitForNewMeasurement(serial: string): Promise<void> {
+    const measured = (): Measured | undefined => {
+      const pro = this.deps.camera?.state(serial).pro;
+      return pro === undefined || pro === false ? undefined : pro.measured;
+    };
+    let last = measured();
+    let fresh = 0;
+    for (let waited = 0; waited < NEW_MEASUREMENT_LIMIT_MS && fresh < 2; waited += NEW_MEASUREMENT_STEP_MS) {
+      await this.sleep(NEW_MEASUREMENT_STEP_MS);
+      const now = measured();
+      if (now !== last) {
+        last = now;
+        fresh += 1;
+      }
+    }
+  }
+
   async setCamera(
     agent: AgentSession,
     serial: string | undefined,
@@ -2336,6 +2357,7 @@ export class AgentHub {
       await this.requireCameraAccess(agent, device.serial, capabilityForFacing(targetFacing));
       this.assertNotPaused(agent);
       const settings = await camera.change(device.serial, change);
+      await this.waitForNewMeasurement(device.serial);
       const after = camera.state(device.serial);
       const current = after.pro !== undefined && after.pro !== false ? after.pro : pro;
       ok = true;

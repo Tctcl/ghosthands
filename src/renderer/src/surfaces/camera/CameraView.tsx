@@ -29,7 +29,7 @@ export function CanvasCameraView({
   if (running && state.serial === serial && state.cameraFacing === facing && state.audioOnly !== true) {
     return (
       <div className="canvas-camera-view is-live">
-        <CameraStage camera={camera} deviceName={deviceName} />
+        <CameraStage camera={camera} deviceName={deviceName} inPanel />
       </div>
     );
   }

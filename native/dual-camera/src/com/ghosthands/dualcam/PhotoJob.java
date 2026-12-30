@@ -28,6 +28,12 @@ final class PhotoJob {
     }
   }
 
+  boolean startedSending() {
+    synchronized (lock) {
+      return delivered > 0;
+    }
+  }
+
   boolean awaitDelivered(int target, long timeoutMs) {
     long deadline = System.currentTimeMillis() + timeoutMs;
     synchronized (lock) {

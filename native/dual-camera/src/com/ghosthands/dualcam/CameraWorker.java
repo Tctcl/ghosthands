@@ -305,7 +305,8 @@ final class CameraWorker {
     encoderState = created;
     encoderSurface = created.surface;
     // A slow photo output slows the video down even while no photo is taken. Then photos get a session of their own.
-    if (handle.photoSize != null && CaptureMath.keepsUp(handle.photoFrameNs, settings.fps)) {
+    if (handle.photoSize != null
+        && CaptureMath.photoFitsVideo(handle.photoNeedsMaxResolution, handle.photoFrameNs, settings.fps)) {
       boolean raw = handle.rawAvailable && CaptureMath.keepsUp(handle.rawFrameNs, settings.fps);
       if (tryConfigureStreamSession(true, raw)) return;
       if (raw && tryConfigureStreamSession(true, false)) return;
@@ -1293,8 +1294,22 @@ final class CameraWorker {
 
   private void takePhotoSeparate(int commandId, PhotoRequest request) throws Exception {
     LensHandle lens = handle;
-    SettingsModel model = settings;
     PhotoJob job = new PhotoJob(commandId, request);
+    try {
+      takePhotoSeparate(job, request);
+    } catch (Exception error) {
+      boolean canRetry = lens.photoNeedsMaxResolution && !lens.maxResolutionRefused && lens.normalMaxJpegSize != null
+          && request.wantsJpeg() && !request.flash && !job.startedSending() && !closing && !stopRequested;
+      if (!canRetry) throw error;
+      System.err.println("The full-resolution photo failed, using the normal size: " + error.getMessage());
+      lens.maxResolutionRefused = true;
+      takePhotoSeparate(new PhotoJob(commandId, request), request);
+    }
+  }
+
+  private void takePhotoSeparate(PhotoJob job, PhotoRequest request) throws Exception {
+    LensHandle lens = handle;
+    SettingsModel model = settings;
     job.jpegOrientationDegrees = uprightTurn(lens);
     boolean manualBracket = request.bracket != null && canManualBracket(model, lens);
     boolean autoBracket = request.bracket != null && !manualBracket;
@@ -1416,20 +1431,24 @@ final class CameraWorker {
     if (wantsJpeg) {
       jpegSize = lens.photoSize;
       if (jpegSize == null) throw new IOException("This lens has no JPEG output size.");
-      if (wantsRaw && lens.photoNeedsMaxResolution && lens.maxResolutionRawSize == null && lens.normalMaxJpegSize != null) {
+      boolean maxResolution = CaptureMath.photoInMaxResolution(
+          lens.photoNeedsMaxResolution, needsMeter, lens.maxResolutionRefused, lens.normalMaxJpegSize != null);
+      boolean rawIsSmaller = wantsRaw && lens.maxResolutionRawSize == null;
+      if (lens.photoNeedsMaxResolution && lens.normalMaxJpegSize != null && (!maxResolution || rawIsSmaller)) {
         jpegSize = lens.normalMaxJpegSize;
       }
     }
     if (wantsRaw) {
       rawSize = lens.rawSize;
       if (rawSize == null) throw new IOException("This lens has no RAW output size.");
-      if (wantsJpeg && lens.photoNeedsMaxResolution) rawSize = lens.maxResolutionRawSize != null ? lens.maxResolutionRawSize : lens.rawSize;
     }
     boolean pixelModeMax = false;
     if (jpegSize != null) {
       String key = jpegSize.getWidth() + "x" + jpegSize.getHeight();
       pixelModeMax = !lens.defaultJpegSizeKeys.contains(key);
+      if (pixelModeMax && wantsRaw && lens.maxResolutionRawSize != null) rawSize = lens.maxResolutionRawSize;
     }
+    if (pixelModeMax) needsMeter = false;
     PhotoResources resources = new PhotoResources();
     resources.pixelModeMax = pixelModeMax;
     ImageReader jpeg = null;

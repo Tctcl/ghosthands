@@ -42,6 +42,8 @@ final class LensHandle {
 
   Size photoSize;
   boolean photoNeedsMaxResolution;
+  /** The phone lists a full-resolution size but failed to take a picture with it. */
+  boolean maxResolutionRefused;
   Size rawSize;
   /** Shortest time between frames while an output of this size is ready. Zero when the phone doesn't say. */
   long photoFrameNs;

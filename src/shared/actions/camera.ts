@@ -366,7 +366,7 @@ export function describeProSettings(settings: ProSettings, lenses: readonly Lens
   const torch = settings.torch === 0 ? "off" : settings.torch === 1 ? "on" : `level ${settings.torch}`;
   const lines = [
     `Lens: ${lensText}.`,
-    `Settings: ISO ${settings.iso === "auto" ? "auto" : settings.iso}, shutter ${settings.shutterNs === "auto" ? "auto" : shutterText(settings.shutterNs)}, EV ${settings.ev >= 0 ? "+" : ""}${trimNumber(settings.ev, 2)}, focus ${focus}, white balance ${whiteBalance}, zoom ${trimNumber(settings.zoom, 2)}x, ${settings.width}x${settings.height} ${settings.fps} fps, ${trimNumber(settings.bitRate / 1_000_000, 1)} Mbps, torch ${torch}, stabilization ${settings.stabilization}, noise reduction ${settings.noiseReduction}, sharpening ${settings.sharpening}, exposure ${settings.lockExposure ? "locked" : "auto"}, white balance ${settings.lockWhiteBalance ? "locked" : "auto"}.`,
+    `Settings: ISO ${settings.iso === "auto" ? "auto" : settings.iso}, shutter ${settings.shutterNs === "auto" ? "auto" : shutterText(settings.shutterNs)}, EV ${settings.ev >= 0 ? "+" : ""}${trimNumber(settings.ev, 2)}, focus ${focus}, white balance ${whiteBalance}, zoom ${trimNumber(settings.zoom, 2)}x, ${settings.width}x${settings.height} ${settings.fps} fps, ${trimNumber(settings.bitRate / 1_000_000, 1)} Mbps, torch ${torch}, stabilization ${settings.stabilization}, noise reduction ${settings.noiseReduction}, sharpening ${settings.sharpening}${settings.lockExposure ? ", exposure locked" : ""}${settings.lockWhiteBalance ? ", white balance locked" : ""}.`,
   ];
   if (measured !== undefined) {
     const measuredLens = lenses.find((item) => item.id === measured.lens);
