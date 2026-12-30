@@ -745,14 +745,19 @@ function createAskWindow(): void {
       sandbox: true,
       nodeIntegration: false,
       backgroundThrottling: false,
+      enablePreferredSizeMode: true,
     },
   });
   askWindow = window;
   attachWindowDiagnostics(window);
   window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   guardWindowNavigation(window);
-  // Never takes the keyboard from what the user is doing, so typing can't answer it.
-  window.once("ready-to-show", () => window.showInactive());
+  // As tall as the question, so every answer is in sight. Never takes the keyboard, so typing can't answer it.
+  window.webContents.on("preferred-size-changed", (_event, size) => {
+    if (size.height < 100 || window.isDestroyed()) return;
+    window.setBounds({ ...window.getBounds(), height: Math.min(size.height, area.height - 32) });
+    if (!window.isVisible()) window.showInactive();
+  });
   window.on("closed", () => {
     if (askWindow === window) askWindow = undefined;
   });

@@ -251,6 +251,9 @@ describe("AgentHub sessions", () => {
     hub.setNickname(agent, "navigator");
     await hub.tap(agent, undefined, { x: 288, y: 640 });
     expect(events.some((e) => e.kind === "permission" && e.prompt.agentName === "navigator")).toBe(true);
+    // Every window that shows the question has to hear that it is answered.
+    const asked = events.flatMap((e) => (e.kind === "permission" ? [e.prompt.id] : []));
+    expect(events.flatMap((e) => (e.kind === "permissionDone" ? [e.id] : []))).toEqual(asked);
     expect(events.some((e) => e.kind === "action" && e.action.agentName === "navigator")).toBe(true);
     expect(JSON.parse(log[0] ?? "{}")).toMatchObject({ agentName: "navigator" });
   });
