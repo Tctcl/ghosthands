@@ -271,6 +271,7 @@ const api: GhosthandsApi = {
   setAgentPaused: async (nickname: string, paused: boolean) => {
     await ipcRenderer.invoke(IPC.agentPause, { nickname, paused });
   },
+  waitingQuestions: () => ipcRenderer.invoke(IPC.waitingQuestions),
   closeLiveView: async () => {
     await ipcRenderer.invoke(IPC.closeLiveView);
   },

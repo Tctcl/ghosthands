@@ -28,12 +28,9 @@ const REQUIRED_KINDS = [
 const SESSION_KINDS = ["browser", "own-browser", "app"] as const satisfies readonly ScreenRefKind[];
 
 describe("the surface registry", () => {
-  it("has a surface for every kind except browser, own-browser and app", () => {
-    for (const kind of REQUIRED_KINDS) {
-      expect(SURFACES.some((surface) => surface.kinds.includes(kind)), `${kind} has a surface`).toBe(true);
-    }
-    for (const kind of SESSION_KINDS) {
-      expect(SURFACES.some((surface) => surface.kinds.includes(kind)), `${kind} has no surface yet`).toBe(false);
+  it("has exactly one surface for every kind", () => {
+    for (const kind of [...REQUIRED_KINDS, ...SESSION_KINDS]) {
+      expect(SURFACES.filter((surface) => surface.kinds.includes(kind))).toHaveLength(1);
     }
   });
 
@@ -47,7 +44,8 @@ describe("the surface registry", () => {
     expect(surfaceFor(switchScreenRef("192.168.1.50"))).toBeDefined();
   });
 
-  it("leaves room for the browser and app surfaces", () => {
+  it("never saves the panels of an agent session", () => {
+    for (const kind of SESSION_KINDS) expect(SURFACES.find((surface) => surface.kinds.includes(kind))?.saved).toBe(false);
     expect(missingSurface.kinds).toEqual([]);
     expect(missingSurface.saved).toBe(false);
   });
