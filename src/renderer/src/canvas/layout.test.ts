@@ -6,6 +6,7 @@ import {
   followConnection,
   DEFAULT_GRID,
   DEFAULT_ROOM_LAYOUT,
+  gridBottomReserve,
   gridCellSize,
   loadRoomLayout,
   movePanel,
@@ -92,6 +93,41 @@ describe("grid basics", () => {
     expect(preferredPanelSize(browserScreenRef({ id: "browser-1", name: "Browser 1" }))).toEqual({ w: 3, h: 2 });
     expect(preferredPanelSize(browserScreenRef({ id: "browser-2", name: "Browser 2", own: "chrome" }))).toEqual({ w: 2, h: 1 });
     expect(preferredPanelSize(appScreenRef({ id: "app-1", name: "Notes" }))).toEqual({ w: 3, h: 2 });
+  });
+});
+
+describe("keeping panels clear of the grid buttons", () => {
+  const area = { width: 872, height: 667 };
+  const grid: GridSize = { cols: 4, rows: 3 };
+  const gap = 16;
+  const buttons = { left: 560, right: 872, top: 635, bottom: 669 };
+
+  it("keeps only the height needed at the bottom when a panel reaches the corner under the buttons", () => {
+    const corner = [panel("corner", PIXEL, 3, 1, 1, 2)];
+    expect(gridBottomReserve(corner, grid, area, gap, gap, buttons)).toBe(32);
+  });
+
+  it("leaves the grid alone when the panel is away from the buttons", () => {
+    const left = [panel("left", PIXEL, 0, 1, 1, 2)];
+    expect(gridBottomReserve(left, grid, area, gap, gap, buttons)).toBe(0);
+    const top = [panel("top", PIXEL, 3, 0, 1, 1)];
+    expect(gridBottomReserve(top, grid, area, gap, gap, buttons)).toBe(0);
+    expect(gridBottomReserve([], grid, area, gap, gap, buttons)).toBe(0);
+  });
+
+  it("follows taller buttons when Many phones wraps them at a narrow width", () => {
+    const corner = [panel("corner", PIXEL, 3, 1, 1, 2)];
+    const wrapped = { left: 560, right: 872, top: 593, bottom: 669 };
+    expect(gridBottomReserve(corner, grid, area, gap, gap, wrapped)).toBe(74);
+  });
+
+  it("clears a panel that reaches under the buttons in a shorter bottom row", () => {
+    const tall: GridSize = { cols: 4, rows: 8 };
+    const secondLast = { x: 3, y: 6, w: 1, h: 1 };
+    const lower = { x: 3, y: 7, w: 1, h: 1 };
+    const buttonsHigh = { left: 560, right: 872, top: 575, bottom: 669 };
+    expect(gridBottomReserve([{ rect: secondLast }], tall, area, gap, gap, buttonsHigh)).toBe(92);
+    expect(gridBottomReserve([{ rect: lower }], tall, area, gap, gap, buttonsHigh)).toBe(92);
   });
 });
 

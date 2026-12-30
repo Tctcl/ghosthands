@@ -4,7 +4,7 @@ import { withAppNames } from "../../shared/app-names.js";
 import type { OpenBrowser } from "../../shared/browsers.js";
 import type { Device } from "../../shared/devices.js";
 import { Icon } from "./Icons";
-import { INITIAL_LIVE_MODEL, closedLiveText, EMPTY_LIVE_TEXT, liveDeviceTitle, liveReducer } from "./liveModel";
+import { INITIAL_LIVE_MODEL, closedLiveText, EMPTY_LIVE_TEXT, isAboutStage, liveDeviceTitle, liveReducer } from "./liveModel";
 import { PermissionDialog } from "./PermissionDialog";
 import { ScreenView } from "./ScreenView";
 import { AppPicture, appPlaceholder } from "./surfaces/app/appSurface";
@@ -203,7 +203,7 @@ export function LiveView() {
               <span className="code" style={{ color: `var(--agent-${entry.slot})` }}>
                 {entry.agentName}
               </span>
-              <span>{withAppNames(readableAction(entry), names)}</span>
+              <span>{isAboutStage(entry, stage) ? withAppNames(readableAction(entry), names) : "is working here."}</span>
             </>
           )}
         </p>

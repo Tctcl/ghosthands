@@ -7,6 +7,7 @@ import {
   EMPTY_LIVE_TEXT,
   INITIAL_LIVE_MODEL,
   closedLiveText,
+  isAboutStage,
   liveDeviceForAction,
   liveDeviceTitle,
   liveReducer,
@@ -143,5 +144,13 @@ describe("the live view's title", () => {
       title: "Browser",
       tooltip: "browser-1",
     });
+  });
+
+  it("knows which steps belong to the device in view", () => {
+    const app = { kind: "app", id: "app-1" } as const;
+    expect(isAboutStage({ serial: "app-1", display: "main" }, app)).toBe(true);
+    expect(isAboutStage({ serial: "browser-1", display: "main" }, app)).toBe(false);
+    expect(isAboutStage({ serial: "SERIAL1", display: "main" }, phoneDevice("SERIAL1"))).toBe(true);
+    expect(isAboutStage({ serial: "SERIAL1", display: "main" }, undefined)).toBe(true);
   });
 });

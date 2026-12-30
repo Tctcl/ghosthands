@@ -1,4 +1,4 @@
-import type { AgentAction, AgentsEvent } from "../../shared/agents.js";
+import type { ActivityEntry, AgentAction, AgentsEvent } from "../../shared/agents.js";
 import type { BrowsersEvent, OpenBrowser } from "../../shared/browsers.js";
 import type { AppsEvent, OpenApp } from "../../shared/desktops.js";
 import { displayName, type Device } from "../../shared/devices.js";
@@ -51,6 +51,11 @@ export function liveDeviceForAction(action: Pick<AgentAction, "serial" | "displa
   if (kind === "browser") return { kind: "browser", id: action.serial };
   if (kind === "app") return { kind: "app", id: action.serial };
   return phoneDevice(action.serial, action.display ?? MAIN_DISPLAY);
+}
+
+/** Whether an activity entry is about the device in view, so the line never describes another one. */
+export function isAboutStage(entry: Pick<ActivityEntry, "serial" | "display">, stage: LiveDevice | undefined): boolean {
+  return stage === undefined || sameDevice(liveDeviceForAction({ serial: entry.serial, display: entry.display ?? MAIN_DISPLAY }), stage);
 }
 
 export function closedLiveText(kind: DeviceKind): string {

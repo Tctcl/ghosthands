@@ -24,6 +24,7 @@ import { useDevices } from "../useDevices";
 import { GridIcon, MonitorIcon } from "./CanvasIcons";
 import {
   aspectResizeRect,
+  gridBottomReserve,
   gridCellSize,
   MAX_GRID,
   MIN_GRID,
@@ -201,6 +202,9 @@ export function Canvas({
   const [gridOpen, setGridOpen] = useState(false);
   const gridButtonRef = useRef<HTMLButtonElement>(null);
   const gridPopoverRef = useRef<HTMLDivElement>(null);
+  const chipWrapRef = useRef<HTMLDivElement>(null);
+  const [bottomReserve, setBottomReserve] = useState(0);
+  const showMany = canOpenMany || many !== undefined;
 
   // Tell the room the grid's pixel area so auto layout can pick the shape that shows the most picture.
   const setArea = room.setArea;
@@ -219,6 +223,43 @@ export function Canvas({
     observer.observe(element);
     return () => observer.disconnect();
   }, [setArea]);
+
+  // Keep panels above the grid buttons when a panel reaches the corner under them. Only the saved
+  // layout counts, so nothing moves while a panel is dragged or resized.
+  useLayoutEffect(() => {
+    const grid = gridRef.current;
+    const chips = chipWrapRef.current;
+    if (grid === null || chips === null) return;
+    const measure = (): void => {
+      const gridBounds = grid.getBoundingClientRect();
+      const chipBounds = chips.getBoundingClientRect();
+      if (gridBounds.width <= 0 || gridBounds.height <= 0) return;
+      const style = getComputedStyle(grid);
+      const parsedGapX = Number.parseFloat(style.columnGap);
+      const parsedGapY = Number.parseFloat(style.rowGap);
+      const gapX = Number.isFinite(parsedGapX) ? parsedGapX : DEFAULT_GAP;
+      const gapY = Number.isFinite(parsedGapY) ? parsedGapY : DEFAULT_GAP;
+      const reserve = gridBottomReserve(
+        room.layout.panels,
+        room.layout.grid,
+        { width: gridBounds.width, height: gridBounds.height },
+        gapX,
+        gapY,
+        {
+          left: chipBounds.left - gridBounds.left,
+          top: chipBounds.top - gridBounds.top,
+          right: chipBounds.right - gridBounds.left,
+          bottom: chipBounds.bottom - gridBounds.top,
+        },
+      );
+      setBottomReserve((current) => (current === reserve ? current : reserve));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(grid);
+    observer.observe(chips);
+    return () => observer.disconnect();
+  }, [room.layout.panels, room.layout.grid, showMany]);
 
   // Move and resize panels calmly from where they were to where auto layout put them.
   useLayoutEffect(() => {
@@ -250,7 +291,7 @@ export function Canvas({
       }
     }
     previousRects.current = next;
-  }, [room.layout]);
+  }, [room.layout, bottomReserve]);
 
   const deviceByKey = useMemo(() => new Map(devices.map((device) => [device.serial, device] as const)), [devices]);
 
@@ -361,8 +402,11 @@ export function Canvas({
       const parsedGapY = Number.parseFloat(style.rowGap);
       const gapX = Number.isFinite(parsedGapX) ? parsedGapX : DEFAULT_GAP;
       const gapY = Number.isFinite(parsedGapY) ? parsedGapY : DEFAULT_GAP;
-      const stepX = (bounds.width + gapX) / grid.cols;
-      const stepY = (bounds.height + gapY) / grid.rows;
+      const parsedBottom = Number.parseFloat(style.paddingBottom);
+      const bottomInset = Number.isFinite(parsedBottom) ? parsedBottom : 0;
+      const gridArea = { width: bounds.width, height: Math.max(0, bounds.height - bottomInset) };
+      const stepX = (gridArea.width + gapX) / grid.cols;
+      const stepY = (gridArea.height + gapY) / grid.rows;
       if (stepX <= 0 || stepY <= 0) return;
       const dx = (event.clientX - drag.startX) / stepX;
       const dy = (event.clientY - drag.startY) / stepY;
@@ -378,7 +422,7 @@ export function Canvas({
         const surface = resizing === undefined ? undefined : surfaceFor(resizing.screen);
         const aspect = resizing === undefined ? undefined : surface?.contentAspect?.(resizing.screen);
         if (resizing !== undefined && surface !== undefined && aspect !== undefined) {
-          const cells = gridCellSize({ width: bounds.width, height: bounds.height }, grid, gapX, gapY);
+          const cells = gridCellSize(gridArea, grid, gapX, gapY);
           const others = current.panels.filter((item) => item.id !== drag.panelId).map((item) => item.rect);
           rect = aspectResizeRect(drag.origin, drag.edge ?? "se", Math.round(dx), Math.round(dy), grid, others, {
             ...cells,
@@ -539,6 +583,7 @@ export function Canvas({
         style={{
           gridTemplateColumns: `repeat(${room.grid.cols}, minmax(0, 1fr))`,
           gridTemplateRows: `repeat(${room.grid.rows}, minmax(0, 1fr))`,
+          ...(bottomReserve > 0 ? { paddingBottom: bottomReserve } : {}),
         }}
       >
         {isDragging &&
@@ -647,7 +692,7 @@ export function Canvas({
         )}
       </div>
 
-      <div className="canvas-grid-chip-wrap">
+      <div ref={chipWrapRef} className="canvas-grid-chip-wrap">
         {(canOpenMany || many !== undefined) && (
           <button
             type="button"

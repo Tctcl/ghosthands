@@ -44,7 +44,6 @@ export function ActivityTimeline({
   view,
   onView,
   lookFor,
-  labelFor,
 }: {
   readonly activity: readonly ActivityEntry[];
   /** Helpers running for agents. They get a column of their own while there are any. */
@@ -53,8 +52,6 @@ export function ActivityTimeline({
   readonly view: ActivityView;
   readonly onView: (view: ActivityView) => void;
   readonly lookFor?: ((serial: string, deviceName: string) => DeviceLook) | undefined;
-  /** The current name of a browser or app, such as the website, instead of its old id. */
-  readonly labelFor?: ((serial: string) => string | undefined) | undefined;
 }) {
   const [filter, setFilter] = useState<TimelineFilter>("all");
   const [viewerEntry, setViewerEntry] = useState<ActivityEntry>();
@@ -168,7 +165,7 @@ export function ActivityTimeline({
               const look = deviceLook(entry);
               const kind = activityDeviceKind(entry);
               const waiting = entry.paused === true || entry.held === true;
-              const deviceLabel = labelFor?.(entry.serial) ?? (look.nickname === "" ? entry.deviceName : look.nickname);
+              const deviceLabel = look.nickname === "" ? entry.deviceName : look.nickname;
               const key = `reads-${entry.time}-${entry.agentName}-${index}`;
               const expanded = expandedReads.has(key);
               return (
@@ -219,7 +216,7 @@ export function ActivityTimeline({
             const kind = activityDeviceKind(entry);
             const waiting = entry.paused === true || entry.held === true;
             const readable = withAppNames(readableAction(entry), appNames);
-            const deviceLabel = labelFor?.(entry.serial) ?? (look.nickname === "" ? entry.deviceName : look.nickname);
+            const deviceLabel = look.nickname === "" ? entry.deviceName : look.nickname;
             const readClass = pageReadAddress(entry) === undefined ? "tl-action" : "tl-action tl-read-action";
             return (
               <div key={`${entry.time}-${entry.agentName}-${index}`} className="tl-row">
