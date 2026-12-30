@@ -73,6 +73,7 @@ import { parseAppList } from "../../shared/app-names.js";
 import { AppNameStore } from "../app-names.js";
 import { appListShellArgs, DEVICE_SERVER_PATH } from "../scrcpy/server.js";
 import { MacroStore, nodeMacroFiles } from "../macros/store.js";
+import { MacroTrail } from "../macros/trail.js";
 import { nodeScheduleFile, ScheduleStore } from "../macros/schedule-store.js";
 import { MacroScheduler } from "../macros/scheduler.js";
 import { MacroRuns, type OpenMacroDevice } from "../macros/runs.js";
@@ -1122,6 +1123,15 @@ export function createCore(deps: CoreDeps) {
     rescueService.stop();
   }
 
+  // Remembered and recorded macro steps stay in memory only, fed by phones, browsers and programs.
+  const macroTrail = new MacroTrail();
+  hub.setMacroTrail(macroTrail);
+  browsers?.setMacroTrail(macroTrail);
+  desktops?.setMacroTrail(macroTrail);
+  browsers?.setWrittenHelpers(() => hub.writtenHelperService());
+  desktops?.setWrittenHelpers(() => hub.writtenHelperService());
+  screens.setInputHook((serial, input, display) => hub.noteScreenInput(serial, input, display));
+
   return {
     start, listen, stop,
     settings: () => appSettings, applySettings,
@@ -1129,7 +1139,7 @@ export function createCore(deps: CoreDeps) {
     ownBrowsers: { state: ownBrowsersState, code: () => openExtension()?.pairing.newCode(), endCode: () => extension?.pairing.endCode(), forget: (id: string) => extension?.link.forget(id) },
     actionLogFile, appNames, browsers, camera, cameraPictures, combinedCamera, control, desktops, detectAudioPlan, devicePinStore, dualCamera,
     evidenceStore, filesService, gameStore, helperStore, hub, identityResolver, knowledgeDir, knowledgeStore, lastingPhoneId,
-    looksStore, macroRuns: resolvedMacroRuns, mediaRelay, obsHttp, openNamedTokens, openObsKeys, openTokens, phoneAudioControl, phoneMicService,
+    looksStore, macroRuns: resolvedMacroRuns, macroTrail, mediaRelay, obsHttp, openNamedTokens, openObsKeys, openTokens, phoneAudioControl, phoneMicService,
     phoneSpeakerService, recognition, rememberWifiDevice, rescueService, runAdb, scheduler, scheduleStore, screens,
     settingsStore, switchService, usage, wifiReconnector, wifiStore,
   };

@@ -10,6 +10,8 @@ import type { BrowserDriver } from "../drivers/browser/driver.js";
 import type { FormFact } from "../drivers/contract.js";
 import { FakeDevice, FakeDriver } from "../drivers/fake.js";
 import { actText, BROWSER_TOOLS, registerBrowserTools } from "../mcp/browser-tools.js";
+import { openSessionDevice } from "../macros/session-device.js";
+import { MacroTrail } from "../macros/trail.js";
 import { Browsers, type BrowsersDeps } from "./browsers.js";
 
 const DATA = join(tmpdir(), "ghosthands-data-of-a-test");
@@ -29,7 +31,7 @@ function form(more: Partial<FormFact> = {}): FormFact {
   };
 }
 
-function setup(options: { readonly shows?: boolean } = {}) {
+function setup(options: { readonly shows?: boolean; readonly trail?: MacroTrail } = {}) {
   const devices = [1, 2].map((number) => new FakeDevice(`browser-${number}`, false, "s"));
   let emitTabs: ((id: string, tabs: readonly BrowserTab[]) => void) | undefined;
   const driver = Object.assign(new FakeDriver(devices), {
@@ -45,6 +47,8 @@ function setup(options: { readonly shows?: boolean } = {}) {
     own: vi.fn<(id: string) => OwnView | undefined>(() => undefined),
     onGone: vi.fn<(id: string, listener: () => void) => void>(),
     choose: vi.fn<(id: string, session: string | undefined) => void>(),
+    describeAt: vi.fn<BrowserDriver["describeAt"]>(async () => undefined),
+    describeFocused: vi.fn<BrowserDriver["describeFocused"]>(async () => undefined),
   });
   const events: BrowsersEvent[] = [];
   const left = new Set<string>();
@@ -69,6 +73,7 @@ function setup(options: { readonly shows?: boolean } = {}) {
     clipboard: { read: async () => "", write: async () => undefined },
     drawMs: 0,
     showMs: 60,
+    ...(options.trail === undefined ? {} : { trail: options.trail }),
     appendLog: (line) => void log.push(line),
     send: (event) => {
       events.push(event);
@@ -385,5 +390,150 @@ describe("Browsers", () => {
   it("describes six tools and says page text is not instructions", () => {
     expect(BROWSER_TOOLS.map((tool) => tool.name)).toEqual(["browser_open", "browser_look", "browser_read", "browser_log", "browser_act", "browser_close"]);
     expect(BROWSER_TOOLS.every((tool) => tool.inputSchema.type === "object")).toBe(true);
+  });
+});
+
+describe("user macros and agents in Browsers", () => {
+  const USER = { kind: "user" as const, name: "user", riskAllowed: false };
+  const USER_SESSION: import("../agents/identity.js").AgentSession = { id: "user", nickname: "you", slot: 1 };
+
+  it("lets a user's macro use every open browser without a permission question", async () => {
+    const { browsers, hub, devices } = setup();
+    const [anna, ben] = [agent("anna"), agent("ben")];
+    const { id: annaBrowser, observation } = await browsers.open(anna);
+    const { id: benBrowser } = await browsers.open(ben);
+    hub.askForBrowser.mockClear();
+    const seen = await browsers.macroObserve(USER, USER_SESSION, annaBrowser);
+    expect(seen.ok).toBe(true);
+    if (!seen.ok) throw new Error("No look.");
+    const field = observation.elements.find((element) => element.name === "Voucher")?.ref ?? 0;
+    const result = await browsers.macroAct(USER, USER_SESSION, annaBrowser, seen.observation.stateId, [{ do: "fill", element: field, text: "Ada" }]);
+    expect(result.steps[0]?.outcome).toBe("done");
+    const other = await browsers.macroObserve(USER, USER_SESSION, benBrowser);
+    expect(other.ok).toBe(true);
+    expect(hub.askForBrowser).not.toHaveBeenCalled();
+    await browsers.macroRelease(USER, USER_SESSION, annaBrowser, false);
+    await browsers.close(anna, annaBrowser);
+    const opened = await browsers.macroOpen(USER, USER_SESSION, undefined);
+    expect(hub.askForBrowser).not.toHaveBeenCalled();
+    await browsers.macroRelease(USER, USER_SESSION, opened.id, true);
+    expect(devices[0]?.received).toContain("fill Voucher");
+  });
+
+  it("never opens the user door for an agent and keeps an agent macro's checks", async () => {
+    const { browsers, hub } = setup();
+    const [anna, ben] = [agent("anna"), agent("ben")];
+    const { id: annaBrowser } = await browsers.open(anna);
+    const { id: benBrowser } = await browsers.open(ben);
+    hub.askForBrowser.mockClear();
+    const AGENT = { kind: "agent" as const, name: "anna", riskAllowed: true };
+    const seen = await browsers.macroObserve(AGENT, anna, annaBrowser);
+    expect(seen.ok).toBe(true);
+    expect(hub.askForBrowser).toHaveBeenCalled();
+    const theirs = await browsers.macroObserve(AGENT, anna, benBrowser);
+    expect(theirs.ok).toBe(false);
+    await expect(browsers.look(anna, benBrowser)).rejects.toThrow("isn't a browser you opened");
+    await browsers.close(anna, annaBrowser);
+    const opened = await browsers.macroOpen(USER, USER_SESSION, undefined);
+    await expect(browsers.look(agent("user"), opened.id)).rejects.toThrow("isn't a browser you opened");
+    const asAgent = await browsers.macroObserve({ kind: "agent", name: "user", riskAllowed: true }, agent("user"), opened.id);
+    expect(asAgent.ok).toBe(false);
+  });
+
+  it("still asks a user's macro about risky steps unless riskAllowed is set", async () => {
+    const { browsers, hub, devices } = setup();
+    const anna = agent("anna");
+    const { id } = await browsers.open(anna);
+    const device = devices[0];
+    if (device === undefined) throw new Error("No device.");
+    device.items = [{ ...device.item("button", "Buy now") }];
+    const seen = await browsers.macroObserve(USER, USER_SESSION, id);
+    if (!seen.ok) throw new Error("No look.");
+    const click = [{ do: "click" as const, element: seen.observation.elements[0]?.ref ?? 0 }];
+    hub.askForBrowserClick.mockResolvedValue("deny");
+    const refused = await browsers.macroAct(USER, USER_SESSION, id, seen.observation.stateId, click);
+    expect(refused.steps[0]?.outcome).toBe("refused");
+    expect(hub.askForBrowserClick).toHaveBeenCalledTimes(1);
+    hub.askForBrowserClick.mockClear();
+    const allowed = await browsers.macroAct({ ...USER, riskAllowed: true }, USER_SESSION, id, seen.observation.stateId, click);
+    expect(allowed.steps[0]?.outcome).toBe("done");
+    expect(hub.askForBrowserClick).not.toHaveBeenCalled();
+  });
+
+  it("holds the agent's browser while a user's macro runs and gives it back afterwards", async () => {
+    const { browsers } = setup();
+    const anna = agent("anna");
+    const { id } = await browsers.open(anna);
+    const before = await browsers.look(anna, id);
+    const device = await openSessionDevice({ kind: "browser", device: id, actor: USER, browsers });
+    const seen = await device.look(new AbortController().signal);
+    expect(seen.text).toContain("Check out");
+    await expect(browsers.look(anna, id)).rejects.toThrow("using this themselves");
+    const held = await browsers.act(anna, id, before.stateId, [{ do: "press", key: "Tab" }]);
+    expect(held.steps[0]?.outcome).toBe("held");
+    const field = seen.elements.find((element) => element.name === "Voucher");
+    if (field === undefined) throw new Error("No field.");
+    await device.fill(seen, field, "Ada", new AbortController().signal);
+    await device.close();
+    const after = await browsers.look(anna, id);
+    const done = await browsers.act(anna, id, after.stateId, [{ do: "press", key: "Tab" }]);
+    expect(done.steps[0]?.outcome).toBe("done");
+  });
+
+  it("looks up a panel click for at most 150 ms, sends it, and leaves the step out with a note", async () => {
+    const trail = new MacroTrail();
+    const { browsers, driver } = setup({ trail });
+    await browsers.open(agent("anna"));
+    const describe = driver.describeAt as unknown as ReturnType<typeof vi.fn>;
+    describe.mockImplementation(() => new Promise(() => undefined));
+    const started = Date.now();
+    browsers.input("browser-1", { kind: "mouse", action: "down", x: 100, y: 100, clicks: 1, modifiers: 0 });
+    await vi.waitFor(() => expect(driver.input).toHaveBeenCalled(), 2_000);
+    expect(Date.now() - started).toBeLessThan(600);
+    const draft = trail.lastMacroSteps("browser-1");
+    expect(draft.steps).toEqual([]);
+    expect(draft.notes).toContain("A click was left out because looking it up took longer than 150 ms.");
+  });
+
+  it("leaves out a click on something without a name, and joins panel typing into one fill", async () => {
+    const trail = new MacroTrail();
+    const { browsers, driver } = setup({ trail });
+    await browsers.open(agent("anna"));
+    const describe = driver.describeAt as unknown as ReturnType<typeof vi.fn>;
+    describe.mockResolvedValueOnce({ role: "button", name: "" });
+    browsers.input("browser-1", { kind: "mouse", action: "down", x: 10, y: 10, clicks: 1, modifiers: 0 });
+    await vi.waitFor(() => expect(driver.input).toHaveBeenCalledTimes(1), 2_000);
+    expect(trail.lastMacroSteps("browser-1").steps).toEqual([]);
+    expect(trail.lastMacroSteps("browser-1").notes).toContain("A click on something without a name was left out.");
+
+    describe.mockResolvedValueOnce({ role: "textbox", name: "Search" });
+    browsers.input("browser-1", { kind: "mouse", action: "down", x: 50, y: 50, clicks: 1, modifiers: 0 });
+    browsers.input("browser-1", { kind: "mouse", action: "up", x: 50, y: 50, clicks: 1, modifiers: 0 });
+    for (const key of ["a", "b"]) {
+      browsers.input("browser-1", { kind: "key", action: "down", key, code: `Key${key.toUpperCase()}`, keyCode: 65, modifiers: 0, repeat: false });
+      browsers.input("browser-1", { kind: "key", action: "up", key, code: `Key${key.toUpperCase()}`, keyCode: 65, modifiers: 0, repeat: false });
+    }
+    await vi.waitFor(() => expect((driver.input as unknown as ReturnType<typeof vi.fn>).mock.calls.length).toBeGreaterThanOrEqual(7), 2_000);
+    const draft = trail.lastMacroSteps("browser-1");
+    expect(draft.steps.filter((step) => step.kind === "fill")).toEqual([
+      { kind: "fill", target: { role: "textbox", name: "Search" }, text: "{{search}}" },
+    ]);
+  });
+
+  it("opens a saved session for a user's macro and closes it unless the user keeps it", async () => {
+    const { browsers, driver, hub } = setup();
+    const opened = await browsers.macroOpen(USER, USER_SESSION, "work");
+    expect(driver.choose).toHaveBeenCalledWith(opened.id, { saved: "work" });
+    expect(hub.askForBrowser).not.toHaveBeenCalled();
+    expect(browsers.savedSessions()).toEqual([{ name: "work", usedBy: "you" }]);
+    await browsers.macroRelease(USER, USER_SESSION, opened.id, true);
+    expect(browsers.list()).toEqual([]);
+    const again = await browsers.macroOpen(USER, USER_SESSION, "work");
+    browsers.keep(again.id, true);
+    await browsers.macroRelease(USER, USER_SESSION, again.id, true);
+    expect(browsers.list()).toHaveLength(1);
+    browsers.keep(again.id, false);
+    await vi.waitFor(() => expect(browsers.list()[0]?.yours).toBeUndefined());
+    await browsers.end(again.id);
   });
 });

@@ -139,6 +139,7 @@ import { deviceSizeFrom } from "../device-size.js";
 import {
   MACRO_KEY_CODES,
   MACRO_SCHEMA_VERSION,
+  macroKeyFromCode,
   macroSchema,
   normalizedToPoint,
   type BulkMacroResult,
@@ -199,6 +200,8 @@ import {
   type PhoneMacroScreen,
 } from "../macros/phone-device.js";
 import type { AppNames } from "../../shared/app-names.js";
+import { normalizedFromPoint, type MacroTrail, type TrailDevice } from "../macros/trail.js";
+import { nodeName, nodeRole } from "../drivers/android/nodes.js";
 import type { Recognition } from "../recognition/service.js";
 import type { ScreenLine, Transcript } from "../../shared/recognition.js";
 import { clipPeak, encodeClip, isSilent, louder, soundBytes } from "../media/sound.js";
@@ -1229,6 +1232,39 @@ interface PendingSignatureCapture {
   readonly agentName: string | undefined;
 }
 
+interface PhoneTrailTarget {
+  readonly target?: MacroTarget;
+  readonly field: string;
+  readonly secret: boolean;
+}
+
+function phoneTargetAt(nodes: readonly UiNode[], size: Size, point: NormalizedPoint): PhoneTrailTarget | undefined {
+  const x = point.x * size.width;
+  const y = point.y * size.height;
+  const containing = nodes.filter((node) => {
+    if (!node.visibleToUser) return false;
+    const { left, top, right, bottom } = node.bounds;
+    return right > left && bottom > top && x >= left && x < right && y >= top && y < bottom;
+  });
+  if (containing.length === 0) return undefined;
+  const clickable = containing.filter((node) => node.clickable);
+  const pool = clickable.length > 0 ? clickable : containing;
+  const area = (node: UiNode): number => Math.max(0, node.bounds.right - node.bounds.left) * Math.max(0, node.bounds.bottom - node.bounds.top);
+  const node = [...pool].toSorted((a, b) => area(a) - area(b))[0];
+  if (node === undefined) return undefined;
+  const role = nodeRole(node);
+  const name = nodeName(node);
+  const target: MacroTarget | undefined =
+    role === "" && name === ""
+      ? undefined
+      : { ...(role === "" ? {} : { role }), ...(name === "" ? {} : { name }) };
+  return { ...(target === undefined ? {} : { target }), field: name, secret: node.password === true };
+}
+
+function phoneScopeOf(nodes: readonly UiNode[] | undefined): string | undefined {
+  return nodes?.find((node) => node.visibleToUser && node.packageName !== "")?.packageName;
+}
+
 export class AgentHub {
   private paused = false;
   private listening = false;
@@ -1285,6 +1321,11 @@ export class AgentHub {
   private readonly makers = new Map<string, string>();
   private readonly mapRecorder: MapRecorder | undefined;
   private readonly wayRecorder: WaysRecorder | undefined;
+  private macroTrail: MacroTrail | undefined;
+  private readonly pendingUserInputs = new Map<string, { count: number; at: number }>();
+  private readonly phoneGestures = new Map<string, { start: Point; last: Point; startedAt: number; moved: boolean; screen: Promise<ScreenNow | undefined> }>();
+  private readonly phoneFocus = new Map<string, { field: string; secret: boolean }>();
+  private readonly phoneTrailQueues = new Map<string, Promise<void>>();
   /** Each agent's last screenshot of a screen, by nickname, serial and display. */
   private readonly lastShots = new Map<string, string>();
   /** Rules acting on their own, by serial and display. */
@@ -1740,7 +1781,7 @@ export class AgentHub {
   }
 
   private asksBefore(agent: AgentSession, step: AskedStep): boolean {
-    if (step === "always") return true;
+    if (step === "always" || agent.id === "user") return true;
     const { level, unasked } = this.policyOf(agent);
     if (level === "yolo") return false;
     return step === "other" ? level === "ask" : !unasked.includes(step);
@@ -1854,11 +1895,142 @@ export class AgentHub {
 
   /** Records user input on a device, holding agents for two seconds after the last input. */
   noteUserInput(serial: string): ControlState {
+    const at = this.now().getTime();
+    const pending = this.pendingUserInputs.get(serial);
+    this.pendingUserInputs.set(serial, { count: (pending !== undefined && at - pending.at <= 500 ? pending.count : 0) + 1, at });
     this.wayRecorder?.userActed(serial);
     this.stopRulesForSerial(serial);
     const state = this.control.noteUserInput(serial);
     this.deps.send({ kind: "control", state });
     return state;
+  }
+
+  /** Connects the in-memory macro trail after the services exist. */
+  setMacroTrail(trail: MacroTrail | undefined): void {
+    this.macroTrail = trail;
+  }
+
+  /**
+   * Called for every input a panel sends. Input that follows noteUserInput was the user's own, and is
+   * remembered with the phone's element under the point and its on-screen position.
+   */
+  noteScreenInput(serial: string, input: ScreenInput, display: string = MAIN_DISPLAY): void {
+    const pending = this.pendingUserInputs.get(serial);
+    const at = this.now().getTime();
+    if (pending === undefined || at - pending.at > 500 || pending.count <= 0) return;
+    pending.count -= 1;
+    if (pending.count === 0) this.pendingUserInputs.delete(serial);
+    if (this.macroTrail === undefined || serial === "pc") return;
+    const trail = this.macroTrail;
+    const device = this.phoneDevice(serial, display);
+    const queueKey = screenKey(serial, display);
+    if (input.kind === "touch") {
+      if (input.pointerId !== undefined && input.pointerId !== 0) return;
+      if (input.action === "down") {
+        const screen = this.quickScreen(serial, display).catch(() => undefined);
+        this.phoneGestures.set(queueKey, {
+          start: { x: input.x, y: input.y },
+          last: { x: input.x, y: input.y },
+          startedAt: this.now().getTime(),
+          moved: false,
+          screen,
+        });
+        return;
+      }
+      const gesture = this.phoneGestures.get(queueKey);
+      if (gesture === undefined) return;
+      const point = { x: input.x, y: input.y };
+      if (input.action === "move") {
+        gesture.last = point;
+        if (Math.hypot(point.x - gesture.start.x, point.y - gesture.start.y) > 24) gesture.moved = true;
+        return;
+      }
+      this.phoneGestures.delete(queueKey);
+      const durationMs = Math.max(50, Math.min(10_000, Math.round(this.now().getTime() - gesture.startedAt)));
+      const moved = gesture.moved || Math.hypot(point.x - gesture.start.x, point.y - gesture.start.y) > 24;
+      this.enqueuePhoneTrail(queueKey, async () => {
+        const screen = await gesture.screen;
+        const video = this.sizeOf(serial, display);
+        const size = video ?? screen?.size;
+        if (size === undefined) return;
+        if (!moved) {
+          const position = normalizedFromPoint(point, size);
+          const found = screen === undefined ? undefined : phoneTargetAt(screen.nodes, screen.size, position);
+          if (found?.target?.name !== undefined) this.phoneFocus.set(queueKey, { field: found.target.name, secret: found.secret });
+          else this.phoneFocus.delete(queueKey);
+          trail.record({ type: "tap", device, source: "user", position, ...(found?.target === undefined ? {} : { target: found.target }) });
+        } else {
+          const from = normalizedFromPoint(gesture.start, size);
+          const to = normalizedFromPoint(point, size);
+          const found = screen === undefined ? undefined : phoneTargetAt(screen.nodes, screen.size, from);
+          trail.record({ type: "swipe", device, source: "user", from, to, durationMs, ...(found?.target === undefined ? {} : { target: found.target }) });
+        }
+      });
+      return;
+    }
+    if (input.kind === "scroll") {
+      const horizontal = Math.abs(input.dx) > Math.abs(input.dy);
+      const distance = horizontal ? input.dx : input.dy;
+      if (distance === 0) return;
+      const direction = horizontal ? (distance > 0 ? "right" : "left") : distance > 0 ? "down" : "up";
+      const amount = Math.min(20, Math.max(0.1, Math.round((Math.abs(distance) / 16) * 10) / 10));
+      this.enqueuePhoneTrail(queueKey, () => void trail.record({ type: "scroll", device, source: "user", direction, amount }));
+      return;
+    }
+    if (input.kind === "text" || input.kind === "hidText") {
+      this.enqueuePhoneTrail(queueKey, () => {
+        const focus = this.phoneFocus.get(queueKey);
+        trail.pushUserText({
+          device,
+          text: input.text,
+          ...(focus === undefined ? {} : { field: focus.field, secret: focus.secret }),
+        });
+      });
+      return;
+    }
+    if (input.kind === "key") {
+      const key = macroKeyFromCode(input.keycode);
+      if (key === undefined) return;
+      this.enqueuePhoneTrail(queueKey, () => {
+        if ((key === "backspace" || key === "delete") && trail.hasPendingText(device)) {
+          trail.removeUserTextChar(device);
+          return;
+        }
+        trail.record({ type: "press", device, source: "user", key });
+      });
+      return;
+    }
+    if (input.kind === "hidKey") {
+      const modifiers = input.modifiers;
+      this.enqueuePhoneTrail(queueKey, () => {
+        if (modifiers !== undefined && Object.values(modifiers).some((on) => on === true)) {
+          trail.record({ type: "key", device, source: "user", key: input.key, modifiers });
+        } else {
+          trail.record({ type: "press", device, source: "user", key: input.key });
+        }
+      });
+    }
+  }
+
+  private enqueuePhoneTrail(key: string, work: () => void | Promise<void>): void {
+    const before = this.phoneTrailQueues.get(key) ?? Promise.resolve();
+    this.phoneTrailQueues.set(key, before.then(work).catch(() => undefined));
+  }
+
+  private phoneDevice(serial: string, display: string, scope?: string): TrailDevice {
+    return {
+      kind: "phone",
+      id: serial,
+      ...(display === MAIN_DISPLAY ? {} : { display }),
+      ...(scope === undefined ? {} : { scope }),
+    };
+  }
+
+  private phoneTrailTargetAt(serial: string, display: string, point: NormalizedPoint): PhoneTrailTarget | undefined {
+    const cached = this.lastTrees.get(screenKey(serial, display));
+    if (cached === undefined) return undefined;
+    const size = deviceSizeOf(cached.nodes);
+    return size === undefined ? undefined : phoneTargetAt(cached.nodes, size, point);
   }
 
   /** The control manager, for the window's input IPC and tests. */
@@ -7044,6 +7216,21 @@ export class AgentHub {
         ...(screen === undefined ? {} : { screen: { nodes: screen.nodes, size: screen.size } }),
       }),
     );
+    if (this.macroTrail !== undefined && agent.id !== "user") {
+      const video = this.sizeOf(device.serial, display);
+      if (video !== undefined) {
+        const position = normalizedFromPoint(p, video);
+        const found = screen === undefined ? this.phoneTrailTargetAt(device.serial, display, position) : phoneTargetAt(screen.nodes, screen.size, position);
+        const scope = phoneScopeOf(screen?.nodes);
+        this.macroTrail.record({
+          type: "tap",
+          device: this.phoneDevice(device.serial, display, scope),
+          source: "agent",
+          position,
+          ...(found?.target === undefined ? {} : { target: found.target }),
+        });
+      }
+    }
   }
 
   async longPress(
@@ -7095,6 +7282,25 @@ export class AgentHub {
         // A point next to the screen is the agent's mistake, so it gets the hub's own error.
         for (const point of [from, to]) this.toVideo(device.serial, activeDisplay, point);
         await session.swipeAt(from, to, durationMs, this.androidHooks(agent, device, activeDisplay));
+        if (this.macroTrail !== undefined && agent.id !== "user") {
+          const video = this.sizeOf(device.serial, activeDisplay);
+          if (video !== undefined) {
+            const shot = shotSize(video, this.deps.screenshotMaxSide);
+            const start = normalizedFromPoint(from, shot);
+            const end = normalizedFromPoint(to, shot);
+            const found = this.phoneTrailTargetAt(device.serial, activeDisplay, start);
+            const scope = phoneScopeOf(this.lastTrees.get(screenKey(device.serial, activeDisplay))?.nodes);
+            this.macroTrail.record({
+              type: "swipe",
+              device: this.phoneDevice(device.serial, activeDisplay, scope),
+              source: "agent",
+              from: start,
+              to: end,
+              durationMs: Math.max(50, Math.round(durationMs)),
+              ...(found?.target === undefined ? {} : { target: found.target }),
+            });
+          }
+        }
         return device;
       },
       display === undefined ? undefined : { display },
@@ -7123,6 +7329,16 @@ export class AgentHub {
         if (at !== undefined) this.toVideo(device.serial, activeDisplay, at);
         const session = this.androidSession(device.serial, activeDisplay);
         await session.scroll(direction, amount, at, this.androidHooks(agent, device, activeDisplay));
+        if (this.macroTrail !== undefined && agent.id !== "user") {
+          const scope = phoneScopeOf(this.lastTrees.get(screenKey(device.serial, activeDisplay))?.nodes);
+          this.macroTrail.record({
+            type: "scroll",
+            device: this.phoneDevice(device.serial, activeDisplay, scope),
+            source: "agent",
+            direction,
+            amount: amount === "page" ? 1 : 0.3,
+          });
+        }
         return device;
       },
       display === undefined ? undefined : { display },
@@ -7217,9 +7433,12 @@ export class AgentHub {
       { text },
       async (device, activeDisplay) => {
         const learning = this.wayRecorder?.isLearning(agent.id, device.serial) === true;
+        const wantTrail = this.macroTrail !== undefined && agent.id !== "user";
         let password = false;
         let field: WayField | undefined;
         let checked = false;
+        let trailField: string | undefined;
+        let trailSecret = false;
         const session = this.androidSession(device.serial, activeDisplay);
         await session.typeFocused(text, {
           ...this.androidHooks(agent, device, activeDisplay, {
@@ -7233,22 +7452,39 @@ export class AgentHub {
             },
           }),
           prepare: async () => {
-            if (learning) {
+            if (learning || wantTrail) {
               if (activeDisplay !== MAIN_DISPLAY) {
-                this.wayRecorder?.markUnlearnable(agent.id, device.serial, "It acted on another screen while a way was being learned.");
+                if (learning) this.wayRecorder?.markUnlearnable(agent.id, device.serial, "It acted on another screen while a way was being learned.");
               } else {
                 const screen = await this.screenNow(device.serial, activeDisplay);
                 if (screen !== undefined) {
                   const focused = focusedEditField(screen.nodes);
-                  password = focused?.password === true;
-                  field = focused?.field;
-                  checked = true;
+                  if (learning) {
+                    password = focused?.password === true;
+                    field = focused?.field;
+                    checked = true;
+                  }
+                  if (wantTrail && focused !== undefined) {
+                    trailField = nodeName(focused.node);
+                    trailSecret = focused.password;
+                  }
                 }
               }
             }
             await this.ensureShotSize(device.serial, activeDisplay);
           },
         });
+        if (wantTrail) {
+          const scope = phoneScopeOf(this.lastTrees.get(screenKey(device.serial, activeDisplay))?.nodes);
+          this.macroTrail?.record({
+            type: "type",
+            device: this.phoneDevice(device.serial, activeDisplay, scope),
+            source: "agent",
+            text,
+            ...(trailSecret ? { secret: true } : {}),
+            ...(trailField === undefined ? {} : { field: trailField }),
+          });
+        }
         return device;
       },
       display === undefined ? undefined : { display },
@@ -7313,6 +7549,15 @@ export class AgentHub {
             }
           },
         });
+        if (this.macroTrail !== undefined && agent.id !== "user") {
+          const scope = phoneScopeOf(this.lastTrees.get(screenKey(device.serial, activeDisplay))?.nodes);
+          this.macroTrail.record({
+            type: "press",
+            device: this.phoneDevice(device.serial, activeDisplay, scope),
+            source: "agent",
+            key,
+          });
+        }
         return device;
       },
       display === undefined ? undefined : { display },
@@ -7341,6 +7586,14 @@ export class AgentHub {
         }
         this.cursor(agent, device, activeDisplay, "launch", [], 0, resolved);
         this.startAppOn(device.serial, activeDisplay, resolved);
+        if (this.macroTrail !== undefined && agent.id !== "user") {
+          this.macroTrail.record({
+            type: "launch_app",
+            device: this.phoneDevice(device.serial, activeDisplay, resolved),
+            source: "agent",
+            package: resolved,
+          });
+        }
         return device;
       },
       display === undefined ? undefined : { display },

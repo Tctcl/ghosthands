@@ -1,6 +1,8 @@
 import type { BrowserInput, BrowserTab } from "../../../shared/browsers.js";
+import type { Point } from "../../../shared/geometry.js";
 import type { Capabilities, Driver, Session, Target } from "../contract.js";
 import type { BrowserStart, OwnView, RunningBrowser } from "./launch.js";
+import type { BrowserElementInfo } from "./session.js";
 import { BrowserTabs } from "./tabs.js";
 
 export const MAX_BROWSERS = 4;
@@ -86,6 +88,16 @@ export class BrowserDriver implements Driver {
   /** What the user selected on the page. */
   async selected(target: string): Promise<string> {
     return (await this.running.get(target)?.session?.selected()) ?? "";
+  }
+
+  /** What is under a point of the page, for the macro recorder. */
+  async describeAt(target: string, at: Point): Promise<BrowserElementInfo | undefined> {
+    return this.running.get(target)?.session?.describeAt(at);
+  }
+
+  /** What has the focus on the page, for the macro recorder. */
+  async describeFocused(target: string): Promise<BrowserElementInfo | undefined> {
+    return this.running.get(target)?.session?.describeFocused();
   }
 
   /** For the end of the app, which can't wait. */

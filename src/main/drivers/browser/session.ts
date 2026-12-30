@@ -80,6 +80,13 @@ interface CdpFrameTree {
   readonly childFrames?: readonly CdpFrameTree[];
 }
 
+/** One thing under a point or with the focus, for recording what the user did. */
+export interface BrowserElementInfo {
+  readonly role: string;
+  readonly name: string;
+  readonly secret?: true;
+}
+
 interface State {
   readonly id: string;
   readonly loaderId: string;
@@ -940,6 +947,50 @@ export class BrowserSession implements Session {
     }
   }
 
+  /** What is under a point of the page right now, for the macro recorder. Never waits long. */
+  async describeAt(at: Point): Promise<BrowserElementInfo | undefined> {
+    try {
+      if (this.dialog !== undefined || this.preparing > 0) return undefined;
+      const frame = this.main();
+      const hit = await this.hit(frame, at);
+      const { nodes } = await this.send<{ nodes: readonly AxNode[] }>(
+        "Accessibility.getPartialAXTree",
+        { backendNodeId: hit, fetchRelatives: false },
+        frame.sessionId,
+      );
+      const node = nodes.find((other) => other.backendDOMNodeId === hit) ?? nodes[0];
+      if (node === undefined) return undefined;
+      const { role, name } = describeAx(node);
+      if (role === "" && name === "") return undefined;
+      const { node: described } = await this.send<{ node: { attributes?: readonly string[] } }>("DOM.describeNode", { backendNodeId: hit }, frame.sessionId).catch(
+        (): { node: { attributes?: readonly string[] } } => ({ node: {} }),
+      );
+      const attributes = attributesOf(described.attributes ?? []);
+      const secret = FIELDS.has(role) && isSecretField(attributes, name);
+      return { role, name, ...(secret ? { secret: true as const } : {}) };
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** The field or control with the focus right now, for the macro recorder. */
+  async describeFocused(): Promise<BrowserElementInfo | undefined> {
+    try {
+      const focused = await this.focused();
+      if (focused === undefined) return undefined;
+      const { role, name } = focused.element;
+      if (role === "" && name === "") return undefined;
+      const { node: described } = await this.send<{ node: { attributes?: readonly string[] } }>("DOM.describeNode", { objectId: focused.objectId }, focused.frame.sessionId).catch(
+        (): { node: { attributes?: readonly string[] } } => ({ node: {} }),
+      );
+      const attributes = attributesOf(described.attributes ?? []);
+      const secret = FIELDS.has(role) && isSecretField(attributes, name);
+      return { role, name, ...(secret ? { secret: true as const } : {}) };
+    } catch {
+      return undefined;
+    }
+  }
+
   /** What the user selected, for their own Ctrl+C. */
   async selected(): Promise<string> {
     const texts = await Promise.all(
@@ -1540,8 +1591,7 @@ export class BrowserSession implements Session {
       { backendNodeId: node },
       frame.sessionId,
     );
-    const list = described.attributes ?? [];
-    const attributes = Object.fromEntries(list.flatMap((text, index) => (index % 2 === 0 ? [[text, list[index + 1] ?? ""]] : [])));
+    const attributes = attributesOf(described.attributes ?? []);
     if (isSecretField(attributes, name)) this.secrets.add(key);
     if (!this.secrets.has(key)) return undefined;
     return attributes["type"]?.toLowerCase() === "password" ? "hidden" : "readable";
@@ -2132,6 +2182,9 @@ export class BrowserSession implements Session {
 }
 
 const publicPart = ({ id, kind, message, suggested }: PageDialog): PageDialog => ({ id, kind, message, ...(suggested === undefined ? {} : { suggested }) });
+
+const attributesOf = (list: readonly string[]): Readonly<Record<string, string>> =>
+  Object.fromEntries(list.flatMap((text, index) => (index % 2 === 0 ? [[text, list[index + 1] ?? ""]] : [])));
 
 const resolveAddress = (address: string, base: string): string => {
   if (URL.canParse(address)) return address.slice(0, 4_000);

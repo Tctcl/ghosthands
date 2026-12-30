@@ -1,5 +1,5 @@
 import type { AgentAction, AgentsState } from "../../shared/agents.js";
-import { isOwnBrowser, type BrowserInput, type BrowsersEvent, type BrowserTab, type DialogQuestion, type OpenBrowser, type PageDialog, type SavedSession } from "../../shared/browsers.js";
+import { isOwnBrowser, sessionNameSchema, type BrowserInput, type BrowsersEvent, type BrowserTab, type DialogQuestion, type OpenBrowser, type PageDialog, type SavedSession } from "../../shared/browsers.js";
 import type { ReadRequest, ReadResult } from "../../shared/extract/types.js";
 import { HOLD_MS } from "../../shared/control.js";
 import type { RiskyKind } from "../../shared/levels.js";
@@ -13,7 +13,12 @@ import type { SavedSessions } from "../drivers/browser/saved.js";
 import { shortAddress } from "../drivers/browser/address.js";
 import { uploadPaths } from "../drivers/browser/uploads.js";
 import { FIELDS } from "../drivers/browser/snapshot.js";
-import { describeAction, DriverHost, type ActionLogEntry, type HostActResult, type StepContext, type TargetRef } from "../drivers/host.js";
+import { describeAction, DriverHost, type ActionLogEntry, type HostActResult, type ObserveResult, type StepContext, type TargetRef } from "../drivers/host.js";
+import type { StepResult } from "../drivers/contract.js";
+import type { MacroStep } from "../../shared/macros.js";
+import { MacroStepError, type MacroActor } from "../macros/device.js";
+import type { MacroTrail, TrailDevice } from "../macros/trail.js";
+import { playScopedHelper, type ScopedHelperService, type ScopedHelperTarget } from "../mcp/browser-helper-tools.js";
 
 export interface BrowsersDeps {
   readonly driver: BrowserDriver;
@@ -32,6 +37,8 @@ export interface BrowsersDeps {
   readonly showMs?: number;
   /** How long the agent waits after the user's last input. */
   readonly holdMs?: number;
+  readonly trail?: MacroTrail | undefined;
+  readonly writtenHelpers?: (() => ScopedHelperService | undefined) | undefined;
 }
 
 /** The user uses a browser themselves. */
@@ -42,6 +49,18 @@ interface Yours {
   /** Settles when the agent has stopped. */
   readonly ready: Promise<void>;
   readonly timer: NodeJS.Timeout | undefined;
+  readonly macro?: true;
+}
+
+interface MacroSession {
+  readonly actor: MacroActor;
+  readonly session: AgentSession;
+}
+
+interface BrowserFieldInfo {
+  readonly role: string;
+  readonly name: string;
+  readonly secret?: true;
 }
 
 /** What an agent did last, to tell what a dialog is about. */
@@ -71,8 +90,9 @@ const ref = (id: string): TargetRef => ({ kind: KIND, id });
 export class Browsers {
   private readonly host: DriverHost;
   private readonly agents = new Map<string, AgentSession>();
+  private readonly macroSessions = new Map<string, MacroSession>();
   /** Each browser belongs to the agent that opened it. Another one never gets it with what is signed in there. */
-  private readonly owners = new Map<string, { readonly agentId: string; readonly browser: OpenBrowser }>();
+  private readonly owners = new Map<string, { readonly agentId: string; readonly browser: OpenBrowser; readonly macroUser?: true }>();
   /** The saved session of each browser that has one, from before it starts until it is closed. */
   private readonly sessions = new Map<string, string>();
   /** Saved sessions that are open, opening or being deleted. Two browsers can't share a profile. */
@@ -89,9 +109,15 @@ export class Browsers {
   /** The user's input runs in order, also when a paste takes a moment. */
   private readonly queues = new Map<string, Promise<void>>();
   private readonly lastPress = new Map<string, LastPress>();
+  private readonly macroHolds = new Map<string, "none" | "kept" | "now">();
+  private readonly fieldTargets = new Map<string, BrowserFieldInfo>();
+  private trail: MacroTrail | undefined;
+  private writtenHelpers: (() => ScopedHelperService | undefined) | undefined;
   private paused = false;
 
   constructor(private readonly deps: BrowsersDeps) {
+    this.trail = deps.trail;
+    this.writtenHelpers = deps.writtenHelpers;
     deps.driver.onTabs((id, tabs) => {
       const front = tabs.find((tab) => tab.front) ?? tabs[0];
       const site = front === undefined || front.site === "empty page" ? undefined : front.site;
@@ -119,7 +145,18 @@ export class Browsers {
         },
         log: (entry) => this.log(entry),
       },
+      onStepDone: (context, result) => this.stepDone(context, result),
     });
+  }
+
+  /** Connects the in-memory macro trail after the services exist. */
+  setMacroTrail(trail: MacroTrail | undefined): void {
+    this.trail = trail;
+  }
+
+  /** Lets macro helper steps use the same written helpers as browser_do. */
+  setWrittenHelpers(provider: (() => ScopedHelperService | undefined) | undefined): void {
+    this.writtenHelpers = provider;
   }
 
   /** In a panel here, or in the user's own browser. */
@@ -267,6 +304,151 @@ export class Browsers {
     await this.end(id);
   }
 
+  /** Opens a new browser or a saved session for a running macro. */
+  async macroOpen(actor: MacroActor, session: AgentSession, sessionName: string | undefined): Promise<{ readonly id: string; readonly name: string }> {
+    const known = this.registerMacro(actor, session);
+    const saved = sessionName === undefined ? undefined : sessionNameSchema.parse(sessionName);
+    if (saved !== undefined) this.reserve(saved);
+    const { id, name } = await this.start(known, saved, saved === undefined ? undefined : { saved });
+    const browser: OpenBrowser = {
+      id,
+      name,
+      agentName: session.nickname,
+      slot: session.slot,
+      ...(saved === undefined ? {} : { session: saved }),
+    };
+    this.owners.set(id, { agentId: session.id, browser, ...(actor.kind === "user" ? { macroUser: true as const } : {}) });
+    this.deps.send({ kind: "open", browser });
+    const until = Date.now() + (this.deps.showMs ?? 5_000);
+    while (!this.isShown(id) && Date.now() < until) await sleep(50);
+    return { id, name };
+  }
+
+  /** Looks at a browser for a running macro. */
+  async macroObserve(actor: MacroActor, session: AgentSession, id: string, request: ObserveRequest = {}): Promise<ObserveResult> {
+    const known = this.registerMacro(actor, session);
+    if (this.ownerForMacro(actor, session, id) === undefined) {
+      return { ok: false, outcome: "refused", reason: "permission", message: `${id} isn't a browser this macro may use.` };
+    }
+    if (actor.kind === "user") await this.macroHold(actor, session, id);
+    return this.host.observe(known, ref(id), request);
+  }
+
+  /** Runs actions for a running macro through the same host as an agent's own steps. */
+  async macroAct(actor: MacroActor, session: AgentSession, id: string, state: string, actions: readonly Action[]): Promise<HostActResult> {
+    const known = this.registerMacro(actor, session);
+    if (this.ownerForMacro(actor, session, id) === undefined) {
+      return { steps: [{ outcome: "refused", message: `${id} isn't a browser this macro may use.` }], notRun: Math.max(0, actions.length - 1), stopped: { reason: "permission", message: `${id} isn't a browser this macro may use.` } };
+    }
+    if (actor.kind === "user") await this.macroHold(actor, session, id);
+    const checked = actions.map((action) => (action.do === "upload" ? { ...action, files: uploadPaths(action.files, this.deps.dataDir) } : action));
+    return this.host.act(known, ref(id), state, checked);
+  }
+
+  /** The website a macro's browser is on, without reading the page. */
+  async macroScope(actor: MacroActor, session: AgentSession, id: string): Promise<string | undefined> {
+    const known = this.registerMacro(actor, session);
+    if (this.ownerForMacro(actor, session, id) === undefined) throw new Error(`${id} isn't a browser this macro may use.`);
+    const result = await this.host.scope(known, ref(id));
+    if (!result.ok) throw new Error(result.message);
+    return result.scope;
+  }
+
+  /** Throws a MacroStepError with stops when the macro may not go on right now. */
+  macroCheck(actor: MacroActor, session: AgentSession, id: string): void {
+    if (this.ownerForMacro(actor, session, id) === undefined) {
+      throw new MacroStepError("This browser isn't open any more. Start the macro again with an open browser.", false, false);
+    }
+    if (this.paused || this.pausedAgents.has(session.id)) {
+      throw new MacroStepError("The user paused agents in Ghosthands. Wait until they resume.", false, true);
+    }
+    if (this.yours.has(id) && !this.macroHolds.has(id)) {
+      throw new MacroStepError("The user is using this browser themselves. Wait until they hand it back.", false, true);
+    }
+  }
+
+  /** While a user's macro uses an agent's browser, its agent waits as if the user had taken over. */
+  async macroHold(actor: MacroActor, session: AgentSession, id: string): Promise<void> {
+    if (actor.kind !== "user" || this.macroHolds.has(id)) return;
+    const owner = this.owners.get(id);
+    if (owner === undefined || owner.macroUser === true || owner.agentId === session.id) return;
+    const before = this.yours.get(id);
+    const previous = before === undefined ? "none" : before.kept ? "kept" : "now";
+    clearTimeout(before?.timer);
+    this.macroHolds.set(id, previous);
+    const ready = this.host.takeOver(ref(id), session.id);
+    this.yours.set(id, {
+      kept: before?.kept ?? false,
+      pressed: before?.pressed ?? false,
+      ready,
+      timer: undefined,
+      macro: true,
+    });
+    this.update(id, { yours: before?.kept === true ? "kept" : "now" });
+    await ready;
+  }
+
+  /** Ends a macro's hold on a browser, and closes one the macro opened unless the user keeps it. */
+  async macroRelease(_actor: MacroActor, _session: AgentSession, id: string, closeOpened: boolean): Promise<void> {
+    const previous = this.macroHolds.get(id);
+    if (previous !== undefined) {
+      this.macroHolds.delete(id);
+      this.yours.delete(id);
+      await this.deps.driver.input(id, { kind: "release" }).catch(() => undefined);
+      this.host.handBack(ref(id));
+      this.update(id, { yours: undefined });
+      if (previous === "kept") this.hold(id, { kept: true });
+      else if (previous === "now") this.hold(id, {});
+    }
+    if (!closeOpened) return;
+    const owner = this.owners.get(id);
+    if (owner === undefined) return;
+    if (this.yours.get(id)?.kept === true) return;
+    await this.end(id);
+  }
+
+  /** Runs one helper step of a macro through the same code as browser_do. */
+  async macroHelper(actor: MacroActor, session: AgentSession, id: string, step: Extract<MacroStep, { kind: "helper" }>): Promise<void> {
+    const target: ScopedHelperTarget = {
+      prefix: "browser",
+      kind: "browser",
+      look: async (targetId, request) => {
+        const seen = await this.macroObserve(actor, session, targetId, request ?? {});
+        if (!seen.ok) throw new Error(seen.message);
+        return seen.observation;
+      },
+      scope: (targetId) => this.macroScope(actor, session, targetId),
+      act: (targetId, stateId, actions) => this.macroAct(actor, session, targetId, stateId, actions),
+      check: (targetId) => this.macroCheck(actor, session, targetId),
+      actions: () => this.helperActions(),
+      noun: "page",
+    };
+    const { played } = await playScopedHelper(
+      this.writtenHelpers?.(),
+      session,
+      target,
+      id,
+      [{ do: step.do, ...(step.when === undefined ? {} : { when: step.when }) }],
+      step.timeoutMs ?? 20_000,
+    );
+    const failed = played.moves.find((move) => !move.ok);
+    if (failed !== undefined) throw new Error(failed.problem ?? `The helper couldn't do ${step.do}.`);
+  }
+
+  private registerMacro(actor: MacroActor, session: AgentSession): { readonly id: string; readonly name: string } {
+    this.deps.hub.assertAgentCanAct(session);
+    this.macroSessions.set(session.id, { actor, session });
+    return { id: session.id, name: session.nickname };
+  }
+
+  private ownerForMacro(actor: MacroActor, session: AgentSession, id: string): { readonly agentId: string; readonly browser: OpenBrowser; readonly macroUser?: true } | undefined {
+    const owner = this.owners.get(id);
+    if (owner === undefined) return undefined;
+    if (actor.kind === "user") return owner;
+    if (owner.macroUser === true || owner.agentId !== session.id) return undefined;
+    return owner;
+  }
+
   /** The user closes it, or its agent is gone. */
   async end(id: string): Promise<void> {
     // Closing a tab also tells that it is gone, which must not end the next browser with this number.
@@ -356,6 +538,13 @@ export class Browsers {
         this.host.resume(id);
       }
     }
+    for (const [id, macro] of this.macroSessions) {
+      if (macro.actor.kind === "agent" && !this.deps.hub.hasSession(id)) {
+        this.macroSessions.delete(id);
+        void this.host.agentLeft(id);
+        for (const [browser, owner] of this.owners) if (owner.agentId === id) void this.end(browser);
+      }
+    }
   }
 
   stop(): void {
@@ -364,7 +553,8 @@ export class Browsers {
 
   /** Also for looking: the page may show what its agent is signed in to. */
   private checkOwner(agent: AgentSession, id: string): void {
-    if (this.owners.get(id)?.agentId !== agent.id) throw new Error(`${id} isn't a browser you opened. Open one with browser_open.`);
+    const owner = this.owners.get(id);
+    if (owner === undefined || owner.macroUser === true || owner.agentId !== agent.id) throw new Error(`${id} isn't a browser you opened. Open one with browser_open.`);
   }
 
   private known(agent: AgentSession): { readonly id: string; readonly name: string } {
@@ -377,11 +567,13 @@ export class Browsers {
     const before = this.yours.get(id);
     clearTimeout(before?.timer);
     const kept = change.kept ?? before?.kept ?? false;
+    const macro = this.macroHolds.has(id);
     this.yours.set(id, {
       kept,
       pressed: change.pressed ?? before?.pressed ?? false,
-      ready: before?.ready ?? this.host.takeOver(ref(id)),
-      timer: kept ? undefined : setTimeout(() => this.handBack(id, true), this.deps.holdMs ?? HOLD_MS),
+      ready: before?.ready ?? this.host.takeOver(ref(id), macro ? "user" : undefined),
+      timer: macro || kept ? undefined : setTimeout(() => this.handBack(id, true), this.deps.holdMs ?? HOLD_MS),
+      ...(macro ? { macro: true as const } : {}),
     });
     this.update(id, { yours: kept ? "kept" : "now" });
   }
@@ -407,20 +599,162 @@ export class Browsers {
     this.queues.set(id, before.then(() => this.yours.get(id)?.ready).then(work).catch(() => undefined));
   }
 
+  private trailDevice(id: string): TrailDevice {
+    const site = this.owners.get(id)?.browser.site;
+    return { kind: KIND, id, ...(site === undefined ? {} : { scope: site }) };
+  }
+
+  private async withTimer<T>(work: Promise<T> | undefined, ms: number): Promise<{ readonly kind: "ok"; readonly value: T | undefined } | { readonly kind: "slow" } | { readonly kind: "error" }> {
+    if (work === undefined) return { kind: "ok", value: undefined };
+    let timer: NodeJS.Timeout | undefined;
+    const timeout = new Promise<{ readonly kind: "slow" }>((resolve) => {
+      timer = setTimeout(() => resolve({ kind: "slow" }), ms);
+    });
+    try {
+      return await Promise.race([
+        work.then(
+          (value) => ({ kind: "ok" as const, value }),
+          () => ({ kind: "error" as const }),
+        ),
+        timeout,
+      ]);
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
+    }
+  }
+
+  private async focusedField(id: string, timeoutMs = 150): Promise<BrowserFieldInfo | undefined> {
+    const driver = this.deps.driver;
+    if (typeof driver.describeFocused !== "function") return undefined;
+    const answer = await this.withTimer(driver.describeFocused(id), timeoutMs);
+    if (answer.kind !== "ok") return undefined;
+    const info = answer.value;
+    if (info === undefined || !FIELDS.has(info.role) || info.name.trim() === "") return undefined;
+    this.fieldTargets.set(id, info);
+    return info;
+  }
+
+  private fieldDetails(id: string, info: BrowserFieldInfo | undefined): { readonly target?: { readonly role: string; readonly name: string }; readonly secret: boolean; readonly field: string } {
+    const known = info ?? this.fieldTargets.get(id);
+    if (known === undefined) return { secret: false, field: "" };
+    return {
+      ...(known.name.trim() === "" ? {} : { target: { role: known.role, name: known.name } }),
+      secret: known.secret === true,
+      field: known.name,
+    };
+  }
+
   private async send(id: string, input: BrowserInput): Promise<void> {
     const { driver, clipboard } = this.deps;
-    if (input.kind !== "clipboard") return driver.input(id, input);
-    if (input.action === "paste") {
-      const text = (await clipboard.read()).slice(0, MAX_PASTE);
-      return text === "" ? undefined : driver.input(id, { kind: "text", text });
+    if (input.kind === "clipboard") {
+      if (input.action === "paste") {
+        const text = (await clipboard.read()).slice(0, MAX_PASTE);
+        if (text === "") return;
+        await driver.input(id, { kind: "text", text });
+        if (this.trail !== undefined) {
+          const info = this.fieldTargets.get(id) ?? (await this.focusedField(id));
+          const details = this.fieldDetails(id, info);
+          this.trail.pushUserText({ device: this.trailDevice(id), text, ...details });
+        }
+        return;
+      }
+      const text = await driver.selected(id);
+      if (text === "") return;
+      await clipboard.write(text);
+      if (input.action !== "cut") return;
+      const key = { kind: "key", key: "Backspace", code: "Backspace", keyCode: 8, modifiers: 0, repeat: false } as const;
+      await driver.input(id, { ...key, action: "down" });
+      await driver.input(id, { ...key, action: "up" });
+      return;
     }
-    const text = await driver.selected(id);
-    if (text === "") return;
-    await clipboard.write(text);
-    if (input.action !== "cut") return;
-    const key = { kind: "key", key: "Backspace", code: "Backspace", keyCode: 8, modifiers: 0, repeat: false } as const;
-    await driver.input(id, { ...key, action: "down" });
-    await driver.input(id, { ...key, action: "up" });
+    if (this.trail === undefined) {
+      await driver.input(id, input);
+      return;
+    }
+    const trail = this.trail;
+    const device = this.trailDevice(id);
+    if (input.kind === "mouse") {
+      if (input.action !== "down") {
+        await driver.input(id, input);
+        return;
+      }
+      const described = typeof driver.describeAt === "function"
+        ? await this.withTimer(driver.describeAt(id, { x: input.x, y: input.y }), 150)
+        : { kind: "error" as const };
+      if (described.kind === "slow") {
+        await driver.input(id, input);
+        trail.leaveOut(device, "A click was left out because looking it up took longer than 150 ms.");
+        return;
+      }
+      if (described.kind === "error" || described.value === undefined || described.value.name.trim() === "") {
+        await driver.input(id, input);
+        this.fieldTargets.delete(id);
+        trail.leaveOut(device, "A click on something without a name was left out.");
+        return;
+      }
+      const info = described.value;
+      if (FIELDS.has(info.role)) this.fieldTargets.set(id, info);
+      else this.fieldTargets.delete(id);
+      await driver.input(id, input);
+      trail.record({
+        type: "tap",
+        device,
+        source: "user",
+        target: { role: info.role, name: info.name },
+      });
+      return;
+    }
+    if (input.kind === "wheel") {
+      trail.flushText(device);
+      await driver.input(id, input);
+      const horizontal = Math.abs(input.dx) > Math.abs(input.dy);
+      const distance = horizontal ? input.dx : input.dy;
+      if (distance !== 0) {
+        const direction = horizontal ? (distance > 0 ? "right" : "left") : distance > 0 ? "down" : "up";
+        const amount = Math.min(20, Math.max(0.1, Math.round((Math.abs(distance) / 600) * 10) / 10));
+        trail.record({ type: "scroll", device, source: "user", direction, amount });
+      }
+      return;
+    }
+    if (input.kind === "key") {
+      if (input.action === "up") {
+        await driver.input(id, input);
+        return;
+      }
+      const letter = [...input.key].length === 1 && input.key >= " ";
+      const shortcuts = (input.modifiers & (1 | 2 | 4)) !== 0;
+      if (letter && !shortcuts) {
+        const info = this.fieldTargets.get(id) ?? (await this.focusedField(id));
+        const details = this.fieldDetails(id, info);
+        await driver.input(id, input);
+        trail.pushUserText({ device, text: input.key, ...details });
+        return;
+      }
+      const backspace = input.key === "Backspace";
+      if (backspace && trail.hasPendingText(device)) {
+        await driver.input(id, input);
+        trail.removeUserTextChar(device);
+        return;
+      }
+      trail.flushText(device);
+      if (input.key === "Tab") this.fieldTargets.delete(id);
+      await driver.input(id, input);
+      const named = new Set(["Enter", "Tab", "Escape", "Backspace", "Delete", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown"]);
+      if (named.has(input.key) && (input.modifiers & (1 | 2 | 4)) === 0) {
+        const shift = (input.modifiers & 8) !== 0;
+        const key = shift && input.key !== "Backspace" && input.key !== "Delete" ? `Shift+${input.key}` : input.key;
+        trail.record({ type: "press", device, source: "user", key });
+      }
+      return;
+    }
+    if (input.kind === "text") {
+      const info = this.fieldTargets.get(id) ?? (await this.focusedField(id));
+      const details = this.fieldDetails(id, info);
+      await driver.input(id, input);
+      trail.pushUserText({ device, text: input.text, ...details });
+      return;
+    }
+    await driver.input(id, input);
   }
 
   private update(id: string, change: { readonly yours?: OpenBrowser["yours"] | undefined; readonly dialog?: PageDialog | undefined; readonly tabs?: readonly BrowserTab[] | undefined; readonly site?: string | undefined }): void {
@@ -455,10 +789,29 @@ export class Browsers {
   }
 
   private async permission(agentId: string, id: string, capability: "view" | "control", site: string | undefined): Promise<boolean | "pending"> {
-    const agent = this.agents.get(agentId);
+    const macro = this.macroSessions.get(agentId);
+    if (macro?.actor.kind === "user") return true;
+    const agent = this.agents.get(agentId) ?? macro?.session;
     if (agent === undefined) return false;
     const answer = await this.deps.hub.askForBrowser(agent, capability, site, this.sessions.get(id));
     return answer === "pending" ? "pending" : answer === "allow";
+  }
+
+  private sessionOf(id: string): AgentSession | undefined {
+    return this.agents.get(id) ?? this.macroSessions.get(id)?.session;
+  }
+
+  private stepDone(context: StepContext, result: StepResult): void {
+    if (result.outcome !== "done" || this.trail === undefined) return;
+    if (!this.agents.has(context.agent.id)) return;
+    this.trail.recordHostAction({
+      kind: KIND,
+      device: context.target.id,
+      ...(context.step.scope === undefined ? {} : { scope: context.step.scope }),
+      source: "agent",
+      action: context.action,
+      ...(context.step.element === undefined ? {} : { element: context.step.element }),
+    });
   }
 
   /** Goes by the words on the button and around it. A key counts when it presses the button that has the focus. */
@@ -495,7 +848,9 @@ export class Browsers {
 
   private async confirm(context: StepContext): Promise<boolean | "pending" | "skipped"> {
     const { agent, step, target } = context;
-    const session = this.agents.get(agent.id);
+    const macro = this.macroSessions.get(agent.id);
+    if (macro?.actor.kind === "user" && macro.actor.riskAllowed) return true;
+    const session = this.sessionOf(agent.id);
     if (session !== undefined && context.action.do === "upload") {
       const answer = await this.deps.hub.askForBrowserUpload(session, target.id, step.scope ?? "", context.action.files);
       return answer === "pending" || answer === "skipped" ? answer : answer === "allow";
@@ -513,7 +868,7 @@ export class Browsers {
   }
 
   private draw({ agent, target, action, step }: StepContext): void {
-    const session = this.agents.get(agent.id);
+    const session = this.sessionOf(agent.id);
     if (session === undefined) return;
     const label = labelOf(action);
     this.deps.driver.own(target.id)?.cursor(step.at, label ?? session.nickname, session.slot, session.look);
@@ -531,7 +886,7 @@ export class Browsers {
   private log(entry: ActionLogEntry): void {
     this.deps.appendLog(JSON.stringify(entry));
     if (entry.phase === "sending") {
-      const agent = [...this.agents.values()].find((other) => other.nickname === entry.agent);
+      const agent = [...this.agents.values(), ...[...this.macroSessions.values()].map(({ session }) => session)].find((other) => other.nickname === entry.agent);
       if (agent !== undefined) this.sending.set(entry.id, { agent, id: entry.target, action: entry.action });
     }
     if (entry.phase !== "ended") return;
