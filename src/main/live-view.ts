@@ -66,6 +66,10 @@ export class LiveView {
     }
   }
 
+  isShown(): boolean {
+    return this.shown && !this.done;
+  }
+
   /** Called every few seconds. */
   tick(): void {
     if (this.done) return;

@@ -233,6 +233,50 @@
   width: 5px;
   height: 5px;
 }
+.panel-status,
+.panel-control-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid color-mix(in srgb, var(--muted) 30%, var(--line));
+  border-radius: var(--radius-pill);
+  background: var(--ground);
+  color: var(--ink);
+  font: inherit;
+  font-size: 10px;
+  font-weight: 550;
+  line-height: 1;
+  white-space: nowrap;
+}
+button.panel-status {
+  cursor: pointer;
+}
+.panel-status .dot {
+  width: 5px;
+  height: 5px;
+  background: var(--muted);
+}
+.panel-status.is-live .dot {
+  background: var(--live);
+}
+.panel-status.is-warning {
+  border-color: color-mix(in srgb, var(--lantern) 45%, var(--line));
+  color: var(--lantern);
+}
+.panel-status.is-warning .dot {
+  background: var(--lantern);
+}
+.panel-status.is-gone .dot {
+  background: var(--live);
+}
+.panel-control-chip .swatch {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
 
 .panel-selected-tag {
   position: absolute;
@@ -1100,7 +1144,9 @@ button.pop-row:hover {
 /* ---- Small panels ---- */
 
 .canvas-panel.is-small .panel-subtitle,
-.canvas-panel.is-small .panel-share-chip {
+.canvas-panel.is-small .panel-share-chip,
+.canvas-panel.is-small .panel-status,
+.canvas-panel.is-small .panel-control-chip {
   display: none;
 }
 .canvas-panel.is-small .panel-title {

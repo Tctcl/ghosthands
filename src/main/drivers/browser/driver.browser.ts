@@ -473,3 +473,73 @@ describe("the managed browser", () => {
     expect((await look({ picture: true })).picture?.data.length).toBeGreaterThan(1_000);
   });
 });
+
+it("goes through a shop in one call by name, however busy its pages are", async () => {
+  const session = await new BrowserDriver(() => launchBrowser(path, profiles, { thisComputer: true })).open("browser-1", "start");
+  const { signal } = new AbortController();
+  const act = (stateId: string, ...actions: Action[]) => session.act({ stateId, actions, onStep: async () => undefined }, signal);
+  try {
+    const start = await act((await session.observe({}, signal)).stateId, { do: "goto", address: page("/busy") });
+    const began = Date.now();
+    const result = await act(start.observation?.stateId ?? "", ...([
+        { do: "fill", element: "Search", text: "ghost lamp" },
+        { do: "click", element: "Go", expect: "navigation" },
+        { do: "click", element: "Ghost lamp", expect: "navigation" },
+        { do: "click", element: "Add to cart" },
+      ] satisfies Action[]));
+    const took = Date.now() - began;
+    expect(result.steps.map(({ outcome, message }) => message ?? outcome)).toEqual(["done", "done", "done", "done"]);
+    expect(result.observation?.text).toContain("In your cart: 1 lamp");
+    console.log(`shop in Chrome: ${took} ms`);
+    expect(took).toBeLessThan(5_000);
+    const lamp = result.observation?.stateId ?? "";
+    expect((await act(lamp, { do: "click", element: "Remove" })).steps[0]).toMatchObject({ outcome: "failed", message: expect.stringContaining("Several match") });
+    // A click that leads nowhere must not let the next name hit something on the old page.
+    const stays = await act(lamp, { do: "click", element: "Add to cart", expect: "navigation" }, { do: "click", element: "Add to cart" });
+    expect(stays).toMatchObject({ steps: [{ outcome: "done" }], stopped: expect.stringContaining("didn't change") });
+  } finally {
+    await session.close();
+  }
+});
+
+it("clicks on a page that is still coming when the whole name is there", async () => {
+  const session = await new BrowserDriver(() => launchBrowser(path, profiles, { thisComputer: true })).open("browser-1", "start");
+  const { signal } = new AbortController();
+  const act = (stateId: string, ...actions: Action[]) => session.act({ stateId, actions, onStep: async () => undefined }, signal);
+  try {
+    const start = await act((await session.observe({}, signal)).stateId, { do: "goto", address: page("/busy") });
+    const began = Date.now();
+    const result = await act(start.observation?.stateId ?? "", { do: "goto", address: page("/pieces"), expect: "navigation" }, { do: "click", element: "Ghost lamp", expect: "navigation" }, { do: "click", element: "Order it", expect: "navigation" }, { do: "fill", element: "Name", text: "Ada" });
+    expect(result.steps.map(({ outcome, message }) => message ?? outcome)).toEqual(["done", "done", "done", "done"]);
+    expect(result.observation?.text).toContain("name Ada");
+    // Both pages take 2.5 seconds each to end.
+    expect(Date.now() - began).toBeLessThan(3_500);
+    // The same button is on both pages, and the next page takes a while: only the one on the next page may be clicked.
+    const late = await act(result.observation?.stateId ?? "", { do: "goto", address: page("/pieces"), expect: "navigation" }, { do: "click", element: "Late lamp", expect: "navigation" }, { do: "click", element: "Order" });
+    expect(late.steps.map(({ outcome, message }) => message ?? outcome)).toEqual(["done", "done", "done"]);
+    expect(late.observation?.text).toContain("right page");
+    // An address the old page gives itself doesn't count as another page.
+    const restless = await act(late.observation?.stateId ?? "", { do: "goto", address: page("/restless"), expect: "navigation" }, { do: "click", element: "Late lamp", expect: "navigation" }, { do: "click", element: "Order" });
+    expect(restless.steps.map(({ outcome, message }) => message ?? outcome)).toEqual(["done", "done", "done"]);
+    expect(restless.observation?.text).toContain("right page");
+  } finally {
+    await session.close();
+  }
+});
+
+it("never clicks on a page that isn't drawn yet, where Chrome would drop the click", async () => {
+  const session = await new BrowserDriver(() => launchBrowser(path, profiles, { thisComputer: true })).open("browser-1", "start");
+  const { signal } = new AbortController();
+  try {
+    const seen: boolean[] = [];
+    for (let round = 0; round < 6; round += 1) {
+      const { stateId } = await session.observe({}, signal);
+      const actions: Action[] = [{ do: "goto", address: page("/busy-found"), expect: "navigation" }, { do: "click", element: "Ghost lamp", expect: "navigation" }, { do: "click", element: "Add to cart" }];
+      const { observation } = await session.act({ stateId, actions, onStep: async () => undefined }, signal);
+      seen.push(observation?.text.includes("In your cart: 1 lamp") === true);
+    }
+    expect(seen).toEqual(Array.from({ length: 6 }, () => true));
+  } finally {
+    await session.close();
+  }
+});

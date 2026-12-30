@@ -131,7 +131,7 @@ function createApi(raw: RawExtensionApi): BrowserApi {
     ...(tabGroups === undefined ? {} : { tabGroups }),
     action,
     scripting: {
-      executeScript: (injection) => raw.scripting.executeScript({ target: injection.target, files: injection.files }),
+      executeScript: (injection) => raw.scripting.executeScript(injection),
     },
     ...(alarms === undefined ? {} : { alarms }),
     ...(debuggerApi === undefined ? {} : { debugger: debuggerApi }),

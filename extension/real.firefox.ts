@@ -172,6 +172,86 @@ describe.skipIf(FIREFOX === undefined)("the extension in Firefox", () => {
     await until(() => handed().length === 0);
   });
 
+  it("keeps the agent's cursor on every page until the agent is done", async () => {
+    const { tab, context } = await handOver(page("/form"));
+    const cursors = async (): Promise<number> => {
+      const { result } = await bidi<{ result: { value: number } }>("script.evaluate", {
+        expression: "document.querySelectorAll(':root > [popover=manual][aria-hidden=true]').length", target: { context }, awaitPromise: false,
+      });
+      return result.value;
+    };
+    await served.link.list()[0]?.ask({ kind: "cursor", tab, at: { x: 50, y: 60 }, label: "anna", color: "#7cf2c4" });
+    await until(async () => (await cursors()) === 1);
+    for (const name of ["/busy", "/shop/1"]) {
+      await bidi("browsingContext.navigate", { context, url: page(name), wait: "interactive" });
+      await until(async () => (await cursors()) === 1, 1_000);
+    }
+    await ask({ ghosthandsPopup: "takeBack", tabId: tab });
+    expect(await cursors()).toBe(1);
+    await until(async () => (await cursors()) === 0, 2_000);
+    await until(() => handed().length === 0);
+  });
+
+  it("goes through a shop in one call by name, however busy its pages are", async () => {
+    driver.choose("browser-1", { own: "firefox", handed: false });
+    const session = await driver.open("browser-1", "start");
+    const first = await session.observe({}, signal);
+    const start = await act(session, first.stateId, { do: "goto", address: page("/busy") });
+    const began = Date.now();
+    const result = await act(session, start.observation?.stateId ?? "", ...([
+      { do: "fill", element: "Search", text: "ghost lamp" },
+      { do: "click", element: "Go", expect: "navigation" },
+      { do: "click", element: "Ghost lamp", expect: "navigation" },
+      { do: "click", element: "Add to cart" },
+    ] satisfies Action[]));
+    const took = Date.now() - began;
+    expect(result.steps.map(({ outcome, message }) => message ?? outcome)).toEqual(["done", "done", "done", "done"]);
+    expect(result.observation?.text).toContain("In your cart: 1 lamp");
+    console.log(`shop in Firefox: ${took} ms`);
+    expect(took).toBeLessThan(5_000);
+    const lamp = result.observation?.stateId ?? "";
+    expect((await act(session, lamp, { do: "click", element: "Remove" })).steps[0]).toMatchObject({ outcome: "failed", message: expect.stringContaining("Several match") });
+    // A click that leads nowhere must not let the next name hit something on the old page.
+    const stays = await act(session, lamp, { do: "click", element: "Add to cart", expect: "navigation" }, { do: "click", element: "Add to cart" });
+    expect(stays).toMatchObject({ steps: [{ outcome: "done" }], stopped: expect.stringContaining("didn't change") });
+    await session.close();
+    await until(() => handed().length === 0);
+  }, 40_000);
+
+  it("clicks on a page that is still coming when the whole name is there", async () => {
+    driver.choose("browser-1", { own: "firefox", handed: false });
+    const session = await driver.open("browser-1", "start");
+    const start = await act(session, (await session.observe({}, signal)).stateId, { do: "goto", address: page("/busy") });
+    const began = Date.now();
+    const result = await act(session, start.observation?.stateId ?? "", { do: "goto", address: page("/pieces"), expect: "navigation" }, { do: "click", element: "Ghost lamp", expect: "navigation" }, { do: "click", element: "Order it", expect: "navigation" }, { do: "fill", element: "Name", text: "Ada" });
+    expect(result.steps.map(({ outcome, message }) => message ?? outcome)).toEqual(["done", "done", "done", "done"]);
+    expect(result.observation?.text).toContain("name Ada");
+    // Both pages take 2.5 seconds each to end.
+    expect(Date.now() - began).toBeLessThan(3_500);
+    // The same button is on both pages, and the next page takes a while: only the one on the next page may be clicked.
+    const late = await act(session, result.observation?.stateId ?? "", { do: "goto", address: page("/pieces"), expect: "navigation" }, { do: "click", element: "Late lamp", expect: "navigation" }, { do: "click", element: "Order" });
+    expect(late.steps.map(({ outcome, message }) => message ?? outcome)).toEqual(["done", "done", "done"]);
+    expect(late.observation?.text).toContain("right page");
+    // An address the old page gives itself doesn't count as another page.
+    const restless = await act(session, late.observation?.stateId ?? "", { do: "goto", address: page("/restless"), expect: "navigation" }, { do: "click", element: "Late lamp", expect: "navigation" }, { do: "click", element: "Order" });
+    expect(restless.steps.map(({ outcome, message }) => message ?? outcome)).toEqual(["done", "done", "done"]);
+    expect(restless.observation?.text).toContain("right page");
+    await session.close();
+    await until(() => handed().length === 0);
+  }, 40_000);
+
+  it("stays connected and keeps the tab when nothing happens for longer than Firefox lets a page idle", async () => {
+    const { tab } = await handOver(page("/form"));
+    let lost = 0;
+    const watch = setInterval(() => void (handed().length === 1 || (lost += 1)), 250);
+    await new Promise((resolve) => void setTimeout(resolve, 45_000));
+    clearInterval(watch);
+    expect(lost).toBe(0);
+    expect(handed().map((item) => item.tab)).toEqual([tab]);
+    await ask({ ghosthandsPopup: "takeBack", tabId: tab });
+    await until(() => handed().length === 0);
+  }, 60_000);
+
   it("ends when the user takes the tab back or closes it", async () => {
     const { context } = await handOver(page("/form"));
     driver.choose("browser-1", { own: "firefox", handed: true });

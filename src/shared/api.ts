@@ -11,6 +11,7 @@ import type {
   NamedToken,
   NamedTokenResult,
   PermissionAnswer,
+  PermissionPrompt,
   RemoveAgentPermissionRequest,
 } from "./agents.js";
 import type {
@@ -436,6 +437,8 @@ export interface GhosthandsApi {
   setPhoneReadOnly(serial: string, readOnly: boolean): Promise<void>;
   /** From the live view: pauses every agent and hides the view. */
   closeLiveView(): Promise<void>;
+  /** The open questions about tabs in the user's own browser and apps, for the window that shows them there. */
+  waitingQuestions(): Promise<readonly PermissionPrompt[]>;
   /** From the live view: opens the full window. */
   openFullApp(): Promise<void>;
   /** Gives a phone to one named agent, or takes it back with null. */
@@ -819,6 +822,7 @@ export const IPC = {
   phoneGive: "agents:phone-give",
   openFullApp: "live:open-full-app",
   closeLiveView: "live:close",
+  waitingQuestions: "questions:waiting",
   agentPermissionRemove: "agents:agent-permission-remove",
   agentDisconnect: "agents:agent-disconnect",
   answerPermission: "agents:permission",

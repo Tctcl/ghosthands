@@ -94,6 +94,8 @@ export interface ScriptTarget {
 export interface ScriptInjection {
   readonly target: ScriptTarget;
   readonly files: string[];
+  /** Without it the browser waits until the page and its slow ads are nearly loaded. */
+  readonly injectImmediately?: boolean;
 }
 
 export interface ScriptingApi {

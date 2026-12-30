@@ -3943,5 +3943,11 @@ kbd {
   background: var(--scrim);
 }
 
+/* ---- The question window over the user's own browser or an app: the dialog fills it ---- */
+html:has(.ask-shell), html:has(.ask-shell) body, html:has(.ask-shell) #root { height: auto; min-height: 0; }
+.ask-shell .dialog-backdrop, .ask-shell .dialog-backdrop.beside { position: static; display: block; padding: 0; background: var(--surface); }
+.ask-shell .dialog { width: 100%; max-height: none; overflow: visible; border-radius: 0; padding: var(--space-4); box-shadow: none; }
+.ask-shell .dialog-agent { -webkit-app-region: drag; }
+
 /* ---- Agent permission cards ---- */
 .acp-prompts { position: fixed; top: calc(var(--space-8) * 2); right: var(--space-4); z-index: 200; display: flex; flex-direction: column; gap: var(--space-3); width: min(420px, calc(100vw - var(--space-8))); max-height: calc(100vh - var(--space-8) * 3); overflow-y: auto; }

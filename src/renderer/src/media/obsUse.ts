@@ -5,20 +5,22 @@ let sources: readonly string[] = [];
 const listeners = new Set<() => void>();
 
 // Subscribed when the window's code loads, so the first event is never missed.
-window.ghosthands.onMediaEvent((event) => {
-  if (event.kind === "picture") {
-    const { requestId } = event;
-    takePicture(event.source).then(
-      (picture) => window.ghosthands.sendPicture({ requestId, ok: true, ...picture }),
-      (error: unknown) =>
-        window.ghosthands.sendPicture({ requestId, ok: false, error: error instanceof Error ? error.message : String(error) }),
-    );
-    return;
-  }
-  if (event.kind !== "obs") return;
-  sources = event.sources;
-  for (const listener of listeners) listener();
-});
+if (typeof window !== "undefined") {
+  window.ghosthands.onMediaEvent((event) => {
+    if (event.kind === "picture") {
+      const { requestId } = event;
+      takePicture(event.source).then(
+        (picture) => window.ghosthands.sendPicture({ requestId, ok: true, ...picture }),
+        (error: unknown) =>
+          window.ghosthands.sendPicture({ requestId, ok: false, error: error instanceof Error ? error.message : String(error) }),
+      );
+      return;
+    }
+    if (event.kind !== "obs") return;
+    sources = event.sources;
+    for (const listener of listeners) listener();
+  });
+}
 
 function subscribe(listener: () => void): () => void {
   listeners.add(listener);

@@ -20,7 +20,8 @@ import { ActivityTimeline } from "./ActivityTimeline";
 import { useHelpers } from "./helpers/HelperCards";
 import { buildCommandCatalog, type CommandQuickInput } from "./command/catalog";
 import { CommandBar } from "./command/CommandBar";
-import { ConnectWizard } from "./connect/ConnectWizard";
+import { ConnectDialog } from "./connect/ConnectDialog";
+import type { ConnectTabId } from "./connect/tabs";
 import { ErrorBoundary } from "./diagnostics/ErrorBoundary";
 import { openProblemReport } from "./diagnostics/report";
 import { cameraSettingsFor, loadCameraPrefs } from "./cameraPrefs";
@@ -45,7 +46,6 @@ import { useAppNames } from "./useAppNames";
 import { PermissionDialog } from "./PermissionDialog";
 import { SharingDialog } from "./usage/SharingDialog";
 import { useUsageEvents } from "./usage/useUsageEvents";
-import { BrowserDock } from "./browsers/BrowserDock";
 import { QuestionDock } from "./questions/QuestionDock";
 import { useQuestions } from "./questions/useQuestions";
 import { Sidebar, deviceScreens, type DeviceScreenOption } from "./Sidebar";
@@ -92,6 +92,7 @@ import { useDeviceLooks } from "./settings/useDeviceLooks";
 import { SETTINGS_PAGES, type SettingsPageId } from "./settingsPages";
 import { DeviceWorkspace } from "./workspace/DeviceWorkspace";
 import { isWorkspaceSection } from "./workspace/model";
+import { useSessionPanels } from "./surfaces/useSessionPanels";
 import { INITIAL_VIEW, canvasHostState, routeReducer } from "./views/routing";
 
 /** The current time, refreshed every 15 seconds, for presence badges. */
@@ -180,6 +181,7 @@ export function App() {
   const showNews = progress !== undefined && (progress.setupCompleted || progress.setupDismissed) && progress.seenNews !== WHATS_NEW.id;
   const appNames = useAppNames();
   const [connectOpen, setConnectOpen] = useState(false);
+  const [connectTab, setConnectTab] = useState<ConnectTabId>();
   const [commandOpen, setCommandOpen] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
   const [userActivity, setUserActivity] = useState<readonly ActivityEntry[]>([]);
@@ -188,6 +190,7 @@ export function App() {
   const audioDefaults = appSettings.audio;
 
   const room = useCanvasRoom(roomName);
+  useSessionPanels(room);
   const roomRef = useRef(room);
   const devicesRef = useRef(devices);
   useEffect(() => {
@@ -451,7 +454,14 @@ export function App() {
     dispatchRoute({ type: "open-rescue" });
   }, []);
   const clearAsk = useCallback(() => setAsk(undefined), []);
-  const openConnect = useCallback(() => setConnectOpen(true), []);
+  const openConnect = useCallback(() => {
+    setConnectTab(undefined);
+    setConnectOpen(true);
+  }, []);
+  const openConnectTab = useCallback((tab: ConnectTabId) => {
+    setConnectTab(tab);
+    setConnectOpen(true);
+  }, []);
   const openSetupAgain = useCallback(() => {
     if (progress !== undefined) updateOnboarding(restartSetup(progress));
     dispatchRoute({ type: "open-setup" });
@@ -685,7 +695,7 @@ export function App() {
         openMacros();
         return;
       case "connect":
-        setConnectOpen(true);
+        openConnectTab("phone");
         return;
       case "settings":
         openSettings("general");
@@ -839,7 +849,9 @@ export function App() {
         onOpenFlows: openFlows,
         onOpenAgent: openAgent,
         onOpenSetup: openSetupAgain,
-        onOpenConnect: openConnect,
+        onOpenConnect: () => openConnectTab("phone"),
+        onOpenConnectBrowser: () => openConnectTab("browser"),
+        onOpenConnectComputer: () => openConnectTab("computer"),
         onOpenGames: () => openTool("games"),
         onOpenCombined: () => openTool("combined"),
         onOpenMany: () => {
@@ -943,7 +955,7 @@ export function App() {
           keysFor={keysFor}
           onToggleAgent={toggleAgent}
           onOpenSettings={() => openSettings(helpersWaiting > 0 ? "apps" : undefined)}
-          onOpenConnect={openConnect}
+          onOpenConnect={() => openConnectTab("phone")}
           onOpenDevicesSettings={() => openSettings("devices")}
         />
       </ErrorBoundary>
@@ -1167,13 +1179,16 @@ export function App() {
 
       {connectOpen && (
         <ErrorBoundary scope="panel" label="connect">
-          <ConnectWizard
+          <ConnectDialog
             onClose={() => setConnectOpen(false)}
+            initialTab={connectTab}
             onOpenRescue={openRescue}
             onOpenAdbSettings={() => {
               setConnectOpen(false);
               dispatchRoute({ type: "open-settings", section: "devices" });
             }}
+            appSettings={appSettings}
+            onSaveSettings={saveAppSettings}
           />
         </ErrorBoundary>
       )}
@@ -1193,10 +1208,6 @@ export function App() {
         </div>
       )}
       </div>
-
-      <ErrorBoundary scope="panel" label="browsers">
-        <BrowserDock />
-      </ErrorBoundary>
 
       <ErrorBoundary scope="panel" label="agent questions">
         <QuestionDock questions={questions.questions} onAnswer={questions.answer} />

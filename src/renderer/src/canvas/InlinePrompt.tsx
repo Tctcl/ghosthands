@@ -10,7 +10,14 @@ const PROMPT_MAX_WIDTH = 236;
 const PROMPT_ESTIMATE_HEIGHT = 156;
 const PROMPT_MARGIN = 8;
 
-function promptTitle(prompt: PermissionPrompt): string {
+export function promptTitle(prompt: PermissionPrompt): string {
+  if (prompt.desktopApp !== undefined) {
+    if (prompt.tap !== undefined) return `${prompt.agentName} wants to click "${prompt.tap.label}".`;
+    const use = prompt.capability === "view" ? "see" : "control";
+    if (prompt.desktopApp === "") return `${prompt.agentName} wants to ${use} apps on this computer.`;
+    const app = prompt.desktopApp.split(/[\\/]/).at(-1);
+    return `${prompt.agentName} wants to ${use} ${app === undefined || app === "" ? prompt.desktopApp : app}.`;
+  }
   if (prompt.tap !== undefined) return `${prompt.agentName} wants to tap "${prompt.tap.label}".`;
   if (prompt.needsUserClick === true) {
     return `${prompt.agentName} needs your click: ${prompt.requestTitle ?? "an action"}.`;

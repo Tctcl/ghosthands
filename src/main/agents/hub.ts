@@ -1828,6 +1828,8 @@ export class AgentHub {
     const entry = this.prompts.get(id);
     this.prompts.delete(id);
     if (entry === undefined) return;
+    // Another window may show the same question.
+    this.deps.send({ kind: "permissionDone", id });
     const decision: PermissionAnswer =
       typeof answer === "boolean" ? (answer ? "allow" : "deny") : answer;
     this.deps.usage?.({

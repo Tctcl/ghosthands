@@ -39,12 +39,15 @@ export interface LinkOptions {
   readonly onDisconnected: () => void;
   readonly onRequest: (message: ToExtension) => void;
   readonly onStateChanged?: () => void;
+  /** Every 20 seconds while connected, to keep the browser from putting the extension to sleep. */
+  readonly onAlive?: () => void;
 }
 
 type HandshakeMode = "none" | "prove" | "pair" | "verifying";
 
 const HANDSHAKE_TIMEOUT_MS = 10_000;
 const ALIVE_INTERVAL_MS = 20_000;
+const MAX_EARLY = 20;
 const RECONNECT_DELAYS = [1_000, 2_000, 5_000];
 
 export class Link {
@@ -57,6 +60,7 @@ export class Link {
   private readonly onDisconnected: () => void;
   private readonly onRequest: (message: ToExtension) => void;
   private readonly onStateChanged: () => void;
+  private readonly onAlive: () => void;
 
   private port = DEFAULT_PORT;
   private secret: string | undefined;
@@ -75,6 +79,8 @@ export class Link {
   private reconnectTimer: number | undefined;
   private handshakeTimer: number | undefined;
   private aliveTimer: number | undefined;
+  /** What Ghosthands sent right after its welcome, while that is still being checked. */
+  private early: string[] = [];
   private stopped = false;
   private started = false;
 
@@ -88,6 +94,7 @@ export class Link {
     this.onDisconnected = options.onDisconnected;
     this.onRequest = options.onRequest;
     this.onStateChanged = options.onStateChanged ?? (() => undefined);
+    this.onAlive = options.onAlive ?? (() => undefined);
   }
 
   async start(): Promise<void> {
@@ -230,7 +237,7 @@ export class Link {
 
   private scheduleReconnect(): void {
     if (this.stopped || this.reconnectTimer !== undefined) return;
-    const delay = RECONNECT_DELAYS[this.attempt] ?? 15_000;
+    const delay = RECONNECT_DELAYS[this.attempt] ?? 5_000;
     this.attempt++;
     this.reconnectTimer = this.timers.setTimeout(() => {
       this.reconnectTimer = undefined;
@@ -254,6 +261,7 @@ export class Link {
   }
 
   private clearHandshake(): void {
+    this.early = [];
     this.appNonce = undefined;
     this.ownNonce = undefined;
     this.mode = "none";
@@ -304,6 +312,11 @@ export class Link {
       raw = JSON.parse(text);
     } catch {
       this.dropSocket(socket, "Ghosthands sent something that wasn't JSON.");
+      return;
+    }
+
+    if (this.mode === "verifying" && !this.connected && this.early.length < MAX_EARLY) {
+      this.early.push(text);
       return;
     }
 
@@ -501,12 +514,14 @@ export class Link {
     this.startAlive();
     this.notify();
     this.onConnected();
+    for (const text of this.early.splice(0)) this.handleMessage(socket, text);
   }
 
   private startAlive(): void {
     if (this.aliveTimer !== undefined) this.timers.clearInterval(this.aliveTimer);
     this.aliveTimer = this.timers.setInterval(() => {
       this.send({ kind: "alive" });
+      this.onAlive();
     }, ALIVE_INTERVAL_MS);
   }
 

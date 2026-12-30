@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { CursorLook } from "./cursors.js";
 
 /**
  * What Ghosthands and its browser extension say to each other, as JSON over a WebSocket on 127.0.0.1.
@@ -88,7 +89,7 @@ export type ToExtension =
   /** Firefox: a JPEG of the visible part, only while the tab is visible. Answers with { jpeg } in base64. */
   | { readonly kind: "picture"; readonly id: number; readonly tab: number }
   /** The cursor of an agent in the page, for the user. Without a place it goes away. */
-  | { readonly kind: "cursor"; readonly id: number; readonly tab: number; readonly at?: { readonly x: number; readonly y: number }; readonly label: string; readonly color: string };
+  | { readonly kind: "cursor"; readonly id: number; readonly tab: number; readonly at?: { readonly x: number; readonly y: number }; readonly label: string; readonly color: string; readonly look?: CursorLook };
 
 /** The extension refuses everything else, so a mistake in the app can't read cookies or reach other targets. */
 export const CDP_METHODS: ReadonlySet<string> = new Set([
@@ -130,6 +131,8 @@ export const pageViewSchema = z
     /** Counts changes that matter, not styles. */
     changes: z.number().int().nonnegative(),
     loading: z.boolean(),
+    /** The page is on its way to another one, which may take a while to answer. */
+    leaving: z.boolean().optional(),
     title: z.string().max(500),
     nodes: z.array(pageNodeSchema).max(20_000),
   })
@@ -139,7 +142,7 @@ export type PageView = z.infer<typeof pageViewSchema>;
 export type PageAsk =
   /** Answers with a PageView. */
   | { readonly do: "look" }
-  /** Answers with { document, address, changes, loading }. */
+  /** Answers with { document, address, changes, loading, leaving }. */
   | { readonly do: "state" }
   /** Scrolls to the element. Answers with { node, x, y, reachable, around, scrolled }: read fresh, `reachable` false when something covers it. */
   | { readonly do: "check"; readonly document: string; readonly key: number }

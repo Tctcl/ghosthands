@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import type { DualCameraFacing } from "../../../shared/dual-camera.js";
-import { cameraSource } from "../../../shared/media.js";
-import { drawOn, playSource } from "../media/player";
-import type { DualCameraView } from "../useDualCamera";
+import type { DualCameraFacing } from "../../../../shared/dual-camera.js";
+import { cameraSource } from "../../../../shared/media.js";
+import { drawOn, playSource } from "../../media/player";
+import type { DualCameraView } from "../../useDualCamera";
 
 /** One side of a phone that shows its front and back camera at once. */
 export function DualCanvasCameraView({

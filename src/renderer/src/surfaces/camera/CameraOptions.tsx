@@ -5,8 +5,8 @@ import {
   CAMERA_RESOLUTIONS,
   type CameraFacing,
   type CameraInfo,
-} from "../../../shared/camera.js";
-import type { AppSettings } from "../../../shared/settings.js";
+} from "../../../../shared/camera.js";
+import type { AppSettings } from "../../../../shared/settings.js";
 import {
   CAMERA_SOUNDS,
   cameraLensKey,
@@ -14,10 +14,10 @@ import {
   loadCameraPrefs,
   saveCameraPrefs,
   type CameraPrefs,
-} from "../cameraPrefs";
-import type { CameraStream } from "../useCamera";
-import { formatBitrate } from "../useScreenStats";
-import { browserStorage } from "./useCanvasRoom";
+} from "../../cameraPrefs";
+import type { CameraStream } from "../../useCamera";
+import { formatBitrate } from "../../useScreenStats";
+import { browserStorage } from "../../canvas/useCanvasRoom";
 
 /** Picture and sound choices in a camera panel's menu. A running camera restarts with the new choice. */
 export function CameraOptions({

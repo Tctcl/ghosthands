@@ -8,6 +8,7 @@ import "./styles/onboarding.css";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
+import { AskWindow } from "./AskWindow";
 import { loadLayout, storedTheme } from "./layout";
 import { LiveView } from "./LiveView";
 import { PopoutStage } from "./PopoutStage";
@@ -18,6 +19,7 @@ import { installGlobalErrorHandlers } from "./diagnostics/report";
 const params = new URLSearchParams(window.location.search);
 const popoutSerial = params.get("popout") === "1" ? params.get("serial") : null;
 const live = params.get("live") === "1";
+const asks = params.get("ask") === "1";
 const popoutDisplay = params.get("display") ?? "main";
 
 try {
@@ -39,7 +41,9 @@ const popout = popoutSerial !== null && popoutSerial !== "";
 createRoot(root).render(
   <StrictMode>
     <ErrorBoundary scope="app">
-      {live ? (
+      {asks ? (
+        <AskWindow />
+      ) : live ? (
         <LiveView />
       ) : popoutSerial !== null && popoutSerial !== "" ? (
         <PopoutStage serial={popoutSerial} display={popoutDisplay} />
@@ -47,6 +51,6 @@ createRoot(root).render(
         <App />
       )}
     </ErrorBoundary>
-    <DiagnosticsHost showStartupNotice={!popout && !live} />
+    <DiagnosticsHost showStartupNotice={!popout && !live && !asks} />
   </StrictMode>,
 );

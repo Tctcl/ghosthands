@@ -45,7 +45,9 @@ export type IconName =
   | "chat"
   | "macro"
   | "plus"
-  | "chess";
+  | "chess"
+  | "globe"
+  | "monitor";
 
 function iconContent(name: IconName): ReactNode {
   switch (name) {
@@ -243,6 +245,20 @@ function iconContent(name: IconName): ReactNode {
       return <path d="M12 5v14M5 12h14" />;
     case "shield":
       return <path d="M12 3l8 3v5.5c0 4.7-3.2 8.4-8 9.5-4.8-1.1-8-4.8-8-9.5V6zM9 12l2 2 4-4" />;
+    case "globe":
+      return (
+        <>
+          <circle cx="12" cy="12" r="9" />
+          <path d="M3 12h18M12 3c2.5 2.5 3.8 5.6 3.8 9s-1.3 6.5-3.8 9c-2.5-2.5-3.8-5.6-3.8-9S9.5 5.5 12 3z" />
+        </>
+      );
+    case "monitor":
+      return (
+        <>
+          <rect x="3" y="4" width="18" height="12" rx="2" />
+          <path d="M8 20h8M12 16v4" />
+        </>
+      );
   }
 }
 

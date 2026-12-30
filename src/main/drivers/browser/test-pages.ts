@@ -26,7 +26,24 @@ const shop = (port: number): string => `<!doctype html><title>Shop</title>
 <button id="far" onclick="this.textContent='Reached'">Far down</button>
 <iframe src="http://localhost:${port}/frame" width="300" height="80"></iframe>`;
 
+/** Ads that never stop changing and one that takes long to come, as on big shops. */
+const ADS = `<div id="ads"></div><iframe src="/slow-ad" title="Ad"></iframe><script>setInterval(()=>{ads.innerHTML='<a href="#">Ad '+Date.now()+'</a>'},25)</script>`;
+
 const PAGES: Record<string, string> = {
+  // As big as a product page of a large shop, and as deeply nested.
+  "/big": `<!doctype html><title>Big</title><main id="m"></main><script>
+    const deep = (inner) => '<div class="a-row a-section">'.repeat(18) + inner + '</div>'.repeat(18);
+    let html = '';
+    for (let i = 0; i < 260; i++) html += deep('<h3 class="a-title">Lamp ' + i + '</h3><p>Glows <b>softly</b> in <i>many</i> colours</p><a href="/form?' + i + '"><span>Look at</span> <span>lamp ' + i + '</span></a><button>Add lamp ' + i + '</button><span class="price"><span>19</span><sup>99</sup></span>');
+    m.innerHTML = html;
+  </script>`,
+  // Changes its own address by itself, and once more when its link is clicked, as big shops do.
+  "/restless": `<!doctype html><title>Restless</title><button onclick="this.after(' old page')">Order</button><div id="list"></div><script>
+    setTimeout(()=>history.replaceState(null,'','/restless?seen=1'),150);
+    setTimeout(()=>{list.innerHTML='<a href="/late-lamp" onclick="history.replaceState(null,\\'\\',\\'/restless?clicked=1\\')">Late lamp</a>'},400)</script>`,
+  "/busy": `<!doctype html><title>Busy shop</title>${ADS}<form action="/busy-found"><label>Search <input type="search" name="q"></label><button>Go</button></form>`,
+  "/busy-found": `<!doctype html><title>Found</title>${ADS}<button>Add to cart</button><div id="list"></div><script>setTimeout(()=>{list.innerHTML='<a href="/busy-lamp">Ghost lamp, changes colour</a> <a href="/busy">Other lamp</a>'},300)</script>`,
+  "/busy-lamp": `<!doctype html><title>Lamp</title>${ADS}<button onclick="this.after(' In your cart: 1 lamp')">Add to cart</button><button>Remove</button><button>Remove</button><a href="http://localhost:0/">Away</a>`,
   "/frame": `<!doctype html><button onclick="this.textContent='Frame clicked'">In frame</button>`,
   "/framed": `<!doctype html><title>Framed</title><iframe src="/frame"></iframe>`,
   "/card": `<!doctype html><title>Pay</title><label>Card <input autocomplete="cc-number" value="${CARD}"></label>`,
@@ -122,6 +139,28 @@ export async function startPages(): Promise<void> {
   server = createServer((request, response) => {
     const name = request.url ?? "/";
     asked.push(request.headers.host ?? "");
+    if (name === "/pieces" || name === "/pieces-lamp") {
+      // The page is there at once, and its end comes much later. Without a charset Firefox would hold it back to guess one.
+      response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+      response.write(name === "/pieces" ? '<!doctype html><title>Pieces</title><a href="/pieces-lamp">Ghost lamp</a><a href="/late-lamp">Late lamp</a><button onclick="this.after(\' old page\')">Order</button>' : '<!doctype html><title>Lamp</title><form action="/form"><button>Order it</button></form><button>Details</button>');
+      const timer = setTimeout(() => response.end("<p>The end</p><button>Details</button>"), 2_500);
+      response.on("close", () => clearTimeout(timer));
+      return;
+    }
+    if (name === "/late-lamp") {
+      // Later than the end of /pieces, which must not pass for the arrival of this page.
+      const timer = setTimeout(() => {
+        response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+        response.end('<!doctype html><title>Late</title><button onclick="this.after(\' right page\')">Order</button>');
+      }, 3_000);
+      response.on("close", () => clearTimeout(timer));
+      return;
+    }
+    if (name === "/slow-ad") {
+      const timer = setTimeout(() => response.writeHead(200, { "content-type": "text/html" }).end("Ad"), 3_000);
+      response.on("close", () => clearTimeout(timer));
+      return;
+    }
     if (request.method === "POST" && name.startsWith("/api")) {
       void readBody(request);
       response.writeHead(204).end();

@@ -41,7 +41,7 @@ import {
   type StartVirtualDisplayResult,
   type UnlockActionResult,
 } from "../shared/api.js";
-import { browserInputSchema, sessionNameSchema, type ExtensionFolder, type OwnBrowsersCode, type OwnBrowsersState } from "../shared/browsers.js";
+import { browserInputSchema, isOwnBrowser, sessionNameSchema, type ExtensionFolder, type OwnBrowsersCode, type OwnBrowsersState } from "../shared/browsers.js";
 import { controlSetRequestSchema, type ControlState } from "../shared/control.js";
 import {
   audioPlatformFor,
@@ -183,6 +183,7 @@ import type { NamedTokenResult } from "../shared/agents.js";
 import type { ClientId } from "./clients/clients.js";
 import { agentLauncher } from "./bridge/options.js";
 import { LIVE_FLAG, LiveView } from "./live-view.js";
+import { QuestionWindow } from "./question-window.js";
 import {
   configureClients,
   detectClients,
@@ -421,6 +422,7 @@ function sendAudioState(event: AudioStateEvent): void {
 function sendAgentsEvent(event: AgentsEvent): void {
   presence?.handleAgentsEvent(event);
   liveView?.handle(event);
+  questionWindow.handle(event);
   for (const window of BrowserWindow.getAllWindows()) {
     if (!window.isDestroyed()) window.webContents.send(IPC.agentsEvent, event);
   }
@@ -544,6 +546,18 @@ let mainWindow: BrowserWindow | undefined;
 let presence: PresenceService | undefined;
 
 /** Set while an agent runs the app without its full window (LIVE_FLAG). */
+let askWindow: BrowserWindow | undefined;
+const questionWindow = new QuestionWindow({
+  outside: ({ serial, session, desktopApp }) =>
+    desktopApp !== undefined ||
+    (session !== undefined && isOwnBrowser(session)) ||
+    browsers?.list().some((browser) => browser.id === serial && browser.own !== undefined) === true ||
+    desktops?.list().some(({ id }) => id === serial) === true,
+  // The live view stays on top by itself and asks there.
+  appInFront: () => mainWindow?.isFocused() === true || liveView?.isShown() === true,
+  show: createAskWindow,
+  hide: () => askWindow?.destroy(),
+});
 let liveWindow: BrowserWindow | undefined;
 let liveView: LiveView | undefined;
 let flowRunPruneTimer: ReturnType<typeof setInterval> | undefined;
@@ -705,6 +719,51 @@ function createLiveWindow(): void {
   loadRenderer(window, { live: "1" });
 }
 
+/** The question of an agent that works outside Ghosthands, in the corner of the screen the user is on. */
+function createAskWindow(): void {
+  const { workArea: area } = electronScreen.getDisplayNearestPoint(electronScreen.getCursorScreenPoint());
+  const width = Math.min(460, area.width - 32);
+  const height = Math.min(400, area.height - 32);
+  const window = new BrowserWindow({
+    ...windowIcon,
+    width,
+    height,
+    x: area.x + area.width - width - 16,
+    y: area.y + 16,
+    frame: false,
+    maximizable: false,
+    minimizable: false,
+    fullscreenable: false,
+    skipTaskbar: true,
+    alwaysOnTop: true,
+    title: "Ghosthands question",
+    backgroundColor: "#0f1115",
+    show: false,
+    webPreferences: {
+      preload: join(import.meta.dirname, "../preload/index.cjs"),
+      contextIsolation: true,
+      sandbox: true,
+      nodeIntegration: false,
+      backgroundThrottling: false,
+      enablePreferredSizeMode: true,
+    },
+  });
+  askWindow = window;
+  attachWindowDiagnostics(window);
+  window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  guardWindowNavigation(window);
+  // As tall as the question, so every answer is in sight. Never takes the keyboard, so typing can't answer it.
+  window.webContents.on("preferred-size-changed", (_event, size) => {
+    if (size.height < 100 || window.isDestroyed()) return;
+    window.setBounds({ ...window.getBounds(), height: Math.min(size.height, area.height - 32) });
+    if (!window.isVisible()) window.showInactive();
+  });
+  window.on("closed", () => {
+    if (askWindow === window) askWindow = undefined;
+  });
+  loadRenderer(window, { ask: "1" });
+}
+
 /** An agent that started the app calls right away, so both windows have to listen first. */
 async function windowsListening(): Promise<void> {
   for (let i = 0; i < 100 && listeningWindows.size < 2; i++) await new Promise((resolve) => setTimeout(resolve, 100));
@@ -737,6 +796,8 @@ function createWindow(query?: Record<string, string>): BrowserWindow {
     if (liveWindow === undefined) window.show();
   });
   window.on("show", () => liveView?.mainShown());
+  window.on("focus", () => questionWindow.refresh());
+  window.on("blur", () => questionWindow.refresh());
   window.on("closed", () => {
     if (mainWindow === window) mainWindow = undefined;
   });
@@ -1964,6 +2025,8 @@ ipcMain.handle(IPC.agentsState, (event) => {
   listeningWindows.add(event.sender.id);
   return hub.state();
 });
+
+ipcMain.handle(IPC.waitingQuestions, (event) => (isTrusted(event) ? questionWindow.waiting() : []));
 
 ipcMain.handle(IPC.closeLiveView, (event) => {
   if (isTrusted(event)) liveView?.closedByUser();

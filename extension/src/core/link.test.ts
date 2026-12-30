@@ -200,7 +200,7 @@ describe("extension link handshake", () => {
     link.stop();
   });
 
-  it("reconnects after 1, 2, 5, then every 15 seconds", async () => {
+  it("reconnects after 1, 2, then every 5 seconds", async () => {
     const timers = new FakeTimers();
     const storage = new FakeStorage();
     const pairs: SocketPair[] = [];
@@ -218,7 +218,7 @@ describe("extension link handshake", () => {
       onRequest: () => {},
     });
     await link.start();
-    const delays = [1_000, 2_000, 5_000, 15_000, 15_000];
+    const delays = [1_000, 2_000, 5_000, 5_000, 5_000];
     for (const expectedDelay of delays) {
       const current = pairs[pairs.length - 1];
       if (current === undefined) throw new Error("No socket.");
@@ -269,6 +269,16 @@ describe("extension link handshake", () => {
     harness.timers.advance(40_000);
     await settle();
     expect(aliveCount()).toBe(2);
+    harness.link.stop();
+  });
+
+  it("keeps a request that comes while the welcome is still checked", async () => {
+    const harness = makeHarness({ storedSecret: true, app: { afterWelcome: { kind: "open", id: 7 } } });
+    await harness.link.start();
+    await waitFor(() => harness.link.status().connected);
+    await waitFor(() => harness.requests.length > 0);
+    expect(harness.requests).toEqual([{ kind: "open", id: 7 }]);
+    expect(harness.disconnectedCount()).toBe(0);
     harness.link.stop();
   });
 

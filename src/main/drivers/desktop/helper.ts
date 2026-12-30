@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import type { Readable, Writable } from "node:stream";
 import { z } from "zod";
+import type { CursorLook } from "../../../shared/cursors.js";
 import type { Point } from "../../../shared/geometry.js";
 
 /** The protocol of native/desktop-helper: one JSON object per line. The helper decides nothing, all rules are here. */
@@ -138,8 +139,14 @@ export class DesktopHelper {
     return Buffer.from(z.object({ jpeg: z.string() }).parse(await this.ask("picture", { ...only(place), quality: 60 })).jpeg, "base64");
   }
 
-  async cursor(place: Place, at: Point | undefined, label: string, color: string): Promise<void> {
-    await this.ask("cursor", { ...only(place), ...(at === undefined ? {} : whole(at)), label, color });
+  async cursor(place: Place, at: Point | undefined, label: string, color: string, look?: CursorLook): Promise<void> {
+    await this.ask("cursor", {
+      ...only(place),
+      ...(at === undefined ? {} : whole(at)),
+      label,
+      color,
+      ...(look === undefined ? {} : { face: look.face, hat: look.hat }),
+    });
   }
 
   async release(): Promise<void> {

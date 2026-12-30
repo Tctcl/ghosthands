@@ -10,14 +10,15 @@ import type { HostActResult } from "../drivers/host.js";
 
 const id = z.string().regex(/^browser-[1-9]$/).describe("From browser_open, such as browser-1.");
 const element = z.number().int().positive().describe("The number from the list.");
+const named = z.union([element, z.string().min(1).max(200)]).describe("The number from the list, or its name or a clear part of it, also for something on a page that comes later in this call.");
 const expect = z.literal("navigation").optional().describe("Set it when this leads to another page and you want to go on there.");
 const again = z.boolean().optional().describe("true only when you mean to send the same form with the same content again on purpose.");
 const tab = z.number().int().positive().describe("The number from the list of tabs.");
 const address = z.string().max(4_000);
 const action = z.discriminatedUnion("do", [
-  z.object({ do: z.literal("click"), element, expect, again }).strict(),
-  z.object({ do: z.literal("fill"), element, text: z.string().max(10_000), expect }).strict(),
-  z.object({ do: z.literal("select"), element, option: z.string().max(300), expect }).strict(),
+  z.object({ do: z.literal("click"), element: named, expect, again }).strict(),
+  z.object({ do: z.literal("fill"), element: named, text: z.string().max(10_000), expect }).strict(),
+  z.object({ do: z.literal("select"), element: named, option: z.string().max(300), expect }).strict(),
   z
     .object({ do: z.literal("upload"), element, files: z.array(z.string().min(1).max(1_000)).min(1).max(MAX_UPLOADS).describe("Full paths. The user is asked."), expect })
     .strict()
@@ -81,7 +82,7 @@ const DESCRIPTIONS: Record<keyof typeof schemas, string> = {
   browser_log:
     "Reads the page's console messages or its network requests for the current page in the front tab. Never headers, cookies or bodies; query values are replaced by …. The newest lines are kept and older ones are counted as left out. Use find to narrow them.",
   browser_act:
-    `Does up to 20 actions in order, with the numbers and the state of your last look. Put every step you can already see into one call, up to and including the click that saves or sends: [{"do":"fill","element":4,"text":"Paris"},{"do":"click","element":6},{"do":"click","element":7,"expect":"navigation"}]. Stops at the first that doesn't work. Returns the new state and what changed. Trust that answer: "done" means it happened, so don't look or take a picture to check, and don't repeat it. When the page shows what was asked for, you are finished. If a click or Enter is refused because the same form was already sent with the same content, look at the page before sending it again; to send it once more on purpose, repeat that step with "again": true.`,
+    `Does up to 20 actions in order, with the numbers and the state of your last look. Put every step you can already see into one call, up to and including the click that saves or sends: [{"do":"fill","element":4,"text":"Paris"},{"do":"click","element":6},{"do":"click","element":7,"expect":"navigation"}]. When you know what the next page has, go on there in the same call with names in place of numbers: {"do":"click","element":"Add to cart"}. It waits for it and never guesses between several. Stops at the first that doesn't work. Returns the new state and what changed. Trust that answer: "done" means it happened, so don't look or take a picture to check, and don't repeat it. When the page shows what was asked for, you are finished. If a click or Enter is refused because the same form was already sent with the same content, look at the page before sending it again; to send it once more on purpose, repeat that step with "again": true.`,
   browser_close: "Closes the browser. Deletes everything in it, unless it is a saved session. A tab the user handed over stays open and is theirs again.",
 };
 

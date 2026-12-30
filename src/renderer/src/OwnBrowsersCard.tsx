@@ -129,6 +129,9 @@ export function OwnBrowsersView({
             })}
           </ul>
         )}
+        {browsers.length > 0 && (
+          <p className="small">Open a page, click the Ghosthands icon, then choose "Hand this tab to agents".</p>
+        )}
         <div className="own-browser-steps">
           <div className="own-browser-step">
             <p className="small">

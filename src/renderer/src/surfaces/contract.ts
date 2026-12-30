@@ -1,4 +1,6 @@
 import type { ReactNode } from "react";
+import type { DoctorTarget, Device } from "../../../shared/devices.js";
+import type { QuarterTurn } from "../../../shared/screen.js";
 import type { ScreenRef, ScreenRefKind } from "../canvas/screens";
 
 /**
@@ -15,6 +17,8 @@ export interface Surface {
   readonly size: (screen: ScreenRef) => { readonly w: number; readonly h: number };
   /** Kept when Ghosthands restarts. Browsers and apps belong to an agent's session, so they aren't. */
   readonly saved: boolean;
+  /** The device doctor target for this panel, for its warning chip. */
+  readonly doctorTarget?: (screen: ScreenRef, device: Device | undefined) => DoctorTarget | undefined;
   /** Everything the frame needs, as it is right now. Called for as long as the panel is open. */
   readonly usePanel: (props: SurfaceProps) => SurfacePanel;
 }
@@ -25,6 +29,8 @@ export interface SurfaceProps {
   readonly selected: boolean;
   /** The rendered width is too small for more than the most important controls. */
   readonly small: boolean;
+  /** Closes the settings popover, for rows that open something else. */
+  readonly closeSettings?: () => void;
 }
 
 export interface SurfacePanel {
@@ -35,19 +41,29 @@ export interface SurfacePanel {
   readonly icon: ReactNode;
   /** The user's own colour for it. */
   readonly color?: string;
+  /** Extra CSS class for the panel, such as the kind of device it shows. */
+  readonly className?: string;
   readonly status: SurfaceStatus;
   readonly control: SurfaceControl;
   /** Short facts beside the name, such as "Saved session: work", "In OBS" or "Linked". */
   readonly chips?: readonly SurfaceChip[];
+  /** Small marks shown while the panel rests, such as a live source or audio in use. */
+  readonly indicators?: readonly SurfaceIndicator[];
   /** Buttons in the header, most important first. The frame moves what doesn't fit into the settings popover. */
   readonly actions?: readonly SurfaceAction[];
+  /** A checkbox in the header for tools that pick panels. */
+  readonly tick?: SurfaceTick;
   /** More for the settings popover, under what the frame puts there. */
   readonly settings?: ReactNode;
   /** The picture with everything on it: input, cursors, the device's own bar. It fills the space it gets. */
   readonly body: ReactNode;
+  /** How far the picture is turned in the window, for prompts that point at it. */
+  readonly turn?: QuarterTurn;
   /** What the close button does besides taking the panel away, in words for its tooltip. */
   readonly closing: string;
   readonly onClose: () => void;
+  /** Called when the settings popover opens, so a surface can close its own menu. */
+  readonly onSettingsOpen?: () => void;
 }
 
 export type SurfaceStatus =
@@ -72,15 +88,42 @@ export interface SurfaceChip {
   readonly text: string;
   readonly title?: string;
   readonly live?: boolean;
+  readonly icon?: ReactNode;
+  readonly onClick?: () => void;
+  readonly usage?: string;
+  readonly tone?: "default" | "warning";
+}
+
+export interface SurfaceIndicator {
+  readonly id: string;
+  readonly title: string;
+  readonly icon: ReactNode;
+  readonly live?: boolean;
+}
+
+export interface SurfaceTick {
+  readonly label: string;
+  readonly checked: boolean;
+  readonly onChange: () => void;
 }
 
 export interface SurfaceAction {
   readonly id: string;
   readonly label: string;
+  readonly title?: string;
   readonly icon: ReactNode;
+  readonly className?: string;
   readonly pressed?: boolean;
   readonly usage?: string;
   readonly onClick?: () => void;
   /** A control with its own popover, such as sharing or recording, in place of `onClick`. */
   readonly control?: ReactNode;
+  /** Actions that belong together under one label, like a row of choices. */
+  readonly group?: SurfaceActionGroup;
+}
+
+export interface SurfaceActionGroup {
+  readonly id: string;
+  readonly label: string;
+  readonly className?: string;
 }

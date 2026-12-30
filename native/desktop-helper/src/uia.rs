@@ -661,7 +661,15 @@ fn run_check(
         let window_root = win::root_at(point) == target.window;
         let mut reachable = false;
         if window_root {
-            if let Ok(hit) = automation.ElementFromPoint(point) {
+            let own = std::process::id() as i32;
+            let hit = automation.ElementFromPoint(point).and_then(|hit| {
+                if hit.CurrentProcessId().is_ok_and(|pid| pid == own) {
+                    crate::cursor::without(|| automation.ElementFromPoint(point))
+                } else {
+                    Ok(hit)
+                }
+            });
+            if let Ok(hit) = hit {
                 if is_same(&hit, &element, wanted) {
                     reachable = true;
                 } else {
