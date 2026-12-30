@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
+import type { KnowledgeFile } from "../../../../shared/knowledge.js";
 import type { WrittenHelper } from "../../../../shared/written-helpers.js";
-import { appIcon, appsOf, nameOf } from "./AppsSettings";
+import { appIcon, appsOf, entryIcon, filterApps, nameOf, needsAppsFilter } from "./AppsSettings";
 import type { Known } from "./AppsSettings";
 
 const version = (scope: string) => ({
@@ -44,5 +45,42 @@ describe("setting apps list with helpers", () => {
     expect(app).toMatchObject({ scope: "android:com.example.app", kind: "android", package: "com.example.app" });
     expect(nameOf(app, { "com.example.app": "Example" })).toBe("Example");
     expect(appIcon(app)).toBeUndefined();
+    expect(entryIcon(app)).toBe("phone");
+  });
+
+  it("lists website and program pages in the same list, even without a helper", () => {
+    const page = (file: string, about: KnowledgeFile["about"], name: string, text: string): KnowledgeFile => ({
+      file,
+      about,
+      name,
+      kinds: [],
+      companies: [],
+      entries: [{ id: "abc123", type: "lesson", text }],
+      text: "",
+    });
+    const pages = [
+      page("web.example.com.md", "web", "example.com", "The menu is on the left."),
+      page("desktop.notes.exe.md", "desktop", "notes.exe", "Save with Ctrl+S."),
+      page("kind.editor.md", "kind", "editor", "Editor kind note."),
+    ];
+    const apps = appsOf({ adapters: [], maps: [], helpers: [], pages });
+    expect(apps.map((app) => app.scope)).toEqual(["web:example.com", "desktop:notes.exe"]);
+    const website = apps.find((app) => app.kind === "web");
+    const program = apps.find((app) => app.kind === "desktop");
+    if (website === undefined || program === undefined) throw new Error("Entries missing.");
+    expect(website.page?.entries[0]?.text).toBe("The menu is on the left.");
+    expect(appIcon(website)).toBe("globe");
+    expect(entryIcon(website)).toBe("globe");
+    expect(nameOf(program, {})).toBe("notes");
+    expect(appIcon(program)).toBe("monitor");
+    expect(entryIcon(program)).toBe("monitor");
+    expect(filterApps(apps, "menu", "all", {}).map((app) => app.scope)).toEqual(["web:example.com"]);
+    expect(filterApps(apps, "", "desktop", {}).map((app) => app.scope)).toEqual(["desktop:notes.exe"]);
+    expect(filterApps(apps, "ctrl+s", "web", {})).toEqual([]);
+  });
+
+  it("shows search and filter only after ten entries", () => {
+    expect(needsAppsFilter(10)).toBe(false);
+    expect(needsAppsFilter(11)).toBe(true);
   });
 });
