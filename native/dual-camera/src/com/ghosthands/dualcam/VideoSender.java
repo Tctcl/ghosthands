@@ -2,6 +2,7 @@ package com.ghosthands.dualcam;
 
 import android.media.MediaCodec;
 import android.net.LocalSocket;
+import android.os.SystemClock;
 
 import java.io.DataOutputStream;
 import java.io.IOException;
@@ -12,6 +13,10 @@ import java.util.Iterator;
 final class VideoSender {
   interface StopHandler {
     void stop(String message, int exitCode);
+  }
+
+  interface RateListener {
+    void rate(int bitsPerSecond);
   }
 
   private static final class Packet {
@@ -39,6 +44,9 @@ final class VideoSender {
   private boolean dropping;
   private Packet pendingConfig;
   private boolean closed;
+  private BitrateControl control;
+  private RateListener rateListener;
+  private long sentSinceUpdate;
 
   VideoSender(LocalSocket socket, StopHandler stopHandler) throws IOException {
     this.socket = socket;
@@ -50,8 +58,11 @@ final class VideoSender {
   }
 
   /** A new encoder starts: old frames are dropped and the next packets carry the new config and key frame. */
-  void startStream(int newGeneration) {
+  void startStream(int newGeneration, int bitRate, RateListener listener) {
     synchronized (this) {
+      control = new BitrateControl(bitRate, SystemClock.uptimeMillis());
+      rateListener = listener;
+      sentSinceUpdate = 0;
       generation = newGeneration;
       queue.clear();
       queuedBytes = 0;
@@ -65,6 +76,16 @@ final class VideoSender {
   void enqueue(int packetGeneration, int flags, long ptsUs, byte[] bytes) {
     boolean keyFrame = (flags & MediaCodec.BUFFER_FLAG_KEY_FRAME) != 0;
     boolean config = (flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0;
+    int rate = 0;
+    RateListener listener = null;
+    synchronized (this) {
+      if (!closed && packetGeneration == generation && control != null) {
+        rate = control.update(SystemClock.uptimeMillis(), queuedBytes, sentSinceUpdate);
+        sentSinceUpdate = 0;
+        listener = rateListener;
+      }
+    }
+    if (rate > 0 && listener != null) listener.rate(rate);
     synchronized (this) {
       if (closed || packetGeneration != generation) return;
       Packet packet = new Packet(flags, ptsUs, bytes);
@@ -146,6 +167,9 @@ final class VideoSender {
         output.writeInt(packet.bytes.length);
         output.write(packet.bytes);
         output.flush();
+        synchronized (this) {
+          sentSinceUpdate += packet.bytes.length;
+        }
       }
     } catch (IOException error) {
       synchronized (this) {

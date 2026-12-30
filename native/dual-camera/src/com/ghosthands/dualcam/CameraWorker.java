@@ -533,7 +533,17 @@ final class CameraWorker {
       surface = codec.createInputSurface();
       codec.start();
       int generation = ++encoderGeneration;
-      videoSender.startStream(generation);
+      final MediaCodec ratedCodec = codec;
+      videoSender.startStream(generation, model.bitRate, (rate) -> {
+        try {
+          Bundle params = new Bundle();
+          params.putInt(MediaCodec.PARAMETER_KEY_VIDEO_BITRATE, rate);
+          ratedCodec.setParameters(params);
+          System.out.println("Ghosthands pro camera video now at " + rate / 1000 + " kbit/s");
+        } catch (Throwable ignored) {
+          // The encoder is stopping, or keeps its rate.
+        }
+      });
       EncoderState state = new EncoderState();
       state.codec = codec;
       state.surface = surface;

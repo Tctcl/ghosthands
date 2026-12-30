@@ -20,6 +20,7 @@ public final class ProCameraTests {
     testFocusMath();
     testUprightPoint();
     testKeepsUp();
+    testBitrateControl();
     testKelvinMath();
     testAvcMath();
     testCaptureMath();
@@ -459,6 +460,26 @@ public final class ProCameraTests {
     check(!CaptureMath.keepsUp(33_333_333, 60), "a 33 ms photo output is too slow at 60 fps");
     check(CaptureMath.keepsUp(16_666_667, 60), "a 17 ms photo output is fine at 60 fps");
     check(CaptureMath.keepsUp(0, 60), "an unknown time doesn't stop photos while filming");
+  }
+
+  private static void testBitrateControl() {
+    BitrateControl control = new BitrateControl(80_000_000, 0);
+    int changes = 0;
+    long waiting = 0;
+    // The connection carries 40 Mbit/s: 5000 bytes a millisecond.
+    for (long now = 33; now < 20_000; now += 33) {
+      waiting += control.current() / 8 * 33 / 1000;
+      long sent = Math.min(waiting, 5_000 * 33);
+      waiting -= sent;
+      if (control.update(now, waiting, sent) > 0) changes++;
+    }
+    check(control.current() <= 46_000_000 && control.current() > 20_000_000, "settles near what the connection carries");
+    check(waiting * 8_000.0 / control.current() < 600, "the picture doesn't lag behind for long");
+    check(changes < 14, "the bit rate doesn't jump around");
+    for (long now = 20_000; now < 80_000; now += 33) control.update(now, 0, control.current() / 8 * 33 / 1000);
+    eq(control.current(), 80_000_000, "goes back up when there is room");
+    BitrateControl calm = new BitrateControl(16_000_000, 0);
+    for (long now = 33; now < 10_000; now += 33) eq(calm.update(now, 2_000, 66_000), 0, "a good connection is left alone");
   }
 
   private static void testKelvinMath() {
