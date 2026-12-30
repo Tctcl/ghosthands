@@ -12,5 +12,5 @@
     "react/react-in-jsx-scope": "off",
     "import/no-unassigned-import": ["warn", { "allow": ["**/*.css", "@fontsource-variable/*"] }]
   },
-  "ignorePatterns": ["out", "dist", "extension/dist", "coverage", "node_modules"]
+  "ignorePatterns": ["out", "dist", "extension/dist", "coverage", "node_modules", "takes"]
 }

@@ -7,6 +7,7 @@ directories:
 files:
   - out/**/*
   - package.json
+  - "!takes/**"
   # Only what the text reader needs: no other systems and no graphics card files.
   - "!node_modules/onnxruntime-node/bin/napi-v6/darwin"
   - "!node_modules/onnxruntime-node/bin/napi-v6/*/arm64"
@@ -38,6 +39,7 @@ win:
   files:
     - out/**/*
     - package.json
+    - "!takes/**"
     - "!node_modules/onnxruntime-node/bin/napi-v6/linux"
   icon: build/icon.ico
   extraResources:
@@ -78,6 +80,7 @@ linux:
   files:
     - out/**/*
     - package.json
+    - "!takes/**"
     - "!node_modules/onnxruntime-node/bin/napi-v6/win32"
   icon: build/icons
   category: Utility
