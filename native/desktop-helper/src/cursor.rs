@@ -1,7 +1,9 @@
 //! A click-through, never-activated, topmost cursor overlay excluded from capture.
 
 use std::ffi::c_void;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Sender};
+use std::time::Duration;
 
 use windows::core::PCWSTR;
 use windows::Win32::Foundation::{COLORREF, HWND, POINT, SIZE};
@@ -12,9 +14,10 @@ use windows::Win32::Graphics::Gdi::{
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, RegisterClassExW, SetWindowDisplayAffinity,
-    ShowWindow, UpdateLayeredWindow, SW_HIDE, SW_SHOWNOACTIVATE, ULW_ALPHA, WDA_EXCLUDEFROMCAPTURE,
-    WNDCLASSEXW, WNDCLASS_STYLES, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, IsWindowVisible,
+    PeekMessageW, RegisterClassExW, SetWindowDisplayAffinity, ShowWindow, UpdateLayeredWindow, MSG,
+    PM_REMOVE, SW_HIDE, SW_SHOWNOACTIVATE, ULW_ALPHA, WDA_EXCLUDEFROMCAPTURE, WNDCLASSEXW,
+    WNDCLASS_STYLES, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
     WS_EX_TRANSPARENT, WS_POPUP,
 };
 
@@ -36,6 +39,26 @@ pub fn start() -> Sender<CursorRequest> {
         })
         .expect("cursor thread");
     tx
+}
+
+/// How long the window's messages may wait.
+const PUMP: Duration = Duration::from_millis(25);
+static WINDOW: AtomicUsize = AtomicUsize::new(0);
+
+/// Runs `work` without the cursor on the screen, because looking up what is at a point finds the cursor itself.
+pub fn without<T>(work: impl FnOnce() -> T) -> T {
+    let window = HWND(WINDOW.load(Ordering::SeqCst) as *mut _);
+    unsafe {
+        let shown = !window.0.is_null() && IsWindowVisible(window).as_bool();
+        if shown {
+            let _ = ShowWindow(window, SW_HIDE);
+        }
+        let result = work();
+        if shown {
+            let _ = ShowWindow(window, SW_SHOWNOACTIVATE);
+        }
+        result
+    }
 }
 
 fn wide(text: &str) -> Vec<u16> {
@@ -326,12 +349,23 @@ unsafe fn text_into_mask(text: &str, width: i32, height: i32) -> Vec<u8> {
 
 unsafe fn run(rx: mpsc::Receiver<CursorRequest>) -> Option<()> {
     let window = make_window()?;
+    WINDOW.store(window.0 as usize, Ordering::SeqCst);
     let surface = Surface {
         window,
         width: 320,
         height: 64,
     };
-    while let Ok(request) = rx.recv() {
+    loop {
+        // A window that never answers its messages makes other programs wait for it.
+        let mut message = MSG::default();
+        while PeekMessageW(&mut message, None, 0, 0, PM_REMOVE).as_bool() {
+            DispatchMessageW(&message);
+        }
+        let request = match rx.recv_timeout(PUMP) {
+            Ok(request) => request,
+            Err(mpsc::RecvTimeoutError::Timeout) => continue,
+            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+        };
         if request.show {
             render(&surface, &request);
         } else {

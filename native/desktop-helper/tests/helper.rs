@@ -733,6 +733,16 @@ fn helper_sees_and_uses_its_own_window() {
             }));
             assert_eq!(row["reachable"], json!(true), "{row}");
 
+            // The agent's own cursor on the button doesn't count as covering it.
+            client.ok(json!({
+                "do": "cursor", "window": first_window, "pid": pid, "x": bx, "y": by, "label": "agent: typing", "color": "#ff8800"
+            }));
+            let under_cursor = client.ok(json!({
+                "do": "check", "window": first_window, "pid": pid, "key": button_key
+            }));
+            assert_eq!(under_cursor["reachable"], json!(true));
+            client.ok(json!({ "do": "cursor" }));
+
             // text arrives in the edit.
             let edit_check = client.ok(json!({
                 "do": "check", "window": first_window, "pid": pid, "key": edit_key
