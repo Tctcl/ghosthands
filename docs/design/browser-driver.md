@@ -1,8 +1,8 @@
 # Browser driver: spike design
 
 Status: **accepted as the plan for the spike**, 2026-12-27. Managed browsers and the
-user's own browsers (with the extension in `extension/`) are built behind a flag, see
-[As built](#as-built). Follows the [driver contract](../adr/0002-device-driver-contract.md).
+user's own browsers (with the extension in `extension/`) are built as an early feature, off by
+default, see [As built](#as-built). Follows the [driver contract](../adr/0002-device-driver-contract.md).
 
 The spike answers one question: can an agent use a browser with fewer calls and
 tokens than Playwright MCP, while every action is checked and drawn?
@@ -147,35 +147,45 @@ at the same success rate.
 
 ## As built
 
-First written 2026-12-27. Updated 2026-12-30 for shipping the extension with the app and
-the steps in Settings.
+First written 2026-12-27. Updated 2026-12-30 for shipping the extension with the app,
+the settings switches, helper tools and page reading.
 
 Managed browsers are built, and so are the user's own browsers. The extension is in
 `extension/` and builds for Chrome/Edge 125+ and Firefox 140+; `pnpm build` builds it and
 electron-builder copies it to `browser-extension/chrome` and `browser-extension/firefox`
 in the app's resources. `extension/real.browser.ts` tests the real extension in a real
-headless Chrome. Firefox has no automated test against a real Firefox yet, and its page
-script is still a stub. The first half of the benchmark, without a model, is in
-[bench/browser](../../bench/browser/README.md) with its
+headless Chrome. `extension/real.firefox.ts` (`pnpm test:firefox`) tests the real
+extension in a real headless Firefox when Firefox is installed. The first half of the
+benchmark, without a model, is in [bench/browser](../../bench/browser/README.md) with its
 [results](../research/browser-benchmark-2026-12-27.md).
 
-**Turn it on.** Set `GHOSTHANDS_BROWSER=1` before the app starts. It finds Chrome,
-Edge or Chromium by itself; `GHOSTHANDS_BROWSER_PATH` picks another one. From the repo:
+**Turn it on.** In **Settings**, **Agents and permissions** turn on **Browser control
+(early)** and restart Ghosthands. `GHOSTHANDS_BROWSER=1` turns it on before the app starts
+and `=0` keeps it off whatever the setting says; then the switch is fixed and says why. It
+finds Chrome, Edge or Chromium by itself; `GHOSTHANDS_BROWSER_PATH` picks another one.
+In the repo, run `pnpm build:extension` once (or `pnpm build`) so the extension folders
+exist for **Open the extension's folder**; a packaged app already has them.
 
-```sh
-GHOSTHANDS_BROWSER=1 pnpm dev                 # Git Bash, macOS, Linux
-$env:GHOSTHANDS_BROWSER=1; pnpm dev           # PowerShell
-```
-
-In the repo, run `pnpm build:extension` once (or `pnpm build`) so the extension
-folders exist for **Open the extension's folder**; a packaged app already has them.
-
-Connect an agent as usual. It has four more tools: `browser_open`,
-`browser_look`, `browser_act` and `browser_close`. The browser shows up in a
-panel in the corner of the window. With the flag the app also serves the extension
+Connect an agent as usual. It has these browser tools: `browser_open`, `browser_look`,
+`browser_log`, `browser_read`, `browser_act` and `browser_close`, plus `browser_state` and
+`browser_do` when a website's helper exists. The browser shows up in a panel in the corner
+of the window and in the dock. With the feature on the app also serves the extension
 connection on the same local port, and **Settings**, **Agents and permissions** shows
-**Your own browsers**. Without the flag there are no tools, no panel and no extension
-connection.
+**Your own browsers**. Without it there are no tools, no panel and no extension connection.
+
+- `browser_log` reads the console messages or network requests of the front tab. It never
+  gets headers, cookies or bodies; query values are replaced by `…`, and the newest lines
+  are kept with older ones counted as left out.
+- `browser_read` reads up to 10 pages in one call, one after the other in this browser's
+  front tab, or the page in front when no address is given. `what` is `text` (default, as
+  short Markdown), `product` (offer fields), `links` in the main part, or `find` with the
+  words to look for. Each page gives its final address, title, site, the page's own dates
+  when it has them, and when it was read. A failed page gives its reason and the others go
+  on. Captchas, sign-in walls and blocks are named and never worked around. Only http and
+  https pages can be read. Reading goes through the driver host with the same permissions,
+  log, cursor and pause as acting.
+- `browser_state` and `browser_do` run a website's allowed helper; see
+  [helpers everywhere](helpers-everywhere.md).
 
 **Snapshot source: the accessibility tree.** Chrome 159, medians of 7:
 
@@ -266,10 +276,11 @@ are given to a single-file field, and sets the files through the browser. In the
 own browser the real file chooser is blocked only for that moment.
 
 **Your own browsers.** The app side and the extension are built for Chrome, Edge and
-Firefox (the Firefox page script is still a stub). The extension is in `extension/` and
-ships with the app. Unit tests use a fake extension (`src/main/extension/fake-extension.ts`)
-and the real extension runs in `extension/real.browser.ts` against a real headless Chrome.
-Nothing in this part has been tried by hand.
+Firefox. The extension is in `extension/` and ships with the app. Unit tests use a fake
+extension (`src/main/extension/fake-extension.ts`); the real extension runs in
+`extension/real.browser.ts` against a real headless Chrome and in
+`extension/real.firefox.ts` against a real headless Firefox. Nothing in this part has
+been tried by hand in full.
 
 - **Pairing.** In **Settings** under **Agents and permissions**, **Your own browsers**
   shows how to load the extension from its folder: **Open the extension's folder** opens
@@ -308,8 +319,9 @@ Nothing in this part has been tried by hand.
   the agent's browser ends, and a handed tab stays open.
 - **Firefox.** Extensions have no DevTools protocol there, so in Firefox 140+ a script of
   the extension reads the page and acts in it. Its clicks and keys are the page's own
-  events, not real input: a website can tell, and some ignore them. The console, requests
-  and uploads don't work there. Tested against a real Firefox with an empty profile.
+  events, not real input: a website can tell, and some ignore them. The console, requests,
+  dialogs, tabs and uploads don't work there. Tested against a real Firefox with an empty
+  profile by `pnpm test:firefox`; not tried by hand.
 - **Limits.** Own-browser tabs don't follow pop-ups or new windows; the agent stays on
   its one tab. The app side only sends CDP commands and answers `Browser.*`,
   `Emulation.*`, screencast and tab activation commands itself with empty results.
@@ -349,16 +361,16 @@ Nothing in this part has been tried by hand.
 - Cookies without an expiry are forgotten in a saved session.
 - An "always allow" grant for a saved session survives deleting the session; a new
   session with the same name has the same grants.
-- Own-browser tabs don't follow pop-ups or new windows. Firefox has no DevTools
-  protocol path for extensions and its page script is still a stub, so agent use of
-  Firefox tabs is not complete yet.
+- Own-browser tabs don't follow pop-ups or new windows. Firefox uses a page script instead
+  of the DevTools protocol, so its clicks and keys are the page's own events and dialogs,
+  tabs, uploads, console and requests don't work there.
 - The browser tests against a real browser run in CI on `windows-latest` with the
   installed Chrome, including `extension/real.browser.ts` with the real extension.
   Locally `pnpm test:browser` uses Chrome, Edge or Chromium.
 - Managed browsers were tried by hand on Windows 11 with Chrome 159 and Edge 159 only.
   Saved sessions, tabs, downloads, uploads and the user's own browsers have automated
-  tests against real Chrome or Edge, including the real extension in headless Chrome,
-  but have not been tried by hand. Firefox has not been tried with the real extension.
+  tests against real Chrome or Edge, including the real extension in headless Chrome and
+  headless Firefox, but have not been tried by hand in full.
 
 The raw result of the first run through the app is in
 [research](../research/browser-smoke-2026-12-27.md).

@@ -1,6 +1,6 @@
 # ADR 0002: The device driver contract
 
-Status: **accepted**, 2026-12-27. Depends on [ADR 0001](0001-headless-core.md), step 1.
+Status: **accepted**, 2026-12-27, and built for phones, browsers and desktop apps since 2026-12-30. Depends on [ADR 0001](0001-headless-core.md), step 1.
 
 ## The name
 
@@ -12,7 +12,8 @@ In this repo an **adapter** is already a JSON file that explains one app
 
 `DeviceDriver` has a video source and an input sink made for touch and gamepads.
 It has no way to say what an agent saw, whether that still holds, or what
-happened to an action. The Android path doesn't use it: its rules live in the hub.
+happened to an action. When this was written the Android path didn't use it:
+its rules lived in the hub.
 
 Some of what we need exists there and should become the rule for every device:
 `tap_element` looks again and taps nothing if the element is uncertain, a lost
@@ -25,18 +26,30 @@ tokens, never asks the user and never decides a permission.
 
 ```ts
 interface Driver {
-  readonly kind: string;               // "android", "browser"
+  readonly kind: string;               // "android", "browser", "desktop"
   readonly capabilities: Capabilities; // what it can observe, do and stream; limits
   discover(): Promise<Target[]>;
   open(target: TargetId, how: "attach" | "start", signal: AbortSignal): Promise<Session>;
 }
 
 interface Session {
+  connected(): boolean;                // false once the connection is gone for good
+  scope?(): string | undefined;        // the website or app, when known without looking
   observe(request: ObserveRequest, signal: AbortSignal): Promise<Observation>;
   act(batch: ActionBatch, signal: AbortSignal): Promise<ActResult>;
   stream?(kind: StreamKind, sink: FrameSink): StopStream;
   releaseAll(): Promise<void>;         // lift every finger, key and button
+  onDialog?(listener: (event: DialogEvent) => void): void;
+  cancelDialog?(by: "paused" | "left"): Promise<void>;
   close(): Promise<void>;              // an attached target keeps running
+}
+
+interface ObserveRequest {
+  since?: string;                      // ask for changes only
+  find?: string;
+  all?: boolean | "helper";            // "helper" allows 5,001 elements and longer text
+  picture?: boolean;
+  log?: "console" | "requests";
 }
 
 interface Observation {
@@ -44,6 +57,8 @@ interface Observation {
   readonly since?: string;             // set when this holds only the changes
   readonly elements: readonly Element[];
   readonly text: string;               // what the agent reads
+  readonly scope?: string;             // the website or app, for permissions
+  readonly address?: string;           // the page's own address, for websites
 }
 
 interface ActionBatch {
@@ -124,17 +139,20 @@ The suite is `src/main/drivers/conformance.ts`. It runs each driver behind the
 real host, and its own test breaks the fake driver in 13 ways to prove that every
 one is noticed.
 
-## As built (2026-12-27)
+## As built (2026-12-30)
 
 The types are in `src/main/drivers/contract.ts` and the core's side in
-`src/main/drivers/host.ts`. Browsers use them first. Differences from the
+`src/main/drivers/host.ts`. Phones, browsers and desktop apps use them. Differences from the
 sketch above, and what it left open:
 
 | Point | As built | Why |
 | --- | --- | --- |
 | `Session.connected()` | New | The core has to know when to open a new session instead of closing a browser over one failed look |
+| `Session.scope?()` | Optional | Lets a helper read the current website or program without a full look. Permission checks are the same as observing |
+| `Session.stream`, `onDialog`, `cancelDialog` | Optional | Phones and browsers stream; dialog reports are only where a target can have dialogs |
 | `Observation.scope`, `Step.scope` | New | Permissions for one website or app need to know where the agent is |
-| `Step.around` | New | "Yes" is only risky because of the words around it. Untrusted page text: it can lead to a question, never to a permission. The host keeps 20 texts of 120 characters, and secret values are left out |
+| `Observation.address` | New | A website's own address, for helpers and the agent |
+| `Step.element`, `.around`, `.form` | New | The element, the words around it ("Yes" is only risky because of them), and the form an action would send. Untrusted page text can lead to a question, never to a permission. The host keeps 20 texts of 120 characters, and secret values are left out |
 | `stopped` | New | Why a batch ended early. The host gives and logs one of `stale`, `paused`, `permission`, `watcher`, `limit` or `driver`, with a sentence for the agent |
 | Saying no in `onStep` | It rejects | A driver that forgets to handle it still sends nothing |
 | After `onStep` | The driver checks the element again | The user may take a minute to answer |
@@ -144,7 +162,7 @@ sketch above, and what it left open:
 | `ObserveRequest.find`, `.picture` | New, with the browser driver | Searching a long page, and a picture only on request |
 | `Observation.events`, `.settled`, `.picture` | New, with the browser driver | Dialogs, new tabs, downloads and file choosers; whether the wait ended by itself or at its limit |
 | `answer`, `Observation.dialog`, `Step.dialog`, `Session.onDialog`, `cancelDialog` | New, with user control | A dialog stops the whole page. Its answer is an action like any other: checked, shown and logged. The driver reports each dialog, and the host cancels one on pause |
-| `ObserveRequest.all` | New, with user control | The first look is short. The whole list is on request |
+| `ObserveRequest.all` | New, with user control; `"helper"` for helpers | The first look is short. The whole list is on request; helpers may ask for up to 5,001 elements and longer text |
 | After the user hands a target back | All state ids of it end | Nobody knows what the user changed |
 | `StepResult.scrolled` | New, with the benchmark | Finding an element can scroll the view before `onStep`. The log says so, also when nothing was sent |
 | `"pending"` from the permission rules | New, with the browser driver | The user hasn't answered yet. The batch is held and the agent makes the same call again |
@@ -154,14 +172,20 @@ sketch above, and what it left open:
 
 Not in the first version. The contract holds only plain data and calls, so a
 driver can later run as its own process. That needs answers on trust and on what
-such a process may reach, so it gets its own ADR after Android and browser both
-pass the suite.
+such a process may reach, so it gets its own ADR.
 
-## Moving Android
+## Drivers today
 
-The browser is the first driver written against the contract. Android follows
-one action at a time, with the existing MCP tools and script API unchanged on
-the outside. `DeviceDriver` and the gated Switch code stay until then.
+- **Android** (`src/main/drivers/android`): phones and displays behind the
+  contract; passes the conformance suite. The hub supplies adb, screens and
+  streams, and keeps the existing MCP tools and script API on the outside.
+- **Browser** (`src/main/drivers/browser`): managed browsers and the user's
+  own tabs; passes the conformance suite.
+- **Desktop** (`src/main/drivers/desktop`): Windows apps through
+  `native/desktop-helper`; unit tests with a fake helper and the helper's own
+  Rust tests, no conformance rig of its own yet.
+- **Switch**: gated code stays outside the contract for now. `DeviceDriver`
+  and the old phone path were removed.
 
 ## What we take from NOCA, and where we differ
 

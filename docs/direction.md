@@ -20,11 +20,11 @@ them, and you always watch, steer and can stop it. It is free and open source
 
 | Order | Device | State |
 | --- | --- | --- |
-| 1 | Android phones and emulators | In alpha; 1.0 is Android only |
-| 2 | Browser: your own Chrome tabs, and browsers Ghosthands starts | Built behind `GHOSTHANDS_BROWSER=1`, with the extension in `extension/` ([design](design/browser-driver.md)) |
+| 1 | Android phones and emulators | In alpha; phones and emulators are the main device |
+| 2 | Browser: your own Chrome, Edge or Firefox tabs, and browsers Ghosthands starts | Built as an early feature, off by default, with the extension in `extension/` ([design](design/browser-driver.md)) |
 | 3 | Nintendo Switch | Code exists, off behind `SWITCH_ENABLED` |
-| 4 | Desktop: apps on this computer | Built behind `GHOSTHANDS_DESKTOP=1`, Windows only, early, helper in `native/desktop-helper/` ([design](design/desktop-driver.md)) |
-| 5 | Anything, through drivers people write themselves | After two built-in drivers fit the [contract](adr/0002-device-driver-contract.md) |
+| 4 | Desktop: apps on this computer | Built as an early feature, off by default, Windows only, helper in `native/desktop-helper/` ([design](design/desktop-driver.md)) |
+| 5 | Anything, through drivers people write themselves | [Contract](adr/0002-device-driver-contract.md) in place for Android, browser and desktop; public driver API still open ([device adapters](design/device-adapters.md)) |
 
 ## Two modes
 
@@ -47,7 +47,7 @@ Measured, in this order when they conflict: safe, correct, then cheap and fast.
 2. **Fewest tokens.** Text before pictures, changes before whole pages, short
    tool lists.
 3. **Fastest actions.** Time from the call to the settled result.
-4. **Parallel work.** Many browsers and phones at once, one writer for each.
+4. **Parallel work.** Many browsers, apps and phones at once, one writer for each.
 5. **Task mode, later.** An agent hands over a small task; a cheap or local
    model does the steps under the same permissions and drawing, and returns a
    short result with evidence.

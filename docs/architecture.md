@@ -3,9 +3,9 @@
 Status: design for Ghosthands. The **Phase** column in section 13 says what is
 built. Everything else is the plan, and it will change as I learn.
 
-Ghosthands is a desktop app that sits between Android devices and the AI
-agents that use them. One process owns every device connection and every
-stream. It shows you, live, what each agent is doing, and it hands the
+Ghosthands is a desktop app that gives AI agents hands on phones, browsers and
+apps on this computer, while you watch. One process owns every device connection
+and every stream. It shows you, live, what each agent is doing, and it hands the
 streams to agents over MCP and to other programs such as OBS.
 
 ```
@@ -64,16 +64,18 @@ code worth borrowing from JuanCF/scrcpy-mcp (MIT, with attribution in NOTICE).
 **Drivers.** `src/main/drivers` holds the contract from
 [ADR 0002](adr/0002-device-driver-contract.md), the host that checks, draws and
 writes down each action before a driver sends it, and the conformance suite.
-The first real one is the browser driver, off unless `GHOSTHANDS_BROWSER=1` is
-set: `src/main/drivers/browser` talks to a browser that the main process starts,
-`src/main/core/browsers.ts` adds permissions, the panel, the cursor and the log
-(`logs/browser-actions.jsonl`), and `src/main/mcp/browser-tools.ts` gives agents
-four tools. The user's own browsers connect through the extension in `extension/`
-(`src/main/extension/` on the app side). The browser reaches the network only through
-`gate.ts`, which checks where each name leads. The user can take a browser over in its
-panel. See the [design](design/browser-driver.md). Phones still go through
-the hub. The desktop driver is in `src/main/drivers/desktop`, with its Windows helper
-in `native/desktop-helper/`; see the [design](design/desktop-driver.md).
+Phones, browsers and desktop apps share it: `src/main/drivers/android` wraps
+adb and the phone, `src/main/drivers/browser` talks to managed browsers and,
+through the extension in `extension/` (`src/main/extension/` on the app side),
+to the user's own tabs, and `src/main/drivers/desktop` uses the Windows helper in
+`native/desktop-helper/`. Browser and desktop control are early features, off by
+default and turned on in Settings or with `GHOSTHANDS_BROWSER=1` /
+`GHOSTHANDS_DESKTOP=1`; browsers also reach the network only through `gate.ts`,
+which checks where each name leads. `src/main/core/browsers.ts` and
+`src/main/core/desktops.ts` add permissions, panels, cursors, logs and helpers,
+and `src/main/mcp/*-tools.ts` gives agents the tools. The user can take a browser
+or an app over while an agent uses it. See the [browser](design/browser-driver.md)
+and [desktop](design/desktop-driver.md) designs.
 
 ## 3. scrcpy-server and adb
 
@@ -231,11 +233,15 @@ Then the agent works on the **main screen** instead, and the UI says so.
 - **App adapters** (`src/shared/adapters`, `src/main/adapters`): one JSON file
   per app that says how to recognise its screens, where its values are and what
   its named actions do. While someone waits or a rule runs, the window cuts
-  those boxes out of the live picture about ten times a second and main reads
-  them without a model. A value counts after two equal readings, and what can't
-  be read for certain is unknown, which never makes a condition true. Rules act
-  by themselves, so they show a badge with a Stop button, end on pause,
+  those boxes out of the live picture, ten times a second or on every new frame
+  with a fast adapter and rules, and main reads them without a model. A value
+  counts after two equal readings (or one with `looks: 1` while rules run), and
+  what can't be read for certain is unknown, which never makes a condition true.
+  Rules act by themselves, so they show a badge with a Stop button, end on pause,
   disconnect or after their time, and never act on a screen marked `stop`.
+  `rules_replay` tries changed rules against the last kept moments in memory
+  without touching the phone. See [app adapters](design/app-adapters.md) for fast
+  rules, waits, timing lines and replay.
 - **Maps of normal apps** (`src/main/adapters/maps.ts`): while agents use
   `ui_tree` and tap, Ghosthands notes which tap leads to which screen, and
   `go_to` walks there again, checking every step. Maps hold ids, element kinds
@@ -458,7 +464,10 @@ with the macro list.
 | later | Windows virtual camera (DirectShow filter on Windows 10 and 11) | built, tested with OBS on Windows 11 |
 | later | Game tools for agents                                                                    | built, untested on real hardware |
 | 1.1   | Bootloader and recovery wizard for Pixels                                                | planned       |
-| after 1.0 | Browser behind a flag, Nintendo Switch, desktop, then more device kinds via drivers | planned       |
+| later | Browser control: managed browsers, tabs, sessions, downloads, uploads and own Chrome/Edge/Firefox | built as an early off-by-default feature; automated tests with real browsers, not tried by hand in full |
+| later | Desktop apps on Windows through the native helper | built as an early off-by-default feature; unit tests with a fake helper and Rust tests, not tried by hand |
+| later | Flows: checked format, runner, recorded runs and viewer | built in part; see [flows](design/flows.md) |
+| after 1.0 | Nintendo Switch, then more device kinds via drivers | planned       |
 | post-1.0 | Rescue extras and Ghosthands for Android on-device app                                | planned       |
 
 ### Roadmap
@@ -470,9 +479,8 @@ with the macro list.
   of a signed OTA on locked phones keeping data, and factory flash without
   wipe on unlocked phones. Agents read state only. Every flash, unlock or wipe
   needs a user click every time, never always-allow.
-- **After 1.0: browser behind a flag, then Nintendo Switch, desktop, then more
-  device kinds via drivers.** Each driver provides a video source and an input
-  sink, with an optional UI tree:
+- **After 1.0: Nintendo Switch, then more device kinds via drivers.** Browser
+  and desktop drivers are already early and share the contract. More devices:
   - adb devices: Android TV, Meta Quest, retro handhelds.
   - PCs via a small device agent.
   - PlayStation via chiaki-ng as a separate process (AGPL).
@@ -501,9 +509,10 @@ in [docs/design/ui-model.md](design/ui-model.md).
 - **Top bar (56 px).** Wordmark; room picker; command bar; audio routing;
   per-device control switch (You only, Shared, Agents); request chip; global
   Pause; Connect; theme.
-- **Left rail (72 px).** One button per device, then Macros, Agent and
-  Settings. Clicking a device pops out its screens (main, virtual, cameras),
-  each one click from the canvas, and links to its files and device page.
+- **Left rail (72 px).** One button per open device, phone, browser or app,
+  then Macros, Agent and Settings. Clicking a device pops out its screens (main,
+  virtual, cameras) or opens its panel, each one click from the canvas, and
+  links to its files and device page.
 - **Canvas.** A grid of panels per room (`src/renderer/src/canvas/`). A panel
   shows a phone screen, a virtual screen or a camera, can be moved and resized,
   and has its own menu. A saved panel waits for a click before it starts.
@@ -537,6 +546,7 @@ in [docs/design/ui-model.md](design/ui-model.md).
 | **Combined camera** | Which screens and cameras are in the picture, the layout, use as webcam, address for OBS. | A panel's Share menu, command bar |
 | **Camera options** | Lens, resolution, frame rate, sound and live numbers, kept for the next start. | A camera panel's menu |
 | **Broken screen or touch** | Seven rescue steps: check, fastboot identify, emulator twin, rehearse, run on the phone, pair, copy files (`src/renderer/src/rescue/`). | Connect, a device's Rescue page, command bar |
+| **Connect** | One dialog with tabs for Phone, Browser and This computer. | Top bar, `Ctrl+Alt+N` |
 | **Device page** | Overview, doctor, files, mods, backups, rescue. | Left rail |
 | **Macros** | Record, edit, run and schedule. | Left rail |
 | **Audio routing** | Links between phones and this PC's audio devices, setup of the virtual camera and mic, and the key for OBS addresses. | Top bar, a panel's menu |

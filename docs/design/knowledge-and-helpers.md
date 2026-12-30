@@ -1,7 +1,8 @@
 # Knowledge and helpers for each app
 
-Status: built are the chess helper for Lichess with its card, and pages with notes, research and
-lessons on the PC. Everything else is an idea.
+Status: built are the chess helper for Lichess with its card, pages with notes, research and
+lessons on the PC, and written helpers for apps, websites and desktop programs (see
+[helpers everywhere](helpers-everywhere.md)). Everything else is an idea.
 Builds on [app adapters](app-adapters.md) and
 [shared knowledge](shared-knowledge.md).
 
@@ -109,10 +110,13 @@ Built, for helpers written by the user's own agents:
 - The locked-down place is a process of its own in Chromium's sandbox, without Node, a visible page or
   a network. Each call gets a new worker, one second and about 700 MB. Requests, storage, windows and
   code made from text are refused twice: by the page's own policy and by its session.
-- It gets the text of its own app and the small pictures the user saw listed. What it returns is
-  checked against a fixed shape, and only taps, swipes, Back, Enter and pauses are possible.
+- It gets the text of its own app and the small pictures the user saw listed. For websites and
+  desktop programs it gets the contract's elements, the safe page address and up to 5,000 elements;
+  its steps go through the driver host. What it returns is checked against a fixed shape. Phones
+  allow position steps, websites and programs allow element steps; hold, timed swipe and anything
+  the device can't do exactly are refused. See [helpers everywhere](helpers-everywhere.md).
 - `read(input)` returns the state, `act(input, action)` the steps. An agent can't test its code before
-  the OK, only have it checked for mistakes.
+  the OK, only have it checked for mistakes. Rows and cards are page content, marked like that.
 
 ### Seeing helpers work
 

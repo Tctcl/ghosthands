@@ -1,9 +1,9 @@
 # Apps as tools
 
 Status: core agreed 2026-12-24. Built since: the screen helper, adapters with
-values, conditions, actions, routines and rules, maps with `go_to`, and the
-page under Settings. The format agents see is in `src/shared/adapters/guide.ts`
-and replaces the template below where they differ.
+values, conditions, actions, routines, fast rules and rule replay, maps with
+`go_to`, and the page under Settings. The format agents see is in
+`src/shared/adapters/guide.ts`; it is the one place for the file shape.
 
 Decided while building:
 
@@ -51,7 +51,8 @@ Text and speech, compared on 2026-12-25 on a Ryzen 7 1700X:
 
 Also built: `screenshot` with `area` hands an agent one part of the picture.
 
-Not built: testing an adapter on a recording from inside the app.
+Not built: a full adapter test from inside the app on a recording; rules can be replayed
+against kept moments, see below.
 
 The first time, an AI uses the app. After that, the app has an API.
 
@@ -139,18 +140,14 @@ Maps are meant to be shared, so they hold structure and no content.
 Ghosthands writes adapters by itself while agents work. People can still read
 and edit them. An adapter is one JSON file, like a macro or a game profile. It holds data
 only, never code, so a shared adapter can be read and checked before it runs.
+The exact shape and an example are in `ADAPTER_GUIDE` in `src/shared/adapters/guide.ts`.
 
-| Part        | What it says                                                          |
-| ----------- | --------------------------------------------------------------------- |
-| `app`       | Package name, and the app versions and screen shapes it was tested on |
-| `ways`      | Which action leads from which screen to which                         |
-| `routines`  | Solved tasks with parameters, made of actions                         |
-| `screens`   | How to recognise each screen, from a few small picture parts          |
-| `values`    | What to read on a screen, where, and how                              |
-| `actions`   | Named things to do, with parameters, made of taps and swipes          |
-| `rules`     | Optional reflexes: when this value is so, do that action              |
-| `notes`     | Short advice for the agent: goal, order, what to avoid                |
-| `stop`      | Screens where everything halts: purchases, sign-in, real opponents    |
+| Part | What it says |
+| --- | --- |
+| `package`, `name`, `notes` | The Android package, a name and short advice for the agent |
+| `fast` | Look on every new frame while rules run, up to 60 a second |
+| `points`, `tables` | Named positions as fractions, and lookup tables for conditions |
+| `screens` | For each screen: `when` marks, `values` to read, `actions` to do, `stop` |
 
 Positions are fractions of the screen. A screen can hold one layout per screen
 shape, because games move things between a long phone and a tablet.
@@ -173,58 +170,49 @@ A reader may say `unsure`. It never guesses, and the agent sees `unsure` too.
 
 ### Template
 
-```json
-{
-  "schemaVersion": 1,
-  "name": "Clash Royale training",
-  "app": { "package": "com.supercell.clashroyale", "testedOn": ["1080x2340"] },
-  "notes": "Destroy the king tower. Put a Giant in front and Archers behind.",
-  "screens": {
-    "fight": {
-      "when": { "picture": "elixir-drop", "area": [0.2, 0.96, 0.08, 0.04] },
-      "perSecond": 10,
-      "values": {
-        "elixir": { "read": "shapes", "set": "digits", "area": [0.27, 0.96, 0.06, 0.02], "range": [0, 10] },
-        "enemyLeft": { "read": "shapes", "set": "digits", "area": [0.16, 0.165, 0.09, 0.017] },
-        "card1": { "read": "picture", "set": "cards", "area": [0.23, 0.87, 0.16, 0.08] }
-      },
-      "actions": {
-        "play": {
-          "params": { "slot": ["card1", "card2", "card3", "card4"], "place": ["left", "right"] },
-          "needs": "elixir >= cost(slot)",
-          "do": [{ "swipe": { "from": "$slot", "to": "$place", "ms": 350 } }]
-        }
-      }
-    },
-    "victory": {
-      "when": { "picture": "ok-button", "area": [0.36, 0.83, 0.28, 0.06] },
-      "actions": { "continue": { "do": [{ "tap": [0.5, 0.857] }] } }
-    }
-  },
-  "rules": [
-    { "on": "fight", "when": "elixir == 10", "do": "play card1 left", "atMostEvery": 3000 }
-  ],
-  "stop": ["shop", "sign-in", "multiplayer"]
-}
-```
+The format is in `ADAPTER_GUIDE` in `src/shared/adapters/guide.ts`, together with a full
+example. It covers marks that recognise a screen, the readers for its values, named actions
+with parameters, conditions, stop screens and rules.
 
 `needs` and `when` allow comparisons, `and`, `or` and a fixed list of
 functions. They are parsed by Ghosthands and never evaluated as code.
 
+## Fast rules and replay
+
+- Normally a watcher looks ten times a second and a value counts after two equal
+  readings. With `"looks": 1` on a colour or picture value it counts the first reading while
+  rules run. `"fast": true` makes the watcher look on every new frame while rules run, up
+  to 60 times a second, never two looks at once and always on the newest frame.
+- A rule acts at most every `atMostEveryMs` (default 1000). With `"wait": false` a rule
+  does not wait for its effect before another rule may act, and it may go down to 50 ms;
+  otherwise the least is 200 ms. Two actions never overlap on the touch screen.
+- `read_state` shows one line for running rules: median and slowest time in ms, split
+  into wait, read, decide and send, from the frame's arrival to the input being sent. After
+  a run it keeps that line as the last run until the next run starts.
+- `rules_replay` runs changed rules against a kept moment of the last 5 seconds in memory
+  while rules ran and says what they would have done and when. A moment is kept when the
+  screen leaves a screen where rules can act, or when the rules end. The last 5 moments per
+  display are kept for up to 15 minutes; `moment: 1` is the newest, and the answer lists
+  the moments with how long ago, which screen followed and whether the moment is live. It
+  keeps values, which rule acted and small pictures of the boxes, never touches the phone,
+  writes nothing to disk and never replays a `stop` screen. Pass rules to try new ones, or
+  leave them out to use the saved ones.
+
 ## What an agent does with it
 
-| Tool            | What it does                                                            |
-| --------------- | ----------------------------------------------------------------------- |
-| the app's own   | Its actions and routines, offered while the app is in front             |
-| `go_to`         | Walks to a known screen                                                 |
-| `list_adapters` | Adapters for the app in front, with their notes, values and actions     |
-| `read_state`    | The current screen and all values as short text                         |
-| `wait_state`    | Waits until a condition is true, then returns the values                |
-| `do_actions`    | Runs up to ten named actions, each after its own condition              |
-| `set_rules`     | Turns the adapter's rules on or off, and changes their numbers          |
-| `save_adapter`  | Stores an adapter the agent wrote, marked with the agent's name         |
+| Tool | What it does |
+| --- | --- |
+| the app's own | Its actions and routines, offered while the app is in front |
+| `go_to` | Walks to a known screen |
+| `list_adapters` | Adapters for the app in front, with notes, values and actions; `guide` explains the format |
+| `read_state` | The current screen and all values as short text |
+| `wait_state` | Waits until a condition is true, then returns the values |
+| `do_actions` | Runs up to ten named actions, each after its own condition |
+| `set_rules` | Turns the adapter's rules on or off, and changes their numbers |
+| `rules_replay` | Replays rules against a kept moment without touching the phone |
+| `save_adapter` | Stores an adapter the agent wrote, marked with the agent's name |
 
-This also splits the work. Rules react within a frame or two without any model.
+This also splits the work. Fast rules react on the next frame without any model.
 A small, fast model can choose cards from a line of text. A larger model only
 sets the plan between fights. Ghosthands doesn't choose an agent's model; that
 is set where the agent runs.
