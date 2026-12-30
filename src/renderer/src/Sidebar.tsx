@@ -13,6 +13,7 @@ import { useFloating } from "./floating";
 import { Icon, type IconName } from "./Icons";
 import { resolveDeviceLook } from "./lookUtils";
 import { DeviceIconGlyph } from "./settings/DeviceIcon";
+import type { SessionRailItem } from "./sessionRail";
 
 export interface DeviceScreenOption {
   readonly id: string;
@@ -108,6 +109,7 @@ function DeviceFlyout({
             type="button"
             className="flyout-item"
             disabled={busyId !== undefined}
+            title={busyId !== undefined && busyId !== screen.id ? "Starting another screen." : undefined}
             onClick={() => void open(screen)}
           >
             <Icon name={screen.icon} size="sm" />
@@ -157,10 +159,12 @@ export function Sidebar({
   devices,
   looks,
   rooms,
+  sessions = [],
   isScreenOpen,
   selectedSerial,
   onOpenWorkspace,
   onOpenScreen,
+  onOpenSession,
   currentPage,
   activityOpen,
   helperCount,
@@ -179,11 +183,15 @@ export function Sidebar({
   readonly devices: readonly Device[];
   readonly looks?: Readonly<Record<string, DeviceLook>> | undefined;
   readonly rooms: readonly Room[];
+  /** Open browsers and apps, shown like phones in the same rail. */
+  readonly sessions?: readonly SessionRailItem[] | undefined;
   readonly isScreenOpen: (screen: DeviceScreenOption) => boolean;
   readonly selectedSerial?: string | undefined;
   readonly onOpenWorkspace: (serial: string, section?: string) => void;
   /** Puts a screen on the canvas. Resolves to an error message when it could not start. */
   readonly onOpenScreen: (screen: DeviceScreenOption) => Promise<string | undefined>;
+  /** Shows an open browser's or app's panel in the canvas. */
+  readonly onOpenSession?: ((item: SessionRailItem) => void) | undefined;
   readonly currentPage: string;
   readonly activityOpen: boolean;
   /** Helpers at work, shown on the button while the activity list is hidden. */
@@ -262,6 +270,23 @@ export function Sidebar({
               </button>
             );
           })}
+          {sessions.map((item) => (
+            <button
+              key={item.deviceKey}
+              type="button"
+              className={item.deviceKey === selectedSerial ? "rail-btn is-current" : "rail-btn"}
+              aria-label={item.ariaLabel}
+              title={item.title}
+              data-kind={item.kind}
+              onClick={() => onOpenSession?.(item)}
+            >
+              <span className="rail-icon-wrap">
+                <Icon name={item.icon} />
+                <span className={item.state === "ready" ? "rail-state" : "rail-state warn"} />
+              </span>
+              <span className="rail-label">{item.name}</span>
+            </button>
+          ))}
           {result?.ok === false ? (
             <button type="button" className="rail-btn" title="adb isn't working. Open its settings." onClick={onOpenDevicesSettings}>
               <span className="rail-icon-wrap">

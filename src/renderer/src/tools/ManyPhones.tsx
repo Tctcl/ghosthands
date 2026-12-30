@@ -68,13 +68,13 @@ export function ManyPhones({
           <strong>
             {picked.length} of {screenCount} ticked
           </strong>
-          <button type="button" className="btn xs" disabled={picked.length === 0} onClick={onPickNone}>
+          <button type="button" className="btn xs" disabled={picked.length === 0} title={picked.length === 0 ? "No screens are ticked yet." : undefined} onClick={onPickNone}>
             Untick all
           </button>
         </div>
         <div className="segmented" role="group" aria-label="Tick screens by connection">
           {PHONE_GROUPS.map((group) => (
-            <button key={group.id} type="button" disabled={screenCount === 0} onClick={() => onPickGroup(group.id)}>
+            <button key={group.id} type="button" disabled={screenCount === 0} title={screenCount === 0 ? "Open a phone screen first." : undefined} onClick={() => onPickGroup(group.id)}>
               {group.label}
             </button>
           ))}
@@ -94,9 +94,11 @@ export function ManyPhones({
           <span className="switch-copy">
             <span className="switch-title">Send my input to all ticked</span>
             <span className="switch-sub">
-              {broadcasting
-                ? `On. What you tap or type on one goes to ${phones}.`
-                : "Tap, scroll or type on one, and the others follow."}
+              {picked.length === 0
+                ? "Tick at least one screen first."
+                : broadcasting
+                  ? `On. What you tap or type on one goes to ${phones}.`
+                  : "Tap, scroll or type on one, and the others follow."}
             </span>
           </span>
           <input
@@ -104,6 +106,7 @@ export function ManyPhones({
             type="checkbox"
             checked={broadcasting}
             disabled={picked.length === 0}
+            title={picked.length === 0 ? "Tick at least one screen first." : undefined}
             onChange={(event) => onBroadcastChange(event.target.checked)}
           />
           <span className="switch" />
@@ -141,6 +144,7 @@ export function ManyPhones({
               className="btn sm primary"
               data-usage="macro-run"
               disabled={picked.length === 0 || running}
+              title={picked.length === 0 ? "Tick at least one screen first." : undefined}
               onClick={() => void run()}
             >
               {running ? "Running" : `Run on ${phones}`}

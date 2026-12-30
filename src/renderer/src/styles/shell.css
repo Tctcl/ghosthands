@@ -2354,7 +2354,7 @@ kbd {
 }
 .settings-nav {
   border-right: 1px solid var(--line);
-  padding: 10px 8px;
+  padding: 10px var(--space-2);
   min-height: 0;
   overflow-y: auto;
 }
@@ -2363,13 +2363,16 @@ kbd {
   flex-direction: column;
   gap: 2px;
 }
+.settings-nav-head {
+  padding: 0;
+}
 .settings-nav button {
   display: flex;
   align-items: center;
   gap: 8px;
   width: 100%;
   min-height: 34px;
-  padding: 0 9px;
+  padding: 0 var(--space-2);
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
@@ -3272,14 +3275,15 @@ kbd {
 }
 .top-crumbs {
   display: flex;
+  flex: 0 0 auto;
   align-items: center;
   gap: 7px;
-  flex: 0 1 auto;
   min-width: 0;
   height: 32px;
   padding: 0 2px;
   color: var(--muted);
   font-size: 13px;
+  white-space: nowrap;
 }
 .top-crumbs > .icon {
   color: var(--muted);
@@ -3289,12 +3293,11 @@ kbd {
   display: flex;
   align-items: center;
   min-width: 0;
-  overflow: hidden;
   white-space: nowrap;
-  text-overflow: ellipsis;
 }
 .top-crumb-part {
   display: inline-flex;
+  flex: none;
   align-items: center;
   min-width: 0;
 }
@@ -3304,12 +3307,17 @@ kbd {
 }
 .top-crumb {
   color: var(--muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .top-crumb.current {
   color: var(--ink);
   font-weight: 650;
+}
+.top-search-sub {
+  flex: 1 1 300px;
+  width: auto;
+  min-width: 64px;
+  max-width: 300px;
 }
 .room-picker {
   display: inline-flex;
@@ -3418,6 +3426,9 @@ kbd {
 .control-chip:disabled {
   opacity: 0.45;
   cursor: not-allowed;
+}
+.shell .control-chip:disabled:hover {
+  border-color: var(--line);
 }
 .control-chip .dot {
   width: 6px;
@@ -3948,6 +3959,26 @@ html:has(.ask-shell), html:has(.ask-shell) body, html:has(.ask-shell) #root { he
 .ask-shell .dialog-backdrop, .ask-shell .dialog-backdrop.beside { position: static; display: block; padding: 0; background: var(--surface); }
 .ask-shell .dialog { width: 100%; max-height: none; overflow: visible; border-radius: 0; padding: var(--space-4); box-shadow: none; }
 .ask-shell .dialog-agent { -webkit-app-region: drag; }
+
+.shell input:focus-visible,
+.shell select:focus-visible,
+.shell textarea:focus-visible,
+.input:focus-visible,
+.connect-input:focus-visible,
+.macro-input:focus-visible,
+.rescue-input:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+.cmd-input:focus-visible {
+  outline: none;
+}
+
+.cmd-search-row:focus-within,
+.cmd-prompt-row:focus-within {
+  box-shadow: inset 0 -2px 0 var(--focus);
+}
 
 /* ---- Agent permission cards ---- */
 .acp-prompts { position: fixed; top: calc(var(--space-8) * 2); right: var(--space-4); z-index: 200; display: flex; flex-direction: column; gap: var(--space-3); width: min(420px, calc(100vw - var(--space-8))); max-height: calc(100vh - var(--space-8) * 3); overflow-y: auto; }

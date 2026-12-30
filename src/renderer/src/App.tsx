@@ -93,6 +93,8 @@ import { SETTINGS_PAGES, type SettingsPageId } from "./settingsPages";
 import { DeviceWorkspace } from "./workspace/DeviceWorkspace";
 import { isWorkspaceSection } from "./workspace/model";
 import { useSessionPanels } from "./surfaces/useSessionPanels";
+import { useSessionRail } from "./useSessionRail";
+import type { SessionRailItem } from "./sessionRail";
 import { INITIAL_VIEW, canvasHostState, routeReducer } from "./views/routing";
 
 /** The current time, refreshed every 15 seconds, for presence badges. */
@@ -191,6 +193,7 @@ export function App() {
 
   const room = useCanvasRoom(roomName);
   useSessionPanels(room);
+  const sessionRail = useSessionRail();
   const roomRef = useRef(room);
   const devicesRef = useRef(devices);
   useEffect(() => {
@@ -260,6 +263,15 @@ export function App() {
       return errorText(error);
     }
   }, [startDualCamera, audioDefaults]);
+  const openSessionPanel = useCallback((item: SessionRailItem) => {
+    dispatchRoute({ type: "open-canvas" });
+    const existing = roomRef.current.panels.find((panel) => panel.screen.id === item.screenId);
+    if (existing === undefined) {
+      roomRef.current.addPanel(item.screen);
+    } else {
+      roomRef.current.select(existing.id);
+    }
+  }, []);
   const closeScreen = useCallback((serial: string, display: string) => {
     const panel = panelFor(serial, display);
     if (panel !== undefined) roomRef.current.removePanel(panel.id);
@@ -934,10 +946,12 @@ export function App() {
           devices={visibleDevices}
           looks={looks}
           rooms={agents.rooms}
+          sessions={sessionRail}
           isScreenOpen={isScreenOpen}
           selectedSerial={controlSerial}
           onOpenWorkspace={openDeviceWorkspace}
           onOpenScreen={openDeviceScreen}
+          onOpenSession={openSessionPanel}
           onOpenMacros={openMacros}
           currentPage={route.kind}
           activityOpen={layout.activityView !== "hidden"}
