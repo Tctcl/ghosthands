@@ -563,7 +563,7 @@ export function TopBar({
         <button
           type="button"
           className="btn primary connect-btn"
-          title={withKeys("Connect a phone", keysFor("connect"))}
+          title={withKeys("Connect a device", keysFor("connect"))}
           data-usage="connect-open"
           onClick={onOpenConnect}
         >

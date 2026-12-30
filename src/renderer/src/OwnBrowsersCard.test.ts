@@ -78,6 +78,7 @@ describe("OwnBrowsersView", () => {
     expect(html).toContain("Not connected");
     expect(html).toContain("Connected, 1 tab handed over");
     expect(html.match(/<button[^>]*>Remove<\/button>/g)).toHaveLength(3);
+    expect(html).toContain("Open a page, click the Ghosthands icon, then choose &quot;Hand this tab to agents&quot;.");
   });
 
   it("asks before removing a browser and says what happens to its extension", () => {
