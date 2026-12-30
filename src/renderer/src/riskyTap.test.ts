@@ -34,6 +34,20 @@ describe("the question before a risky tap", () => {
     expect(dialogCopy(prompt)).toBeUndefined();
   });
 
+  it("asks about a click in an app on the computer", () => {
+    const click: PermissionPrompt = {
+      ...prompt,
+      deviceName: "this computer",
+      desktopApp: "C:\\Program Files\\Notes\\notes.exe",
+      tap: { kind: "buy", label: "Buy now", app: "", high: false },
+    };
+    expect(riskyTapCopy(click, {})).toEqual({
+      title: 'codex wants to click "Buy now"',
+      body: "This looks like a button that spends money in notes.exe. Your answer counts for this one click.",
+    });
+    expect(permissionChoices(click).map((choice) => choice.label)).toEqual(["Allow this click", "Deny"]);
+  });
+
   it("leaves other questions alone", () => {
     const { tap: _tap, ...other } = prompt;
     expect(riskyTapCopy(other, {})).toBeUndefined();
