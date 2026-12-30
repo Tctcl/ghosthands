@@ -314,6 +314,98 @@ describe("extractPage", () => {
     expect(shown.text).not.toContain("Small hidden note");
   });
 
+  it("keeps the outer offer list over a carousel inside one item and spaces neighbouring parts", () => {
+    const page = extract("marketplace-carousel.html", "list");
+    expect(page.list?.map((row) => row.name)).toEqual(["Offer One", "Offer Two", "Offer Three", "Offer Four"]);
+    expect(page.list?.some((row) => (row.name ?? "").includes("Refurb"))).toBe(false);
+    expect(page.list?.some((row) => row.name === "Show all")).toBe(false);
+    const first = page.list?.[0];
+    expect(first?.address).toBe("https://example.test/offer/1");
+    expect(first?.text).toContain("49,95 €");
+    expect(first?.text).toContain("4 · 68219 Mannheim · Heute, 10:23");
+    expect(first?.text).not.toContain("468219");
+    expect(first?.text).toContain("VB · Direkt kaufen · Versand möglich");
+    expect(first?.text).not.toContain("VBDirekt");
+  });
+
+  it("resolves search forwarders in list rows and links, marks ad forwarders and drops address paths", () => {
+    const address = "https://www.bing.com/search?q=earbuds";
+    const page = extract("search-forwarders.html", "list", undefined, address);
+    expect(page.list?.map((row) => row.name)).toEqual([
+      "Bing Earbuds",
+      "DuckDuckGo Review",
+      "Google Lamp",
+      "Google Blue",
+      "Sponsored Lamp",
+      "RTINGS.com",
+    ]);
+    expect(page.list?.map((row) => row.address)).toEqual([
+      "https://shop.example.test/earbuds/1?ref=test",
+      "https://publisher.example.test/review",
+      "https://shop.example.test/lamp",
+      "https://shop.example.test/lamps?color=blue",
+      undefined,
+      "https://rtings.example.test/headphones/review",
+    ]);
+    expect(page.list?.[0]?.text).toContain("PCMag.com");
+    expect(page.list?.[0]?.text).not.toContain("pcmag.com ›");
+    expect(page.list?.[4]?.ad).toBe(true);
+    expect(page.list?.[5]?.text).not.toContain("https://www.rtings.com");
+    const links = extract("search-forwarders.html", "links", undefined, address);
+    expect(links.links?.map((link) => link.address)).toEqual([
+      "https://shop.example.test/earbuds/1?ref=test",
+      "https://publisher.example.test/review",
+      "https://shop.example.test/lamp",
+      "https://shop.example.test/lamps?color=blue",
+      "https://rtings.example.test/headphones/review",
+    ]);
+    expect(links.links?.[0]?.name).toBe("Bing Earbuds");
+    expect(links.links?.[4]?.name).toBe("RTINGS.com");
+    const text = extract("search-forwarders.html", "text", undefined, address);
+    expect(text.text).toContain("PCMag.com");
+    expect(text.text).toContain("RTINGS.com");
+    expect(text.text).not.toContain("https://www.pcmag.com");
+    expect(text.text).not.toContain("https://www.rtings.com");
+  });
+
+  it("keeps highlighted words and prices together in text and product lines and spaces parts", () => {
+    const html = `<main><p>See <b>Air</b>Pods now. Price <span>49</span><span>,</span><span>95</span><span> €</span>.</p>
+      <p><span>4</span><span>68219 Mannheim</span><span>Heute, 10:23</span></p>
+      <ul><li><span>4</span><span>68219 Mannheim</span></li></ul></main>`;
+    const text = extractPage(parseHtml(html), { what: "text", address: "https://shop.test/" });
+    expect(text.text).toContain("**Air**Pods");
+    expect(text.text).toContain("49,95 €");
+    expect(text.text).toContain("4 68219 Mannheim Heute, 10:23");
+    expect(text.text).toContain("- 4 68219 Mannheim");
+    expect(text.text).not.toContain("468219");
+    const product = extractPage(
+      parseHtml(
+        `<main><h1><span>Halo</span><span>Lamp</span></h1><div itemscope itemtype="https://schema.org/Product"><span itemprop="name"><span>Halo</span><span>Lamp</span></span><span itemprop="price"><span>49</span><span>,</span><span>95</span><span> €</span></span></div></main>`,
+      ),
+      { what: "product", address: "https://shop.test/" },
+    );
+    expect(product.products?.[0]?.name).toBe("Halo Lamp");
+    expect(product.products?.[0]?.price).toBe("49,95 €");
+  });
+
+  it("leaves out buttons outside the main content from text and list fallback", () => {
+    const html = `<body><div class="site-header"><button>Open menu</button></div>
+      <main><p>Sorry, we ran into an error displaying these results.</p><button>Try again</button></main></body>`;
+    const text = extractPage(parseHtml(html), { what: "text", address: "https://search.test/" });
+    expect(text.text).toContain("Sorry, we ran into an error");
+    expect(text.text).toContain("Try again");
+    expect(text.text).not.toContain("Open menu");
+    const list = extractPage(parseHtml(html), { what: "list", address: "https://search.test/" });
+    expect(list.list).toEqual([]);
+    expect(list.text).not.toContain("Open menu");
+    const noMain = extractPage(
+      parseHtml(`<body><div id="header"><button>Open menu</button></div><div class="results"><p>No results.</p></div></body>`),
+      { what: "text", address: "https://search.test/" },
+    );
+    expect(noMain.text).toContain("No results.");
+    expect(noMain.text).not.toContain("Open menu");
+  });
+
   it("uses the largest content block when results are outside main or after a small article", () => {
     const page = extract("search-outside-main.html", "list", undefined, "https://search.test/");
     expect(page.list?.map((row) => row.name)).toEqual(["Halo Desk Lamp", "Pocket Lamp", "Blue Lamp", "Floor Lamp"]);
