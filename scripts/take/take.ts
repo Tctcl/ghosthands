@@ -262,6 +262,7 @@ export function startTake(takeOptions: TakeOptions): Take {
     area,
     startedAt: startedAt.toISOString(),
     commit,
+    ...(runId === undefined ? {} : { run: runId }),
     ...(device === undefined || device === "" ? {} : { device }),
     scenes: states.map(sceneFile),
     ...(checks === undefined ? {} : { checks }),

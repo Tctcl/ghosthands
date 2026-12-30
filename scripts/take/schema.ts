@@ -77,6 +77,7 @@ export const takeSchema = z.object({
   area: z.string().min(1).max(60),
   startedAt: z.iso.datetime(),
   commit: z.string().min(1).max(64),
+  run: z.string().min(1).max(200).optional(),
   device: z.string().min(1).max(100).optional(),
   scenes: z.array(takeSceneSchema).max(MAX_SCENES),
   checks: checksSchema.optional(),

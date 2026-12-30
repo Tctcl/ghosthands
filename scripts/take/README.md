@@ -10,6 +10,7 @@ The recorder lives in the public Ghosthands repo (`scripts/take/`), the cutter i
   "area": "camera",                           // short word: camera, browser, desktop, phone, flows...
   "startedAt": "2026-12-30T15:19:00.000Z",
   "commit": "d01c31c",
+  "run": "2026-12-30-1519-m3k8a1",            // optional, the run id in .take-run
   "device": "Pixel 7 Pro",                    // optional, a model name, never a serial
   "scenes": [
     {
@@ -30,6 +31,7 @@ The recorder lives in the public Ghosthands repo (`scripts/take/`), the cutter i
 ```
 
 - `compare` has exactly two media, before then after. `pictures` one to six. `number` has `values` and may have media behind it.
+- `run` is the run id already in the take's `.take-run` file. Takes with the same `run` share the same `checks`.
 - `crop` is [left, top, width, height] as fractions of the upright picture: only that part may ever be shown. `turn` is clockwise in degrees.
 - Files are plain names inside the folder. A media file that is missing or a scene without anything to show is skipped with a line in the log.
 - Scenes are in the order they happened. A scene with `ok: false` is a real failure and is shown as one, never as a success.
@@ -66,7 +68,7 @@ it("fills a form in one call", async () => {
 - `take.checks(passed, failed)` sets the closing numbers and `take.finish()` writes the final `take.json`. A crash before `finish()` still leaves a valid take.
 - Sources have `await start()` and `await stop()`. `stop()` gives `{ file, seconds, idle? }` for `take.clip`.
   - `phoneScreen(serial)` records with `adb shell screenrecord` in the phone's temporary folder, pulls and deletes it, and records longer than 3 minutes in parts. It needs the serial from the caller and never picks a phone.
-  - `browserPage(pageOrCdp)` records a page of a browser the test started with `Page.startScreencast`, keeping the real times of the frames, and encodes an mp4 with ffmpeg.
+  - `browserPage(pageOrCdp)` records a page of a browser the test started with `Page.startScreencast`, keeping the real times of the frames, and encodes an mp4 with ffmpeg. Start it after the page has loaded. It uses a 1280x720 viewport (deviceScaleFactor 2 when the screencast frames get bigger, otherwise 1), clears the viewport afterwards, and keeps recording for 0.8 s after `stop()` is called.
   - `window(title)` records one Windows window by its exact title with ffmpeg `gdigrab`. It is only for windows the test opened itself. Recording the whole desktop is not possible and the call says so.
   - `videoFile(path)` uses an existing recording, such as a camera MP4, and leaves it untouched.
 - Missing files, missing sources and empty scenes are skipped with a line on stderr. Nothing is written outside the take folder.

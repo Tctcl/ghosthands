@@ -76,6 +76,8 @@ describe("the take reporter", () => {
     expect(updated.toSorted()).toEqual([first, second].toSorted());
     expect(readTake(first).checks).toEqual({ passed: 5, failed: 1 });
     expect(readTake(second).checks).toEqual({ passed: 5, failed: 1 });
+    expect(readTake(first).run).toBe("run-a");
+    expect(readTake(second).run).toBe("run-a");
     expect(readTake(other).checks).toBeUndefined();
     expect(readTake(first).title).toBe("First browser take");
     expect(readTake(second).title).toBe("Second browser take");
@@ -88,7 +90,7 @@ describe("the take reporter", () => {
     const folder = created[0] ?? "";
     expect(folder).toContain("tests");
     const json = readTake(folder);
-    expect(json).toMatchObject({ title: "Test run", area: "tests", scenes: [], checks: { passed: 0, failed: 2 } });
+    expect(json).toMatchObject({ title: "Test run", area: "tests", run: "run-only-checks", scenes: [], checks: { passed: 0, failed: 2 } });
     expect(readFileSync(join(folder, ".take-run"), "utf8").trim()).toBe("run-only-checks");
     const again = writeChecks({ passed: 4, failed: 0 }, { root, runId: "run-only-checks" });
     expect(again).toEqual([folder]);

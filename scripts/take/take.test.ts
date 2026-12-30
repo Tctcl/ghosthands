@@ -88,6 +88,7 @@ describe("take schema", () => {
     area: "camera",
     startedAt: "2026-12-30T15:19:00.000Z",
     commit: "d01c31c",
+    run: "2026-12-30-1519-m3k8a1",
     device: "Pixel 7 Pro",
     scenes: [
       {
@@ -145,6 +146,8 @@ describe("take schema", () => {
     expect(takeSchema.safeParse(withMedia({ ...media, seconds: -1 })).success).toBe(false);
     expect(takeSchema.safeParse({ ...valid, version: 2 }).success).toBe(false);
     expect(takeSchema.safeParse({ ...valid, commit: "" }).success).toBe(false);
+    expect(takeSchema.safeParse({ ...valid, run: "" }).success).toBe(false);
+    expect(takeSchema.safeParse({ ...valid, run: undefined }).success).toBe(true);
     expect(takeSchema.safeParse({ ...valid, startedAt: "yesterday" }).success).toBe(false);
     expect(takeSchema.safeParse({ ...valid, checks: { passed: -1, failed: 0 } }).success).toBe(false);
   });
@@ -220,9 +223,11 @@ describe("recording takes", () => {
     setEnv(root, "run-one");
     const take = startTake({ title: "Form filling", area: "browser", device: "Pixel 7 Pro" });
     if (take.folder === undefined) throw new Error("No folder.");
-    const first = takeJson(take.folder) as { readonly scenes: unknown[]; readonly commit: string };
+    const first = takeJson(take.folder) as { readonly scenes: unknown[]; readonly commit: string; readonly run?: string };
     expect(first.scenes).toEqual([]);
     expect(first.commit).toMatch(/^[0-9a-f]{4,}$/);
+    expect(first.run).toBe("run-one");
+    expect(readFileSync(join(take.folder, ".take-run"), "utf8").trim()).toBe(first.run);
     const scene = take.scene("form", "Fill a form in one call");
     expect((takeJson(take.folder) as { readonly scenes: unknown[] }).scenes).toHaveLength(1);
     scene.picture(JPEG, { label: "Form" });

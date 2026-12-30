@@ -33,6 +33,7 @@ function writeChecksOnly(root: string, runId: string, checks: TakeChecks): strin
     area: "tests",
     startedAt: now.toISOString(),
     commit: takeCommit(),
+    run: runId,
     scenes: [],
     checks: { passed: checks.passed, failed: checks.failed },
   });

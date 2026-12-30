@@ -358,12 +358,44 @@ export interface BrowserPageOptions {
   readonly tempFolder?: () => string;
   readonly now?: () => number;
   readonly firstFrameMs?: number;
+  /** How long the last picture stays in the clip after stop() is called. */
+  readonly tailMs?: number;
 }
+
+export const RECORD_VIEWPORT = { width: 1280, height: 720 } as const;
+export const RECORD_TAIL_MS = 800;
 
 interface CapturedFrame {
   readonly file: string;
   readonly timeMs: number;
   readonly arrivalMs: number;
+  readonly width: number | undefined;
+  readonly height: number | undefined;
+}
+
+function jpegDimensions(bytes: Uint8Array): { readonly width: number; readonly height: number } | undefined {
+  if (bytes[0] !== 0xff || bytes[1] !== 0xd8) return undefined;
+  let at = 2;
+  while (at + 8 < bytes.length) {
+    if (bytes[at] !== 0xff) {
+      at += 1;
+      continue;
+    }
+    const marker = bytes[at + 1];
+    if (marker === 0xd8 || marker === 0xd9) {
+      at += 2;
+      continue;
+    }
+    const length = ((bytes[at + 2] ?? 0) << 8) | (bytes[at + 3] ?? 0);
+    if (length < 2) return undefined;
+    if (marker === 0xc0 || marker === 0xc1 || marker === 0xc2 || marker === 0xc3) {
+      const height = ((bytes[at + 5] ?? 0) << 8) | (bytes[at + 6] ?? 0);
+      const width = ((bytes[at + 7] ?? 0) << 8) | (bytes[at + 8] ?? 0);
+      return width > 0 && height > 0 ? { width, height } : undefined;
+    }
+    at += 2 + length;
+  }
+  return undefined;
 }
 
 function isConnection(target: BrowserPageTarget): target is CdpPageConnection {
@@ -377,6 +409,7 @@ export function browserPage(target: BrowserPageTarget, options: BrowserPageOptio
   const createTemp = options.tempFolder ?? (() => mkdtempSync(join(tmpdir(), "ghosthands-take-browser-")));
   const now = options.now ?? (() => Date.now());
   const firstFrameMs = options.firstFrameMs ?? 2_000;
+  const tailMs = options.tailMs ?? RECORD_TAIL_MS;
 
   let running = false;
   let temp: string | undefined;
@@ -387,6 +420,8 @@ export function browserPage(target: BrowserPageTarget, options: BrowserPageOptio
   let frames: CapturedFrame[] = [];
   let startedAt = 0;
   let firstFrameWait: (() => void) | undefined;
+  let viewportSet = false;
+  let restoreViewport: { readonly width: number; readonly height: number; readonly deviceScaleFactor: number } | undefined;
 
   const resolveTarget = async (): Promise<void> => {
     let explicitSession: string | undefined;
@@ -417,10 +452,69 @@ export function browserPage(target: BrowserPageTarget, options: BrowserPageOptio
     attached = true;
   };
 
+  const readViewport = async (connection: CdpPageConnection, activeSession: string) => {
+    const answer = await connection
+      .send<{ readonly result?: { readonly value?: unknown } }>(
+        "Runtime.evaluate",
+        { expression: "({ width: window.innerWidth, height: window.innerHeight, deviceScaleFactor: window.devicePixelRatio })", returnByValue: true },
+        activeSession,
+      )
+      .catch(() => undefined);
+    const value = answer?.result?.value;
+    if (typeof value !== "object" || value === null) return undefined;
+    const record = value as Readonly<Record<string, unknown>>;
+    const width = record["width"];
+    const height = record["height"];
+    const scale = record["deviceScaleFactor"];
+    if (typeof width !== "number" || typeof height !== "number" || typeof scale !== "number") return undefined;
+    if (width <= 0 || height <= 0 || scale <= 0) return undefined;
+    return { width, height, deviceScaleFactor: scale };
+  };
+
   const stopScreencast = async (): Promise<void> => {
     if (cdp === undefined || sessionId === undefined) return;
-    await cdp.send("Page.stopScreencast", {}, sessionId).catch(() => undefined);
-    if (attached) await cdp.send("Target.detachFromTarget", { sessionId }).catch(() => undefined);
+    const connection = cdp;
+    const activeSession = sessionId;
+    await connection.send("Page.stopScreencast", {}, activeSession).catch(() => undefined);
+    if (viewportSet) {
+      viewportSet = false;
+      await connection.send("Emulation.clearDeviceMetricsOverride", {}, activeSession).catch(() => undefined);
+      if (restoreViewport !== undefined) {
+        const nowViewport = await readViewport(connection, activeSession);
+        if (
+          nowViewport === undefined ||
+          nowViewport.width !== restoreViewport.width ||
+          nowViewport.height !== restoreViewport.height ||
+          nowViewport.deviceScaleFactor !== restoreViewport.deviceScaleFactor
+        ) {
+          await connection
+            .send(
+              "Emulation.setDeviceMetricsOverride",
+              {
+                width: restoreViewport.width,
+                height: restoreViewport.height,
+                deviceScaleFactor: restoreViewport.deviceScaleFactor,
+                mobile: false,
+              },
+              activeSession,
+            )
+            .catch(() => undefined);
+        }
+      }
+    }
+    if (attached) await connection.send("Target.detachFromTarget", { sessionId: activeSession }).catch(() => undefined);
+  };
+
+  const waitFirstFrame = async (ms: number): Promise<boolean> => {
+    if (frames.length > 0) return true;
+    let resolveWait: (() => void) | undefined;
+    const waiting = new Promise<void>((resolve) => {
+      resolveWait = resolve;
+      firstFrameWait = resolve;
+    });
+    const got = await waitFor(waiting, ms);
+    if (firstFrameWait === resolveWait) firstFrameWait = undefined;
+    return got || frames.length > 0;
   };
 
   return {
@@ -431,6 +525,8 @@ export function browserPage(target: BrowserPageTarget, options: BrowserPageOptio
       sessionId = undefined;
       attached = false;
       firstFrameWait = undefined;
+      viewportSet = false;
+      restoreViewport = undefined;
       try {
         await resolveTarget();
         if (cdp === undefined || sessionId === undefined) throw new Error("browserPage found no page to record.");
@@ -439,9 +535,7 @@ export function browserPage(target: BrowserPageTarget, options: BrowserPageOptio
         const folder = temp;
         const activeSession = sessionId;
         const connection = cdp;
-        const first = new Promise<void>((resolve) => {
-          firstFrameWait = resolve;
-        });
+        restoreViewport = await readViewport(connection, activeSession);
         stopEvents = connection.onEvent((event) => {
           if (event.method !== "Page.screencastFrame") return;
           if (event.sessionId !== activeSession) return;
@@ -453,11 +547,13 @@ export function browserPage(target: BrowserPageTarget, options: BrowserPageOptio
           if (typeof data !== "string" || data === "") return;
           if (temp !== undefined) {
             const file = join(folder, `frame-${String(frames.length).padStart(6, "0")}.jpg`);
+            const bytes = Buffer.from(data, "base64");
             try {
-              writeFileSync(file, Buffer.from(data, "base64"));
+              writeFileSync(file, bytes);
             } catch {
               return;
             }
+            const size = jpegDimensions(bytes);
             const metadata = event.params["metadata"];
             let raw: number | undefined;
             if (typeof metadata === "object" && metadata !== null) {
@@ -465,23 +561,63 @@ export function browserPage(target: BrowserPageTarget, options: BrowserPageOptio
               if (typeof value === "number" && Number.isFinite(value)) raw = value;
             }
             const timeMs = raw === undefined ? now() : raw > 1e12 ? raw : raw * 1000;
-            frames.push({ file, timeMs, arrivalMs: now() });
+            frames.push({ file, timeMs, arrivalMs: now(), width: size?.width, height: size?.height });
           }
           firstFrameWait?.();
           firstFrameWait = undefined;
         });
-        await connection.send("Page.enable", {}, sessionId);
-        await connection.send(
-          "Page.startScreencast",
-          {
-            format: "jpeg",
-            quality: options.quality ?? 70,
-            ...(options.maxWidth === undefined ? {} : { maxWidth: options.maxWidth }),
-            ...(options.maxHeight === undefined ? {} : { maxHeight: options.maxHeight }),
-          },
-          sessionId,
-        );
-        await waitFor(first, firstFrameMs).catch(() => false);
+        const setViewport = async (scale: 1 | 2): Promise<void> => {
+          await connection.send(
+            "Emulation.setDeviceMetricsOverride",
+            { width: RECORD_VIEWPORT.width, height: RECORD_VIEWPORT.height, deviceScaleFactor: scale, mobile: false },
+            activeSession,
+          );
+          viewportSet = true;
+        };
+        const startScreencast = (scale: 1 | 2): Promise<unknown> =>
+          connection.send(
+            "Page.startScreencast",
+            {
+              format: "jpeg",
+              quality: options.quality ?? 70,
+              ...(options.maxWidth === undefined ? (scale === 2 ? { maxWidth: RECORD_VIEWPORT.width * 2 } : {}) : { maxWidth: options.maxWidth }),
+              ...(options.maxHeight === undefined ? (scale === 2 ? { maxHeight: RECORD_VIEWPORT.height * 2 } : {}) : { maxHeight: options.maxHeight }),
+            },
+            activeSession,
+          );
+        await connection.send("Page.enable", {}, activeSession);
+        let scale: 1 | 2 = 2;
+        try {
+          await setViewport(2);
+        } catch {
+          scale = 1;
+          await setViewport(1);
+        }
+        await startScreencast(scale);
+        let gotFrame = await waitFirstFrame(firstFrameMs);
+        const firstFrame = frames[0];
+        const scaleTwoWorks =
+          gotFrame &&
+          (firstFrame === undefined ||
+            firstFrame.width === undefined ||
+            firstFrame.height === undefined ||
+            firstFrame.width > RECORD_VIEWPORT.width ||
+            firstFrame.height > RECORD_VIEWPORT.height);
+        if (scale === 2 && !scaleTwoWorks) {
+          await connection.send("Page.stopScreencast", {}, activeSession).catch(() => undefined);
+          for (const frame of frames) {
+            try {
+              rmSync(frame.file, { force: true });
+            } catch {
+              // The frames are only temporary files.
+            }
+          }
+          frames = [];
+          await setViewport(1);
+          await startScreencast(1);
+          gotFrame = await waitFirstFrame(firstFrameMs);
+        }
+        void gotFrame;
       } catch (error) {
         stopEvents?.();
         await stopScreencast();
@@ -494,7 +630,9 @@ export function browserPage(target: BrowserPageTarget, options: BrowserPageOptio
     async stop(): Promise<ClipResult | undefined> {
       if (!running) return undefined;
       running = false;
+      if (tailMs > 0) await new Promise((resolve) => void setTimeout(resolve, tailMs));
       stopEvents?.();
+      stopEvents = undefined;
       await stopScreencast();
       if (temp === undefined) return undefined;
       const folder = temp;

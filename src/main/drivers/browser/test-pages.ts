@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { takeEnabled } from "../../../../scripts/take/env.ts";
 import { loadConfig } from "../../config.js";
 import { findBrowser } from "./launch.js";
 
@@ -14,8 +15,76 @@ export const profiles = mkdtempSync(join(tmpdir(), "ghosthands-browser-test-"));
 export const SECRET = "hunter2-secret";
 const CARD = "4111 1111 1111 1111";
 
+/** One calm stylesheet for the pages a take shows. Without a take none of it is served. */
+const TAKE_STYLE = `
+:root { --ink:#1d2730; --muted:#4b5563; --paper:#f5f2ec; --card:#ffffff; --line:#d7d0c4; --accent:#0f6b5c; --accent-dark:#0a5145; --accent-soft:#e7f1ee; }
+* { box-sizing:border-box; }
+html { background:var(--paper); }
+body { margin:0 auto; max-width:920px; padding:28px 40px 64px; background:var(--paper); color:var(--ink); font-family:system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif; font-size:20px; line-height:1.5; }
+body::before { content:"Quietwell · Small goods for every day"; display:block; margin:0 0 28px; padding:0 0 16px; border-bottom:1px solid var(--line); color:var(--accent); font-size:20px; font-weight:700; letter-spacing:.01em; }
+h1 { margin:0 0 24px; font-size:34px; line-height:1.2; letter-spacing:-.01em; }
+p { margin:0 0 16px; }
+a { color:var(--accent); font-size:20px; font-weight:600; text-underline-offset:3px; }
+button, input, select { font:inherit; font-size:20px; min-height:48px; }
+button { appearance:none; border:1px solid var(--accent); border-radius:10px; padding:10px 20px; background:var(--accent); color:#fff; font-weight:600; cursor:pointer; }
+button:hover:not(:disabled) { background:var(--accent-dark); border-color:var(--accent-dark); }
+button:disabled { background:#e5e2dc; border-color:var(--line); color:var(--muted); opacity:1; cursor:not-allowed; }
+input, select { border:1px solid var(--line); border-radius:10px; padding:10px 12px; background:#fff; color:var(--ink); }
+input[type=checkbox] { width:24px; height:24px; min-height:0; accent-color:var(--accent); }
+input:focus, select:focus, button:focus-visible, a:focus-visible { outline:3px solid var(--accent); outline-offset:2px; }
+label { display:flex; align-items:center; gap:12px; margin:0 0 16px; }
+label > input:not([type=checkbox]), label > select { flex:1 1 auto; min-width:0; }
+iframe[title="Ad"] { display:block; width:100%; height:34px; margin:0 0 16px; border:1px dashed var(--line); border-radius:8px; background:var(--card); }
+#ads { min-height:30px; margin:0 0 8px; color:var(--muted); font-size:20px; }
+#ads a { color:var(--muted); font-weight:500; }
+`;
+
+const FORM_STYLE = `
+body > label { padding:14px 18px; margin:0 0 14px; background:var(--card); border:1px solid var(--line); border-radius:14px; }
+body > div[onclick] { display:inline-flex; align-items:center; min-height:48px; padding:10px 18px; margin:0 0 14px; background:var(--card); border:1px solid var(--line); border-radius:14px; cursor:pointer; }
+body > button { margin:0 0 18px; }
+#out { padding:16px 18px; background:var(--card); border:1px solid var(--line); border-radius:14px; min-height:56px; color:var(--muted); }
+`;
+
+const SHOP_STYLE = `
+body > label { padding:14px 18px; margin:0 0 12px; background:var(--card); border:1px solid var(--line); border-radius:14px; }
+#list { display:flex; align-items:center; gap:14px; padding:18px 20px; margin:0 0 16px; background:var(--card); border:1px solid var(--line); border-radius:16px; }
+#voucher { flex:1 1 auto; }
+#clock { display:inline-block; margin:4px 0 20px; padding:10px 16px; background:var(--card); border:1px solid var(--line); border-radius:12px; color:var(--muted); }
+iframe[src*="/frame"] { display:block; margin-top:18px; border:1px solid var(--line); border-radius:12px; background:#fff; }
+`;
+
+const STORE_STYLE = `
+body > button { margin:0 12px 12px 0; }
+body > button ~ button { background:#fff; color:var(--accent); }
+body > a { margin-left:8px; }
+form { display:flex; flex-wrap:wrap; align-items:center; gap:12px; padding:20px; margin:0 0 20px; background:var(--card); border:1px solid var(--line); border-radius:16px; }
+form label { flex:1 1 280px; margin:0; }
+form button { flex:0 0 auto; }
+#list { display:flex; flex-wrap:wrap; gap:14px; margin-top:18px; }
+#list:empty { display:none; }
+#list a { display:block; flex:1 1 260px; padding:18px 20px; background:var(--card); border:1px solid var(--line); border-radius:16px; color:var(--ink); text-decoration:none; }
+#list a:hover { border-color:var(--accent); background:var(--accent-soft); color:var(--accent-dark); }
+`;
+
+const FRAME_STYLE = `
+body { max-width:none; margin:0; padding:10px; }
+body::before { display:none; }
+button { width:100%; min-height:44px; white-space:nowrap; }
+`;
+
+function withTakeStyle(html: string, extra: string): string {
+  if (!takeEnabled()) return html;
+  const style = `<style>${TAKE_STYLE}${extra}</style>`;
+  if (html.includes("</title>")) return html.replace("</title>", `</title>${style}`);
+  const marker = "<!doctype html>";
+  return html.startsWith(marker) ? `${marker}${style}${html.slice(marker.length)}` : `${style}${html}`;
+}
+
 /** A small shop. The number in the path only makes it another page. */
-const shop = (port: number): string => `<!doctype html><title>Shop</title>
+const shop = (port: number): string =>
+  withTakeStyle(
+    `<!doctype html><title>Shop</title>
 <h1>Your cart</h1>
 <div id="list"><button id="buy" onclick="document.title='Clicked'">Check out</button></div>
 <label>Voucher <input id="voucher"></label>
@@ -24,7 +93,9 @@ const shop = (port: number): string => `<!doctype html><title>Shop</title>
 <p id="clock">12:00</p>
 <div style="height:1500px"></div>
 <button id="far" onclick="this.textContent='Reached'">Far down</button>
-<iframe src="http://localhost:${port}/frame" width="300" height="80"></iframe>`;
+<iframe src="http://localhost:${port}/frame" width="300" height="80"></iframe>`,
+    SHOP_STYLE,
+  );
 
 /** Ads that never stop changing and one that takes long to come, as on big shops. */
 const ADS = `<div id="ads"></div><iframe src="/slow-ad" title="Ad"></iframe><script>setInterval(()=>{ads.innerHTML='<a href="#">Ad '+Date.now()+'</a>'},25)</script>`;
@@ -308,7 +379,10 @@ export async function startPages(): Promise<void> {
       return;
     }
     if (name === "/slow-ad") {
-      const timer = setTimeout(() => response.writeHead(200, { "content-type": "text/html" }).end("Ad"), 3_000);
+      const body = takeEnabled()
+        ? `<!doctype html><style>html,body{margin:0;padding:4px 10px;font:20px/1.2 system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:#4b5563;background:#fff;overflow:hidden}</style>Ad`
+        : "Ad";
+      const timer = setTimeout(() => response.writeHead(200, { "content-type": "text/html" }).end(body), 3_000);
       response.on("close", () => clearTimeout(timer));
       return;
     }
@@ -400,7 +474,13 @@ export async function startPages(): Promise<void> {
       response.end(reach(name.slice(7)));
       return;
     }
-    response.end(pathName.startsWith("/shop") ? shop(port) : (PAGES[pathName] ?? "hello"));
+    if (pathName.startsWith("/shop")) {
+      response.end(shop(port));
+      return;
+    }
+    const html = PAGES[pathName] ?? "hello";
+    const extraStyle = pathName === "/form" ? FORM_STYLE : pathName === "/frame" ? FRAME_STYLE : pathName.startsWith("/busy") ? STORE_STYLE : undefined;
+    response.end(extraStyle === undefined ? html : withTakeStyle(html, extraStyle));
   });
   const listening = server;
   await new Promise<void>((resolve) => void listening.listen(0, () => resolve()));
