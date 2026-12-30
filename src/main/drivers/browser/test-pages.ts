@@ -26,7 +26,13 @@ const shop = (port: number): string => `<!doctype html><title>Shop</title>
 <button id="far" onclick="this.textContent='Reached'">Far down</button>
 <iframe src="http://localhost:${port}/frame" width="300" height="80"></iframe>`;
 
+/** Ads that never stop changing, as on big shops. */
+const ADS = `<div id="ads"></div><script>setInterval(()=>{ads.innerHTML='<a href="#">Ad '+Date.now()+'</a>'},25)</script>`;
+
 const PAGES: Record<string, string> = {
+  "/busy": `<!doctype html><title>Busy shop</title>${ADS}<form action="/busy-found"><label>Search <input type="search" name="q"></label><button>Go</button></form>`,
+  "/busy-found": `<!doctype html><title>Found</title>${ADS}<button>Add to cart</button><div id="list"></div><script>setTimeout(()=>{list.innerHTML='<a href="/busy-lamp">Ghost lamp, changes colour</a> <a href="/busy">Other lamp</a>'},300)</script>`,
+  "/busy-lamp": `<!doctype html><title>Lamp</title>${ADS}<button onclick="this.after(' In your cart: 1 lamp')">Add to cart</button><button>Remove</button><button>Remove</button><a href="http://localhost:0/">Away</a>`,
   "/frame": `<!doctype html><button onclick="this.textContent='Frame clicked'">In frame</button>`,
   "/framed": `<!doctype html><title>Framed</title><iframe src="/frame"></iframe>`,
   "/card": `<!doctype html><title>Pay</title><label>Card <input autocomplete="cc-number" value="${CARD}"></label>`,

@@ -206,6 +206,8 @@ export interface FakeAppOptions {
   readonly secret?: string;
   readonly id?: string;
   readonly sendBadWelcomeProof?: boolean;
+  /** Sent in the same moment as the welcome. */
+  readonly afterWelcome?: ToExtension;
   readonly refusePair?: boolean;
 }
 
@@ -283,6 +285,7 @@ export class FakeApp {
       const answer = createHmac("sha256", Buffer.from(this.secret, "hex")).update(`app:${nonce}:${appNonce}`).digest("hex");
       const sent = this.options.sendBadWelcomeProof === true ? "0".repeat(64) : answer;
       socket.send(JSON.stringify({ kind: "welcome", proof: sent }));
+      if (this.options.afterWelcome !== undefined) socket.send(JSON.stringify(this.options.afterWelcome));
       return;
     }
     if (parsed.kind === "pair") {

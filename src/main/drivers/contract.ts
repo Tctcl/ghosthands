@@ -121,9 +121,10 @@ interface Expecting {
 export type Action = Expecting &
   (
     // `how` is only for the desktop.
-    | { readonly do: "click"; readonly element: number; readonly again?: boolean; readonly how?: "right" | "double" }
-    | { readonly do: "fill"; readonly element: number; readonly text: string }
-    | { readonly do: "select"; readonly element: number; readonly option: string }
+    // An element by its number, or in a browser by its name: that is looked up on the page as it is right then.
+    | { readonly do: "click"; readonly element: number | string; readonly again?: boolean; readonly how?: "right" | "double" }
+    | { readonly do: "fill"; readonly element: number | string; readonly text: string }
+    | { readonly do: "select"; readonly element: number | string; readonly option: string }
     // Full paths on this computer. The core has checked them and asks the user about exactly these.
     | { readonly do: "upload"; readonly element: number; readonly files: readonly string[] }
     | { readonly do: "scroll"; readonly element?: number; readonly by: Point }

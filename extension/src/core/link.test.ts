@@ -272,6 +272,16 @@ describe("extension link handshake", () => {
     harness.link.stop();
   });
 
+  it("keeps a request that comes while the welcome is still checked", async () => {
+    const harness = makeHarness({ storedSecret: true, app: { afterWelcome: { kind: "open", id: 7 } } });
+    await harness.link.start();
+    await waitFor(() => harness.link.status().connected);
+    await waitFor(() => harness.requests.length > 0);
+    expect(harness.requests).toEqual([{ kind: "open", id: 7 }]);
+    expect(harness.disconnectedCount()).toBe(0);
+    harness.link.stop();
+  });
+
   it("uses the saved port and reconnects on a new port", async () => {
     const harness = makeHarness({ storedSecret: true, storedPort: 47123 });
     await harness.link.start();

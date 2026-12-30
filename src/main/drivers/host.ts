@@ -227,13 +227,14 @@ function unlessAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
 /** What the log says about an action. Typed text by its length only, addresses without their query. */
 export function describeAction(action: Action, step?: Step): string {
   const on = step?.element === undefined ? "" : ` ${step.element.role} "${step.element.name}"`;
+  const which = (element: number | string): string => (typeof element === "number" ? `${element}${on}` : on === "" ? JSON.stringify(element.slice(0, 80)) : on.slice(1));
   switch (action.do) {
     case "click":
-      return `click ${action.element}${on}`;
+      return `click ${which(action.element)}`;
     case "fill":
-      return `fill ${action.element}${on}, ${action.text.length} characters`;
+      return `fill ${which(action.element)}, ${action.text.length} characters`;
     case "select":
-      return `select in ${action.element}${on}, ${action.option.length} characters`;
+      return `select in ${which(action.element)}, ${action.option.length} characters`;
     case "upload":
       return `upload ${action.files.length} ${action.files.length === 1 ? "file" : "files"} with ${action.element}${on}`;
     case "scroll":

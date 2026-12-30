@@ -288,7 +288,7 @@ class DesktopSession implements Session {
         case "fill":
         case "scroll": {
           if (action.element === undefined) throw new Failed("refused", "Say which element to scroll.");
-          const item = state.seen.get(action.element);
+          const item = typeof action.element === "number" ? state.seen.get(action.element) : undefined;
           if (item === undefined) throw new Failed("stale", `Number ${action.element} isn't in the state you named. Look again.`);
           if (action.do === "click" && !FIELDS.has(item.role) && pastes(item.name)) throw new Failed("refused", "That would paste the user's clipboard. Use fill with the text.");
           if (action.do === "fill" && !FIELDS.has(item.role)) throw new Failed("failed", "Nothing can be typed here.");

@@ -47,6 +47,7 @@ type HandshakeMode = "none" | "prove" | "pair" | "verifying";
 
 const HANDSHAKE_TIMEOUT_MS = 10_000;
 const ALIVE_INTERVAL_MS = 20_000;
+const MAX_EARLY = 20;
 const RECONNECT_DELAYS = [1_000, 2_000, 5_000];
 
 export class Link {
@@ -78,6 +79,8 @@ export class Link {
   private reconnectTimer: number | undefined;
   private handshakeTimer: number | undefined;
   private aliveTimer: number | undefined;
+  /** What Ghosthands sent right after its welcome, while that is still being checked. */
+  private early: string[] = [];
   private stopped = false;
   private started = false;
 
@@ -258,6 +261,7 @@ export class Link {
   }
 
   private clearHandshake(): void {
+    this.early = [];
     this.appNonce = undefined;
     this.ownNonce = undefined;
     this.mode = "none";
@@ -308,6 +312,11 @@ export class Link {
       raw = JSON.parse(text);
     } catch {
       this.dropSocket(socket, "Ghosthands sent something that wasn't JSON.");
+      return;
+    }
+
+    if (this.mode === "verifying" && !this.connected && this.early.length < MAX_EARLY) {
+      this.early.push(text);
       return;
     }
 
@@ -505,6 +514,7 @@ export class Link {
     this.startAlive();
     this.notify();
     this.onConnected();
+    for (const text of this.early.splice(0)) this.handleMessage(socket, text);
   }
 
   private startAlive(): void {

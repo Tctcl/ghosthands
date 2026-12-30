@@ -172,6 +172,32 @@ describe.skipIf(FIREFOX === undefined)("the extension in Firefox", () => {
     await until(() => handed().length === 0);
   });
 
+  it("goes through a shop in one call by name, however busy its pages are", async () => {
+    driver.choose("browser-1", { own: "firefox", handed: false });
+    const session = await driver.open("browser-1", "start");
+    const first = await session.observe({}, signal);
+    const start = await act(session, first.stateId, { do: "goto", address: page("/busy") });
+    const began = Date.now();
+    const result = await act(session, start.observation?.stateId ?? "", ...([
+      { do: "fill", element: "Search", text: "ghost lamp" },
+      { do: "click", element: "Go", expect: "navigation" },
+      { do: "click", element: "Ghost lamp", expect: "navigation" },
+      { do: "click", element: "Add to cart" },
+    ] satisfies Action[]));
+    const took = Date.now() - began;
+    expect(result.steps.map(({ outcome, message }) => message ?? outcome)).toEqual(["done", "done", "done", "done"]);
+    expect(result.observation?.text).toContain("In your cart: 1 lamp");
+    console.log(`shop in Firefox: ${took} ms`);
+    expect(took).toBeLessThan(5_000);
+    const lamp = result.observation?.stateId ?? "";
+    expect((await act(session, lamp, { do: "click", element: "Remove" })).steps[0]).toMatchObject({ outcome: "failed", message: expect.stringContaining("Several match") });
+    // A click that leads nowhere must not let the next name hit something on the old page.
+    const stays = await act(session, lamp, { do: "click", element: "Add to cart", expect: "navigation" }, { do: "click", element: "Add to cart" });
+    expect(stays).toMatchObject({ steps: [{ outcome: "done" }], stopped: expect.stringContaining("didn't change") });
+    await session.close();
+    await until(() => handed().length === 0);
+  }, 40_000);
+
   it("stays connected and keeps the tab when nothing happens for longer than Firefox lets a page idle", async () => {
     const { tab } = await handOver(page("/form"));
     let lost = 0;

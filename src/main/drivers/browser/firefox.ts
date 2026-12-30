@@ -5,11 +5,20 @@ import type { Point, Size } from "../../../shared/geometry.js";
 import type { Action, ActionBatch, ActResult, Observation, ObserveRequest, Session, Step, StepResult } from "../contract.js";
 import { refusedAddress, shortAddress, siteOf } from "./address.js";
 import { KEY_NAMES, parseKey } from "./keys.js";
+import { missingText, NAMED_MS, pickNamed, severalText, STAYED } from "./named.js";
 import { ConnectionLost } from "./pipe.js";
 import { changesText, elementOf, FIELDS, fullText, isSecretField, lineOf, type Item, namesAround } from "./snapshot.js";
 
-const SETTLE_MS = 10_000;
-const QUIET_MS = 300;
+/** How long a page may take to come. */
+const LOAD_MS = 10_000;
+/** How long a click may take to lead to another page. */
+const LEAVE_MS = 5_000;
+/** At rest when nothing changes for this long. Some pages never rest, so it isn't waited for longer than the second. */
+const REST = { quiet: 250, most: 800 };
+const BETWEEN = { quiet: 120, most: 500 };
+/** A name is waited for by itself, so the page only needs a moment to react. */
+const BY_NAME = { quiet: 40, most: 80 };
+const POLL_MS = 25;
 const KEPT_STATES = 32;
 
 const checkedSchema = z.object({ node: pageNodeSchema, x: z.number(), y: z.number(), reachable: z.boolean(), around: z.array(z.string()) });
@@ -94,18 +103,34 @@ export class FirefoxSession implements Session {
     if (state === undefined) return { steps: [{ outcome: "refused", message: "This browser doesn't know that state. Look again." }] };
     const steps: StepResult[] = [];
     let stopped: string | undefined;
+    let current = state;
     for (const [index, action] of batch.actions.entries()) {
-      steps.push(await this.one(state, action, index, batch.onStep, signal));
-      if (steps.at(-1)?.outcome !== "done" || signal.aborted || index === batch.actions.length - 1) break;
-      await this.settle(signal);
-      const now = await this.state().catch(() => undefined);
-      if (now?.document !== state.document) {
-        stopped = "The page changed, so the rest was not done.";
+      const before = await this.state().catch(() => undefined);
+      const found = await this.named(current, action, signal);
+      if ("outcome" in found) {
+        steps.push(found);
         break;
       }
+      current = found.state;
+      steps.push(await this.one(current, found.action, index, batch.onStep, signal));
+      if (steps.at(-1)?.outcome !== "done" || signal.aborted) break;
+      const left = action.expect !== "navigation" || before === undefined || (await this.leaves(before, LEAVE_MS, signal));
+      const next = batch.actions[index + 1];
+      if (next === undefined) break;
+      // Numbers belong to one page. A name or a text to wait for is looked up on whatever page is there.
+      const anyPage = next.do === "wait_for" || ("element" in next && typeof next.element === "string");
+      await this.settle(anyPage ? BY_NAME : BETWEEN, signal);
+      const now = await this.state().catch(() => undefined);
+      if (now === undefined || (now.document !== current.document && !anyPage)) stopped = "The page changed, so the rest was not done.";
+      else if (!left) stopped = STAYED;
+      else if (siteOf(now.address) !== siteOf(action.do === "goto" ? action.address : (before?.address ?? ""))) {
+        stopped = `The page moved to another site, ${siteOf(now.address) ?? "an empty page"}, so the rest was not done.`;
+      }
+      if (stopped !== undefined || now === undefined) break;
+      if (now.document !== current.document) current = { document: now.document, seen: new Map(), lines: new Map(), all: [] };
     }
     if (!this.connected() || signal.aborted || steps.at(-1)?.outcome === "unknown") return { steps };
-    const settled = await this.settle(signal);
+    const settled = await this.settle(REST, signal);
     const observation = await this.read()
       .then(({ view, items }) => ({ ...this.remember(view, items, { since: batch.stateId }), settled }))
       .catch(() => undefined);
@@ -188,18 +213,54 @@ export class FirefoxSession implements Session {
     };
   }
 
-  private async settle(signal: AbortSignal): Promise<boolean> {
-    const end = Date.now() + SETTLE_MS;
+  /** Waits until the page is there and rests. False when it kept changing. */
+  private async settle({ quiet, most }: typeof REST, signal: AbortSignal): Promise<boolean> {
+    const start = Date.now();
     let last = "";
-    while (Date.now() < end && !signal.aborted && this.connected()) {
+    let since = start;
+    let ready: number | undefined;
+    while (!signal.aborted && this.connected()) {
       // Between two pages there is no script to answer.
       const now = await this.state().catch(() => undefined);
-      const line = now === undefined || now.loading ? "" : `${now.document} ${now.changes}`;
-      if (line !== "" && line === last) return true;
-      last = line;
-      await sleep(QUIET_MS);
+      const time = Date.now();
+      if (now === undefined || now.loading) {
+        ready = undefined;
+        last = "";
+        if (time - start > LOAD_MS) return false;
+      } else {
+        const line = `${now.document} ${now.changes}`;
+        ready ??= time;
+        if (line !== last) since = time;
+        else if (time - since >= quiet) return true;
+        last = line;
+        if (time - ready > most) return false;
+      }
+      await sleep(POLL_MS);
     }
     return false;
+  }
+
+  /** Turns a name into the element that has it right now. Everything after this checks it like any other. */
+  private async named(state: State, action: Action, signal: AbortSignal): Promise<{ readonly state: State; readonly action: Action } | StepResult> {
+    if ((action.do !== "click" && action.do !== "fill" && action.do !== "select") || typeof action.element !== "string") return { state, action };
+    const name = action.element;
+    const end = Date.now() + NAMED_MS;
+    while (!signal.aborted && this.connected()) {
+      const page = await this.read().catch(() => undefined);
+      const picked = page === undefined ? undefined : pickNamed(page.items, action.do, name);
+      // A page that is still coming may bring another one with that name, and its own scripts aren't there yet.
+      if (page !== undefined && picked !== undefined && !page.view.loading) {
+        if ("item" in picked) {
+          const { item } = picked;
+          const seen = new Map([...(page.view.document === state.document ? state.seen : []), [item.ref, item] as const]);
+          return { state: { document: page.view.document, seen, lines: new Map(), all: page.items }, action: { ...action, element: item.ref } };
+        }
+        return { outcome: "failed", message: severalText(name, picked.several) };
+      }
+      if (Date.now() > end) return { outcome: "failed", message: missingText(name) };
+      await sleep(POLL_MS);
+    }
+    return signal.aborted ? { outcome: "held" } : { outcome: "failed", message: "The connection to Firefox is gone. Nothing was sent. Look again." };
   }
 
   // ---- Acting ----
@@ -237,9 +298,10 @@ export class FirefoxSession implements Session {
           if (site === undefined) throw new Failed("refused", "Only http and https pages can be opened.");
           await allow({ scope: site });
           if (signal.aborted) return { outcome: "held" };
+          const from = await this.state();
           sent = true;
           await this.tab.go(action.address);
-          await this.leaves(state.document, signal);
+          await this.leaves(from, LOAD_MS, signal);
           return { outcome: "done" };
         }
         case "press": {
@@ -297,8 +359,8 @@ export class FirefoxSession implements Session {
     }
   }
 
-  private seen(state: State, ref: number): Seen {
-    const item = state.seen.get(ref);
+  private seen(state: State, ref: number | string): Seen {
+    const item = typeof ref === "number" ? state.seen.get(ref) : undefined;
     if (item === undefined) throw new Failed("stale", `Number ${ref} isn't in the state you named. Look again.`);
     return item;
   }
@@ -310,14 +372,15 @@ export class FirefoxSession implements Session {
     return { at: { x, y }, texts, node };
   }
 
-  /** Until the new page answers, or the old one stays for a while, as for a download. */
-  private async leaves(document: string, signal: AbortSignal): Promise<void> {
-    const end = Date.now() + SETTLE_MS;
+  /** Until the new page answers. False when the old one stays for a while, as for a download. */
+  private async leaves(from: { readonly document: string; readonly address: string }, within: number, signal: AbortSignal): Promise<boolean> {
+    const end = Date.now() + within;
     while (Date.now() < end && !signal.aborted && this.connected()) {
       const now = await this.state().catch(() => undefined);
-      if (now !== undefined && now.document !== document) return;
-      await sleep(100);
+      if (now !== undefined && (now.document !== from.document || now.address !== from.address)) return true;
+      await sleep(POLL_MS);
     }
+    return false;
   }
 
   private async waitFor(state: State, text: string, timeoutMs: number, signal: AbortSignal): Promise<StepResult> {

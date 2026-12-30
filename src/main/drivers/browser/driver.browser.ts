@@ -473,3 +473,31 @@ describe("the managed browser", () => {
     expect((await look({ picture: true })).picture?.data.length).toBeGreaterThan(1_000);
   });
 });
+
+it("goes through a shop in one call by name, however busy its pages are", async () => {
+  const session = await new BrowserDriver(() => launchBrowser(path, profiles, { thisComputer: true })).open("browser-1", "start");
+  const { signal } = new AbortController();
+  const act = (stateId: string, ...actions: Action[]) => session.act({ stateId, actions, onStep: async () => undefined }, signal);
+  try {
+    const start = await act((await session.observe({}, signal)).stateId, { do: "goto", address: page("/busy") });
+    const began = Date.now();
+    const result = await act(start.observation?.stateId ?? "", ...([
+        { do: "fill", element: "Search", text: "ghost lamp" },
+        { do: "click", element: "Go", expect: "navigation" },
+        { do: "click", element: "Ghost lamp", expect: "navigation" },
+        { do: "click", element: "Add to cart" },
+      ] satisfies Action[]));
+    const took = Date.now() - began;
+    expect(result.steps.map(({ outcome, message }) => message ?? outcome)).toEqual(["done", "done", "done", "done"]);
+    expect(result.observation?.text).toContain("In your cart: 1 lamp");
+    console.log(`shop in Chrome: ${took} ms`);
+    expect(took).toBeLessThan(5_000);
+    const lamp = result.observation?.stateId ?? "";
+    expect((await act(lamp, { do: "click", element: "Remove" })).steps[0]).toMatchObject({ outcome: "failed", message: expect.stringContaining("Several match") });
+    // A click that leads nowhere must not let the next name hit something on the old page.
+    const stays = await act(lamp, { do: "click", element: "Add to cart", expect: "navigation" }, { do: "click", element: "Add to cart" });
+    expect(stays).toMatchObject({ steps: [{ outcome: "done" }], stopped: expect.stringContaining("didn't change") });
+  } finally {
+    await session.close();
+  }
+});

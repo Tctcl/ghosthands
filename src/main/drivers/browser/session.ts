@@ -33,6 +33,7 @@ import {
   requestLine,
   type RequestRecord,
 } from "./logs.js";
+import { missingText, NAMED_MS, pickNamed, severalText, STAYED } from "./named.js";
 import { ConnectionLost, type CdpEvent } from "./pipe.js";
 import {
   changesText,
@@ -148,7 +149,12 @@ class DialogOpen extends Error {}
 const ANSWER_FIRST = "The page asks something and waits. Nothing was sent. Answer the dialog first.";
 
 const QUIET_MS = 120;
-const SETTLE_MS = 3_000;
+/** Some pages never rest, because of their ads, so it isn't waited for longer than this once they are there. */
+const SETTLE_MS = 800;
+/** A name is waited for by itself, so the page only needs a moment to react. */
+const BY_NAME_MS = 80;
+/** How long a click may take to start leading to another page. */
+const LEAVE_MS = 2_000;
 const LOAD_MS = 10_000;
 const CHOOSER_MS = 3_000;
 const MAX_WAIT_MS = 30_000;
@@ -457,7 +463,7 @@ export class BrowserSession implements Session {
   }
 
   async act(batch: ActionBatch, signal: AbortSignal): Promise<ActResult> {
-    const state = this.states.get(batch.stateId);
+    let state = this.states.get(batch.stateId);
     if (state === undefined) return { steps: [{ outcome: "refused", message: "This browser doesn't know that state." }] };
     const steps: StepResult[] = [];
     let stopped: string | undefined;
@@ -478,18 +484,27 @@ export class BrowserSession implements Session {
       const before = this.main();
       this.scrolled = false;
       const mark: SendMark = { navigations: this.navigations, requests: this.requests, loaderId: before.loaderId };
-      const { result, form } = await this.one(state, action, index, batch.onStep, signal);
+      const found = await this.named(state, action, signal);
+      if ("outcome" in found) {
+        steps.push(found);
+        break;
+      }
+      state = found.state;
+      const { result, form } = await this.one(state, found.action, index, batch.onStep, signal);
       steps.push(this.scrolled ? { ...result, scrolled: true } : result);
       if (result.outcome !== "done") break;
-      if (index === batch.actions.length - 1 || signal.aborted) {
+      const left = action.expect !== "navigation" || (await this.leaves(before, mark.navigations, signal));
+      const next = batch.actions[index + 1];
+      if (next === undefined || signal.aborted) {
         if (form) lastSend = { index, mark };
         break;
       }
-      await this.settle(signal);
+      const byName = "element" in next && typeof next.element === "string";
+      await this.settle(signal, byName ? BY_NAME_MS : SETTLE_MS);
       // The tab closed itself, as a sign-in window does.
       if (!this.connected()) return { steps };
       if (form) sent(index, mark);
-      stopped = this.dialog === undefined ? this.moved(before, action) : "The page asks something and waits, so the rest was not done. Answer the dialog first.";
+      stopped = this.dialog === undefined ? (this.moved(before, action, byName) ?? (byName && !left ? STAYED : undefined)) : "The page asks something and waits, so the rest was not done. Answer the dialog first.";
       if (stopped === undefined && !this.inFront) stopped = "Another tab came to the front, so the rest was not done.";
       if (stopped !== undefined) break;
     }
@@ -972,8 +987,9 @@ export class BrowserSession implements Session {
   }
 
   /** Waits until nothing loads and nothing relevant changes. False when the time ran out first. */
-  private async settle(signal: AbortSignal): Promise<boolean> {
+  private async settle(signal: AbortSignal, most = SETTLE_MS): Promise<boolean> {
     const start = Date.now();
+    let ready: number | undefined;
     let last = "";
     let quietSince = start;
     while (this.connected() && !signal.aborted) {
@@ -984,19 +1000,58 @@ export class BrowserSession implements Session {
         last = count;
         quietSince = time;
       } else if (time - quietSince >= QUIET_MS) return true;
-      if (time - start > (this.loading ? LOAD_MS : SETTLE_MS)) return false;
+      if (this.loading) ready = undefined;
+      else ready ??= time;
+      if (time - (ready ?? start) > (ready === undefined ? LOAD_MS : most)) return false;
       await sleep(30);
     }
     return false;
   }
 
-  /** Why the rest of a batch must not run after the page moved, or undefined. */
-  private moved(before: FrameInfo, action: Action): string | undefined {
+  /** Until the page is on its way to another one. False when it stays. */
+  private async leaves(before: FrameInfo, navigations: number, signal: AbortSignal): Promise<boolean> {
+    const end = Date.now() + LEAVE_MS;
+    while (this.connected() && !signal.aborted && this.dialog === undefined && this.inFront) {
+      const now = this.frames.get(this.targetId);
+      if (this.navigations > navigations || now === undefined || now.loaderId !== before.loaderId || now.url !== before.url) return true;
+      if (Date.now() > end) return false;
+      await sleep(20);
+    }
+    return true;
+  }
+
+  /** Turns a name into the element that has it right now. Everything after this checks it like any other. */
+  private async named(state: State, action: Action, signal: AbortSignal): Promise<{ readonly state: State; readonly action: Action } | StepResult> {
+    if ((action.do !== "click" && action.do !== "fill" && action.do !== "select") || typeof action.element !== "string") return { state, action };
+    const name = action.element;
+    const end = Date.now() + NAMED_MS;
+    while (!signal.aborted && this.connected()) {
+      if (this.dialog !== undefined) return { outcome: "stale", message: ANSWER_FIRST };
+      const main = this.main();
+      const items = refusedAddress(main.url, this.browser.thisComputer) === undefined ? await this.items().catch(() => undefined) : undefined;
+      const picked = items === undefined || this.main().loaderId !== main.loaderId ? undefined : pickNamed(items, action.do, name);
+      // A page that is still coming may bring another one with that name, and its own scripts aren't there yet.
+      if (items !== undefined && picked !== undefined && !this.loading) {
+        if ("item" in picked) {
+          const { item } = picked;
+          const seen = new Map([...(state.loaderId === main.loaderId ? state.seen : []), [item.ref, item] as const]);
+          return { state: this.remember({ loaderId: main.loaderId, seen, lines: new Map(items.map((one) => [one.ref, lineOf(one)])), all: items }), action: { ...action, element: item.ref } };
+        }
+        return { outcome: "failed", message: severalText(name, picked.several) };
+      }
+      if (Date.now() > end) return { outcome: "failed", message: missingText(name) };
+      await sleep(40);
+    }
+    return signal.aborted ? { outcome: "held" } : { outcome: "failed", message: "The connection to the browser is gone. Nothing was sent. Look again." };
+  }
+
+  /** Why the rest of a batch must not run after the page moved, or undefined. A name can be looked up on any page of the same site. */
+  private moved(before: FrameInfo, action: Action, byName: boolean): string | undefined {
     const now = this.main();
     const site = siteOf(now.url);
     const asked = action.do === "goto" ? siteOf(action.address) : siteOf(before.url);
     if (site !== siteOf(before.url) && site !== asked) return `The page moved to another site, ${site ?? "an empty page"}, so the rest was not done.`;
-    const expected = action.expect === "navigation" || action.do === "goto" || action.do === "back";
+    const expected = byName || action.expect === "navigation" || action.do === "goto" || action.do === "back";
     if (now.loaderId !== before.loaderId && !expected) return "The page changed, so the rest was not done.";
     return undefined;
   }
@@ -1319,14 +1374,14 @@ export class BrowserSession implements Session {
     }
   }
 
-  private seen(state: State, ref: number): Item {
-    const item = state.seen.get(ref);
+  private seen(state: State, ref: number | string): Item {
+    const item = typeof ref === "number" ? state.seen.get(ref) : undefined;
     if (item === undefined) throw new Failed("stale", `Number ${ref} isn't in the state you named. Look again.`);
     return item;
   }
 
   /** The element the agent saw, if it is certain that it is still the same one and a click would reach it. */
-  private async reach(state: State, ref: number): Promise<{ readonly item: Item; readonly at: Point; readonly objectId: string; readonly frame: FrameInfo }> {
+  private async reach(state: State, ref: number | string): Promise<{ readonly item: Item; readonly at: Point; readonly objectId: string; readonly frame: FrameInfo }> {
     const item = this.seen(state, ref);
     const frame = this.frames.get(item.frameId);
     if (frame === undefined || frame.loaderId !== item.loaderId) throw new Failed("stale", "The page changed. Look at the new state.");
