@@ -137,7 +137,12 @@ describe("Desktops", () => {
     fake.nodes = fake.nodes.map((item) => ({ ...item, focused: item.key === "c" }));
     const again = await desktops.look(anna, "app-1");
     expect((await desktops.act(anna, "app-1", again.stateId, [{ do: "press", key: "Enter" }])).steps[0]?.outcome).toBe("refused");
-    expect(clicks).toHaveLength(2);
+    fake.nodes = fake.nodes.map((item) => ({ ...item, focused: item.key === "a" }));
+    const field = await desktops.look(anna, "app-1", { all: true });
+    // Enter in the field, or a line break in its text, may send too.
+    expect((await desktops.act(anna, "app-1", field.stateId, [{ do: "press", key: "Enter" }])).steps[0]?.outcome).toBe("refused");
+    expect((await desktops.act(anna, "app-1", field.stateId, [{ do: "fill", element: 1, text: "Hi\n" }])).steps[0]?.outcome).toBe("refused");
+    expect(clicks).toHaveLength(4);
     expect(fake.did.filter((step) => step !== "release")).toEqual([]);
   });
 

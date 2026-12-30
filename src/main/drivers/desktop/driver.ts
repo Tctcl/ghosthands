@@ -9,7 +9,7 @@ const SETTLE_MS = 3_000;
 const QUIET_MS = 200;
 const KEPT_STATES = 32;
 const AROUND = 10;
-const FIELDS = new Set(["edit", "combobox", "document", "spinner"]);
+export const FIELDS: ReadonlySet<string> = new Set(["edit", "combobox", "document", "spinner"]);
 /** They only hold other things. What is in them is listed by itself. */
 const HOLDERS = new Set(["pane", "group", "window", "custom", "titlebar", "scrollbar", "thumb", "separator", "toolbar", "menubar", "tab", "list", "tree", "table", "datagrid", "header", "statusbar"]);
 

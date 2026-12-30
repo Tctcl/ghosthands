@@ -1,5 +1,5 @@
 import type { BrowserInput, BrowserTab } from "../../../shared/browsers.js";
-import type { Capabilities, Driver, Target } from "../contract.js";
+import type { Capabilities, Driver, Session, Target } from "../contract.js";
 import type { BrowserStart, OwnView, RunningBrowser } from "./launch.js";
 import { BrowserTabs } from "./tabs.js";
 
@@ -51,9 +51,11 @@ export class BrowserDriver implements Driver {
   }
 
   /** A session that started its browser closes it too. One that attached to a running browser leaves it open. */
-  async open(target: string, how: "attach" | "start"): Promise<BrowserTabs> {
+  async open(target: string, how: "attach" | "start"): Promise<Session> {
     const running = this.running.get(target) ?? (await this.start(target));
-    const session = await BrowserTabs.attach(running.browser, running.page, () => (how === "start" ? this.quit(target) : Promise.resolve()));
+    const end = (): Promise<void> => (how === "start" ? this.quit(target) : Promise.resolve());
+    if (running.browser.session !== undefined) return running.browser.session(end);
+    const session = await BrowserTabs.attach(running.browser, running.page, end);
     running.session = session;
     session.onTabs((tabs) => this.tabsChanged(target, tabs));
     this.tabsChanged(target, session.list());

@@ -27,7 +27,7 @@ describe.skipIf(LAN === undefined)("a browser as users get it", () => {
   };
   let last = "";
   beforeAll(async () => {
-    session = await new BrowserDriver(() => launchBrowser(path, profiles, { names: { "rebind.test": ["127.0.0.1"], "nas.test": [LAN ?? ""] } })).open("browser-1", "start");
+    session = (await new BrowserDriver(() => launchBrowser(path, profiles, { names: { "rebind.test": ["127.0.0.1"], "nas.test": [LAN ?? ""] } })).open("browser-1", "start")) as BrowserTabs;
   });
   afterAll(() => session.close());
 

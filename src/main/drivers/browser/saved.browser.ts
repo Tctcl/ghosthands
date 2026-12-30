@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { BrowserDriver } from "./driver.js";
+import type { BrowserTabs } from "./tabs.js";
 import { launchBrowser } from "./launch.js";
 import { SavedSessions } from "./saved.js";
 import { path } from "./test-pages.js";
@@ -36,7 +37,7 @@ afterAll(async () => {
 
 async function visit(name: string | undefined, place: string): Promise<string> {
   driver.choose("browser-1", name === undefined ? undefined : { saved: name });
-  const session = await driver.open("browser-1", "start");
+  const session = (await driver.open("browser-1", "start")) as BrowserTabs;
   const { stateId } = await session.observe({});
   const result = await session.act({ stateId, actions: [{ do: "goto", address: `${address}${place}` }], onStep: async () => undefined }, new AbortController().signal);
   return result.observation?.text ?? "";

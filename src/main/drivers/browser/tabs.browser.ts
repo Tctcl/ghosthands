@@ -11,7 +11,7 @@ let now: Observation;
 
 beforeAll(async () => {
   await startPages();
-  tabs = await driver.open("browser-1", "start");
+  tabs = (await driver.open("browser-1", "start")) as BrowserTabs;
 });
 afterAll(async () => {
   await tabs.close();

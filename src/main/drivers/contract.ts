@@ -67,6 +67,8 @@ export type DialogEvent =
   | { readonly phase: "closed"; readonly dialog: PageDialog; readonly accepted: boolean; readonly by: DialogEnd };
 
 export interface ObserveRequest {
+  /** What the page logged or loaded, instead of what is on it. */
+  readonly log?: "console" | "requests";
   /** An earlier state id of this session. The driver may then answer with the changes only. */
   readonly since?: string;
   /** Only what contains this text, also from the part of a long page that is otherwise cut off. */

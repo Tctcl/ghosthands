@@ -120,8 +120,10 @@ export class DesktopHelper {
     await this.ask("click", { ...only(place), ...whole(at), button, count });
   }
 
+  /** `by` is in pixels as on a page, down and to the right. The helper turns the wheel in notches, up and to the right. */
   async scroll(place: Place, at: Point, by: Point): Promise<void> {
-    await this.ask("scroll", { ...only(place), ...whole(at), dx: Math.round(by.x), dy: Math.round(by.y) });
+    const notches = (pixels: number): number => Math.sign(pixels) * Math.max(pixels === 0 ? 0 : 1, Math.round(Math.abs(pixels) / 100));
+    await this.ask("scroll", { ...only(place), ...whole(at), dx: notches(by.x), dy: -notches(by.y) });
   }
 
   async text(place: Place, text: string): Promise<void> {

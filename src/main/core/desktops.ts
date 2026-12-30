@@ -2,9 +2,9 @@ import type { AgentsState } from "../../shared/agents.js";
 import { HOLD_MS } from "../../shared/control.js";
 import type { AgentHub } from "../agents/hub.js";
 import type { AgentSession } from "../agents/identity.js";
-import { riskyButton } from "../agents/risky.js";
+import { riskyButton, sendButton } from "../agents/risky.js";
 import { appLabel } from "../drivers/desktop/apps.js";
-import type { DesktopDriver } from "../drivers/desktop/driver.js";
+import { FIELDS, type DesktopDriver } from "../drivers/desktop/driver.js";
 import type { DesktopHelper, Place } from "../drivers/desktop/helper.js";
 import type { Action, Observation, ObserveRequest } from "../drivers/contract.js";
 import { DriverHost, type ActionLogEntry, type HostActResult, type StepContext } from "../drivers/host.js";
@@ -163,7 +163,11 @@ export class Desktops {
   }
 
   private risk({ action, step }: StepContext): ReturnType<typeof riskyButton> {
-    const presses = action.do === "click" || (action.do === "press" && /(?:^|\+)(?:Enter|Space)$/i.test(action.key));
+    const enter = action.do === "press" && /(?:^|\+)Enter$/i.test(action.key);
+    // In many chats Enter sends, and so can a line break in a text. The button next to the field says so.
+    if (enter && (step.element === undefined || FIELDS.has(step.element.role))) return sendButton(step.around ?? []);
+    if (action.do === "fill" && /[\r\n]/.test(action.text)) return sendButton(step.around ?? []);
+    const presses = action.do === "click" || enter || (action.do === "press" && /(?:^|\+)Space$/i.test(action.key));
     return presses && step.element !== undefined ? riskyButton(step.element.name, step.around ?? []) : undefined;
   }
 

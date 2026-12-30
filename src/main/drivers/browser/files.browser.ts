@@ -32,7 +32,7 @@ beforeAll(async () => {
     response.end("some notes");
   });
   await new Promise<void>((resolve) => void server.listen(0, "127.0.0.1", resolve));
-  tabs = await driver.open("browser-1", "start");
+  tabs = (await driver.open("browser-1", "start")) as BrowserTabs;
 });
 afterAll(async () => {
   await tabs.close();

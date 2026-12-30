@@ -3,6 +3,7 @@ import type { IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
 import { WebSocketServer, type WebSocket } from "ws";
 import { EXTENSION_PATH, EXTENSION_VERSION, extensionHandshakeSchema, fromExtensionSchema, type AppHandshake, type BrowserKind, type FromExtension, type HandedTab, type ToExtension } from "../../shared/extension-protocol.js";
+import { PageRefused } from "../drivers/browser/firefox.js";
 import { ConnectionLost } from "../drivers/browser/pipe.js";
 import type { ExtensionPairing } from "./pairing.js";
 
@@ -74,7 +75,7 @@ export class ConnectedBrowser {
       this.waiting.delete(message.id);
       clearTimeout(waiting.timer);
       if (message.kind === "answer") waiting.resolve(message.result);
-      else waiting.reject(message.lost === true ? new ConnectionLost(message.message) : new Error(message.message));
+      else waiting.reject(message.lost === true ? new ConnectionLost(message.message) : new PageRefused(message.stale === true, message.message));
       return;
     }
     for (const listener of this.listeners) listener(message);

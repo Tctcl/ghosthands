@@ -96,7 +96,9 @@ pub fn start() {
             let keyboard = SetWindowsHookExW(WH_KEYBOARD_LL, Some(keyboard_hook), None, 0);
             let mouse = SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_hook), None, 0);
             if keyboard.is_err() || mouse.is_err() {
-                eprintln!("desktop helper could not install input hooks; user events are off");
+                // Without them the person couldn't take over, so nothing may be used at all.
+                eprintln!("desktop helper could not install input hooks");
+                std::process::exit(1);
             }
             let mut message = MSG::default();
             loop {

@@ -7,6 +7,7 @@ import type { DownloadPlaces } from "./downloads.js";
 import { Gate, type TestAllowance } from "./gate.js";
 import type { BrowserKind } from "../../../shared/extension-protocol.js";
 import type { Point, Size } from "../../../shared/geometry.js";
+import type { Session } from "../contract.js";
 import { CdpPipe, type Cdp } from "./pipe.js";
 
 /** Where a browser gets its profile and page from. */
@@ -28,6 +29,8 @@ export interface RunningBrowser {
   readonly thisComputer: boolean;
   /** Set for a tab in the user's own browser, which looks and saves files as the user set it up. */
   readonly own?: OwnView;
+  /** Set when this browser isn't used over the DevTools protocol. */
+  readonly session?: (end: () => Promise<void>) => Session;
   /** Without it downloads are blocked. */
   readonly downloads?: DownloadPlaces;
   close(): Promise<void>;

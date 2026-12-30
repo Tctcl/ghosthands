@@ -1,3 +1,5 @@
+import { z } from "zod";
+import { FirefoxSession, type FirefoxTab } from "../drivers/browser/firefox.js";
 import { ownPlace } from "./place.js";
 import type { HandedTab } from "../../shared/extension-protocol.js";
 import type { RunningBrowser } from "../drivers/browser/launch.js";
@@ -67,6 +69,11 @@ class TabCdp implements Cdp {
   }
 }
 
+async function mainFrame(browser: ConnectedBrowser, tab: number): Promise<string> {
+  const { frameTree } = await browser.ask<{ frameTree: { frame: { id: string } } }>({ kind: "cdp", tab, method: "Page.getFrameTree", params: {} });
+  return frameTree.frame.id;
+}
+
 /** Connects to a tab the user handed over, or to a new one. Ending it closes only a new one and gives the other back. */
 export async function openOwnTab(browser: ConnectedBrowser, handed: number | undefined): Promise<RunningBrowser & { readonly tab: number }> {
   let opened: HandedTab | undefined;
@@ -86,15 +93,23 @@ export async function openOwnTab(browser: ConnectedBrowser, handed: number | und
     if (browser.open) await browser.ask({ kind: handed === undefined ? "close" : "release", tab }).catch(() => undefined);
   };
   try {
-    const { frameTree } = await browser.ask<{ frameTree: { frame: { id: string } } }>({ kind: "cdp", tab, method: "Page.getFrameTree", params: {} });
-    cdp.target = frameTree.frame.id;
+    if (browser.kind === "firefox") cdp.target = "firefox";
+    else cdp.target = await mainFrame(browser, tab);
   } catch (error) {
     await leave();
     throw error;
   }
+  const firefox: FirefoxTab = {
+    open: () => cdp.open,
+    now,
+    page: (ask) => browser.ask({ kind: "page", tab, ask }),
+    go: (address) => browser.ask({ kind: "go", tab, ...(address === undefined ? {} : { address }) }),
+    picture: async () => Buffer.from(z.object({ jpeg: z.string() }).parse(await browser.ask({ kind: "picture", tab })).jpeg, "base64"),
+  };
   return {
     tab,
     cdp,
+    ...(browser.kind === "firefox" ? { session: (end: () => Promise<void>) => new FirefoxSession(firefox, end) } : {}),
     // The user's browser goes to the network by itself. The website is still asked about before anything opens it.
     gate: { allow: () => undefined, failures: 0, problemSince: () => undefined },
     thisComputer: true,

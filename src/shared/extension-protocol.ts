@@ -58,7 +58,7 @@ export const fromExtensionSchema = z.discriminatedUnion("kind", [
   /** Every handed-over tab, whenever one is added, changes or goes. */
   z.object({ kind: z.literal("tabs"), tabs: z.array(handedTabSchema).max(50) }).strict(),
   z.object({ kind: z.literal("answer"), id: z.number().int(), result: z.unknown() }).strict(),
-  z.object({ kind: z.literal("error"), id: z.number().int(), message: z.string().max(1_000), /** Nobody knows whether it ran. */ lost: z.boolean().optional() }).strict(),
+  z.object({ kind: z.literal("error"), id: z.number().int(), message: z.string().max(1_000), /** Nobody knows whether it ran. */ lost: z.boolean().optional(), /** Firefox: the page or element isn't the one that was asked for. Nothing was done. */ stale: z.boolean().optional() }).strict(),
   /** Chrome and Edge: an event of the debugger. */
   z.object({ kind: z.literal("event"), tab, method: z.string().max(100), params: z.record(z.string(), z.unknown()), sessionId: z.string().max(100).optional() }).strict(),
   /** The user pressed "Cancel" in Chrome's bar, or took the tab back. */
@@ -83,6 +83,10 @@ export type ToExtension =
   | { readonly kind: "cdp"; readonly id: number; readonly tab: number; readonly method: string; readonly params: Readonly<Record<string, unknown>>; readonly sessionId?: string }
   /** Firefox: runs in the page's content script. */
   | { readonly kind: "page"; readonly id: number; readonly tab: number; readonly ask: PageAsk }
+  /** Firefox: opens an http or https address in the tab, or goes back without one. */
+  | { readonly kind: "go"; readonly id: number; readonly tab: number; readonly address?: string }
+  /** Firefox: a JPEG of the visible part, only while the tab is visible. Answers with { jpeg } in base64. */
+  | { readonly kind: "picture"; readonly id: number; readonly tab: number }
   /** The cursor of an agent in the page, for the user. Without a place it goes away. */
   | { readonly kind: "cursor"; readonly id: number; readonly tab: number; readonly at?: { readonly x: number; readonly y: number }; readonly label: string; readonly color: string };
 
@@ -118,6 +122,8 @@ export const pageViewSchema = z
   .object({
     /** Random, new for every document. */
     document: z.string().max(60),
+    /** From the page itself, so it always belongs to this document. */
+    address: z.string().max(4_000),
     /** Counts changes that matter, not styles. */
     changes: z.number().int().nonnegative(),
     loading: z.boolean(),
@@ -130,7 +136,7 @@ export type PageView = z.infer<typeof pageViewSchema>;
 export type PageAsk =
   /** Answers with a PageView. */
   | { readonly do: "look" }
-  /** Answers with { document, changes, loading }. */
+  /** Answers with { document, address, changes, loading }. */
   | { readonly do: "state" }
   /** Scrolls to the element. Answers with { node, x, y, reachable, around, scrolled }: read fresh, `reachable` false when something covers it. */
   | { readonly do: "check"; readonly document: string; readonly key: number }

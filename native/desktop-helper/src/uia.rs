@@ -1,5 +1,6 @@
 //! UI Automation tree and element checks on a dedicated MTA thread.
 
+use std::collections::HashMap;
 use std::ffi::c_void;
 use std::sync::mpsc::{self, Sender};
 use std::thread::sleep;
@@ -15,7 +16,7 @@ use windows::Win32::System::Variant::{
     VariantToStringAlloc, VARIANT,
 };
 use windows::Win32::UI::Accessibility::{
-    AutomationElementMode_None, CUIAutomation, IUIAutomation, IUIAutomationCacheRequest,
+    AutomationElementMode_Full, CUIAutomation, IUIAutomation, IUIAutomationCacheRequest,
     IUIAutomationElement, IUIAutomationScrollItemPattern, IUIAutomationTreeWalker,
     TreeScope_Subtree,
 };
@@ -49,6 +50,7 @@ pub fn start() -> Sender<Job> {
                 None::<&windows::core::IUnknown>,
                 CLSCTX_INPROC_SERVER,
             );
+            let mut known = Known::new();
             let automation = match automation {
                 Ok(value) => value,
                 Err(error) => {
@@ -72,7 +74,7 @@ pub fn start() -> Sender<Job> {
                         max,
                     } => {
                         let target = Target { window, pid };
-                        match run_tree(&automation, &target, max) {
+                        match run_tree(&automation, &target, max, &mut known) {
                             Ok(result) => protocol::ok(&id, result),
                             Err(error) => protocol::error(&id, error.code, &error.message),
                         }
@@ -84,7 +86,7 @@ pub fn start() -> Sender<Job> {
                         key,
                     } => {
                         let target = Target { window, pid };
-                        match run_check(&automation, &target, &key) {
+                        match run_check(&automation, &target, &key, &known) {
                             Ok(result) => protocol::ok(&id, result),
                             Err(error) => protocol::error(&id, error.code, &error.message),
                         }
@@ -154,7 +156,8 @@ fn create_cache(automation: &IUIAutomation) -> windows::core::Result<IUIAutomati
         cache.SetTreeScope(TreeScope_Subtree)?;
         let condition = automation.ControlViewCondition()?;
         cache.SetTreeFilter(&condition)?;
-        cache.SetAutomationElementMode(AutomationElementMode_None)?;
+        // Full, so `check` can ask the elements of the last tree again without searching for them.
+        cache.SetAutomationElementMode(AutomationElementMode_Full)?;
         for id in cache_properties() {
             cache.AddProperty(id)?;
         }
@@ -462,7 +465,16 @@ unsafe fn cached_children(element: &IUIAutomationElement) -> Vec<IUIAutomationEl
     list
 }
 
-fn run_tree(automation: &IUIAutomation, target: &Target, max: usize) -> Outcome<Value> {
+/// The elements of the last tree, by key.
+type Known = HashMap<String, (IUIAutomationElement, Option<String>)>;
+
+fn run_tree(
+    automation: &IUIAutomation,
+    target: &Target,
+    max: usize,
+    known: &mut Known,
+) -> Outcome<Value> {
+    known.clear();
     let max = max.clamp(1, 20_000);
     let frame = target.frame();
     unsafe {
@@ -483,6 +495,7 @@ fn run_tree(automation: &IUIAutomation, target: &Target, max: usize) -> Outcome<
             let key = runtime_key_property(&element, true);
             let node = build_node(&element, true, key.clone(), parent_key.as_deref(), &frame);
             nodes.push(node);
+            known.insert(key.clone(), (element.clone(), parent_key));
             let mut children = cached_children(&element);
             if nodes.len() + stack.len() + children.len() > max {
                 cut = true;
@@ -526,7 +539,12 @@ unsafe fn find_fresh(
     None
 }
 
-fn run_check(automation: &IUIAutomation, target: &Target, wanted: &str) -> Outcome<Value> {
+fn run_check(
+    automation: &IUIAutomation,
+    target: &Target,
+    wanted: &str,
+    known: &Known,
+) -> Outcome<Value> {
     unsafe {
         let frame = target.frame();
         let root = automation
@@ -535,7 +553,13 @@ fn run_check(automation: &IUIAutomation, target: &Target, wanted: &str) -> Outco
         let walker = automation.ControlViewWalker().map_err(|error| {
             Failure::failed(format!("Could not open the control view: {error}"))
         })?;
-        let (element, parent_key) = find_fresh(&walker, &root, wanted)
+        // An element that is gone doesn't answer with its key any more. Whether it is in this window
+        // is checked below, at the place where it would be used.
+        let (element, parent_key) = known
+            .get(wanted)
+            .filter(|(element, _)| runtime_key_property(element, false) == wanted)
+            .cloned()
+            .or_else(|| find_fresh(&walker, &root, wanted))
             .ok_or_else(|| Failure::new("changed", "The element is no longer there."))?;
         let mut cached = false;
         let mut node = build_node(
