@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { RECORDING_LAYERS, RECORDING_LAYER_LABELS, type RecordingLayer } from "../../../shared/recordings.js";
-import { screenKey } from "../../../shared/screen.js";
-import { useFloating } from "../floating";
-import { onRecordingState, recordingState, startRecording, stopRecording } from "./recorder";
-import "./recording.css";
+import { RECORDING_LAYERS, RECORDING_LAYER_LABELS, type RecordingLayer } from "../../../../shared/recordings.js";
+import { screenKey } from "../../../../shared/screen.js";
+import { useFloating } from "../../floating";
+import { onRecordingState, recordingState, startRecording, stopRecording } from "../../recording/recorder";
+import "../../recording/recording.css";
 
 function clock(ms: number): string {
   const seconds = Math.max(0, Math.floor(ms / 1000));

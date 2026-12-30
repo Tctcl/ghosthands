@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import { AndroidKey, MAIN_DISPLAY, type BroadcastInput, type QuarterTurn } from "../../../shared/screen.js";
-import { useFloating } from "../floating";
-import { Icon } from "../Icons";
-import { OrientationMenu } from "../OrientationMenu";
-import { useOrientation } from "../useOrientation";
-import { SpeakerIcon } from "./CanvasIcons";
+import { AndroidKey, MAIN_DISPLAY, type BroadcastInput, type QuarterTurn } from "../../../../shared/screen.js";
+import { useFloating } from "../../floating";
+import { Icon } from "../../Icons";
+import { OrientationMenu } from "../../OrientationMenu";
+import { useOrientation } from "../../useOrientation";
+import { SpeakerIcon } from "../../canvas/CanvasIcons";
 
 const KEY_POWER = 26;
 const KEY_VOLUME_UP = 24;

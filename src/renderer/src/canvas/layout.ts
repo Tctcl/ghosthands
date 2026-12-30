@@ -1,4 +1,5 @@
-import { isSessionScreenRef, type ScreenRef } from "./screens";
+import { surfaceFor } from "../surfaces";
+import type { ScreenRef } from "./screens";
 
 /** Grid size in cells for one room canvas. */
 export interface GridSize {
@@ -59,25 +60,9 @@ export function clampGrid(grid: GridSize): GridSize {
   };
 }
 
-/** The size a new panel asks for before it is fitted to the grid. Phone screens get a taller area. */
+/** The size a new panel asks for before it is fitted to the grid. */
 export function preferredPanelSize(screen: ScreenRef): { readonly w: number; readonly h: number } {
-  switch (screen.kind) {
-    case "display":
-      return { w: 1, h: 2 };
-    case "virtual":
-      return { w: 2, h: 1 };
-    case "front-cam":
-    case "back-cam":
-    case "dual-front-cam":
-    case "dual-back-cam":
-      return { w: 1, h: 2 };
-    case "switch":
-    case "browser":
-    case "app":
-      return { w: 2, h: 2 };
-    case "own-browser":
-      return { w: 1, h: 1 };
-  }
+  return surfaceFor(screen)?.size(screen) ?? { w: 2, h: 2 };
 }
 
 export function rectsOverlap(a: CellRect, b: CellRect): boolean {
@@ -610,7 +595,10 @@ export function parseRoomLayout(raw: string | null | undefined): RoomLayout {
 }
 
 export function serializeRoomLayout(layout: RoomLayout): string {
-  return JSON.stringify({ ...layout, panels: layout.panels.filter((panel) => !isSessionScreenRef(panel.screen)) });
+  return JSON.stringify({
+    ...layout,
+    panels: layout.panels.filter((panel) => surfaceFor(panel.screen)?.saved ?? false),
+  });
 }
 
 export function roomStorageKey(roomId: string): string {
