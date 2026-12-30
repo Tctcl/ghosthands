@@ -188,12 +188,13 @@ The Windows installers are not code signed yet, so SmartScreen may say
 **Windows protected your PC** on first run. Click **More info**, then **Run anyway**. Signing with SignPath
 Foundation is planned.
 
-Ghosthands targets the same features on Windows 10, Windows 11 and Linux (x64), but not all of them have been
-tested yet. In Camera and audio mode, the camera core is built, not yet tested on hardware: live preview, the Linux
-virtual camera through v4l2loopback and ffmpeg, and audio through VB-Cable on Windows and PipeWire virtual devices on
-Linux. The Windows virtual camera works in OBS on Windows 11. Windows 10 and other programs have not been
-tried yet. It uses a DirectShow camera filter, needs no administrator rights, and programs that only use Media
-Foundation, such as the Windows Camera app, do not see it.
+Ghosthands targets the same features on Windows 10, Windows 11 and Linux (x64), except desktop app control,
+which is Windows only and early, and not all of them have been tested yet. In Camera and audio mode, the camera
+core is built, not yet tested on hardware: live preview, the Linux virtual camera through v4l2loopback and ffmpeg,
+and audio through VB-Cable on Windows and PipeWire virtual devices on Linux. The Windows virtual camera works in
+OBS on Windows 11. Windows 10 and other programs have not been tried yet. It uses a DirectShow camera filter,
+needs no administrator rights, and programs that only use Media Foundation, such as the Windows Camera app, do
+not see it.
 
 ## Requirements
 
