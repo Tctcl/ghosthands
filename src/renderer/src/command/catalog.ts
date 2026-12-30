@@ -210,7 +210,7 @@ export function buildCommandCatalog(input: CommandCatalogInput): CommandItem[] {
       id: "action:macros",
       group: "action",
       title: "Macros",
-      subtitle: "Record, edit and schedule steps on phones",
+      subtitle: "Record, edit and schedule steps on any device",
       icon: "macro",
       keywords: ["macro", "automation", "schedule", "run macro"],
       hint: "Open macros",

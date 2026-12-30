@@ -8,24 +8,30 @@ export function ToolSidebar({
   note,
   closeLabel,
   onClose,
+  menu,
   children,
 }: {
   readonly title: string;
   readonly note: string;
   readonly closeLabel: string;
   readonly onClose: () => void;
+  /** Extra header button, such as the panel's own menu. */
+  readonly menu?: ReactNode;
   readonly children: ReactNode;
 }) {
   return (
     <aside className="tool-sidebar" aria-label={title}>
       <header className="tool-side-head">
-        <div>
+        <div className="tool-side-title">
           <h2>{title}</h2>
           <p className="small muted">{note}</p>
         </div>
-        <button type="button" className="icon-btn sm" aria-label={closeLabel} title={closeLabel} onClick={onClose}>
-          <Icon name="x" size="sm" />
-        </button>
+        <div className="tool-side-actions">
+          {menu}
+          <button type="button" className="icon-btn sm" aria-label={closeLabel} title={closeLabel} onClick={onClose}>
+            <Icon name="x" size="sm" />
+          </button>
+        </div>
       </header>
       <div className="tool-side-body">{children}</div>
     </aside>

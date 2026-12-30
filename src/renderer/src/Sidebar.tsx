@@ -198,7 +198,7 @@ export function withKeys(text: string, keys: string): string {
   return keys === "" ? text : `${text} (${keys})`;
 }
 
-/** The left rail: click a device and its screens pop out next to it. Macros, the agent and settings sit below. */
+/** The left rail: click a device and its screens pop out next to it. Tools and pages sit below in two groups. */
 export function Sidebar({
   result,
   devices,
@@ -211,6 +211,8 @@ export function Sidebar({
   onOpenScreen,
   onOpenSession,
   currentPage,
+  macrosOpen,
+  macroRecording = false,
   activityOpen,
   helperCount,
   helpersWaiting,
@@ -218,7 +220,7 @@ export function Sidebar({
   agentOpen,
   agentState,
   keysFor,
-  onOpenMacros,
+  onToggleMacros,
   onToggleAgent,
   onOpenSettings,
   onOpenConnect,
@@ -238,6 +240,9 @@ export function Sidebar({
   /** Shows an open browser's or app's panel in the canvas. */
   readonly onOpenSession?: ((item: SessionRailItem) => void) | undefined;
   readonly currentPage: string;
+  readonly macrosOpen: boolean;
+  /** True while a macro records; shows a red mark on the Macros button. */
+  readonly macroRecording?: boolean | undefined;
   readonly activityOpen: boolean;
   /** Helpers at work, shown on the button while the activity list is hidden. */
   readonly helperCount: number;
@@ -248,7 +253,7 @@ export function Sidebar({
   /** The sidebar's agent is working, or waits for an answer. Shown even while its sidebar is closed. */
   readonly agentState: "idle" | "working" | "waiting";
   readonly keysFor: (id: ShortcutActionId) => string;
-  readonly onOpenMacros: () => void;
+  readonly onToggleMacros: () => void;
   readonly onToggleAgent: () => void;
   readonly onOpenSettings: () => void;
   readonly onOpenConnect: () => void;
@@ -354,22 +359,27 @@ export function Sidebar({
             )
           )}
         </div>
-        <div className="rail-devices rail-end" role="group" aria-label="Pages">
-          <button
-            type="button"
-            className={currentPage === "macros" ? "rail-btn is-current" : "rail-btn"}
-            title={withKeys("Macros", keysFor("macros"))}
-            onClick={onOpenMacros}
-          >
-            <span className="rail-icon-wrap">
-              <Icon name="macro" />
-            </span>
-            <span className="rail-label">Macros</span>
-          </button>
-          {currentPage === "canvas" && (
+        <div className="rail-groups">
+          <div className="rail-tray" role="group" aria-label="Panels">
             <button
               type="button"
-              className={activityOpen ? "rail-btn is-current" : "rail-btn"}
+              className="rail-btn rail-switch"
+              data-side="right"
+              aria-pressed={macrosOpen}
+              title={withKeys(macrosOpen ? "Hide macros" : "Show macros", keysFor("macros"))}
+              onClick={onToggleMacros}
+            >
+              <span className="rail-icon-wrap">
+                <Icon name="macro" />
+                {macroRecording && <span className="rail-rec" aria-hidden="true" />}
+              </span>
+              <span className="rail-label">Macros</span>
+              {macroRecording && <span className="sr-only">Recording</span>}
+            </button>
+            <button
+              type="button"
+              className="rail-btn rail-switch"
+              data-side="bottom"
               aria-pressed={activityOpen}
               title={activityOpen ? "Hide the activity list" : "Show the activity list"}
               onClick={onToggleActivity}
@@ -384,37 +394,41 @@ export function Sidebar({
               </span>
               <span className="rail-label">Activity</span>
             </button>
-          )}
-          <button
-            type="button"
-            className={agentOpen ? "rail-btn is-current" : "rail-btn"}
-            aria-pressed={agentOpen}
-            aria-label={agentState === "idle" ? "Agent" : `Agent, ${agentState === "working" ? "working" : "waiting for your answer"}`}
-            title={withKeys("Ask the agent", keysFor("agent-sidebar"))}
-            onClick={onToggleAgent}
-          >
-            <span className="rail-icon-wrap">
-              <Icon name="chat" />
-              {agentState !== "idle" && <span className={agentState === "working" ? "rail-state" : "rail-state warn"} />}
-            </span>
-            <span className="rail-label">{agentState === "working" ? "Working" : "Agent"}</span>
-          </button>
-          <button
-            type="button"
-            className={currentPage === "settings" ? "rail-btn is-current" : "rail-btn"}
-            title={withKeys("Settings", keysFor("settings"))}
-            onClick={onOpenSettings}
-          >
-            <span className="rail-icon-wrap">
-              <Icon name="sliders" />
-              {helpersWaiting > 0 && (
-                <span className="rail-count" aria-label={helpersWaiting === 1 ? "1 helper waits for your OK" : `${helpersWaiting} helpers wait for your OK`}>
-                  {helpersWaiting}
-                </span>
-              )}
-            </span>
-            <span className="rail-label">Settings</span>
-          </button>
+            <button
+              type="button"
+              className="rail-btn rail-switch"
+              data-side="right"
+              aria-pressed={agentOpen}
+              aria-label={agentState === "idle" ? "Agent" : `Agent, ${agentState === "working" ? "working" : "waiting for your answer"}`}
+              title={withKeys(agentOpen ? "Hide agent" : "Show agent", keysFor("agent-sidebar"))}
+              onClick={onToggleAgent}
+            >
+              <span className="rail-icon-wrap">
+                <Icon name="chat" />
+                {agentState !== "idle" && <span className={agentState === "working" ? "rail-state" : "rail-state warn"} />}
+              </span>
+              <span className="rail-label">{agentState === "working" ? "Working" : "Agent"}</span>
+            </button>
+          </div>
+          <div className="rail-devices rail-pages" role="group" aria-label="Pages">
+            <button
+              type="button"
+              className="rail-btn rail-page"
+              aria-current={currentPage === "settings" ? "page" : undefined}
+              title={withKeys("Open settings", keysFor("settings"))}
+              onClick={onOpenSettings}
+            >
+              <span className="rail-icon-wrap">
+                <Icon name="sliders" />
+                {helpersWaiting > 0 && (
+                  <span className="rail-count" aria-label={helpersWaiting === 1 ? "1 helper waits for your OK" : `${helpersWaiting} helpers wait for your OK`}>
+                    {helpersWaiting}
+                  </span>
+                )}
+              </span>
+              <span className="rail-label">Settings</span>
+            </button>
+          </div>
         </div>
       </div>
       {openDevice !== undefined && (

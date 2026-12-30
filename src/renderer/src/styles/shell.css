@@ -1923,80 +1923,10 @@ select:not([multiple]) {
   align-items: center;
   gap: 3px;
 }
-.macros-tab {
-  min-height: 0;
-}
-.macros-tab .macros-panel {
-  width: auto;
-  max-width: none;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  box-shadow: none;
-  overflow: hidden;
-  gap: 6px;
-}
-.shell-mode-panel .macros-panel h2,
 .shell-mode-panel .games-panel-shell h2 {
   font-family: var(--font-display);
   font-size: 16px;
   margin: 0;
-}
-.shell-mode-panel .macros-panel .macro-record-row {
-  gap: 6px;
-}
-.shell-mode-panel .macros-panel .macro-list {
-  gap: 4px;
-}
-.shell-mode-panel .macros-panel .macro-item {
-  padding: 5px 6px;
-  gap: 3px;
-  border-radius: var(--radius-md);
-}
-.shell-mode-panel .macros-panel .macro-item-head {
-  gap: 6px;
-}
-.shell-mode-panel .macros-panel .macro-name {
-  font-size: 11.5px;
-}
-.shell-mode-panel .macros-panel .macro-actions {
-  gap: 3px;
-}
-.shell-mode-panel .macros-panel .macro-actions .btn {
-  height: 23px;
-  padding: 0 6px;
-  font-size: 11px;
-}
-.shell-mode-panel .macros-panel .macro-draft {
-  gap: 4px;
-  padding-top: 5px;
-}
-.shell-mode-panel .macros-panel .macro-save-row {
-  gap: 4px;
-}
-.shell-mode-panel .macros-panel .macro-input {
-  height: 26px;
-  padding: 0 6px;
-  font-size: 11px;
-}
-.shell-mode-panel .step-editor {
-  gap: 4px;
-}
-.shell-mode-panel .macro-steps {
-  gap: 3px;
-}
-.shell-mode-panel .macro-step {
-  padding: 4px 5px;
-  gap: 2px 5px;
-  font-size: 11px;
-}
-.shell-mode-panel .macro-step-actions .btn,
-.shell-mode-panel .macro-step-actions .link-button {
-  font-size: 11px;
-  padding: 1px 4px;
-}
-.shell-mode-panel .macro-wait-row .macro-input {
-  width: 52px;
 }
 
 /* Many phones panel */
@@ -3568,20 +3498,45 @@ select:not([multiple]) {
 .side-rail {
   align-items: center;
   padding: 8px 5px;
-  overflow-y: auto;
-  overflow-x: hidden;
+  overflow: hidden;
 }
 .rail-devices {
   display: flex;
   flex-direction: column;
   gap: 4px;
   width: 100%;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding-right: 1px;
 }
-.rail-end {
-  margin-top: auto;
-  padding-top: 8px;
+.rail-groups {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  width: 100%;
+  flex: none;
+  padding-top: var(--space-2);
+}
+.rail-tray {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  padding: var(--space-1);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+.rail-devices.rail-pages {
+  flex: none;
+  min-height: auto;
+  overflow: visible;
+  padding-right: 0;
 }
 .rail-btn {
+  position: relative;
   width: 100%;
   min-height: 52px;
   padding: 7px 2px 5px;
@@ -3604,6 +3559,42 @@ select:not([multiple]) {
   background: var(--raised);
   color: var(--ink);
 }
+.rail-switch[aria-pressed="true"] {
+  background: var(--raised);
+  border-color: var(--line);
+  color: var(--ink);
+}
+.rail-switch[aria-pressed="true"]:hover {
+  background: var(--raised);
+}
+.rail-switch[data-side="right"][aria-pressed="true"]::after {
+  content: "";
+  position: absolute;
+  right: 2px;
+  top: 50%;
+  width: 3px;
+  height: 18px;
+  border-radius: var(--radius-pill);
+  background: var(--ecto);
+  transform: translateY(-50%);
+}
+.rail-switch[data-side="bottom"][aria-pressed="true"]::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: 2px;
+  width: 18px;
+  height: 3px;
+  border-radius: var(--radius-pill);
+  background: var(--ecto);
+  transform: translateX(-50%);
+}
+.rail-page[aria-current="page"] {
+  color: var(--ink);
+}
+.rail-page[aria-current="page"] .rail-icon-wrap {
+  color: var(--ecto);
+}
 .rail-btn[aria-expanded="true"] {
   border-color: var(--ecto);
   color: var(--ink);
@@ -3615,6 +3606,32 @@ select:not([multiple]) {
   display: grid;
   place-items: center;
   flex: none;
+}
+.rail-rec {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  width: 8px;
+  height: 8px;
+  border: 1.5px solid var(--surface);
+  border-radius: 50%;
+  background: var(--live);
+}
+.rail-count {
+  position: absolute;
+  top: -5px;
+  right: -6px;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 3px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  background: var(--ground);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  line-height: 11px;
+  text-align: center;
 }
 .rail-state {
   position: absolute;

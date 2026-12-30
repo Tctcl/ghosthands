@@ -1,6 +1,7 @@
 import type { OpenBrowser } from "../../shared/browsers.js";
 import type { OpenApp } from "../../shared/desktops.js";
-import { browserLabel } from "./browserLabel";
+import { canonicalScope } from "../../shared/scope.js";
+import { browserLabel, browserSite } from "./browserLabel";
 import { appScreenRef, browserScreenRef, type ScreenRef } from "./canvas/screens";
 import { kindIcon } from "./deviceKind";
 import type { IconName } from "./Icons";
@@ -17,6 +18,8 @@ export interface SessionRailItem {
   readonly state: "ready" | "warn";
   readonly title: string;
   readonly ariaLabel: string;
+  /** The website or program as a scope, when the window knows it, such as `web:example.com`. */
+  readonly scope?: string | undefined;
 }
 
 /** The open browsers and apps, newest state included, as the dock shows them. */
@@ -32,6 +35,8 @@ export function sessionRailItems(
         : browser.session !== undefined
           ? `Saved session: ${browser.session}`
           : "";
+    const site = browserSite(browser);
+    const scope = site === undefined ? undefined : canonicalScope(`web:${site}`);
     const needsAnswer = browser.dialog !== undefined;
     const stateText = needsAnswer
       ? "waiting for your answer"
@@ -49,10 +54,12 @@ export function sessionRailItems(
       state: needsAnswer ? "warn" : "ready",
       title: subtitle === "" ? label.tooltip : `${label.tooltip} · ${subtitle}`,
       ariaLabel: `${label.display}, ${subtitle === "" ? label.tooltip : subtitle}, ${stateText}`,
+      ...(scope === undefined ? {} : { scope }),
     };
   });
   const appItems = apps.map((app): SessionRailItem => {
     const subtitle = app.title === "" ? `${app.agentName} is using it` : app.title;
+    const scope = canonicalScope(`desktop:${app.name}`);
     return {
       deviceKey: app.id,
       screenId: appScreenRef(app).id,
@@ -64,6 +71,7 @@ export function sessionRailItems(
       state: "ready",
       title: `${app.name} · ${subtitle}`,
       ariaLabel: `${app.name}, ${subtitle}, open`,
+      ...(scope === undefined ? {} : { scope }),
     };
   });
   return [...browserItems, ...appItems];
