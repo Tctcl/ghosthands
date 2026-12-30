@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
-import type { OpenBrowser, PageDialog } from "../../../shared/browsers.js";
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import type { BrowserTab, OpenBrowser, PageDialog } from "../../../shared/browsers.js";
 import { AgentCursors } from "../AgentCursors";
+import { Icon } from "../Icons";
 import { PageInput } from "./PageInput";
 import "./browsers.css";
 
@@ -60,7 +61,63 @@ export function BrowserDock() {
   );
 }
 
-function BrowserCard({ browser, large, onResize }: { browser: OpenBrowser; large: boolean; onResize: () => void }) {
+/** The index an arrow key leads to from a tab, wrapping at both ends. Undefined for other keys. */
+export function nextTabIndex(key: string, current: number, count: number): number | undefined {
+  if (count <= 0) return undefined;
+  if (key === "ArrowRight" || key === "ArrowDown") return current < count - 1 ? current + 1 : 0;
+  if (key === "ArrowLeft" || key === "ArrowUp") return current > 0 ? current - 1 : count - 1;
+  if (key === "Home") return 0;
+  if (key === "End") return count - 1;
+  return undefined;
+}
+
+/** The tabs of a browser, between its header and its page. The front one is marked. */
+function BrowserTabs({ id, name, tabs }: { id: string; name: string; tabs: readonly BrowserTab[] }) {
+  const listRef = useRef<HTMLDivElement>(null);
+  const front = tabs.findIndex((tab) => tab.front);
+  const show = (tab: number): void => window.ghosthands.browserInput(id, { kind: "tab", action: "show", tab });
+  const close = (tab: number): void => window.ghosthands.browserInput(id, { kind: "tab", action: "close", tab });
+  const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>, current: number): void => {
+    const next = nextTabIndex(event.key, current, tabs.length);
+    if (next === undefined) return;
+    const target = tabs[next];
+    if (target === undefined) return;
+    event.preventDefault();
+    show(target.id);
+    listRef.current?.querySelectorAll<HTMLElement>('[role="tab"]')[next]?.focus();
+  };
+
+  return (
+    <div ref={listRef} className="browser-tabs" role="tablist" aria-label={`Tabs of ${name}`}>
+      {tabs.map((tab, index) => (
+        <div key={tab.id} className="browser-tab" role="presentation">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab.front}
+            tabIndex={index === (front === -1 ? 0 : front) ? 0 : -1}
+            title={tab.site}
+            onClick={() => show(tab.id)}
+            onKeyDown={(event) => onKeyDown(event, index)}
+          >
+            <span className="browser-tab-site">{tab.site}</span>
+          </button>
+          <button
+            type="button"
+            className="browser-tab-close"
+            aria-label={`Close ${tab.site}`}
+            title={`Close ${tab.site}`}
+            onClick={() => close(tab.id)}
+          >
+            <Icon name="x" size="sm" />
+          </button>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function BrowserCard({ browser, large, onResize }: { browser: OpenBrowser; large: boolean; onResize: () => void }) {
   const { id, yours, dialog } = browser;
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const pageRef = useRef<HTMLDivElement>(null);
@@ -114,6 +171,7 @@ function BrowserCard({ browser, large, onResize }: { browser: OpenBrowser; large
         <span className="swatch" style={{ background: `var(--agent-${browser.slot})` }} />
         <span className="label">{browser.agentName}</span>
         <span className="small muted">{browser.name}</span>
+        {browser.session !== undefined && <span className="chip label">Saved session: {browser.session}</span>}
         <span className="chip label" role="status">
           {yours === undefined ? `${browser.agentName} has control` : `You have control, ${browser.agentName} waits`}
         </span>
@@ -132,6 +190,7 @@ function BrowserCard({ browser, large, onResize }: { browser: OpenBrowser; large
           Close
         </button>
       </header>
+      {browser.tabs !== undefined && browser.tabs.length > 0 && <BrowserTabs id={id} name={browser.name} tabs={browser.tabs} />}
       <div ref={pageRef} className="browser-page">
         <canvas ref={canvasRef} width={1280} height={800} />
         <PageInput id={id} name={browser.name} canvasRef={canvasRef} />
