@@ -67,7 +67,7 @@ function compact(value: unknown, isFields = false): unknown {
   return Object.fromEntries(
     Object.entries(value).flatMap(([key, item]) => {
       // "device" and "room" are other names for "serial" and "display".
-      if (isFields) return key === "device" || (key === "room" && Object.hasOwn(value, "display")) ? [] : [[key, compact(item)]];
+      if (isFields) return (key === "device" && Object.hasOwn(value, "serial")) || (key === "room" && Object.hasOwn(value, "display")) ? [] : [[key, compact(item)]];
       if (key === "$schema" || key === "additionalProperties" || key === "minLength" || key === "maxLength" || key === "format" || key === "pattern") return [];
       if ((key === "maximum" || key === "minimum") && Math.abs(Number(item)) === Number.MAX_SAFE_INTEGER) return [];
       return [[key, compact(item, key === "properties")]];

@@ -1,6 +1,7 @@
 import type { Action, Element } from "../drivers/contract.js";
 import type { Size } from "../../shared/geometry.js";
 import {
+  macroPackageSchema,
   stepProblem,
   type MacroDeviceChoice,
   type MacroDeviceKind,
@@ -23,6 +24,8 @@ export interface TrailDevice {
   readonly display?: string | undefined;
   /** The website, program or app in front at the time. */
   readonly scope?: string | undefined;
+  /** Where it was before the step: the full address of a page or the package of a phone app. */
+  readonly place?: string | undefined;
 }
 
 export type TrailSource = "agent" | "user";
@@ -79,6 +82,7 @@ export interface TrailHostAction {
   readonly kind: "browser" | "desktop";
   readonly device: string;
   readonly scope?: string | undefined;
+  readonly place?: string | undefined;
   readonly source: TrailSource;
   readonly agentId?: string | undefined;
   readonly action: Action;
@@ -107,6 +111,8 @@ interface DeviceMemory {
   readonly entries: {
     readonly step: MacroStep;
     readonly scope?: string | undefined;
+    /** Gets to where this step was done, for when it comes first. */
+    readonly opening?: MacroStep | undefined;
     readonly source: TrailSource;
     readonly agentId?: string | undefined;
   }[];
@@ -207,6 +213,41 @@ function cleanAddress(address: string): string {
   return withoutFragment.replace(/\?.*$/s, "");
 }
 
+/** The address without parts that may sign someone in. */
+function addressWithoutSecrets(address: string): string {
+  if (!URL.canParse(address)) return cleanAddress(address);
+  const url = new URL(address);
+  const signsIn = (name: string): boolean => /pass|pwd|secret|token|key|session|sid$|sig|auth|code|otp|ticket/i.test(name);
+  const fields = [...url.searchParams];
+  if (fields.some(([name]) => signsIn(name))) url.search = new URLSearchParams(fields.filter(([name]) => !signsIn(name))).toString();
+  if (/token|session|auth|code|key/i.test(url.hash)) url.hash = "";
+  url.username = "";
+  url.password = "";
+  return url.href;
+}
+
+const HOME_SCREEN = /launcher|trebuchet|\.home$/i;
+const NO_APP = /^com\.android\.systemui$|inputmethod|keyboard|permissioncontroller/i;
+
+/** The step that gets to where a device is now. A macro starts with it, so it also works from somewhere else. */
+function openingFor(device: TrailDevice, source: TrailSource): MacroStep | undefined {
+  if (device.kind === "browser") {
+    if (device.place === undefined || !/^https?:\/\//i.test(device.place)) return undefined;
+    const what = source === "user" ? addressWithoutSecrets(device.place) : cleanAddress(device.place);
+    return what.length > 2_000 ? undefined : { kind: "open", what };
+  }
+  if (device.kind !== "phone") return undefined;
+  const app = device.place ?? device.scope;
+  if (app === undefined || NO_APP.test(app)) return undefined;
+  if (HOME_SCREEN.test(app)) return { kind: "press", key: "home" };
+  return macroPackageSchema.safeParse(app).success ? { kind: "launch_app", package: app } : undefined;
+}
+
+/** True for a step that goes somewhere on its own. */
+function isOpening(step: MacroStep): boolean {
+  return step.kind === "open" || step.kind === "launch_app" || ((step.kind === "press" || step.kind === "key") && step.key === "home");
+}
+
 function scrollFromBy(by: { readonly x: number; readonly y: number }): { readonly direction: "up" | "down" | "left" | "right"; readonly amount: number } | undefined {
   const horizontal = Math.abs(by.x) > Math.abs(by.y);
   const distance = horizontal ? by.x : by.y;
@@ -284,7 +325,9 @@ export class MacroTrail {
     const notes = agentId === undefined ? memory.notes.map((note) => note.text) : memory.notes.filter((note) => note.source === "agent" && note.agentId === agentId).map((note) => note.text);
     const kind = memory.device.kind;
     const slot: MacroDeviceSlot = { id: kind, kind, ...scopeSlot(entries) };
-    const stepList = entries.map(({ step }) => stripOn(step));
+    const first = entries[0];
+    const opening = first === undefined || isOpening(first.step) ? undefined : first.opening;
+    const stepList = [...(opening === undefined ? [] : [opening]), ...entries.map(({ step }) => stripOn(step))];
     const choices: MacroDeviceChoice[] = [
       {
         slot: slot.id,
@@ -309,7 +352,7 @@ export class MacroTrail {
 
   /** Remembers one action that the driver host finished with the outcome done. */
   recordHostAction(input: TrailHostAction): void {
-    const device: TrailDevice = { kind: input.kind, id: input.device, ...(input.scope === undefined ? {} : { scope: input.scope }) };
+    const device: TrailDevice = { kind: input.kind, id: input.device, ...(input.scope === undefined ? {} : { scope: input.scope }), ...(input.place === undefined ? {} : { place: input.place }) };
     const action = input.action;
     const element = input.element;
     const who = { source: input.source, ...(input.agentId === undefined ? {} : { agentId: input.agentId }) };
@@ -488,6 +531,7 @@ export class MacroTrail {
       lastMemory.entries.push({
         step: builtForLast.step,
         ...(scope === undefined ? {} : { scope }),
+        opening: openingFor(event.device, event.source),
         source: event.source,
         ...(event.agentId === undefined ? {} : { agentId: event.agentId }),
       });
@@ -501,6 +545,7 @@ export class MacroTrail {
       const builtForDraft = this.build(event, true, this.recordingEntries.map(({ step }) => step));
       const draftScope = scopeFor(event.device.kind, event.device.scope);
       if (builtForDraft.step !== undefined) {
+        pushOpening(this.recordingEntries, event.device, slot, builtForDraft.step);
         this.recordingEntries.push({
           device: event.device,
           slot,
@@ -584,7 +629,7 @@ export class MacroTrail {
         break;
       case "open": {
         const keep = event.source === "user" && keepUserText;
-        step = { kind: "open", what: keep ? event.address : cleanAddress(event.address) };
+        step = { kind: "open", what: keep ? addressWithoutSecrets(event.address) : cleanAddress(event.address) };
         break;
       }
       case "launch_app":
@@ -641,6 +686,7 @@ export class MacroTrail {
       const built = this.build(event, true, entries.map(({ step }) => step));
       if (built.step !== undefined) {
         const scope = scopeFor(pending.device.kind, pending.device.scope);
+        pushOpening(entries, pending.device, slot, built.step);
         entries.push({ device: pending.device, slot, step: built.step, ...(scope === undefined ? {} : { scope }) });
       }
       if (built.note !== undefined) addNote(notes, built.note);
@@ -695,6 +741,14 @@ export class MacroTrail {
   }
 }
 
+/** Before the first step a user records on a device, the step that gets there. */
+function pushOpening(entries: RecordingEntry[], device: TrailDevice, slot: string, step: MacroStep): void {
+  if (isOpening(step) || entries.some((entry) => entry.slot === slot)) return;
+  const opening = openingFor(device, "user");
+  const scope = scopeFor(device.kind, device.scope);
+  if (opening !== undefined) entries.push({ device, slot, step: opening, ...(scope === undefined ? {} : { scope }) });
+}
+
 function sameTarget(current: PendingText, next: TrailUserText): boolean {
   const before = current.target;
   const after = next.target;
@@ -734,10 +788,10 @@ function stripOn(step: MacroStep): MacroStep {
 }
 
 function scopeSlot(entries: readonly { readonly scope?: string | undefined }[]): { readonly scope?: string } {
-  if (entries.length === 0) return {};
-  const first = entries[0]?.scope;
-  if (first === undefined) return {};
-  return entries.every((entry) => entry.scope === first) ? { scope: first } : {};
+  // A key or a scroll on a phone doesn't say which app it went to.
+  const known = new Set(entries.flatMap(({ scope }) => (scope === undefined ? [] : [scope])));
+  const [only] = known;
+  return known.size === 1 && only !== undefined ? { scope: only } : {};
 }
 
 /** Converts a scroll of a driver, in pixels, to a macro's direction and amount in screens. */

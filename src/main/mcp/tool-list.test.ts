@@ -22,3 +22,10 @@ describe("the tools agents see", () => {
     expect(usageText({ calls: 1, tokens: 1234 })).toBe("1 call, about 1,200 tokens");
   });
 });
+
+it("hides only the second name of a phone, never a device an agent has to fill in", () => {
+  const schema = (name: string): string => JSON.stringify(listedTools(true).find((tool) => tool.name === name)?.inputSchema);
+  expect(schema("run_macro")).toContain('"slot":{"type":"string"},"device":{"type":"string"}');
+  expect(schema("save_macro")).toContain('"last":{"type":"object","properties":{"device":');
+  expect(JSON.parse(schema("tap"))).not.toHaveProperty("properties.device");
+});

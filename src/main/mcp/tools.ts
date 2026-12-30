@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { entryText, pagesText } from "../../shared/knowledge.js";
 import { scopeLabel } from "../../shared/scope.js";
 import { helperReadingText } from "../../shared/helpers.js";
@@ -7,6 +8,7 @@ import { ListToolsRequestSchema, type CallToolResult } from "@modelcontextprotoc
 import { textTokens } from "../../shared/tokens.js";
 import { listedTools, MORE_TOOLS, moreToolsSchema, moreToolsText, resultTokens, USE_TOOL, useToolSchema } from "./tool-list.js";
 import { ACTIONS } from "../../shared/actions/registry.js";
+import { runMacroInputSchema } from "../../shared/actions/schemas.js";
 import type {
   AudioSetupPlan,
   AudioStatus,
@@ -155,7 +157,19 @@ function replayText(replay: AdapterReplayResult): string {
 }
 
 function errorText(error: unknown): string {
+  if (error instanceof z.ZodError) {
+    const problems = error.issues.slice(0, 5).map(({ path, message }) => (path.length === 0 ? message : `${path.map(String).join(".")}: ${message}`));
+    return `That input doesn't fit this tool. ${problems.join("; ")}. more_tools explains the tool.`;
+  }
   return error instanceof Error ? error.message : String(error);
+}
+
+/** Where a macro ran. A new browser is gone again when the agent reads this. */
+function ranOn(input: unknown, serial: string | undefined): string {
+  const chosen = runMacroInputSchema.safeParse(input).data?.devices;
+  if (chosen === undefined) return `on ${serial ?? "the phone"}`;
+  const names = chosen.map(({ device }) => (device === "new" || device.startsWith("saved:") ? "a new browser that is closed again" : device));
+  return `on ${names.join(" and ")}`;
 }
 
 /** The tools that run a helper for this scope. */
@@ -860,7 +874,7 @@ async function formatResult(
       };
       if (runResult.completed) {
         return text(
-          `Ran macro "${runResult.macroName}" on ${runResult.serial ?? "the device"} (${runResult.stepsRun} of ${runResult.totalSteps} steps).`,
+          `Ran macro "${runResult.macroName}" ${ranOn(input, runResult.serial)} (${runResult.stepsRun} of ${runResult.totalSteps} steps).`,
         );
       }
       const failed = runResult.failedStep;

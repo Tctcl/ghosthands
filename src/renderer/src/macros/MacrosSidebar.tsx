@@ -29,6 +29,8 @@ import {
   macroSchemaProblem,
   macroStepCountText,
   macroStepDevice,
+  blankLabel,
+  chosenPlaces,
   missingBlanks,
   panelStepInstruction,
   findMacro,
@@ -282,11 +284,17 @@ function RunPromptCard({
 }) {
   const missing = missingBlanks(prompt.plan.blanks, prompt.params);
   const choiceSlots = prompt.plan.slots.filter((slot) => slot.needsChoice);
+  const places = chosenPlaces(prompt.plan);
   return (
-    <div className="mac-run-prompt" role="group" aria-label={`Run ${macro.name}`}>
-      <div className="mac-run-prompt-head">
-        <strong>Run {macro.name}</strong>
-      </div>
+    <form
+      className="mac-run-prompt"
+      aria-label={`Run ${macro.name}`}
+      onSubmit={(event) => {
+        event.preventDefault();
+        onSubmit();
+      }}
+    >
+      {places !== "" && <p className="mac-run-prompt-head">Runs in {places}</p>}
       {choiceSlots.map((slotPlan) => (
         <label key={slotPlan.slot.id} className="mac-field">
           <span>
@@ -310,37 +318,30 @@ function RunPromptCard({
           </select>
         </label>
       ))}
-      {prompt.plan.blanks.length > 0 && (
-        <p className="mac-field-hint">Blanks are asked for here and are not saved.</p>
-      )}
-      {prompt.plan.blanks.map((name) => (
+      {prompt.plan.blanks.map((name, index) => (
         <label key={name} className="mac-field">
-          <span>{name}</span>
+          <span>{blankLabel(name)}</span>
           <input
             className="input"
+            autoFocus={index === 0}
             type={isPasswordLikeName(name) ? "password" : "text"}
             autoComplete="off"
             spellCheck={false}
-            placeholder="Needed for this run"
             value={prompt.params[name] ?? ""}
             onChange={(event) => onParam(name, event.target.value)}
           />
         </label>
       ))}
-      {missing.length > 0 && (
-        <p className="mac-field-hint">
-          Fill in {missing.length === 1 ? missing[0] : `${missing.length} blanks`} to run.
-        </p>
-      )}
+      {prompt.plan.blanks.length > 0 && <p className="mac-field-hint">Used for this run only, never saved.</p>}
       <div className="mac-actions">
-        <button type="button" className="btn sm active" disabled={missing.length > 0} onClick={onSubmit}>
+        <button type="submit" className="btn sm primary" disabled={missing.length > 0}>
           Run
         </button>
         <button type="button" className="btn sm" onClick={onCancel}>
           Cancel
         </button>
       </div>
-    </div>
+    </form>
   );
 }
 
@@ -1735,7 +1736,7 @@ export function MacrosSidebar({
             </button>
           )}
         </div>
-        {renderRunControls(macro)}
+        {(prompt === undefined || active) && renderRunControls(macro)}
         {prompt !== undefined && renderPrompt(macro, prompt)}
       </li>
     );

@@ -1960,7 +1960,7 @@ export class AgentHub {
       const after = trail.isRecording() ? await field() : before;
       const known = sameField(before, after);
       trail.pushUserText({
-        device: this.phoneDevice(serial, display),
+        device: this.phoneDevice(serial, display, before?.node.packageName),
         text: piece.text,
         known,
         ...(known && before !== undefined ? { field: nodeName(before.node), ...(before.password ? { secret: true } : {}) } : {}),
@@ -2020,12 +2020,12 @@ export class AgentHub {
             trail.leaveOut(device, KEYBOARD_NOTE);
             return;
           }
-          trail.record({ type: "tap", device, source: "user", position, ...(found?.target === undefined ? {} : { target: found.target }) });
+          trail.record({ type: "tap", device: { ...device, scope: found?.packageName }, source: "user", position, ...(found?.target === undefined ? {} : { target: found.target }) });
         } else {
           const from = normalizedFromPoint(gesture.start, size);
           const to = normalizedFromPoint(point, size);
           const found = screen === undefined ? undefined : phoneTargetAt(screen.nodes, screen.size, from);
-          trail.record({ type: "swipe", device, source: "user", from, to, durationMs, ...(found?.target === undefined ? {} : { target: found.target }) });
+          trail.record({ type: "swipe", device: { ...device, scope: found?.packageName }, source: "user", from, to, durationMs, ...(found?.target === undefined ? {} : { target: found.target }) });
         }
       });
       return;

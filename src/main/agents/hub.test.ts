@@ -1536,7 +1536,7 @@ describe("AgentHub macro trail", () => {
     for (const letter of "hunter2") hub.recordUserScreenInput("SERIAL1", { kind: "text", text: letter }, "main");
     await hub.settleUserInput();
     const stopped = trail.stopRecording();
-    expect(stopped.draft?.steps).toEqual([{ kind: "type", text: "{{password}}" }]);
+    expect(stopped.draft?.steps).toEqual([{ kind: "launch_app", package: "com.example" }, { kind: "type", text: "{{password}}" }]);
   });
 
   it("puts fast typing together and has all of it when the recording stops", async () => {
@@ -1546,7 +1546,7 @@ describe("AgentHub macro trail", () => {
     trail.startRecording();
     for (const letter of "pizza") hub.recordUserScreenInput("SERIAL1", { kind: "text", text: letter }, "main");
     await hub.settleUserInput();
-    expect(trail.stopRecording().draft?.steps).toEqual([{ kind: "type", text: "pizza" }]);
+    expect(trail.stopRecording().draft?.steps).toEqual([{ kind: "launch_app", package: "com.example" }, { kind: "type", text: "pizza" }]);
   });
 
   it("leaves out taps on the phone's own keyboard", async () => {

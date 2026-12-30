@@ -76,6 +76,11 @@ export class BrowserDriver implements Driver {
     return this.running.get(target)?.browser.own;
   }
 
+  /** The full address of the page in front. */
+  address(target: string): string | undefined {
+    return this.running.get(target)?.session?.address();
+  }
+
   /** Told once when the browser or tab is gone. */
   onGone(target: string, listener: () => void): void {
     this.running.get(target)?.browser.cdp.onClose(listener);

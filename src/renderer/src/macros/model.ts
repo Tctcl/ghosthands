@@ -305,8 +305,24 @@ export function resolveRunChoices(
 
 /** Whether a blank name looks like a password or another secret, so the field hides its text. */
 export function isPasswordLikeName(name: string): boolean {
-  return /(pass(word|phrase|code)?|pwd|pin|secret|token|api[-_ ]?key|apikey|cvv|cvc|one[-_ ]?time|otp)/i.test(name) ||
-    /(^|[_-])code($|[_-])/i.test(name);
+  return (
+    /pass(word|phrase|code|wort)|pwd|secret|token|api[-_ ]?key|one[-_ ]?time/i.test(name) || /(^|[_-])(pass|pin|code|cvv|cvc|otp)\d*($|[_-])/i.test(name)
+  );
+}
+
+/** A blank's name in words: text_input becomes "Text input". */
+export function blankLabel(name: string): string {
+  const words = name.replace(/[_-]+/g, " ").trim();
+  return words === "" ? name : words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+/** Where a run goes when the user has nothing to pick, such as "Pixel 7 Pro and shop.example". */
+export function chosenPlaces(plan: MacroRunPlan): string {
+  const names = plan.slots.flatMap(({ choice, candidates }) => {
+    const label = candidates.find(({ device }) => device === choice?.device)?.label;
+    return label === undefined ? [] : [label];
+  });
+  return names.join(" and ");
 }
 
 /** The blanks that still need a value before a run can start. */

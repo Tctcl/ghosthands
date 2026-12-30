@@ -81,6 +81,10 @@ export class BrowserTabs implements Session {
     return tab === undefined ? undefined : siteOf(tab.session.address());
   }
 
+  address(): string | undefined {
+    return this.tabs.get(this.front)?.session.address();
+  }
+
   /** The protocol session of the tab in front, for recording its picture in a test take. */
   takeSession(): string {
     return this.current().session.takeSession();

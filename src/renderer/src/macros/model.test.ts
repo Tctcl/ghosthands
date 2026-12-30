@@ -8,6 +8,8 @@ import {
   failedStepIndex,
   filterMacros,
   groupMacros,
+  blankLabel,
+  chosenPlaces,
   isPasswordLikeName,
   lastMacroRun,
   macroDeviceInfo,
@@ -362,7 +364,20 @@ describe("planning a macro run", () => {
     expect(isPasswordLikeName("pin")).toBe(true);
     expect(isPasswordLikeName("login_code")).toBe(true);
     expect(isPasswordLikeName("name")).toBe(false);
+    expect(isPasswordLikeName("shipping_address")).toBe(false);
+    expect(isPasswordLikeName("passenger")).toBe(false);
+    expect(isPasswordLikeName("password2")).toBe(true);
     expect(isPasswordLikeName("city")).toBe(false);
+  });
+
+  it("names blanks and the place of a run in words", () => {
+    expect(blankLabel("text_input")).toBe("Text input");
+    expect(blankLabel("name")).toBe("Name");
+    const slot = { id: "browser", kind: "browser" } as const;
+    const candidates = [{ device: "browser-1", label: "shop.example" }, { device: "new", label: "Empty browser" }];
+    const plan = { slots: [{ slot, candidates, choice: { slot: "browser", device: "browser-1" }, needsChoice: false }], blanks: [], needsPrompt: false };
+    expect(chosenPlaces(plan)).toBe("shop.example");
+    expect(chosenPlaces({ ...plan, slots: [{ slot, candidates, needsChoice: true }] })).toBe("");
   });
 
   it("returns a plain error when a needed choice is missing", () => {

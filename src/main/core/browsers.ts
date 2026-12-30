@@ -121,6 +121,8 @@ export class Browsers {
   private readonly lastPress = new Map<string, LastPress>();
   private readonly macroHolds = new Map<string, MacroHold>();
   private readonly interruptedMacros = new Set<string>();
+  /** The page an agent's step was done on. After the step it can be another one. */
+  private readonly placeBefore = new Map<string, string>();
   private readonly typingRuns = new Map<string, FocusProbe>();
   private trail: MacroTrail | undefined;
   private writtenHelpers: (() => ScopedHelperService | undefined) | undefined;
@@ -489,6 +491,7 @@ export class Browsers {
     this.queues.delete(id);
     this.lastPress.delete(id);
     this.typingRuns.delete(id);
+    this.placeBefore.delete(id);
     this.macroHolds.delete(id);
     for (const key of this.macroSessions.keys()) if (key.endsWith(`\u0000${id}`)) this.macroSessions.delete(key);
     for (const key of this.interruptedMacros) if (key.endsWith(`\u0000${id}`)) this.interruptedMacros.delete(key);
@@ -645,7 +648,13 @@ export class Browsers {
 
   private trailDevice(id: string): TrailDevice {
     const site = this.owners.get(id)?.browser.site;
-    return { kind: KIND, id, ...(site === undefined ? {} : { scope: site }) };
+    const place = this.addressOf(id);
+    return { kind: KIND, id, ...(site === undefined ? {} : { scope: site }), ...(place === undefined ? {} : { place }) };
+  }
+
+  private addressOf(id: string): string | undefined {
+    // Tests use smaller drivers.
+    return typeof this.deps.driver.address === "function" ? this.deps.driver.address(id) : undefined;
   }
 
   private async withTimer<T>(work: Promise<T> | undefined, ms: number): Promise<{ readonly kind: "ok"; readonly value: T | undefined } | { readonly kind: "slow" } | { readonly kind: "error" }> {
@@ -872,6 +881,7 @@ export class Browsers {
       kind: KIND,
       device: context.target.id,
       ...(context.step.scope === undefined ? {} : { scope: context.step.scope }),
+      place: this.placeBefore.get(context.target.id),
       source: "agent",
       agentId: context.agent.id,
       action: context.action,
@@ -933,6 +943,9 @@ export class Browsers {
   }
 
   private draw({ agent, target, action, step }: StepContext): void {
+    const place = this.addressOf(target.id);
+    if (place === undefined) this.placeBefore.delete(target.id);
+    else this.placeBefore.set(target.id, place);
     const session = this.sessionOf(agent.id, target.id);
     if (session === undefined) return;
     const label = labelOf(action);
