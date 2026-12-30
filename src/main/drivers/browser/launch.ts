@@ -69,8 +69,9 @@ function candidates({ platform, programFolders }: BrowserPlaces): string[] {
 export const VIEW = { width: 1280, height: 800 } as const;
 
 /** Web security, the sandbox and CSP stay as the browser ships them. */
-export function browserArgs(profile: string, gatePort: number): string[] {
+export function browserArgs(profile: string, gatePort: number, userAgent?: string): string[] {
   return [
+    ...(userAgent === undefined ? [] : [`--user-agent=${userAgent}`]),
     // Only the process that started the browser can use the pipe. A port would let any local program in.
     "--remote-debugging-pipe",
     `--user-data-dir=${profile}`,
@@ -93,6 +94,19 @@ export function browserArgs(profile: string, gatePort: number): string[] {
   ];
 }
 
+/**
+ * What the browser would say with a window of its own. Without one it calls itself "HeadlessChrome", and some websites
+ * then show an error instead of the page. The user watches it in Ghosthands, so the name of the real browser is right.
+ */
+export function plainUserAgent({ product, userAgent }: { readonly product: string; readonly userAgent: string }): string {
+  const major = /\/(\d+)/.exec(product)?.[1];
+  const plain = userAgent.replaceAll("Headless", "");
+  // The browser was updated since its name was kept.
+  return major === undefined ? plain : plain.replace(/\b(Chrome|Edg)\/\d+/g, `$1/${major}`);
+}
+/** By the path of the browser. Known after its first start. */
+const userAgents = new Map<string, string>();
+
 const START_MS = 20_000;
 const STOP_MS = 4_000;
 
@@ -108,13 +122,13 @@ export async function removeOldProfiles(folder: string): Promise<void> {
 }
 
 /** Starts a browser with an empty profile of its own, which is deleted when it closes, or with the one in `kept`, which stays. */
-export async function launchBrowser(path: string, profiles: string, allowance: TestAllowance = {}, kept?: string, downloadsTo?: string): Promise<RunningBrowser> {
+export async function launchBrowser(path: string, profiles: string, allowance: TestAllowance = {}, kept?: string, downloadsTo?: string, again = false): Promise<RunningBrowser> {
   mkdirSync(kept ?? profiles, { recursive: true });
   const profile = kept ?? mkdtempSync(join(profiles, "profile-"));
   // Next to the profile, so what a crash leaves there is removed with the old profiles.
   const arriving = downloadsTo === undefined ? undefined : mkdtempSync(join((mkdirSync(profiles, { recursive: true }), profiles), "profile-files-"));
   const gate = await Gate.open(allowance);
-  const child = spawn(path, browserArgs(profile, gate.port), { stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"], windowsHide: true });
+  const child = spawn(path, browserArgs(profile, gate.port, userAgents.get(path)), { stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"], windowsHide: true });
   const exited = new Promise<void>((resolve) => {
     child.once("exit", () => resolve());
     child.once("error", () => resolve());
@@ -145,13 +159,17 @@ export async function launchBrowser(path: string, profiles: string, allowance: T
     },
   };
   const started = await Promise.race([
-    cdp.send("Browser.getVersion").then(
-      () => true,
-      () => false,
-    ),
-    within(START_MS).then(() => false),
+    cdp.send<{ readonly product: string; readonly userAgent: string }>("Browser.getVersion").catch(() => undefined),
+    within(START_MS).then(() => undefined),
   ]);
-  if (started) return browser;
+  if (started !== undefined) {
+    const wanted = plainUserAgent(started);
+    if (wanted === started.userAgent || again) return browser;
+    // Only the browser knows its name, and it takes another one only at its start. So the first one starts twice.
+    userAgents.set(path, wanted);
+    await browser.close();
+    return launchBrowser(path, profiles, allowance, kept, downloadsTo, true);
+  }
   await browser.close();
   throw new Error("The browser didn't start. Update Chrome or Edge, or set GHOSTHANDS_BROWSER_PATH to another one.");
 }

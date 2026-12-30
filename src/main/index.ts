@@ -625,6 +625,9 @@ const core = createCore({
     browsers: (event) => {
       if (mainWindow !== undefined && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.browsersEvent, event);
     },
+    apps: (event) => {
+      if (mainWindow !== undefined && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.appsEvent, event);
+    },
     clipboard: { read: () => clipboard.readText(), write: (text) => clipboard.writeText(text) },
     copyText: (text) => {
       clipboard.writeText(text).catch((error: unknown) => logError("window", "Could not write the PC clipboard:", error));
@@ -632,7 +635,7 @@ const core = createCore({
   },
 });
 const {
-  actionLogFile, appNames, browsers, camera, cameraPictures, combinedCamera, control, detectAudioPlan, dualCamera, evidenceStore,
+  actionLogFile, appNames, browsers, camera, cameraPictures, combinedCamera, control, desktops, detectAudioPlan, dualCamera, evidenceStore,
   filesService, gameStore, helperStore, hub, identityResolver, knowledgeDir, knowledgeStore, lastingPhoneId, looksStore,
   mediaRelay, obsHttp, openNamedTokens, openObsKeys, openTokens, phoneAudioControl, phoneMicService, phoneSpeakerService,
   devicePinStore, recognition, rememberWifiDevice, rescueService, runAdb, scheduler, scheduleStore, screens, settingsStore,
@@ -949,6 +952,7 @@ function followScreenWindow(contents: WebContents): void {
   const forget = (): void => {
     for (const { serial, display } of screens.shown.forget(id)) screens.stop(serial, display);
     browsers?.forgetWindow(id);
+    desktops?.forgetWindow(id);
   };
   contents.on("did-start-navigation", (details) => {
     if (details.isMainFrame && !details.isSameDocument) forget();
@@ -1038,6 +1042,22 @@ ipcMain.handle(IPC.browserWatch, (event, rawId: unknown, shows: unknown) => {
 ipcMain.handle(IPC.browserClose, async (event, rawId: unknown) => {
   const id = browserIdSchema.safeParse(rawId);
   if (isTrusted(event) && id.success) await browsers?.end(id.data);
+});
+
+const appIdSchema = z.string().regex(/^app-\d{1,5}$/);
+
+ipcMain.handle(IPC.appsList, (event) => (isTrusted(event) ? (desktops?.list() ?? []) : []));
+
+ipcMain.handle(IPC.appWatch, (event, rawId: unknown, shows: unknown) => {
+  const id = appIdSchema.safeParse(rawId);
+  if (!isTrusted(event) || !id.success || typeof shows !== "boolean") return;
+  followScreenWindow(event.sender);
+  desktops?.watch(event.sender.id, id.data, shows);
+});
+
+ipcMain.handle(IPC.appClose, async (event, rawId: unknown) => {
+  const id = appIdSchema.safeParse(rawId);
+  if (isTrusted(event) && id.success) await desktops?.end(id.data);
 });
 
 ipcMain.on(IPC.browserInput, (event, rawId: unknown, rawInput: unknown) => {

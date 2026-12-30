@@ -1,3 +1,4 @@
+import type { AppsEvent, OpenApp } from "./desktops.js";
 import type { BrowserInput, BrowsersEvent, ExtensionFolder, OpenBrowser, OwnBrowsersCode, OwnBrowsersState, SavedSession } from "./browsers.js";
 import type { RecognitionPart, RecognitionState } from "./recognition.js";
 import type { HelperChoice, HelperChoiceResult, WrittenHelper } from "./written-helpers.js";
@@ -466,6 +467,13 @@ export interface GhosthandsApi {
   browserWatch(id: string, shows: boolean): Promise<void>;
   /** Closes a browser and deletes everything in it. */
   browserClose(id: string): Promise<void>;
+  /** The apps on this computer that agents use. */
+  appsList(): Promise<OpenApp[]>;
+  /** Tells that this window shows an app's panel, or doesn't any more. Pictures only come while it does. */
+  appWatch(id: string, shows: boolean): Promise<void>;
+  /** Ends an agent's use of an app. The app stays open. */
+  appClose(id: string): Promise<void>;
+  onAppsEvent(listener: (event: AppsEvent) => void): () => void;
   /** Saved browser sessions and whether saved sessions are available on this PC. */
   browserSessions(): Promise<BrowserSessionsResult>;
   /** Deletes a saved browser session with everything that is signed in there. Only the user does this. */
@@ -827,6 +835,10 @@ export const IPC = {
   browserInput: "browsers:input",
   browserKeep: "browsers:keep",
   browsersEvent: "browsers:event",
+  appsList: "apps:list",
+  appWatch: "apps:watch",
+  appClose: "apps:close",
+  appsEvent: "apps:event",
   ownBrowsersState: "own-browsers:state",
   ownBrowsersCode: "own-browsers:code",
   ownBrowsersEndCode: "own-browsers:end-code",

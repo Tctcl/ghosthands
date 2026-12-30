@@ -6,6 +6,7 @@ import { closedApp, parseDesktopKey } from "../drivers/desktop/apps.js";
 import { DesktopDriver } from "../drivers/desktop/driver.js";
 import { DesktopHelper, type DesktopNode, type DesktopWindow } from "../drivers/desktop/helper.js";
 import { Desktops } from "./desktops.js";
+import type { AppsEvent } from "../../shared/desktops.js";
 
 const NOTES = "C:\\Apps\\notes.exe";
 const window = (change: Partial<DesktopWindow> = {}): DesktopWindow => ({
@@ -74,6 +75,7 @@ function setup(answers: { app?: "allow" | "deny" | "pending"; click?: "allow" | 
   const asked: string[] = [];
   const clicks: string[] = [];
   const log: string[] = [];
+  const events: AppsEvent[] = [];
   let time = 0;
   const desktops = new Desktops({
     driver: new DesktopDriver(() => fake.helper, () => ({ exe: "C:\\Ghosthands.exe", pids: new Set([1]) })),
@@ -92,12 +94,14 @@ function setup(answers: { app?: "allow" | "deny" | "pending"; click?: "allow" | 
       noteDesktop: () => undefined,
     },
     appendLog: (line) => void log.push(line),
+    emit: (event) => void events.push(event),
+    showMs: 5,
     drawMs: 0,
     holdMs: 50,
     now: () => time,
   });
   running = desktops;
-  return { fake, desktops, asked, clicks, log, pass: (ms: number) => void (time += ms) };
+  return { fake, desktops, asked, clicks, log, events, pass: (ms: number) => void (time += ms) };
 }
 const agent = (name: string): AgentSession => Object.assign(createSession(name), { nickname: name });
 
@@ -120,11 +124,44 @@ describe("Desktops", () => {
     expect(log.join()).not.toContain("Milk");
   });
 
+  it("gives an app a panel once an agent may see it, with pictures only while it is shown", async () => {
+    const { fake, desktops, events } = setup();
+    const kinds = (): string[] => events.map(({ kind }) => kind);
+    const anna = agent("anna");
+    await desktops.apps(anna);
+    expect(events).toEqual([]);
+    await desktops.look(anna, "app-1");
+    expect(events).toEqual([{ kind: "open", app: { id: "app-1", name: "notes", title: "Notes", agentName: "anna", slot: anna.slot } }]);
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    expect(kinds()).toEqual(["open"]);
+    desktops.watch(1, "app-1", true);
+    await vi.waitFor(() => expect(kinds()).toContain("picture"));
+    desktops.forgetWindow(1);
+    fake.windows = [window({ title: "Notes *" })];
+    await vi.waitFor(() => expect(desktops.list()[0]?.title).toBe("Notes *"));
+    fake.windows = [];
+    await vi.waitFor(() => expect(kinds().at(-1)).toBe("closed"));
+    expect(desktops.list()).toEqual([]);
+  });
+
+  it("lets go of an app when the user closes its panel, and leaves the app open", async () => {
+    const { fake, desktops, events } = setup();
+    const anna = agent("anna");
+    await desktops.apps(anna);
+    const seen = await desktops.look(anna, "app-1");
+    await desktops.end("app-1");
+    expect(events.at(-1)).toEqual({ kind: "closed", id: "app-1" });
+    expect((await desktops.act(anna, "app-1", seen.stateId, [{ do: "click", element: 2 }])).steps[0]?.outcome).not.toBe("done");
+    expect(fake.did.filter((step) => step !== "release")).toEqual([]);
+    expect(fake.windows).toHaveLength(1);
+  });
+
   it("shows and sends nothing without permission", async () => {
-    const { fake, desktops } = setup({ app: "deny" });
+    const { fake, desktops, events } = setup({ app: "deny" });
     const anna = agent("anna");
     await desktops.apps(anna);
     await expect(desktops.look(anna, "app-1")).rejects.toThrow("allow");
+    expect(events).toEqual([]);
     expect(fake.did.filter((step) => step !== "release")).toEqual([]);
   });
 

@@ -88,6 +88,7 @@ import type { HelperRoom } from "../helpers/locked-room.js";
 import type { TextProcess } from "../recognition/text-reader.js";
 import type { Config } from "../config.js";
 import type { BrowsersEvent, OwnBrowsersState } from "../../shared/browsers.js";
+import type { AppsEvent } from "../../shared/desktops.js";
 import { BrowserDriver } from "../drivers/browser/driver.js";
 import { findBrowser, launchBrowser, removeOldProfiles } from "../drivers/browser/launch.js";
 import { ExtensionLink } from "../extension/link.js";
@@ -114,6 +115,7 @@ export interface CorePane {
   audio(event: AudioStateEvent): void;
   agents(event: AgentsEvent): void;
   browsers(event: BrowsersEvent): void;
+  apps(event: AppsEvent): void;
   /** One of the user's own browsers was paired, connected or left. */
   ownBrowsers(state: OwnBrowsersState): void;
   /** Puts text the user copied on a phone on the PC's clipboard. */
@@ -932,6 +934,7 @@ export function createCore(deps: CoreDeps) {
         mkdirSync(logDir, { recursive: true });
         appendFileSync(logFile, `${line}\n`, "utf8");
       },
+      emit: (event) => pane.apps(event),
     });
   }
 
@@ -1043,7 +1046,7 @@ export function createCore(deps: CoreDeps) {
     settings: () => appSettings, applySettings,
     adbPath: () => adbPath, adbSourceLabel, refreshAdbPath,
     ownBrowsers: { state: ownBrowsersState, code: () => openExtension()?.pairing.newCode(), endCode: () => extension?.pairing.endCode(), forget: (id: string) => extension?.link.forget(id) },
-    actionLogFile, appNames, browsers, camera, cameraPictures, combinedCamera, control, detectAudioPlan, devicePinStore, dualCamera,
+    actionLogFile, appNames, browsers, camera, cameraPictures, combinedCamera, control, desktops, detectAudioPlan, devicePinStore, dualCamera,
     evidenceStore, filesService, gameStore, helperStore, hub, identityResolver, knowledgeDir, knowledgeStore, lastingPhoneId,
     looksStore, mediaRelay, obsHttp, openNamedTokens, openObsKeys, openTokens, phoneAudioControl, phoneMicService,
     phoneSpeakerService, recognition, rememberWifiDevice, rescueService, runAdb, scheduler, scheduleStore, screens,

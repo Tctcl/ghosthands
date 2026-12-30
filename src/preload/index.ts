@@ -93,6 +93,7 @@ import type {
 import type { BroadcastInput, BroadcastOutcome, BroadcastTarget, ScreenEvent, ScreenQuality } from "../shared/screen.js";
 import type { WifiDevice } from "../shared/wifi.js";
 import type { AppSettings } from "../shared/settings.js";
+import type { AppsEvent, OpenApp } from "../shared/desktops.js";
 import type { EarlyControlsStatus, RestartAppResult } from "../shared/early.js";
 import type { RecordingResult, RecordingStartResult } from "../shared/recordings.js";
 import type {
@@ -332,6 +333,14 @@ const api: GhosthandsApi = {
     await ipcRenderer.invoke(IPC.browserKeep, id, kept);
   },
   onBrowsersEvent: (listener) => subscribe<BrowsersEvent>(IPC.browsersEvent, listener),
+  appsList: async () => (await ipcRenderer.invoke(IPC.appsList)) as OpenApp[],
+  appWatch: async (id, shows) => {
+    await ipcRenderer.invoke(IPC.appWatch, id, shows);
+  },
+  appClose: async (id) => {
+    await ipcRenderer.invoke(IPC.appClose, id);
+  },
+  onAppsEvent: (listener) => subscribe<AppsEvent>(IPC.appsEvent, listener),
 
   settingsGet: async () => (await ipcRenderer.invoke(IPC.settingsGet)) as AppSettings,
   settingsSet: async (settings) => (await ipcRenderer.invoke(IPC.settingsSet, settings)) as SettingsUpdateResult,

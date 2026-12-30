@@ -451,6 +451,27 @@ fn build_node(
     Value::Object(object)
 }
 
+/// Rows of classic Windows lists have no id of their own, so they get one from their place in the parent.
+fn place_key(parent: Option<&str>, index: usize) -> String {
+    format!("{}/{index}", parent.unwrap_or(""))
+}
+
+fn is_place_key(key: &str) -> bool {
+    key.contains('/')
+}
+
+/// Whether `found` is `element`. Without an id, the same kind, name and place count as the same.
+fn is_same(found: &IUIAutomationElement, element: &IUIAutomationElement, wanted: &str) -> bool {
+    if !is_place_key(wanted) {
+        return runtime_key_property(found, false) == wanted;
+    }
+    let (a, b) = (element_rect(found, false), element_rect(element, false));
+    runtime_key_property(found, false).is_empty()
+        && (a.left, a.top, a.right, a.bottom) == (b.left, b.top, b.right, b.bottom)
+        && element_control_type(found, false) == element_control_type(element, false)
+        && element_name(found, false) == element_name(element, false)
+}
+
 unsafe fn cached_children(element: &IUIAutomationElement) -> Vec<IUIAutomationElement> {
     let mut list = Vec::new();
     if let Ok(array) = element.GetCachedChildren() {
@@ -486,13 +507,16 @@ fn run_tree(
             .map_err(|_| Failure::gone())?;
         let mut nodes = Vec::with_capacity(max.min(256));
         let mut cut = false;
-        let mut stack: Vec<(IUIAutomationElement, Option<String>)> = vec![(root, None)];
-        while let Some((element, parent_key)) = stack.pop() {
+        let mut stack: Vec<(IUIAutomationElement, Option<String>, usize)> = vec![(root, None, 0)];
+        while let Some((element, parent_key, index)) = stack.pop() {
             if nodes.len() >= max {
                 cut = true;
                 break;
             }
-            let key = runtime_key_property(&element, true);
+            let mut key = runtime_key_property(&element, true);
+            if key.is_empty() {
+                key = place_key(parent_key.as_deref(), index);
+            }
             let node = build_node(&element, true, key.clone(), parent_key.as_deref(), &frame);
             nodes.push(node);
             known.insert(key.clone(), (element.clone(), parent_key));
@@ -500,9 +524,10 @@ fn run_tree(
             if nodes.len() + stack.len() + children.len() > max {
                 cut = true;
             }
+            let last = children.len();
             children.reverse();
-            for child in children {
-                stack.push((child, Some(key.clone())));
+            for (back, child) in children.into_iter().enumerate() {
+                stack.push((child, Some(key.clone()), last - 1 - back));
             }
         }
         Ok(json!({ "nodes": nodes, "cut": cut }))
@@ -557,9 +582,22 @@ fn run_check(
         // is checked below, at the place where it would be used.
         let (element, parent_key) = known
             .get(wanted)
-            .filter(|(element, _)| runtime_key_property(element, false) == wanted)
+            .filter(|(element, _)| {
+                // A row that is gone has no kind any more, and the app checks its name.
+                if is_place_key(wanted) {
+                    element.CurrentControlType().is_ok_and(|kind| kind.0 != 0)
+                } else {
+                    runtime_key_property(element, false) == wanted
+                }
+            })
             .cloned()
-            .or_else(|| find_fresh(&walker, &root, wanted))
+            .or_else(|| {
+                if is_place_key(wanted) {
+                    None
+                } else {
+                    find_fresh(&walker, &root, wanted)
+                }
+            })
             .ok_or_else(|| Failure::new("changed", "The element is no longer there."))?;
         let mut cached = false;
         let mut node = build_node(
@@ -624,15 +662,14 @@ fn run_check(
         let mut reachable = false;
         if window_root {
             if let Ok(hit) = automation.ElementFromPoint(point) {
-                let hit_key = runtime_key_property(&hit, false);
-                if hit_key == wanted {
+                if is_same(&hit, &element, wanted) {
                     reachable = true;
                 } else {
                     let mut current = hit;
                     for _ in 0..128 {
                         match walker.GetParentElement(&current) {
                             Ok(parent) => {
-                                if runtime_key_property(&parent, false) == wanted {
+                                if is_same(&parent, &element, wanted) {
                                     reachable = true;
                                     break;
                                 }

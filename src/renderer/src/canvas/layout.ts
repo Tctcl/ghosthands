@@ -1,4 +1,4 @@
-import type { ScreenRef } from "./screens";
+import { isSessionScreenRef, type ScreenRef } from "./screens";
 
 /** Grid size in cells for one room canvas. */
 export interface GridSize {
@@ -72,7 +72,11 @@ export function preferredPanelSize(screen: ScreenRef): { readonly w: number; rea
     case "dual-back-cam":
       return { w: 1, h: 2 };
     case "switch":
+    case "browser":
+    case "app":
       return { w: 2, h: 2 };
+    case "own-browser":
+      return { w: 1, h: 1 };
   }
 }
 
@@ -606,7 +610,7 @@ export function parseRoomLayout(raw: string | null | undefined): RoomLayout {
 }
 
 export function serializeRoomLayout(layout: RoomLayout): string {
-  return JSON.stringify(layout);
+  return JSON.stringify({ ...layout, panels: layout.panels.filter((panel) => !isSessionScreenRef(panel.screen)) });
 }
 
 export function roomStorageKey(roomId: string): string {

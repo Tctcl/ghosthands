@@ -577,6 +577,21 @@ fn helper_sees_and_uses_its_own_window() {
                 .is_some_and(|p| p.contains(&json!("invoke")))
     }));
 
+    // No two elements share a key, list rows included, and each can be found again by it.
+    let keys: std::collections::HashSet<&str> =
+        nodes.iter().map(|n| n["key"].as_str().unwrap()).collect();
+    assert_eq!(
+        keys.len(),
+        nodes.len(),
+        "every element has a key of its own"
+    );
+    assert!(!keys.contains(""));
+    let row_key = find_key(nodes, "listitem", "First item");
+    let row = client.ok(json!({
+        "do": "check", "window": first_window, "pid": pid, "key": row_key
+    }));
+    assert_eq!(row["name"], json!("First item"));
+
     let limited = client.ok(json!({ "do": "tree", "window": first_window, "pid": pid, "max": 2 }));
     assert_eq!(limited["nodes"].as_array().unwrap().len(), 2);
     assert_eq!(limited["cut"], json!(true));
@@ -711,6 +726,12 @@ fn helper_sees_and_uses_its_own_window() {
                 CLICKS.load(Ordering::SeqCst) > before,
                 "button click arrived"
             );
+
+            // A list row can be reached too.
+            let row = client.ok(json!({
+                "do": "check", "window": first_window, "pid": pid, "key": row_key
+            }));
+            assert_eq!(row["reachable"], json!(true), "{row}");
 
             // text arrives in the edit.
             let edit_check = client.ok(json!({

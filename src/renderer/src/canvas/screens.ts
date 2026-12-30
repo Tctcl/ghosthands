@@ -1,4 +1,6 @@
+import type { OpenBrowser } from "../../../shared/browsers.js";
 import type { CameraFacing } from "../../../shared/camera.js";
+import type { OpenApp } from "../../../shared/desktops.js";
 import { displayName, isReady, type Device } from "../../../shared/devices.js";
 import type { Room } from "../../../shared/rooms.js";
 import { MAIN_DISPLAY, formatScreenId, parseScreenId, type ScreenInfo } from "../../../shared/screen.js";
@@ -12,12 +14,17 @@ export type ScreenRefKind =
   | "back-cam"
   | "dual-front-cam"
   | "dual-back-cam"
-  | "switch";
+  | "switch"
+  /** A browser an agent uses, or its tab in the user's own browser. */
+  | "browser"
+  | "own-browser"
+  /** An app on this computer that an agent uses. */
+  | "app";
 
 /** One screen the canvas can show as a panel. */
 export interface ScreenRef {
   readonly id: string;
-  /** Android serial, or the Switch console's IPv4 address. */
+  /** Android serial, the Switch console's IPv4 address, or the id of a browser or app, such as "browser-1". */
   readonly deviceKey: string;
   readonly kind: ScreenRefKind;
   readonly title: string;
@@ -106,6 +113,19 @@ export function switchScreenRef(ip: string, name?: string): ScreenRef {
     title,
     subtitle: "handheld",
   };
+}
+
+export function browserScreenRef(browser: Pick<OpenBrowser, "id" | "name" | "own">): ScreenRef {
+  return { id: `${browser.id}#browser`, deviceKey: browser.id, kind: browser.own === undefined ? "browser" : "own-browser", title: browser.name, subtitle: "" };
+}
+
+export function appScreenRef(app: Pick<OpenApp, "id" | "name">): ScreenRef {
+  return { id: `${app.id}#app`, deviceKey: app.id, kind: "app", title: app.name, subtitle: "" };
+}
+
+/** Browsers and apps belong to an agent's session. Their panels come and go with it and are never saved. */
+export function isSessionScreenRef(screen: ScreenRef): boolean {
+  return screen.kind === "browser" || screen.kind === "own-browser" || screen.kind === "app";
 }
 
 /** The Android display id for a display or virtual-display panel. */

@@ -1,5 +1,6 @@
 import type { AgentsState } from "../../shared/agents.js";
 import { HOLD_MS } from "../../shared/control.js";
+import type { AppsEvent, OpenApp } from "../../shared/desktops.js";
 import type { AgentHub } from "../agents/hub.js";
 import type { AgentSession } from "../agents/identity.js";
 import { riskyButton, sendButton } from "../agents/risky.js";
@@ -14,6 +15,9 @@ export interface DesktopsDeps {
   readonly helper: () => DesktopHelper;
   readonly hub: Pick<AgentHub, "assertAgentCanAct" | "hasSession" | "askForDesktop" | "askForDesktopClick" | "noteDesktop">;
   readonly appendLog: (line: string) => void;
+  /** Tells the window which apps agents use, and how they look. */
+  readonly emit?: (event: AppsEvent) => void;
+  readonly showMs?: number;
   readonly drawMs?: number;
   readonly holdMs?: number;
   readonly now?: () => number;
@@ -23,6 +27,8 @@ const KIND = "desktop";
 const COLORS = ["#7cf2c4", "#ffc65c", "#ff8fb8", "#7cc8ff"] as const;
 /** There is one mouse and one keyboard, so another agent waits this long after the last one was done. */
 const IDLE_MS = 60_000;
+/** How often an open panel gets a new picture, and an app that closed is noticed. */
+const SHOW_MS = 400;
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => void setTimeout(resolve, ms));
 
 /** Lets agents use the apps on this computer: permissions, taking turns, the cursor and the log. */
@@ -39,6 +45,10 @@ export class Desktops {
   private paused = false;
   /** Where the cursor was drawn last. */
   private drawn: Place | undefined;
+  /** The apps with a panel, and the windows of Ghosthands that show them. */
+  private readonly panels = new Map<string, { app: OpenApp; readonly watchers: Set<number> }>();
+  private showing: NodeJS.Timeout | undefined;
+  private refreshing = false;
 
   constructor(private readonly deps: DesktopsDeps) {
     this.host = new DriverHost({
@@ -88,7 +98,88 @@ export class Desktops {
     this.used.add(app);
     const result = await this.host.observe(known, { kind: KIND, id: app }, request);
     if (!result.ok) throw new Error(result.message);
+    await this.show(agent, app);
     return result.observation;
+  }
+
+  /** The apps agents use, for the panels. */
+  list(): readonly OpenApp[] {
+    return [...this.panels.values()].map(({ app }) => app);
+  }
+
+  /** A window of Ghosthands shows an app's panel, or doesn't any more. Pictures are only taken while one does. */
+  watch(window: number, id: string, shows: boolean): void {
+    const watchers = this.panels.get(id)?.watchers;
+    if (shows) watchers?.add(window);
+    else watchers?.delete(window);
+    if (shows) void this.refresh();
+  }
+
+  /** The window reloaded, crashed or closed. */
+  forgetWindow(window: number): void {
+    for (const { watchers } of this.panels.values()) watchers.delete(window);
+  }
+
+  /** The user closed the panel: the agent stops there. The app itself stays open. */
+  async end(id: string): Promise<void> {
+    if (!this.panels.has(id)) return;
+    this.hide(id);
+    await this.host.close({ kind: KIND, id });
+  }
+
+  /** Only called once the agent may see the app. */
+  private async show(agent: AgentSession, id: string): Promise<void> {
+    const found = (await this.deps.driver.apps().catch(() => [])).find((other) => other.id === id);
+    if (found === undefined) return;
+    const front = found.windows.find((window) => window.front) ?? found.windows[0];
+    const app: OpenApp = { id, name: appLabel(found.exe), title: (front?.title ?? "").slice(0, 120), agentName: agent.nickname, slot: agent.slot };
+    const panel = this.panels.get(id);
+    if (panel === undefined) {
+      this.panels.set(id, { app, watchers: new Set() });
+      this.deps.emit?.({ kind: "open", app });
+      this.showing ??= setInterval(() => void this.refresh(), this.deps.showMs ?? SHOW_MS);
+      return;
+    }
+    if (panel.app.agentName === app.agentName && panel.app.title === app.title) return;
+    panel.app = app;
+    this.deps.emit?.({ kind: "changed", app });
+  }
+
+  private hide(id: string): void {
+    if (!this.panels.delete(id)) return;
+    this.deps.emit?.({ kind: "closed", id });
+    if (this.panels.size > 0) return;
+    clearInterval(this.showing);
+    this.showing = undefined;
+  }
+
+  private async refresh(): Promise<void> {
+    if (this.refreshing) return;
+    this.refreshing = true;
+    try {
+      const apps = await this.deps.driver.apps();
+      for (const [id, panel] of this.panels) {
+        const windows = apps.find((other) => other.id === id)?.windows;
+        const window = windows?.find(({ front }) => front) ?? windows?.find(({ minimized }) => !minimized) ?? windows?.[0];
+        if (window === undefined) {
+          this.hide(id);
+          continue;
+        }
+        const title = window.title.slice(0, 120);
+        if (title !== panel.app.title) {
+          panel.app = { ...panel.app, title };
+          this.deps.emit?.({ kind: "changed", app: panel.app });
+        }
+        if (panel.watchers.size === 0 || window.minimized) continue;
+        const data = await this.deps.helper().picture(window).catch(() => undefined);
+        // It can be closed, or hidden, while the picture was taken.
+        if (data !== undefined && this.panels.get(id)?.watchers.size) this.deps.emit?.({ kind: "picture", id, data });
+      }
+    } catch {
+      // The helper stopped or is busy. The next round tries again.
+    } finally {
+      this.refreshing = false;
+    }
   }
 
   async act(agent: AgentSession, app: string, state: string, actions: readonly Action[]): Promise<HostActResult> {
@@ -121,6 +212,7 @@ export class Desktops {
         this.pausedAgents.delete(id);
         if (this.turn?.agentId === id) this.turn = undefined;
         void this.host.agentLeft(id);
+        for (const app of this.list()) if (app.agentName === agent.nickname) this.hide(app.id);
         continue;
       }
       const paused = state.connected.some((other) => other.nickname === agent.nickname && other.paused === true);
@@ -137,6 +229,8 @@ export class Desktops {
 
   stop(): void {
     clearTimeout(this.hold);
+    clearInterval(this.showing);
+    this.panels.clear();
     void this.host.closeAll();
     this.listening?.end();
   }
