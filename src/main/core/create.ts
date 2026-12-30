@@ -87,9 +87,12 @@ import { POWER_READING_COMMAND, POWER_TICK_MS, ScreenPowerWatch, parsePowerReadi
 import type { HelperRoom } from "../helpers/locked-room.js";
 import type { TextProcess } from "../recognition/text-reader.js";
 import type { Config } from "../config.js";
-import type { BrowsersEvent } from "../../shared/browsers.js";
+import type { BrowsersEvent, OwnBrowsersState } from "../../shared/browsers.js";
 import { BrowserDriver } from "../drivers/browser/driver.js";
 import { findBrowser, launchBrowser, removeOldProfiles } from "../drivers/browser/launch.js";
+import { ExtensionLink } from "../extension/link.js";
+import { OwnBrowsers } from "../extension/own-browsers.js";
+import { ExtensionPairing } from "../extension/pairing.js";
 import { SavedSessions } from "../drivers/browser/saved.js";
 import { Browsers } from "./browsers.js";
 
@@ -108,6 +111,8 @@ export interface CorePane {
   audio(event: AudioStateEvent): void;
   agents(event: AgentsEvent): void;
   browsers(event: BrowsersEvent): void;
+  /** One of the user's own browsers was paired, connected or left. */
+  ownBrowsers(state: OwnBrowsersState): void;
   /** Puts text the user copied on a phone on the PC's clipboard. */
   copyText(text: string): void;
   /** The PC's clipboard, for the user's own Ctrl+C and Ctrl+V in a browser. Agents never get to it. */
@@ -864,6 +869,34 @@ export function createCore(deps: CoreDeps) {
   }
 
   /** Saves settings the user changed and uses them at once. */
+  let extension: { readonly pairing: ExtensionPairing; readonly link: ExtensionLink } | undefined;
+  const ownBrowsers = new OwnBrowsers(() => extension?.link.list() ?? []);
+
+  /** The user's own browsers. Opened late, because its secrets need the system's encryption. */
+  function openExtension(): typeof extension {
+    if (!config.browser.enabled) return undefined;
+    if (extension !== undefined) return extension;
+    const file = join(dataDir, "paired-browsers.json");
+    const pairing = new ExtensionPairing(
+      {
+        read: () => (existsSync(file) ? readFileSync(file) : undefined),
+        write: (data, mode) => {
+          mkdirSync(dataDir, { recursive: true });
+          writeFileSync(file, data, { mode });
+        },
+      },
+      deps.tokenCipher(),
+    );
+    extension = { pairing, link: new ExtensionLink(pairing, config.mcpPort, () => pane.ownBrowsers(ownBrowsersState())) };
+    return extension;
+  }
+
+  function ownBrowsersState(): OwnBrowsersState {
+    const open = openExtension();
+    if (open === undefined) return { enabled: false, browsers: [] };
+    const connected = new Map(open.link.list().map((browser) => [browser.id, browser.tabs.length]));
+    return { enabled: true, browsers: open.pairing.list().map((browser) => ({ ...browser, connected: connected.has(browser.id), tabs: connected.get(browser.id) ?? 0 })) };
+  }
   const browsers = config.browser.enabled ? createBrowsers() : undefined;
 
   function createBrowsers(): Browsers {
@@ -874,7 +907,9 @@ export function createCore(deps: CoreDeps) {
     return new Browsers({
       saved,
       dataDir,
-      driver: new BrowserDriver(async (session) => {
+      driver: new BrowserDriver(async (start) => {
+        if (start !== undefined && "own" in start) return ownBrowsers.open(start.own, start.handed);
+        const session = start?.saved;
         const path = findBrowser({ platform: process.platform, chosen: config.browser.path, programFolders: config.browser.programFolders });
         if (path === undefined) throw new Error("No Chrome, Edge or Chromium was found. Install one, or set GHOSTHANDS_BROWSER_PATH.");
         await cleaned;
@@ -936,6 +971,7 @@ export function createCore(deps: CoreDeps) {
           agentSessionClosers.delete(session.id);
           hub.closeSession(session);
         },
+        ...(openExtension() === undefined ? {} : { upgrade: (request, socket, head) => openExtension()?.link.upgrade(request, socket, head) }),
         log: (line) => logAdaptive("mcp", line),
       });
       logInfo("mcp", `MCP server listening on 127.0.0.1:${config.mcpPort}.`);
@@ -949,6 +985,7 @@ export function createCore(deps: CoreDeps) {
 
   function stop(): void {
     browsers?.stop();
+    extension?.link.stop();
     wifiReconnector.stop();
     scheduler.stop();
     combinedCamera.stop();
@@ -968,6 +1005,7 @@ export function createCore(deps: CoreDeps) {
     start, listen, stop,
     settings: () => appSettings, applySettings,
     adbPath: () => adbPath, adbSourceLabel, refreshAdbPath,
+    ownBrowsers: { state: ownBrowsersState, code: () => openExtension()?.pairing.newCode(), endCode: () => extension?.pairing.endCode(), forget: (id: string) => extension?.link.forget(id) },
     actionLogFile, appNames, browsers, camera, cameraPictures, combinedCamera, control, detectAudioPlan, devicePinStore, dualCamera,
     evidenceStore, filesService, gameStore, helperStore, hub, identityResolver, knowledgeDir, knowledgeStore, lastingPhoneId,
     looksStore, mediaRelay, obsHttp, openNamedTokens, openObsKeys, openTokens, phoneAudioControl, phoneMicService,

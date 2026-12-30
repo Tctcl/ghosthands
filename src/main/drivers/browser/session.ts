@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { BrowserInput, PageDialog } from "../../../shared/browsers.js";
-import type { Point } from "../../../shared/geometry.js";
+import type { Point, Size } from "../../../shared/geometry.js";
 import { riskyButton, sendButton } from "../../agents/risky.js";
 import type {
   Action,
@@ -381,10 +381,16 @@ export class BrowserSession implements Session {
       }),
     );
     await session.prepareTarget(sessionId);
-    await session.page("Emulation.setDeviceMetricsOverride", { ...VIEW, deviceScaleFactor: 1, mobile: false });
-    // Nothing may wait for a window that nobody sees.
-    await session.page("Page.setInterceptFileChooserDialog", { enabled: true, cancel: true });
+    if (browser.own === undefined) {
+      await session.page("Emulation.setDeviceMetricsOverride", { ...VIEW, deviceScaleFactor: 1, mobile: false });
+      // Nothing may wait for a window that nobody sees.
+      await session.page("Page.setInterceptFileChooserDialog", { enabled: true, cancel: true });
+    }
     return session;
+  }
+
+  private get view(): Size {
+    return this.browser.own?.size() ?? VIEW;
   }
 
   holds(frameId: string): boolean {
@@ -722,7 +728,10 @@ export class BrowserSession implements Session {
       message: String(params["message"] ?? "").slice(0, MAX_MESSAGE),
       ...(kind === "prompt" && typeof suggested === "string" && suggested !== "" ? { suggested: suggested.slice(0, MAX_MESSAGE) } : {}),
     };
-    this.dialog = { ...dialog, sessionId, timer: setTimeout(() => void this.endDialog(false, "timeout").catch(() => undefined), DIALOG_MS) };
+    this.dialog = { ...dialog, sessionId, timer: setTimeout(() => {
+      // In their own browser the user sees the question of a page they use, and it waits for them.
+      if (this.browser.own === undefined || this.lastBy === "agent") void this.endDialog(false, "timeout").catch(() => undefined);
+    }, DIALOG_MS) };
     this.tell({ phase: "opened", dialog });
     if (siteOf(params["url"] as string) !== siteOf(this.main().url)) {
       this.note(`A frame from another site asked something: ${quote(dialog.message)}. It was answered with Cancel.`);
@@ -1102,9 +1111,9 @@ export class BrowserSession implements Session {
         };
       }
       case "scroll": {
-        const at = action.element === undefined ? { x: VIEW.width / 2, y: VIEW.height / 2 } : (await this.reach(state, action.element)).at;
+        const at = action.element === undefined ? { x: this.view.width / 2, y: this.view.height / 2 } : (await this.reach(state, action.element)).at;
         return {
-          step: { ...this.scope(), at, size: VIEW, ...(action.element === undefined ? {} : { element: elementOf(this.seen(state, action.element)) }) },
+          step: { ...this.scope(), at, size: this.view, ...(action.element === undefined ? {} : { element: elementOf(this.seen(state, action.element)) }) },
           send: async (sent) => {
             sent();
             await this.mouse("mouseWheel", at, { deltaX: action.by.x, deltaY: action.by.y });
@@ -1123,7 +1132,7 @@ export class BrowserSession implements Session {
         const around = this.around(state, item.ref);
         const form = action.do === "click" ? await this.clickForm(item, objectId, frame, around) : undefined;
         return {
-          step: { ...this.scope(), at, size: VIEW, element: elementOf(item), around, ...(form === undefined ? {} : { form }) },
+          step: { ...this.scope(), at, size: this.view, element: elementOf(item), around, ...(form === undefined ? {} : { form }) },
           send: async (sent, signal) => {
             sent();
             if (action.do === "select") {
@@ -1173,7 +1182,7 @@ export class BrowserSession implements Session {
     await send("DOM.scrollIntoViewIfNeeded", { backendNodeId: item.node });
     const { quads } = await place();
     if (JSON.stringify(before?.quads) !== JSON.stringify(quads)) this.scrolled = true;
-    const local = quads.map(middleOf).find((point) => point !== undefined);
+    const local = quads.map((quad) => middleOf(quad, this.view)).find((point) => point !== undefined);
     if (local === undefined) throw new Failed("stale", `Number ${ref} isn't visible. Look at the new state.`);
 
     const contextId = await this.world(frame);
@@ -1190,7 +1199,7 @@ export class BrowserSession implements Session {
     });
     if (result.value !== true) throw covered;
     const at = await this.onPage(frame, local, covered);
-    if (at.x < 0 || at.y < 0 || at.x >= VIEW.width || at.y >= VIEW.height) throw new Failed("stale", `Number ${ref} can't be scrolled into view.`);
+    if (at.x < 0 || at.y < 0 || at.x >= this.view.width || at.y >= this.view.height) throw new Failed("stale", `Number ${ref} can't be scrolled into view.`);
     return { item: { ...item, ...now, role: item.role, ref: item.ref }, at, objectId: object.objectId, frame };
   }
 
@@ -1350,6 +1359,9 @@ export class BrowserSession implements Session {
       this.chooser = resolve;
       timer = setTimeout(() => resolve(undefined), CHOOSER_MS);
     });
+    // In their own browser the user chooses files as always, except for this moment.
+    const { own } = this.browser;
+    if (own !== undefined) await this.page("Page.setInterceptFileChooserDialog", { enabled: true, cancel: true });
     try {
       await this.click(at, signal);
       const answer = await asked;
@@ -1360,6 +1372,7 @@ export class BrowserSession implements Session {
     } finally {
       clearTimeout(timer);
       this.chooser = undefined;
+      if (own !== undefined) await this.page("Page.setInterceptFileChooserDialog", { enabled: false }).catch(() => undefined);
     }
   }
 
@@ -1461,10 +1474,10 @@ export class BrowserSession implements Session {
 const publicPart = ({ id, kind, message, suggested }: PageDialog): PageDialog => ({ id, kind, message, ...(suggested === undefined ? {} : { suggested }) });
 
 /** The middle of a shape's visible part, for the first line of a link that wraps. */
-function middleOf(quad: readonly number[]): Point | undefined {
+function middleOf(quad: readonly number[], view: Size): Point | undefined {
   const xs = quad.filter((_value, index) => index % 2 === 0);
   const ys = quad.filter((_value, index) => index % 2 === 1);
-  const [left, right] = [Math.max(0, Math.min(...xs)), Math.min(VIEW.width, Math.max(...xs))];
-  const [top, bottom] = [Math.max(0, Math.min(...ys)), Math.min(VIEW.height, Math.max(...ys))];
+  const [left, right] = [Math.max(0, Math.min(...xs)), Math.min(view.width, Math.max(...xs))];
+  const [top, bottom] = [Math.max(0, Math.min(...ys)), Math.min(view.height, Math.max(...ys))];
   return right - left < 1 || bottom - top < 1 ? undefined : { x: (left + right) / 2, y: (top + bottom) / 2 };
 }

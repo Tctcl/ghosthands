@@ -1,11 +1,12 @@
 import type { AgentAction, AgentsState } from "../../shared/agents.js";
-import type { BrowserInput, BrowsersEvent, DialogQuestion, OpenBrowser, BrowserTab, PageDialog, SavedSession } from "../../shared/browsers.js";
+import { isOwnBrowser, type BrowserInput, type BrowsersEvent, type BrowserTab, type DialogQuestion, type OpenBrowser, type PageDialog, type SavedSession } from "../../shared/browsers.js";
 import { HOLD_MS } from "../../shared/control.js";
 import type { RiskyKind } from "../../shared/levels.js";
 import type { AgentHub } from "../agents/hub.js";
 import type { AgentSession } from "../agents/identity.js";
 import { riskyButton, sendButton } from "../agents/risky.js";
 import type { Action, Observation, ObserveRequest, StopStream, Target } from "../drivers/contract.js";
+import type { BrowserStart } from "../drivers/browser/launch.js";
 import type { BrowserDriver } from "../drivers/browser/driver.js";
 import type { SavedSessions } from "../drivers/browser/saved.js";
 import { shortAddress } from "../drivers/browser/address.js";
@@ -75,6 +76,7 @@ export class Browsers {
   private readonly sessions = new Map<string, string>();
   /** Saved sessions that are open, opening or being deleted. Two browsers can't share a profile. */
   private readonly busySessions = new Set<string>();
+  private readonly ending = new Set<string>();
   /** Browsers that didn't open completely and aren't gone yet. */
   private readonly leaving = new Set<string>();
   /** The windows that show a browser right now. */
@@ -104,7 +106,7 @@ export class Browsers {
           return risk === undefined ? undefined : RISKS[risk.kind];
         },
         confirm: (context) => this.confirm(context),
-        watched: (_agent, target) => (this.shown.get(target.id)?.size ?? 0) > 0,
+        watched: (_agent, target) => this.isShown(target.id),
         draw: async (context) => {
           this.remember(context);
           this.draw(context);
@@ -113,6 +115,11 @@ export class Browsers {
         log: (entry) => this.log(entry),
       },
     });
+  }
+
+  /** In a panel here, or in the user's own browser. */
+  private isShown(id: string): boolean {
+    return this.deps.driver.own(id)?.visible() ?? (this.shown.get(id)?.size ?? 0) > 0;
   }
 
   list(): OpenBrowser[] {
@@ -137,16 +144,27 @@ export class Browsers {
     }
   }
 
-  /** Opens an empty browser, or a saved session, which is created when there is none with this name. */
-  async open(agent: AgentSession, session?: string): Promise<{ readonly id: string; readonly observation: Observation }> {
+  /**
+   * Opens an empty browser, a saved session, which is created when there is none with this name, or a tab in the user's
+   * own browser. `handed` takes a tab the user handed over, if there is one.
+   */
+  async open(agent: AgentSession, session?: string, handed = true): Promise<{ readonly id: string; readonly observation: Observation }> {
     const known = this.known(agent);
-    if (session !== undefined) this.reserve(session);
-    const { id, name } = await this.start(known, session);
-    const browser: OpenBrowser = { id, name, agentName: agent.nickname, slot: agent.slot, ...(session === undefined ? {} : { session }) };
+    const own = session !== undefined && isOwnBrowser(session) ? session : undefined;
+    const saved = own === undefined ? session : undefined;
+    if (saved !== undefined) this.reserve(saved);
+    const { id, name } = await this.start(known, session, own !== undefined ? { own, handed } : saved !== undefined ? { saved } : undefined);
+    const browser: OpenBrowser = { id, name, agentName: agent.nickname, slot: agent.slot, ...(own === undefined ? {} : { own }), ...(saved === undefined ? {} : { session: saved }) };
     this.owners.set(id, { agentId: agent.id, browser });
     this.deps.send({ kind: "open", browser });
+    const view = this.deps.driver.own(id);
+    if (view !== undefined) {
+      view.onUser(() => this.hold(id, {}));
+      this.deps.driver.onGone(id, () => void this.end(id));
+      await view.show().catch(() => undefined);
+    }
     const until = Date.now() + (this.deps.showMs ?? 5_000);
-    while ((this.shown.get(id)?.size ?? 0) === 0 && Date.now() < until) await sleep(50);
+    while (!this.isShown(id) && Date.now() < until) await sleep(50);
     try {
       return { id, observation: await this.look(agent, id) };
     } catch (error) {
@@ -160,11 +178,12 @@ export class Browsers {
     this.busySessions.add(session);
   }
 
-  private async start(agent: { readonly id: string; readonly name: string }, session: string | undefined): Promise<Target> {
+  private async start(agent: { readonly id: string; readonly name: string }, session: string | undefined, how: BrowserStart | undefined): Promise<Target> {
     let picked: string | undefined;
-    const usable = ({ id }: Target): boolean => !this.leaving.has(id) && (this.owners.get(id)?.agentId ?? agent.id) === agent.id;
+    // Also not one of its own: the user may have used it since, which ends the lease but not the browser.
+    const usable = ({ id }: Target): boolean => !this.leaving.has(id) && !this.owners.has(id);
     const result = await this.host.pool(agent, KIND, usable, ({ id }) => {
-      this.deps.driver.choose(id, session);
+      this.deps.driver.choose(id, how);
       picked = id;
       if (session !== undefined) this.sessions.set(id, session);
     });
@@ -174,7 +193,7 @@ export class Browsers {
       this.leaving.add(picked);
       await this.shut(picked);
       this.leaving.delete(picked);
-    } else if (session !== undefined) this.busySessions.delete(session);
+    } else if (how !== undefined && "saved" in how) this.busySessions.delete(how.saved);
     throw new Error(result.message);
   }
 
@@ -212,7 +231,9 @@ export class Browsers {
 
   /** The user closes it, or its agent is gone. */
   async end(id: string): Promise<void> {
-    if (!this.owners.has(id)) return;
+    // Closing a tab also tells that it is gone, which must not end the next browser with this number.
+    if (!this.owners.has(id) || this.ending.has(id)) return;
+    this.ending.add(id);
     this.streams.get(id)?.();
     this.streams.delete(id);
     this.shown.delete(id);
@@ -223,6 +244,7 @@ export class Browsers {
     await this.shut(id);
     // Only now can the next agent get this number.
     this.owners.delete(id);
+    this.ending.delete(id);
     this.deps.send({ kind: "closed", id });
   }
 
@@ -439,6 +461,7 @@ export class Browsers {
     const session = this.agents.get(agent.id);
     if (session === undefined) return;
     const label = labelOf(action);
+    this.deps.driver.own(target.id)?.cursor(step.at, label ?? session.nickname, session.slot);
     this.deps.draw({
       serial: target.id,
       agentName: session.nickname,

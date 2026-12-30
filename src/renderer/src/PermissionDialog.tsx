@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { placeOf } from "../../shared/addresses.js";
 import type { PermissionAnswer, PermissionPrompt } from "../../shared/agents.js";
+import { isOwnBrowser } from "../../shared/browsers.js";
 import { lightHint, permissionChoices } from "./permissionChoices";
 import { dialogCopy, riskyTapCopy, uploadCopy } from "./riskyTap";
 import { useAppNames } from "./useAppNames";
@@ -83,6 +84,13 @@ export function PermissionDialog({
 function promptCopy(prompt: PermissionPrompt): { readonly title: string; readonly body: string } {
   if (prompt.site !== undefined) {
     const verb = prompt.capability === "view" ? "see" : "use";
+    if (prompt.session !== undefined && isOwnBrowser(prompt.session)) {
+      const name = `your own ${prompt.session === "edge" ? "Edge" : prompt.session === "firefox" ? "Firefox" : "Chrome"}`;
+      return {
+        title: prompt.site === "" ? `${prompt.agentName} wants to use a tab in ${name}` : `${prompt.agentName} wants to ${verb} ${prompt.site} in ${name}`,
+        body: `You are signed in there, so it can do what you can do on that website. It only gets tabs you hand over or that it opens itself. ${prompt.site === "" ? "It is asked again for each website. " : ""}Allow lasts until Ghosthands quits. You'll see its cursor in the tab the whole time.`,
+      };
+    }
     if (prompt.site === "" && prompt.session !== undefined) {
       return {
         title: `${prompt.agentName} wants to use the saved session "${prompt.session}"`,

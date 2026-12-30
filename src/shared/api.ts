@@ -806,6 +806,7 @@ export const IPC = {
   browserInput: "browsers:input",
   browserKeep: "browsers:keep",
   browsersEvent: "browsers:event",
+  ownBrowsersEvent: "own-browsers:event",
   acpDetect: "acp:detect",
   acpStart: "acp:start",
   acpPrompt: "acp:prompt",

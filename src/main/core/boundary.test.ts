@@ -143,6 +143,7 @@ function depsIn(dataDir: string, port: number): CoreDeps {
       audio: nothing,
       agents: nothing,
       browsers: nothing,
+      ownBrowsers: nothing,
       copyText: nothing,
       clipboard: { read: () => Promise.resolve(""), write: () => Promise.resolve() },
     },

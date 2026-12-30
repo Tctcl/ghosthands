@@ -2,7 +2,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult, Tool } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import type { AgentSession } from "../agents/identity.js";
-import { sessionNameSchema, type PageDialog } from "../../shared/browsers.js";
+import { isOwnBrowser, sessionChoiceSchema, type PageDialog } from "../../shared/browsers.js";
 import type { Browsers } from "../core/browsers.js";
 import { MAX_UPLOADS } from "../drivers/browser/uploads.js";
 import { MAX_ACTIONS, type Action, type Observation } from "../drivers/contract.js";
@@ -48,7 +48,11 @@ const action = z.discriminatedUnion("do", [
 
 const schemas = {
   browser_open: z.object({ address: address.optional().describe("The page to start with."),
-      session: sessionNameSchema.optional().describe("A saved session, such as work: it keeps its sign-ins for next time. Created if there is none with this name. Leave it out for an empty browser that forgets everything."),
+      session: sessionChoiceSchema
+        .optional()
+        .describe(
+          'Leave it out for an empty browser that forgets everything. A name such as "work" is a saved session: it keeps its sign-ins for next time and is created if there is none. "chrome", "edge" or "firefox" is a tab in the user\'s own browser, with their sign-ins: a new one with an address, else the one they handed over.',
+        ),
     }).strict(),
   browser_look: z
     .object({
@@ -64,12 +68,12 @@ const schemas = {
 } as const;
 
 const DESCRIPTIONS: Record<keyof typeof schemas, string> = {
-  browser_open: "Opens a browser of your own at this address: an empty one, or a saved session when the task needs a sign-in. The user watches it, and can sign in there themselves. Returns its id, its state and what is on the page.",
+  browser_open: "Opens a browser of your own at this address: an empty one, a saved session when the task needs a sign-in, or a tab in the user's own browser. The user watches it, and can sign in there themselves. Returns its id, its state and what is on the page.",
   browser_look:
     "Lists what is on the page, numbered. Not needed after browser_open or browser_act: their answers already show it. For something on a long page use find.",
   browser_act:
     `Does up to 20 actions in order, with the numbers and the state of your last look. Put every step you can already see into one call, up to and including the click that saves or sends: [{"do":"fill","element":4,"text":"Paris"},{"do":"click","element":6},{"do":"click","element":7,"expect":"navigation"}]. Stops at the first that doesn't work. Returns the new state and what changed. Trust that answer: "done" means it happened, so don't look or take a picture to check, and don't repeat it. When the page shows what was asked for, you are finished. If a click or Enter is refused because the same form was already sent with the same content, look at the page before sending it again; to send it once more on purpose, repeat that step with "again": true.`,
-  browser_close: "Closes the browser. Deletes everything in it, unless it is a saved session.",
+  browser_close: "Closes the browser. Deletes everything in it, unless it is a saved session. A tab the user handed over stays open and is theirs again.",
 };
 
 export const BROWSER_TOOLS: readonly Tool[] = Object.entries(schemas).map(([name, schema]) => {
@@ -134,9 +138,9 @@ export function registerBrowserTools(
 ): void {
   server.registerTool("browser_open", { inputSchema: schemas.browser_open }, (args) =>
     answer(args, async () => {
-      const { id: browser, observation } = await browsers.open(agent, args.session);
+      const { id: browser, observation } = await browsers.open(agent, args.session, args.address === undefined);
       const saved = browsers.savedSessions().map(({ name }) => name);
-      const opened = args.session !== undefined ? `Opened ${browser} with the saved session ${args.session}.` : `Opened ${browser}, empty.${saved.length === 0 ? "" : ` Saved sessions: ${saved.join(", ")}.`}`;
+      const opened = args.session !== undefined && isOwnBrowser(args.session) ? `Opened ${browser}, a tab in the user's own ${args.session}. Leave everything there as you found it.` : args.session !== undefined ? `Opened ${browser} with the saved session ${args.session}.` : `Opened ${browser}, empty.${saved.length === 0 ? "" : ` Saved sessions: ${saved.join(", ")}.`}`;
       if (args.address === undefined) {
         const seen = lookResult(browser, observation);
         return { ...seen, content: [...text(opened).content, ...seen.content] };

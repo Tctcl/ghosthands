@@ -11,8 +11,8 @@ import { path } from "./test-pages.js";
 
 const folder = mkdtempSync(join(tmpdir(), "ghosthands-saved-test-"));
 const saved = new SavedSessions(join(folder, "sessions"));
-const driver = new BrowserDriver((name) =>
-  launchBrowser(path, join(folder, "profiles"), { thisComputer: true }, name === undefined ? undefined : saved.profile(name)),
+const driver = new BrowserDriver((start) =>
+  launchBrowser(path, join(folder, "profiles"), { thisComputer: true }, start !== undefined && "saved" in start ? saved.profile(start.saved) : undefined),
 );
 let server: Server;
 let address = "";
@@ -35,7 +35,7 @@ afterAll(async () => {
 });
 
 async function visit(name: string | undefined, place: string): Promise<string> {
-  driver.choose("browser-1", name);
+  driver.choose("browser-1", name === undefined ? undefined : { saved: name });
   const session = await driver.open("browser-1", "start");
   const { stateId } = await session.observe({});
   const result = await session.act({ stateId, actions: [{ do: "goto", address: `${address}${place}` }], onStep: async () => undefined }, new AbortController().signal);

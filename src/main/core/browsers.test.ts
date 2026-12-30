@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { AgentsState } from "../../shared/agents.js";
 import type { BrowsersEvent } from "../../shared/browsers.js";
 import { createSession, type AgentSession } from "../agents/identity.js";
+import type { OwnView } from "../drivers/browser/launch.js";
 import type { BrowserDriver } from "../drivers/browser/driver.js";
 import type { FormFact } from "../drivers/contract.js";
 import { FakeDevice, FakeDriver } from "../drivers/fake.js";
@@ -37,6 +38,9 @@ function setup(options: { readonly shows?: boolean } = {}) {
     }),
     killAll: vi.fn<() => void>(),
     onTabs: vi.fn<() => void>(),
+    input: vi.fn<() => Promise<void>>(async () => undefined),
+    own: vi.fn<(id: string) => OwnView | undefined>(() => undefined),
+    onGone: vi.fn<(id: string, listener: () => void) => void>(),
     choose: vi.fn<(id: string, session: string | undefined) => void>(),
   });
   const events: BrowsersEvent[] = [];
@@ -135,7 +139,7 @@ describe("Browsers", () => {
     const { browsers, driver, hub, events } = setup();
     const [anna, ben] = [agent("anna"), agent("ben")];
     const { id } = await browsers.open(anna, "work");
-    expect(driver.choose).toHaveBeenCalledWith(id, "work");
+    expect(driver.choose).toHaveBeenCalledWith(id, { saved: "work" });
     expect(hub.askForBrowser).toHaveBeenCalledWith(anna, "control", undefined, "work");
     expect(events[0]).toMatchObject({ kind: "open", browser: { session: "work" } });
     expect(browsers.savedSessions()).toEqual([{ name: "work", usedBy: "anna" }]);
@@ -181,6 +185,16 @@ describe("Browsers", () => {
     await expect(upload(join(DATA, "token"))).rejects.toThrow("can't be sent");
     expect(hub.askForBrowserUpload).toHaveBeenCalledTimes(1);
     for (const path of [folder, DATA]) rmSync(path, { recursive: true, force: true });
+  });
+
+  it("opens another browser for an agent whose first one the user has used", async () => {
+    const { browsers } = setup();
+    const anna = agent("anna");
+    const { id } = await browsers.open(anna);
+    browsers.keep(id, true);
+    browsers.keep(id, false);
+    await vi.waitFor(() => expect(browsers.list()[0]?.yours).toBeUndefined());
+    expect((await browsers.open(anna)).id).not.toBe(id);
   });
 
   it("deletes a saved session only when nobody uses it", async () => {

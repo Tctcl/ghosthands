@@ -586,6 +586,9 @@ const core = createCore({
     dualCamera: sendDualCameraEvent,
     audio: sendAudioState,
     agents: sendAgentsEvent,
+    ownBrowsers: (state) => {
+      if (mainWindow !== undefined && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.ownBrowsersEvent, state);
+    },
     browsers: (event) => {
       if (mainWindow !== undefined && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.browsersEvent, event);
     },

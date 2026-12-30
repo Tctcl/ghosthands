@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { browserKindSchema, type BrowserKind } from "./extension-protocol.js";
 import type { RiskyKind } from "./levels.js";
 
 export type DialogKind = "alert" | "confirm" | "beforeunload" | "prompt";
@@ -32,6 +33,16 @@ export const sessionNameSchema = z
   .regex(/^[a-z0-9](?:[a-z0-9-]{0,28}[a-z0-9])?$/, "Use 1 to 30 small letters, digits and hyphens, such as work.")
   .refine((name) => !RESERVED.has(name), "This name is reserved. Use another one, such as work.");
 
+/** What an agent can ask for: a tab in the user's own browser, or a saved session. */
+export const sessionChoiceSchema = z.union([browserKindSchema, sessionNameSchema]);
+export const isOwnBrowser = (session: string): session is BrowserKind => browserKindSchema.safeParse(session).success;
+
+/** The user's own browsers with the Ghosthands extension. */
+export interface OwnBrowsersState {
+  readonly enabled: boolean;
+  readonly browsers: readonly { readonly id: string; readonly browser: BrowserKind; readonly created: string; readonly connected: boolean; /** Handed over. */ readonly tabs: number }[];
+}
+
 /** A saved session, as the settings show it. */
 export interface SavedSession {
   readonly name: string;
@@ -53,6 +64,8 @@ export interface OpenBrowser {
   readonly name: string;
   readonly agentName: string;
   readonly slot: number;
+  /** Set for a tab in the user's own browser. It is seen there, so there is no picture here. */
+  readonly own?: BrowserKind;
   /** The saved session it uses. Without one it started empty and forgets everything. */
   readonly session?: string;
   /** The user uses it right now and its agent waits. "kept" until they hand it back, "now" until a moment after their last input. */

@@ -56,8 +56,10 @@ export class BrowserTabs implements Session {
     const tabs = new BrowserTabs(browser, atClose);
     await tabs.add(targetId, undefined);
     tabs.stops.push(browser.cdp.onEvent((event) => tabs.handle(event)));
-    await tabs.downloads.start();
-    await browser.cdp.send("Target.setDiscoverTargets", { discover: true });
+    if (browser.own === undefined) {
+      await tabs.downloads.start();
+      await browser.cdp.send("Target.setDiscoverTargets", { discover: true });
+    }
     return tabs;
   }
 

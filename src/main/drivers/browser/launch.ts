@@ -5,12 +5,29 @@ import { join } from "node:path";
 import type { Readable, Writable } from "node:stream";
 import type { DownloadPlaces } from "./downloads.js";
 import { Gate, type TestAllowance } from "./gate.js";
+import type { BrowserKind } from "../../../shared/extension-protocol.js";
+import type { Point, Size } from "../../../shared/geometry.js";
 import { CdpPipe, type Cdp } from "./pipe.js";
+
+/** Where a browser gets its profile and page from. */
+export type BrowserStart = { readonly saved: string } | { readonly own: BrowserKind; /** One the user handed over, instead of a new tab. */ readonly handed: boolean };
+
+/** A tab in the user's own browser. They look at it there, so its cursor is drawn there too. */
+export interface OwnView {
+  readonly kind: BrowserKind;
+  size(): Size;
+  visible(): boolean;
+  show(): Promise<void>;
+  cursor(at: Point | undefined, label: string, slot: number): void;
+  onUser(listener: () => void): void;
+}
 
 export interface RunningBrowser {
   readonly cdp: Cdp;
   readonly gate: Pick<Gate, "allow" | "failures" | "problemSince">;
   readonly thisComputer: boolean;
+  /** Set for a tab in the user's own browser, which looks and saves files as the user set it up. */
+  readonly own?: OwnView;
   /** Without it downloads are blocked. */
   readonly downloads?: DownloadPlaces;
   close(): Promise<void>;

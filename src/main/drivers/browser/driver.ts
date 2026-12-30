@@ -1,6 +1,6 @@
 import type { BrowserInput, BrowserTab } from "../../../shared/browsers.js";
 import type { Capabilities, Driver, Target } from "../contract.js";
-import type { RunningBrowser } from "./launch.js";
+import type { BrowserStart, OwnView, RunningBrowser } from "./launch.js";
 import { BrowserTabs } from "./tabs.js";
 
 export const MAX_BROWSERS = 4;
@@ -23,20 +23,24 @@ export class BrowserDriver implements Driver {
   private readonly running = new Map<string, Running>();
 
   /** Stays after a crash, so the browser comes back with the same session. */
-  private readonly chosen = new Map<string, string>();
+  private readonly chosen = new Map<string, BrowserStart>();
 
-  constructor(private readonly launch: (session?: string) => Promise<RunningBrowser>) {}
+  /** Tabs of the user that were opened. One that is given back must not turn into another one. */
+  private readonly used = new Set<string>();
+
+  constructor(private readonly launch: (start?: BrowserStart) => Promise<RunningBrowser>) {}
 
   /** Told whenever a tab of a browser opens, closes, moves to another site or comes to the front. */
   onTabs(listener: (target: string, tabs: readonly BrowserTab[]) => void): void {
     this.tabsChanged = listener;
   }
 
-  /** The saved session this browser starts with next. Without one it starts empty. */
-  choose(target: string, session: string | undefined): void {
+  /** What this browser starts with next. Without anything it starts empty. */
+  choose(target: string, start: BrowserStart | undefined): void {
     if (this.running.has(target)) throw new Error("This browser is still running. Try again.");
-    if (session === undefined) this.chosen.delete(target);
-    else this.chosen.set(target, session);
+    this.used.delete(target);
+    if (start === undefined) this.chosen.delete(target);
+    else this.chosen.set(target, start);
   }
 
   async discover(): Promise<readonly Target[]> {
@@ -62,6 +66,16 @@ export class BrowserDriver implements Driver {
     await running?.browser.close();
   }
 
+  /** Set when this is a tab in the user's own browser. */
+  own(target: string): OwnView | undefined {
+    return this.running.get(target)?.browser.own;
+  }
+
+  /** Told once when the browser or tab is gone. */
+  onGone(target: string, listener: () => void): void {
+    this.running.get(target)?.browser.cdp.onClose(listener);
+  }
+
   /** The user's own input. The core makes sure that no agent acts meanwhile. */
   async input(target: string, input: BrowserInput): Promise<void> {
     await this.running.get(target)?.session?.input(input);
@@ -79,7 +93,12 @@ export class BrowserDriver implements Driver {
   }
 
   private async start(target: string): Promise<Running> {
-    const browser = await this.launch(this.chosen.get(target));
+    const chosen = this.chosen.get(target);
+    if (chosen !== undefined && "own" in chosen) {
+      if (this.used.has(target)) throw new Error("This tab was closed or given back to the user. Open another one with browser_open.");
+      this.used.add(target);
+    }
+    const browser = await this.launch(chosen);
     const { cdp } = browser;
     const { targetInfos } = await cdp.send<{ targetInfos: readonly { targetId: string; type: string }[] }>("Target.getTargets");
     const page = targetInfos.find((info) => info.type === "page")?.targetId;
