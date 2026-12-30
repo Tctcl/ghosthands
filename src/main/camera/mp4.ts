@@ -1,5 +1,7 @@
 /** A small fragmented MP4 muxer: H.264 as it comes from the phone and optional raw PCM sound. */
 
+import type { PictureTurn } from "../../shared/pro-camera.js";
+
 function u8(...values: number[]): Uint8Array {
   return Uint8Array.from(values.map((value) => value & 0xff));
 }
@@ -60,17 +62,25 @@ function fullBox(type: string, version: number, flags: number, ...payload: reado
   return box(type, u8(version, (flags >>> 16) & 0xff, (flags >>> 8) & 0xff, flags & 0xff), ...payload);
 }
 
-const MATRIX = concat(
-  u32(0x0001_0000),
-  u32(0),
-  u32(0),
-  u32(0),
-  u32(0x0001_0000),
-  u32(0),
-  u32(0),
-  u32(0),
-  u32(0x4000_0000),
-);
+const IDENTITY_MATRIX = [0x0001_0000, 0, 0, 0, 0x0001_0000, 0, 0, 0, 0x4000_0000] as const;
+const IDENTITY_MATRIX_BYTES = concat(...IDENTITY_MATRIX.map(u32));
+
+/** The tkhd matrix that turns the coded picture clockwise into an upright picture of the same box size. */
+export function trackMatrix(turn: PictureTurn, width: number, height: number): Uint8Array {
+  const one = 0x0001_0000;
+  const negativeOne = 0xffff_0000;
+  const widthFixed = width * one;
+  const heightFixed = height * one;
+  const values =
+    turn === 90
+      ? [0, one, 0, negativeOne, 0, 0, heightFixed, 0, 0x4000_0000]
+      : turn === 180
+        ? [negativeOne, 0, 0, 0, negativeOne, 0, widthFixed, heightFixed, 0x4000_0000]
+        : turn === 270
+          ? [0, negativeOne, 0, one, 0, 0, 0, widthFixed, 0x4000_0000]
+          : IDENTITY_MATRIX;
+  return concat(...values.map(u32));
+}
 
 export interface AnnexBSets {
   readonly sps: readonly Uint8Array[];
@@ -148,6 +158,8 @@ export interface Mp4MuxerConfig {
   readonly sps: readonly Uint8Array[];
   readonly pps: readonly Uint8Array[];
   readonly audio?: Mp4AudioConfig | undefined;
+  /** Clockwise turn of the coded picture for display. */
+  readonly turn?: PictureTurn | undefined;
 }
 
 export interface Mp4VideoSample {
@@ -192,7 +204,7 @@ export class FragmentedMp4Muxer {
       u16(0),
       u32(0),
       u32(0),
-      MATRIX,
+      IDENTITY_MATRIX_BYTES,
       new Uint8Array(24),
       u32(tracks.length + 1),
     );
@@ -269,7 +281,7 @@ export class FragmentedMp4Muxer {
       u16(0),
       u16(0),
       u16(0),
-      MATRIX,
+      trackMatrix(this.config.turn ?? 0, width, height),
       fixed16(width),
       fixed16(height),
     );
@@ -326,7 +338,7 @@ export class FragmentedMp4Muxer {
       u16(0),
       u16(0x0100),
       u16(0),
-      MATRIX,
+      IDENTITY_MATRIX_BYTES,
       fixed16(0),
       fixed16(0),
     );

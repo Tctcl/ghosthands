@@ -13,7 +13,7 @@ export interface ObsHttpOptions {
   readonly checkKey: (key: string) => boolean;
 }
 
-/** One message of the stream: length, type (0 config, 1 key frame, 2 frame, 3 stopped), then its content. */
+/** One message of the stream: length, type (0 config, 1 key frame, 2 frame, 3 stopped, 4 turn), then its content. */
 export function encodeMediaPacket(packet: MediaPacket): Buffer {
   if (packet.kind === "frame") {
     const head = Buffer.alloc(13);
@@ -22,10 +22,13 @@ export function encodeMediaPacket(packet: MediaPacket): Buffer {
     head.writeDoubleBE(packet.pts, 5);
     return Buffer.concat([head, packet.data]);
   }
-  const body = packet.kind === "config" ? Buffer.from(JSON.stringify(packet), "utf8") : Buffer.alloc(0);
+  const body =
+    packet.kind === "config" || packet.kind === "turn"
+      ? Buffer.from(JSON.stringify(packet), "utf8")
+      : Buffer.alloc(0);
   const head = Buffer.alloc(5);
   head.writeUInt32BE(body.length + 1, 0);
-  head.writeUInt8(packet.kind === "config" ? 0 : 3, 4);
+  head.writeUInt8(packet.kind === "config" ? 0 : packet.kind === "turn" ? 4 : 3, 4);
   return Buffer.concat([head, body]);
 }
 
@@ -36,10 +39,13 @@ const context = canvas.getContext("2d");
 let decoder;
 let waiting = true;
 let codec;
+let turn = 0;
+const VALID_TURNS = [0, 90, 180, 270];
 function clear() {
   if (decoder && decoder.state !== "closed") decoder.close();
   decoder = undefined;
   waiting = true;
+  turn = 0;
   context.clearRect(0, 0, canvas.width, canvas.height);
 }
 function open() {
@@ -47,11 +53,22 @@ function open() {
   waiting = true;
   decoder = new VideoDecoder({
     output(frame) {
-      if (canvas.width !== frame.displayWidth || canvas.height !== frame.displayHeight) {
-        canvas.width = frame.displayWidth;
-        canvas.height = frame.displayHeight;
+      const sideways = turn === 90 || turn === 270;
+      const width = sideways ? frame.displayHeight : frame.displayWidth;
+      const height = sideways ? frame.displayWidth : frame.displayHeight;
+      if (canvas.width !== width || canvas.height !== height) {
+        canvas.width = width;
+        canvas.height = height;
       }
-      context.drawImage(frame, 0, 0);
+      if (turn === 0) {
+        context.drawImage(frame, 0, 0);
+      } else {
+        context.save();
+        context.translate(width / 2, height / 2);
+        context.rotate((turn * Math.PI) / 180);
+        context.drawImage(frame, -frame.displayWidth / 2, -frame.displayHeight / 2);
+        context.restore();
+      }
       frame.close();
     },
     error() { decoder = undefined; },
@@ -61,6 +78,12 @@ function open() {
 function handle(type, view) {
   if (type === 0) { codec = JSON.parse(new TextDecoder().decode(view)).codec; open(); return; }
   if (type === 3) { clear(); return; }
+  if (type === 4) {
+    const next = JSON.parse(new TextDecoder().decode(view)).turn;
+    turn = VALID_TURNS.includes(next) ? next : 0;
+    return;
+  }
+  if (type !== 1 && type !== 2) return;
   if (type === 1 && !decoder && codec) open();
   if (!decoder || decoder.state !== "configured" || (waiting && type !== 1)) return;
   waiting = false;
@@ -68,7 +91,7 @@ function handle(type, view) {
   decoder.decode(new EncodedVideoChunk({ type: type === 1 ? "key" : "delta", timestamp: pts, data: view.subarray(8) }));
 }
 async function play() {
-  const response = await fetch(location.pathname + "/stream", { cache: "no-store" });
+  const response = await fetch(location.pathname + "/stream?turn=1", { cache: "no-store" });
   if (!response.ok) return;
   const reader = response.body.getReader();
   let chunks = [];
@@ -166,9 +189,12 @@ export function createObsHandler(options: ObsHttpOptions): {
     res.writeHead(200, { ...common, "content-type": "application/octet-stream" });
     res.flushHeaders();
     let skipping = false;
+    // Pages from before turn packets existed do not ask for them and would try to decode them as video.
+    const wantsTurn = url.searchParams.get("turn") === "1";
     const stop = options.relay.watch(
       id,
       (packet) => {
+        if (packet.kind === "turn" && !wantsTurn) return;
         if (packet.kind === "frame") {
           if (skipping && !packet.key) return;
           skipping = res.writableLength > MAX_WAITING_BYTES;

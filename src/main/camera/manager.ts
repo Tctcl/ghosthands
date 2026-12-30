@@ -25,6 +25,7 @@ import {
   type Measured,
   type PhotoRequest,
   type PhotoTaken,
+  type PictureTurn,
   type ProChange,
   type ProSettings,
 } from "../../shared/pro-camera.js";
@@ -115,6 +116,10 @@ function isProSession(session: ManagedCameraSession): session is ManagedProCamer
   return "change" in session && "photo" in session && "latestConfig" in session;
 }
 
+function turnKey(serial: string, lens: string): string {
+  return `${serial}\u0000${lens}`;
+}
+
 function lensZoomLabel(lensId: string, lenses: readonly Lens[]): string {
   const lens = lenses.find((item) => item.id === lensId);
   if (lens === undefined) return lensId;
@@ -150,6 +155,9 @@ export class CameraManager {
   private currentOptions: CameraRunOptions = {};
   private audioSource: AudioSource | undefined;
   private fallbackSettings: CameraSettings | undefined;
+  private readonly turns = new Map<string, PictureTurn>();
+  private currentTurn: PictureTurn | undefined;
+  private lastSentTurn: PictureTurn = 0;
 
   constructor(private readonly deps: CameraManagerDeps) {
     this.cameraName = deps.cameraBaseName;
@@ -207,6 +215,7 @@ export class CameraManager {
       cameraFacing: facing,
       ...(this.deviceName === undefined ? {} : { deviceName: this.deviceName }),
       ...(pro === undefined ? {} : { pro }),
+      ...(this.proState !== undefined && this.currentTurn !== undefined ? { turn: this.currentTurn } : {}),
       ...(this.recorder?.recording === true ? { recording: { since: this.recordingSince } } : {}),
     };
   }
@@ -258,6 +267,8 @@ export class CameraManager {
     this.configDuringChange = false;
     this.skipConfigRestart = false;
     this.fallbackSettings = undefined;
+    this.currentTurn = undefined;
+    this.lastSentTurn = 0;
     const audioSource = resolveAudioSource(settings);
     this.audioSource = audioSource;
     this.proRequested = settings.pro !== undefined && !settings.audioOnly;
@@ -373,6 +384,7 @@ export class CameraManager {
       return;
     }
     this.proState = { lenses, settings: proSettings };
+    this.currentTurn = this.turns.get(turnKey(settings.serial, proSettings.lens)) ?? 0;
     this.proSeenVideo = false;
     const proOptions: ProCameraSessionOptions = {
       settings: proSettings,
@@ -405,10 +417,12 @@ export class CameraManager {
       this.deps.log?.(`Pro camera could not start: ${error instanceof Error ? error.message : String(error)}; using the plain camera.`);
       this.proFallback = true;
       this.proState = undefined;
+      this.resetTurn();
       await this.startPlain(this.fallbackSettings ?? settings, options, audioSource);
       return;
     }
     this.session = session;
+    this.noteTurn();
     this.emitState();
 
     const deviceName = await this.readDeviceName(settings.serial);
@@ -480,6 +494,13 @@ export class CameraManager {
     if (this.settings !== undefined) {
       this.settings = { ...this.settings, width: settings.width, height: settings.height, fps: settings.fps, pro: settings };
     }
+    if (settings.lens !== previous.lens) {
+      const rememberedTurn = this.turns.get(turnKey(serial, settings.lens));
+      if (rememberedTurn !== undefined) {
+        this.currentTurn = rememberedTurn;
+        this.noteTurn();
+      }
+    }
     if (previous.width !== settings.width || previous.height !== settings.height) {
       await this.restartVirtualCamera(settings, session);
     }
@@ -493,6 +514,7 @@ export class CameraManager {
         height: settings.height,
         fps: settings.fps,
         lensLabel: lensZoomLabel(settings.lens, this.proState.lenses),
+        turn: this.currentTurn ?? 0,
       });
     }
     this.deps.proStore?.set(serial, settings.lens, settings);
@@ -571,6 +593,7 @@ export class CameraManager {
       width: settings.width,
       height: settings.height,
       fps: settings.fps,
+      turn: this.currentTurn ?? 0,
       ...(this.audioSource === undefined ? {} : { audio: { sampleRate: 48_000, channels: 2 } }),
       ...(parameterSets === undefined ? {} : { parameterSets }),
     });
@@ -616,6 +639,8 @@ export class CameraManager {
     this.currentOptions = {};
     this.audioSource = undefined;
     this.fallbackSettings = undefined;
+    this.currentTurn = undefined;
+    this.lastSentTurn = 0;
     this.finishRecorder();
     session.stop();
     this.stopBackends();
@@ -756,6 +781,7 @@ export class CameraManager {
         return;
       case "measured":
         if (this.proState !== undefined) this.proState = { ...this.proState, measured: event.measured };
+        this.applyTurn(event.measured.rotation, event.measured.lens);
         this.deps.emit({ kind: "measured", measured: event.measured });
         return;
       case "config": {
@@ -772,12 +798,13 @@ export class CameraManager {
           const settings = this.proState?.settings;
           this.recorder.streamRestarted(
             settings === undefined
-              ? {}
+              ? { turn: this.currentTurn ?? 0 }
               : {
                   width: settings.width,
                   height: settings.height,
                   fps: settings.fps,
                   lensLabel: lensZoomLabel(settings.lens, this.proState?.lenses ?? []),
+                  turn: this.currentTurn ?? 0,
                 },
           );
         }
@@ -808,6 +835,25 @@ export class CameraManager {
         this.deps.log?.(`Camera audio: ${event.message}`);
         return;
     }
+  }
+
+  private applyTurn(turn: PictureTurn, lens?: string): void {
+    if (lens !== undefined && this.serial !== undefined) this.turns.set(turnKey(this.serial, lens), turn);
+    this.currentTurn = turn;
+    if (this.noteTurn()) this.emitState();
+  }
+
+  private noteTurn(): boolean {
+    const turn = this.currentTurn;
+    if (turn === undefined || turn === this.lastSentTurn) return false;
+    this.lastSentTurn = turn;
+    this.deps.emit({ kind: "turn", turn });
+    return true;
+  }
+
+  private resetTurn(): void {
+    this.currentTurn = undefined;
+    this.lastSentTurn = 0;
   }
 
   private forwardFrame(event: { readonly key: boolean; readonly pts: number; readonly data: Uint8Array }): void {
@@ -842,6 +888,7 @@ export class CameraManager {
     this.configDuringChange = false;
     this.skipConfigRestart = false;
     this.session = undefined;
+    this.resetTurn();
     session.stop();
     this.stopBackends();
     this.converter = undefined;
@@ -871,6 +918,7 @@ export class CameraManager {
     if (status === "error") {
       this.session = undefined;
       this.proState = undefined;
+      this.resetTurn();
       this.stopBackends();
       this.converter = undefined;
       this.finishRecorder();
@@ -882,6 +930,7 @@ export class CameraManager {
       if (this.stopping) return;
       this.session = undefined;
       this.proState = undefined;
+      this.resetTurn();
       this.stopBackends();
       this.converter = undefined;
       this.finishRecorder();
@@ -916,6 +965,7 @@ export class CameraManager {
     this.serial = settings.serial;
     this.session = undefined;
     this.converter = undefined;
+    this.resetTurn();
     this.deps.emit({ kind: "status", status: "error", message });
     this.emitState();
   }

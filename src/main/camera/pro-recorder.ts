@@ -1,3 +1,4 @@
+import type { PictureTurn } from "../../shared/pro-camera.js";
 import { cameraBaseName, uniqueCameraPath, type CameraFileSystem } from "./camera-files.js";
 import { FragmentedMp4Muxer, extractParameterSets, type Mp4AudioConfig } from "./mp4.js";
 
@@ -13,6 +14,7 @@ export interface CameraRecorderStart {
   readonly width: number;
   readonly height: number;
   readonly fps: number;
+  readonly turn?: PictureTurn | undefined;
   readonly audio?: Mp4AudioConfig | undefined;
   readonly parameterSets?: { readonly sps: readonly Uint8Array[]; readonly pps: readonly Uint8Array[] } | undefined;
 }
@@ -28,6 +30,7 @@ interface Part {
   width: number;
   height: number;
   fps: number;
+  readonly turn: PictureTurn;
   lensLabel: string;
   audio: Mp4AudioConfig | undefined;
   path: string | undefined;
@@ -63,6 +66,7 @@ export class CameraRecorder {
         width: options.width,
         height: options.height,
         fps: options.fps,
+        turn: options.turn ?? 0,
         lensLabel: options.lensLabel,
         audio: options.audio,
       },
@@ -75,6 +79,7 @@ export class CameraRecorder {
     readonly width?: number | undefined;
     readonly height?: number | undefined;
     readonly fps?: number | undefined;
+    readonly turn?: PictureTurn | undefined;
     readonly lensLabel?: string | undefined;
   }): void {
     if (!this.active || this.current === undefined) return;
@@ -85,6 +90,7 @@ export class CameraRecorder {
         width: options?.width ?? previous.width,
         height: options?.height ?? previous.height,
         fps: options?.fps ?? previous.fps,
+        turn: options?.turn ?? previous.turn,
         lensLabel: options?.lensLabel ?? previous.lensLabel,
         audio: previous.audio,
       },
@@ -142,6 +148,7 @@ export class CameraRecorder {
       readonly width: number;
       readonly height: number;
       readonly fps: number;
+      readonly turn: PictureTurn;
       readonly lensLabel: string;
       readonly audio: Mp4AudioConfig | undefined;
     },
@@ -153,6 +160,7 @@ export class CameraRecorder {
       width: options.width,
       height: options.height,
       fps: options.fps,
+      turn: options.turn,
       lensLabel: options.lensLabel,
       audio: options.audio,
       path: undefined,
@@ -170,6 +178,7 @@ export class CameraRecorder {
     const muxer = new FragmentedMp4Muxer({
       width: part.width,
       height: part.height,
+      turn: part.turn,
       sps: part.sps,
       pps: part.pps,
       ...(part.audio === undefined ? {} : { audio: part.audio }),

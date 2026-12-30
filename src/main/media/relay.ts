@@ -1,4 +1,4 @@
-import type { CameraEvent, CameraFacing } from "../../shared/camera.js";
+import type { CameraEvent, CameraFacing, PictureTurn } from "../../shared/camera.js";
 import type { DualCameraEvent } from "../../shared/dual-camera.js";
 import { cameraSource, COMBINED_SOURCE, parseMediaSource, screenSource, type MediaPacket } from "../../shared/media.js";
 import type { ScreenEvent } from "../../shared/screen.js";
@@ -24,6 +24,7 @@ interface Source {
   /** The id with the phone's current serial, as the window knows it. */
   liveId: string;
   config: Extract<MediaPacket, { kind: "config" }> | undefined;
+  turn: PictureTurn | undefined;
   parameters: Uint8Array | undefined;
   kept: Extract<MediaPacket, { kind: "frame" }>[];
   keptBytes: number;
@@ -79,6 +80,7 @@ export class MediaRelay {
     source.viewers.add(viewer);
     if (source.config !== undefined) {
       sink(source.config);
+      if (source.turn !== undefined) sink({ kind: "turn", turn: source.turn });
       for (const frame of source.kept) {
         viewer.primed = true;
         sink(frame);
@@ -124,6 +126,7 @@ export class MediaRelay {
     const id = cameraSource(event.serial, facing);
     if (event.kind === "config") this.config(id, event.codec, event.width, event.height);
     else if (event.kind === "frame") this.frame(id, event.key, event.pts, event.data);
+    else if (event.kind === "turn") this.turn(id, event.turn);
   }
 
   dualCameraEvent(event: DualCameraEvent): void {
@@ -167,7 +170,15 @@ export class MediaRelay {
   private source(key: string, liveId: string): Source {
     const existing = this.sources.get(key);
     if (existing !== undefined) return existing;
-    const created: Source = { liveId, config: undefined, parameters: undefined, kept: [], keptBytes: 0, viewers: new Set() };
+    const created: Source = {
+      liveId,
+      config: undefined,
+      turn: undefined,
+      parameters: undefined,
+      kept: [],
+      keptBytes: 0,
+      viewers: new Set(),
+    };
     this.sources.set(key, created);
     return created;
   }
@@ -183,8 +194,18 @@ export class MediaRelay {
     for (const viewer of source.viewers) {
       viewer.primed = false;
       viewer.sink(source.config);
+      if (source.turn !== undefined) viewer.sink({ kind: "turn", turn: source.turn });
     }
     if (started && [...source.viewers].some((viewer) => viewer.obs)) this.announce();
+  }
+
+  private turn(id: string, turn: PictureTurn): void {
+    const source = this.source(this.canonical(id), id);
+    if (source.turn === turn) return;
+    source.turn = turn;
+    if (source.config === undefined) return;
+    const packet = { kind: "turn", turn } as const;
+    for (const viewer of source.viewers) viewer.sink(packet);
   }
 
   private frame(id: string, key: boolean, pts: number, raw: Uint8Array, maxKept = MAX_KEPT_CAMERA_BYTES): void {
@@ -214,8 +235,15 @@ export class MediaRelay {
   private stopped(id: string): void {
     const key = this.canonical(id);
     const source = this.sources.get(key);
-    if (source?.config === undefined) return;
+    if (source?.config === undefined) {
+      if (source !== undefined) {
+        source.turn = undefined;
+        if (source.viewers.size === 0) this.sources.delete(key);
+      }
+      return;
+    }
     source.config = undefined;
+    source.turn = undefined;
     source.parameters = undefined;
     source.kept = [];
     source.keptBytes = 0;
