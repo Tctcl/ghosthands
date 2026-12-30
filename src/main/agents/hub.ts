@@ -10,6 +10,9 @@ import {
 } from "../../shared/cursors.js";
 import type { GivenPhones } from "./given-phones.js";
 import { findAgain, type ListedElement } from "./listed.js";
+import { AndroidDriver, type AndroidSession, type AndroidTree } from "../drivers/android/driver.js";
+import type { AndroidUiSnapshot } from "../drivers/android/deps.js";
+import type { UiTreeElement } from "../drivers/android/nodes.js";
 import { randomUUID } from "node:crypto";
 import type {
   ActivityEntry,
@@ -325,15 +328,7 @@ function assertMainScreen(display: string, what: string): void {
 }
 
 /** One useful element of the latest ui_tree, with its centre in screenshot coordinates. */
-export interface UiTreeElement {
-  readonly index: number;
-  readonly text: string;
-  readonly desc: string;
-  readonly id: string;
-  readonly class: string;
-  readonly center: Point;
-  readonly flags: readonly string[];
-}
+export type { UiTreeElement };
 
 function uiTreeElementFlags(node: UiNode): string[] {
   return [
@@ -1231,6 +1226,9 @@ export class AgentHub {
   private readonly rules = new Map<string, { readonly info: RunningRules; readonly agent: AgentSession; readonly stop: () => void }>();
   private readonly orientations: OrientationManager;
   private readonly androidDoctor: AndroidDoctor;
+  private readonly androidDriver: AndroidDriver;
+  /** One Android driver session for each phone and display. */
+  private readonly androidSessions = new Map<string, AndroidSession>();
   private nextRoomNumber = 1;
   private nextVirtualDisplayNumber = 1;
 
@@ -1320,6 +1318,45 @@ export class AgentHub {
       ...(deps.downloadsDir === undefined ? {} : { downloadsDir: deps.downloadsDir }),
       ...(deps.phoneFilePollMs === undefined ? {} : { pollMs: deps.phoneFilePollMs }),
     });
+    this.androidDriver = new AndroidDriver({
+      listDevices: () => this.listDevices(),
+      readUiTree: (serial, display) => this.readUiTreeForDriver(serial, display),
+      screenSize: (serial, display) => this.sizeOf(serial, display),
+      sendInput: (serial, display, input) => this.sendInput(serial, display, input),
+      pasteText: (serial, display, text) => this.pasteTextOn(serial, display, text),
+      takePicture: (serial, display, size) => this.capture(serial, display, size),
+      sleep: (ms) => this.sleep(ms),
+      now: () => this.now(),
+      wake: (serial, display) => this.wakeIfAsleep(serial, display),
+      isShown: (serial, display) => this.deps.screens.isShown?.(serial, display) !== false,
+      pictureSize: (serial, display) => {
+        const video = this.sizeOf(serial, display);
+        return video === undefined ? undefined : shotSize(video, this.deps.screenshotMaxSide);
+      },
+    });
+  }
+
+  private async androidSession(serial: string, display: string): Promise<AndroidSession> {
+    const key = `${serial}\u0000${display}`;
+    const existing = this.androidSessions.get(key);
+    if (existing !== undefined && existing.connected()) return existing;
+    if (existing !== undefined) {
+      this.androidSessions.delete(key);
+      await existing.close();
+    }
+    const session = this.androidDriver.openSession(serial, display);
+    this.androidSessions.set(key, session);
+    return session;
+  }
+
+  private async readUiTreeForDriver(serial: string, display: string): Promise<AndroidUiSnapshot> {
+    const size = await this.ensureShotSize(serial, display);
+    const read = await this.readScreen(serial, undefined, display);
+    if (read === undefined) {
+      throw new AgentError("uiautomator couldn't read the screen (it fails while animations run). Try again, or use a screenshot.");
+    }
+    if (read.size === undefined) throw new AgentError("The UI tree was empty. Use a screenshot instead.");
+    return { size, deviceSize: read.size, nodes: read.nodes };
   }
 
   // ---- State shown in the window ----
@@ -5763,10 +5800,11 @@ export class AgentHub {
     device: Device,
     display: string = MAIN_DISPLAY,
   ): Promise<{ text: string; size: Size; elements: readonly UiTreeElement[] }> {
-    const snapshot = await this.readUiSnapshot(device, display);
+    const session = await this.androidSession(device.serial, display);
+    const tree: AndroidTree = await session.readTree();
     // Only a list the agent gets to see may change what its numbers mean.
-    this.uiElements.set(elementKey(agent.id, device.serial, display), snapshot.elements);
-    return { text: snapshot.text, size: snapshot.size, elements: snapshot.elements };
+    this.uiElements.set(elementKey(agent.id, device.serial, display), tree.elements);
+    return { text: tree.text, size: tree.size, elements: tree.elements };
   }
 
   private async readUiSnapshot(
