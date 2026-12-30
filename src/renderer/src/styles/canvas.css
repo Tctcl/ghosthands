@@ -1149,6 +1149,22 @@ button.pop-row:hover {
 }
 
 /* Header priorities: name, state and close stay; less important things go first. */
+
+/* Buttons that aren't seen take no room from the name. */
+.canvas-panel:not(:hover, .is-selected, :focus-within) .panel-controls {
+  position: absolute;
+}
+/* Without room for the words, the state is its dot. The words stay for screen readers and in the tooltip. */
+.canvas-panel:is(.head-compact, .head-narrow, .head-minimal) .panel-status:not(.is-warning) {
+  padding: 0 7px;
+}
+.canvas-panel:is(.head-compact, .head-narrow, .head-minimal) .panel-status:not(.is-warning) .panel-status-text {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
 .canvas-panel.head-compact .panel-active-icons,
 .canvas-panel.head-compact .panel-subtitle,
 .canvas-panel.head-compact .panel-control-chip,

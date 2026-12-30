@@ -156,7 +156,7 @@ export function PanelFrame({ surface }: { readonly surface: Surface }) {
   const statusContent = (
     <>
       <span className="dot" aria-hidden="true" />
-      {label}
+      <span className="panel-status-text">{label}</span>
     </>
   );
   const control = panel.control;
