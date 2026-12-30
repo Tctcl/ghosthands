@@ -68,9 +68,12 @@ The first real one is the browser driver, off unless `GHOSTHANDS_BROWSER=1` is
 set: `src/main/drivers/browser` talks to a browser that the main process starts,
 `src/main/core/browsers.ts` adds permissions, the panel, the cursor and the log
 (`logs/browser-actions.jsonl`), and `src/main/mcp/browser-tools.ts` gives agents
-four tools. The browser reaches the network only through `gate.ts`, which checks where
-each name leads. The user can take a browser over in its panel. See the [design](design/browser-driver.md). Phones still go through
-the hub.
+four tools. The user's own browsers connect through the extension in `extension/`
+(`src/main/extension/` on the app side). The browser reaches the network only through
+`gate.ts`, which checks where each name leads. The user can take a browser over in its
+panel. See the [design](design/browser-driver.md). Phones still go through
+the hub. The desktop driver is in `src/main/drivers/desktop`, with its Windows helper
+in `native/desktop-helper/`; see the [design](design/desktop-driver.md).
 
 ## 3. scrcpy-server and adb
 
@@ -419,7 +422,9 @@ with the macro list.
 - electron-builder makes the installers (config in `electron-builder.yml`):
   Windows 10 and 11 (NSIS x64, per-user, directory chooser, plus a portable
   zip) and Linux x64 (AppImage, deb and rpm, category Utility). The bundled
-  scrcpy-server and the tray icon go into `extraResources`. macOS is not built; it is possible
+  scrcpy-server, the tray icon and the built browser extension
+  (`browser-extension/chrome` and `browser-extension/firefox`) go into
+  `extraResources`; on Windows the camera and desktop helpers go there too. macOS is not built; it is possible
   and contributions are welcome.
 - Icons come from the brand app icon in `docs/brand/` via
   `scripts/make-icons.ts`.

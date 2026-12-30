@@ -109,12 +109,13 @@ without their value.
 - Windows only. The flag is ignored elsewhere.
 - The helper binary is `ghosthands-desktop-helper.exe`, expected at
   `native/desktop-helper/target/release/` in development or under `desktop-helper/` in
-  the resources of a packaged app. Its source and build script are not in this
-  repository, and `native/desktop-helper` doesn't exist here. Without the binary the
-  first desktop call fails with "The desktop helper is missing. Install Ghosthands
-  again, or build native/desktop-helper."
-- Tested only with unit tests and a fake helper (`desktops.test.ts`). Nothing in the
-  repository records a hand run with the real helper and a real app.
+  the resources of a packaged app. Its source and build instructions are in
+  `native/desktop-helper/` (Rust, Cargo), and the Windows installer workflow builds it.
+  Without the binary the first desktop call fails with "The desktop helper is missing.
+  Install Ghosthands again, or build native/desktop-helper."
+- The app's unit tests use a fake helper (`desktops.test.ts`); the helper has its own
+  Rust tests in `native/desktop-helper`. Nothing in the repository records a hand run
+  with the real helper and a real app.
 - One target is one app with all its windows; actions go to the window in front. A
   minimised window can't be looked at. Another window of the same app coming to the
   front stops the rest of a batch. At most 8 app targets can be open at once. There is

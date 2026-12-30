@@ -1,8 +1,8 @@
 # Browser driver: spike design
 
-Status: **accepted as the plan for the spike**, 2026-12-27. Managed browsers and the app
-side of the user's own browsers are built behind a flag, see [As built](#as-built).
-Follows the [driver contract](../adr/0002-device-driver-contract.md).
+Status: **accepted as the plan for the spike**, 2026-12-27. Managed browsers and the
+user's own browsers (with the extension in `extension/`) are built behind a flag, see
+[As built](#as-built). Follows the [driver contract](../adr/0002-device-driver-contract.md).
 
 The spike answers one question: can an agent use a browser with fewer calls and
 tokens than Playwright MCP, while every action is checked and drawn?
@@ -147,13 +147,16 @@ at the same success rate.
 
 ## As built
 
-First written 2026-12-27. Updated 2026-12-30 for saved sessions, tabs, downloads and
-uploads, and the user's own browsers.
+First written 2026-12-27. Updated 2026-12-30 for shipping the extension with the app and
+the steps in Settings.
 
-Managed browsers are built, and so is the app side for tabs in the user's own Chrome or
-Edge. The browser extension itself is not in this repository yet, so pairing has only
-been tested with a fake extension. The first half of the benchmark, without a model, is
-in [bench/browser](../../bench/browser/README.md) with its
+Managed browsers are built, and so are the user's own browsers. The extension is in
+`extension/` and builds for Chrome/Edge 125+ and Firefox 140+; `pnpm build` builds it and
+electron-builder copies it to `browser-extension/chrome` and `browser-extension/firefox`
+in the app's resources. `extension/real.browser.ts` tests the real extension in a real
+headless Chrome. Firefox has no automated test against a real Firefox yet, and its page
+script is still a stub. The first half of the benchmark, without a model, is in
+[bench/browser](../../bench/browser/README.md) with its
 [results](../research/browser-benchmark-2026-12-27.md).
 
 **Turn it on.** Set `GHOSTHANDS_BROWSER=1` before the app starts. It finds Chrome,
@@ -163,6 +166,9 @@ Edge or Chromium by itself; `GHOSTHANDS_BROWSER_PATH` picks another one. From th
 GHOSTHANDS_BROWSER=1 pnpm dev                 # Git Bash, macOS, Linux
 $env:GHOSTHANDS_BROWSER=1; pnpm dev           # PowerShell
 ```
+
+In the repo, run `pnpm build:extension` once (or `pnpm build`) so the extension
+folders exist for **Open the extension's folder**; a packaged app already has them.
 
 Connect an agent as usual. It has four more tools: `browser_open`,
 `browser_look`, `browser_act` and `browser_close`. The browser shows up in a
@@ -259,46 +265,59 @@ up to 3 seconds for the chooser to appear, fails if none appears or if several f
 are given to a single-file field, and sets the files through the browser. In the user's
 own browser the real file chooser is blocked only for that moment.
 
-**Your own browsers.** The app side is built for Chrome and Edge. The extension itself
-is not in this repository yet; the tests use a fake extension and a real headless
-Chrome. Nothing in this part has been tried by hand.
+**Your own browsers.** The app side and the extension are built for Chrome, Edge and
+Firefox (the Firefox page script is still a stub). The extension is in `extension/` and
+ships with the app. Unit tests use a fake extension (`src/main/extension/fake-extension.ts`)
+and the real extension runs in `extension/real.browser.ts` against a real headless Chrome.
+Nothing in this part has been tried by hand.
 
 - **Pairing.** In **Settings** under **Agents and permissions**, **Your own browsers**
-  has **Connect a browser**. It shows a code of 12 letters and digits without
-  look-alike characters, as `XXXX-XXXX-XXXX`, that works once for 2 minutes; three
-  wrong tries end it. The extension connects to `ws://127.0.0.1:<mcpPort>/extension`,
-  only from an extension origin, and proves itself with HMAC-SHA-256 over random
-  values. After the first pairing it keeps a secret in `paired-browsers.json` in the
-  app data folder, encrypted with the token cipher when there is one. Removing a
-  paired browser disconnects it and makes the extension pair again.
+  shows how to load the extension from its folder: **Open the extension's folder** opens
+  the `browser-extension/chrome` or `browser-extension/firefox` folder in the app's
+  resources (or `extension/dist/...` in the repo). Chrome and Edge load it with **Load
+  unpacked**; Firefox loads it with **Load Temporary Add-on** and forgets it when it
+  closes until it is signed. **Show the code** starts the code: 12 letters and digits
+  without look-alike characters, as `XXXX-XXXX-XXXX`, that works once for 2 minutes;
+  three wrong tries end it. When Ghosthands doesn't use port 47110, the card shows the
+  port for the extension's popup. The extension connects to
+  `ws://127.0.0.1:<mcpPort>/extension`, only from an extension origin, and proves itself
+  with HMAC-SHA-256 over random values. After the first pairing it keeps a secret in
+  `paired-browsers.json` in the app data folder, encrypted with the token cipher when
+  there is one. Removing a paired browser disconnects it and makes the extension pair
+  again.
 - **Which tabs.** The extension offers only tabs the user handed over or that
-  Ghosthands opened, and enforces that itself. `browser_open` with `chrome` or `edge`
-  takes a free handed tab when there is no address, preferring one the user can see,
-  else asks the extension to open a new tab. With an address it opens a new tab. A tab
-  belongs to one agent at a time. `browser_close` gives a handed tab back and closes a
-  tab that Ghosthands opened.
+  Ghosthands opened, and enforces that itself. `browser_open` with `chrome`, `edge` or
+  `firefox` takes a free handed tab when there is no address, preferring one the user
+  can see, else asks the extension to open a new tab. With an address it opens a new
+  tab. A tab belongs to one agent at a time. `browser_close` gives a handed tab back
+  and closes a tab that Ghosthands opened.
 - **What the user sees.** The tab stays in the user's own browser, with the user's
-  sign-ins. Ghosthands asks the extension to draw the agent's cursor in the tab, with
-  the agent's colour and label or what it is doing, such as typing. The protocol asks
-  for an opened tab to be handed over from the start and put in the group
-  "Ghosthands"; Ghosthands asks the extension to release a handed tab when the agent
-  is done. The panel shows no picture for these browsers, only a card with the agent,
-  the browser, who has control, and **Keep control** and **Close**. An agent can use
-  the tab only while the extension reports it visible, meaning its tab is active and
-  its window isn't minimised. When the user clicks or types there, the extension sends
-  an event with the tab number and never the keys or text. The agent waits until 2
-  seconds after the user's last input, or until the user clicks **Hand back** after
-  **Keep control**, and has to look again afterwards. If the user takes the tab back or
-  detaches the debugger from Chrome's bar, the agent's browser ends, and a handed tab
-  stays open.
+  sign-ins. In Chrome and Edge, a bar says Ghosthands "started debugging this browser"
+  while an agent works; **Cancel** there takes every tab back. Ghosthands asks the
+  extension to draw the agent's cursor in the tab, with the agent's colour and label or
+  what it is doing, such as typing. The protocol asks for an opened tab to be handed
+  over from the start and put in the group "Ghosthands"; Ghosthands asks the extension
+  to release a handed tab when the agent is done. The panel shows no picture for these
+  browsers, only a card with the agent, the browser, who has control, and **Keep
+  control** and **Close**. An agent can use the tab only while the extension reports it
+  visible, meaning its tab is active and its window isn't minimised. When the user
+  clicks or types there, the extension sends an event with the tab number and never the
+  keys or text. The agent waits until 2 seconds after the user's last input, or until
+  the user clicks **Hand back** after **Keep control**, and has to look again
+  afterwards. If the user takes the tab back or detaches the debugger from Chrome's bar,
+  the agent's browser ends, and a handed tab stays open.
+- **Firefox.** The extension has a Firefox 140+ build without the DevTools protocol
+  path: the app's `FirefoxSession` sends `page`, `go` and `picture` asks, but the page
+  script in `extension/src/page/index.ts` is still a stub. Firefox is not tested
+  against a real Firefox yet.
 - **Limits.** Own-browser tabs don't follow pop-ups or new windows; the agent stays on
-  its one tab. The app side only sends CDP commands and ignores `Browser.*`,
-  `Emulation.*`, screencast and tab activation commands there. The protocol has
-  Firefox `page` asks, but nothing sends them yet. Permissions are per agent, browser
-  kind and website (`browser@chrome:shop.example`), separate from managed browsers.
-  The local link accepts messages up to 32 MB, keeps at most 8 unproven connections,
-  closes a connection that doesn't prove in 10 seconds, waits 15 seconds for an answer,
-  and closes after 50 seconds without a message from the extension.
+  its one tab. The app side only sends CDP commands and answers `Browser.*`,
+  `Emulation.*`, screencast and tab activation commands itself with empty results.
+  Permissions are per agent, browser kind and website (`browser@chrome:shop.example`),
+  separate from managed browsers. The local link accepts messages up to 32 MB, keeps
+  at most 8 unproven connections, closes a connection that doesn't prove in 10
+  seconds, waits 15 seconds for an answer, and closes after 50 seconds without a
+  message from the extension.
 
 **Limits**
 
@@ -325,13 +344,16 @@ Chrome. Nothing in this part has been tried by hand.
 - Cookies without an expiry are forgotten in a saved session.
 - An "always allow" grant for a saved session survives deleting the session; a new
   session with the same name has the same grants.
-- Own-browser tabs don't follow pop-ups or new windows. The extension is not in this
-  repository yet, and Firefox is not built for your own browsers.
+- Own-browser tabs don't follow pop-ups or new windows. Firefox has no DevTools
+  protocol path for extensions and its page script is still a stub, so agent use of
+  Firefox tabs is not complete yet.
 - The browser tests against a real browser run in CI on `windows-latest` with the
-  installed Chrome. Locally `pnpm test:browser` uses Chrome, Edge or Chromium.
+  installed Chrome, including `extension/real.browser.ts` with the real extension.
+  Locally `pnpm test:browser` uses Chrome, Edge or Chromium.
 - Managed browsers were tried by hand on Windows 11 with Chrome 159 and Edge 159 only.
-  Saved sessions, tabs, downloads, uploads and the app side of your own browsers have
-  automated tests against real Chrome or Edge, but have not been tried by hand.
+  Saved sessions, tabs, downloads, uploads and the user's own browsers have automated
+  tests against real Chrome or Edge, including the real extension in headless Chrome,
+  but have not been tried by hand. Firefox has not been tried with the real extension.
 
 The raw result of the first run through the app is in
 [research](../research/browser-smoke-2026-12-27.md).
