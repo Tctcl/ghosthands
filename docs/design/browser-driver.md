@@ -182,9 +182,14 @@ connection on the same local port, and **Settings**, **Agents and permissions** 
   name, address and the rest of the row's short text, up to 40, with sponsored rows marked
   `ad`), or `find` with the words to look for. A list is found by structure, not site
   names: repeated items with a link, list items, articles, table rows and nested wrappers,
-  preferring the list with the most text and links over menus and filters. Addresses are
-  resolved without tracking, rows without a link stay without one, and fewer than 3 items
-  gives the page's visible text instead. Each page gives its final address, title, site,
+  preferring the list with the most items with a link and text over menus and filters. An
+  outer list beats a list nested in one of its items, and a carousel wrapper or a "Show all"
+  row is not an item. Addresses are resolved without tracking, rows without a link stay
+  without one, and fewer than 3 items gives the page's visible text instead. Bing,
+  DuckDuckGo and Google forwarders are resolved from their own parameter without a request;
+  ad forwarders keep the `ad` mark and no address when their target can't be read. Repeated
+  address paths are dropped and neighbouring blocks in row details, text and product lines
+  are kept apart. Buttons outside the main content are left out of `text`. Each page gives its final address, title, site,
   the page's own dates when it has them, and when it was read. A failed page gives its
   reason and the others go on. Captchas, sign-in walls and blocks are named and never
   worked around. Only http and https pages can be read. Reading goes through the driver
@@ -195,8 +200,11 @@ connection on the same local port, and **Settings**, **Agents and permissions** 
   text. It never clicks or answers the dialog, and text hidden with CSS stays hidden.
 - `what` set to `list`, `links` or `product` waits until the number of items or links has
   stayed the same for 500 ms, and at most 3 s after the page is usable. `text` keeps the
-  150 ms wait. The root for reading is `main` or the largest block of content, never a
-  small first `article`.
+  150 ms wait, and `product` still returns as soon as product data is there. The root for
+  reading is `main` or the largest block of content, never a small first `article`.
+- A ready page with no readable text (or no list for `what: "list"`) and no challenge is
+  looked at again every 250 ms for up to 4 s since it was usable, following a change of the
+  front tab like a redirect, including the permission check for a new site.
 - `browser_state` and `browser_do` run a website's allowed helper; see
   [helpers everywhere](helpers-everywhere.md).
 
