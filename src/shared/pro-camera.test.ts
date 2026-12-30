@@ -1,5 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_PRO_SETTINGS, fitSettings, lensFactor, lensSchema, photoRequestSchema, proChangeSchema, shutterText, type Lens } from "./pro-camera.js";
+import {
+  DEFAULT_PRO_SETTINGS,
+  fitSettings,
+  lensFactor,
+  lensSchema,
+  photoRequestSchema,
+  proChangeSchema,
+  shutterText,
+  turnedSize,
+  type Lens,
+} from "./pro-camera.js";
 
 const main: Lens = lensSchema.parse({
   id: "0", facing: "back", automatic: true, equivalentMm: 24, aperture: 1.85, zoom: [0.55, 30],
@@ -33,5 +43,12 @@ describe("pro camera settings", () => {
     expect(proChangeSchema.safeParse({ iso: "auto", magic: 1 }).success).toBe(false);
     expect(proChangeSchema.safeParse({ lens: "0:5; rm" }).success).toBe(false);
     expect(photoRequestSchema.safeParse({ count: 3, bracket: [-1, 1] }).success).toBe(false);
+  });
+
+  it("swaps the picture size for sideways turns", () => {
+    expect(turnedSize(1920, 1080, 0)).toEqual({ width: 1920, height: 1080 });
+    expect(turnedSize(1920, 1080, 90)).toEqual({ width: 1080, height: 1920 });
+    expect(turnedSize(1920, 1080, 180)).toEqual({ width: 1920, height: 1080 });
+    expect(turnedSize(1920, 1080, 270)).toEqual({ width: 1080, height: 1920 });
   });
 });

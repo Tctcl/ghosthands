@@ -25,17 +25,22 @@ export function CameraPreview({
   const canvasRef = pictureRef ?? ownRef;
   const [showing, setShowing] = useState(false);
   const [decodeProblem, setDecodeProblem] = useState<string>();
+  const [aspectRatio, setAspectRatio] = useState<number>();
   const frameSize = useRef("");
 
   useEffect(() => {
     frameSize.current = "";
     if (source === undefined) return;
     return playSource(source, {
-      onFrame: (frame) => {
-        drawOn(canvasRef.current, frame);
-        const size = `${canvasRef.current?.width ?? 0}x${canvasRef.current?.height ?? 0}`;
+      onFrame: (frame, turn) => {
+        drawOn(canvasRef.current, frame, turn);
+        const canvas = canvasRef.current;
+        const size = `${canvas?.width ?? 0}x${canvas?.height ?? 0}`;
         if (size !== frameSize.current) {
           frameSize.current = size;
+          if (canvas !== null && canvas.width > 0 && canvas.height > 0) {
+            setAspectRatio(canvas.width / canvas.height);
+          }
           onFrame?.();
         }
         setShowing(true);
@@ -50,7 +55,10 @@ export function CameraPreview({
 
   const showCanvas = running && showing;
   return (
-    <div className="camera-preview">
+    <div
+      className="camera-preview"
+      style={!showCanvas || aspectRatio === undefined ? undefined : { aspectRatio: String(aspectRatio) }}
+    >
       <canvas ref={canvasRef} className={showCanvas ? "camera-canvas" : "camera-canvas hidden"} />
       {children}
       {!showCanvas && (

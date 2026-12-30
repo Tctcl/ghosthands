@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildAvcC, extractParameterSets, FragmentedMp4Muxer, splitAnnexB } from "./mp4.js";
+import { buildAvcC, extractParameterSets, FragmentedMp4Muxer, splitAnnexB, trackMatrix } from "./mp4.js";
 
 const SPS = Uint8Array.from([0, 0, 0, 1, 0x67, 0x64, 0x00, 0x28, 0xac]);
 const PPS = Uint8Array.from([0, 0, 0, 1, 0x68, 0xee, 0x3c, 0x80]);
@@ -37,7 +37,35 @@ function contains(data: Uint8Array, needle: string): boolean {
   return Buffer.from(data).includes(Buffer.from(needle, "ascii"));
 }
 
+function matrixValues(turn: 0 | 90 | 180 | 270, width: number, height: number): number[] {
+  const bytes = trackMatrix(turn, width, height);
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  return Array.from({ length: 9 }, (_, index) => view.getInt32(index * 4, false));
+}
+
 describe("fragmented MP4 muxer", () => {
+  it("writes the clockwise turn into the track header matrix with matching translation", () => {
+    const one = 0x0001_0000;
+    expect(matrixValues(0, 1920, 1080)).toEqual([one, 0, 0, 0, one, 0, 0, 0, 0x4000_0000]);
+    expect(matrixValues(90, 1920, 1080)).toEqual([0, one, 0, -one, 0, 0, 1080 * one, 0, 0x4000_0000]);
+    expect(matrixValues(180, 1920, 1080)).toEqual([-one, 0, 0, 0, -one, 0, 1920 * one, 1080 * one, 0x4000_0000]);
+    expect(matrixValues(270, 1920, 1080)).toEqual([0, -one, 0, one, 0, 0, 0, 1920 * one, 0x4000_0000]);
+  });
+
+  it("writes the turn into a video track while keeping the coded size", () => {
+    const muxer = new FragmentedMp4Muxer({ width: 640, height: 480, turn: 90, sps: [SPS.subarray(4)], pps: [PPS.subarray(4)] });
+    const init = muxer.initSegment();
+    const text = Buffer.from(init);
+    const typeAt = text.indexOf("tkhd");
+    expect(typeAt).toBeGreaterThan(0);
+    const view = new DataView(init.buffer, init.byteOffset, init.byteLength);
+    const matrixAt = typeAt + 4 + 4 + 20 + 8 + 8;
+    const matrix = Array.from({ length: 9 }, (_, index) => view.getInt32(matrixAt + index * 4, false));
+    expect(matrix).toEqual(matrixValues(90, 640, 480));
+    expect(view.getUint32(matrixAt + 36, false)).toBe(640 * 0x0001_0000);
+    expect(view.getUint32(matrixAt + 40, false)).toBe(480 * 0x0001_0000);
+  });
+
   it("splits Annex-B NAL units and finds SPS and PPS", () => {
     const sets = extractParameterSets(Buffer.concat([Buffer.from(SPS), Buffer.from(PPS), Buffer.from(IDR)]));
     expect(sets.sps).toHaveLength(1);

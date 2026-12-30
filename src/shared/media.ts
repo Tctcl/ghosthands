@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { CameraFacing } from "./camera.js";
+import type { CameraFacing, PictureTurn } from "./camera.js";
 
 /** The picture made of several sources, from the combined camera. */
 export const COMBINED_SOURCE = "combined";
@@ -45,6 +45,7 @@ export const mediaSourceIdSchema = z
 /** Encoded H.264 video of one source. Every key frame carries its own SPS and PPS. */
 export type MediaPacket =
   | { readonly kind: "config"; readonly codec: string; readonly width: number; readonly height: number }
+  | { readonly kind: "turn"; readonly turn: PictureTurn }
   | { readonly kind: "frame"; readonly key: boolean; readonly pts: number; readonly data: Uint8Array }
   | { readonly kind: "stopped" };
 

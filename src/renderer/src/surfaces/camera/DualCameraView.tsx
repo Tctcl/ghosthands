@@ -29,8 +29,8 @@ export function DualCanvasCameraView({
   useEffect(
     () =>
       playSource(cameraSource(serial, facing), {
-        onFrame: (frame) => {
-          drawOn(canvasRef.current, frame);
+        onFrame: (frame, turn) => {
+          drawOn(canvasRef.current, frame, turn);
           setShowing(true);
           setProblem(undefined);
         },

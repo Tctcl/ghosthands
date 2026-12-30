@@ -36,7 +36,40 @@ function has(data: Uint8Array, text: string): boolean {
   return Buffer.from(data).includes(Buffer.from(text, "ascii"));
 }
 
+function trackMatrixOf(data: Uint8Array): number[] {
+  const buffer = Buffer.from(data);
+  const typeAt = buffer.indexOf("tkhd");
+  expect(typeAt).toBeGreaterThan(0);
+  const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+  const matrixAt = typeAt + 4 + 4 + 20 + 8 + 8;
+  return Array.from({ length: 9 }, (_, index) => view.getInt32(matrixAt + index * 4, false));
+}
+
 describe("CameraRecorder", () => {
+  it("keeps the turn of each part in its own track header", () => {
+    const files = memoryFiles();
+    const recorder = new CameraRecorder({
+      folder: "/videos/Ghosthands/Camera",
+      files,
+      now: () => new Date(2026, 11, 30, 14, 30, 12),
+    });
+    recorder.start({ deviceName: "Pixel 7 Pro", lensLabel: "1x", width: 1920, height: 1080, fps: 30, turn: 90 });
+    recorder.pushFrame({ key: true, pts: 0, data: Uint8Array.from([...SPS, ...PPS, ...IDR]) });
+    recorder.pushFrame({ key: false, pts: 33_333, data: Uint8Array.from(PFRAME) });
+    recorder.streamRestarted({ width: 1920, height: 1080, lensLabel: "5x", turn: 180 });
+    recorder.pushFrame({ key: true, pts: 1_000_000, data: Uint8Array.from([...SPS, ...PPS, ...IDR]) });
+    recorder.pushFrame({ key: false, pts: 1_033_333, data: Uint8Array.from(PFRAME) });
+    const paths = recorder.stop();
+    expect(paths).toHaveLength(2);
+    const one = 0x0001_0000;
+    expect(trackMatrixOf(files.written.get(paths[0] ?? "") ?? new Uint8Array())).toEqual([
+      0, one, 0, -one, 0, 0, 1080 * one, 0, 0x4000_0000,
+    ]);
+    expect(trackMatrixOf(files.written.get(paths[1] ?? "") ?? new Uint8Array())).toEqual([
+      -one, 0, 0, 0, -one, 0, 1920 * one, 1080 * one, 0x4000_0000,
+    ]);
+  });
+
   it("writes fragmented MP4 from the H.264 stream, with sound, and starts a new part on restart", () => {
     const files = memoryFiles();
     const recorder = new CameraRecorder({

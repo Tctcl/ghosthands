@@ -105,6 +105,19 @@ export const DEFAULT_PRO_SETTINGS: ProSettings = {
 /** Changing one of these opens the stream again. Everything else changes from one picture to the next. */
 export const RESTART_SETTINGS = ["lens", "width", "height", "fps", "bitRate"] as const satisfies readonly (keyof ProSettings)[];
 
+/** How far a picture has to be turned clockwise to stand upright. */
+export const pictureTurnSchema = z.union([z.literal(0), z.literal(90), z.literal(180), z.literal(270)]);
+export type PictureTurn = z.infer<typeof pictureTurnSchema>;
+
+/** The size of a picture after turning it. */
+export function turnedSize(
+  width: number,
+  height: number,
+  turn: PictureTurn,
+): { readonly width: number; readonly height: number } {
+  return turn === 90 || turn === 270 ? { width: height, height: width } : { width, height };
+}
+
 /** What the sensor did in the newest picture, sent about four times a second. */
 export const measuredSchema = z
   .object({
@@ -117,7 +130,7 @@ export const measuredSchema = z
     focusState: z.enum(["idle", "searching", "focused", "failed"]),
     zoom: z.number().positive(),
     /** How far the video has to be turned clockwise to stand upright. Photos are saved upright already. */
-    rotation: z.union([z.literal(0), z.literal(90), z.literal(180), z.literal(270)]).default(0),
+    rotation: pictureTurnSchema.default(0),
   })
   .readonly();
 export type Measured = z.infer<typeof measuredSchema>;

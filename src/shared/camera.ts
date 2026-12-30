@@ -1,6 +1,8 @@
 /** Types shared by the camera and audio mode in main, preload and the window. */
 
-import type { Lens, Measured, PhotoTaken, ProChange, ProSettings } from "./pro-camera.js";
+import type { Lens, Measured, PictureTurn, PhotoTaken, ProChange, ProSettings } from "./pro-camera.js";
+
+export type { PictureTurn } from "./pro-camera.js";
 
 export const CAMERA_GUIDE_URL = "https://tctcl.de/apps/ghosthands/docs/camera-and-audio/";
 
@@ -286,6 +288,8 @@ export interface CameraModeState {
   readonly pro?: CameraProState | false | undefined;
   /** Present while the camera's video is saved to a file. `since` is the time in milliseconds when that began. */
   readonly recording?: { readonly since: number } | undefined;
+  /** How far the live video has to be turned clockwise to stand upright. */
+  readonly turn?: PictureTurn | undefined;
 }
 
 /** What one phone's camera session reports. */
@@ -294,7 +298,8 @@ export type CameraModeEvent =
   | { readonly kind: "status"; readonly status: CameraStreamStatus; readonly message?: string }
   | { readonly kind: "config"; readonly codec: string; readonly width: number; readonly height: number }
   | { readonly kind: "frame"; readonly key: boolean; readonly pts: number; readonly data: Uint8Array }
-  | { readonly kind: "measured"; readonly measured: Measured };
+  | { readonly kind: "measured"; readonly measured: Measured }
+  | { readonly kind: "turn"; readonly turn: PictureTurn };
 
 export type CameraEvent = CameraModeEvent & { readonly serial: string };
 

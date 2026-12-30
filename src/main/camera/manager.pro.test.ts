@@ -97,6 +97,14 @@ function settingsWithPro(pro: CameraSettings["pro"]): CameraSettings {
   };
 }
 
+function trackMatrixOf(data: Uint8Array): number[] {
+  const typeAt = Buffer.from(data).indexOf("tkhd");
+  expect(typeAt).toBeGreaterThan(0);
+  const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+  const matrixAt = typeAt + 4 + 4 + 20 + 8 + 8;
+  return Array.from({ length: 9 }, (_, index) => view.getInt32(matrixAt + index * 4, false));
+}
+
 function setup(options: { failPro?: boolean; lensesFail?: boolean; photos?: readonly ProPhoto[] } = {}) {
   const events: CameraModeEvent[] = [];
   const pushedFrames: CameraFrame[] = [];
@@ -327,6 +335,72 @@ describe("CameraManager pro camera", () => {
     expect(fixture.resizeCalls.at(-1)).toEqual({ maxSide: 2560, length: 4 });
   });
 
+  it("sends turn changes only when they differ, remembers them per lens, and starts restarted cameras turned", async () => {
+    const fixture = setup();
+    await fixture.manager.start(settingsWithPro({ lens: "0:5" }));
+    const turns = () => fixture.events.filter((event) => event.kind === "turn");
+    const states = () => fixture.events.filter((event) => event.kind === "state").length;
+    expect(fixture.manager.state().turn).toBe(0);
+    expect(turns()).toEqual([]);
+
+    fixture.emitPro({
+      type: "measured",
+      measured: { lens: "0:5", iso: 100, shutterNs: 4_000_000, aperture: 3.5, focus: 2, focusState: "focused", zoom: 1, rotation: 90 },
+    });
+    expect(turns()).toEqual([{ kind: "turn", turn: 90 }]);
+    expect(fixture.manager.state().turn).toBe(90);
+    const afterChange = states();
+
+    fixture.emitPro({
+      type: "measured",
+      measured: { lens: "0:5", iso: 100, shutterNs: 4_000_000, aperture: 3.5, focus: 2, focusState: "focused", zoom: 1, rotation: 90 },
+    });
+    expect(turns()).toEqual([{ kind: "turn", turn: 90 }]);
+    expect(states()).toBe(afterChange);
+
+    await fixture.manager.change("SERIAL1", { lens: "0" });
+    fixture.emitPro({
+      type: "measured",
+      measured: { lens: "0", iso: 100, shutterNs: 4_000_000, aperture: 1.85, focus: 2, focusState: "focused", zoom: 1, rotation: 270 },
+    });
+    expect(turns()).toEqual([
+      { kind: "turn", turn: 90 },
+      { kind: "turn", turn: 270 },
+    ]);
+    expect(fixture.manager.state().turn).toBe(270);
+
+    await fixture.manager.change("SERIAL1", { lens: "0:5" });
+    expect(fixture.manager.state().turn).toBe(90);
+    expect(turns().at(-1)).toEqual({ kind: "turn", turn: 90 });
+
+    fixture.manager.stop();
+    const beforeRestart = fixture.events.length;
+    await fixture.manager.start(settingsWithPro({ lens: "0" }));
+    expect(fixture.manager.state().turn).toBe(270);
+    expect(fixture.events.slice(beforeRestart)).toContainEqual({ kind: "turn", turn: 270 });
+    expect(fixture.events.slice(beforeRestart).some((event) => event.kind === "state" && event.state.turn === 270)).toBe(true);
+  });
+
+  it("tells the turn again after a lens change and keeps it for the picked lens, not the one in use", async () => {
+    const fixture = setup();
+    const measure = (lens: string, rotation: 0 | 90): void =>
+      fixture.emitPro({
+        type: "measured",
+        measured: { lens, iso: 100, shutterNs: 4_000_000, aperture: 1.85, focus: 2, focusState: "focused", zoom: 1, rotation },
+      });
+    const turns = () => fixture.events.filter((event) => event.kind === "turn").length;
+    await fixture.manager.start(settingsWithPro({ lens: "0" }));
+    // The automatic camera uses its tele lens right now.
+    measure("0:5", 90);
+    expect(turns()).toBe(1);
+    await fixture.manager.change("SERIAL1", { lens: "1" });
+    measure("1", 90);
+    expect(turns()).toBe(2);
+    fixture.manager.stop();
+    await fixture.manager.start(settingsWithPro({ lens: "0" }));
+    expect(fixture.manager.state().turn).toBe(90);
+  });
+
   it("records the video and sound into a new file part on a restart setting", async () => {
     const fixture = setup();
     await fixture.manager.start(settingsWithPro({ lens: "0:5" }));
@@ -352,6 +426,32 @@ describe("CameraManager pro camera", () => {
     const firstFile = fixture.files.written.get(stopped.files[0] ?? "") ?? new Uint8Array();
     expect(Buffer.from(firstFile).includes(Buffer.from("ftyp", "ascii"))).toBe(true);
     expect(Buffer.from(firstFile).includes(Buffer.from("ipcm", "ascii"))).toBe(true);
+  });
+
+  it("passes the current turn to the recorder at the start of each file part", async () => {
+    const fixture = setup();
+    await fixture.manager.start(settingsWithPro({ lens: "0:5" }));
+    fixture.emitPro({
+      type: "measured",
+      measured: { lens: "0:5", iso: 100, shutterNs: 4_000_000, aperture: 3.5, focus: 2, focusState: "focused", zoom: 1, rotation: 90 },
+    });
+    await fixture.manager.recordStart("SERIAL1");
+    fixture.emitPro({ type: "frame", key: true, pts: 1_000_000, data: Uint8Array.from([...SPS, ...PPS, ...IDR]) });
+    fixture.emitPro({
+      type: "measured",
+      measured: { lens: "0:5", iso: 100, shutterNs: 4_000_000, aperture: 3.5, focus: 2, focusState: "focused", zoom: 1, rotation: 180 },
+    });
+    await fixture.manager.change("SERIAL1", { width: 3840, height: 2160 });
+    fixture.emitPro({ type: "frame", key: true, pts: 2_000_000, data: Uint8Array.from([...SPS, ...PPS, ...IDR]) });
+    const stopped = await fixture.manager.recordStop("SERIAL1");
+    expect(stopped.files).toHaveLength(2);
+    const one = 0x0001_0000;
+    expect(trackMatrixOf(fixture.files.written.get(stopped.files[0] ?? "") ?? new Uint8Array())).toEqual([
+      0, one, 0, -one, 0, 0, 1080 * one, 0, 0x4000_0000,
+    ]);
+    expect(trackMatrixOf(fixture.files.written.get(stopped.files[1] ?? "") ?? new Uint8Array())).toEqual([
+      -one, 0, 0, 0, -one, 0, 3840 * one, 2160 * one, 0x4000_0000,
+    ]);
   });
 
   it("runs two phones with pro cameras at once and keeps their events apart", async () => {
