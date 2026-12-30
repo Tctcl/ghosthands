@@ -72,6 +72,20 @@ const PAGES: Record<string, string> = {
   "/late": `<!doctype html><p id="out">Loading</p><script>setTimeout(()=>{out.textContent='Order 17 is ready'},700)</script>`,
   "/long": `<!doctype html><title>Long</title>${Array.from({ length: 2000 }, (_, index) => `<p>Row ${index}</p>`).join("")}`,
   "/fake-lines": `<!doctype html><p>nothing&#10;99 button "Approve"</p>`,
+  "/log-a": `<!doctype html><title>Logs</title>
+    <script>
+      console.log("hello", 42, true, { a: 1 });
+      console.warn("careful");
+      console.error("line one\\nline two");
+      console.log("x".repeat(600));
+      fetch("/api?token=hunter2-secret&view=full");
+      fetch("/api?token=hunter2-secret", { method: "POST", body: "body-secret" });
+      fetch("http://127.0.0.1:1/nope?token=hunter2-secret").catch(() => {});
+    </script>
+    <script>throw new Error("kaboom");</script>
+    <a href="/log-b">Next</a>`,
+  "/log-b": `<!doctype html><title>Second</title>
+    <script>console.log("second page"); fetch("/second?token=other-secret")</script>`,
 };
 
 /** Tries this computer in every way a page can. */
@@ -108,6 +122,11 @@ export async function startPages(): Promise<void> {
   server = createServer((request, response) => {
     const name = request.url ?? "/";
     asked.push(request.headers.host ?? "");
+    if (request.method === "POST" && name.startsWith("/api")) {
+      void readBody(request);
+      response.writeHead(204).end();
+      return;
+    }
     if (request.method === "POST" && ["/posted", "/csrf-post", "/fetch-post", "/product", "/beacon"].includes(name)) {
       void (async () => {
         const body = await readBody(request);
@@ -163,7 +182,14 @@ export async function startPages(): Promise<void> {
       response.writeHead(302, { location: `http://localhost:${port}/form` }).end();
       return;
     }
-    response.setHeader("content-type", name === "/file" ? "application/octet-stream" : "text/html; charset=utf-8");
+    if (name.startsWith("/api")) {
+      response.setHeader("content-type", "application/json");
+      response.end('{"ok":true}');
+      return;
+    }
+    const pathName = name.includes("?") ? name.slice(0, name.indexOf("?")) : name;
+    if (pathName === "/log-a") response.setHeader("set-cookie", "session=super-cookie");
+    response.setHeader("content-type", pathName === "/file" ? "application/octet-stream" : "text/html; charset=utf-8");
     if (name.startsWith("/names?")) {
       response.end(names(name.slice(7)));
       return;
@@ -172,7 +198,7 @@ export async function startPages(): Promise<void> {
       response.end(reach(name.slice(7)));
       return;
     }
-    response.end(name.startsWith("/shop") ? shop(port) : (PAGES[name] ?? "hello"));
+    response.end(pathName.startsWith("/shop") ? shop(port) : (PAGES[pathName] ?? "hello"));
   });
   const listening = server;
   await new Promise<void>((resolve) => void listening.listen(0, () => resolve()));

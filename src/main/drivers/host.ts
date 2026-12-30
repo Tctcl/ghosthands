@@ -712,6 +712,7 @@ export class DriverHost {
       ...(seen.tabs === undefined ? {} : { tabs: seen.tabs }),
       ...(seen.settled === undefined ? {} : { settled: seen.settled }),
       ...(seen.picture === undefined ? {} : { picture: seen.picture }),
+      ...(seen.log === undefined ? {} : { log: seen.log }),
     };
   }
 

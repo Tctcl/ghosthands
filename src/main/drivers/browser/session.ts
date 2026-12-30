@@ -24,6 +24,15 @@ import type {
 import { refusedAddress, shortAddress, siteOf } from "./address.js";
 import { KEY_NAMES, parseKey, userKey } from "./keys.js";
 import { VIEW, type RunningBrowser } from "./launch.js";
+import {
+  MAX_LOG_LINES,
+  consoleCallLine,
+  exceptionLine,
+  logEntryLine,
+  loggedAddress,
+  requestLine,
+  type RequestRecord,
+} from "./logs.js";
 import { ConnectionLost, type CdpEvent } from "./pipe.js";
 import {
   changesText,
@@ -363,6 +372,11 @@ export class BrowserSession implements Session {
   private readonly keys = new Map<string, Readonly<Record<string, unknown>>>();
   private readonly stops: (() => void)[] = [];
   private streaming: FrameSink | undefined;
+  /** The newest lines for the current document. Forgotten on a new document and when the tab closes. */
+  private readonly consoleLog: string[] = [];
+  private readonly requestLog: RequestRecord[] = [];
+  private readonly currentRequests = new Map<string, RequestRecord>();
+  private consoleEnabled: Promise<void> | undefined;
 
   private constructor(
     private readonly browser: RunningBrowser,
@@ -424,6 +438,14 @@ export class BrowserSession implements Session {
   }
 
   async observe(request: ObserveRequest): Promise<Observation> {
+    if (request.log !== undefined) {
+      if (request.log === "console") await this.enableConsole();
+      const before = this.navigations;
+      const seen = await this.look(undefined, undefined, false);
+      // The lines must belong to the website that the permission is asked for.
+      if (this.navigations !== before) throw new Error("The page changed meanwhile. Try again.");
+      return { ...seen.observation, log: this.logLines(request.log, request.find) };
+    }
     const seen = await this.look(request.since, request.find, request.all);
     if (request.picture !== true) return seen.observation;
     if (seen.observation.dialog !== undefined) return { ...seen.observation, events: [...(seen.observation.events ?? []), "No picture while a dialog is open."] };
@@ -549,6 +571,9 @@ export class BrowserSession implements Session {
     }
     this.alive = false;
     this.states.clear();
+    this.consoleLog.length = 0;
+    this.requestLog.length = 0;
+    this.currentRequests.clear();
     await this.hooks.atClose();
   }
 
@@ -566,6 +591,114 @@ export class BrowserSession implements Session {
     if (state === undefined || news <= 0) return [];
     this.states.set(stateId, { ...state, events: this.eventCount });
     return this.events.slice(-news);
+  }
+
+  // ---- Console and network log ----
+
+  private enableConsole(): Promise<void> {
+    if (this.consoleEnabled === undefined) {
+      this.consoleEnabled = (async () => {
+        await this.page("Runtime.enable");
+        await this.page("Log.enable");
+      })().catch((error: unknown) => {
+        this.consoleEnabled = undefined;
+        throw error;
+      });
+    }
+    return this.consoleEnabled;
+  }
+
+  private logLines(what: "console" | "requests", find: string | undefined): readonly string[] {
+    const lines = what === "console" ? this.consoleLog : this.requestLog.map((entry) => requestLine(entry));
+    if (find === undefined) return [...lines];
+    const wanted = find.toLowerCase();
+    return lines.filter((line) => line.toLowerCase().includes(wanted));
+  }
+
+  private recordConsole(line: string): void {
+    this.consoleLog.push(line);
+    if (this.consoleLog.length > MAX_LOG_LINES) this.consoleLog.shift();
+  }
+
+  private appendRequest(entry: RequestRecord): void {
+    this.requestLog.push(entry);
+    if (this.requestLog.length <= MAX_LOG_LINES) return;
+    const dropped = this.requestLog.shift();
+    if (dropped !== undefined && this.currentRequests.get(dropped.requestId) === dropped) this.currentRequests.delete(dropped.requestId);
+  }
+
+  /** A new main-frame document: only its own request may stay, everything said before is gone. */
+  private forgetBeforeDocument(loaderId: string): void {
+    this.consoleLog.length = 0;
+    const kept = this.requestLog.filter((entry) => loaderId !== "" && entry.loaderId === loaderId);
+    this.requestLog.length = 0;
+    this.requestLog.push(...kept);
+    this.currentRequests.clear();
+    for (const entry of kept) if (!entry.finished) this.currentRequests.set(entry.requestId, entry);
+  }
+
+  private requestStarted(params: Readonly<Record<string, unknown>>, type: string): void {
+    const requestId = typeof params["requestId"] === "string" ? params["requestId"] : undefined;
+    if (requestId === undefined) return;
+    const request =
+      typeof params["request"] === "object" && params["request"] !== null ? (params["request"] as Record<string, unknown>) : undefined;
+    const rawUrl = typeof request?.["url"] === "string" ? request["url"] : "";
+    const rawMethod = typeof request?.["method"] === "string" ? request["method"] : "GET";
+    const loaderId = typeof params["loaderId"] === "string" ? params["loaderId"] : "";
+    const start = typeof params["timestamp"] === "number" ? params["timestamp"] : 0;
+    const redirect =
+      typeof params["redirectResponse"] === "object" && params["redirectResponse"] !== null
+        ? (params["redirectResponse"] as Record<string, unknown>)
+        : undefined;
+    const existing = this.currentRequests.get(requestId);
+    if (existing !== undefined) {
+      if (redirect !== undefined && typeof redirect["status"] === "number") existing.status = redirect["status"];
+      if (existing.start > 0 && start >= existing.start) existing.durationMs = (start - existing.start) * 1000;
+      existing.finished = true;
+    }
+    const entry: RequestRecord = {
+      requestId,
+      method: rawMethod.toUpperCase(),
+      address: loggedAddress(rawUrl),
+      type,
+      loaderId,
+      start,
+      status: undefined,
+      failure: undefined,
+      durationMs: undefined,
+      finished: false,
+    };
+    this.currentRequests.set(requestId, entry);
+    this.appendRequest(entry);
+  }
+
+  private requestAnswered(params: Readonly<Record<string, unknown>>): void {
+    const requestId = typeof params["requestId"] === "string" ? params["requestId"] : undefined;
+    const entry = requestId === undefined ? undefined : this.currentRequests.get(requestId);
+    if (entry === undefined) return;
+    if (typeof params["type"] === "string" && params["type"] !== "") entry.type = params["type"];
+    const response =
+      typeof params["response"] === "object" && params["response"] !== null
+        ? (params["response"] as Record<string, unknown>)
+        : undefined;
+    if (response === undefined) return;
+    if (typeof response["status"] === "number") entry.status = response["status"];
+    if (typeof response["url"] === "string" && response["url"] !== "") entry.address = loggedAddress(response["url"]);
+  }
+
+  private requestEnded(params: Readonly<Record<string, unknown>>, failed: boolean): void {
+    const requestId = typeof params["requestId"] === "string" ? params["requestId"] : undefined;
+    const entry = requestId === undefined ? undefined : this.currentRequests.get(requestId);
+    if (entry === undefined || requestId === undefined) return;
+    const end = typeof params["timestamp"] === "number" ? params["timestamp"] : entry.start;
+    if (entry.start > 0 && end >= entry.start) entry.durationMs = (end - entry.start) * 1000;
+    entry.finished = true;
+    if (failed) {
+      const errorText = typeof params["errorText"] === "string" && params["errorText"] !== "" ? params["errorText"] : "failed";
+      entry.failure = errorText;
+      entry.status = undefined;
+    }
+    this.currentRequests.delete(requestId);
   }
 
   // ---- The page and its frames ----
@@ -656,7 +789,10 @@ export class BrowserSession implements Session {
       }
       case "Page.frameNavigated": {
         const frame = params["frame"] as CdpFrame;
-        if (frame.id === this.targetId) this.navigations += 1;
+        if (frame.id === this.targetId) {
+          this.navigations += 1;
+          this.forgetBeforeDocument(frame.loaderId);
+        }
         // The frames of the document before are gone, and Chrome doesn't say so for each.
         this.dropInside(frame.id);
         this.addFrame(frame, sessionId);
@@ -677,8 +813,27 @@ export class BrowserSession implements Session {
         const request = params["request"] as { readonly method?: unknown } | undefined;
         const requestMethod = typeof request?.method === "string" ? request.method.toUpperCase() : "";
         if (requestMethod !== "" && requestMethod !== "GET" && requestMethod !== "HEAD" && requestMethod !== "OPTIONS") this.requests += 1;
+        if (sessionId === this.sessionId) this.requestStarted(params, type);
         return;
       }
+      case "Network.responseReceived":
+        if (sessionId === this.sessionId) this.requestAnswered(params);
+        return;
+      case "Network.loadingFinished":
+        if (sessionId === this.sessionId) this.requestEnded(params, false);
+        return;
+      case "Network.loadingFailed":
+        if (sessionId === this.sessionId) this.requestEnded(params, true);
+        return;
+      case "Runtime.consoleAPICalled":
+        if (sessionId === this.sessionId) this.recordConsole(consoleCallLine(params));
+        return;
+      case "Runtime.exceptionThrown":
+        if (sessionId === this.sessionId) this.recordConsole(exceptionLine(params["exceptionDetails"]));
+        return;
+      case "Log.entryAdded":
+        if (sessionId === this.sessionId) this.recordConsole(logEntryLine(params["entry"]));
+        return;
       case "Page.frameStartedLoading":
         if (main) this.loading = true;
         return;

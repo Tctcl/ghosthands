@@ -67,8 +67,6 @@ export type DialogEvent =
   | { readonly phase: "closed"; readonly dialog: PageDialog; readonly accepted: boolean; readonly by: DialogEnd };
 
 export interface ObserveRequest {
-  /** What the page logged or loaded, instead of what is on it. */
-  readonly log?: "console" | "requests";
   /** An earlier state id of this session. The driver may then answer with the changes only. */
   readonly since?: string;
   /** Only what contains this text, also from the part of a long page that is otherwise cut off. */
@@ -77,6 +75,8 @@ export interface ObserveRequest {
   readonly all?: boolean;
   /** A picture as well, for charts and layout. */
   readonly picture?: boolean;
+  /** Read the page's own console messages, or its network requests. */
+  readonly log?: "console" | "requests";
 }
 
 export interface Observation {
@@ -98,6 +98,8 @@ export interface Observation {
   /** After acting: whether the target came to rest, or was still changing when the time was up. */
   readonly settled?: boolean;
   readonly picture?: Frame;
+  /** Newest lines of the page's console or network log, when asked for with `log`. */
+  readonly log?: readonly string[];
 }
 
 export interface Element {

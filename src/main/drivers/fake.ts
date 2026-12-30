@@ -1,4 +1,4 @@
-import type { Action, ActionBatch, ActResult, Driver, Element, FormFact, FormSentEvidence, Observation, Session, StepResult, Target } from "./contract.js";
+import type { Action, ActionBatch, ActResult, Driver, Element, FormFact, FormSentEvidence, Observation, ObserveRequest, Session, StepResult, Target } from "./contract.js";
 
 /** Ways to break the contract, to prove that the conformance suite notices each of them. */
 export type Fault =
@@ -42,6 +42,9 @@ export class FakeDevice {
   sendsForm = false;
   /** The evidence a send leaves. Defaults to a navigation. */
   formEvidence: FormSentEvidence | undefined;
+  /** For tests of logs: the lines `observe` returns and the site they belong to. */
+  logs: readonly string[] = [];
+  site: string | undefined;
   private lastRef = 0;
 
   constructor(
@@ -112,10 +115,21 @@ class FakeSession implements Session {
     return this.device.online && !this.closed;
   }
 
-  async observe(request: { readonly since?: string }): Promise<Observation> {
+  async observe(request: ObserveRequest): Promise<Observation> {
     if (!this.connected()) throw new Error("The connection is gone. Observe the target again to reconnect.");
     const before = request.since === undefined ? undefined : this.states.get(request.since);
-    return this.look(before === undefined ? undefined : request.since);
+    const seen = this.look(before === undefined ? undefined : request.since);
+    const wanted = request.find?.toLowerCase();
+    const logs =
+      request.log === undefined
+        ? undefined
+        : this.device.logs.filter((line) => wanted === undefined || line.toLowerCase().includes(wanted));
+    if (this.device.site === undefined && logs === undefined) return seen;
+    return {
+      ...seen,
+      ...(this.device.site === undefined ? {} : { scope: this.device.site }),
+      ...(logs === undefined ? {} : { log: logs }),
+    };
   }
 
   async act(batch: ActionBatch, signal: AbortSignal): Promise<ActResult> {

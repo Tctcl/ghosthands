@@ -96,10 +96,11 @@ export const CDP_METHODS: ReadonlySet<string> = new Set([
   "DOM.describeNode", "DOM.getBoxModel", "DOM.getContentQuads", "DOM.getFrameOwner", "DOM.getNodeForLocation", "DOM.resolveNode",
   "DOM.scrollIntoViewIfNeeded", "DOM.setFileInputFiles",
   "Input.dispatchKeyEvent", "Input.dispatchMouseEvent", "Input.insertText",
+  "Log.enable",
   "Network.enable",
   "Page.captureScreenshot", "Page.createIsolatedWorld", "Page.enable", "Page.getFrameTree", "Page.getLayoutMetrics", "Page.getNavigationHistory",
   "Page.handleJavaScriptDialog", "Page.navigate", "Page.navigateToHistoryEntry", "Page.setInterceptFileChooserDialog",
-  "Runtime.callFunctionOn", "Runtime.evaluate",
+  "Runtime.callFunctionOn", "Runtime.enable", "Runtime.evaluate",
   "Target.setAutoAttach",
 ]);
 
