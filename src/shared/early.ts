@@ -18,6 +18,8 @@ export interface EarlyControlsStatus {
 
 export type RestartAppResult = { readonly ok: true } | { readonly ok: false; readonly error: string };
 
+export type EarlyFeature = "browser" | "desktop";
+
 export const EARLY_VARIABLES = {
   browser: "GHOSTHANDS_BROWSER",
   desktop: "GHOSTHANDS_DESKTOP",
@@ -47,4 +49,16 @@ export function earlyVariableReason(variable: string, setting: EarlyEnvSetting):
 /** Saved choices count after a restart. A fixed variable wins, so a restart cannot help. */
 export function needsEarlyRestart(saved: boolean, status: EarlyControlStatus): boolean {
   return !status.fixed && saved !== status.running;
+}
+
+/** True while an early feature is on and running. A saved change needs a restart first. */
+export function earlyFeatureOn(
+  feature: EarlyFeature,
+  saved: boolean,
+  status: EarlyControlsStatus,
+): boolean {
+  if (feature === "desktop" && !status.desktopSupported) return false;
+  const control = status[feature];
+  const checked = control.fixed ? control.running : saved;
+  return checked && control.running;
 }

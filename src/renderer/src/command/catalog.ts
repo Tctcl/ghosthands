@@ -73,6 +73,8 @@ export interface CommandCatalogInput {
   readonly onOpenAgent: () => void;
   readonly onOpenSetup: () => void;
   readonly onOpenConnect: () => void;
+  readonly onOpenConnectBrowser: () => void;
+  readonly onOpenConnectComputer: () => void;
   readonly onOpenGames: () => void;
   readonly onOpenMany: () => void;
   readonly onOpenCombined: () => void;
@@ -241,12 +243,32 @@ export function buildCommandCatalog(input: CommandCatalogInput): CommandItem[] {
     {
       id: "action:connect",
       group: "action",
-      title: "Connect a device",
+      title: "Connect a phone",
       subtitle: "Wired or Wi-Fi phone",
       icon: "plug",
-      keywords: ["connect", "wireless", "wifi", "usb", "pair"],
+      keywords: ["connect", "phone", "wireless", "wifi", "usb", "pair"],
       hint: "Open Connect",
       run: input.onOpenConnect,
+    },
+    {
+      id: "action:connect-browser",
+      group: "action",
+      title: "Connect a browser",
+      subtitle: "Empty browser, saved session or your own browser",
+      icon: "globe",
+      keywords: ["connect", "browser", "chrome", "edge", "firefox", "session", "extension"],
+      hint: "Open Connect",
+      run: input.onOpenConnectBrowser,
+    },
+    {
+      id: "action:connect-computer",
+      group: "action",
+      title: "Connect this computer",
+      subtitle: "Let agents use apps on this computer",
+      icon: "monitor",
+      keywords: ["connect", "computer", "desktop", "apps", "pc", "windows"],
+      hint: "Open Connect",
+      run: input.onOpenConnectComputer,
     },
     {
       id: "action:setup",

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { SettingsUpdateResult } from "../../shared/api.js";
-import { needsEarlyRestart, type EarlyControlsStatus } from "../../shared/early.js";
+import { needsEarlyRestart, type EarlyControlsStatus, type EarlyFeature } from "../../shared/early.js";
 import type { AppSettings } from "../../shared/settings.js";
 
 function errorText(cause: unknown): string {
@@ -85,6 +85,75 @@ export function EarlyControlsView({
           <span className="switch" />
         </label>
       )}
+      {showRestart && (
+        <div className="settings-inline-actions">
+          <button type="button" className="btn sm primary" disabled={restarting} onClick={onRestart}>
+            {restarting ? "Restarting Ghosthands" : "Restart Ghosthands"}
+          </button>
+        </div>
+      )}
+      {error !== undefined && (
+        <p className="small error-text" role="alert">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
+export interface EarlyControlSwitchViewProps {
+  readonly feature: EarlyFeature;
+  readonly saved: boolean;
+  readonly status: EarlyControlsStatus;
+  readonly busy: boolean;
+  readonly error: string | undefined;
+  readonly restarting: boolean;
+  readonly onToggle: (on: boolean) => void;
+  readonly onRestart: () => void;
+}
+
+/** One switch from the early controls card, for the Connect tabs. */
+export function EarlyControlSwitchView({
+  feature,
+  saved,
+  status,
+  busy,
+  error,
+  restarting,
+  onToggle,
+  onRestart,
+}: EarlyControlSwitchViewProps) {
+  const control = status[feature];
+  const checked = control.fixed ? control.running : saved;
+  const showRestart = needsEarlyRestart(saved, control) && (feature !== "desktop" || status.desktopSupported);
+  const isBrowser = feature === "browser";
+  return (
+    <div className="settings-card">
+      <h3 className="label">{isBrowser ? "Browser control (early)" : "Computer control (early)"}</h3>
+      <p className="small muted">They count after a restart. Save a choice, then restart Ghosthands to apply it.</p>
+      <label className="switch-row">
+        <span className="switch-copy">
+          <span className="switch-title">{isBrowser ? "Browsers" : "Apps on this computer"}</span>
+          <span className="switch-sub">
+            {isBrowser
+              ? "Agents can open browsers and use tabs you hand over from your own. Each website is asked about first."
+              : "Agents can use apps with your mouse and keyboard. Each app is asked about first, and they stop when you move the mouse."}
+          </span>
+          {control.fixed && (
+            <span className="switch-sub" role="note">
+              {control.reason ?? "Fixed by an environment variable."}
+            </span>
+          )}
+        </span>
+        <input
+          className="switch-input"
+          type="checkbox"
+          checked={checked}
+          disabled={control.fixed || busy || restarting}
+          onChange={(event) => onToggle(event.target.checked)}
+        />
+        <span className="switch" />
+      </label>
       {showRestart && (
         <div className="settings-inline-actions">
           <button type="button" className="btn sm primary" disabled={restarting} onClick={onRestart}>
