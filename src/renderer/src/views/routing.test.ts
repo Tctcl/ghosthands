@@ -56,16 +56,14 @@ describe("view routing reducer", () => {
     });
   });
 
-  it("opens macros, flows and setup, and returns to the canvas from any sub-page", () => {
+  it("opens flows and setup, and returns to the canvas from any sub-page", () => {
     const views: AppView[] = [
       { kind: "workspace", deviceKey: "SERIAL1", section: "overview" },
       { kind: "audio", filter: "all" },
-      { kind: "macros" },
       { kind: "flows" },
       { kind: "settings", section: "devices" },
       { kind: "setup" },
     ];
-    expect(routeReducer(INITIAL_VIEW, { type: "open-macros" })).toEqual({ kind: "macros" });
     expect(routeReducer(INITIAL_VIEW, { type: "open-flows" })).toEqual({ kind: "flows" });
     expect(routeReducer(INITIAL_VIEW, { type: "open-setup" })).toEqual({ kind: "setup" });
     expect(routeReducer(INITIAL_VIEW, { type: "open-canvas" })).toEqual({ kind: "canvas" });
@@ -79,7 +77,6 @@ describe("view routing reducer", () => {
       { kind: "canvas" },
       { kind: "workspace", deviceKey: "SERIAL1", section: "overview" },
       { kind: "audio", filter: "all" },
-      { kind: "macros" },
       { kind: "flows" },
       { kind: "settings", section: "devices" },
       { kind: "setup" },
@@ -94,7 +91,6 @@ describe("view routing reducer", () => {
     const otherViews: AppView[] = [
       { kind: "workspace", deviceKey: "SERIAL1", section: "overview" },
       { kind: "audio", filter: "all" },
-      { kind: "macros" },
       { kind: "flows" },
       { kind: "settings", section: "devices" },
       { kind: "setup" },

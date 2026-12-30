@@ -83,10 +83,6 @@ function Breadcrumb({
       icon = "volume";
       crumbs = ["Audio routing"];
       break;
-    case "macros":
-      icon = "macro";
-      crumbs = ["Macros"];
-      break;
     case "flows":
       icon = "code";
       crumbs = ["Flow runs"];

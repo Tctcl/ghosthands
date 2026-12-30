@@ -76,7 +76,11 @@ import { loadRooms, roomNameProblem, saveRooms } from "./canvas/rooms";
 import { browserStorage, forgetRoom, useCanvasRoom } from "./canvas/useCanvasRoom";
 import { broadcastProblem, phoneScreens, screensInGroup } from "./canvas/many";
 import { useGridQuality } from "./canvas/useGridQuality";
-import { MacrosPage } from "./macros/MacrosPage";
+import { MacrosSidebar } from "./macros/MacrosSidebar";
+import type { MacroPanelTarget } from "./macros/model";
+import { useMacroRecording } from "./macros/useMacroRecording";
+import { screenKind } from "./deviceKind";
+import { canonicalScope } from "../../shared/scope.js";
 import { FlowsPage } from "./flows";
 import { RescuePage } from "./rescue/RescuePage";
 import type { CameraFacing } from "../../shared/camera.js";
@@ -290,6 +294,7 @@ export function App() {
   const questions = useQuestions();
   const control = useControl();
   const macros = useMacros();
+  const macroRecording = useMacroRecording();
   const paused = agents.state?.paused === true;
   const now = useNow();
 
@@ -312,6 +317,33 @@ export function App() {
   const deviceName = selectedDevice === undefined ? "No device" : displayName(selectedDevice);
   const selectedLook = selectedDevice === undefined ? undefined : resolveDeviceLook(selectedDevice, looks);
   const deviceLabel = selectedLook?.nickname ?? deviceName;
+  const selectedSession =
+    selectedPanel === undefined
+      ? undefined
+      : sessionRail.find((item) => item.deviceKey === selectedPanel.screen.deviceKey);
+  const selectedTarget: MacroPanelTarget | undefined =
+    selectedPanel === undefined
+      ? selectedDevice === undefined
+        ? undefined
+        : { kind: "phone", name: deviceLabel }
+      : (() => {
+          const screenDeviceKind = screenKind(selectedPanel.screen);
+          const kind = screenDeviceKind === "app" ? "desktop" : screenDeviceKind;
+          const phoneName =
+            selectedDevice?.serial === selectedPanel.screen.deviceKey ? deviceLabel : selectedPanel.screen.title;
+          const name = kind === "phone" ? phoneName : (selectedSession?.name ?? selectedPanel.screen.title);
+          const fallbackScope =
+            kind === "desktop"
+              ? canonicalScope(`desktop:${selectedPanel.screen.title}`)
+              : kind === "browser"
+                ? canonicalScope(`web:${selectedPanel.screen.title}`)
+                : undefined;
+          const scope = selectedSession?.scope ?? fallbackScope;
+          return { kind, name, ...(scope === undefined ? {} : { scope }) };
+        })();
+  const selectedPanelDeviceKey = selectedPanel?.screen.deviceKey ?? selectedDevice?.serial;
+  const selectedPanelDisplay =
+    selectedPanel === undefined ? MAIN_DISPLAY : displayForScreenRef(selectedPanel.screen);
 
   const layoutSaved = useRef(false);
   useEffect(() => {
@@ -356,7 +388,6 @@ export function App() {
     [devices],
   );
 
-  const openMacros = useCallback(() => dispatchRoute({ type: "open-macros" }), []);
   const openFlows = useCallback(() => dispatchRoute({ type: "open-flows" }), []);
   const openAudio = useCallback((filter = "all") => dispatchRoute({ type: "open-audio", filter }), []);
   const openAgentSettings = useCallback(() => dispatchRoute({ type: "open-settings", section: "agents" }), []);
@@ -390,8 +421,8 @@ export function App() {
   const [agentOpen, setAgentOpen] = useState(false);
   const [ask, setAsk] = useState<AskRequest>();
   const agentInput = useRef<HTMLTextAreaElement>(null);
-  // Game controls, many phones and the combined camera use the same place as the agent chat, one at a time.
-  const [openedTool, setTool] = useState<"games" | "many" | "combined">();
+  // Game controls, many phones, the combined camera and macros use the same place as the agent chat, one at a time.
+  const [openedTool, setTool] = useState<"games" | "many" | "combined" | "macros">();
   const openAgent = useCallback(() => {
     setTool(undefined);
     setAgentOpen(true);
@@ -401,16 +432,21 @@ export function App() {
     if (agentOpen) setAgentOpen(false);
     else openAgent();
   }, [agentOpen, openAgent]);
-  const openTool = useCallback((next: "games" | "many" | "combined") => {
+  const openTool = useCallback((next: "games" | "many" | "combined" | "macros") => {
     setAgentOpen(false);
     setTool(next);
     dispatchRoute({ type: "open-canvas" });
   }, []);
   const closeTool = useCallback(() => setTool(undefined), []);
   const activeTool = route.kind === "canvas" ? openedTool : undefined;
-  // The Macros page keeps its own list, so pick up its changes wherever macros are offered next.
+  const openMacros = useCallback(() => openTool("macros"), [openTool]);
+  const toggleMacros = useCallback(() => {
+    if (activeTool === "macros") closeTool();
+    else openTool("macros");
+  }, [activeTool, closeTool, openTool]);
+  // The Macros panel keeps its own list, so pick up its changes wherever macros are offered next.
   const refreshMacros = macros.refresh;
-  const macrosOffered = commandOpen || activeTool === "many" || route.kind === "rescue";
+  const macrosOffered = commandOpen || activeTool === "many" || activeTool === "macros" || route.kind === "rescue";
   useEffect(() => {
     if (macrosOffered) refreshMacros();
   }, [macrosOffered, refreshMacros]);
@@ -637,11 +673,11 @@ export function App() {
     (choice: SetupChoice) => {
       if (progress !== undefined) updateOnboarding(completeSetup(progress));
       if (choice === "agents") dispatchRoute({ type: "open-settings", section: "agents" });
-      else if (choice === "automate") dispatchRoute({ type: "open-macros" });
+      else if (choice === "automate") openMacros();
       else if (choice === "camera") dispatchRoute({ type: "open-audio", filter: "all" });
       else dispatchRoute({ type: "open-canvas" });
     },
-    [progress, updateOnboarding],
+    [progress, updateOnboarding, openMacros],
   );
 
   const acp = useAcpPermissions();
@@ -982,12 +1018,21 @@ export function App() {
           onOpenWorkspace={openDeviceWorkspace}
           onOpenScreen={openDeviceScreen}
           onOpenSession={openSessionPanel}
-          onOpenMacros={openMacros}
+          onToggleMacros={toggleMacros}
+          macrosOpen={activeTool === "macros"}
+          macroRecording={macroRecording.state.recording}
           currentPage={route.kind}
           activityOpen={layout.activityView !== "hidden"}
           helperCount={helperCards.length}
           helpersWaiting={helpersWaiting}
-          onToggleActivity={() => onLayoutAction({ type: "set-activity", view: layout.activityView === "hidden" ? "full" : "hidden" })}
+          onToggleActivity={() => {
+            if (layout.activityView === "hidden") {
+              onLayoutAction({ type: "set-activity", view: "full" });
+              if (route.kind !== "canvas") dispatchRoute({ type: "open-canvas" });
+            } else {
+              onLayoutAction({ type: "set-activity", view: "hidden" });
+            }
+          }}
           agentOpen={agentOpen}
           agentState={
             acp.permissions.length > 0
@@ -1079,11 +1124,6 @@ export function App() {
             />
           </ErrorBoundary>
         )}
-        {route.kind === "macros" && (
-          <ErrorBoundary scope="page" label="macros">
-            <MacrosPage looks={looks} />
-          </ErrorBoundary>
-        )}
         {route.kind === "flows" && (
           <ErrorBoundary scope="page" label="flow runs">
             <FlowsPage
@@ -1148,6 +1188,7 @@ export function App() {
             onPickGroup={(group) => pickScreens(screensInGroup(openPhones, devices, group).map((screen) => screen.id))}
             onPickNone={() => pickScreens([])}
             macros={macros}
+            onOpenMacros={openMacros}
             broadcasting={broadcasting}
             onBroadcastChange={(on) => {
               setBroadcastMessage(undefined);
@@ -1156,6 +1197,21 @@ export function App() {
             broadcastMessage={broadcastMessage}
             nameFor={phoneName}
             onClose={toggleMany}
+          />
+        </ErrorBoundary>
+      )}
+      {activeTool === "macros" && (
+        <ErrorBoundary scope="panel" label="macros">
+          <MacrosSidebar
+            macros={macros}
+            devices={visibleDevices}
+            looks={looks}
+            sessions={sessionRail}
+            selectedTarget={selectedTarget}
+            selectedDeviceKey={selectedPanelDeviceKey}
+            selectedDisplay={selectedPanelDisplay}
+            recording={macroRecording}
+            onClose={closeTool}
           />
         </ErrorBoundary>
       )}

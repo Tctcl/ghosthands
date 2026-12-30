@@ -1,7 +1,366 @@
 import type { ActivityEntry } from "../../../shared/agents.js";
 import { displayName, isReady, type Device } from "../../../shared/devices.js";
-import type { Macro } from "../../../shared/macros.js";
+import {
+  macroParameterNames,
+  macroSchema,
+  type Macro,
+  type MacroDeviceChoice,
+  type MacroDeviceKind,
+  type MacroDeviceSlot,
+  type MacroRunProgress,
+  type MacroStep,
+} from "../../../shared/macros.js";
+import { macroStepInstruction } from "../../../shared/rescue.js";
+import { scopeCovers, scopeLabel } from "../../../shared/scope.js";
 import { describeSchedule, type Schedule } from "../../../shared/schedules.js";
+import type { IconName } from "../Icons";
+
+export const MACRO_KIND_LABELS: Readonly<Record<MacroDeviceKind, string>> = {
+  phone: "Phone",
+  browser: "Browser",
+  desktop: "Program",
+};
+
+const ANY_KIND_WORDS: Readonly<Record<MacroDeviceKind, string>> = {
+  phone: "Any phone",
+  browser: "Any browser",
+  desktop: "Any program",
+};
+
+/** One icon for each kind of device a macro can use. */
+export function macroKindIcon(kind: MacroDeviceKind): IconName {
+  if (kind === "browser") return "globe";
+  if (kind === "desktop") return "monitor";
+  return "phone";
+}
+
+/** What the selected panel is for: its app, website or program, or the device itself. */
+export interface MacroPanelTarget {
+  readonly kind: MacroDeviceKind;
+  readonly name: string;
+  readonly scope?: string | undefined;
+}
+
+interface MacroWithDevices {
+  readonly devices: readonly MacroDeviceSlot[];
+}
+
+/** Whether a macro's first device belongs to the selected panel's app, website, program or device. */
+export function macroFitsTarget(macro: MacroWithDevices, target: MacroPanelTarget): boolean {
+  const first = macro.devices[0];
+  if (first === undefined || first.kind !== target.kind) return false;
+  if (first.scope === undefined) return true;
+  return target.scope !== undefined && scopeCovers(first.scope, target.scope);
+}
+
+export interface GroupedMacros {
+  /** Macros that fit the selected panel, in their original order. */
+  readonly forTarget: readonly Macro[];
+  /** Everything else, in its original order. */
+  readonly other: readonly Macro[];
+}
+
+/** Splits macros into those for the selected panel and all the others. */
+export function groupMacros(
+  macros: readonly Macro[],
+  target: MacroPanelTarget | undefined,
+): GroupedMacros {
+  if (target === undefined) return { forTarget: [], other: [...macros] };
+  const forTarget: Macro[] = [];
+  const other: Macro[] = [];
+  for (const macro of macros) {
+    if (macroFitsTarget(macro, target)) forTarget.push(macro);
+    else other.push(macro);
+  }
+  return { forTarget, other };
+}
+
+/** Macros whose name, description, kind or scope mentions the search text. */
+export function filterMacros(macros: readonly Macro[], query: string): Macro[] {
+  const wanted = query.trim().toLowerCase();
+  if (wanted === "") return [...macros];
+  return macros.filter((macro) => {
+    const texts = [
+      macro.name,
+      macro.about ?? "",
+      macro.createdBy,
+      ...macro.devices.flatMap((slot) => [slot.scope ?? "", slot.kind, MACRO_KIND_LABELS[slot.kind]]),
+    ];
+    return texts.some((text) => text.toLowerCase().includes(wanted));
+  });
+}
+
+/** Where a macro belongs in words: its scope, or any device of its kind. */
+export function macroWhereText(macro: MacroWithDevices): string {
+  const first = macro.devices[0];
+  if (first === undefined) return "No device";
+  if (first.scope !== undefined) return scopeLabel(first.scope);
+  return ANY_KIND_WORDS[first.kind];
+}
+
+export function macroStepCountText(count: number): string {
+  return `${count} step${count === 1 ? "" : "s"}`;
+}
+
+/** The quiet line under a macro's name: where it belongs, its steps, and who made it. */
+export function macroQuietLine(macro: {
+  readonly devices: readonly MacroDeviceSlot[];
+  readonly steps: readonly MacroStep[];
+  readonly createdBy: string;
+}): string {
+  const parts = [macroWhereText(macro), macroStepCountText(macro.steps.length)];
+  if (macro.createdBy !== "user") parts.push(`made by ${macro.createdBy}`);
+  return parts.join(" · ");
+}
+
+/** The distinct kinds of device a macro uses, in the order its devices are listed. */
+export function macroDeviceKinds(macro: MacroWithDevices): MacroDeviceKind[] {
+  const kinds: MacroDeviceKind[] = [];
+  for (const slot of macro.devices) {
+    if (!kinds.includes(slot.kind)) kinds.push(slot.kind);
+  }
+  return kinds;
+}
+
+/** The device slot a step belongs to; steps without `on` use the macro's first device. */
+export function macroStepDevice(
+  macro: MacroWithDevices,
+  step: { readonly on?: string | undefined },
+): MacroDeviceSlot | undefined {
+  const first = macro.devices[0];
+  const id = step.on ?? first?.id;
+  return macro.devices.find((slot) => slot.id === id) ?? first;
+}
+
+/** One device the user can pick for a macro slot when it runs. */
+export interface MacroRunCandidate {
+  readonly device: string;
+  readonly label: string;
+  readonly scope?: string | undefined;
+  readonly display?: string | undefined;
+}
+
+export interface MacroRunPhone {
+  readonly serial: string;
+  readonly name: string;
+  readonly display?: string | undefined;
+}
+
+export interface MacroRunSession {
+  readonly id: string;
+  readonly name: string;
+  readonly scope?: string | undefined;
+}
+
+/** What the window knows about ready devices, so it can pick devices for a run. */
+export interface MacroRunContext {
+  readonly selectedTarget?: MacroPanelTarget | undefined;
+  readonly selectedDeviceKey?: string | undefined;
+  readonly selectedDisplay?: string | undefined;
+  readonly phones: readonly MacroRunPhone[];
+  readonly browsers: readonly MacroRunSession[];
+  readonly apps: readonly MacroRunSession[];
+  readonly savedSessions: readonly string[];
+}
+
+export interface MacroSlotPlan {
+  readonly slot: MacroDeviceSlot;
+  readonly candidates: readonly MacroRunCandidate[];
+  /** Chosen without asking: the selected panel when it fits, or the only device that fits. */
+  readonly choice?: MacroDeviceChoice | undefined;
+  readonly needsChoice: boolean;
+  readonly problem?: string | undefined;
+}
+
+export interface MacroRunPlan {
+  readonly slots: readonly MacroSlotPlan[];
+  /** Blank names ({{name}}) to ask for before the run. */
+  readonly blanks: readonly string[];
+  readonly needsPrompt: boolean;
+  /** Why the run cannot start, when no device fits a slot. */
+  readonly problem?: string | undefined;
+}
+
+function targetFitsSlot(target: MacroPanelTarget, slot: MacroDeviceSlot): boolean {
+  if (target.kind !== slot.kind) return false;
+  if (slot.scope === undefined) return true;
+  return target.scope !== undefined && scopeCovers(slot.scope, target.scope);
+}
+
+function candidateFitsSlot(slot: MacroDeviceSlot, candidate: MacroRunCandidate): boolean {
+  if (slot.scope === undefined) return true;
+  // Saved sessions, an empty browser and a phone device carry no website or app of their own.
+  if (candidate.scope === undefined) return true;
+  return scopeCovers(slot.scope, candidate.scope);
+}
+
+function candidatesForSlot(slot: MacroDeviceSlot, context: MacroRunContext): MacroRunCandidate[] {
+  if (slot.kind === "phone") {
+    return context.phones.map((phone) => ({
+      device: phone.serial,
+      label: phone.name,
+      ...(phone.display === undefined ? {} : { display: phone.display }),
+    }));
+  }
+  if (slot.kind === "browser") {
+    return [
+      ...context.browsers.map((browser) => ({
+        device: browser.id,
+        label: browser.name,
+        ...(browser.scope === undefined ? {} : { scope: browser.scope }),
+      })),
+      { device: "new", label: "Empty browser" },
+      ...context.savedSessions.map((name) => ({ device: `saved:${name}`, label: `Saved session: ${name}` })),
+    ];
+  }
+  return context.apps.map((app) => ({
+    device: app.id,
+    label: app.name,
+    ...(app.scope === undefined ? {} : { scope: app.scope }),
+  }));
+}
+
+function choiceFor(slot: MacroDeviceSlot, candidate: MacroRunCandidate): MacroDeviceChoice {
+  return {
+    slot: slot.id,
+    device: candidate.device,
+    ...(candidate.display === undefined ? {} : { display: candidate.display }),
+  };
+}
+
+function noDeviceProblem(slot: MacroDeviceSlot): string {
+  if (slot.kind === "phone") return "Connect a phone first, then run this macro.";
+  if (slot.kind === "browser") return "No browser fits this macro yet.";
+  if (slot.scope !== undefined) return `Open ${scopeLabel(slot.scope)} first, then run this macro.`;
+  return "Open the program first, then run this macro.";
+}
+
+/** Works out which devices run on their own and which need the user to pick one. */
+export function planMacroRun(
+  macro: MacroWithDevices & { readonly steps: readonly MacroStep[] },
+  context: MacroRunContext,
+): MacroRunPlan {
+  const slots: MacroSlotPlan[] = [];
+  for (const slot of macro.devices) {
+    const candidates = candidatesForSlot(slot, context).filter((candidate) => candidateFitsSlot(slot, candidate));
+    if (candidates.length === 0) {
+      slots.push({ slot, candidates, needsChoice: false, problem: noDeviceProblem(slot) });
+      continue;
+    }
+    let selectedCandidate: MacroRunCandidate | undefined;
+    const target = context.selectedTarget;
+    const selectedKey = context.selectedDeviceKey;
+    if (target !== undefined && selectedKey !== undefined && targetFitsSlot(target, slot)) {
+      selectedCandidate = candidates.find((candidate) => candidate.device === selectedKey);
+    }
+    const onlyCandidate = candidates.length === 1 ? candidates[0] : undefined;
+    const chosen = selectedCandidate ?? onlyCandidate;
+    if (chosen !== undefined) {
+      slots.push({ slot, candidates, choice: choiceFor(slot, chosen), needsChoice: false });
+    } else {
+      slots.push({ slot, candidates, needsChoice: true });
+    }
+  }
+  const blanks = macroParameterNames(macro.steps);
+  const firstProblem = slots.find((slot) => slot.problem !== undefined)?.problem;
+  return {
+    slots,
+    blanks,
+    needsPrompt: slots.some((slot) => slot.needsChoice) || blanks.length > 0,
+    ...(firstProblem === undefined ? {} : { problem: firstProblem }),
+  };
+}
+
+export type MacroRunChoiceResult =
+  | { readonly ok: true; readonly devices: readonly MacroDeviceChoice[] }
+  | { readonly ok: false; readonly error: string };
+
+/** Builds the one choice per slot that startMacro expects from the user's picks. */
+export function resolveRunChoices(
+  plan: MacroRunPlan,
+  selections: Readonly<Record<string, string>>,
+): MacroRunChoiceResult {
+  const devices: MacroDeviceChoice[] = [];
+  for (const slotPlan of plan.slots) {
+    if (slotPlan.choice !== undefined) {
+      devices.push(slotPlan.choice);
+      continue;
+    }
+    const chosen = selections[slotPlan.slot.id];
+    const candidate = slotPlan.candidates.find((item) => item.device === chosen);
+    if (candidate === undefined) {
+      return { ok: false, error: `Choose a ${MACRO_KIND_LABELS[slotPlan.slot.kind].toLowerCase()} for ${slotPlan.slot.id}.` };
+    }
+    devices.push(choiceFor(slotPlan.slot, candidate));
+  }
+  return { ok: true, devices };
+}
+
+/** Whether a blank name looks like a password or another secret, so the field hides its text. */
+export function isPasswordLikeName(name: string): boolean {
+  return /(pass(word|phrase|code)?|pwd|pin|secret|token|api[-_ ]?key|apikey|cvv|cvc|one[-_ ]?time|otp)/i.test(name) ||
+    /(^|[_-])code($|[_-])/i.test(name);
+}
+
+/** The blanks that still need a value before a run can start. */
+export function missingBlanks(blanks: readonly string[], params: Readonly<Record<string, string>>): string[] {
+  return blanks.filter((name) => (params[name] ?? "").trim() === "");
+}
+
+export function runInstructionAt(
+  macro: { readonly steps: readonly MacroStep[] } | undefined,
+  step: number,
+): string | undefined {
+  const instruction = macro?.steps[Math.max(0, step - 1)];
+  if (instruction === undefined) return undefined;
+  return macroStepInstruction(instruction).replace(/\.$/, "");
+}
+
+/** What a running or finished macro says in one plain line. */
+export function runProgressLine(
+  run: Pick<MacroRunProgress, "state" | "step" | "totalSteps" | "error">,
+  macro?: { readonly steps: readonly MacroStep[] } | undefined,
+): string {
+  if (run.state === "done") return "Done.";
+  if (run.state === "stopped") return "Stopped.";
+  const total = Math.max(1, run.totalSteps);
+  const step = Math.min(Math.max(1, run.step), total);
+  const instruction = runInstructionAt(macro, step);
+  if (run.state === "running") {
+    return instruction === undefined ? `Step ${step} of ${total}` : `Step ${step} of ${total}: ${instruction}`;
+  }
+  const what = instruction ?? "A step";
+  const sentence = /[.!?]$/.test(what) ? what : `${what}.`;
+  const reason = run.error === undefined || run.error.trim() === "" ? "It stopped without a reason." : run.error.trim();
+  return `Step ${step} of ${total} failed: ${sentence} ${reason}`;
+}
+
+export function runProgressPercent(run: Pick<MacroRunProgress, "state" | "step" | "totalSteps">): number {
+  if (run.state === "done") return 100;
+  if (run.totalSteps <= 0) return 0;
+  return Math.round(Math.min(1, Math.max(0, run.step / run.totalSteps)) * 100);
+}
+
+/** 0-based index of the step that failed, when the macro still has that step. */
+export function failedStepIndex(
+  run: Pick<MacroRunProgress, "state" | "step">,
+  macro: { readonly steps: readonly MacroStep[] },
+): number | undefined {
+  if (run.state !== "failed") return undefined;
+  const index = run.step - 1;
+  return index >= 0 && index < macro.steps.length ? index : undefined;
+}
+
+/** First reason a macro cannot be saved, in plain words, or undefined when it is valid. */
+export function macroSchemaProblem(macroLike: unknown): string | undefined {
+  const parsed = macroSchema.safeParse(macroLike);
+  if (parsed.success) return undefined;
+  const issue = parsed.error.issues[0];
+  if (issue === undefined) return "The macro is not valid.";
+  return issue.message;
+}
+
+
 
 function schedulesFor(macroId: string, schedules: readonly Schedule[]): Schedule[] {
   return schedules.filter((schedule) => schedule.macroId === macroId);

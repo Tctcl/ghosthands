@@ -14,6 +14,7 @@ export function ManyPhones({
   onPickGroup,
   onPickNone,
   macros,
+  onOpenMacros,
   broadcasting,
   onBroadcastChange,
   broadcastMessage,
@@ -28,6 +29,7 @@ export function ManyPhones({
   readonly onPickGroup: (group: PhoneGroup) => void;
   readonly onPickNone: () => void;
   readonly macros: MacrosView;
+  readonly onOpenMacros: () => void;
   readonly broadcasting: boolean;
   readonly onBroadcastChange: (on: boolean) => void;
   readonly broadcastMessage: string | undefined;
@@ -123,7 +125,12 @@ export function ManyPhones({
           <span>Run a macro</span>
         </div>
         {macro === undefined ? (
-          <p className="small muted">No macros yet. Record one on the Macros page.</p>
+          <div className="panel-section">
+            <p className="small muted">No macros yet. Record one in the Macros panel.</p>
+            <button type="button" className="btn xs" onClick={onOpenMacros}>
+              Open Macros
+            </button>
+          </div>
         ) : (
           <>
             <select
