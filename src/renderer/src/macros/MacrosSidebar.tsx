@@ -31,6 +31,7 @@ import {
   macroStepDevice,
   missingBlanks,
   panelStepInstruction,
+  findMacro,
   planMacroRun,
   resolveRunChoices,
   runProgressLine,
@@ -1572,7 +1573,7 @@ export function MacrosSidebar({
       sessions,
       names,
     );
-    const plan = planMacroRun(macro, context);
+    const plan = planMacroRun(macro, context, (reference) => findMacro(macros.macros, reference));
     if (plan.problem !== undefined) {
       setRunPrompt(undefined);
       setStatus({ ok: false, text: plan.problem });

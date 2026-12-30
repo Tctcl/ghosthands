@@ -427,6 +427,23 @@ describe("MacroRunner on devices", () => {
     expect(Date.now() - started).toBeLessThan(250);
   });
 
+  it("doesn't start a nested macro over when the outer time limit ended it in the middle", async () => {
+    const calls: string[] = [];
+    const phone = fakeDevice("phone", calls, "phone");
+    const inner = macro("inner", "Inner", [
+      { kind: "tap", position: { x: 0.5, y: 0.5 } },
+      { kind: "wait", ms: 300 },
+    ]);
+    const outer = macro("outer", "Outer", [{ kind: "macro", macro: "Inner", timeoutMs: 30, retries: 3 }]);
+    const result = await new MacroRunner(
+      new Map(Object.entries({ phone })),
+      { macros: (ref) => (ref === "Inner" ? inner : undefined) },
+    ).run(outer);
+    expect(result.completed).toBe(false);
+    expect(result.failedStep?.error).toMatch(/timed out after 30 ms/);
+    expect(calls.filter((call) => call.startsWith("phone:tap"))).toHaveLength(1);
+  });
+
   it("passes right click on to programs instead of turning it into a normal click", async () => {
     const calls: string[] = [];
     const desktop = fakeDevice("desktop", calls, "desktop");

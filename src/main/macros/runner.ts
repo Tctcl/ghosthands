@@ -2,6 +2,7 @@ import {
   formatMacroTarget,
   isUsersOwn,
   macroParameterNames,
+  macroParameterNamesDeep,
   macroSchema,
   renderMacroText,
   type Macro,
@@ -67,28 +68,6 @@ export function snapshotMacroTree(
   return { macro, library: { find } };
 }
 
-/** The names of all blanks in a macro and the macros it runs, in order of first use. */
-export function macroParameterNamesDeep(
-  macro: Macro,
-  library: MacroLibrary | undefined,
-  chain: ReadonlySet<string> = new Set(),
-): string[] {
-  const names: string[] = [];
-  const add = (name: string): void => {
-    if (!names.includes(name)) names.push(name);
-  };
-  for (const name of macroParameterNames(macro.steps)) add(name);
-  const nextChain = new Set(chain);
-  nextChain.add(macro.id);
-  for (const step of macro.steps) {
-    if (step.kind !== "macro") continue;
-    const nested = findMacroIn(library, step.macro);
-    if (nested === undefined || nextChain.has(nested.id)) continue;
-    for (const name of macroParameterNamesDeep(nested, library, nextChain)) add(name);
-  }
-  return names;
-}
-
 /** True when the user made the macro and every macro it runs, and nobody else changed their steps. */
 export function macroTreeIsUsersOwn(
   macro: Macro,
@@ -114,7 +93,7 @@ export function missingMacroParameters(
   params: MacroParams,
   library: MacroLibrary | undefined,
 ): string[] {
-  return macroParameterNamesDeep(macro, library).filter((name) => {
+  return macroParameterNamesDeep(macro, (reference) => findMacroIn(library, reference)).filter((name) => {
     const value = params[name];
     return value === undefined || value === "";
   });
@@ -715,7 +694,15 @@ export class MacroRunner {
       depth,
       parentSignal: signal,
     };
-    const { result, failure } = await this.runMacro(nestedContext, params, false);
+    let ran: MacroInternalResult;
+    try {
+      ran = await this.runMacro(nestedContext, params, false);
+    } catch (error) {
+      // The time limit of this step ended the nested macro somewhere in the middle. It must not start over.
+      if (signal.reason instanceof StepTimeoutError) throw new MacroStepError(signal.reason.message, "maybe");
+      throw error;
+    }
+    const { result, failure } = ran;
     if (result.completed) return;
     const failed = result.failedStep;
     const message =

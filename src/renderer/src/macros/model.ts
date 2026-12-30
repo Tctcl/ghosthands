@@ -1,7 +1,7 @@
 import type { ActivityEntry } from "../../../shared/agents.js";
 import { displayName, isReady, type Device } from "../../../shared/devices.js";
 import {
-  macroParameterNames,
+  macroParameterNamesDeep,
   macroSchema,
   type Macro,
   type MacroDeviceChoice,
@@ -235,10 +235,17 @@ function noDeviceProblem(slot: MacroDeviceSlot): string {
   return "Open the program first, then run this macro.";
 }
 
+/** The macro a "run another macro" step means: by id, or by name in any case. */
+export function findMacro(macros: readonly Macro[], reference: string): Macro | undefined {
+  const wanted = reference.trim().toLowerCase();
+  return macros.find(({ id }) => id === reference) ?? macros.find(({ name }) => name.trim().toLowerCase() === wanted);
+}
+
 /** Works out which devices run on their own and which need the user to pick one. */
 export function planMacroRun(
-  macro: MacroWithDevices & { readonly steps: readonly MacroStep[] },
+  macro: MacroWithDevices & { readonly id?: string | undefined; readonly steps: readonly MacroStep[] },
   context: MacroRunContext,
+  find: (reference: string) => Macro | undefined = () => undefined,
 ): MacroRunPlan {
   const slots: MacroSlotPlan[] = [];
   for (const slot of macro.devices) {
@@ -261,7 +268,7 @@ export function planMacroRun(
       slots.push({ slot, candidates, needsChoice: true });
     }
   }
-  const blanks = macroParameterNames(macro.steps);
+  const blanks = macroParameterNamesDeep(macro, find);
   const firstProblem = slots.find((slot) => slot.problem !== undefined)?.problem;
   return {
     slots,

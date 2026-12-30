@@ -20,6 +20,7 @@ import {
   macroWhereText,
   missingBlanks,
   panelStepInstruction,
+  findMacro,
   planMacroRun,
   defaultScheduleSelection,
   resolveRunChoices,
@@ -262,6 +263,14 @@ describe("planning a macro run", () => {
     expect(plan.slots[0]?.choice).toEqual({ slot: "phone", device: "PIXEL7PRO", display: "main" });
     const resolved = resolveRunChoices(plan, {});
     expect(resolved).toEqual({ ok: true, devices: [{ slot: "phone", device: "PIXEL7PRO", display: "main" }] });
+  });
+
+  it("asks for the blanks of the macros inside a macro", () => {
+    const inner = { ...PHONE_MACRO, id: "inner", name: "Sign in", steps: [{ kind: "type" as const, text: "{{mail}}" }] };
+    const outer = { ...PHONE_MACRO, steps: [{ kind: "macro" as const, macro: "sign in" }] };
+    const plan = planMacroRun(outer, CONTEXT, (reference) => findMacro([inner], reference));
+    expect(plan.blanks).toEqual(["mail"]);
+    expect(plan.needsPrompt).toBe(true);
   });
 
   it("asks when there is a choice and picks the only device when there is not", () => {

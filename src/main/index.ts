@@ -2475,7 +2475,7 @@ ipcMain.handle(IPC.macrosImport, async (event): Promise<MacroResult> => {
     } catch {
       return { ok: false, error: "That file is not JSON. Choose a macro JSON file exported from Ghosthands." };
     }
-    return { ok: true, macro: hub.importMacro(raw) };
+    return { ok: true, macro: hub.importMacro(raw, { file: true }) };
   } catch (error) {
     return { ok: false, error: errorText(error) };
   }

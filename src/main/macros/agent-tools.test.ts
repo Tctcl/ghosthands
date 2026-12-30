@@ -3,7 +3,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { describe, expect, it, vi } from "vitest";
 import type { AgentsEvent } from "../../shared/agents.js";
 import type { MacroDraft, MacroStep } from "../../shared/macros.js";
-import { macroSchema } from "../../shared/macros.js";
+import { isUsersOwn, macroSchema } from "../../shared/macros.js";
 import { runMacroInputSchema, saveMacroInputSchema } from "../../shared/actions/schemas.js";
 import { ACTIONS } from "../../shared/actions/registry.js";
 import type { ScreenInput } from "../../shared/screen.js";
@@ -227,6 +227,31 @@ describe("macro tools for agents", () => {
         last: { device: "SERIAL1" },
       }),
     ).rejects.toThrow(/isn't one you may use/);
+  });
+
+  it("saves the last steps in a browser as a macro for that website", async () => {
+    const devices = [{ id: "browser", kind: "browser" as const, scope: "web:example.com" }];
+    const draft: MacroDraft = {
+      devices,
+      steps: [{ kind: "open", what: "https://example.com/" }],
+      choices: [{ slot: "browser", device: "browser-1" }],
+      notes: [],
+    };
+    const { hub, agent } = setup({ draft });
+    const saved = (await executeAction({ hub, agent }, "save_macro", {
+      name: "Shop",
+      last: { device: "browser-1" },
+    })) as { readonly macro: { readonly devices: unknown } };
+    expect(saved.macro.devices).toEqual(devices);
+  });
+
+  it("asks before risky steps of a macro that came from a file", () => {
+    const { hub } = setup();
+    const own = hub.saveMacro("user", "Mine", STEPS);
+    expect(isUsersOwn(own)).toBe(true);
+    const imported = hub.importMacro(own, { file: true });
+    expect(imported.name).toBe("Mine");
+    expect(isUsersOwn(imported)).toBe(false);
   });
 
   it("runs a macro with devices through MacroRuns, waits for the failed step and explains missing slots", async () => {

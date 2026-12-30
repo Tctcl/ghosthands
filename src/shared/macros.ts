@@ -493,6 +493,23 @@ export function macroParameterNames(steps: readonly MacroStep[]): string[] {
   return names;
 }
 
+/** The names of the blanks in a macro and in the macros it runs, in order of first use. */
+export function macroParameterNamesDeep(
+  macro: { readonly id?: string | undefined; readonly steps: readonly MacroStep[] },
+  find: (reference: string) => Macro | undefined,
+  chain: ReadonlySet<string> = new Set(),
+): string[] {
+  const names = new Set(macroParameterNames(macro.steps));
+  const inside = macro.id === undefined ? chain : new Set([...chain, macro.id]);
+  for (const step of macro.steps) {
+    if (step.kind !== "macro") continue;
+    const nested = find(step.macro);
+    if (nested === undefined || inside.has(nested.id)) continue;
+    for (const name of macroParameterNamesDeep(nested, find, inside)) names.add(name);
+  }
+  return [...names];
+}
+
 /** Converts a video pixel to a screen fraction from 0 to 1. */
 export function pointToNormalized(point: Point, video: Size): NormalizedPoint {
   return {

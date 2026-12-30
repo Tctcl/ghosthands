@@ -7772,7 +7772,7 @@ export class AgentHub {
   /** Imports a macro file validated with the schema. A colliding id gets a fresh id instead of overwriting. */
   importMacro(
     raw: unknown,
-    options: { readonly agent?: AgentSession | undefined } = {},
+    options: { readonly agent?: AgentSession | undefined; readonly file?: boolean | undefined } = {},
   ): Macro {
     const parsed = macroSchema.safeParse(raw);
     if (!parsed.success) throw this.invalidMacroError(parsed.error);
@@ -7781,6 +7781,8 @@ export class AgentHub {
       const { changedBy: _dropped, ...rest } = data;
       data = macroSchema.parse({ ...rest, createdBy: macroMaker(options.agent.nickname, true) });
     }
+    // A file can say anything about who made it, so its risky steps ask.
+    if (options.file === true) data = macroSchema.parse({ ...data, createdBy: "file", changedBy: undefined });
     const collision = this.macroStore().get(data.id) !== undefined;
     const macro = collision ? macroSchema.parse({ ...data, id: randomUUID() }) : data;
     return this.macroStore().save(macro);
@@ -7989,7 +7991,7 @@ export class AgentHub {
     agent?: AgentSession,
   ): Promise<MacroDevice> {
     if (slot.kind !== "phone") {
-      throw new Error("Browsers and programs are not available in this build.");
+      throw new Error(`${slot.id} isn't a phone.`);
     }
     const stopped = (): boolean => signal?.aborted === true;
     if (stopped()) throw new MacroStepError("Stopped.", false, true);
@@ -8298,7 +8300,7 @@ export class AgentHub {
     const devices = new Map<string, MacroDevice>();
     for (const slot of snapshotMacro.devices) {
       if (slot.kind !== "phone") {
-        throw new AgentError("Browsers and programs are not available in this build.");
+        throw new AgentError("This macro needs a browser or a program. Start it with devices, one for each slot.");
       }
       devices.set(slot.id, this.phoneDeviceFor(agent, device, display, snapshotMacro.name, riskAllowed, false));
     }

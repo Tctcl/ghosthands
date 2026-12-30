@@ -744,10 +744,12 @@ export async function executeAction(ctx: ActionContext, id: string, rawInput: un
     case "save_macro": {
       const data = saveMacroInputSchema.parse(input);
       let steps: readonly MacroStep[] = data.steps ?? [];
+      let devices = data.devices;
       let notes: readonly string[] = [];
       if (data.last !== undefined) {
         const draft = await hub.lastMacroStepsFor(agent, data.last.device);
         notes = draft.notes;
+        devices ??= [...draft.devices];
         let picked = draft.steps;
         if (typeof data.last.steps === "number") {
           picked = picked.slice(-data.last.steps);
@@ -767,7 +769,7 @@ export async function executeAction(ctx: ActionContext, id: string, rawInput: un
         steps,
         {
           ...(data.about === undefined ? {} : { about: data.about }),
-          ...(data.devices === undefined ? {} : { devices: data.devices }),
+          ...(devices === undefined ? {} : { devices }),
         },
         { agent: true },
       );
