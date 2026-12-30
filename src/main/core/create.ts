@@ -94,7 +94,10 @@ import { ExtensionLink } from "../extension/link.js";
 import { OwnBrowsers } from "../extension/own-browsers.js";
 import { ExtensionPairing } from "../extension/pairing.js";
 import { SavedSessions } from "../drivers/browser/saved.js";
+import { DesktopDriver } from "../drivers/desktop/driver.js";
+import { DesktopHelper, startHelper } from "../drivers/desktop/helper.js";
 import { Browsers } from "./browsers.js";
+import { Desktops } from "./desktops.js";
 
 /** Longest side of screenshots agents get, in pixels. */
 const SCREENSHOT_MAX_SIDE = 1280;
@@ -132,6 +135,8 @@ export interface CoreDeps {
     readonly phoneAudioDex: string;
     readonly windowsAudioHelper: string;
     readonly cameraHelper: string;
+    /** ghosthands-desktop-helper.exe */
+    readonly desktopHelper: string;
     /** Where the tool list is saved for the relay agents start. */
     readonly agentTools: string;
     readonly downloads: string;
@@ -538,7 +543,10 @@ export function createCore(deps: CoreDeps) {
       void appNames.want(event.entry.summary.match(/[\w.]*\.[\w.]+/g) ?? [], [event.entry.serial]);
     }
     pane.agents(event);
-    if (event.kind === "state") browsers?.sync(event.state);
+    if (event.kind === "state") {
+      browsers?.sync(event.state);
+      desktops?.sync(event.state);
+    }
   }
 
   const tokenFile = join(dataDir, "token");
@@ -899,6 +907,30 @@ export function createCore(deps: CoreDeps) {
   }
   const browsers = config.browser.enabled ? createBrowsers() : undefined;
 
+  const desktops = config.desktop ? createDesktops() : undefined;
+
+  function createDesktops(): Desktops {
+    let helper: DesktopHelper | undefined;
+    // Started when an agent first needs it, because it watches for the user's mouse and keyboard.
+    const running = (): DesktopHelper => {
+      if (helper?.open !== true) {
+        if (!existsSync(paths.desktopHelper)) throw new Error("The desktop helper is missing. Install Ghosthands again, or build native/desktop-helper.");
+        helper = new DesktopHelper(startHelper(paths.desktopHelper));
+      }
+      return helper;
+    };
+    const logFile = join(logDir, "desktop-actions.jsonl");
+    return new Desktops({
+      driver: new DesktopDriver(running, () => ({ exe: process.execPath, pids: new Set([process.pid]) })),
+      helper: running,
+      hub,
+      appendLog: (line) => {
+        mkdirSync(logDir, { recursive: true });
+        appendFileSync(logFile, `${line}\n`, "utf8");
+      },
+    });
+  }
+
   function createBrowsers(): Browsers {
     const profiles = join(dataDir, "browser-profiles");
     const saved = new SavedSessions(join(dataDir, "browser-sessions"));
@@ -945,7 +977,7 @@ export function createCore(deps: CoreDeps) {
   async function listen(paneReady?: Promise<void>): Promise<void> {
     openTokens();
     wifiReconnector.start();
-    void describeServer(buildMcpServer(createSession("description"), hub, browsers)).then(
+    void describeServer(buildMcpServer(createSession("description"), hub, browsers, desktops)).then(
       (description) => writeFileSync(paths.agentTools, JSON.stringify(description), "utf8"),
       (error: unknown) => logError("mcp", "Could not save the tool list for agents:", error),
     );
@@ -961,7 +993,7 @@ export function createCore(deps: CoreDeps) {
             ? undefined
             : { kind: "named", id: named.id, name: named.name, slot: named.slot };
         },
-        buildServer: (session) => buildMcpServer(session, hub, browsers),
+        buildServer: (session) => buildMcpServer(session, hub, browsers, desktops),
         obs: obsHttp.handle,
         openSession: (session, clientName, close) => {
           hub.openSession(session, clientName);
@@ -985,6 +1017,7 @@ export function createCore(deps: CoreDeps) {
 
   function stop(): void {
     browsers?.stop();
+    desktops?.stop();
     extension?.link.stop();
     wifiReconnector.stop();
     scheduler.stop();

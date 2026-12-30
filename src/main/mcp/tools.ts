@@ -56,6 +56,8 @@ import type { DoctorCheck, DoctorFixOutcome } from "../../shared/devices.js";
 import { orientationLabel, type DeviceOrientation } from "../../shared/orientation.js";
 import { assertDeviceKindOffered, executeAction } from "../actions/execute.js";
 import type { Browsers } from "../core/browsers.js";
+import type { Desktops } from "../core/desktops.js";
+import { DESKTOP_TOOLS, registerDesktopTools } from "./desktop-tools.js";
 import { BROWSER_TOOLS, registerBrowserTools } from "./browser-tools.js";
 import type { AgentHub, GameProfileSummary } from "../agents/hub.js";
 import type { AgentSession } from "../agents/identity.js";
@@ -1009,7 +1011,7 @@ async function formatResult(
 }
 
 /** The MCP server one agent session sees. Every tool call goes through the hub, which checks pause, hold, permissions and draws the cursor. */
-export function buildMcpServer(agent: AgentSession, hub: AgentHub, browsers?: Browsers): McpServer {
+export function buildMcpServer(agent: AgentSession, hub: AgentHub, browsers?: Browsers, desktops?: Desktops): McpServer {
   const server = new McpServer(
     { name: "ghosthands", version: SERVER_VERSION },
     {
@@ -1047,9 +1049,10 @@ export function buildMcpServer(agent: AgentSession, hub: AgentHub, browsers?: Br
     }),
   );
   if (browsers !== undefined) registerBrowserTools(server, agent, browsers, (args, work) => counted(args, () => run(work)));
+  if (desktops !== undefined) registerDesktopTools(server, agent, desktops, (args, work) => counted(args, () => run(work)));
   // Every tool can be called by its name, but only a short list is described up front.
   server.server.setRequestHandler(ListToolsRequestSchema, () => {
-    const tools = [...listedTools(agent.allTools === true), ...(browsers === undefined ? [] : BROWSER_TOOLS)];
+    const tools = [...listedTools(agent.allTools === true), ...(browsers === undefined ? [] : BROWSER_TOOLS), ...(desktops === undefined ? [] : DESKTOP_TOOLS)];
     hub.countUsage(agent, textTokens(JSON.stringify(tools).length), 0);
     return { tools };
   });

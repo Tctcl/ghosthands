@@ -653,6 +653,7 @@ const PAUSED_AGENT_MESSAGE = "The user paused you in Ghosthands. Wait until they
  * Stands for a phone's serial where permissions are kept: "browser", or "browser:" and the website. A saved session
  * has its own, such as "browser@work:shop.example", so a yes for an empty browser never counts where someone is signed in.
  */
+const DESKTOP_SERIAL = "desktop";
 const browserSerial = (site: string | undefined, session: string | undefined): string =>
   `browser${session === undefined ? "" : `@${session}`}${site === undefined ? "" : `:${site}`}`;
 function browserOfSerial(serial: string): { readonly site: string; readonly session?: string } | undefined {
@@ -1313,6 +1314,7 @@ export class AgentHub {
               deviceName,
               capability: request.capability,
               ...browserOfSerial(request.serial),
+              ...(request.serial === DESKTOP_SERIAL || request.serial.startsWith(`${DESKTOP_SERIAL}:`) ? { desktopApp: request.serial.slice(DESKTOP_SERIAL.length + 1) } : {}),
             },
           });
         });
@@ -3794,6 +3796,30 @@ export class AgentHub {
       requestTitle: "answer a dialog",
       dialog,
     });
+  }
+
+  // ---- Apps on this computer ----
+
+  /** Asks once for the desktop at all, and once for each app, by the full path of its program. */
+  askForDesktop(agent: AgentSession, capability: "view" | "control", app: string | undefined): Promise<CheckResult> {
+    const serial = app === undefined ? DESKTOP_SERIAL : `${DESKTOP_SERIAL}:${app.toLowerCase()}`;
+    this.names.set(serial, app === undefined ? "apps on this computer" : `${app.split(/[\\/]/).at(-1) ?? app} (this computer)`);
+    return this.mayUse(agent, serial, capability);
+  }
+
+  askForDesktopClick(agent: AgentSession, app: string, { kind, label }: { readonly kind: RiskyKind; readonly label: string }): Promise<ClickAnswer> {
+    return this.askForClick(agent, kind, JSON.stringify(["desktop", app, kind, label]), {
+      serial: DESKTOP_SERIAL,
+      deviceName: "this computer",
+      capability: "control",
+      desktopApp: app,
+      requestTitle: `click ${JSON.stringify(label)}`,
+      tap: { kind, label, app: "", high: false },
+    });
+  }
+
+  noteDesktop(agent: AgentSession, app: string, summary: string, ok: boolean): void {
+    this.record(agent, { serial: DESKTOP_SERIAL, state: "device", model: app }, "desktop_act", summary, ok);
   }
 
   /** Asks before files of this computer go to a website. Counts as posting something. */

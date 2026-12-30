@@ -110,6 +110,7 @@ function depsIn(dataDir: string, port: number): CoreDeps {
       phoneAudioDex: missing,
       windowsAudioHelper: missing,
       cameraHelper: missing,
+      desktopHelper: missing,
       agentTools: join(dataDir, "agent-tools.json"),
       downloads: dataDir,
       temp: dataDir,

@@ -551,6 +551,9 @@ const core = createCore({
     phoneAudioDex: phoneAudioDexPath,
     windowsAudioHelper: windowsAudioHelperPath,
     cameraHelper: cameraHelperPath,
+    desktopHelper: app.isPackaged
+      ? join(process.resourcesPath, "desktop-helper", "ghosthands-desktop-helper.exe")
+      : join(app.getAppPath(), "native", "desktop-helper", "target", "release", "ghosthands-desktop-helper.exe"),
     agentTools: agentToolsFile,
     downloads: app.getPath("downloads"),
     temp: app.getPath("temp"),

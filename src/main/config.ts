@@ -16,6 +16,7 @@ const envSchema = z.object({
   PROGRAMFILES: optionalString,
   "PROGRAMFILES(X86)": optionalString,
   GHOSTHANDS_BROWSER: optionalString,
+  GHOSTHANDS_DESKTOP: optionalString,
   GHOSTHANDS_BROWSER_PATH: optionalString,
   ELECTRON_RENDERER_URL: optionalString,
   GHOSTHANDS_MCP_PORT: optionalString.pipe(
@@ -48,6 +49,8 @@ export interface Config {
   /** Port of the MCP server on 127.0.0.1 (GHOSTHANDS_MCP_PORT, default 47110). */
   readonly mcpPort: number;
   readonly browser: BrowserConfig;
+  /** Lets agents use apps on this computer. Off until it is ready for users (GHOSTHANDS_DESKTOP=1 turns it on). Windows only. */
+  readonly desktop: boolean;
 }
 
 export interface BrowserConfig {
@@ -122,6 +125,7 @@ export function parseConfig(env: Readonly<Record<string, string | undefined>>): 
     PROGRAMFILES: env["PROGRAMFILES"] ?? env["ProgramFiles"],
     "PROGRAMFILES(X86)": env["PROGRAMFILES(X86)"] ?? env["ProgramFiles(x86)"],
     GHOSTHANDS_BROWSER: env["GHOSTHANDS_BROWSER"],
+    GHOSTHANDS_DESKTOP: env["GHOSTHANDS_DESKTOP"],
     GHOSTHANDS_BROWSER_PATH: env["GHOSTHANDS_BROWSER_PATH"],
     ELECTRON_RENDERER_URL: env["ELECTRON_RENDERER_URL"],
     GHOSTHANDS_MCP_PORT: env["GHOSTHANDS_MCP_PORT"],
@@ -137,6 +141,7 @@ export function parseConfig(env: Readonly<Record<string, string | undefined>>): 
     localAppData: data.LOCALAPPDATA,
     rendererDevUrl: data.ELECTRON_RENDERER_URL,
     mcpPort: data.GHOSTHANDS_MCP_PORT ?? 47110,
+    desktop: data.GHOSTHANDS_DESKTOP === "1" && process.platform === "win32",
     browser: {
       enabled: data.GHOSTHANDS_BROWSER === "1",
       path: data.GHOSTHANDS_BROWSER_PATH,

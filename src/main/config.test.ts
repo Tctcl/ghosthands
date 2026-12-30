@@ -29,6 +29,7 @@ describe("parseConfig", () => {
       localAppData: undefined,
       rendererDevUrl: undefined,
       mcpPort: 47110,
+      desktop: false,
       browser: { enabled: false, path: undefined, programFolders: [] },
     });
     expect(parseConfig({ ADB_PATH: "  " }).adbPath).toBeUndefined();
@@ -51,6 +52,7 @@ describe("parseConfig", () => {
       localAppData: "C:\\Users\\me\\AppData\\Local",
       rendererDevUrl: "http://localhost:5173",
       mcpPort: 47110,
+      desktop: false,
       browser: { enabled: false, path: undefined, programFolders: ["C:\\Users\\me\\AppData\\Local"] },
     });
   });

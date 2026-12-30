@@ -1,0 +1,233 @@
+import { createInterface } from "node:readline";
+import { PassThrough } from "node:stream";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { createSession, type AgentSession } from "../agents/identity.js";
+import { closedApp, parseDesktopKey } from "../drivers/desktop/apps.js";
+import { DesktopDriver } from "../drivers/desktop/driver.js";
+import { DesktopHelper, type DesktopNode, type DesktopWindow } from "../drivers/desktop/helper.js";
+import { Desktops } from "./desktops.js";
+
+const NOTES = "C:\\Apps\\notes.exe";
+const window = (change: Partial<DesktopWindow> = {}): DesktopWindow => ({
+  window: "100", pid: 10, exe: NOTES, title: "Notes", elevated: false, minimized: false, front: true, width: 800, height: 600, ...change,
+});
+const node = (key: string, role: string, name: string, change: Partial<DesktopNode> = {}): DesktopNode => ({
+  key, role, name, password: false, enabled: true, focused: false, offscreen: false, x: 10, y: 10, width: 80, height: 20, patterns: [], ...change,
+});
+
+/** Speaks the helper's protocol and behaves like a small app. */
+class FakeHelper {
+  windows = [window()];
+  nodes = [node("a", "edit", "Title"), node("b", "button", "Save"), node("c", "button", "Send message"), node("d", "edit", "Password", { password: true })];
+  covered = false;
+  readonly did: string[] = [];
+  /** Runs before a request is answered. */
+  before: (ask: Record<string, unknown>) => void = () => undefined;
+  private readonly input = new PassThrough();
+  private readonly output = new PassThrough();
+  readonly helper: DesktopHelper;
+
+  constructor() {
+    createInterface({ input: this.input }).on("line", (line) => this.answer(JSON.parse(line) as Record<string, unknown>));
+    this.helper = new DesktopHelper({ input: this.input, output: this.output, kill: () => undefined });
+  }
+
+  user(): void {
+    this.output.write('{"event":"user"}\n');
+  }
+
+  crash(): void {
+    this.output.end();
+  }
+
+  private answer(ask: Record<string, unknown>): void {
+    this.before(ask);
+    const say = (more: object): void => void (this.output.writableEnded || this.output.write(`${JSON.stringify({ id: ask["id"], ...more })}\n`));
+    const found = this.nodes.find(({ key }) => key === ask["key"]);
+    switch (ask["do"]) {
+      case "list":
+        return say({ ok: true, result: { windows: this.windows } });
+      case "tree":
+        return say({ ok: true, result: { nodes: this.nodes, cut: false } });
+      case "check":
+        if (found === undefined) return say({ ok: false, code: "gone", message: "It is gone." });
+        return say({ ok: true, result: { ...found, at: { x: this.nodes.indexOf(found), y: 5 }, reachable: !this.covered } });
+      case "picture":
+        return say({ ok: true, result: { jpeg: "AAAA", width: 1, height: 1 } });
+      case "cursor":
+        return say({ ok: true, result: {} });
+      default: {
+        this.did.push([ask["do"], ask["key"] ?? ask["text"] ?? ask["x"], ...((ask["modifiers"] as string[] | undefined) ?? [])].filter((part) => part !== undefined).join(" "));
+        if (ask["do"] === "click") this.nodes = this.nodes.map((item, index) => ({ ...item, focused: index === ask["x"] }));
+        if (ask["do"] === "text") this.nodes = this.nodes.map((item) => (item.focused ? { ...item, value: ask["text"] as string } : item));
+        return say({ ok: true, result: {} });
+      }
+    }
+  }
+}
+
+let running: Desktops | undefined;
+afterEach(() => running?.stop());
+
+function setup(answers: { app?: "allow" | "deny" | "pending"; click?: "allow" | "deny" } = {}) {
+  const fake = new FakeHelper();
+  const asked: string[] = [];
+  const clicks: string[] = [];
+  const log: string[] = [];
+  let time = 0;
+  const desktops = new Desktops({
+    driver: new DesktopDriver(() => fake.helper, () => ({ exe: "C:\\Ghosthands.exe", pids: new Set([1]) })),
+    helper: () => fake.helper,
+    hub: {
+      assertAgentCanAct: () => undefined,
+      hasSession: () => true,
+      askForDesktop: async (_agent, capability, app) => {
+        asked.push(`${capability} ${app ?? "desktop"}`);
+        return app === undefined ? "allow" : (answers.app ?? "allow");
+      },
+      askForDesktopClick: async (_agent, _app, { kind, label }) => {
+        clicks.push(`${kind} ${label}`);
+        return answers.click ?? "deny";
+      },
+      noteDesktop: () => undefined,
+    },
+    appendLog: (line) => void log.push(line),
+    drawMs: 0,
+    holdMs: 50,
+    now: () => time,
+  });
+  running = desktops;
+  return { fake, desktops, asked, clicks, log, pass: (ms: number) => void (time += ms) };
+}
+const agent = (name: string): AgentSession => Object.assign(createSession(name), { nickname: name });
+
+describe("Desktops", () => {
+  it("fills a field and clicks a button after asking for the app", async () => {
+    const { fake, desktops, asked, log } = setup();
+    const anna = agent("anna");
+    const [app] = await desktops.apps(anna);
+    expect(app).toMatchObject({ id: "app-1", name: "notes" });
+    const seen = await desktops.look(anna, "app-1");
+    expect(seen.text).toContain("Title");
+    const result = await desktops.act(anna, "app-1", seen.stateId, [
+      { do: "fill", element: 1, text: "Milk" },
+      { do: "click", element: 2 },
+    ]);
+    expect(result.steps.map(({ outcome }) => outcome)).toEqual(["done", "done"]);
+    expect(fake.did.filter((step) => step !== "release")).toEqual(["click 0", "key A ctrl", "text Milk", "click 1"]);
+    expect(new Set(asked)).toEqual(new Set(["view desktop", `view ${NOTES}`, `control ${NOTES}`]));
+    // The text itself is never logged.
+    expect(log.join()).not.toContain("Milk");
+  });
+
+  it("shows and sends nothing without permission", async () => {
+    const { fake, desktops } = setup({ app: "deny" });
+    const anna = agent("anna");
+    await desktops.apps(anna);
+    await expect(desktops.look(anna, "app-1")).rejects.toThrow("allow");
+    expect(fake.did.filter((step) => step !== "release")).toEqual([]);
+  });
+
+  it("asks before a button that sends something, also when Enter presses it", async () => {
+    const { fake, desktops, clicks } = setup();
+    const anna = agent("anna");
+    await desktops.apps(anna);
+    const seen = await desktops.look(anna, "app-1");
+    expect((await desktops.act(anna, "app-1", seen.stateId, [{ do: "click", element: 3 }])).steps[0]?.outcome).toBe("refused");
+    fake.nodes = fake.nodes.map((item) => ({ ...item, focused: item.key === "c" }));
+    const again = await desktops.look(anna, "app-1");
+    expect((await desktops.act(anna, "app-1", again.stateId, [{ do: "press", key: "Enter" }])).steps[0]?.outcome).toBe("refused");
+    expect(clicks).toHaveLength(2);
+    expect(fake.did.filter((step) => step !== "release")).toEqual([]);
+  });
+
+  it("sends nothing when the element changed, is covered, or another window is in front", async () => {
+    const { fake, desktops } = setup();
+    const anna = agent("anna");
+    await desktops.apps(anna);
+    const click = async (change: () => void): Promise<string | undefined> => {
+      const seen = await desktops.look(anna, "app-1", { all: true });
+      change();
+      return (await desktops.act(anna, "app-1", seen.stateId, [{ do: "click", element: 2 }])).steps[0]?.outcome;
+    };
+    expect(await click(() => void (fake.covered = true))).toBe("stale");
+    fake.covered = false;
+    expect(await click(() => void (fake.nodes = fake.nodes.map((item) => (item.key === "b" ? { ...item, name: "Delete all" } : item))))).toBe("stale");
+    expect(await click(() => void (fake.windows = [window({ window: "101", title: "Sure?" }), window({ front: false })]))).toBe("stale");
+    expect(fake.did.filter((step) => step !== "release")).toEqual([]);
+  });
+
+  it("types nothing when another field got the focus", async () => {
+    const { fake, desktops } = setup();
+    const anna = agent("anna");
+    await desktops.apps(anna);
+    const seen = await desktops.look(anna, "app-1");
+    let clicked = false;
+    fake.before = (ask) => {
+      if (ask["do"] === "click") clicked = true;
+      else if (clicked) fake.nodes = fake.nodes.map((item) => ({ ...item, focused: item.key === "d" }));
+    };
+    const result = await desktops.act(anna, "app-1", seen.stateId, [{ do: "fill", element: 1, text: "Milk" }]);
+    expect(result.steps[0]?.outcome).not.toBe("done");
+    expect(fake.did.join()).not.toContain("Milk");
+  });
+
+  it("lets go when the user moves the mouse, and goes on afterwards", async () => {
+    const { fake, desktops } = setup();
+    const anna = agent("anna");
+    await desktops.apps(anna);
+    const seen = await desktops.look(anna, "app-1");
+    fake.user();
+    await vi.waitFor(() => expect(fake.did).toContain("release"));
+    expect((await desktops.act(anna, "app-1", seen.stateId, [{ do: "click", element: 2 }])).steps.map(({ outcome }) => outcome)).not.toContain("done");
+    expect(fake.did.join()).not.toContain("click");
+    await new Promise((resolve) => void setTimeout(resolve, 80));
+    const later = await desktops.look(anna, "app-1");
+    expect((await desktops.act(anna, "app-1", later.stateId, [{ do: "click", element: 2 }])).steps[0]?.outcome).toBe("done");
+  });
+
+  it("lets one agent at a time use the mouse and keyboard", async () => {
+    const { desktops, pass } = setup();
+    const anna = agent("anna");
+    const ben = agent("ben");
+    await desktops.apps(anna);
+    const seen = await desktops.look(anna, "app-1");
+    await desktops.act(anna, "app-1", seen.stateId, [{ do: "click", element: 2 }]);
+    await expect(desktops.act(ben, "app-1", "x", [{ do: "click", element: 2 }])).rejects.toThrow("Another agent");
+    pass(61_000);
+    await expect(desktops.act(ben, "app-1", "x", [{ do: "click", element: 2 }])).resolves.toBeDefined();
+  });
+
+  it("doesn't say done when the helper stops in the middle", async () => {
+    const { fake, desktops } = setup();
+    const anna = agent("anna");
+    await desktops.apps(anna);
+    const seen = await desktops.look(anna, "app-1");
+    fake.before = (ask) => {
+      if (ask["do"] === "click") fake.crash();
+    };
+    const result = await desktops.act(anna, "app-1", seen.stateId, [{ do: "click", element: 2 }]);
+    expect(["done", "refused"]).not.toContain(result.steps[0]?.outcome);
+  });
+
+  it("never lists closed apps", async () => {
+    const { fake, desktops } = setup();
+    fake.windows = [window({ pid: 11, exe: "C:\\x\\KeePassXC.exe" }), window({ pid: 12, elevated: true }), window({ pid: 1 }), window()];
+    expect(await desktops.apps(agent("anna"))).toHaveLength(1);
+  });
+});
+
+it("keeps agents out of apps that would give them more than an app", () => {
+  const own = { exe: "C:\\Ghosthands.exe", pids: new Set([1]) };
+  const no = (exe: string, change: Partial<DesktopWindow> = {}): string | undefined => closedApp(window({ exe, ...change }), own);
+  for (const exe of ["C:\\W\\WindowsTerminal.exe", "C:\\W\\cmd.exe", "C:\\B\\chrome.exe", "C:\\P\\1Password.exe", "C:\\W\\regedit.exe", "c:\\ghosthands.EXE", ""]) expect(no(exe)).toBeDefined();
+  expect(no(NOTES, { elevated: true })).toBeDefined();
+  expect(no(NOTES)).toBeUndefined();
+});
+
+it("reads keys and refuses the ones that paste or leave the window", () => {
+  expect(parseDesktopKey("ctrl+shift+s")).toEqual({ key: "S", modifiers: ["ctrl", "shift"] });
+  expect(parseDesktopKey("enter")).toEqual({ key: "Enter", modifiers: [] });
+  for (const key of ["Ctrl+V", "Shift+Insert", "Alt+Tab", "Alt+F4", "Ctrl+Escape", "Ctrl+Alt+Delete"]) expect(parseDesktopKey(key) ?? {}).not.toHaveProperty("key");
+  expect(parseDesktopKey("Win+R")).toBeUndefined();
+});

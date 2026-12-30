@@ -82,6 +82,19 @@ export function PermissionDialog({
 }
 
 function promptCopy(prompt: PermissionPrompt): { readonly title: string; readonly body: string } {
+  if (prompt.desktopApp !== undefined) {
+    const use = prompt.capability === "view" ? "see" : "control";
+    if (prompt.desktopApp === "") {
+      return {
+        title: `${prompt.agentName} wants to ${use} apps on this computer`,
+        body: "It is asked again for each app, and sees the titles of your open windows. It can't use terminals, password managers, browsers, apps that run as administrator or Ghosthands. It stops as soon as you move the mouse or type. Allow lasts until Ghosthands quits.",
+      };
+    }
+    return {
+      title: `${prompt.agentName} wants to ${use} ${prompt.desktopApp.split(/[\\/]/).at(-1) ?? prompt.desktopApp}`,
+      body: `${use === "see" ? "It can read everything in this app's windows." : "It can click and type everywhere in this app with your mouse and keyboard, and do what you can do there."} The program is ${prompt.desktopApp}. Allow lasts until Ghosthands quits.`,
+    };
+  }
   if (prompt.site !== undefined) {
     const verb = prompt.capability === "view" ? "see" : "use";
     if (prompt.session !== undefined && isOwnBrowser(prompt.session)) {

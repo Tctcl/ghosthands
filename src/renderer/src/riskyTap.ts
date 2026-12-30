@@ -24,6 +24,12 @@ export function riskyTapCopy(prompt: PermissionPrompt, names: AppNames): { reado
       body: `${MEANING_ON_SITE[kind]}${prompt.site === "" ? "" : ` on ${prompt.site}`}. Your answer counts for this one click.`,
     };
   }
+  if (prompt.desktopApp !== undefined) {
+    return {
+      title: `${prompt.agentName} wants to click "${label}"`,
+      body: `${MEANING_ON_SITE[kind]} in ${prompt.desktopApp.split(/[\\/]/).at(-1) ?? "an app"}. Your answer counts for this one click.`,
+    };
+  }
   const where = app === "" ? "" : ` in ${appName(app, names)}`;
   return {
     title: `${prompt.agentName} wants to tap "${label}"`,
