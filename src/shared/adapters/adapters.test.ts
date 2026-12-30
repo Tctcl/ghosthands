@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { evaluate, parseExpression, type AdapterValue } from "./expression.js";
 import { learnShapes, pictureCells, readBar, readColor, readPicture, readShapes, sameCrop, textValue, type Crop, sameLook } from "./readers.js";
+import { ADAPTER_GUIDE, RUNNER_EXAMPLE } from "./guide.js";
 import { adapterSchema, cropSize, parseCall } from "./schema.js";
 import { describeRuleTiming } from "./state.js";
 
@@ -251,6 +252,31 @@ describe("adapters", () => {
     expect(describeRuleTiming({ count: 0, medianMs: 0, slowestMs: 0, waitingMs: 0, readingMs: 0, decidingMs: 0, sendingMs: 0 })).toBe(
       "Rules: no action yet.",
     );
+    expect(
+      describeRuleTiming({
+        count: 1,
+        medianMs: 42,
+        slowestMs: 42,
+        waitingMs: 5,
+        readingMs: 12,
+        decidingMs: 2,
+        sendingMs: 23,
+        lastRun: true,
+      }),
+    ).toBe("Last run: median 42 ms (wait 5, read 12, decide 2, send 23), slowest 42 ms");
+  });
+
+  it("has a valid three-lane runner game as its example", () => {
+    const runner = adapterSchema.parse(JSON.parse(RUNNER_EXAMPLE));
+    expect(runner.fast).toBe(true);
+    expect(Object.keys(runner.screens["run"]?.values ?? {})).toEqual(["laneLeft", "laneCenter", "laneRight"]);
+    expect(Object.keys(runner.screens["run"]?.actions ?? {})).toEqual(["left", "right", "jump"]);
+    expect(runner.rules.map((rule) => rule.do)).toContain("jump");
+    expect(runner.rules.map((rule) => rule.do)).toContain("left");
+    expect(runner.rules.map((rule) => rule.do)).toContain("right");
+    expect(runner.rules.every((rule) => rule.wait === false)).toBe(true);
+    expect(ADAPTER_GUIDE).toContain(RUNNER_EXAMPLE);
+    expect(ADAPTER_GUIDE).toContain("rules_replay");
   });
 });
 
