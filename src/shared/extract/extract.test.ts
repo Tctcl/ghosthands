@@ -33,7 +33,8 @@ describe("extractPage", () => {
     expect(page.text).toContain("1. Measure the table");
     expect(page.text).toContain("| Room | Lumens |");
     expect(page.text).toContain("| Bedroom | 300 |");
-    expect(page.text).toContain("[lamp guide](https://example.test/shop/lamps?ref=guide)");
+    expect(page.text).toContain("lamp guide");
+    expect(page.text).not.toContain("](");
     for (const bad of ["Home", "Cookies", "Accept all", "Buy cheap lamps", "Related stories", "Copyright", "HIDDEN-TOKEN-VALUE", "TEXTAREA-SECRET-VALUE", "secret@example.test", "HIDDEN-ATTR-SECRET", "ARIA-HIDDEN-SECRET", "STYLE-HIDDEN-SECRET", "SCRIPT-SECRET"]) {
       expect(page.text).not.toContain(bad);
     }
@@ -109,6 +110,19 @@ describe("extractPage", () => {
     expect(others).toHaveLength(5);
     expect(others.every((product) => product.name !== "Halo Desk Lamp")).toBe(true);
     expect(others.some((product) => product.name === "Camping Lamp")).toBe(false);
+  });
+
+  it("doesn't take measurements for prices, and leaves out edit links and other languages", () => {
+    const html = `<html><head><title>Phone</title></head><body><main><h1>Phone</h1>
+      <ul><li class="interlanguage-link"><a href="https://de.example.test/phone">Phone – German</a></li></ul>
+      <h2>Camera <span class="mw-editsection">[<a href="/edit?section=1">edit</a>]</span></h2>
+      <p>The wide camera has 10.80 MP and a pixel size of 1.25 μm.</p><p>49.95</p><p>A <a href="/case">case</a> costs $12.</p></main></body></html>`;
+    const read = (what: "text" | "product" | "links"): ExtractedPage => extractPage(parseHtml(html), { what, address: "https://example.test/phone" });
+    expect(read("text").text).not.toMatch(/edit|German/u);
+    expect(read("links").links).toEqual([{ name: "case", address: "https://example.test/case" }]);
+    expect(read("product").seenPrices).toContain("49.95");
+    const units = extractPage(parseHtml("<html><body><main><h1>Phone</h1><p>It has 10.80 MP and 1.25 μm pixels.</p></main></body></html>"), { what: "product", address: "https://example.test/phone" });
+    expect(units.seenPrices).toBeUndefined();
   });
 
   it("shows visible price lines for a product page without structured data and never fills the fields", () => {

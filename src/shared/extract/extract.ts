@@ -462,6 +462,7 @@ export function extractPage(document: DocLike, options: ExtractOptions): Extract
     "sharing", "share", "social", "social-links", "social-share",
     "breadcrumb", "breadcrumbs", "pagination", "pager", "sidebar",
     "modal", "popup", "overlay", "lightbox",
+    "mw-editsection", "interlanguage-link", "navbox",
   ]);
   const clutterRoles = new Set(["navigation", "banner", "contentinfo", "complementary", "search", "menu", "menubar", "dialog", "alertdialog", "toolbar"]);
   const tokenCache = new Map<string, { readonly clutter: boolean; readonly ghost: boolean; readonly related: boolean }>();
@@ -672,20 +673,16 @@ export function extractPage(document: DocLike, options: ExtractOptions): Extract
 
   // ---- Main text as Markdown ----
 
-  const escapeLinkText = (text: string): string => text.replaceAll("[", "\\[").replaceAll("]", "\\]");
   const renderInlineNode = (el: DocElementLike): string => {
     if (isHidden(el)) return "";
     const tag = tagOf(el);
     if (SKIP_TAGS.has(tag)) return "";
     if (tag === "br") return " ";
     if (tag === "img") return "";
-    if (tag === "a") {
-      const inner = renderInlineChildren(el);
-      const text = clean(inner);
-      const href = cleanLink(attr(el, "href"), base);
-      if (text !== "" && href !== undefined) return `[${escapeLinkText(text)}](${href})`;
-      return inner;
-    }
+    // Not all clutter names here: a span named "promo" is often the price itself.
+    if (/(?:^|\s)mw-editsection(?:\s|$)/u.test(attr(el, "class") ?? "")) return "";
+    // Only the words of a link: addresses would take most of the answer, and "links" gives them.
+    if (tag === "a") return renderInlineChildren(el);
     if (tag === "strong" || tag === "b") {
       const text = clean(renderInlineChildren(el));
       return text === "" ? "" : `**${text}**`;
@@ -1248,7 +1245,8 @@ export function extractPage(document: DocLike, options: ExtractOptions): Extract
     if (!/\d/u.test(line)) return false;
     if (/(?:€|\$|£|¥|\b(?:eur|usd|gbp|chf|jpy|cad|aud)\b)/iu.test(line)) return true;
     if (/\b(?:preis|price|prix|precio|cost|kostet)\b/iu.test(line)) return true;
-    return /\b\d{1,3}(?:[.,]\d{2})\b/u.test(line);
+    // Without a currency only a number that stands alone, so "1.25 μm" isn't a price.
+    return /^\d{1,3}(?:[.,\s]\d{3})*[.,]\d{2}\s*\*?$/u.test(line);
   };
   seenPrices = undefined;
   if (primary.length === 0) {

@@ -80,7 +80,8 @@ function cutText(cut: ExtractionCut | undefined): string | undefined {
 }
 
 function productLines(products: readonly ExtractedProduct[] | undefined): string[] {
-  const rows = products === undefined || products.length === 0 ? [{}] : products;
+  const rows = (products ?? []).filter((row) => Object.entries(row).some(([key, value]) => key !== "other" && value !== undefined && value !== ""));
+  if (rows.length === 0) return ["product: this page gives no product data."];
   const mainRows = rows.filter((row) => row.other !== true);
   const otherRows = rows.filter((row) => row.other === true);
   const lines: string[] = [];
@@ -93,16 +94,23 @@ function productLines(products: readonly ExtractedProduct[] | undefined): string
         ? `product ${(mainIndex += 1)} of ${mainRows.length}:`
         : (mainIndex += 1, "product:");
     lines.push(heading);
-    const value = (text: string | undefined): string => (text === undefined || text === "" ? "missing" : clean(text, 300));
-    lines.push(`  name: ${value(row.name)}`);
-    lines.push(`  brand: ${value(row.brand)}`);
-    lines.push(`  price: ${value(row.price)}`);
-    lines.push(`  currency: ${value(row.currency)}`);
-    lines.push(`  condition: ${value(row.condition)}`);
-    lines.push(`  in stock: ${row.inStock === undefined ? "missing" : row.inStock ? "yes" : "no"}`);
-    lines.push(`  seller: ${value(row.seller)}`);
-    lines.push(`  rating: ${value(row.rating)}`);
-    lines.push(`  ratings: ${value(row.ratings)}`);
+    const fields: readonly (readonly [string, string | undefined])[] = [
+      ["name", row.name],
+      ["brand", row.brand],
+      ["price", row.price],
+      ["currency", row.currency],
+      ["condition", row.condition],
+      ["in stock", row.inStock === undefined ? undefined : row.inStock ? "yes" : "no"],
+      ["seller", row.seller],
+      ["rating", row.rating],
+      ["ratings", row.ratings],
+    ];
+    const missing: string[] = [];
+    for (const [label, text] of fields) {
+      if (text === undefined || text === "") missing.push(label);
+      else lines.push(`  ${label}: ${clean(text, 300)}`);
+    }
+    if (missing.length > 0) lines.push(`  missing: ${missing.join(", ")}`);
   }
   return lines;
 }
@@ -161,14 +169,12 @@ function pageParts(page: ReadPage, index: number, total: number): PageParts {
   const where = address ?? requested ?? page.site ?? "current page";
   const headLines: string[] = [`Page ${index + 1} of ${total}: ${where}`];
   if (page.error === undefined) {
-    if (address !== undefined) headLines.push(`address: ${address}`);
     const title = clean(page.title, 300);
     if (title !== "") headLines.push(`title: ${JSON.stringify(title)}`);
-    if (page.site !== undefined) headLines.push(`site: ${page.site}`);
+    if (page.site !== undefined && address === undefined) headLines.push(`site: ${page.site}`);
     if (page.published !== undefined) headLines.push(`published: ${clean(page.published, 100)}`);
     if (page.changed !== undefined) headLines.push(`changed: ${clean(page.changed, 100)}`);
     headLines.push(`read: ${page.readAt}`);
-    if (page.what !== undefined) headLines.push(`what: ${page.what}`);
   } else if (page.readAt !== "") {
     headLines.push(`read: ${page.readAt}`);
   }
