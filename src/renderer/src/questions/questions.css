@@ -45,10 +45,23 @@
 }
 
 .question-device {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
   margin-left: auto;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--muted);
+}
+
+.question-device-icon {
+  display: inline-flex;
+  flex: none;
+  color: var(--muted);
 }
 
 .question-text {

@@ -2,6 +2,8 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { BrowserTab, OpenBrowser } from "../../../../shared/browsers.js";
+import { kindIcon } from "../../deviceKind";
+import { Icon } from "../../Icons";
 import {
   BrowserTabs,
   browserPanel,
@@ -77,6 +79,13 @@ describe("the panel of a browser", () => {
     expect(panel.closing).toBe("Ends it for the agent. A tab you handed over stays open.");
   });
 
+  it("uses the one browser icon, not an external link icon", () => {
+    const panel = browserPanel(browser, null, () => undefined);
+    expect(renderToStaticMarkup(panel.icon)).toBe(
+      renderToStaticMarkup(createElement(Icon, { name: kindIcon("browser"), size: "sm" })),
+    );
+  });
+
   it("shows a saved session as a chip", () => {
     const panel = browserPanel({ ...browser, session: "work" }, null, () => undefined);
     expect(panel.chips).toEqual([{ id: "session", text: "Saved session: work" }]);
@@ -103,8 +112,10 @@ describe("the panel of a browser", () => {
     expect(browserSurface.saved).toBe(false);
     const browserRef = { id: "browser-1#browser", deviceKey: "browser-1", kind: "browser" as const, title: "Browser 1", subtitle: "" };
     const ownRef = { ...browserRef, id: "browser-2#browser", kind: "own-browser" as const };
-    expect(browserSurface.size(browserRef)).toEqual({ w: 2, h: 2 });
-    expect(browserSurface.size(ownRef)).toEqual({ w: 1, h: 1 });
+    expect(browserSurface.size(browserRef)).toEqual({ w: 3, h: 2 });
+    expect(browserSurface.size(ownRef)).toEqual({ w: 2, h: 1 });
+    expect(browserSurface.contentAspect?.(browserRef)).toBeCloseTo(1.6, 2);
+    expect(browserSurface.contentAspect?.(ownRef)).toBeUndefined();
   });
 });
 

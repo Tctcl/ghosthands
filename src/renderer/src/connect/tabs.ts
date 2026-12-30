@@ -1,6 +1,7 @@
 import type { ComponentType } from "react";
 import type { EarlyControlsStatus, EarlyFeature } from "../../../shared/early.js";
 import type { AppSettings } from "../../../shared/settings.js";
+import { kindIcon } from "../deviceKind";
 import type { IconName } from "../Icons";
 import { BrowserTab } from "./BrowserTab";
 import { ComputerTab } from "./ComputerTab";
@@ -33,21 +34,21 @@ export const CONNECT_TABS: readonly ConnectTabDefinition[] = [
   {
     id: "phone",
     label: "Phone",
-    icon: "phone",
+    icon: kindIcon("phone"),
     available: () => true,
     Body: PhoneTab,
   },
   {
     id: "browser",
     label: "Browser",
-    icon: "globe",
+    icon: kindIcon("browser"),
     available: () => true,
     Body: BrowserTab,
   },
   {
     id: "computer",
     label: "This computer",
-    icon: "monitor",
+    icon: kindIcon("app"),
     available: (status) => status?.desktopSupported === true,
     Body: ComputerTab,
   },

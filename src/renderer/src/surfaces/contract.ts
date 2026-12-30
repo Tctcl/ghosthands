@@ -15,6 +15,10 @@ export interface Surface {
   readonly kinds: readonly ScreenRefKind[];
   /** The cells a new panel asks for. */
   readonly size: (screen: ScreenRef) => { readonly w: number; readonly h: number };
+  /** The content width divided by height the panel keeps when resized, for a panel with a picture. */
+  readonly contentAspect?: (screen: ScreenRef) => number | undefined;
+  /** The fixed height above the picture (header, tabs or note) that the aspect leaves out. */
+  readonly chromeHeight?: (screen: ScreenRef) => number;
   /** Kept when Ghosthands restarts. Browsers and apps belong to an agent's session, so they aren't. */
   readonly saved: boolean;
   /** The device doctor target for this panel, for its warning chip. */

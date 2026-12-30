@@ -34,8 +34,28 @@ describe("QuestionCard", () => {
     expect(html).not.toContain("<img");
     expect(html).not.toContain("<a href");
     expect(html).toContain("var(--agent-2)");
+    expect(html).toContain("question-device-icon");
     expect(html).toContain("Decline");
     expect(html).toContain("Send");
+  });
+
+  it("shows a browser and an app with their own kind icon", () => {
+    const browser = renderToStaticMarkup(
+      createElement(QuestionCard, {
+        question: prompt({ serial: "browser-1", deviceName: "Browser 1" }),
+        onAnswer: () => undefined,
+      }),
+    );
+    const app = renderToStaticMarkup(
+      createElement(QuestionCard, {
+        question: prompt({ serial: "desktop", deviceName: "notepad.exe" }),
+        onAnswer: () => undefined,
+      }),
+    );
+    expect(browser).toContain("question-device-icon");
+    expect(browser).toContain("viewBox=\"0 0 24 24\"");
+    expect(app).toContain("question-device-icon");
+    expect(browser).not.toBe(app);
   });
 
   it("renders choices as buttons and hides the text box unless allow_text is on", () => {
