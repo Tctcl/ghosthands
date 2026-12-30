@@ -189,6 +189,8 @@ export class Desktops {
     const token = userMacro ? this.userMacroTurn(session.id) : session.id;
     if (userMacro) {
       await this.waitForRunning();
+      // The user may have taken the mouse while the macro waited.
+      this.macroCheck(actor, session, app);
       await this.host.takeOver({ kind: KIND, id: app }, session.id);
       this.turn = { agentId: token, last: Infinity, userMacro: true };
     } else {
@@ -262,7 +264,8 @@ export class Desktops {
   /** Ends a macro's hold on the mouse and keyboard turn. */
   macroRelease(actor: MacroActor, session: AgentSession, app: string): void {
     this.macroSessions.delete(this.macroKey(session.id, app));
-    if (actor.kind === "user") this.host.handBack({ kind: KIND, id: app });
+    // While the user has the mouse, every app stays theirs.
+    if (actor.kind === "user" && this.hold === undefined) this.host.handBack({ kind: KIND, id: app });
     const token = actor.kind === "user" ? this.userMacroTurn(session.id) : session.id;
     if (this.turn?.agentId === token) this.turn = undefined;
   }

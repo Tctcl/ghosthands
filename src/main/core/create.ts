@@ -874,6 +874,7 @@ export function createCore(deps: CoreDeps) {
       ...(agent === undefined ? {} : { agent }),
       browsers,
       desktops,
+      signal,
     });
     if (signal.aborted) {
       await device.close();

@@ -245,6 +245,7 @@ import {
   enterIsRisky,
   findWayTarget,
   focusedEditField,
+  type FocusedField,
   goalKey,
   holdsDraft,
   hasLineBreak,
@@ -1237,16 +1238,18 @@ interface PendingSignatureCapture {
 
 interface PhoneTrailTarget {
   readonly target?: MacroTarget;
-  readonly field: string;
-  readonly secret: boolean;
+  readonly packageName: string;
 }
 
-interface PhoneFocusState {
-  readonly known: boolean;
-  readonly field?: string;
-  readonly secret?: boolean;
-  readonly at: number;
-}
+/** The keyboard on the phone. Its keys would spell out what the user types. */
+const PHONE_KEYBOARD = /inputmethod|keyboard|honeyboard|swiftkey/i;
+const KEYBOARD_NOTE = "Typing on the phone's own keyboard was left out. Use your computer's keyboard while recording.";
+
+/** The same field, whatever is in it by now. */
+const sameField = (a: FocusedField | undefined, b: FocusedField | undefined): boolean =>
+  a !== undefined && b !== undefined && a.password === b.password && fieldKey(a) === fieldKey(b);
+const fieldKey = ({ node }: FocusedField): string =>
+  node.resourceId !== "" ? `${node.packageName} ${node.resourceId}` : `${node.packageName} ${node.description} ${node.bounds.left} ${node.bounds.right}`;
 
 function phoneTargetAt(nodes: readonly UiNode[], size: Size, point: NormalizedPoint): PhoneTrailTarget | undefined {
   const x = point.x * size.width;
@@ -1268,7 +1271,7 @@ function phoneTargetAt(nodes: readonly UiNode[], size: Size, point: NormalizedPo
     role === "" && name === ""
       ? undefined
       : { ...(role === "" ? {} : { role }), ...(name === "" ? {} : { name }) };
-  return { ...(target === undefined ? {} : { target }), field: name, secret: node.password === true };
+  return { ...(target === undefined ? {} : { target }), packageName: node.packageName };
 }
 
 function phoneScopeOf(nodes: readonly UiNode[] | undefined): string | undefined {
@@ -1334,8 +1337,8 @@ export class AgentHub {
   private macroTrail: MacroTrail | undefined;
   private macroRuns: MacroRuns | undefined;
   private readonly phoneGestures = new Map<string, { start: Point; last: Point; startedAt: number; moved: boolean; screen: Promise<ScreenNow | undefined> }>();
-  private readonly phoneFocus = new Map<string, PhoneFocusState>();
-  private readonly phoneTypingAt = new Map<string, number>();
+  /** Text the user typed on a phone that waits for the next look at its screen. */
+  private readonly phoneTexts = new Map<string, { text: string }>();
   private readonly phoneTrailQueues = new Map<string, Promise<void>>();
   /** Each agent's last screenshot of a screen, by nickname, serial and display. */
   private readonly lastShots = new Map<string, string>();
@@ -1918,25 +1921,51 @@ export class AgentHub {
     this.macroTrail = trail;
   }
 
-  /** Reads which field really has the focus in a fresh screen of the phone, or remembers that it isn't known. */
-  private async refreshPhoneFocus(serial: string, display: string): Promise<PhoneFocusState> {
-    const screen = await this.screenNow(serial, display).catch(() => undefined);
-    const focused = screen === undefined ? undefined : focusedEditField(screen.nodes);
-    const state: PhoneFocusState =
-      focused === undefined
-        ? { known: false, at: this.now().getTime() }
-        : { known: true, field: nodeName(focused.node), secret: focused.password, at: this.now().getTime() };
-    this.phoneFocus.set(screenKey(serial, display), state);
-    return state;
+  /** A screen for the recorder. Outside a recording it never starts a reader on the phone for this. */
+  private async screenForTrail(serial: string, display: string): Promise<ScreenNow | undefined> {
+    if (this.macroTrail?.isRecording() === true) return this.screenNow(serial, display).catch(() => undefined);
+    if (this.deps.reader?.running?.(serial) !== true) return undefined;
+    return this.quickScreen(serial, display).catch(() => undefined);
   }
 
-  private async phoneFocusForTyping(serial: string, display: string): Promise<PhoneFocusState> {
-    const key = screenKey(serial, display);
-    const cached = this.phoneFocus.get(key);
-    const last = this.phoneTypingAt.get(key);
-    const at = this.now().getTime();
-    if (cached !== undefined && last !== undefined && at - last <= 1_000) return cached;
-    return this.refreshPhoneFocus(serial, display);
+  /** Waits until everything the user did on phones so far is in the recording. */
+  async settleUserInput(): Promise<void> {
+    let timer: NodeJS.Timeout | undefined;
+    const late = new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, 3_000);
+    });
+    await Promise.race([Promise.all(this.phoneTrailQueues.values()), late]);
+    clearTimeout(timer);
+  }
+
+  /**
+   * Letters typed while the screen is being read are one piece. The field is read before and after it, and the text is
+   * only kept when both agree: the focus may have moved to a password on its own.
+   */
+  private recordUserText(serial: string, display: string, text: string): void {
+    const trail = this.macroTrail;
+    if (trail === undefined) return;
+    const queueKey = screenKey(serial, display);
+    const waiting = this.phoneTexts.get(queueKey);
+    if (waiting !== undefined) {
+      waiting.text += text;
+      return;
+    }
+    const piece = { text };
+    this.phoneTexts.set(queueKey, piece);
+    this.enqueuePhoneTrail(queueKey, async () => {
+      const field = async (): Promise<FocusedField | undefined> => focusedEditField((await this.screenForTrail(serial, display))?.nodes ?? []);
+      const before = await field();
+      if (this.phoneTexts.get(queueKey) === piece) this.phoneTexts.delete(queueKey);
+      const after = trail.isRecording() ? await field() : before;
+      const known = sameField(before, after);
+      trail.pushUserText({
+        device: this.phoneDevice(serial, display),
+        text: piece.text,
+        known,
+        ...(known && before !== undefined ? { field: nodeName(before.node), ...(before.password ? { secret: true } : {}) } : {}),
+      });
+    });
   }
 
   /**
@@ -1948,10 +1977,16 @@ export class AgentHub {
     const trail = this.macroTrail;
     const device = this.phoneDevice(serial, display);
     const queueKey = screenKey(serial, display);
+    if (input.kind === "text" || input.kind === "hidText") {
+      this.recordUserText(serial, display, input.text);
+      return;
+    }
+    // Whatever comes now ends the text before it.
+    this.phoneTexts.delete(queueKey);
     if (input.kind === "touch") {
       if (input.pointerId !== undefined && input.pointerId !== 0) return;
       if (input.action === "down") {
-        const screen = this.quickScreen(serial, display).catch(() => undefined);
+        const screen = this.screenForTrail(serial, display);
         this.phoneGestures.set(queueKey, {
           start: { x: input.x, y: input.y },
           last: { x: input.x, y: input.y },
@@ -1980,6 +2015,11 @@ export class AgentHub {
         if (!moved) {
           const position = normalizedFromPoint(point, size);
           const found = screen === undefined ? undefined : phoneTargetAt(screen.nodes, screen.size, position);
+          const typing = found === undefined && focusedEditField(screen?.nodes ?? [])?.password === true;
+          if (typing || PHONE_KEYBOARD.test(found?.packageName ?? "")) {
+            trail.leaveOut(device, KEYBOARD_NOTE);
+            return;
+          }
           trail.record({ type: "tap", device, source: "user", position, ...(found?.target === undefined ? {} : { target: found.target }) });
         } else {
           const from = normalizedFromPoint(gesture.start, size);
@@ -1987,7 +2027,6 @@ export class AgentHub {
           const found = screen === undefined ? undefined : phoneTargetAt(screen.nodes, screen.size, from);
           trail.record({ type: "swipe", device, source: "user", from, to, durationMs, ...(found?.target === undefined ? {} : { target: found.target }) });
         }
-        await this.refreshPhoneFocus(serial, display);
       });
       return;
     }
@@ -2000,21 +2039,6 @@ export class AgentHub {
       this.enqueuePhoneTrail(queueKey, () => void trail.record({ type: "scroll", device, source: "user", direction, amount }));
       return;
     }
-    if (input.kind === "text" || input.kind === "hidText") {
-      this.enqueuePhoneTrail(queueKey, async () => {
-        const focus = await this.phoneFocusForTyping(serial, display);
-        trail.pushUserText({
-          device,
-          text: input.text,
-          known: focus.known,
-          ...(focus.known && focus.field !== undefined ? { field: focus.field } : {}),
-          ...(focus.known && focus.secret === true ? { secret: true } : {}),
-        });
-        this.phoneTypingAt.set(queueKey, this.now().getTime());
-        await this.refreshPhoneFocus(serial, display);
-      });
-      return;
-    }
     if (input.kind === "key") {
       const key = macroKeyFromCode(input.keycode);
       if (key === undefined) return;
@@ -2024,7 +2048,6 @@ export class AgentHub {
         } else {
           trail.record({ type: "press", device, source: "user", key });
         }
-        await this.refreshPhoneFocus(serial, display);
       });
       return;
     }
@@ -2036,7 +2059,6 @@ export class AgentHub {
         } else {
           trail.record({ type: "press", device, source: "user", key: input.key });
         }
-        await this.refreshPhoneFocus(serial, display);
       });
     }
   }
@@ -7824,10 +7846,7 @@ export class AgentHub {
   async lastMacroStepsFor(agent: AgentSession, device: string): Promise<MacroDraft> {
     const trail = this.macroTrail;
     if (trail === undefined) return { devices: [], steps: [], choices: [], notes: [] };
-    const withAgent = trail as unknown as {
-      lastMacroSteps(device: string, options?: { readonly agentId?: string | undefined }): MacroDraft;
-    };
-    const draft = withAgent.lastMacroSteps(device, { agentId: agent.id });
+    const draft = trail.lastMacroSteps(device, { agentId: agent.id });
     const kind = draft.devices[0]?.kind;
     if (kind === "phone" && !this.phoneAllowed(agent, device)) {
       throw new AgentError(`The phone ${device} isn't one you may use. Choose a phone the user allowed.`);

@@ -480,7 +480,7 @@ describe("user macros and agents in Browsers", () => {
     expect(done.steps[0]?.outcome).toBe("done");
   });
 
-  it("looks up a panel click for at most 150 ms, sends it, and leaves the step out with a note", async () => {
+  it("looks up a panel click for a short time only, sends it, and leaves the step out with a note", async () => {
     const trail = new MacroTrail();
     const { browsers, driver } = setup({ trail });
     await browsers.open(agent("anna"));
@@ -497,7 +497,7 @@ describe("user macros and agents in Browsers", () => {
     expect(calledAt - started).toBeLessThan(500);
     const draft = trail.lastMacroSteps("browser-1");
     expect(draft.steps).toEqual([]);
-    expect(draft.notes).toContain("A click was left out because looking it up took longer than 150 ms.");
+    expect(draft.notes).toContain("A click was left out because looking it up took too long.");
   });
 
   it("leaves out a click on something without a name, and joins panel typing into one fill", async () => {

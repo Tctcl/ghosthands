@@ -258,6 +258,30 @@ describe("session macro devices", () => {
     expect(fake.raw.macroObserve).not.toHaveBeenCalled();
   });
 
+  it("counts an action that worked as done, also when the macro ran out of time meanwhile", async () => {
+    const fake = browserFakes();
+    const device = await openSessionDevice({ kind: "browser", actor: USER, browsers: fake.browsers, device: "browser-1" });
+    const look = await device.look(new AbortController().signal);
+    const late = new AbortController();
+    fake.raw.macroAct.mockImplementationOnce(async () => {
+      late.abort();
+      return { steps: [{ outcome: "done" }], notRun: 0, observation: observation() };
+    });
+    const go = look.elements[1];
+    if (go === undefined) throw new Error("No button.");
+    await expect(device.click(look, go, undefined, late.signal)).resolves.toBeUndefined();
+  });
+
+  it("gives a program back when the macro goes on in another one", async () => {
+    const fake = desktopFakes();
+    const device = await openSessionDevice({ kind: "desktop", actor: USER, desktops: fake.desktops, device: "app-1" });
+    fake.raw.macroActivate.mockResolvedValueOnce({ id: "app-2", name: "paint" });
+    await device.open("paint", new AbortController().signal);
+    expect(fake.raw.macroRelease.mock.calls.map(([, , app]) => app)).toEqual(["app-1"]);
+    await device.close?.();
+    expect(fake.raw.macroRelease.mock.calls.map(([, , app]) => app)).toEqual(["app-1", "app-2"]);
+  });
+
   it("uses the look that was handed in, not the newest state after an action", async () => {
     const fake = browserFakes();
     fake.setAct({ steps: [{ outcome: "done" }], notRun: 0, observation: { ...observation(), stateId: "state-2" } });
@@ -269,8 +293,9 @@ describe("session macro devices", () => {
     await device.click(seen, element, undefined, new AbortController().signal);
     expect(fake.raw.macroAct.mock.calls.map((call) => call[3])).toEqual(["state-1", "state-1"]);
 
+    // A key goes to the page as it is after the last action.
     await device.press("Enter", new AbortController().signal);
-    expect(fake.raw.macroAct.mock.calls.at(-1)?.[3]).toBe("state-1");
+    expect(fake.raw.macroAct.mock.calls.at(-1)?.[3]).toBe("state-2");
 
     const withoutLook = browserFakes();
     const second = await openSessionDevice({ kind: "browser", device: "browser-1", actor: USER, browsers: withoutLook.browsers });

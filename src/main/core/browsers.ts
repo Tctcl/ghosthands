@@ -743,12 +743,14 @@ export class Browsers {
         return;
       }
       this.typingRuns.delete(id);
+      // Every click waits for this, so outside a recording it has to be quick.
+      const limit = trail.isRecording() ? 150 : 40;
       const described = typeof driver.describeAt === "function"
-        ? await this.withTimer(driver.describeAt(id, { x: input.x, y: input.y }), 150)
+        ? await this.withTimer(driver.describeAt(id, { x: input.x, y: input.y }), limit)
         : { kind: "error" as const };
       if (described.kind === "slow") {
         await driver.input(id, input);
-        trail.leaveOut(device, "A click was left out because looking it up took longer than 150 ms.");
+        trail.leaveOut(device, "A click was left out because looking it up took too long.");
         return;
       }
       if (described.kind === "error" || described.value === undefined || described.value.name.trim() === "") {

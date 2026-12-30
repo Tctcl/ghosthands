@@ -2525,8 +2525,9 @@ core.macroTrail.onChange((state) => {
 ipcMain.handle(IPC.macrosRecord, (event): void => {
   if (isTrusted(event)) core.macroTrail.startRecording();
 });
-ipcMain.handle(IPC.macrosRecordStop, (event) => {
+ipcMain.handle(IPC.macrosRecordStop, async (event) => {
   if (!isTrusted(event)) return { recording: false };
+  await hub.settleUserInput();
   return core.macroTrail.stopRecording();
 });
 ipcMain.handle(IPC.macrosRecordDiscard, (event): void => {

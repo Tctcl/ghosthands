@@ -265,7 +265,8 @@ async function openBrowserDevice(
   async function runBrowserAction(state: string, action: Action, actionSignal: AbortSignal): Promise<void> {
     checkSignal(actionSignal);
     const result = await service.macroAct(actor, session, id, state, [action], actionSignal);
-    checkSignal(actionSignal);
+    // The next key or scroll needs the state after this one. What happened counts, also when the macro was stopped meanwhile.
+    lastLook = result.observation === undefined ? undefined : lookOf(result.observation);
     actResult(result);
   }
   return device;
@@ -344,7 +345,7 @@ async function openDesktopDevice(
       if (lastLook === undefined) await device.look(actionSignal);
       try {
         const activated = await service.macroActivate(actor, session, what, actionSignal);
-        checkSignal(actionSignal);
+        if (activated.id !== id) service.macroRelease(actor, session, id);
         id = activated.id;
         name = activated.name;
         lastLook = undefined;
@@ -382,7 +383,8 @@ async function openDesktopDevice(
   async function runDesktopAction(state: string, action: Action, actionSignal: AbortSignal): Promise<void> {
     checkSignal(actionSignal);
     const result = await service.macroAct(actor, session, id, state, [action], actionSignal);
-    checkSignal(actionSignal);
+    // The next key or scroll needs the state after this one. What happened counts, also when the macro was stopped meanwhile.
+    lastLook = result.observation === undefined ? undefined : lookOf(result.observation);
     actResult(result);
   }
   return device;

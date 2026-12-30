@@ -1520,6 +1520,60 @@ describe("AgentHub macro trail", () => {
     expect(JSON.stringify(stopped.draft?.steps.at(-1))).toMatch(/\{\{password2?\}\}/);
   });
 
+  it("keeps no letter of a password when the phone moves the focus on its own", async () => {
+    let reads = 0;
+    const { hub } = setup({
+      adb: (args) => {
+        if (!args.includes("uiautomator")) return undefined;
+        reads += 1;
+        // The first look still sees the field before.
+        return reads === 1 ? focusedFieldDump("Search", false) : focusedFieldDump("Password", true);
+      },
+    });
+    const trail = new MacroTrail();
+    hub.setMacroTrail(trail);
+    trail.startRecording();
+    for (const letter of "hunter2") hub.recordUserScreenInput("SERIAL1", { kind: "text", text: letter }, "main");
+    await hub.settleUserInput();
+    const stopped = trail.stopRecording();
+    expect(stopped.draft?.steps).toEqual([{ kind: "type", text: "{{password}}" }]);
+  });
+
+  it("puts fast typing together and has all of it when the recording stops", async () => {
+    const { hub } = setup({ adb: (args) => (args.includes("uiautomator") ? focusedFieldDump("Search", false) : undefined) });
+    const trail = new MacroTrail();
+    hub.setMacroTrail(trail);
+    trail.startRecording();
+    for (const letter of "pizza") hub.recordUserScreenInput("SERIAL1", { kind: "text", text: letter }, "main");
+    await hub.settleUserInput();
+    expect(trail.stopRecording().draft?.steps).toEqual([{ kind: "type", text: "pizza" }]);
+  });
+
+  it("leaves out taps on the phone's own keyboard", async () => {
+    const dump = focusedFieldDump("Password", true).replace("</hierarchy>", `<node index="2" text="" resource-id="" class="android.inputmethodservice.Keyboard$Key" package="com.google.android.inputmethod.latin" content-desc="h" clickable="true" enabled="true" focused="false" scrollable="false" bounds="[0,1800][200,2000]"/></hierarchy>`);
+    const { hub } = setup({ adb: (args) => (args.includes("uiautomator") ? dump : undefined) });
+    const trail = new MacroTrail();
+    hub.setMacroTrail(trail);
+    trail.startRecording();
+    hub.recordUserScreenInput("SERIAL1", { kind: "touch", action: "down", x: 100, y: 1900 }, "main");
+    hub.recordUserScreenInput("SERIAL1", { kind: "touch", action: "up", x: 100, y: 1900 }, "main");
+    await hub.settleUserInput();
+    const { draft } = trail.stopRecording();
+    expect(draft?.steps).toEqual([]);
+    expect(draft?.notes.join()).toContain("own keyboard was left out");
+  });
+
+  it("never starts a reader on the phone while nothing is recorded", async () => {
+    const adb = vi.fn<(args: readonly string[]) => string | undefined>(() => undefined);
+    const { hub } = setup({ adb });
+    hub.setMacroTrail(new MacroTrail());
+    hub.recordUserScreenInput("SERIAL1", { kind: "touch", action: "down", x: 100, y: 1900 }, "main");
+    hub.recordUserScreenInput("SERIAL1", { kind: "touch", action: "up", x: 100, y: 1900 }, "main");
+    hub.recordUserScreenInput("SERIAL1", { kind: "text", text: "a" }, "main");
+    await hub.settleUserInput();
+    expect(adb).not.toHaveBeenCalled();
+  });
+
   it("records the user's phone scroll direction from the video deltas", async () => {
     const { hub } = setup();
     const trail = new MacroTrail();
