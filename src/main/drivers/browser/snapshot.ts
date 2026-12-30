@@ -50,7 +50,7 @@ const NAMELESS = new Set([...FIELDS, "button", "link", "checkbox", "radio", "swi
 const STATES = ["disabled", "checked", "pressed", "selected", "expanded", "readonly", "required", "invalid"] as const;
 const MAX_NAME = 200;
 
-const tidy = (value: unknown): string =>
+export const tidy = (value: unknown): string =>
   typeof value === "string" || typeof value === "number" ? String(value).replaceAll(/\s+/gu, " ").trim().slice(0, MAX_NAME) : "";
 
 export function describeAx(node: AxNode): Omit<Found, "node" | "frame"> {

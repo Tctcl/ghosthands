@@ -232,6 +232,7 @@ import type { ReadOnlyPhones } from "./read-only.js";
 import {
   AGENT_KEYS,
   linePath,
+  plainAsciiLines,
   scrollGesture,
   SCROLL_DURATION_MS,
   type AgentKey,
@@ -725,20 +726,6 @@ function capabilityLabel(capability: Capability): string {
     case "admin":
       return "the admin tools";
   }
-}
-
-/** Plain printable ASCII (0x20-0x7E), which scrcpy text injection handles reliably. */
-function isPlainAscii(text: string): boolean {
-  return /^[\x20-\x7E]*$/.test(text);
-}
-
-/**
- * Splits text on any line break when every line is plain ASCII, so it can be typed with
- * Enter keys between lines. Returns undefined when the text still needs the clipboard.
- */
-function plainAsciiLines(text: string): string[] | undefined {
-  const lines = text.split(/\r\n|\r|\n/);
-  return lines.every((line) => isPlainAscii(line)) ? lines : undefined;
 }
 
 function pointText(x: unknown, y: unknown): string {
