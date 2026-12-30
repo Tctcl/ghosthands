@@ -6,6 +6,11 @@ import { isOwnBrowser, sessionChoiceSchema, type PageDialog } from "../../shared
 import type { Browsers } from "../core/browsers.js";
 import { formatReadPages } from "../../shared/extract/format.js";
 import type { ReadResult } from "../../shared/extract/types.js";
+import {
+  COMPARE_PRODUCTS_PROMPT,
+  compareProductsArgsSchema,
+  compareProductsPromptText,
+} from "../../shared/guides/compare-products.js";
 import { MAX_UPLOADS } from "../drivers/browser/uploads.js";
 import { MAX_ACTIONS, type Action, type Observation } from "../drivers/contract.js";
 import type { HostActResult } from "../drivers/host.js";
@@ -76,9 +81,9 @@ const schemas = {
         .optional()
         .describe("Up to 10 addresses to read one after the other in this tab. Leave it out to read the page in front."),
       what: z
-        .enum(["text", "product", "links", "find"])
+        .enum(["text", "product", "links", "list", "find"])
         .optional()
-        .describe("text (default): the main text as short Markdown. product: structured offer fields. links: links in the main part. find: only the parts around the words in find."),
+        .describe("text (default): the main text as short Markdown. product: structured offer fields. links: links in the main part. list: rows with name, address and details. find: only the parts around the words in find."),
       find: z.string().min(1).max(200).optional().describe("For what find: the words to look for."),
     })
     .strict(),
@@ -98,7 +103,7 @@ const DESCRIPTIONS: Record<keyof typeof schemas, string> = {
     "Opens a browser of your own at an address: empty, a saved session for a sign-in, or a tab in the user's own browser. The user watches it and can sign in there themselves. Returns its id, state and page.",
   browser_look: "Lists the page, numbered. browser_open and browser_act already show it. Use find on a long page.",
   browser_read:
-    "Reads up to 10 pages in one call, one after the other in this tab, or the page in front without addresses. Returns each page's address, title, dates, when it was read, and its text, product data, links or matching parts. A failed page gives its reason and the others go on. Captchas, sign-in walls and blocks are named, never worked around.",
+    "Reads up to 10 pages in one call, one after the other in this tab, or the page in front without addresses. Returns each page's address, title, dates, when it was read, and its text, product data, links, list rows or matching parts. A failed page gives its reason and the others go on. Captchas, sign-in walls and blocks are named, never worked around.",
   browser_log:
     "Reads the front tab's console or network requests. Never headers, cookies or bodies; query values are hidden. Keeps the newest lines and counts older ones. Use find to narrow them.",
   browser_act:
@@ -203,6 +208,27 @@ function lookResult(browser: string, seen: Observation): CallToolResult {
 function actResult(browser: string, result: HostActResult): CallToolResult {
   const said = text(actText(browser, result));
   return result.steps.every((step) => step.outcome === "done") ? said : { ...said, isError: true };
+}
+
+/** The compare_products prompt: it fills the user's words in as data and adds the guide. */
+export function registerCompareProductsPrompt(server: McpServer): void {
+  server.registerPrompt(
+    COMPARE_PRODUCTS_PROMPT.name,
+    {
+      title: COMPARE_PRODUCTS_PROMPT.title,
+      description: COMPARE_PRODUCTS_PROMPT.description,
+      argsSchema: compareProductsArgsSchema,
+    },
+    (args) => ({
+      description: COMPARE_PRODUCTS_PROMPT.description,
+      messages: [
+        {
+          role: "user",
+          content: { type: "text", text: compareProductsPromptText(args) },
+        },
+      ],
+    }),
+  );
 }
 
 /** The tools for browsers. Only there when browsers are turned on. */

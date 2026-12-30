@@ -593,6 +593,7 @@ export const readKnowledgeInputSchema = z
     browser: knowledgeBrowserSchema.optional(),
     app: knowledgeAppSchema.optional(),
     search: z.string().trim().min(2).max(200).optional(),
+    guide: z.literal("compare-products").optional(),
   })
   .strict();
 
