@@ -1,8 +1,5 @@
 package com.ghosthands.dualcam;
 
-import android.content.Context;
-import android.content.ContextWrapper;
-import android.content.AttributionSource;
 import android.hardware.camera2.CameraAccessException;
 import android.hardware.camera2.CameraCaptureSession;
 import android.hardware.camera2.CameraCharacteristics;
@@ -16,15 +13,10 @@ import android.net.LocalServerSocket;
 import android.net.LocalSocket;
 import android.os.Handler;
 import android.os.HandlerThread;
-import android.os.Looper;
-import android.os.Process;
 import android.view.Surface;
 
 import java.io.DataOutputStream;
 import java.io.IOException;
-import java.lang.reflect.Constructor;
-import java.lang.reflect.Field;
-import java.lang.reflect.Method;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.List;
@@ -40,7 +32,6 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * keyframes. This is intentionally a small private wire format, parsed by Ghosthands.
  */
 public final class DualCameraServer {
-  private static final String SHELL_PACKAGE = "com.android.shell";
   private static final int BUFFER_TIMEOUT_US = 100_000;
   private static final AtomicBoolean STOPPING = new AtomicBoolean(false);
 
@@ -59,10 +50,8 @@ public final class DualCameraServer {
     CameraState back = null;
     CameraState front = null;
     try {
-      Looper.prepareMainLooper();
-      avoidDesktopModeSettingsLookup();
-      Context context = shellContext(systemContext());
-      CameraManager manager = cameraManager(context);
+      AndroidShell.prepare();
+      CameraManager manager = AndroidShell.cameraManager(AndroidShell.shellContext());
       if (manager == null) throw new IllegalStateException("Android camera service is unavailable.");
 
       String backId = null;
@@ -129,63 +118,6 @@ public final class DualCameraServer {
       close(frontServer);
       close(backServer);
       Runtime.getRuntime().halt(0);
-    }
-  }
-
-  private static Context systemContext() throws Exception {
-    Class<?> activityThread = Class.forName("android.app.ActivityThread");
-    Method systemMain = activityThread.getMethod("systemMain");
-    Object thread = systemMain.invoke(null);
-    return (Context) activityThread.getMethod("getSystemContext").invoke(thread);
-  }
-
-  private static Context shellContext(Context base) throws Exception {
-    AttributionSource shellAttribution =
-        new AttributionSource.Builder(Process.myUid()).setPackageName(SHELL_PACKAGE).build();
-    Context fakeContext = new ContextWrapper(base) {
-      @Override
-      public String getOpPackageName() {
-        return SHELL_PACKAGE;
-      }
-
-      @Override
-      public String getPackageName() {
-        return SHELL_PACKAGE;
-      }
-
-      @Override
-      public android.content.pm.PackageManager getPackageManager() {
-        return base.getPackageManager();
-      }
-
-      @Override
-      public AttributionSource getAttributionSource() {
-        return shellAttribution;
-      }
-    };
-    return fakeContext;
-  }
-
-  private static void avoidDesktopModeSettingsLookup() {
-    try {
-      Class<?> flagsClass = Class.forName("android.window.DesktopModeFlags");
-      Field cachedOverride = flagsClass.getDeclaredField("sCachedToggleOverride");
-      Class<?> overrideType = Class.forName("android.window.DesktopModeFlags$ToggleOverride");
-      Object unset = overrideType.getField("OVERRIDE_UNSET").get(null);
-      cachedOverride.setAccessible(true);
-      cachedOverride.set(null, unset);
-    } catch (Throwable ignored) {
-      // Older Android versions do not have this desktop-mode compatibility setting.
-    }
-  }
-
-  private static CameraManager cameraManager(Context context) throws Exception {
-    try {
-      Constructor<CameraManager> constructor = CameraManager.class.getDeclaredConstructor(Context.class);
-      constructor.setAccessible(true);
-      return constructor.newInstance(context);
-    } catch (NoSuchMethodException ignored) {
-      return (CameraManager) context.getSystemService(Context.CAMERA_SERVICE);
     }
   }
 
