@@ -29,7 +29,7 @@
     "128": "icons/128.png"
   },
   "permissions": ["tabs", "scripting", "storage", "alarms"],
-  "host_permissions": ["http://*/*", "https://*/*"],
+  "host_permissions": ["<all_urls>"],
   "content_security_policy": {
     "extension_pages": "script-src 'self'; object-src 'self'; connect-src ws://127.0.0.1:*"
   }

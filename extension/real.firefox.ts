@@ -1,0 +1,174 @@
+import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { WebSocket, WebSocketServer } from "ws";
+import { BrowserDriver } from "../src/main/drivers/browser/driver.js";
+import { page, startPages, stopPages } from "../src/main/drivers/browser/test-pages.js";
+import type { Action, ActResult, Session } from "../src/main/drivers/contract.js";
+import { serveLink } from "../src/main/extension/fake-extension.js";
+import { ExtensionLink } from "../src/main/extension/link.js";
+import { OwnBrowsers } from "../src/main/extension/own-browsers.js";
+import { ExtensionPairing } from "../src/main/extension/pairing.js";
+
+/** The real extension in a real Firefox with an empty profile, against the app's own side of the link. */
+const FIREFOX = ["C:/Program Files/Mozilla Firefox/firefox.exe", "/Applications/Firefox.app/Contents/MacOS/firefox", "/usr/bin/firefox"].find((place) => existsSync(place));
+const PREFS = {
+  "browser.shell.checkDefaultBrowser": false,
+  "browser.startup.page": 0,
+  "datareporting.policy.dataSubmissionEnabled": false,
+  "app.update.disabledForTesting": true,
+  "extensions.update.enabled": false,
+  "network.captive-portal-service.enabled": false,
+  "network.connectivity-service.enabled": false,
+};
+/** Added to the popup of a copy, because nothing from outside can open an extension's page in Firefox. */
+const POPUP_TEST = (port: number): string => `const socket = new WebSocket("ws://127.0.0.1:${port}");
+socket.onmessage = async ({ data }) => {
+  const { id, message, address } = JSON.parse(data);
+  const result = message ? await browser.runtime.sendMessage(message) : (await browser.tabs.query({})).findLast((tab) => tab.url === address)?.id;
+  socket.send(JSON.stringify({ id, result }));
+};`;
+const { signal } = new AbortController();
+const act = (session: Session, stateId: string, ...actions: Action[]): Promise<ActResult> =>
+  session.act({ stateId, actions, onStep: async () => undefined }, signal);
+
+describe.skipIf(FIREFOX === undefined)("the extension in Firefox", () => {
+  const folder = mkdtempSync(join(tmpdir(), "ghosthands-firefox-extension-"));
+  const pairing = new ExtensionPairing({ read: () => undefined, write: () => undefined }, undefined);
+  let firefox: ReturnType<typeof spawn>;
+  let socket: WebSocket;
+  let served: Awaited<ReturnType<typeof serveLink>>;
+  let driver: BrowserDriver;
+  const tests = new WebSocketServer({ host: "127.0.0.1", port: 0 });
+  let popup: WebSocket;
+  let lastId = 0;
+
+  function bidi<T>(method: string, params: object = {}): Promise<T> {
+    lastId += 1;
+    const id = lastId;
+    return new Promise((resolve, reject) => {
+      const answer = (data: Buffer): void => {
+        const message = JSON.parse(data.toString("utf8")) as { id?: number; type: string; result: T; message?: string };
+        if (message.id !== id) return;
+        socket.off("message", answer);
+        if (message.type === "error") reject(new Error(message.message));
+        else resolve(message.result);
+      };
+      socket.on("message", answer);
+      socket.send(JSON.stringify({ id, method, params }));
+    });
+  }
+  function inPopup<T>(what: object): Promise<T> {
+    lastId += 1;
+    const id = lastId;
+    return new Promise((resolve) => {
+      const answer = (data: Buffer): void => {
+        const message = JSON.parse(data.toString("utf8")) as { id: number; result: T };
+        if (message.id !== id) return;
+        popup.off("message", answer);
+        resolve(message.result);
+      };
+      popup.on("message", answer);
+      popup.send(JSON.stringify({ id, ...what }));
+    });
+  }
+  const ask = <T>(message: object): Promise<T> => inPopup<T>({ message });
+  const handed = () => served.link.list()[0]?.tabs ?? [];
+
+  async function handOver(address: string): Promise<{ readonly tab: number; readonly context: string }> {
+    const { context } = await bidi<{ context: string }>("browsingContext.create", { type: "tab" });
+    await bidi("browsingContext.navigate", { context, url: address, wait: "complete" });
+    const tab = await inPopup<number>({ address });
+    expect(await ask({ ghosthandsPopup: "handOver", tabId: tab })).not.toHaveProperty("error");
+    await vi.waitUntil(() => handed().length === 1);
+    return { tab, context };
+  }
+
+  beforeAll(async () => {
+    execFileSync(process.execPath, [join(import.meta.dirname, "build.ts")], { stdio: "ignore" });
+    await startPages();
+    served = await serveLink((port) => new ExtensionLink(pairing, port, () => undefined));
+    const profile = join(folder, "profile");
+    mkdirSync(profile);
+    writeFileSync(join(profile, "user.js"), Object.entries(PREFS).map(([name, value]) => `user_pref(${JSON.stringify(name)}, ${JSON.stringify(value)});`).join("\n"));
+    firefox = spawn(FIREFOX ?? "", ["-profile", profile, "-no-remote", "--headless", "--remote-debugging-port=0"], { stdio: "ignore", windowsHide: true });
+    const info = join(profile, "WebDriverBiDiServer.json");
+    const port = await vi.waitUntil(() => (existsSync(info) ? (JSON.parse(readFileSync(info, "utf8") || "{}") as { ws_port?: number }).ws_port : undefined), 30_000);
+    socket = new WebSocket(`ws://127.0.0.1:${port}/session`);
+    await new Promise((resolve) => void socket.once("open", resolve));
+    await bidi("session.new", { capabilities: {} });
+    const copy = join(folder, "extension");
+    cpSync(join(import.meta.dirname, "dist", "firefox"), copy, { recursive: true });
+    writeFileSync(join(copy, "test.js"), POPUP_TEST((tests.address() as AddressInfo).port));
+    appendFileSync(join(copy, "popup.html"), '<script src="test.js"></script>');
+    appendFileSync(join(copy, "background.js"), '\nbrowser.tabs.create({ url: "popup.html" });');
+    const connected = new Promise<WebSocket>((resolve) => void tests.once("connection", resolve));
+    await bidi("webExtension.install", { extensionData: { type: "path", path: copy } });
+    popup = await connected;
+    await ask({ ghosthandsPopup: "setPort", port: served.port });
+    await ask({ ghosthandsPopup: "pair", code: pairing.newCode().code });
+    await vi.waitUntil(() => served.link.list().length === 1, 15_000);
+    const own = new OwnBrowsers(() => served.link.list());
+    driver = new BrowserDriver((start) => {
+      if (start === undefined || !("own" in start)) throw new Error("Only the user's own browser here.");
+      return own.open(start.own, start.handed);
+    });
+  });
+  afterAll(async () => {
+    served?.stop();
+    stopPages();
+    socket?.close();
+    tests.close();
+    // Firefox on Windows has helpers of its own that outlive the first process.
+    if (process.platform === "win32") spawnSync("taskkill", ["/PID", String(firefox.pid), "/T", "/F"], { stdio: "ignore" });
+    else firefox.kill();
+    await new Promise((resolve) => void setTimeout(resolve, 500));
+    rmSync(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  });
+
+  it("fills and clicks in a tab the user hands over, and gives it back", async () => {
+    await handOver(page("/form"));
+    driver.choose("browser-1", { own: "firefox", handed: true });
+    const session = await driver.open("browser-1", "start");
+    const seen = await session.observe({}, signal);
+    expect(seen.scope).toBe(new URL(page("/")).host);
+    const ref = (name: string): number => seen.elements.find((element) => element.name === name && element.role !== "text")?.ref ?? 0;
+    const result = await act(session, seen.stateId, { do: "fill", element: ref("Name"), text: "Ada" }, { do: "select", element: ref("Size"), option: "Medium" }, { do: "click", element: ref("Terms") });
+    expect(result.steps).toEqual([{ outcome: "done" }, { outcome: "done" }, { outcome: "done" }]);
+    expect((await session.observe({}, signal)).text).toContain("terms true");
+    const { picture } = await session.observe({ picture: true }, signal);
+    expect(Buffer.from(picture?.data ?? []).subarray(0, 2).toString("hex")).toBe("ffd8");
+    await session.close();
+    await vi.waitUntil(() => handed().length === 0);
+  });
+
+  it("opens a tab, goes to an address and back, and refuses a number of the page before", async () => {
+    driver.choose("browser-1", { own: "firefox", handed: false });
+    const session = await driver.open("browser-1", "start");
+    const first = await session.observe({}, signal);
+    const opened = await act(session, first.stateId, { do: "goto", address: page("/form") });
+    expect(opened.steps[0]?.outcome).toBe("done");
+    const form = opened.observation;
+    expect(form?.text).toContain("nothing yet");
+    const next = await act(session, form?.stateId ?? "", { do: "goto", address: page("/shop/1") });
+    expect(next.observation?.text).toContain("Your cart");
+    expect((await act(session, form?.stateId ?? "", { do: "click", element: form?.elements[0]?.ref ?? 0 })).steps[0]?.outcome).toBe("stale");
+    // A password is never handed over.
+    expect(next.observation?.text).not.toContain("hunter2");
+    await session.close();
+    await vi.waitUntil(() => handed().length === 0);
+  });
+
+  it("ends when the user takes the tab back or closes it", async () => {
+    const { context } = await handOver(page("/form"));
+    driver.choose("browser-1", { own: "firefox", handed: true });
+    const session = await driver.open("browser-1", "start");
+    await session.observe({}, signal);
+    await bidi("browsingContext.close", { context });
+    await vi.waitUntil(() => !session.connected());
+    await expect(session.observe({}, signal)).rejects.toThrow("handed over");
+  });
+});

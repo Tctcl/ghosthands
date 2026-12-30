@@ -5,6 +5,7 @@ export default defineConfig({
     globals: false,
     include: [
       "src/**/*.test.ts",
+      "extension/src/page/**/*.test.ts",
       "server/**/*.test.ts",
       "extension/src/**/*.test.ts",
       "packages/sdk-ts/src/**/*.test.ts",
