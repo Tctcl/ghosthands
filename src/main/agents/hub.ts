@@ -56,8 +56,26 @@ import {
   type AudioSampleRate,
   type CameraModeInfo,
   type CameraModeState,
+  type CameraPhotoOutcome,
+  type CameraProState,
   type CameraSettings,
 } from "../../shared/camera.js";
+import {
+  proChangeSchema,
+  type Lens,
+  type Measured,
+  type PhotoRequest,
+  type ProChange,
+  type ProSettings,
+} from "../../shared/pro-camera.js";
+import {
+  capabilityForFacing,
+  friendlyToProChange,
+  hasProSettings,
+  lensFacing,
+  parseSize,
+  type FriendlyCameraSettings,
+} from "../../shared/actions/camera.js";
 import {
   displayName,
   isReady,
@@ -381,15 +399,20 @@ export interface CameraControl {
   /** With toPc false, nothing goes to the PC's virtual camera and microphone. */
   start(settings: CameraSettings, startedBy?: string, options?: { readonly toPc?: boolean }): Promise<void>;
   stop(serial?: string): void;
+  lenses?(serial: string): Promise<readonly Lens[]>;
+  retainLenses?(serials: readonly string[]): void;
+  change?(serial: string, change: ProChange): Promise<ProSettings>;
+  photo?(serial: string, request: PhotoRequest, previewMaxSide?: number): Promise<CameraPhotoOutcome>;
+  recordStart?(serial: string): Promise<{ readonly folder?: string | undefined }>;
+  recordStop?(serial: string): Promise<{ readonly files: readonly string[] }>;
 }
 
-export interface CameraStartOptions {
+export interface CameraStartOptions extends FriendlyCameraSettings {
   readonly camera?: "front" | "back" | undefined;
   readonly audioOnly?: boolean | undefined;
   readonly audioSource?: "mic" | "output" | "none" | undefined;
   readonly width?: number | undefined;
   readonly height?: number | undefined;
-  readonly fps?: number | undefined;
   readonly audioSampleRate?: AudioSampleRate | undefined;
   readonly audioChannels?: AudioChannels | undefined;
   readonly audioBufferMs?: AudioBufferSize | undefined;
@@ -409,6 +432,31 @@ export interface GameProfileSummary {
 export interface CameraStatusResult {
   readonly state: CameraModeState;
   readonly info?: CameraModeInfo | undefined;
+  readonly lenses?: readonly Lens[] | undefined;
+}
+
+export interface CameraLensesAnswer {
+  readonly device: Device;
+  readonly lenses: readonly Lens[];
+}
+
+export interface CameraChangeAnswer {
+  readonly device: Device;
+  readonly settings: ProSettings;
+  readonly lenses: readonly Lens[];
+  readonly measured?: Measured | undefined;
+}
+
+export interface CameraPhotoAnswer extends CameraPhotoOutcome {
+  readonly device: Device;
+  readonly lenses: readonly Lens[];
+}
+
+export interface CameraRecordAnswer {
+  readonly device: Device;
+  readonly action: "start" | "stop";
+  readonly folder?: string | undefined;
+  readonly files?: readonly string[] | undefined;
 }
 
 /** Phone mic, Phone speaker and route detection as the hub drives them for agents and scripts. */
@@ -862,6 +910,14 @@ export function summarize(tool: string, args: Readonly<Record<string, unknown>>)
       return "stopped camera mode";
     case "camera_picture":
       return "took a camera picture";
+    case "camera_lenses":
+      return "listed camera lenses";
+    case "set_camera":
+      return "changed camera settings";
+    case "take_photo":
+      return `took ${String(args["count"] ?? 1)} camera photo${args["count"] === 1 ? "" : "s"}`;
+    case "record_camera":
+      return args["action"] === "stop" ? "stopped recording the camera" : "started recording the camera";
     case "listen":
       return `listened to ${args["source"] === "output" ? "the phone's sound" : "the microphone"} for ${String(args["seconds"])} seconds`;
     case "transcribe":
@@ -2061,15 +2117,31 @@ export class AgentHub {
   }
 
   /** Reports the camera and audio mode state and backend availability, without changing anything. */
-  async cameraStatus(): Promise<CameraStatusResult> {
+  async cameraStatus(serial?: string, agent?: AgentSession): Promise<CameraStatusResult> {
+    if (agent !== undefined) {
+      this.assertNotPaused(agent);
+      if (serial !== undefined) this.assertAgentPhoneAllowed(agent, serial);
+    }
     const camera = this.deps.camera;
     if (camera === undefined) {
       return { state: { running: false, mic: false, phoneSpeaker: false } };
     }
-    const state = camera.state();
-    if (camera.info === undefined) return { state };
-    const info = await camera.info().catch(() => undefined);
-    return info === undefined ? { state } : { state, info };
+    const state = camera.state(serial);
+    const target = serial ?? state.serial;
+    let lenses: readonly Lens[] | undefined;
+    if (target !== undefined && camera.lenses !== undefined) {
+      try {
+        lenses = await camera.lenses(target);
+      } catch {
+        lenses = undefined;
+      }
+    }
+    const info = camera.info === undefined ? undefined : await camera.info().catch(() => undefined);
+    return {
+      state,
+      ...(info === undefined ? {} : { info }),
+      ...(lenses === undefined ? {} : { lenses }),
+    };
   }
 
   /**
@@ -2095,23 +2167,91 @@ export class AgentHub {
     }
     const facing = options.camera ?? "back";
     const device = await this.resolveDevice(serial, agent);
+    const proRequested = !audioOnly && hasProSettings(options);
+    let change: ProChange | undefined;
+    let effectiveFacing = facing;
+    if (proRequested) {
+      let lenses: readonly Lens[] = [];
+      let lensListError: string | undefined;
+      if (camera.lenses !== undefined) {
+        try {
+          lenses = await camera.lenses(device.serial);
+        } catch (error) {
+          lensListError = error instanceof Error ? error.message : String(error);
+        }
+      } else {
+        lensListError = "This Ghosthands build has no lens list.";
+      }
+      const {
+        camera: _camera,
+        audioOnly: _audioOnly,
+        audioSource: _audioSource,
+        width: _width,
+        height: _height,
+        audioSampleRate: _sampleRate,
+        audioChannels: _channels,
+        audioBufferMs: _bufferMs,
+        ...friendly
+      } = options;
+      if (lensListError !== undefined) {
+        if (friendly.lens !== undefined && !/^\d{1,4}(?::\d{1,4})?$/.test(friendly.lens.trim())) {
+          throw new AgentError(`Could not read the phone's lenses: ${lensListError}`);
+        }
+        const withoutLens = { ...friendly };
+        delete withoutLens.lens;
+        try {
+          change = friendlyToProChange(withoutLens, { lenses: [] });
+          if (friendly.lens !== undefined) change = proChangeSchema.parse({ ...change, lens: friendly.lens.trim() });
+        } catch (error) {
+          throw new AgentError(error instanceof Error ? error.message : String(error));
+        }
+      } else {
+        try {
+          change = friendlyToProChange(friendly, { lenses, facing });
+          if (change.lens !== undefined) effectiveFacing = lensFacing(lenses, change.lens, facing);
+        } catch (error) {
+          throw new AgentError(error instanceof Error ? error.message : String(error));
+        }
+      }
+      if (options.size === undefined && (options.width !== undefined || options.height !== undefined)) {
+        try {
+          change = proChangeSchema.parse({
+            ...change,
+            ...(options.width === undefined ? {} : { width: options.width }),
+            ...(options.height === undefined ? {} : { height: options.height }),
+          });
+        } catch (error) {
+          throw new AgentError(error instanceof Error ? error.message : String(error));
+        }
+      }
+    }
+    const size = options.size === undefined ? undefined : parseSize(options.size);
+    const width = size?.width ?? options.width ?? DEFAULT_CAMERA_SETTINGS.width;
+    const height = size?.height ?? options.height ?? DEFAULT_CAMERA_SETTINGS.height;
     const settings: CameraSettings = {
       serial: device.serial,
       audioOnly,
-      camera: { kind: "facing", facing },
-      width: options.width ?? DEFAULT_CAMERA_SETTINGS.width,
-      height: options.height ?? DEFAULT_CAMERA_SETTINGS.height,
+      camera: { kind: "facing", facing: effectiveFacing },
+      width,
+      height,
       fps: options.fps ?? DEFAULT_CAMERA_SETTINGS.fps,
       mic: audioSource === "mic",
       phoneSpeaker: audioSource === "output",
       audioSampleRate: options.audioSampleRate ?? DEFAULT_CAMERA_SETTINGS.audioSampleRate,
       audioChannels: options.audioChannels ?? DEFAULT_CAMERA_SETTINGS.audioChannels,
       audioBufferMs: options.audioBufferMs ?? DEFAULT_CAMERA_SETTINGS.audioBufferMs,
+      ...(change === undefined ? {} : { pro: change }),
     };
     let ok = false;
     try {
       if (!audioOnly) {
-        await this.requireCameraAccess(agent, device.serial, facing === "front" ? "front_camera" : "back_camera");
+        const permissions = new Set<Capability>([capabilityForFacing(effectiveFacing)]);
+        if (proRequested && options.camera !== undefined && options.camera !== effectiveFacing) {
+          permissions.add(capabilityForFacing(options.camera));
+        }
+        for (const capability of permissions) {
+          await this.requireCameraAccess(agent, device.serial, capability);
+        }
       }
       if (audioSource === "mic") {
         await this.requireCameraAccess(agent, device.serial, "mic");
@@ -2127,9 +2267,165 @@ export class AgentHub {
         agent,
         device,
         "start_camera",
-        summarize("start_camera", { camera: facing, audio_only: audioOnly, audio_source: audioSource }),
+        summarize("start_camera", {
+          camera: effectiveFacing,
+          audio_only: audioOnly,
+          audio_source: audioSource,
+          ...(options.lens === undefined ? {} : { lens: options.lens }),
+        }),
         ok,
       );
+    }
+  }
+
+  private proStateFor(serial: string): { readonly state: CameraModeState; readonly pro: CameraProState } {
+    const camera = this.deps.camera;
+    if (camera === undefined) throw new AgentError("Camera mode isn't available in this Ghosthands build.");
+    const state = camera.state(serial);
+    if (!state.running) throw new AgentError("Camera mode is not running on this phone. Start it with start_camera first.");
+    if (state.pro === undefined || state.pro === false) {
+      throw new AgentError("This phone uses the plain camera. Manual settings and full photos aren't available.");
+    }
+    return { state, pro: state.pro };
+  }
+
+  async cameraLenses(agent: AgentSession, serial: string | undefined): Promise<CameraLensesAnswer> {
+    this.assertNotPaused(agent);
+    if (serial !== undefined) this.assertAgentPhoneAllowed(agent, serial);
+    const camera = this.deps.camera;
+    if (camera?.lenses === undefined) throw new AgentError("Camera lenses aren't available in this Ghosthands build.");
+    const device = await this.resolveDevice(serial, agent);
+    let lenses: readonly Lens[] = [];
+    let ok = false;
+    try {
+      lenses = await camera.lenses(device.serial);
+      this.assertNotPaused(agent);
+      ok = true;
+      return { device, lenses };
+    } finally {
+      this.record(agent, device, "camera_lenses", summarize("camera_lenses", {}), ok);
+    }
+  }
+
+  async setCamera(
+    agent: AgentSession,
+    serial: string | undefined,
+    input: FriendlyCameraSettings,
+  ): Promise<CameraChangeAnswer> {
+    this.assertNotPaused(agent);
+    if (serial !== undefined) this.assertAgentPhoneAllowed(agent, serial);
+    const camera = this.deps.camera;
+    if (camera?.change === undefined) throw new AgentError("Camera settings aren't available in this Ghosthands build.");
+    const device = await this.resolveDevice(serial, agent);
+    const { state, pro } = this.proStateFor(device.serial);
+    let change: ProChange;
+    let targetFacing: CameraFacing;
+    try {
+      change = friendlyToProChange(input, {
+        lenses: pro.lenses,
+        currentLens: pro.settings.lens,
+        facing: state.cameraFacing ?? "back",
+      });
+      targetFacing = lensFacing(pro.lenses, change.lens ?? pro.settings.lens, state.cameraFacing ?? "back");
+    } catch (error) {
+      throw new AgentError(error instanceof Error ? error.message : String(error));
+    }
+    let ok = false;
+    try {
+      await this.requireCameraAccess(agent, device.serial, capabilityForFacing(targetFacing));
+      this.assertNotPaused(agent);
+      const settings = await camera.change(device.serial, change);
+      const after = camera.state(device.serial);
+      const current = after.pro !== undefined && after.pro !== false ? after.pro : pro;
+      ok = true;
+      return {
+        device,
+        settings,
+        lenses: current.lenses,
+        ...(current.measured === undefined ? {} : { measured: current.measured }),
+      };
+    } finally {
+      this.record(
+        agent,
+        device,
+        "set_camera",
+        summarize("set_camera", { ...input }),
+        ok,
+      );
+    }
+  }
+
+  async takePhoto(
+    agent: AgentSession,
+    serial: string | undefined,
+    request: PhotoRequest,
+    previewMaxSide?: number,
+  ): Promise<CameraPhotoAnswer> {
+    this.assertNotPaused(agent);
+    if (serial !== undefined) this.assertAgentPhoneAllowed(agent, serial);
+    const camera = this.deps.camera;
+    if (camera?.photo === undefined) throw new AgentError("Camera photos aren't available in this Ghosthands build.");
+    const device = await this.resolveDevice(serial ?? camera.state().serial, agent);
+    const { state, pro } = this.proStateFor(device.serial);
+    const facing = lensFacing(pro.lenses, pro.settings.lens, state.cameraFacing ?? "back");
+    let outcome: CameraPhotoOutcome | undefined;
+    try {
+      await this.requireCameraAccess(agent, device.serial, capabilityForFacing(facing));
+      this.assertNotPaused(agent);
+      outcome = await camera.photo(device.serial, request, previewMaxSide);
+      this.assertNotPaused(agent);
+      return { device, ...outcome, lenses: pro.lenses };
+    } finally {
+      this.record(
+        agent,
+        device,
+        "take_photo",
+        summarize("take_photo", {
+          format: request.format,
+          count: request.count,
+          ...(request.bracket === undefined ? {} : { bracket: request.bracket }),
+        }),
+        outcome !== undefined,
+        MAIN_DISPLAY,
+        outcome?.preview?.jpeg,
+      );
+    }
+  }
+
+  async recordCamera(agent: AgentSession, serial: string | undefined, action: "start" | "stop"): Promise<CameraRecordAnswer> {
+    this.assertNotPaused(agent);
+    if (serial !== undefined) this.assertAgentPhoneAllowed(agent, serial);
+    const camera = this.deps.camera;
+    if (camera?.recordStart === undefined || camera.recordStop === undefined) {
+      throw new AgentError("Camera recording isn't available in this Ghosthands build.");
+    }
+    const device = await this.resolveDevice(serial ?? camera.state().serial, agent);
+    if (action === "start") {
+      const { state, pro } = this.proStateFor(device.serial);
+      const facing = lensFacing(pro.lenses, pro.settings.lens, state.cameraFacing ?? "back");
+      let ok = false;
+      try {
+        await this.requireCameraAccess(agent, device.serial, capabilityForFacing(facing));
+        this.assertNotPaused(agent);
+        const started = await camera.recordStart(device.serial);
+        ok = true;
+        return { device, action, ...(started.folder === undefined ? {} : { folder: started.folder }) };
+      } finally {
+        this.record(agent, device, "record_camera", summarize("record_camera", { action }), ok);
+      }
+    }
+    const state = camera.state(device.serial);
+    const pro = state.pro !== undefined && state.pro !== false ? state.pro : undefined;
+    const facing = pro === undefined ? state.cameraFacing ?? "back" : lensFacing(pro.lenses, pro.settings.lens, state.cameraFacing ?? "back");
+    let ok = false;
+    try {
+      await this.requireCameraAccess(agent, device.serial, capabilityForFacing(facing));
+      this.assertNotPaused(agent);
+      const stopped = await camera.recordStop(device.serial);
+      ok = true;
+      return { device, action, files: stopped.files };
+    } finally {
+      this.record(agent, device, "record_camera", summarize("record_camera", { action }), ok);
     }
   }
 
@@ -5112,6 +5408,7 @@ export class AgentHub {
   async listDevices(): Promise<Device[]> {
     const devices = await listDevices(this.deps.runAdb);
     for (const d of devices) this.names.set(d.serial, displayName(d));
+    this.deps.camera?.retainLenses?.(devices.filter(isReady).map((device) => device.serial));
     const ready = new Set(devices.filter(isReady).map((device) => device.serial));
     for (const key of Array.from(this.lastTrees.keys())) {
       const cut = key.indexOf("\u0000");

@@ -21,12 +21,23 @@ export interface DualCameraPacket {
  */
 export class DualCameraWireParser {
   private buffered = Buffer.alloc(0);
+  private width: number;
+  private height: number;
 
   constructor(
     private readonly facing: DualCameraFacing,
-    private readonly width: number,
-    private readonly height: number,
-  ) {}
+    width: number,
+    height: number,
+  ) {
+    this.width = width;
+    this.height = height;
+  }
+
+  /** Updates the size attached to following packets, after a restart with another video size. */
+  setSize(width: number, height: number): void {
+    this.width = width;
+    this.height = height;
+  }
 
   feed(chunk: Uint8Array): DualCameraPacket[] {
     if (chunk.length > 0) this.buffered = Buffer.concat([this.buffered, Buffer.from(chunk)]);

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { AgentsEvent, PermissionAnswer } from "../../shared/agents.js";
 import type { CameraModeInfo, CameraModeState, CameraSettings } from "../../shared/camera.js";
+import { DEFAULT_PRO_SETTINGS, lensSchema, proSettingsSchema, type Lens } from "../../shared/pro-camera.js";
 import type { ScreenInput } from "../../shared/screen.js";
 import type { AdbRunner } from "../adb.js";
 import { AgentHub, AsyncMutex, isAsleepFromPowerDump, parseWakefulness, describeMoves, summarize, type CameraControl, type HubDeps, type ScreenControl } from "./hub.js";
@@ -1067,6 +1068,128 @@ describe("AgentHub", () => {
     ).rejects.toThrow(/did not allow/);
     expect(start).not.toHaveBeenCalled();
     expect(fixture.events.some((event) => event.kind === "activity" && event.entry.ok === false)).toBe(true);
+  });
+
+  it("checks the other side's permission when set_camera changes lens, and takes photos and records with camera permission", async () => {
+    const main: Lens = lensSchema.parse({
+      id: "0",
+      facing: "back",
+      automatic: true,
+      equivalentMm: 24,
+      aperture: 1.85,
+      zoom: [0.55, 30],
+      iso: [48, 1142],
+      shutterNs: [26_503, 8_310_343_667],
+      ev: { min: -4, max: 4, step: 1 / 6 },
+      nearestFocus: 9.5,
+      focusPoint: true,
+      whiteBalance: ["auto", "daylight"],
+      kelvin: true,
+      stabilization: ["off", "optical"],
+      processing: ["fast", "high"],
+      torchLevels: 1,
+      raw: true,
+      video: [{ width: 1920, height: 1080, maxFps: 60 }],
+      photo: [{ width: 4080, height: 3072 }],
+    });
+    const front: Lens = { ...main, id: "1", facing: "front" };
+    let state: CameraModeState = {
+      running: true,
+      serial: "SERIAL1",
+      mic: false,
+      phoneSpeaker: false,
+      cameraFacing: "back",
+      pro: { lenses: [main, front], settings: DEFAULT_PRO_SETTINGS },
+    };
+    const changes: unknown[] = [];
+    const photos: unknown[] = [];
+    const startedSettings: CameraSettings[] = [];
+    let recorded = false;
+    const camera: CameraControl = {
+      state: () => state,
+      start: async (settings) => {
+        startedSettings.push(settings);
+      },
+      stop: () => undefined,
+      lenses: async () => [main, front],
+      change: async (_serial, change) => {
+        changes.push(change);
+        const settings = proSettingsSchema.parse({
+          ...DEFAULT_PRO_SETTINGS,
+          ...Object.fromEntries(Object.entries(change).filter(([, value]) => value !== undefined)),
+        });
+        state = { ...state, cameraFacing: "front", pro: { lenses: [main, front], settings } };
+        return settings;
+      },
+      photo: async (_serial, request) => {
+        photos.push(request);
+        return {
+          files: ["/videos/Ghosthands/Camera/photo.jpg"],
+          taken: [
+            {
+              format: "jpeg",
+              width: 4080,
+              height: 3072,
+              iso: 100,
+              shutterNs: 4_000_000,
+              aperture: 1.85,
+              equivalentMm: 24,
+              ev: 0,
+              bytes: 4,
+            },
+          ],
+          settings: { ...DEFAULT_PRO_SETTINGS, lens: "1" },
+          preview: { jpeg: Uint8Array.from([0xff, 0xd8]), width: 1280, height: 960 },
+        };
+      },
+      recordStart: async () => {
+        recorded = true;
+        return { folder: "/videos/Ghosthands/Camera" };
+      },
+      recordStop: async () => {
+        recorded = false;
+        return { files: ["/videos/Ghosthands/Camera/video.mp4"] };
+      },
+    };
+    const fixture = setup({ camera });
+    const lenses = await fixture.hub.cameraLenses(fixture.agent, "SERIAL1");
+    expect(lenses.lenses.map((lens) => lens.id)).toEqual(["0", "1"]);
+
+    const changed = await fixture.hub.setCamera(fixture.agent, "SERIAL1", { lens: "front", iso: 200 });
+    expect(changes).toEqual([{ lens: "1", iso: 200 }]);
+    expect(changed.settings).toMatchObject({ lens: "1", iso: 200 });
+    expect(
+      fixture.events.filter((event) => event.kind === "permission").map((event) => event.prompt.capability),
+    ).toEqual(["front_camera"]);
+
+    await fixture.hub.startCamera(fixture.agent, "SERIAL1", { lens: "front", iso: 400 });
+    expect(startedSettings[0]).toMatchObject({
+      camera: { kind: "facing", facing: "front" },
+      pro: { lens: "1", iso: 400 },
+    });
+
+    const taken = await fixture.hub.takePhoto(fixture.agent, "SERIAL1", {
+      format: "jpeg",
+      quality: 95,
+      count: 1,
+      flash: false,
+    });
+    expect(photos).toHaveLength(1);
+    expect(taken.files).toEqual(["/videos/Ghosthands/Camera/photo.jpg"]);
+    expect(taken.preview?.jpeg).toEqual(Uint8Array.from([0xff, 0xd8]));
+
+    const started = await fixture.hub.recordCamera(fixture.agent, "SERIAL1", "start");
+    expect(started.folder).toBe("/videos/Ghosthands/Camera");
+    expect(recorded).toBe(true);
+    const stopped = await fixture.hub.recordCamera(fixture.agent, "SERIAL1", "stop");
+    expect(stopped.files).toEqual(["/videos/Ghosthands/Camera/video.mp4"]);
+    expect(fixture.log.some((line) => JSON.parse(line).tool === "set_camera")).toBe(true);
+    expect(fixture.log.some((line) => JSON.parse(line).tool === "take_photo")).toBe(true);
+    expect(fixture.log.some((line) => JSON.parse(line).tool === "record_camera")).toBe(true);
+
+    const status = await fixture.hub.cameraStatus("SERIAL1", fixture.agent);
+    expect(status.lenses?.map((lens) => lens.id)).toEqual(["0", "1"]);
+    expect(status.state.pro).toMatchObject({ settings: { iso: 200 } });
   });
 });
 

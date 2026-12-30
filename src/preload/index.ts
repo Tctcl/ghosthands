@@ -58,11 +58,17 @@ import type {
 } from "../shared/audio.js";
 import type {
   CameraActionResult,
+  CameraChangeResult,
   CameraEvent,
+  CameraLensesResult,
   CameraListResult,
   CameraModeInfo,
   CameraModeState,
+  CameraPhotoResult,
+  CameraRecordStartResult,
+  CameraRecordStopResult,
 } from "../shared/camera.js";
+import type { PhotoRequest, ProChange } from "../shared/pro-camera.js";
 import type { DualCameraEvent } from "../shared/dual-camera.js";
 import type { CombinedStartResult, MediaEvent, ObsAddressResult } from "../shared/media.js";
 import type {
@@ -417,6 +423,18 @@ const api: GhosthandsApi = {
   cameraInfo: async () => (await ipcRenderer.invoke(IPC.cameraInfo)) as CameraModeInfo,
   cameraState: async (serial) => (await ipcRenderer.invoke(IPC.cameraState, serial)) as CameraModeState,
   listCameras: async (serial) => (await ipcRenderer.invoke(IPC.cameraList, serial)) as CameraListResult,
+  cameraLenses: async (serial) => (await ipcRenderer.invoke(IPC.cameraLenses, serial)) as CameraLensesResult,
+  cameraChange: async (serial: string, change: ProChange) =>
+    (await ipcRenderer.invoke(IPC.cameraChange, { serial, change })) as CameraChangeResult,
+  cameraPhoto: async (serial: string, request: PhotoRequest) =>
+    (await ipcRenderer.invoke(IPC.cameraPhoto, { serial, request })) as CameraPhotoResult,
+  cameraRecordStart: async (serial) =>
+    (await ipcRenderer.invoke(IPC.cameraRecordStart, serial)) as CameraRecordStartResult,
+  cameraRecordStop: async (serial) =>
+    (await ipcRenderer.invoke(IPC.cameraRecordStop, serial)) as CameraRecordStopResult,
+  openCameraFolder: async () => {
+    await ipcRenderer.invoke(IPC.cameraOpenFolder);
+  },
   startCamera: async (settings) => (await ipcRenderer.invoke(IPC.cameraStart, settings)) as CameraActionResult,
   stopCamera: async (serial) => {
     await ipcRenderer.invoke(IPC.cameraStop, serial);
