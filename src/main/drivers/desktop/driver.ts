@@ -39,6 +39,14 @@ export interface OwnApp {
   readonly pids: ReadonlySet<number>;
 }
 
+/** Whether something is ticked, pressed in or picked, in the words the browser list uses. */
+function marksOf(node: DesktopNode, role: string): string[] {
+  if (node.toggled === "partly") return ["partly checked"];
+  if (node.toggled === "on") return [role === "button" ? "pressed" : "checked"];
+  if (node.selected === true) return [role === "radiobutton" ? "checked" : "selected"];
+  return [];
+}
+
 /** The apps on this computer's desktop. One target is one running app with all its windows, because a dialog is one too. */
 export class DesktopDriver implements Driver {
   readonly kind = "desktop";
@@ -183,7 +191,7 @@ class DesktopSession implements Session {
           key: node.key,
           role,
           name: tidy(node.name),
-          states: [...(node.enabled ? [] : ["disabled"]), ...(node.focused ? ["focused"] : [])],
+          states: [...(node.enabled ? [] : ["disabled"]), ...marksOf(node, role), ...(node.focused ? ["focused"] : [])],
           ...(secret ? { secret: true, ...(node.password || value === "" ? {} : { exposed: true }) } : value === "" || value === node.name ? {} : { value: tidy(value) }),
           frameId: "",
           loaderId: "",

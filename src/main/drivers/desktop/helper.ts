@@ -28,6 +28,9 @@ export const nodeSchema = z.object({
   password: z.boolean(),
   enabled: z.boolean(),
   focused: z.boolean(),
+  /** Only there when it is ticked or pressed in. */
+  toggled: z.enum(["on", "partly"]).nullish(),
+  selected: z.boolean().nullish(),
   offscreen: z.boolean(),
   x: z.number(),
   y: z.number(),

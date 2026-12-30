@@ -75,6 +75,7 @@ export type TrailEvent =
       readonly direction: "up" | "down" | "left" | "right";
       readonly amount: number;
     })
+  | (EventBase & { readonly type: "wait_for"; readonly text: string; readonly timeoutMs: number })
   | (EventBase & { readonly type: "open"; readonly address: string })
   | (EventBase & { readonly type: "launch_app"; readonly package: string });
 
@@ -144,7 +145,6 @@ const UNSUPPORTED_NOTES: Readonly<Record<string, string>> = {
   upload: "The upload action was left out because a macro can't do it.",
   answer: "The dialog answer was left out because a macro can't do it.",
   back: "Going back was left out because a macro can't do it.",
-  wait_for: "Waiting for text was left out because a macro can't do it.",
   tab: "Switching tabs was left out because a macro can't do it.",
   close_tab: "Closing a tab was left out because a macro can't do it.",
   click_at: "A click by position was left out because a macro can't do it.",
@@ -261,6 +261,8 @@ function scrollFromBy(by: { readonly x: number; readonly y: number }): { readonl
 export class MacroTrail {
   private readonly last = new Map<string, DeviceMemory>();
   private readonly pending = new Map<string, PendingText>();
+  /** What was typed lately, so a text to wait for doesn't give it away. */
+  private readonly typed: string[] = [];
   private readonly listeners = new Set<(state: MacroRecordingState) => void>();
   private recording = false;
   private recordingEntries: RecordingEntry[] = [];
@@ -410,6 +412,9 @@ export class MacroTrail {
         if (scroll !== undefined) this.record({ ...base, type: "scroll", ...scroll });
         return;
       }
+      case "wait_for":
+        this.record({ ...base, type: "wait_for", text: action.text, timeoutMs: action.timeoutMs });
+        return;
       case "goto":
         this.record({ ...base, type: "open", address: action.address });
         return;
@@ -524,6 +529,10 @@ export class MacroTrail {
   }
 
   private addEvent(event: TrailEvent): void {
+    if ((event.type === "fill" || event.type === "type") && event.text.trim().length > 1) {
+      this.typed.push(event.text.trim().toLowerCase());
+      if (this.typed.length > MAX_REMEMBERED) this.typed.shift();
+    }
     const lastMemory = this.memory(event.device);
     const builtForLast = this.build(event, false, lastMemory.entries.map(({ step }) => step));
     if (builtForLast.step !== undefined) {
@@ -630,6 +639,14 @@ export class MacroTrail {
       case "open": {
         const keep = event.source === "user" && keepUserText;
         step = { kind: "open", what: keep ? addressWithoutSecrets(event.address) : cleanAddress(event.address) };
+        break;
+      }
+      case "wait_for": {
+        const wanted = event.text.toLowerCase();
+        if (this.typed.some((typed) => wanted.includes(typed))) {
+          return { note: "Waiting for a text was left out because it holds something that was typed." };
+        }
+        step = { kind: "assert", text: event.text, timeoutMs: Math.max(1_000, event.timeoutMs) };
         break;
       }
       case "launch_app":

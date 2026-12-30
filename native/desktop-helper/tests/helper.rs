@@ -168,6 +168,19 @@ fn create_window(
                 )
                 .expect("child control")
             };
+            let box_text = wide("Extra cheese");
+            // An automatic checkbox (BS_AUTOCHECKBOX), ticked at once (BM_SETCHECK).
+            let ticked = child(
+                PCWSTR(button_class.as_ptr()),
+                PCWSTR(box_text.as_ptr()),
+                WINDOW_STYLE(3),
+                200,
+                230,
+                150,
+                24,
+                900,
+            );
+            SendMessageW(ticked, 0x00F1, Some(WPARAM(1)), Some(LPARAM(0)));
             let _ = child(
                 PCWSTR(button_class.as_ptr()),
                 PCWSTR(button_text.as_ptr()),
@@ -576,6 +589,12 @@ fn helper_sees_and_uses_its_own_window() {
                 .as_array()
                 .is_some_and(|p| p.contains(&json!("invoke")))
     }));
+
+    let ticked = nodes
+        .iter()
+        .find(|node| node["name"] == json!("Extra cheese"))
+        .expect("checkbox");
+    assert_eq!(ticked["toggled"], json!("on"));
 
     // No two elements share a key, list rows included, and each can be found again by it.
     let keys: std::collections::HashSet<&str> =

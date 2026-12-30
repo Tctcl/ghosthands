@@ -218,6 +218,20 @@ describe("MacroTrail privacy and attribution", () => {
     ]);
   });
 
+  it("keeps waiting for a text, but not when it holds something that was typed", () => {
+    const trail = new MacroTrail();
+    const base = { kind: "desktop", device: "app-1", source: "agent", agentId: "anna" } as const;
+    trail.recordHostAction({ ...base, action: { do: "wait_for", text: "Ready", timeoutMs: 5_000 } });
+    trail.recordHostAction({ ...base, action: { do: "fill", element: 2, text: "Momo" }, element: { ref: 2, role: "edit", name: "Your name" } });
+    trail.recordHostAction({ ...base, action: { do: "wait_for", text: "Hello momo", timeoutMs: 5_000 } });
+    const draft = trail.lastMacroSteps("app-1", { agentId: "anna" });
+    expect(draft.steps).toEqual([
+      { kind: "assert", text: "Ready", timeoutMs: 5_000 },
+      { kind: "fill", target: { role: "edit", name: "Your name" }, text: "{{your_name}}" },
+    ]);
+    expect(draft.notes).toEqual(["Waiting for a text was left out because it holds something that was typed."]);
+  });
+
   it("leaves out a single-letter or digit press from an agent with a note", () => {
     const trail = new MacroTrail();
     trail.recordHostAction({ kind: "browser", device: "browser-1", source: "agent", agentId: "anna", action: { do: "press", key: "p" } });

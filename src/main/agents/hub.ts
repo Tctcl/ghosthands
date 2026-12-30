@@ -7846,9 +7846,13 @@ export class AgentHub {
   }
 
   /** The last steps this agent did on one device, if it may use that device. */
-  async lastMacroStepsFor(agent: AgentSession, device: string): Promise<MacroDraft> {
+  async lastMacroStepsFor(agent: AgentSession, given: string): Promise<MacroDraft> {
     const trail = this.macroTrail;
     if (trail === undefined) return { devices: [], steps: [], choices: [], notes: [] };
+    const named = /^(browser|app)-\d+$/.test(given)
+      ? []
+      : (await this.listDevices()).filter((item) => displayName(item) === given.trim() && this.phoneAllowed(agent, item.serial));
+    const device = named.length === 1 ? (named[0]?.serial ?? given) : given;
     const draft = trail.lastMacroSteps(device, { agentId: agent.id });
     const kind = draft.devices[0]?.kind;
     if (kind === "phone" && !this.phoneAllowed(agent, device)) {

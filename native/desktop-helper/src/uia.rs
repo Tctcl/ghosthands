@@ -143,6 +143,8 @@ fn cache_properties() -> Vec<windows::Win32::UI::Accessibility::UIA_PROPERTY_ID>
         UIA_HasKeyboardFocusPropertyId,
         UIA_IsOffscreenPropertyId,
         UIA_BoundingRectanglePropertyId,
+        UIA_ToggleToggleStatePropertyId,
+        UIA_SelectionItemIsSelectedPropertyId,
     ];
     for (_, id) in pattern_checks() {
         ids.push(id);
@@ -368,6 +370,22 @@ fn element_value(element: &IUIAutomationElement, cached: bool) -> String {
     var.map(|var| variant_string(&var)).unwrap_or_default()
 }
 
+/// A boolean or number property as text, such as "true" or "1". Empty when it can't be read.
+fn element_text(
+    element: &IUIAutomationElement,
+    cached: bool,
+    id: windows::Win32::UI::Accessibility::UIA_PROPERTY_ID,
+) -> String {
+    let var = unsafe {
+        if cached {
+            element.GetCachedPropertyValue(id)
+        } else {
+            element.GetCurrentPropertyValue(id)
+        }
+    };
+    var.map(|var| variant_string(&var)).unwrap_or_default()
+}
+
 fn element_rect(element: &IUIAutomationElement, cached: bool) -> RECT {
     let result = unsafe {
         if cached {
@@ -413,6 +431,28 @@ fn build_node(
         let value = protocol::truncate_chars(&element_value(element, cached), 500);
         if !value.is_empty() {
             object.insert("value".to_string(), json!(value));
+        }
+    }
+    if patterns.contains(&"toggle") {
+        let toggled = element_text(
+            element,
+            cached,
+            windows::Win32::UI::Accessibility::UIA_ToggleToggleStatePropertyId,
+        );
+        match toggled.as_str() {
+            "1" => object.insert("toggled".to_string(), json!("on")),
+            "2" => object.insert("toggled".to_string(), json!("partly")),
+            _ => None,
+        };
+    }
+    if patterns.contains(&"selectionItem") {
+        let selected = element_text(
+            element,
+            cached,
+            windows::Win32::UI::Accessibility::UIA_SelectionItemIsSelectedPropertyId,
+        );
+        if selected.eq_ignore_ascii_case("true") || selected == "1" || selected == "-1" {
+            object.insert("selected".to_string(), json!(true));
         }
     }
     object.insert("password".to_string(), json!(password));
