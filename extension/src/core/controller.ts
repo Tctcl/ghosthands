@@ -1,3 +1,4 @@
+import type { CursorLook } from "../../../src/shared/cursors.js";
 import {
   CDP_METHODS,
   type BrowserKind,
@@ -335,7 +336,7 @@ export class Controller {
       case "picture":
         return this.requestPicture(request.tab);
       case "cursor":
-        return this.requestCursor(request.tab, request.at, request.label, request.color);
+        return this.requestCursor(request.tab, request.at, request.label, request.color, request.look);
     }
   }
 
@@ -505,10 +506,12 @@ export class Controller {
     at: { readonly x: number; readonly y: number } | undefined,
     label: string,
     color: string,
+    look?: CursorLook,
   ): Promise<null> {
     await this.requireHanded(tabId);
     const message: Record<string, unknown> = { ghosthandsInternal: "cursor", label, color };
     if (at !== undefined) message.at = at;
+    if (look !== undefined) message.look = look;
     try {
       await this.api.tabs.sendMessage(tabId, message, { frameId: 0 });
     } catch {
