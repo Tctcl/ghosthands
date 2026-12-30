@@ -7,6 +7,15 @@ function errorText(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
 }
 
+/** What a switch fixed at startup says; the variable itself stays in the tooltip. */
+export const FIXED_BY_START = "Set by how Ghosthands was started.";
+
+export const EARLY_RESTART_NOTE = "Changes apply after a restart. Your choice is saved right away.";
+
+export function fixedByStartTitle(reason: string | undefined): string | undefined {
+  return reason === undefined || reason === "" ? undefined : reason;
+}
+
 export interface EarlyControlsViewProps {
   readonly earlyBrowser: boolean;
   readonly earlyDesktop: boolean;
@@ -39,7 +48,7 @@ export function EarlyControlsView({
   return (
     <div className="settings-card">
       <h3 className="label">Browser and desktop control (early)</h3>
-      <p className="small muted">They count after a restart. Save a choice, then restart Ghosthands to apply it.</p>
+      <p className="small muted">{EARLY_RESTART_NOTE}</p>
       <label className="switch-row">
         <span className="switch-copy">
           <span className="switch-title">Browsers</span>
@@ -47,8 +56,8 @@ export function EarlyControlsView({
             Agents can open browsers and use tabs you hand over from your own. Each website is asked about first.
           </span>
           {status.browser.fixed && (
-            <span className="switch-sub" role="note">
-              {status.browser.reason ?? "Fixed by an environment variable."}
+            <span className="switch-sub" role="note" title={fixedByStartTitle(status.browser.reason)}>
+              {FIXED_BY_START}
             </span>
           )}
         </span>
@@ -70,8 +79,8 @@ export function EarlyControlsView({
               the mouse.
             </span>
             {status.desktop.fixed && (
-              <span className="switch-sub" role="note">
-                {status.desktop.reason ?? "Fixed by an environment variable."}
+              <span className="switch-sub" role="note" title={fixedByStartTitle(status.desktop.reason)}>
+                {FIXED_BY_START}
               </span>
             )}
           </span>
@@ -130,7 +139,7 @@ export function EarlyControlSwitchView({
   return (
     <div className="settings-card">
       <h3 className="label">{isBrowser ? "Browser control (early)" : "Computer control (early)"}</h3>
-      <p className="small muted">They count after a restart. Save a choice, then restart Ghosthands to apply it.</p>
+      <p className="small muted">{EARLY_RESTART_NOTE}</p>
       <label className="switch-row">
         <span className="switch-copy">
           <span className="switch-title">{isBrowser ? "Browsers" : "Apps on this computer"}</span>
@@ -140,8 +149,8 @@ export function EarlyControlSwitchView({
               : "Agents can use apps with your mouse and keyboard. Each app is asked about first, and they stop when you move the mouse."}
           </span>
           {control.fixed && (
-            <span className="switch-sub" role="note">
-              {control.reason ?? "Fixed by an environment variable."}
+            <span className="switch-sub" role="note" title={fixedByStartTitle(control.reason)}>
+              {FIXED_BY_START}
             </span>
           )}
         </span>

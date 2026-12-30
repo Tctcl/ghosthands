@@ -22,7 +22,7 @@ import {
   type VideoDefaults,
 } from "../../shared/settings.js";
 import packageInfo from "../../../package.json";
-import { AdbSetup } from "./AdbSetup";
+import { AdbSetup, adbSetupMissing, platformLabel } from "./AdbSetup";
 import { AgentClients } from "./AgentClients";
 import {
   ConnectedAgentsSection,
@@ -40,7 +40,6 @@ import type { AgentsView } from "./useAgents";
 
 const DOCS_URL = "https://tctcl.de/apps/ghosthands/";
 const GITHUB_URL = "https://github.com/Tctcl/ghosthands";
-const ISSUES_URL = "https://github.com/Tctcl/ghosthands/issues";
 const KOFI_URL = "https://ko-fi.com/tctcl";
 
 function formatBytes(bytes: number): string {
@@ -87,7 +86,6 @@ export function GeneralSettings({
             <Icon name="sun" size="sm" /> Light
           </button>
         </div>
-        <p className="small muted">Night is the default. Light uses the same tokens with darker ink on a warm paper ground.</p>
       </div>
       <div className="settings-card">
         <h3 className="label">Motion</h3>
@@ -187,9 +185,11 @@ export function AdbSettingsCard({ adbError }: { adbError: string | undefined }) 
             : adbInfo.version.split("\n")[0]}
         </dd>
         <dt>Platform</dt>
-        <dd className="code">{adbInfo?.platform ?? "unknown"}</dd>
+        <dd className="code">{platformLabel(adbInfo?.platform)}</dd>
       </dl>
-      <AdbSetup error={adbError ?? adbInfo?.error} onDownloaded={() => void loadAdbInfo()} />
+      {adbSetupMissing(adbInfo, adbError) && (
+        <AdbSetup error={adbError ?? adbInfo?.error} onDownloaded={() => void loadAdbInfo()} />
+      )}
       <p className="small muted">
         Connecting phones lives in the Connect wizard. It has the wired steps, Wi-Fi pairing and a link back to these adb
         details under Advanced options.
@@ -463,7 +463,7 @@ export function SavedBrowserSessionsView({
     <div className="settings-card">
       <section className="panel-section">
         <div className="connect-choice-head">
-          <h3 className="connect-choice-title">Saved browser sessions</h3>
+          <h3 className="label">Saved browser sessions</h3>
           {enabled && (
             <span className="connect-choice-state">
               <span className={sessions.length > 0 ? "dot ready" : "dot"} aria-hidden="true" />
@@ -608,7 +608,7 @@ export function SavedBrowserSessionsCard() {
     return (
       <div className="settings-card">
         <div className="connect-choice-head">
-          <h3 className="connect-choice-title">Saved browser sessions</h3>
+          <h3 className="label">Saved browser sessions</h3>
           <span className="connect-choice-state">
             <span className="dot" aria-hidden="true" />
             Checking
@@ -921,7 +921,7 @@ export function PrivacySettings({
   );
 }
 
-export function AboutSettings({
+export function FlowRunsSettingsCard({
   onOpenFlows,
   appSettings,
   onSaveSettings,
@@ -950,63 +950,66 @@ export function AboutSettings({
   };
 
   return (
-    <div className="settings-section">
-      <div className="settings-card">
-        <div className="settings-card-head">
-          <div>
-            <h3 className="heading">Flow runs</h3>
-            <p className="small muted">Replay recorded runs, see each decision and compare two runs with the same goal.</p>
-          </div>
-          <button type="button" className="btn sm" onClick={onOpenFlows}>
-            Open
-          </button>
-        </div>
-        <label className="switch-row">
-          <span className="switch-copy">
-            <span className="switch-title">Record runs</span>
-            <span className="switch-sub">
-              Saves what an agent did when it repeats a way it knows: the steps and the text on the screen. Text in input
-              fields is left out. Recordings stay on this PC.
-            </span>
-          </span>
-          <input
-            className="switch-input"
-            type="checkbox"
-            checked={appSettings.flowRuns.record}
-            disabled={savingFlowRuns}
-            onChange={(event) => void setFlowRuns({ record: event.target.checked })}
-          />
-          <span className="switch" />
-        </label>
-        <div className="field-grid settings-field-grid">
-          <label className="field">
-            <span className="small muted">Delete after</span>
-            <select
-              className="input"
-              value={String(appSettings.flowRuns.keepDays)}
-              disabled={savingFlowRuns}
-              onChange={(event) => {
-                const next = FLOW_RUN_KEEP_DAYS.find((value) => String(value) === event.target.value);
-                if (next !== undefined) void setFlowRuns({ keepDays: next });
-              }}
-            >
-              {FLOW_RUN_KEEP_DAYS.map((days) => (
-                <option key={days} value={String(days)}>
-                  {days} {days === 1 ? "day" : "days"}
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
-        {flowRunError !== undefined && (
-          <p className="small error-text" role="alert">
-            {flowRunError}
-          </p>
-        )}
+    <div className="settings-card">
+      <div className="settings-card-head">
+        <h3 className="label">Flow runs</h3>
+        <button type="button" className="btn xs" onClick={onOpenFlows}>
+          Open
+        </button>
       </div>
+      <p className="small muted">Replay recorded runs, see each decision and compare two runs with the same goal.</p>
+      <label className="switch-row">
+        <span className="switch-copy">
+          <span className="switch-title">Record runs</span>
+          <span className="switch-sub">
+            Saves what an agent did when it repeats a way it knows: the steps and the text on the screen. Text in input
+            fields is left out. Recordings stay on this PC.
+          </span>
+        </span>
+        <input
+          className="switch-input"
+          type="checkbox"
+          checked={appSettings.flowRuns.record}
+          disabled={savingFlowRuns}
+          onChange={(event) => void setFlowRuns({ record: event.target.checked })}
+        />
+        <span className="switch" />
+      </label>
+      <div className="field-grid settings-field-grid">
+        <label className="field">
+          <span className="small muted">Delete after</span>
+          <select
+            className="input"
+            value={String(appSettings.flowRuns.keepDays)}
+            disabled={savingFlowRuns}
+            onChange={(event) => {
+              const next = FLOW_RUN_KEEP_DAYS.find((value) => String(value) === event.target.value);
+              if (next !== undefined) void setFlowRuns({ keepDays: next });
+            }}
+          >
+            {FLOW_RUN_KEEP_DAYS.map((days) => (
+              <option key={days} value={String(days)}>
+                {days} {days === 1 ? "day" : "days"}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      {flowRunError !== undefined && (
+        <p className="small error-text" role="alert">
+          {flowRunError}
+        </p>
+      )}
+    </div>
+  );
+}
+
+export function AboutSettings() {
+  return (
+    <div className="settings-section">
       <div className="settings-card about-card">
         <h3 className="heading">Ghosthands</h3>
-        <p className="body">Use, automate and play your Android phone from your PC. See every touch.</p>
+        <p className="body">Use, automate and play connected devices from your PC. See every touch.</p>
         <p className="body">{FIRST_RUN_TEXT}</p>
         <p className="small muted">
           Version {packageInfo.version}. Licensed under the MIT License. Fonts: Bricolage Grotesque, Geist and Geist Mono
@@ -1024,9 +1027,6 @@ export function AboutSettings({
           </a>
           <a className="btn sm" href={GITHUB_URL} target="_blank" rel="noreferrer">
             GitHub <Icon name="external" size="xs" />
-          </a>
-          <a className="btn sm" href={ISSUES_URL} target="_blank" rel="noreferrer">
-            Report an issue <Icon name="external" size="xs" />
           </a>
           <a className="btn sm" href={KOFI_URL} target="_blank" rel="noreferrer">
             Support Ghosthands on Ko-fi <Icon name="external" size="xs" />

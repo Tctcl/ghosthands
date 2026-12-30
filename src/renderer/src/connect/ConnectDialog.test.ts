@@ -120,6 +120,22 @@ describe("the Connect dialog shell", () => {
     expect(html).toContain('aria-selected="true"');
     rememberConnectTab("phone");
   });
+
+  it("removes the duplicate Phone title inside the dialog and keeps one description", () => {
+    rememberConnectTab("phone");
+    const html = renderToStaticMarkup(
+      createElement(ConnectDialog, {
+        onClose: () => undefined,
+        initialTab: "phone",
+        appSettings: DEFAULT_APP_SETTINGS,
+        onSaveSettings: async () => ({ ok: true as const, settings: DEFAULT_APP_SETTINGS }),
+      }),
+    );
+    expect(html).toContain("Connect a device");
+    expect(html).not.toContain("Connect a phone");
+    expect(html.match(/Add a phone with a cable, or pair one over Wi-Fi\./g)).toHaveLength(1);
+    rememberConnectTab("phone");
+  });
 });
 
 describe("the command bar connect entries", () => {
@@ -243,7 +259,9 @@ describe("the switched-off computer tab", () => {
       },
     });
     expect(fixed).toContain("Off, fixed");
-    expect(fixed).toContain("Fixed off by GHOSTHANDS_DESKTOP=0.");
+    expect(fixed).toContain('title="Fixed off by GHOSTHANDS_DESKTOP=0. Unset it to use the switch."');
+    expect(fixed).toContain("Set by how Ghosthands was started.");
+    expect(fixed).not.toContain(">Fixed off by GHOSTHANDS_DESKTOP=0.");
     expect(fixed).toContain('disabled=""');
   });
 
@@ -251,11 +269,12 @@ describe("the switched-off computer tab", () => {
     expect(computerControlState(false, supported.desktop, false, false).checked).toBe(false);
     expect(computerControlState(false, { ...supported.desktop, running: true }, false, false).checked).toBe(false);
     expect(computerControlState(true, { ...supported.desktop, running: true }, false, false).checked).toBe(true);
-    expect(computerControlState(false, { ...supported.desktop, running: true, fixed: true, reason: "Fixed on." }, false, false)).toMatchObject({
+    expect(computerControlState(false, { ...supported.desktop, running: true, fixed: true, reason: "Fixed on by GHOSTHANDS_DESKTOP=1." }, false, false)).toMatchObject({
       checked: true,
       stateLabel: "On, fixed",
       switchDisabled: true,
-      fixedReason: "Fixed on.",
+      fixedReason: "Set by how Ghosthands was started.",
+      fixedDetail: "Fixed on by GHOSTHANDS_DESKTOP=1.",
     });
   });
 

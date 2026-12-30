@@ -50,7 +50,7 @@ export function BrowserTab({
       </p>
       <div className="settings-card connect-choice">
         <div className="connect-choice-head">
-          <h3 className="connect-choice-title">Empty browser</h3>
+          <h3 className="label">Empty browser</h3>
           <span className="connect-choice-state">
             <span className="dot ready" aria-hidden="true" />
             Always ready

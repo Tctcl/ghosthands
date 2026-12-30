@@ -141,7 +141,7 @@ export function buildCommandCatalog(input: CommandCatalogInput): CommandItem[] {
       subtitle: macro.subtitle,
       icon: "play",
       keywords: ["macro", "run macro", "play", "automation", macro.name],
-      hint: macro.disabled ? "Connect a device" : "Run macro",
+      hint: macro.disabled ? "Connect a phone" : "Run macro",
       run: macro.run,
     });
   }
@@ -164,7 +164,7 @@ export function buildCommandCatalog(input: CommandCatalogInput): CommandItem[] {
       id: "action:audio",
       group: "action",
       title: "Audio routing",
-      subtitle: "Link phone audio to PC devices",
+      subtitle: "Link phone and Switch audio to PC devices",
       icon: "volume",
       keywords: ["sound", "microphone", "speaker", "audio routing", "mixer"],
       hint: "Open audio routing",
@@ -184,7 +184,7 @@ export function buildCommandCatalog(input: CommandCatalogInput): CommandItem[] {
       id: "action:macros",
       group: "action",
       title: "Macros",
-      subtitle: "Record, edit and schedule steps",
+      subtitle: "Record, edit and schedule steps on phones",
       icon: "macro",
       keywords: ["macro", "automation", "schedule", "run macro"],
       hint: "Open macros",

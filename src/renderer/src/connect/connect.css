@@ -31,7 +31,7 @@
 
 .connect-dialog .connect-head {
   flex: none;
-  padding: var(--space-6) var(--space-6) var(--space-3);
+  padding: var(--space-4) var(--space-6) var(--space-3);
 }
 
 .connect-dialog .connect-dialog-tabs {
@@ -94,15 +94,6 @@
   justify-content: space-between;
   gap: var(--space-2);
   min-width: 0;
-}
-
-.connect-choice-title {
-  margin: 0;
-  font-family: var(--font-sans);
-  font-size: 13px;
-  line-height: 18px;
-  font-weight: 650;
-  color: var(--ink);
 }
 
 .connect-choice-state {
@@ -222,12 +213,12 @@
   flex: 1 1 auto;
   height: auto;
   min-height: 0;
-  gap: var(--space-3);
+  gap: var(--space-2);
   overflow: hidden;
 }
 
-.connect-dialog .connect-embedded > .connect-head {
-  padding: 0;
+.connect-dialog .connect-embedded > p {
+  margin: 0;
 }
 
 .connect-dialog .connect-embedded > .connect-tabs {
@@ -244,13 +235,7 @@
 
 .connect-dialog .connect-embedded > .connect-foot {
   flex: none;
-}
-
-.connect-dialog .connect-embedded > .connect-head h2 {
-  font-family: var(--font-display);
-  font-size: 18px;
-  line-height: 24px;
-  font-weight: 650;
+  padding-top: var(--space-2);
 }
 
 .connect-dialog .connect-embedded > .connect-tabs .connect-tab {

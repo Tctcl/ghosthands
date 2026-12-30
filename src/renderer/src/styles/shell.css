@@ -212,11 +212,24 @@ kbd {
   padding: 0 9px;
   border-radius: 8px;
   border: 1px solid var(--line);
-  background: var(--ground);
+  background-color: var(--ground);
   color: var(--ink);
   font: inherit;
   font-size: 12px;
   outline: none;
+}
+select:not([multiple]) {
+  appearance: none;
+  -webkit-appearance: none;
+  padding-right: 26px;
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--muted) 50%),
+    linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+  background-position:
+    calc(100% - 14px) calc(50% - 2px),
+    calc(100% - 9px) calc(50% - 2px);
+  background-size: 5px 5px, 5px 5px;
+  background-repeat: no-repeat;
 }
 .input::placeholder {
   color: var(--muted);
@@ -232,6 +245,8 @@ kbd {
 
 .segmented {
   display: inline-flex;
+  align-self: flex-start;
+  width: fit-content;
   gap: 2px;
   padding: 3px;
   border: 1px solid var(--line);
@@ -2076,9 +2091,9 @@ kbd {
 .games-panel-shell .games-field input,
 .games-panel-shell .games-field select {
   height: 28px;
-  padding: 0 6px;
+  padding: 0 22px 0 6px;
   font-size: 11px;
-  background: var(--ground);
+  background-color: var(--ground);
 }
 .games-panel-shell .games-actions {
   gap: 4px;
@@ -2403,7 +2418,7 @@ kbd {
 .settings-section {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: var(--space-4);
 }
 .settings-page .body,
 .settings-page .small,
@@ -2417,8 +2432,8 @@ kbd {
 .settings-card {
   display: flex;
   flex-direction: column;
-  gap: 7px;
-  padding: 11px 12px;
+  gap: var(--space-3);
+  padding: var(--space-4);
   border: 1px solid var(--line);
   border-radius: var(--radius-md);
   background: var(--ground);
@@ -2599,7 +2614,10 @@ kbd {
   padding-left: 18px;
 }
 .settings-card .panel-section {
-  gap: 5px;
+  gap: var(--space-3);
+}
+.settings-card .panel-section > .small.muted {
+  padding: 0;
 }
 .settings-card .section-label {
   margin-bottom: 0;
@@ -3248,6 +3266,12 @@ kbd {
 .shell[hidden],
 .main-area[hidden] {
   display: none;
+}
+
+@media (max-width: 1100px) {
+  .shell-timeline {
+    width: 240px;
+  }
 }
 
 /* ---- New canvas shell (design frames 01-25) ---- */

@@ -847,7 +847,7 @@ export function App() {
           return {
             id: macro.id,
             name: macro.name,
-            subtitle: macroSerial === undefined ? "Connect a device to run" : "Run on the selected device",
+            subtitle: macroSerial === undefined ? "Connect a phone to run" : "Run on the selected phone",
             disabled: macroSerial === undefined,
             run: () => {
               if (macroSerial === undefined) return;
@@ -1050,7 +1050,7 @@ export function App() {
         )}
         {route.kind === "macros" && (
           <ErrorBoundary scope="page" label="macros">
-            <MacrosPage looks={looks} onBack={() => dispatchRoute({ type: "back" })} />
+            <MacrosPage looks={looks} />
           </ErrorBoundary>
         )}
         {route.kind === "flows" && (
@@ -1158,6 +1158,7 @@ export function App() {
                 ? defaultDeviceLook(serial, fallbackName, "android")
                 : resolveDeviceLook(device, looks);
             }}
+            labelFor={(serial) => sessionRail.find((item) => item.deviceKey === serial)?.name}
           />
         </ErrorBoundary>
       )}

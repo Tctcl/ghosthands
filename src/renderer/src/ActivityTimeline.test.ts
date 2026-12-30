@@ -19,7 +19,10 @@ function entry(overrides: Partial<ActivityEntry>): ActivityEntry {
   };
 }
 
-function render(entries: readonly ActivityEntry[]): string {
+function render(
+  entries: readonly ActivityEntry[],
+  labelFor?: (serial: string) => string | undefined,
+): string {
   return renderToStaticMarkup(
     createElement(ActivityTimeline, {
       activity: entries,
@@ -27,6 +30,7 @@ function render(entries: readonly ActivityEntry[]): string {
       appNames: {},
       view: "full",
       onView: () => undefined,
+      ...(labelFor === undefined ? {} : { labelFor }),
     }),
   );
 }
@@ -46,6 +50,13 @@ describe("the activity list", () => {
     expect(html).toContain('title="https://example.com"');
     expect(html).toContain("is-browser");
     expect(html).not.toContain("is-phone");
+  });
+
+  it("names a browser by its website in the activity list when the current name is known", () => {
+    const entryWithBrowser = entry({ serial: "browser-1", deviceName: "Browser 1" });
+    const html = render([entryWithBrowser], (serial) => (serial === "browser-1" ? "wikipedia.org" : undefined));
+    expect(html).toContain("wikipedia.org");
+    expect(html).not.toContain(">Browser 1<");
   });
 
   it("uses the app icon and keeps phone look icons", () => {

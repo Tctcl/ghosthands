@@ -120,6 +120,20 @@ describe("OwnBrowsersView", () => {
     expect(html).toContain("Show the code");
   });
 
+  it("shows the hand-over instructions only once a browser is connected", () => {
+    const disconnected = renderToStaticMarkup(
+      createElement(OwnBrowsersView, {
+        ...baseProps,
+        browsers: [{ ...chrome, connected: false, tabs: 0 }],
+      }),
+    );
+    expect(disconnected).toContain("Not connected");
+    expect(disconnected).not.toContain("Hand this tab to agents");
+    const connected = renderToStaticMarkup(createElement(OwnBrowsersView, { ...baseProps, browsers: [chrome] }));
+    expect(connected).toContain("Hand this tab to agents");
+    expect(connected).toContain('<h3 class="label">Your own browsers</h3>');
+  });
+
   it("shows errors with role alert", () => {
     const html = view({ error: "Not allowed." });
     expect(html).toContain('role="alert"');

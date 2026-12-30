@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { EarlyControlsStatus } from "../../../shared/early.js";
 import type { AppsEvent, OpenApp } from "../../../shared/desktops.js";
+import { FIXED_BY_START, fixedByStartTitle } from "../EarlyControlsCard";
 import type { ConnectTabProps } from "./tabs";
 
 function errorText(cause: unknown): string {
@@ -28,6 +29,8 @@ export interface ComputerControlState {
   readonly restartNeeded: boolean;
   readonly switchDisabled: boolean;
   readonly fixedReason: string | undefined;
+  /** The variable and value for the tooltip. */
+  readonly fixedDetail: string | undefined;
 }
 
 /** What the computer control switch and its state say right now. */
@@ -51,7 +54,8 @@ export function computerControlState(
         ? "On"
         : "Off";
   const stateTone = control.running && !restartNeeded ? "ready" : control.fixed || restartNeeded ? "warn" : "muted";
-  const fixedReason = control.fixed ? (control.reason ?? "Fixed by an environment variable.") : undefined;
+  const fixedReason = control.fixed ? FIXED_BY_START : undefined;
+  const fixedDetail = control.fixed ? fixedByStartTitle(control.reason) : undefined;
   return {
     checked,
     stateLabel,
@@ -59,6 +63,7 @@ export function computerControlState(
     restartNeeded,
     switchDisabled: control.fixed || busy || restarting,
     fixedReason,
+    fixedDetail,
   };
 }
 
@@ -72,7 +77,7 @@ export function ComputerAppsView({
   return (
     <div className="settings-card">
       <div className="connect-choice-head">
-        <h3 className="connect-choice-title">Apps agents use right now</h3>
+        <h3 className="label">Apps agents use right now</h3>
         {apps !== undefined && apps.length > 0 && (
           <span className="connect-choice-state">
             <span className="dot ready" aria-hidden="true" />
@@ -176,13 +181,14 @@ export function ComputerTab({
     earlyRestarting,
   );
   const disabledReason =
+    control.fixedDetail ??
     control.fixedReason ??
     (earlyBusy ? "Saving the choice." : earlyRestarting ? "Restarting Ghosthands." : undefined);
   return (
     <div className="connect-stack">
       <div className="settings-card connect-choice">
         <div className="connect-choice-head">
-          <h3 className="connect-choice-title">Computer control (early)</h3>
+          <h3 className="label">Computer control (early)</h3>
           <span className={`connect-choice-state tone-${control.stateTone}`}>
             <span className={control.stateTone === "ready" ? "dot ready" : control.stateTone === "warn" ? "dot warn" : "dot"} aria-hidden="true" />
             {control.stateLabel}
@@ -212,7 +218,7 @@ export function ComputerTab({
           <span className="switch" />
         </label>
         {control.fixedReason !== undefined && (
-          <p className="small muted" role="note">
+          <p className="small muted" role="note" title={control.fixedDetail}>
             {control.fixedReason}
           </p>
         )}

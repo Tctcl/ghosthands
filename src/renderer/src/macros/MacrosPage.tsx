@@ -63,10 +63,8 @@ function runText(
 
 export function MacrosPage({
   looks,
-  onBack,
 }: {
   readonly looks: Readonly<Record<string, DeviceLook>>;
-  readonly onBack: () => void;
 }) {
   const macros = useMacros();
   const schedules = useSchedules();
@@ -213,7 +211,7 @@ export function MacrosPage({
   const runMacro = async (macro: Macro): Promise<void> => {
     const serial = runSerialForMacro(macro.id, schedules.schedules, devices);
     if (serial === undefined) {
-      setStatus({ ok: false, text: "Connect a device first. The macro needs a ready screen to run on." });
+      setStatus({ ok: false, text: "Connect a phone first. The macro needs a ready phone to run on." });
       return;
     }
     setRunningId(macro.id);
@@ -313,7 +311,7 @@ export function MacrosPage({
     } else {
       setScheduleStatus({
         ok: false,
-        text: "Could not save the schedule. Check the time and devices, then try again.",
+        text: "Could not save the schedule. Check the time and phones, then try again.",
       });
     }
   };
@@ -331,10 +329,6 @@ export function MacrosPage({
             <h1>Macros</h1>
             <p>Record steps once, then run them on any phone or on a schedule.</p>
           </div>
-          <button type="button" className="btn sm" onClick={onBack}>
-            <Icon name="back" size="sm" />
-            Back to canvas
-          </button>
         </header>
 
         {status !== undefined && (
@@ -412,7 +406,7 @@ export function MacrosPage({
                         type="button"
                         className="btn sm primary ma-run-btn"
                         disabled={!canRun || runningId !== undefined}
-                        title={canRun ? `Run ${macro.name}` : "Connect a ready device to run this macro."}
+                        title={canRun ? `Run ${macro.name}` : "Connect a ready phone to run this macro."}
                         onClick={() => void runMacro(macro)}
                       >
                         <Icon name="play" size="sm" />
@@ -628,9 +622,9 @@ export function MacrosPage({
                     )}
                   </div>
                   <fieldset className="ma-schedule-devices">
-                    <legend className="ma-label">Devices</legend>
+                    <legend className="ma-label">Phones</legend>
                     {devices.length === 0 ? (
-                      <span className="ma-hint">No devices are connected.</span>
+                      <span className="ma-hint">No phones are connected.</span>
                     ) : (
                       devices.map((device) => (
                         <label key={device.serial} className="ma-checkbox-row">

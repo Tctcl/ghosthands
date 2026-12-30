@@ -42,6 +42,7 @@ export function ActivityTimeline({
   view,
   onView,
   lookFor,
+  labelFor,
 }: {
   readonly activity: readonly ActivityEntry[];
   /** Helpers running for agents. They get a column of their own while there are any. */
@@ -50,6 +51,8 @@ export function ActivityTimeline({
   readonly view: ActivityView;
   readonly onView: (view: ActivityView) => void;
   readonly lookFor?: ((serial: string, deviceName: string) => DeviceLook) | undefined;
+  /** The current name of a browser or app, such as the website, instead of its old id. */
+  readonly labelFor?: ((serial: string) => string | undefined) | undefined;
 }) {
   const [filter, setFilter] = useState<TimelineFilter>("all");
   const [viewerEntry, setViewerEntry] = useState<ActivityEntry>();
@@ -150,6 +153,7 @@ export function ActivityTimeline({
             const kind = activityDeviceKind(entry);
             const waiting = entry.paused === true || entry.held === true;
             const readable = withAppNames(readableAction(entry), appNames);
+            const deviceLabel = labelFor?.(entry.serial) ?? (look.nickname === "" ? entry.deviceName : look.nickname);
             return (
               <div key={`${entry.time}-${entry.agentName}-${index}`} className="tl-row">
                 <span className="tl-action" title={activityTooltip(entry)}>
@@ -171,7 +175,7 @@ export function ActivityTimeline({
                   >
                     <Icon name={kind === "phone" ? lookIcon(look.icon) : kindIcon(kind)} size="xs" />
                   </span>
-                  <span className="tl-device">{look.nickname === "" ? entry.deviceName : look.nickname}</span>
+                  <span className="tl-device">{deviceLabel}</span>
                   {(waiting || !entry.ok) && <span className={waiting ? "tl-result held" : "tl-result failed"}>{resultLabel(entry)}</span>}
                 </span>
                 {entry.hasPicture === true && entry.id !== undefined && (

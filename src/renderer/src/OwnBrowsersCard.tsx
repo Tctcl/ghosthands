@@ -184,7 +184,7 @@ export function OwnBrowsersView({
     <div className="settings-card">
       <section className="panel-section">
         <div className="connect-choice-head">
-          <h3 className="connect-choice-title">Your own browsers</h3>
+          <h3 className="label">Your own browsers</h3>
           <span className="connect-choice-state">
             <span className={connected > 0 ? "dot ready" : "dot"} aria-hidden="true" />
             {connected > 0
@@ -261,7 +261,7 @@ export function OwnBrowsersView({
             })}
           </ul>
         )}
-        {browsers.length > 0 && (
+        {connected > 0 && (
           <p className="small">Open a page, click the Ghosthands icon, then choose "Hand this tab to agents".</p>
         )}
         {connect ? (
@@ -470,7 +470,7 @@ export function OwnBrowsersCard({ connect = false }: { readonly connect?: boolea
     return (
       <div className="settings-card">
         <div className="connect-choice-head">
-          <h3 className="connect-choice-title">Your own browsers</h3>
+          <h3 className="label">Your own browsers</h3>
           <span className="connect-choice-state">
             <span className="dot" aria-hidden="true" />
             Checking

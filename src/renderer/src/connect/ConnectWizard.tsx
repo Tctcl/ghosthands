@@ -1,3 +1,4 @@
+import { platformLabel } from "../AdbSetup";
 import { Icon } from "../Icons";
 import {
   useCallback,
@@ -512,25 +513,29 @@ export function ConnectWizard({
         className={embedded ? "connect-wizard connect-embedded" : "connect-wizard"}
         role={embedded ? "region" : "dialog"}
         aria-modal={embedded ? undefined : true}
-        aria-labelledby="connect-title"
+        aria-labelledby={embedded ? undefined : "connect-title"}
         aria-describedby="connect-desc"
         tabIndex={embedded ? undefined : -1}
       >
-        <header className="connect-head">
-          <div>
-            <h2 id="connect-title" className="heading">
-              Connect a phone
-            </h2>
-            <p id="connect-desc" className="small muted">
-              Add a phone with a cable, or pair one over Wi-Fi.
-            </p>
-          </div>
-          {!embedded && (
+        {embedded ? (
+          <p id="connect-desc" className="small muted">
+            Add a phone with a cable, or pair one over Wi-Fi.
+          </p>
+        ) : (
+          <header className="connect-head">
+            <div>
+              <h2 id="connect-title" className="heading">
+                Connect a phone
+              </h2>
+              <p id="connect-desc" className="small muted">
+                Add a phone with a cable, or pair one over Wi-Fi.
+              </p>
+            </div>
             <button type="button" className="icon-btn" onClick={onClose} aria-label="Close" title="Close">
               <Icon name="x" />
             </button>
-          )}
-        </header>
+          </header>
+        )}
 
         <div className="connect-tabs" role="tablist" aria-label="Connection type">
           {TABS.map((id) => (
@@ -945,7 +950,7 @@ export function ConnectWizard({
                       <dt>adb path</dt>
                       <dd className="code">{adbInfo?.adbPath ?? "Checking..."}</dd>
                       <dt>Platform</dt>
-                      <dd className="code">{platform}</dd>
+                      <dd className="code">{platformLabel(platform)}</dd>
                       {adbInfo?.version !== undefined && (
                         <>
                           <dt>Version</dt>

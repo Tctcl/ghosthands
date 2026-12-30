@@ -247,7 +247,7 @@ export function MacrosPanel({
 
       {macros.macros.length === 0 ? (
         <p className="small muted macro-empty">
-          No macros saved yet. Pick a device, press Record and use the screen to capture a sequence.
+          No macros saved yet. Pick a phone, press Record and use the screen to capture a sequence.
         </p>
       ) : (
         <ul className="macro-list">
@@ -418,9 +418,9 @@ export function MacrosPanel({
               )}
             </div>
             <fieldset className="schedule-devices">
-              <legend className="small muted">Devices</legend>
+              <legend className="small muted">Phones</legend>
               {devices.length === 0 ? (
-                <span className="small muted">No devices are connected.</span>
+                <span className="small muted">No phones are connected.</span>
               ) : (
                 devices.map((device) => (
                   <label key={device.serial} className="small macro-option">
