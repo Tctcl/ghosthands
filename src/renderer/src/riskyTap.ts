@@ -25,9 +25,10 @@ export function riskyTapCopy(prompt: PermissionPrompt, names: AppNames): { reado
     };
   }
   if (prompt.desktopApp !== undefined) {
+    const program = prompt.desktopApp.split(/[\\/]/).at(-1);
     return {
       title: `${prompt.agentName} wants to click "${label}"`,
-      body: `${MEANING_ON_SITE[kind]} in ${prompt.desktopApp.split(/[\\/]/).at(-1) ?? "an app"}. Your answer counts for this one click.`,
+      body: `${MEANING_ON_SITE[kind]} in ${program === undefined || program === "" ? "an app" : program}. Your answer counts for this one click.`,
     };
   }
   const where = app === "" ? "" : ` in ${appName(app, names)}`;

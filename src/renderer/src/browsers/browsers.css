@@ -8,15 +8,23 @@
   z-index: 190;
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-end;
+  /* Lines start at the top of the scroll box, so overflow scrolls down to every card instead of above it. */
+  align-items: flex-start;
+  align-content: flex-start;
   justify-content: flex-end;
   gap: var(--space-3);
   max-width: calc(100vw - var(--space-8));
+  max-height: calc(100vh - var(--topbar-h) - var(--space-8));
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: thin;
   pointer-events: none;
 }
 
 .browser-card {
   width: min(480px, calc(100vw - var(--space-8)));
+  /* Keeps shorter cards at the bottom of their line without pushing overflow above the scroll box. */
+  margin-top: auto;
   overflow: hidden;
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
