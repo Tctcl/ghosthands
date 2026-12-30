@@ -186,7 +186,12 @@ export function registerBrowserTools(
   agent: AgentSession,
   browsers: Browsers,
   answer: (args: unknown, work: () => Promise<CallToolResult>) => Promise<CallToolResult>,
+  brief?: (scope: string | undefined) => string | undefined,
 ): void {
+  const briefContent = (scope: string | undefined): { readonly type: "text"; readonly text: string }[] => {
+    const note = brief?.(scope);
+    return note === undefined || note === "" ? [] : [{ type: "text", text: note }];
+  };
   server.registerTool("browser_open", { inputSchema: schemas.browser_open }, (args) =>
     answer(args, async () => {
       const { id: browser, observation } = await browsers.open(agent, args.session, args.address === undefined);
@@ -194,12 +199,13 @@ export function registerBrowserTools(
       const opened = args.session !== undefined && isOwnBrowser(args.session) ? `Opened ${browser}, a tab in the user's own ${args.session}. Leave everything there as you found it.` : args.session !== undefined ? `Opened ${browser} with the saved session ${args.session}.` : `Opened ${browser}, empty.${saved.length === 0 ? "" : ` Saved sessions: ${saved.join(", ")}.`}`;
       if (args.address === undefined) {
         const seen = lookResult(browser, observation);
-        return { ...seen, content: [...text(opened).content, ...seen.content] };
+        return { ...seen, content: [...text(opened).content, ...briefContent(observation.scope), ...seen.content] };
       }
       const result = await browsers.act(agent, browser, observation.stateId, [{ do: "goto", address: args.address }]);
       const { content, ...rest } = actResult(browser, result);
+      const notes = result.steps.every((step) => step.outcome === "done") ? briefContent(result.observation?.scope) : [];
       // It is open also when the page isn't, so the agent goes on there instead of opening another.
-      return { content: [...text(opened).content, ...content], ...rest };
+      return { content: [...text(opened).content, ...notes, ...content], ...rest };
     }),
   );
   server.registerTool("browser_look", { inputSchema: schemas.browser_look }, (args) =>
@@ -226,7 +232,12 @@ export function registerBrowserTools(
     answer(args, async () => {
       const actions = args.actions.map((item) => Object.fromEntries(Object.entries(item).filter(([, value]) => value !== undefined)) as unknown as Action);
       const result = await browsers.act(agent, args.browser, args.state, actions);
-      return actResult(args.browser, result);
+      const answered = actResult(args.browser, result);
+      const leadsOn = actions.some(
+        (step, index) => (step.do === "goto" || step.do === "click") && result.steps[index]?.outcome === "done",
+      );
+      const notes = leadsOn ? briefContent(result.observation?.scope) : [];
+      return notes.length === 0 ? answered : { ...answered, content: [...notes, ...answered.content] };
     }),
   );
   server.registerTool("browser_close", { inputSchema: schemas.browser_close }, (args) =>

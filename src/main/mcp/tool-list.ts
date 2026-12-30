@@ -27,7 +27,7 @@ const CORE: Readonly<Record<string, string>> = {
   achieve: "First try for a routine result: give goal and done_when, a text only on screen once done. Replays a learned way; a new goal is learned by doing it once, then calling again.",
   go_to: "Walks to a known screen of an app by itself.",
   read_text: "Reads the text in the picture, for games and video where ui_tree is empty.",
-  read_knowledge: "What earlier agents and the user learned about this app. search looks through everything.",
+  read_knowledge: "What earlier agents and the user learned about this app, website or program. search looks through everything.",
   save_knowledge: "Saves one short, checked lesson, note or finding for the next agent. Never anything private.",
   ask_user: "Asks the user a question and waits for the answer.",
   unlock: "Wakes the phone and enters the PIN the user saved. You never see it.",

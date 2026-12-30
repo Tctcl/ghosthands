@@ -2845,7 +2845,7 @@ for (const [channel, choose] of [
 
 // ---- Knowledge ----
 
-ipcMain.handle(IPC.knowledgeList, (event): readonly KnowledgeFile[] => (isTrusted(event) ? knowledgeStore.list() : []));
+ipcMain.handle(IPC.knowledgeList, (event): readonly KnowledgeFile[] => (isTrusted(event) ? knowledgeStore.refresh() : []));
 
 ipcMain.handle(IPC.knowledgeSave, (event, file: unknown, content: unknown): KnowledgeResult => {
   if (!isTrusted(event) || typeof file !== "string" || typeof content !== "string") return { ok: false, error: "Not allowed." };

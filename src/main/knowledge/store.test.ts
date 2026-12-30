@@ -68,6 +68,63 @@ describe("KnowledgeStore", () => {
     expect([...files.keys()]).toEqual(["kind.chess.md"]);
     expect(knowledge.delete("../settings.md")).toBe(false);
   });
+
+  it("saves website and program pages, links kinds and companies, and keeps app pages working", () => {
+    const { files, knowledge } = store();
+    knowledge.add({ about: "web", name: "example.com" }, entry("Website note"));
+    knowledge.add({ about: "desktop", name: "notepad.exe" }, entry("Program note"));
+    knowledge.add({ about: "kind", name: "shop", scope: "web:shop.example.com" }, entry("Kind note"));
+    knowledge.add({ about: "company", name: "example", scope: "desktop:notepad.exe" }, entry("Company note"));
+    expect([...files.keys()].toSorted()).toEqual([
+      "company.example.md",
+      "desktop.notepad.exe.md",
+      "kind.shop.md",
+      "web.example.com.md",
+      "web.shop.example.com.md",
+    ]);
+    expect(files.get("web.shop.example.com.md")).toContain("Kinds: shop");
+    expect(files.get("desktop.notepad.exe.md")).toContain("Company: example");
+    const website = knowledge.forScope("web:shop.example.com").flatMap((page) => page.entries.map(({ text }) => text));
+    expect(website).toEqual(["Website note", "Kind note"]);
+    const program = knowledge.forScope("desktop:notepad.exe", "Google").flatMap((page) => page.entries.map(({ text }) => text));
+    expect(program).toEqual(["Program note", "Company note"]);
+    expect(() => knowledge.add({ about: "web", name: "co.uk" }, entry("x"))).toThrow("host name");
+    expect(() => knowledge.add({ about: "desktop", name: "../notepad.exe" }, entry("x"))).toThrow("file name");
+  });
+
+  it("refuses secrets for every scope with a clear error, without writing a file", () => {
+    const { files, knowledge } = store();
+    for (const about of ["app", "web", "desktop"] as const) {
+      const name = about === "app" ? LICHESS : about === "web" ? "example.com" : "notepad.exe";
+      expect(() => knowledge.add({ about, name }, entry("Password is hunter2."))).toThrow(/Don't save a password/);
+    }
+    expect(files.size).toBe(0);
+  });
+
+  it("reads from memory for briefs after the first read, and updates memory on save and delete", () => {
+    const files = new Map<string, string>([
+      ["web.example.com.md", "# example.com\n\nKinds: \nCompany: \n\n## Lessons\n\n- Old lesson [claude, 2026-12-25]\n"],
+    ]);
+    let reads = 0;
+    const knowledge = new KnowledgeStore({
+      list: () => [...files.keys()],
+      read: (name) => {
+        reads += 1;
+        return files.get(name);
+      },
+      write: (name, content) => void files.set(name, content),
+      remove: (name) => void files.delete(name),
+    });
+    expect(knowledge.briefForScope("web:example.com")).toContain("Old lesson");
+    expect(knowledge.briefForScope("web:example.com")).toContain("Old lesson");
+    expect(knowledge.briefFor("org.lichess.mobileV2", undefined)).toBeUndefined();
+    expect(reads).toBe(1);
+    knowledge.add({ about: "web", name: "example.com" }, entry("New lesson"));
+    expect(knowledge.briefForScope("web:example.com")).toContain("New lesson");
+    expect(reads).toBe(1);
+    expect(knowledge.delete("web.example.com.md")).toBe(true);
+    expect(knowledge.briefForScope("web:example.com")).toBeUndefined();
+  });
 });
 
 describe("reading knowledge", () => {

@@ -919,6 +919,10 @@ export function createCore(deps: CoreDeps) {
   const browsers = config.browser.enabled ? createBrowsers() : undefined;
 
   const desktops = config.desktop ? createDesktops() : undefined;
+  hub.setDeviceScopes({
+    ...(browsers === undefined ? {} : { browsers }),
+    ...(desktops === undefined ? {} : { desktops }),
+  });
 
   function createDesktops(): Desktops {
     let helper: DesktopHelper | undefined;
