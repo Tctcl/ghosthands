@@ -4,6 +4,7 @@ import type {
   DocNodeLike,
   ExtractOptions,
   ExtractedLink,
+  ExtractedListItem,
   ExtractedPage,
   ExtractedProduct,
   ExtractionCut,
@@ -16,12 +17,15 @@ import type {
  * document. It only reads DOM properties, never cookies, storage, form values or hidden inputs.
  */
 export function extractPage(document: DocLike, options: ExtractOptions): ExtractedPage {
-  const WANT: ReadWhat = options.what === "product" || options.what === "links" || options.what === "find" ? options.what : "text";
+  const WANT: ReadWhat =
+    options.what === "product" || options.what === "links" || options.what === "list" || options.what === "find" ? options.what : "text";
   const FIND = typeof options.find === "string" ? options.find.trim() : "";
   const SOURCE_ADDRESS = typeof options.address === "string" ? options.address.slice(0, 4_000) : "";
   const HTTP_STATUS = typeof options.status === "number" && Number.isFinite(options.status) ? options.status : undefined;
   const MAX_TEXT = 100_000;
   const MAX_LINKS = 500;
+  const MAX_LIST_ITEMS = 40;
+  const MAX_LIST_TEXT = 300;
   const MAX_PRODUCTS = 100;
   const MAX_OTHER_PRODUCTS = 5;
   const MAX_MATCHES = 50;
@@ -354,60 +358,200 @@ export function extractPage(document: DocLike, options: ExtractOptions): Extract
     return hidden;
   };
 
-  const hiddenCache = new Map<DocElementLike, boolean>();
-  const isHidden = (el: DocElementLike): boolean => {
-    const cached = hiddenCache.get(el);
+  // ---- A dialog that leaves the page behind it aria-hidden or inert ----
+  const cssHiddenCache = new Map<DocElementLike, boolean>();
+  const cssHidden = (el: DocElementLike): boolean => {
+    const cached = cssHiddenCache.get(el);
     if (cached !== undefined) return cached;
-    const prechecked = el as unknown as { hiddenChecked?: boolean; hiddenByStyle?: boolean };
-    if (prechecked.hiddenChecked === true) {
-      const hidden = prechecked.hiddenByStyle === true;
-      hiddenCache.set(el, hidden);
-      return hidden;
-    }
     let result = false;
     const attrs = attrsOf(el);
     if (attrs !== undefined) {
-      if (attrs.has("hidden") || attrs.has("inert")) result = true;
-      if (!result) {
-        const ariaHidden = attrs.get("aria-hidden");
-        const ariaModal = attrs.get("aria-modal");
-        if ((ariaHidden ?? "").trim().toLowerCase() === "true" || (ariaModal ?? "").trim().toLowerCase() === "true") result = true;
-      }
+      if (attrs.has("hidden")) result = true;
       if (!result) {
         const style = attrs.get("style");
         if (style !== undefined && styleHidden(style)) result = true;
       }
-      if (!result) {
-        const editable = attrs.get("contenteditable");
-        if (editable !== undefined && editable.trim().toLowerCase() !== "false") result = true;
-      }
-    } else {
-      result =
-        hasAttr(el, "hidden") ||
-        hasAttr(el, "inert") ||
-        (attr(el, "aria-hidden") ?? "").trim().toLowerCase() === "true" ||
-        (attr(el, "aria-modal") ?? "").trim().toLowerCase() === "true" ||
-        styleHidden(attr(el, "style"));
-      if (!result) {
-        const editable = attr(el, "contenteditable");
-        if (editable !== undefined && editable.trim().toLowerCase() !== "false") result = true;
-      }
+    } else if (hasAttr(el, "hidden") || styleHidden(attr(el, "style"))) {
+      result = true;
     }
     if (!result) {
-      const precomputed = (el as unknown as { hiddenByStyle?: unknown }).hiddenByStyle;
-      if (precomputed === true) result = true;
-      else if (precomputed === false) result = false;
-      else {
-        let hasText = false;
+      const pre = el as unknown as { hiddenChecked?: boolean; hiddenByStyle?: boolean };
+      if (pre.hiddenChecked === true) {
+        result = pre.hiddenByStyle === true;
+      } else {
+        let directText = false;
         for (const node of childNodes(el)) {
           if (node.nodeType === 3 && (node.textContent ?? "").trim() !== "") {
-            hasText = true;
+            directText = true;
             break;
           }
         }
-        if (hasText && (documentHasStyles() || hasAttr(el, "style"))) result = computedHidden(el);
+        if (directText && (documentHasStyles() || hasAttr(el, "style"))) result = computedHidden(el);
       }
     }
+    cssHiddenCache.set(el, result);
+    return result;
+  };
+  const cssAncestorHidden = (el: DocElementLike): boolean => {
+    let current: DocElementLike | null | undefined = el;
+    let guard = 0;
+    while (current !== null && current !== undefined && guard < 200) {
+      if (cssHidden(current)) return true;
+      const parentNode: DocNodeLike | null | undefined = current.parentElement;
+      current = isElement(parentNode) ? parentNode : undefined;
+      guard += 1;
+    }
+    return false;
+  };
+  const cssVisibleText = (el: DocElementLike, limit = 100_000, skipDialog: ReadonlySet<DocElementLike> = new Set()): string => {
+    let out = "";
+    const walk = (node: DocElementLike): void => {
+      if (out.length >= limit) return;
+      if (skipDialog.has(node) || cssHidden(node)) return;
+      const tag = tagOf(node);
+      if (SKIP_TAGS.has(tag)) return;
+      if (tag === "br") {
+        out += " ";
+        return;
+      }
+      for (const child of childNodes(node)) {
+        if (out.length >= limit) return;
+        if (child.nodeType === 3) out += (child.textContent ?? "").replace(/\s+/gu, " ");
+        else if (isElement(child)) walk(child);
+      }
+    };
+    walk(el);
+    return out.replace(/\s+/gu, " ").trim().slice(0, limit);
+  };
+  const hasAncestorIn = (el: DocElementLike, set: ReadonlySet<DocElementLike>): boolean => {
+    let current: DocElementLike | null | undefined = el;
+    let guard = 0;
+    while (current !== null && current !== undefined && guard < 200) {
+      if (set.has(current)) return true;
+      const parentNode: DocNodeLike | null | undefined = current.parentElement;
+      current = isElement(parentNode) ? parentNode : undefined;
+      guard += 1;
+    }
+    return false;
+  };
+  const findOpenDialog = (): { readonly label: string; readonly roots: ReadonlySet<DocElementLike>; readonly bypass: ReadonlySet<DocElementLike> } | undefined => {
+    const ariaRoots: DocElementLike[] = [];
+    for (const el of all()) {
+      const tag = tagOf(el);
+      if (SKIP_TAGS.has(tag) || tag === "html" || tag === "body") continue;
+      const ariaHidden = (el.getAttribute("aria-hidden") ?? "").trim().toLowerCase() === "true";
+      if (ariaHidden || el.getAttribute("inert") !== null) ariaRoots.push(el);
+    }
+    if (ariaRoots.length === 0) return undefined;
+    const dialogCandidates: { readonly root: DocElementLike; readonly text: string }[] = [];
+    for (const el of all()) {
+      const tag = tagOf(el);
+      if (SKIP_TAGS.has(tag) || tag === "html" || tag === "body") continue;
+      const role = (el.getAttribute("role") ?? "").trim().toLowerCase();
+      const modal = (el.getAttribute("aria-modal") ?? "").trim().toLowerCase() === "true";
+      let dialogLike = role === "dialog" || role === "alertdialog" || modal || (tag === "dialog" && el.getAttribute("open") !== null);
+      if (!dialogLike) {
+        const hintRaw = `${el.getAttribute("id") ?? ""} ${el.getAttribute("class") ?? ""}`.toLowerCase();
+        if (hintRaw !== "" && /(?:cookie|consent|gdpr|datenschutz|privacy|cmp)/u.test(hintRaw)) {
+          const tokens = hintRaw.split(/[^a-z0-9]+/u).filter((token) => token !== "");
+          dialogLike = tokens.some((token) => /(?:cookie|consent|gdpr|datenschutz|privacy|cmp)/u.test(token));
+        }
+      }
+      if (!dialogLike || cssAncestorHidden(el)) continue;
+      const text = cssVisibleText(el, 5_000);
+      if (text !== "") dialogCandidates.push({ root: el, text });
+    }
+    if (dialogCandidates.length === 0) return undefined;
+    dialogCandidates.sort((a, b) => b.text.length - a.text.length);
+    const chosen = dialogCandidates[0];
+    if (chosen === undefined) return undefined;
+    const dialogRoots = new Set<DocElementLike>();
+    for (const candidate of dialogCandidates) {
+      if (!hasAncestorIn(candidate.root, dialogRoots)) dialogRoots.add(candidate.root);
+    }
+    const body = document.body ?? document.documentElement;
+    if (body === null || body === undefined) return undefined;
+    const behind = cssVisibleText(body, 500_000, dialogRoots);
+    const totalCharsBehind = behind.replace(/\s+/gu, "").length;
+    if (totalCharsBehind === 0) return undefined;
+    const roots: DocElementLike[] = [];
+    for (const root of ariaRoots) {
+      if (cssHidden(root) || hasAncestorIn(root, new Set(roots)) || hasAncestorIn(root, dialogRoots)) continue;
+      roots.push(root);
+    }
+    if (roots.length === 0) return undefined;
+    let hiddenChars = 0;
+    for (const root of roots) {
+      hiddenChars += cssVisibleText(root, 500_000, dialogRoots).replace(/\s+/gu, "").length;
+    }
+    if (hiddenChars * 100 <= totalCharsBehind * 80) return undefined;
+    let heading = "";
+    const visitHeading = (node: DocElementLike, depth: number): void => {
+      if (heading !== "" || depth > 20) return;
+      if (/^h[1-6]$/u.test(tagOf(node))) {
+        const text = clean(cssVisibleText(node, 300));
+        if (text !== "") {
+          heading = text.slice(0, 100);
+          return;
+        }
+      }
+      for (const child of childElements(node)) visitHeading(child, depth + 1);
+    };
+    visitHeading(chosen.root, 0);
+    const hint = `${attr(chosen.root, "id") ?? ""} ${attr(chosen.root, "class") ?? ""} ${attr(chosen.root, "aria-label") ?? ""} ${chosen.text}`.toLowerCase();
+    const cookieLike = /(?:cookie|consent|gdpr|datenschutz|privatsph|zustimmung|tracking)/u.test(hint);
+    const label = cookieLike ? "cookies" : heading !== "" ? heading : "dialog";
+    return { label, roots: new Set(dialogRoots), bypass: new Set(roots) };
+  };
+  const openDialog = findOpenDialog();
+  const isInOpenDialog = (el: DocElementLike): boolean => openDialog !== undefined && hasAncestorIn(el, openDialog.roots);
+
+  const hiddenCache = new Map<DocElementLike, boolean>();
+  const isHidden = (el: DocElementLike): boolean => {
+    const cached = hiddenCache.get(el);
+    if (cached !== undefined) return cached;
+    let result = false;
+    const attrs = attrsOf(el);
+    const attrValue = (name: string): string | undefined =>
+      attrs !== undefined ? (attrs.has(name) ? attrs.get(name) ?? "" : undefined) : (hasAttr(el, name) ? (attr(el, name) ?? "") : undefined);
+    if (attrValue("hidden") !== undefined) result = true;
+    if (!result) {
+      const style = attrValue("style");
+      if (style !== undefined && styleHidden(style)) result = true;
+    }
+    if (!result) {
+      const editable = attrValue("contenteditable");
+      if (editable !== undefined && editable.trim().toLowerCase() !== "false") result = true;
+    }
+    if (!result && (attrValue("aria-modal") ?? "").trim().toLowerCase() === "true") result = true;
+    if (!result) {
+      const ariaHidden = (attrValue("aria-hidden") ?? "").trim().toLowerCase() === "true" || attrValue("inert") !== undefined;
+      if (ariaHidden) {
+        const bypassed = openDialog !== undefined && openDialog.bypass.has(el) && !isInOpenDialog(el);
+        if (!bypassed) result = true;
+      }
+    }
+    if (!result) {
+      const prechecked = el as unknown as { hiddenChecked?: boolean; hiddenByStyle?: boolean };
+      if (prechecked.hiddenChecked === true) {
+        if (prechecked.hiddenByStyle === true) result = true;
+      } else {
+        const precomputed = (el as unknown as { hiddenByStyle?: unknown }).hiddenByStyle;
+        if (precomputed === true) result = true;
+        else if (precomputed === false) result = false;
+        else {
+          let hasText = false;
+          for (const node of childNodes(el)) {
+            if (node.nodeType === 3 && (node.textContent ?? "").trim() !== "") {
+              hasText = true;
+              break;
+            }
+          }
+          if (hasText && (documentHasStyles() || hasAttr(el, "style"))) result = computedHidden(el);
+        }
+      }
+    }
+    if (!result && isInOpenDialog(el)) result = true;
     hiddenCache.set(el, result);
     return result;
   };
@@ -572,23 +716,58 @@ export function extractPage(document: DocLike, options: ExtractOptions): Extract
 
   const pickRoot = (): { readonly root: DocElementLike | null; readonly rootIsBody: boolean } => {
     const body = document.body ?? null;
-    const found = queryAll("main, article, [role=main]");
-    const candidates = found ?? all().filter((el) => {
+    if (openDialog !== undefined && body !== null) return { root: body, rootIsBody: true };
+    const lengthCache = new Map<DocElementLike, number>();
+    const contentLength = (el: DocElementLike): number => {
+      const known = lengthCache.get(el);
+      if (known !== undefined) return known;
+      const length = visibleText(el, 5_000).length;
+      lengthCache.set(el, length);
+      return length;
+    };
+    const foundMain = queryAll("main, [role=main]") ?? all().filter((el) => {
       const tag = tagOf(el);
       const role = (attr(el, "role") ?? "").trim().toLowerCase();
-      return tag === "main" || tag === "article" || role === "main";
+      return tag === "main" || role === "main";
     });
-    let best: DocElementLike | undefined;
-    let bestLength = -1;
-    for (const candidate of candidates) {
+    let bestMain: DocElementLike | undefined;
+    let bestMainLength = -1;
+    for (const candidate of foundMain) {
       if (isHidden(candidate)) continue;
-      const length = visibleText(candidate, 5_000).length;
-      if (length > bestLength) {
-        best = candidate;
-        bestLength = length;
+      if (isClutter(candidate, body !== null)) continue;
+      const length = contentLength(candidate);
+      if (length > bestMainLength) {
+        bestMain = candidate;
+        bestMainLength = length;
       }
     }
-    if (best !== undefined && (bestLength > 0 || body === null)) return { root: best, rootIsBody: false };
+    let bestBlock: DocElementLike | undefined;
+    let bestBlockLength = -1;
+    const considerBlock = (el: DocElementLike): void => {
+      const tag = tagOf(el);
+      if (tag === "html" || tag === "body" || SKIP_TAGS.has(tag)) return;
+      if (isHidden(el) || isClutter(el, true)) return;
+      const length = contentLength(el);
+      if (length > bestBlockLength) {
+        bestBlock = el;
+        bestBlockLength = length;
+      }
+    };
+    const childrenOfBody = body === null ? [] : childElements(body);
+    for (const child of childrenOfBody) considerBlock(child);
+    if (bestMain !== undefined) {
+      if (bestBlock !== undefined && bestBlockLength > bestMainLength * 1.5 && !hasAncestorIn(bestBlock, new Set([bestMain]))) {
+        const chosen = bestBlock;
+        return { root: chosen, rootIsBody: tagOf(chosen) !== "article" };
+      }
+      return { root: bestMain, rootIsBody: false };
+    }
+    if (bestBlock !== undefined && bestBlockLength > 0) {
+      const total = body === null ? 0 : visibleText(body, 5_000).length;
+      if (body !== null && total > 0 && bestBlockLength * 2 < total) return { root: body, rootIsBody: true };
+      const chosen = bestBlock;
+      return { root: chosen, rootIsBody: tagOf(chosen) !== "article" };
+    }
     if (body !== null) return { root: body, rootIsBody: true };
     return { root: document.documentElement, rootIsBody: false };
   };
@@ -1359,6 +1538,247 @@ export function extractPage(document: DocLike, options: ExtractOptions): Extract
     textCut = { count: fullText.length - MAX_TEXT, unit: "characters" };
     fullText = fullText.slice(0, MAX_TEXT);
   }
+
+  // ---- List rows: search results, offers and used goods ----
+
+  let list: ExtractedListItem[] = [];
+  let listCut: ExtractionCut | undefined;
+  if (WANT === "list" && root !== null) {
+    const AD_TOKENS = new Set([
+      "ad", "ads", "advert", "advertisement", "ad-slot", "adslot", "ad-container", "ad-banner", "adsbygoogle",
+      "sponsor", "sponsored", "promo", "promotion", "promoted",
+    ]);
+    const FILTER_TOKEN = /(?:^|[-_])(?:filter|filters|facet|facets|sort|sorting|breadcrumb|breadcrumbs|pagination|pager|menu|sidebar)(?:$|[-_])/u;
+    const ROW_TAGS = new Set(["li", "article", "tr", "div", "section", "a", "dt", "dd", "figure"]);
+    const rowAllowed = (el: DocElementLike): boolean => {
+      if (isHidden(el)) return false;
+      const tag = tagOf(el);
+      if (SKIP_TAGS.has(tag)) return false;
+      if (tag === "header" || tag === "footer" || tag === "nav" || tag === "aside" || tag === "menu") return false;
+      if (tag === "tr") {
+        const cells = childElements(el);
+        if (cells.length > 0 && cells.every((cell) => tagOf(cell) === "th")) return false;
+      }
+      const role = (attr(el, "role") ?? "").trim().toLowerCase();
+      if (clutterRoles.has(role)) return false;
+      const hint = `${attr(el, "id") ?? ""} ${attr(el, "class") ?? ""}`.toLowerCase().trim();
+      if (hint !== "") {
+        for (const token of hint.split(/\s+/u)) {
+          if (token === "") continue;
+          if (CLUTTER_TOKENS.has(token) && !AD_TOKENS.has(token)) return false;
+          if (FILTER_TOKEN.test(token)) return false;
+        }
+      }
+      return true;
+    };
+    const shapeOf = (el: DocElementLike): Set<string> => {
+      const set = new Set<string>();
+      set.add(tagOf(el));
+      const visit = (node: DocElementLike, depth: number): void => {
+        if (depth > 2) return;
+        for (const child of childElements(node)) {
+          if (isHidden(child)) continue;
+          const tag = tagOf(child);
+          if (SKIP_TAGS.has(tag) || tag === "img" || tag === "picture") continue;
+          set.add(`${depth}:${tag}`);
+          visit(child, depth + 1);
+        }
+      };
+      visit(el, 0);
+      return set;
+    };
+    const similarShape = (a: ReadonlySet<string>, b: ReadonlySet<string>): boolean => {
+      if (a.size === 0 || b.size === 0) return false;
+      let common = 0;
+      for (const item of a) if (b.has(item)) common += 1;
+      return (common * 2) / (a.size + b.size) >= 0.4;
+    };
+    const urlLike = (value: string): boolean => {
+      const trimmed = value.trim();
+      if (trimmed === "") return true;
+      if (/^(?:https?:\/\/|www\.)/iu.test(trimmed)) return true;
+      return /^[a-z0-9-]+(?:\.[a-z0-9-]+)+\s*[›>»]/iu.test(trimmed);
+    };
+    const hasHeadingIn = (el: DocElementLike): boolean => {
+      let found = false;
+      const visit = (node: DocElementLike, depth: number): void => {
+        if (found || depth > 6) return;
+        for (const child of childElements(node)) {
+          if (isHidden(child) || SKIP_TAGS.has(tagOf(child))) continue;
+          if (/^h[1-6]$/u.test(tagOf(child))) {
+            found = true;
+            return;
+          }
+          visit(child, depth + 1);
+        }
+      };
+      visit(el, 0);
+      return found;
+    };
+    const candidates: { readonly rows: DocElementLike[]; readonly score: number }[] = [];
+    const considerParent = (parent: DocElementLike): void => {
+      const direct = childElements(parent).filter((child) => rowAllowed(child));
+      const groups = new Map<string, DocElementLike[]>();
+      for (const child of direct) {
+        const tag = tagOf(child);
+        if (!ROW_TAGS.has(tag) && !tag.includes("-")) continue;
+        const role = (attr(child, "role") ?? "").trim().toLowerCase();
+        const key = `${tag}${role === "listitem" ? "#listitem" : ""}`;
+        const current = groups.get(key);
+        if (current === undefined) groups.set(key, [child]);
+        else current.push(child);
+      }
+      for (const [key, group] of groups) {
+        if (group.length < 3) continue;
+        const tag = key.split("#")[0] ?? "";
+        const semantic = tag === "li" || tag === "article" || tag === "tr" || key.endsWith("#listitem");
+        let linked = 0;
+        let textTotal = 0;
+        let linkTotal = 0;
+        for (const row of group) {
+          textTotal += visibleText(row, 5_000).length;
+          let rowLinks = 0;
+          const countLinks = (node: DocElementLike): void => {
+            if (isHidden(node) || SKIP_TAGS.has(tagOf(node))) return;
+            if (tagOf(node) === "a" && cleanLink(attr(node, "href"), base) !== undefined) rowLinks += 1;
+            for (const child of childElements(node)) countLinks(child);
+          };
+          countLinks(row);
+          if (rowLinks > 0) linked += 1;
+          linkTotal += rowLinks;
+        }
+        if (!semantic && linked < Math.max(1, Math.floor(group.length * 0.6))) continue;
+        if (tag === "a" && linked < group.length) continue;
+        if (textTotal < group.length * 2) continue;
+        if (semantic && linked === 0) {
+          if (tag !== "tr") {
+            const headingRows = group.filter((row) => hasHeadingIn(row)).length;
+            if (headingRows * 2 < group.length) continue;
+          }
+          if (textTotal < 30) continue;
+        }
+        const shapes = group.map(shapeOf);
+        const seed = shapes[0];
+        let sameShape = 0;
+        if (seed !== undefined) {
+          for (const shape of shapes) if (similarShape(seed, shape)) sameShape += 1;
+        }
+        if (sameShape < 3) continue;
+        candidates.push({ rows: group, score: textTotal + linkTotal * 25 + group.length });
+      }
+    };
+    const walkForLists = (el: DocElementLike, depth: number): void => {
+      if (depth > 60 || isHidden(el)) return;
+      const tag = tagOf(el);
+      if (SKIP_TAGS.has(tag)) return;
+      if (el !== root && isClutter(el, rootIsBody)) return;
+      considerParent(el);
+      for (const child of childElements(el)) walkForLists(child, depth + 1);
+    };
+    walkForLists(root, 0);
+    let bestCandidate: { readonly rows: DocElementLike[]; readonly score: number } | undefined;
+    for (const candidate of candidates) {
+      if (bestCandidate === undefined || candidate.score > bestCandidate.score) bestCandidate = candidate;
+    }
+    if (bestCandidate !== undefined) {
+      const rowsOut: ExtractedListItem[] = [];
+      for (const row of bestCandidate.rows) {
+        const full = clean(visibleText(row, 10_000));
+        const linksIn: { readonly address: string; readonly label: string; readonly aria: string }[] = [];
+        const headings: string[] = [];
+        const alts: string[] = [];
+        const collect = (node: DocElementLike): void => {
+          if (isHidden(node)) return;
+          const tag = tagOf(node);
+          if (SKIP_TAGS.has(tag)) return;
+          if (/^h[1-6]$/u.test(tag)) {
+            const text = clean(plainText(node));
+            if (text !== "") headings.push(text);
+          }
+          if (tag === "img") {
+            const alt = clean(attr(node, "alt") ?? "");
+            if (alt !== "") alts.push(alt);
+          }
+          const role = (attr(node, "role") ?? "").trim().toLowerCase();
+          if (tag === "a" || role === "link") {
+            const address = cleanLink(attr(node, "href"), base);
+            if (address !== undefined) {
+              linksIn.push({
+                address,
+                label: clean(plainText(node)),
+                aria: clean(attr(node, "aria-label") ?? attr(node, "title") ?? ""),
+              });
+            }
+          }
+          for (const child of childElements(node)) collect(child);
+        };
+        collect(row);
+        const norm = (value: string): string => value.toLowerCase().replace(/\s+/gu, " ").trim();
+        let name = "";
+        for (const heading of headings) {
+          if (!urlLike(heading)) {
+            name = heading;
+            break;
+          }
+        }
+        if (name === "") {
+          let bestLabel = "";
+          for (const link of linksIn) {
+            if (!urlLike(link.label) && link.label.length > bestLabel.length) bestLabel = link.label;
+          }
+          if (bestLabel !== "") name = bestLabel;
+        }
+        if (name === "") {
+          for (const link of linksIn) {
+            if (link.aria !== "" && !urlLike(link.aria) && link.aria.length > name.length) name = link.aria;
+          }
+        }
+        if (name === "") {
+          if (full !== "") name = full.slice(0, 120);
+          else if (alts.length > 0) name = alts[0] ?? "";
+        }
+        name = cleanLimit(name, 200);
+        if (name === "") continue;
+        const nameNorm = norm(name);
+        let mainLink: { readonly address: string; readonly label: string; readonly aria: string } | undefined;
+        for (const link of linksIn) {
+          const label = norm(link.label);
+          if (label === "" || urlLike(link.label)) continue;
+          if (label === nameNorm || label.includes(nameNorm) || nameNorm.includes(label)) {
+            if (mainLink === undefined || link.label.length > mainLink.label.length) mainLink = link;
+          }
+        }
+        if (mainLink === undefined) {
+          for (const link of linksIn) {
+            if (!urlLike(link.label) && (mainLink === undefined || link.label.length > mainLink.label.length)) mainLink = link;
+          }
+        }
+        if (mainLink === undefined && linksIn.length > 0) mainLink = linksIn[0];
+        const address = mainLink?.address;
+        let rest = full;
+        const escaped = name.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+        rest = rest.replace(new RegExp(escaped, "giu"), " ");
+        rest = clean(rest).replace(/^[\s|,;:·•\-–—]+/u, "").replace(/[\s|,;:·•\-–—]+$/u, "");
+        rest = cleanLimit(rest, MAX_LIST_TEXT);
+        const ad = /(?:^|[^a-zäöüß])(?:sponsored|anzeige|gesponsert|advertisement|promoted|ad)(?:[^a-zäöüß]|$)/iu.test(`${full} ${name}`);
+        rowsOut.push({
+          name,
+          ...(address === undefined ? {} : { address }),
+          ...(rest === "" ? {} : { text: rest }),
+          ...(ad ? { ad: true } : {}),
+        });
+      }
+      if (rowsOut.length >= 3) {
+        if (rowsOut.length > MAX_LIST_ITEMS) {
+          listCut = { count: rowsOut.length - MAX_LIST_ITEMS, unit: "rows" };
+          list = rowsOut.slice(0, MAX_LIST_ITEMS);
+        } else {
+          list = rowsOut;
+        }
+      }
+    }
+  }
+
   if (WANT === "find") {
     const terms = FIND.split(/[\s,;]+/u).map((term) => term.toLowerCase()).filter((term) => term !== "");
     if (terms.length > 0 && fullText !== "") {
@@ -1394,7 +1814,16 @@ export function extractPage(document: DocLike, options: ExtractOptions): Extract
     }
   }
 
-  const cut = WANT === "links" ? linksCut : WANT === "find" ? findCut : WANT === "product" ? productCut : textCut;
+  const cut =
+    WANT === "links"
+      ? linksCut
+      : WANT === "find"
+        ? findCut
+        : WANT === "product"
+          ? productCut
+          : WANT === "list"
+            ? (listCut ?? (list.length === 0 ? textCut : undefined))
+            : textCut;
   const baseResult = {
     address: displayAddress,
     title,
@@ -1402,12 +1831,14 @@ export function extractPage(document: DocLike, options: ExtractOptions): Extract
     ...(published === undefined ? {} : { published }),
     ...(changed === undefined ? {} : { changed }),
     ...(challenge === undefined ? {} : { challenge }),
+    ...(openDialog === undefined ? {} : { dialog: openDialog.label }),
     ...(cut === undefined ? {} : { cut }),
   };
   if (WANT === "product") {
     return { ...baseResult, products, ...(seenPrices === undefined ? {} : { seenPrices }) };
   }
   if (WANT === "links") return { ...baseResult, links };
+  if (WANT === "list") return { ...baseResult, list, ...(list.length === 0 ? { text: fullText } : {}) };
   if (WANT === "find") return { ...baseResult, matches };
   return { ...baseResult, text: fullText };
 }

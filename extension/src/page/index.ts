@@ -51,7 +51,7 @@ const parseAsk = (raw: unknown): PageAsk | undefined => {
     case "extract": {
       const what = raw["what"];
       const find = raw["find"];
-      if (what !== undefined && what !== "text" && what !== "product" && what !== "links" && what !== "find") return undefined;
+      if (what !== undefined && what !== "text" && what !== "product" && what !== "links" && what !== "list" && what !== "find") return undefined;
       if (find !== undefined && typeof find !== "string") return undefined;
       return {
         do: "extract",
@@ -256,16 +256,9 @@ function snapshotDocument(): DocLike {
         writable.childNodes.push(makeElement(child as Element, plain));
       }
     }
-    let hidden =
-      attrs.has("hidden") ||
-      attrs.has("inert") ||
-      (attrs.get("aria-hidden") ?? "").trim().toLowerCase() === "true" ||
-      (attrs.get("aria-modal") ?? "").trim().toLowerCase() === "true" ||
-      styleHides(attrs.get("style"));
-    if (!hidden) {
-      const editable = attrs.get("contenteditable");
-      if (editable !== undefined && editable.trim().toLowerCase() !== "false") hidden = true;
-    }
+    // Only CSS and layout hide here. aria-hidden, inert and editable are left for the extractor,
+    // so it can still read the page behind an open dialog.
+    let hidden = attrs.has("hidden") || styleHides(attrs.get("style"));
     if (!hidden && (hasStyles || attrs.has("style"))) hidden = hiddenByStyle(el, attrs, directText);
     writable.hiddenByStyle = hidden;
     return plain;
@@ -470,7 +463,23 @@ export function installPage(): void {
     }
   };
 
-  const readyInfo = (what: ReadWhat): { readonly state: string; readonly amount: number; readonly loadingLike: boolean; readonly product: boolean; readonly quiet: number } => {
+  const readyCount = (what: ReadWhat): number => {
+    if (what !== "list" && what !== "links" && what !== "product") return 0;
+    try {
+      const root = document.body;
+      if (root === null) return 0;
+      const links = root.querySelectorAll("a[href]").length;
+      if (what === "links") return links;
+      const items = root.querySelectorAll("li, article, [role=listitem], tr, [itemprop=price], [itemprop=offers], [itemtype*='Product' i]").length;
+      return links + items;
+    } catch {
+      return 0;
+    }
+  };
+
+  const readyInfo = (
+    what: ReadWhat,
+  ): { readonly state: string; readonly amount: number; readonly loadingLike: boolean; readonly product: boolean; readonly quiet: number; readonly count: number } => {
     const body = document.body;
     const main = document.querySelector("main, article, [role=main]");
     let text = "";
@@ -486,30 +495,37 @@ export function installPage(): void {
       loadingLike: text.length < 80 && /^(?:loading|please wait|just a moment|redirecting|one moment|checking your browser)\b/iu.test(text),
       product: what === "product" && productDataThere(),
       quiet: main === null ? -1 : performance.now() - lastMainChange,
+      count: readyCount(what),
     };
   };
 
   const waitForMainContent = (what: ReadWhat, timeoutMs: number): Promise<void> =>
     new Promise((resolve) => {
       const start = performance.now();
+      const slow = what === "list" || what === "links" || what === "product";
       let interactiveAt: number | undefined;
       let lastAmount: number | undefined;
       let stableSince = 0;
+      let lastCount: number | undefined;
+      let countSince = 0;
       const tick = (): void => {
         const now = performance.now();
         const info = readyInfo(what);
-        if (info.product) {
-          resolve();
-          return;
-        }
         if (info.state === "interactive" || info.state === "complete") {
           interactiveAt ??= now;
           if (info.amount > 0 && !info.loadingLike) {
-            if (info.quiet >= 150) {
+            if (slow) {
+              if (lastCount === undefined || info.count !== lastCount) {
+                lastCount = info.count;
+                countSince = now;
+              } else if (now - countSince >= 500) {
+                resolve();
+                return;
+              }
+            } else if (info.quiet >= 150) {
               resolve();
               return;
-            }
-            if (lastAmount === undefined || info.amount !== lastAmount) {
+            } else if (lastAmount === undefined || info.amount !== lastAmount) {
               lastAmount = info.amount;
               stableSince = now;
             } else if (now - stableSince >= 150) {
@@ -519,6 +535,7 @@ export function installPage(): void {
           } else {
             lastAmount = undefined;
             stableSince = 0;
+            lastCount = undefined;
           }
           if (now - interactiveAt >= 3_000) {
             resolve();

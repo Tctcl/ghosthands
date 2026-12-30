@@ -663,10 +663,13 @@ export class BrowserSession implements Session {
 
   private async waitContentReady(frame: FrameInfo, signal: AbortSignal, what: ReadWhat): Promise<ReadyState | undefined> {
     const start = Date.now();
+    const slow = what === "list" || what === "links" || what === "product";
     let last: ReadyState | undefined;
     let interactiveAt: number | undefined;
     let lastAmount: number | undefined;
     let stableSince = 0;
+    let lastCount: number | undefined;
+    let countSince = 0;
     let watching = false;
     while (this.connected() && !signal.aborted && Date.now() - start < LOAD_MS) {
       if (this.dialog !== undefined) return last;
@@ -685,13 +688,20 @@ export class BrowserSession implements Session {
       const ready = await this.readyInFrame(frame, what);
       if (ready !== undefined) {
         last = ready;
-        if (ready.product) return ready;
         const now = Date.now();
         if (ready.state === "interactive" || ready.state === "complete") {
           interactiveAt ??= now;
           if (ready.amount > 0 && !ready.loadingLike) {
-            if (ready.quiet >= 150) return ready;
-            if (lastAmount === undefined || ready.amount !== lastAmount) {
+            if (slow) {
+              if (lastCount === undefined || ready.count !== lastCount) {
+                lastCount = ready.count;
+                countSince = now;
+              } else if (now - countSince >= 500) {
+                return ready;
+              }
+            } else if (ready.quiet >= 150) {
+              return ready;
+            } else if (lastAmount === undefined || ready.amount !== lastAmount) {
               lastAmount = ready.amount;
               stableSince = now;
             } else if (now - stableSince >= 150) {
@@ -700,6 +710,7 @@ export class BrowserSession implements Session {
           } else {
             lastAmount = undefined;
             stableSince = 0;
+            lastCount = undefined;
           }
           if (now - interactiveAt >= 3_000) return ready;
         }

@@ -1,11 +1,21 @@
 /** What the agent wants from a page in browser_read. */
-export type ReadWhat = "text" | "product" | "links" | "find";
+export type ReadWhat = "text" | "product" | "links" | "list" | "find";
 
 /** Limits and results shared by the page script, the browser driver and the MCP tool. */
 
 export interface ExtractionCut {
   readonly count: number;
-  readonly unit: "characters" | "links" | "offers" | "matches";
+  readonly unit: "characters" | "links" | "rows" | "offers" | "matches";
+}
+
+/** One row of a list of search results, offers or used goods. */
+export interface ExtractedListItem {
+  readonly name: string;
+  readonly address?: string | undefined;
+  /** The rest of the row's visible text, without the name. */
+  readonly text?: string | undefined;
+  /** Sponsored or advertised row. */
+  readonly ad?: boolean | undefined;
 }
 
 export interface ExtractedProduct {
@@ -40,11 +50,14 @@ export interface ExtractedPage {
   readonly published?: string | undefined;
   readonly changed?: string | undefined;
   readonly challenge?: ExtractedChallenge | undefined;
+  /** A cookie or consent dialog hides the page behind it. Say what it is; never answer it. */
+  readonly dialog?: string | undefined;
   readonly text?: string | undefined;
   readonly products?: readonly ExtractedProduct[] | undefined;
   /** Visible lines around prices, never used to fill product fields. */
   readonly seenPrices?: readonly string[] | undefined;
   readonly links?: readonly ExtractedLink[] | undefined;
+  readonly list?: readonly ExtractedListItem[] | undefined;
   readonly matches?: readonly string[] | undefined;
   readonly cut?: ExtractionCut | undefined;
 }
@@ -59,10 +72,12 @@ export interface ReadPage {
   readonly published?: string | undefined;
   readonly changed?: string | undefined;
   readonly challenge?: ExtractedChallenge | undefined;
+  readonly dialog?: string | undefined;
   readonly text?: string | undefined;
   readonly products?: readonly ExtractedProduct[] | undefined;
   readonly seenPrices?: readonly string[] | undefined;
   readonly links?: readonly ExtractedLink[] | undefined;
+  readonly list?: readonly ExtractedListItem[] | undefined;
   readonly matches?: readonly string[] | undefined;
   readonly cut?: ExtractionCut | undefined;
   readonly readAt: string;

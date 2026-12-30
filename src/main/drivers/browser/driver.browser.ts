@@ -550,6 +550,48 @@ describe("the managed browser", () => {
     expect(scopes).toContain(`localhost:${port}`);
   });
 
+  it("reads lists, waits for results in waves and reads the page behind a consent dialog", async () => {
+    const list = await host.read(ANNA, TAB, { addresses: [page("/list")], what: "list" });
+    expect(list.ok).toBe(true);
+    if (!list.ok) return;
+    expect(list.pages[0]?.list?.map((row) => row.name)).toEqual(["Halo Lamp", "Glow Lamp", "Pocket Lamp", "Floor Lamp", "Pendant Lamp"]);
+    expect(list.pages[0]?.list?.[0]?.address).toBe(page("/item/1"));
+    expect(list.pages[0]?.list?.[0]?.text).toContain("49,95 €");
+    expect(list.pages[0]?.list?.[1]?.ad).toBe(true);
+    expect(list.pages[0]?.list?.[1]?.name).not.toContain("ALT-SECRET");
+    expect(list.pages[0]?.list?.[4]?.address).toBeUndefined();
+
+    const waves = await host.read(ANNA, TAB, { addresses: [page("/waves")], what: "list" });
+    expect(waves.ok).toBe(true);
+    if (!waves.ok) return;
+    expect(waves.pages[0]?.list?.map((row) => row.name)).toEqual(Array.from({ length: 10 }, (_, index) => `Result ${index + 1}`));
+
+    const links = await host.read(ANNA, TAB, { addresses: [page("/waves")], what: "links" });
+    expect(links.ok).toBe(true);
+    if (!links.ok) return;
+    expect(links.pages[0]?.links?.map((link) => link.name)).toEqual(Array.from({ length: 10 }, (_, index) => `Result ${index + 1}`));
+
+    const product = await host.read(ANNA, TAB, { addresses: [page("/waves-product")], what: "product" });
+    expect(product.ok).toBe(true);
+    if (!product.ok) return;
+    expect(product.pages[0]?.products?.map((row) => row.price)).toEqual(["19.90", "21.00", "22.50"]);
+
+    const consent = await host.read(ANNA, TAB, { addresses: [page("/consent")], what: "text" });
+    expect(consent.ok).toBe(true);
+    if (!consent.ok) return;
+    expect(consent.pages[0]?.dialog).toBe("cookies");
+    expect(consent.pages[0]?.text).toContain("Halo lamp from 99,95 €");
+    for (const secret of ["DIALOG-SECRET-TEXT", "CSS-HIDDEN-CLASS-SECRET", "CSS-HIDDEN-INLINE-SECRET", "HIDDEN-ATTR-SECRET"]) {
+      expect(consent.pages[0]?.text).not.toContain(secret);
+    }
+
+    const consentList = await host.read(ANNA, TAB, { addresses: [page("/consent")], what: "list" });
+    expect(consentList.ok).toBe(true);
+    if (!consentList.ok) return;
+    expect(consentList.pages[0]?.dialog).toBe("cookies");
+    expect(consentList.pages[0]?.list?.map((row) => row.name)).toEqual(["Halo Lamp", "Pocket Lamp", "Floor Lamp"]);
+  });
+
   it("waits for the document to arrive completely, then reads the settled main text", async () => {
     const pieces = await host.read(ANNA, TAB, { addresses: [page("/pieces")], what: "text" });
     expect(pieces.ok).toBe(true);

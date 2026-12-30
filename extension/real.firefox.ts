@@ -231,6 +231,43 @@ describe.skipIf(FIREFOX === undefined)("the extension in Firefox", () => {
     await until(() => handed().length === 0);
   }, 40_000);
 
+  it("reads lists, waits for results in waves and reads the page behind a consent dialog", async () => {
+    driver.choose("browser-1", { own: "firefox", handed: false });
+    const session = await driver.open("browser-1", "start");
+    const read = session.read;
+    expect(read).toBeDefined();
+    if (read === undefined) return;
+    const list = await read.call(session, { addresses: [page("/list")], what: "list", onStep: async () => undefined }, signal);
+    expect(list.pages[0]?.list?.map((row) => row.name)).toEqual(["Halo Lamp", "Glow Lamp", "Pocket Lamp", "Floor Lamp", "Pendant Lamp"]);
+    expect(list.pages[0]?.list?.[0]?.address).toBe(page("/item/1"));
+    expect(list.pages[0]?.list?.[0]?.text).toContain("49,95 €");
+    expect(list.pages[0]?.list?.[1]?.ad).toBe(true);
+    expect(list.pages[0]?.list?.[1]?.name).not.toContain("ALT-SECRET");
+    expect(list.pages[0]?.list?.[4]?.address).toBeUndefined();
+
+    const waves = await read.call(session, { addresses: [page("/waves")], what: "list", onStep: async () => undefined }, signal);
+    expect(waves.pages[0]?.list?.map((row) => row.name)).toEqual(Array.from({ length: 10 }, (_, index) => `Result ${index + 1}`));
+
+    const links = await read.call(session, { addresses: [page("/waves")], what: "links", onStep: async () => undefined }, signal);
+    expect(links.pages[0]?.links?.map((link) => link.name)).toEqual(Array.from({ length: 10 }, (_, index) => `Result ${index + 1}`));
+
+    const product = await read.call(session, { addresses: [page("/waves-product")], what: "product", onStep: async () => undefined }, signal);
+    expect(product.pages[0]?.products?.map((row) => row.price)).toEqual(["19.90", "21.00", "22.50"]);
+
+    const consent = await read.call(session, { addresses: [page("/consent")], what: "text", onStep: async () => undefined }, signal);
+    expect(consent.pages[0]?.dialog).toBe("cookies");
+    expect(consent.pages[0]?.text).toContain("Halo lamp from 99,95 €");
+    for (const secret of ["DIALOG-SECRET-TEXT", "CSS-HIDDEN-CLASS-SECRET", "CSS-HIDDEN-INLINE-SECRET", "HIDDEN-ATTR-SECRET"]) {
+      expect(consent.pages[0]?.text).not.toContain(secret);
+    }
+
+    const consentList = await read.call(session, { addresses: [page("/consent")], what: "list", onStep: async () => undefined }, signal);
+    expect(consentList.pages[0]?.dialog).toBe("cookies");
+    expect(consentList.pages[0]?.list?.map((row) => row.name)).toEqual(["Halo Lamp", "Pocket Lamp", "Floor Lamp"]);
+    await session.close();
+    await until(() => handed().length === 0);
+  }, 60_000);
+
   it("waits for the document, script-drawn content and hidden styles, and reads /big quickly", async () => {
     driver.choose("browser-1", { own: "firefox", handed: false });
     const session = await driver.open("browser-1", "start");
