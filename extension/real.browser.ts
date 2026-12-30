@@ -14,6 +14,8 @@ import { OwnBrowsers } from "../src/main/extension/own-browsers.js";
 import { ExtensionPairing } from "../src/main/extension/pairing.js";
 
 /** The real extension in a real Chrome with an empty profile, against the app's own side of the link. */
+/** A busy computer needs longer than the usual second for a tab to load. */
+const until = <T>(check: () => T | Promise<T>, timeout = 10_000) => vi.waitUntil(check, timeout);
 const folder = mkdtempSync(join(tmpdir(), "ghosthands-extension-test-"));
 const chrome = spawn(
   path,
@@ -39,7 +41,7 @@ async function userTab(place: string): Promise<{ readonly tab: number; readonly 
   const { targetId } = await pipe.send<{ targetId: string }>("Target.createTarget", { url: address });
   const { sessionId } = await pipe.send<{ sessionId: string }>("Target.attachToTarget", { targetId, flatten: true });
   const find = `chrome.tabs.query({}).then((tabs) => tabs.find((tab) => tab.status === 'complete' && tab.url === ${JSON.stringify(address)})?.id)`;
-  const tab = await vi.waitUntil(async () => (await pipe.send<{ result: { value?: number } }>("Runtime.evaluate", { expression: find, awaitPromise: true, returnByValue: true }, popup)).result.value);
+  const tab = await until(async () => (await pipe.send<{ result: { value?: number } }>("Runtime.evaluate", { expression: find, awaitPromise: true, returnByValue: true }, popup)).result.value);
   return { tab, session: sessionId };
 }
 const { signal } = new AbortController();
@@ -53,10 +55,10 @@ beforeAll(async () => {
   const { id } = await pipe.send<{ id: string }>("Extensions.loadUnpacked", { path: join(import.meta.dirname, "dist", "chrome") });
   const { targetId } = await pipe.send<{ targetId: string }>("Target.createTarget", { url: `chrome-extension://${id}/popup.html` });
   popup = (await pipe.send<{ sessionId: string }>("Target.attachToTarget", { targetId, flatten: true })).sessionId;
-  await vi.waitUntil(async () => (await ask({ ghosthandsPopup: "get" }).catch(() => undefined)) !== undefined);
+  await until(async () => (await ask({ ghosthandsPopup: "get" }).catch(() => undefined)) !== undefined);
   await ask({ ghosthandsPopup: "setPort", port: served.port });
   await ask({ ghosthandsPopup: "pair", code: pairing.newCode().code.toLowerCase() });
-  await vi.waitUntil(() => served.link.list().length === 1, 10_000);
+  await until(() => served.link.list().length === 1, 10_000);
   const own = new OwnBrowsers(() => served.link.list());
   driver = new BrowserDriver((start) => {
     if (start === undefined || !("own" in start)) throw new Error("Only the user's own browser here.");
@@ -76,7 +78,7 @@ it("works in a tab the user hands over, sees no other, and gives it back", async
   const { tab } = await userTab(page("/form"));
   expect(served.link.list()[0]?.tabs).toEqual([]);
   expect(await ask({ ghosthandsPopup: "handOver", tabId: tab })).not.toHaveProperty("error");
-  await vi.waitUntil(() => served.link.list()[0]?.tabs.length === 1);
+  await until(() => served.link.list()[0]?.tabs.length === 1);
   await expect(served.link.list()[0]?.ask({ kind: "cdp", tab: secret.tab, method: "Page.getFrameTree", params: {} })).rejects.toThrow("isn't handed over");
   await expect(served.link.list()[0]?.ask({ kind: "cdp", tab, method: "Network.getCookies", params: {} })).rejects.toThrow("not allowed");
   driver.choose("browser-1", { own: "chrome", handed: true });
@@ -87,17 +89,17 @@ it("works in a tab the user hands over, sees no other, and gives it back", async
   expect(result.steps.map(({ outcome }) => outcome)).toEqual(["done", "done"]);
   expect((await session.observe({}, signal)).text).toContain("terms true");
   await session.close();
-  await vi.waitUntil(() => served.link.list()[0]?.tabs.length === 0);
+  await until(() => served.link.list()[0]?.tabs.length === 0);
   expect((await pipe.send<{ targetInfos: { url: string }[] }>("Target.getTargets")).targetInfos.some(({ url }) => url.startsWith(page("/form")))).toBe(true);
 });
 
 it("uses a frame of another website in the page", async () => {
   const { tab } = await userTab(page("/shop/1"));
   await ask({ ghosthandsPopup: "handOver", tabId: tab });
-  await vi.waitUntil(() => served.link.list()[0]?.tabs.length === 1);
+  await until(() => served.link.list()[0]?.tabs.length === 1);
   driver.choose("browser-1", { own: "chrome", handed: true });
   const session = await driver.open("browser-1", "start");
-  const seen = await vi.waitUntil(async () => {
+  const seen = await until(async () => {
     const now = await session.observe({ all: true }, signal);
     return now.elements.some(({ name }) => name === "In frame") ? now : undefined;
   }, 5_000);
@@ -110,7 +112,7 @@ it("uses a frame of another website in the page", async () => {
 it("tells the user's own clicks from the agent's, and ends when they take the tab back", async () => {
   const { tab, session: raw } = await userTab(page("/form"));
   await ask({ ghosthandsPopup: "handOver", tabId: tab });
-  await vi.waitUntil(() => served.link.list()[0]?.tabs.length === 1);
+  await until(() => served.link.list()[0]?.tabs.length === 1);
   const users: number[] = [];
   served.link.list()[0]?.onEvent((event) => void (event.kind === "user" && users.push(event.tab)));
   driver.choose("browser-1", { own: "chrome", handed: true });
@@ -120,9 +122,9 @@ it("tells the user's own clicks from the agent's, and ends when they take the ta
   await new Promise((resolve) => void setTimeout(resolve, 400));
   expect(users).toEqual([]);
   for (const type of ["mousePressed", "mouseReleased"]) await pipe.send("Input.dispatchMouseEvent", { type, x: 300, y: 300, button: "left", clickCount: 1 }, raw);
-  await vi.waitUntil(() => users.length > 0);
+  await until(() => users.length > 0);
   await ask({ ghosthandsPopup: "takeBack", tabId: tab });
-  await vi.waitUntil(() => !session.connected());
+  await until(() => !session.connected());
   expect(served.link.list()[0]?.tabs).toEqual([]);
 });
 
@@ -133,5 +135,5 @@ it("opens a tab of its own and closes it again", async () => {
   expect(result.steps[0]?.outcome).toBe("done");
   expect(result.observation?.text).toContain("nothing yet");
   await session.close();
-  await vi.waitUntil(() => served.link.list()[0]?.tabs.length === 0);
+  await until(() => served.link.list()[0]?.tabs.length === 0);
 });

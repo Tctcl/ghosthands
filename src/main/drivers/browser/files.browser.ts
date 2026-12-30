@@ -3,7 +3,7 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import type { Action, ActResult, Observation } from "../contract.js";
 import { BrowserDriver } from "./driver.js";
 import { launchBrowser } from "./launch.js";
@@ -52,13 +52,25 @@ async function act(...actions: readonly Action[]): Promise<ActResult> {
 }
 const ref = (name: string): number => now.elements.find((element) => element.name.startsWith(name) && element.role !== "StaticText")?.ref ?? 0;
 
+/** What the agent hears when the file is there. On a busy computer that can be after the answer to the click. */
+async function downloaded(): Promise<string> {
+  const heard: string[] = [JSON.stringify(now.events)];
+  for (let tries = 0; tries < 50 && heard.at(-1)?.includes("Still downloading") === true; tries += 1) {
+    await new Promise((resolve) => void setTimeout(resolve, 200));
+    now = await tabs.observe({});
+    if ((now.events ?? []).length > 0) heard.push(JSON.stringify(now.events));
+  }
+  return heard.join("\n");
+}
+
 it("saves a download, says where, and never replaces a file", async () => {
   await act({ do: "click", element: ref("Notes") });
-  expect(JSON.stringify(now.events)).toContain("notes.txt");
+  expect(await downloaded()).toMatch(/Downloaded to .*notes\.txt/u);
   expect(readFileSync(join(saved, "notes.txt"), "utf8")).toBe("some notes");
   writeFileSync(join(saved, "notes.txt"), "mine");
   now = await tabs.observe({});
   await act({ do: "click", element: ref("Notes") });
+  expect(await downloaded()).toContain("Downloaded to");
   expect(readFileSync(join(saved, "notes.txt"), "utf8")).toBe("mine");
   expect(existsSync(join(saved, "notes (2).txt"))).toBe(true);
 });
@@ -66,11 +78,14 @@ it("saves a download, says where, and never replaces a file", async () => {
 it("leaves nothing behind when it closes", async () => {
   await driver.open("browser-2", "start").then((other) => other.close());
   // Only the browser that is still open has a profile and a place for its files.
+  // Windows can hold its files for a few seconds after it ended, and deleting is tried again meanwhile.
+  await vi.waitUntil(() => readdirSync(profiles).length === 2, 20_000);
   expect(readdirSync(profiles)).toHaveLength(2);
 });
 
 it("keeps a file with an odd name in its folder", async () => {
   await act({ do: "click", element: ref("Odd name") });
+  expect(await downloaded()).toContain("Downloaded to");
   const names = readdirSync(saved);
   expect(names.some((name) => name.includes("con"))).toBe(true);
   expect(readdirSync(folder).toSorted()).toEqual(["Downloads", "a.txt", "b.txt", "profiles"]);

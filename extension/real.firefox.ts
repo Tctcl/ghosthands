@@ -14,6 +14,8 @@ import { OwnBrowsers } from "../src/main/extension/own-browsers.js";
 import { ExtensionPairing } from "../src/main/extension/pairing.js";
 
 /** The real extension in a real Firefox with an empty profile, against the app's own side of the link. */
+/** A busy computer needs longer than the usual second for a tab to load. */
+const until = <T>(check: () => T | Promise<T>, timeout = 10_000) => vi.waitUntil(check, timeout);
 const FIREFOX = ["C:/Program Files/Mozilla Firefox/firefox.exe", "/Applications/Firefox.app/Contents/MacOS/firefox", "/usr/bin/firefox"].find((place) => existsSync(place));
 const PREFS = {
   "browser.shell.checkDefaultBrowser": false,
@@ -83,7 +85,7 @@ describe.skipIf(FIREFOX === undefined)("the extension in Firefox", () => {
     await bidi("browsingContext.navigate", { context, url: address, wait: "complete" });
     const tab = await inPopup<number>({ address });
     expect(await ask({ ghosthandsPopup: "handOver", tabId: tab })).not.toHaveProperty("error");
-    await vi.waitUntil(() => handed().length === 1);
+    await until(() => handed().length === 1);
     return { tab, context };
   }
 
@@ -96,7 +98,7 @@ describe.skipIf(FIREFOX === undefined)("the extension in Firefox", () => {
     writeFileSync(join(profile, "user.js"), Object.entries(PREFS).map(([name, value]) => `user_pref(${JSON.stringify(name)}, ${JSON.stringify(value)});`).join("\n"));
     firefox = spawn(FIREFOX ?? "", ["-profile", profile, "-no-remote", "--headless", "--remote-debugging-port=0"], { stdio: "ignore", windowsHide: true });
     const info = join(profile, "WebDriverBiDiServer.json");
-    const port = await vi.waitUntil(() => (existsSync(info) ? (JSON.parse(readFileSync(info, "utf8") || "{}") as { ws_port?: number }).ws_port : undefined), 30_000);
+    const port = await until(() => (existsSync(info) ? (JSON.parse(readFileSync(info, "utf8") || "{}") as { ws_port?: number }).ws_port : undefined), 30_000);
     socket = new WebSocket(`ws://127.0.0.1:${port}/session`);
     await new Promise((resolve) => void socket.once("open", resolve));
     await bidi("session.new", { capabilities: {} });
@@ -110,7 +112,7 @@ describe.skipIf(FIREFOX === undefined)("the extension in Firefox", () => {
     popup = await connected;
     await ask({ ghosthandsPopup: "setPort", port: served.port });
     await ask({ ghosthandsPopup: "pair", code: pairing.newCode().code });
-    await vi.waitUntil(() => served.link.list().length === 1, 15_000);
+    await until(() => served.link.list().length === 1, 15_000);
     const own = new OwnBrowsers(() => served.link.list());
     driver = new BrowserDriver((start) => {
       if (start === undefined || !("own" in start)) throw new Error("Only the user's own browser here.");
@@ -142,7 +144,7 @@ describe.skipIf(FIREFOX === undefined)("the extension in Firefox", () => {
     const { picture } = await session.observe({ picture: true }, signal);
     expect(Buffer.from(picture?.data ?? []).subarray(0, 2).toString("hex")).toBe("ffd8");
     await session.close();
-    await vi.waitUntil(() => handed().length === 0);
+    await until(() => handed().length === 0);
   });
 
   it("opens a tab, goes to an address and back, and refuses a number of the page before", async () => {
@@ -159,7 +161,7 @@ describe.skipIf(FIREFOX === undefined)("the extension in Firefox", () => {
     // A password is never handed over.
     expect(next.observation?.text).not.toContain("hunter2");
     await session.close();
-    await vi.waitUntil(() => handed().length === 0);
+    await until(() => handed().length === 0);
   });
 
   it("ends when the user takes the tab back or closes it", async () => {
@@ -168,7 +170,7 @@ describe.skipIf(FIREFOX === undefined)("the extension in Firefox", () => {
     const session = await driver.open("browser-1", "start");
     await session.observe({}, signal);
     await bidi("browsingContext.close", { context });
-    await vi.waitUntil(() => !session.connected());
+    await until(() => !session.connected());
     await expect(session.observe({}, signal)).rejects.toThrow("handed over");
   });
 });
