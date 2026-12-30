@@ -465,7 +465,7 @@ export class Browsers {
     const session = this.agents.get(agent.id);
     if (session === undefined) return;
     const label = labelOf(action);
-    this.deps.driver.own(target.id)?.cursor(step.at, label ?? session.nickname, session.slot);
+    this.deps.driver.own(target.id)?.cursor(step.at, label ?? session.nickname, session.slot, session.look);
     this.deps.draw({
       serial: target.id,
       agentName: session.nickname,

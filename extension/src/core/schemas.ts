@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { CURSOR_FACES, CURSOR_HATS } from "../../../src/shared/cursors.js";
 import type { AppHandshake, PageAsk, ToExtension } from "../shared/protocol.js";
 
 const nonce = z.string().regex(/^[0-9a-f]{64}$/);
@@ -116,6 +117,13 @@ export const toExtensionSchema: z.ZodType<ToExtension> = z.discriminatedUnion("k
       at: z.object({ x: z.number().finite(), y: z.number().finite() }).strict().optional(),
       label: z.string(),
       color: z.string(),
+      look: z
+        .object({
+          hat: z.enum(CURSOR_HATS),
+          face: z.enum(CURSOR_FACES),
+        })
+        .strict()
+        .optional(),
     })
     .strict(),
 ]) as z.ZodType<ToExtension>;

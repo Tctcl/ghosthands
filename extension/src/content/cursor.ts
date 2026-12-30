@@ -1,3 +1,18 @@
+import {
+  AGENT_COLORS,
+  CURSOR_FACE_SHAPES,
+  CURSOR_HAT_SHAPES,
+  CURSOR_MARK_HEIGHT,
+  CURSOR_MARK_WIDTH,
+  CURSOR_VIEWBOX,
+  GHOST_SHAPES,
+  ON_AGENT_COLOR,
+  agentColor,
+  type CursorShape,
+  type CursorShapePaint,
+} from "../../../src/shared/cursor-shape.js";
+import type { CursorFace, CursorHat, CursorLook } from "../../../src/shared/cursors.js";
+
 export interface CursorPlace {
   readonly x: number;
   readonly y: number;
@@ -8,33 +23,110 @@ type PopoverElement = HTMLElement;
 interface CursorState {
   readonly host: PopoverElement;
   readonly cursor: HTMLDivElement;
+  readonly mark: SVGElement;
   readonly label: HTMLSpanElement;
-  readonly arrow: SVGPathElement;
+  color: string;
+  face: CursorFace;
+  hat: CursorHat;
+  x: number | undefined;
+  y: number | undefined;
 }
 
 let state: CursorState | undefined;
 
-const DEFAULT_COLOR = "#7cf2c4";
-const DARK_INK = "#0f1115";
-const LIGHT_INK = "#ffffff";
-
-function isDark(color: string): boolean {
-  const match = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(color.trim());
-  if (match === null) return true;
-  let hex = match[1] ?? "";
-  if (hex.length === 3) hex = hex.split("").map((part) => part + part).join("");
-  const red = Number.parseInt(hex.slice(0, 2), 16);
-  const green = Number.parseInt(hex.slice(2, 4), 16);
-  const blue = Number.parseInt(hex.slice(4, 6), 16);
-  const luminance = (0.2126 * red + 0.7152 * green + 0.0722 * blue) / 255;
-  return luminance < 0.55;
-}
+const SVG_NS = "http://www.w3.org/2000/svg";
+const DEFAULT_COLOR = AGENT_COLORS[0];
+const DARK_INK = ON_AGENT_COLOR;
 
 function safeColor(value: string): string {
   const trimmed = value.trim();
   if (trimmed.length === 0) return DEFAULT_COLOR;
   if (typeof CSS !== "undefined" && typeof CSS.supports === "function" && CSS.supports("color", trimmed)) return trimmed;
   return DEFAULT_COLOR;
+}
+
+function reducedMotion(): boolean {
+  return typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+function svgElement(tag: string): SVGElement {
+  return document.createElementNS(SVG_NS, tag);
+}
+
+function paintValue(color: CursorShapePaint): string {
+  if (color === "none") return "none";
+  if (color === "ink") return DARK_INK;
+  return agentColor(color.slot);
+}
+
+function setPaint(element: SVGElement, shape: CursorShape): void {
+  if (shape.kind === "group") {
+    if (shape.className !== undefined) element.setAttribute("class", shape.className);
+    return;
+  }
+  if (shape.fill !== undefined) element.setAttribute("fill", paintValue(shape.fill));
+  if (shape.stroke !== undefined) element.setAttribute("stroke", paintValue(shape.stroke));
+  if (shape.strokeWidth !== undefined) element.setAttribute("stroke-width", String(shape.strokeWidth));
+  if (shape.strokeLinecap !== undefined) element.setAttribute("stroke-linecap", shape.strokeLinecap);
+  if (shape.strokeLinejoin !== undefined) element.setAttribute("stroke-linejoin", shape.strokeLinejoin);
+  if (shape.transform !== undefined) element.setAttribute("transform", shape.transform);
+  if (shape.className !== undefined) element.setAttribute("class", shape.className);
+}
+
+function shapeElement(shape: CursorShape): SVGElement {
+  if (shape.kind === "group") {
+    const group = svgElement("g");
+    setPaint(group, shape);
+    for (const child of shape.children) group.append(shapeElement(child));
+    return group;
+  }
+  const element = svgElement(shape.kind);
+  setPaint(element, shape);
+  switch (shape.kind) {
+    case "path":
+      element.setAttribute("d", shape.d);
+      break;
+    case "rect":
+      element.setAttribute("x", String(shape.x));
+      element.setAttribute("y", String(shape.y));
+      element.setAttribute("width", String(shape.width));
+      element.setAttribute("height", String(shape.height));
+      if (shape.rx !== undefined) element.setAttribute("rx", String(shape.rx));
+      break;
+    case "circle":
+      element.setAttribute("cx", String(shape.cx));
+      element.setAttribute("cy", String(shape.cy));
+      element.setAttribute("r", String(shape.r));
+      break;
+    case "ellipse":
+      element.setAttribute("cx", String(shape.cx));
+      element.setAttribute("cy", String(shape.cy));
+      element.setAttribute("rx", String(shape.rx));
+      element.setAttribute("ry", String(shape.ry));
+      break;
+  }
+  return element;
+}
+
+function appendGroup(mark: SVGElement, className: string, shapes: readonly CursorShape[]): void {
+  const group = svgElement("g");
+  group.setAttribute("class", className);
+  for (const shape of shapes) group.append(shapeElement(shape));
+  mark.append(group);
+}
+
+function drawMark(current: CursorState, color: string, look: CursorLook): void {
+  current.mark.replaceChildren();
+  appendGroup(current.mark, "outline", GHOST_SHAPES);
+  const fill = svgElement("g");
+  fill.setAttribute("fill", color);
+  for (const shape of GHOST_SHAPES) fill.append(shapeElement(shape));
+  current.mark.append(fill);
+  appendGroup(current.mark, "eyes", CURSOR_FACE_SHAPES[look.face]);
+  if (look.hat !== "none") appendGroup(current.mark, "hat", CURSOR_HAT_SHAPES[look.hat]);
+  current.color = color;
+  current.face = look.face;
+  current.hat = look.hat;
 }
 
 function createState(): CursorState {
@@ -63,38 +155,58 @@ function createState(): CursorState {
       position: fixed; left: 0; top: 0; pointer-events: none; user-select: none;
       will-change: transform; transform: translate(-100px, -100px);
     }
+    .ghosthands-body {
+      display: flex; align-items: flex-start; gap: 4px;
+      transform: translate(-7px, -2px); transform-origin: 7px 2px;
+    }
+    .ghosthands-mark {
+      display: block; width: ${CURSOR_MARK_WIDTH}px; height: ${CURSOR_MARK_HEIGHT}px;
+      overflow: visible; transform-origin: 30% 10%;
+      animation: ghosthands-float 2.6s ease-in-out infinite alternate;
+      filter: drop-shadow(0 0 6px rgba(15, 17, 21, 0.5));
+    }
+    .ghosthands-mark .outline { fill: ${DARK_INK}; stroke: ${DARK_INK}; stroke-width: 7; stroke-linejoin: round; }
+    .ghosthands-mark .eyes { fill: ${DARK_INK}; }
+    .ghosthands-mark .eyes .line { fill: none; stroke: ${DARK_INK}; stroke-width: 2.6; stroke-linecap: round; }
+    .ghosthands-mark .blink {
+      transform-box: fill-box; transform-origin: center; animation: ghosthands-blink 4.8s infinite;
+    }
+    .ghosthands-mark .hat {
+      transform: rotate(14deg); transform-box: fill-box; transform-origin: center bottom;
+      stroke: ${DARK_INK}; stroke-width: 2; stroke-linejoin: round;
+    }
+    @keyframes ghosthands-float { from { translate: 0 0; } to { translate: 0 1.5px; } }
+    @keyframes ghosthands-blink { 0%, 95%, 100% { transform: scaleY(1); } 97.5% { transform: scaleY(0.1); } }
     .ghosthands-label {
-      position: absolute; left: 18px; top: 20px; white-space: nowrap;
-      font: 600 12px/1.2 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-      padding: 4px 7px; border-radius: 6px; pointer-events: none; user-select: none;
-      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
-      display: none;
+      margin-top: 12px; display: none; white-space: nowrap; pointer-events: none; user-select: none;
+      font-family: "Geist Mono Variable", ui-monospace, Consolas, monospace; font-size: 11px; line-height: 16px;
+      font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase;
+      padding: 1px 8px; border-radius: 999px; color: ${DARK_INK};
+      box-shadow: 0 0 0 1px ${DARK_INK};
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .ghosthands-mark, .ghosthands-mark .blink { animation: none; }
     }
   `;
   const cursor = document.createElement("div");
   cursor.className = "ghosthands-cursor";
   cursor.setAttribute("aria-hidden", "true");
-  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  svg.setAttribute("width", "24");
-  svg.setAttribute("height", "24");
-  svg.setAttribute("viewBox", "0 0 24 24");
-  svg.setAttribute("aria-hidden", "true");
-  svg.style.display = "block";
-  svg.style.overflow = "visible";
-  svg.style.filter = "drop-shadow(0 1px 2px rgba(0,0,0,0.45))";
-  const arrow = document.createElementNS("http://www.w3.org/2000/svg", "path");
-  arrow.setAttribute("d", "M3 2 L3 20 L8.2 15.2 L11.8 22 L15 20.4 L11.3 13.8 L18.5 13.5 Z");
-  arrow.setAttribute("fill", DEFAULT_COLOR);
-  arrow.setAttribute("stroke", DARK_INK);
-  arrow.setAttribute("stroke-width", "1.6");
-  arrow.setAttribute("stroke-linejoin", "round");
-  svg.append(arrow);
+  const body = document.createElement("div");
+  body.className = "ghosthands-body";
+  body.setAttribute("aria-hidden", "true");
+  const mark = svgElement("svg");
+  mark.setAttribute("class", "ghosthands-mark");
+  mark.setAttribute("width", String(CURSOR_MARK_WIDTH));
+  mark.setAttribute("height", String(CURSOR_MARK_HEIGHT));
+  mark.setAttribute("viewBox", CURSOR_VIEWBOX);
+  mark.setAttribute("aria-hidden", "true");
   const label = document.createElement("span");
   label.className = "ghosthands-label";
   label.setAttribute("aria-hidden", "true");
   label.style.background = DEFAULT_COLOR;
   label.style.color = DARK_INK;
-  cursor.append(svg, label);
+  body.append(mark, label);
+  cursor.append(body);
   shadow.append(style, cursor);
   document.documentElement.append(host);
   try {
@@ -102,7 +214,17 @@ function createState(): CursorState {
   } catch {
     host.style.setProperty("z-index", "2147483647", "important");
   }
-  return { host, cursor, label, arrow };
+  return {
+    host,
+    cursor,
+    mark,
+    label,
+    color: "",
+    face: "normal",
+    hat: "none",
+    x: undefined,
+    y: undefined,
+  };
 }
 
 function ensureState(): CursorState {
@@ -118,13 +240,33 @@ function ensureState(): CursorState {
   return state;
 }
 
-export function applyCursor(at: CursorPlace, labelText: string, colorValue: string): void {
+export function applyCursor(at: CursorPlace, labelText: string, colorValue: string, look?: CursorLook): void {
   const current = ensureState();
   const color = safeColor(colorValue);
-  current.cursor.style.transform = `translate(${Math.round(at.x)}px, ${Math.round(at.y)}px)`;
-  current.arrow.setAttribute("fill", color);
+  const wanted: CursorLook = { hat: look?.hat ?? "none", face: look?.face ?? "normal" };
+  if (current.color !== color || current.face !== wanted.face || current.hat !== wanted.hat) {
+    drawMark(current, color, wanted);
+  }
+  const from = current.x === undefined || current.y === undefined ? undefined : { x: current.x, y: current.y };
+  const transform = `translate(${at.x}px, ${at.y}px)`;
+  for (const animation of current.cursor.getAnimations?.() ?? []) animation.cancel();
+  current.cursor.style.transform = transform;
+  if (from !== undefined && !reducedMotion() && typeof current.cursor.animate === "function") {
+    const distance = Math.hypot(at.x - from.x, at.y - from.y);
+    if (distance >= 1) {
+      current.cursor.animate(
+        [
+          { transform: `translate(${from.x}px, ${from.y}px)` },
+          { transform },
+        ],
+        { duration: Math.round(Math.min(260, 110 + distance * 0.4)), easing: "cubic-bezier(0.4, 0, 0.2, 1)" },
+      );
+    }
+  }
+  current.x = at.x;
+  current.y = at.y;
   current.label.style.background = color;
-  current.label.style.color = isDark(color) ? LIGHT_INK : DARK_INK;
+  current.label.style.color = DARK_INK;
   const text = labelText.slice(0, 200);
   current.label.textContent = text;
   current.label.style.display = text.length > 0 ? "block" : "none";

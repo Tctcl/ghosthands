@@ -1,5 +1,6 @@
 import type { AgentsState } from "../../shared/agents.js";
 import { HOLD_MS } from "../../shared/control.js";
+import { agentColor } from "../../shared/cursor-shape.js";
 import type { AppsEvent, OpenApp } from "../../shared/desktops.js";
 import type { AgentHub } from "../agents/hub.js";
 import type { AgentSession } from "../agents/identity.js";
@@ -24,7 +25,6 @@ export interface DesktopsDeps {
 }
 
 const KIND = "desktop";
-const COLORS = ["#7cf2c4", "#ffc65c", "#ff8fb8", "#7cc8ff"] as const;
 /** There is one mouse and one keyboard, so another agent waits this long after the last one was done. */
 const IDLE_MS = 60_000;
 /** How often an open panel gets a new picture, and an app that closed is noticed. */
@@ -194,7 +194,7 @@ export class Desktops {
       return await this.host.act(known, { kind: KIND, id: app }, state, actions);
     } finally {
       turn.last = now();
-      if (this.drawn !== undefined) void this.deps.helper().cursor(this.drawn, undefined, "", COLORS[0]).catch(() => undefined);
+      if (this.drawn !== undefined) void this.deps.helper().cursor(this.drawn, undefined, "", agentColor(1)).catch(() => undefined);
       this.drawn = undefined;
     }
   }
@@ -273,7 +273,10 @@ export class Desktops {
     if (window === undefined) return;
     const label = action.do === "fill" ? `${session.nickname}: typing` : session.nickname;
     this.drawn = window;
-    await this.deps.helper().cursor(window, step.at, label, COLORS[(session.slot - 1) % COLORS.length] ?? COLORS[0]).catch(() => undefined);
+    await this.deps
+      .helper()
+      .cursor(window, step.at, label, agentColor(session.slot), session.look)
+      .catch(() => undefined);
   }
 
   private log(entry: ActionLogEntry): void {

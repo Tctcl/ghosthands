@@ -205,7 +205,9 @@ fn dispatch(
                 let frame = target.frame();
                 let label = protocol::opt_string(request, "label")?.unwrap_or_default();
                 let color = protocol::opt_string(request, "color")?
-                    .unwrap_or_else(|| "#e6503c".to_string());
+                    .unwrap_or_else(|| "#7cf2c4".to_string());
+                let face = protocol::opt_string(request, "face")?;
+                let hat = protocol::opt_string(request, "hat")?;
                 let (reply, done) = std::sync::mpsc::channel();
                 let _ = cursor_tx.send(cursor::CursorRequest {
                     show: true,
@@ -213,6 +215,8 @@ fn dispatch(
                     screen_y: frame.top + y as i32,
                     label,
                     color,
+                    face,
+                    hat,
                     reply: Some(reply),
                 });
                 let _ = done.recv_timeout(std::time::Duration::from_secs(2));
@@ -224,6 +228,8 @@ fn dispatch(
                     screen_y: 0,
                     label: String::new(),
                     color: String::new(),
+                    face: None,
+                    hat: None,
                     reply: Some(reply),
                 });
                 let _ = done.recv_timeout(std::time::Duration::from_secs(2));

@@ -1,3 +1,4 @@
+import { CURSOR_FACES, CURSOR_HATS, type CursorFace, type CursorHat, type CursorLook } from "../../../src/shared/cursors.js";
 import { getRawExtension } from "../web-ext.js";
 import { applyCursor, clearCursor } from "./cursor.js";
 
@@ -13,6 +14,19 @@ function isPlace(value: unknown): value is { readonly x: number; readonly y: num
     typeof value.y === "number" &&
     Number.isFinite(value.y)
   );
+}
+
+function isHat(value: unknown): value is CursorHat {
+  return typeof value === "string" && (CURSOR_HATS as readonly string[]).includes(value);
+}
+
+function isFace(value: unknown): value is CursorFace {
+  return typeof value === "string" && (CURSOR_FACES as readonly string[]).includes(value);
+}
+
+function parseLook(value: unknown): CursorLook | undefined {
+  if (!isRecord(value) || !isHat(value.hat) || !isFace(value.face)) return undefined;
+  return { hat: value.hat, face: value.face };
 }
 
 const contentScope = globalThis as typeof globalThis & { ghosthandsContentInstalled?: boolean };
@@ -46,7 +60,7 @@ if (contentScope.ghosthandsContentInstalled !== true) {
     } else if (isPlace(message.at)) {
       const label = typeof message.label === "string" ? message.label : "";
       const color = typeof message.color === "string" ? message.color : "";
-      applyCursor(message.at, label, color);
+      applyCursor(message.at, label, color, parseLook(message.look));
     } else {
       clearCursor();
     }

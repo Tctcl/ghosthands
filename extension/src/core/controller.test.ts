@@ -519,6 +519,21 @@ describe("Firefox page requests and agent cursor", () => {
       color: "#7cf2c4",
     });
 
+    const dressed = await sendRequest(harness, {
+      kind: "cursor",
+      id: 42,
+      tab: 1,
+      at: { x: 1, y: 2 },
+      label: "agent-1",
+      color: "#ffc65c",
+      look: { hat: "crown", face: "happy" },
+    });
+    expect(dressed.kind).toBe("answer");
+    const dressedSend = harness.browser.sentTabMessages
+      .toReversed()
+      .find((entry) => isRecord(entry.message) && entry.message.ghosthandsInternal === "cursor" && "at" in entry.message);
+    expect(dressedSend?.message).toMatchObject({ look: { hat: "crown", face: "happy" } });
+
     const hidden = await sendRequest(harness, { kind: "cursor", id: 41, tab: 1, label: "agent-1", color: "#7cf2c4" });
     expect(hidden.kind).toBe("answer");
     const clearSend = harness.browser.sentTabMessages

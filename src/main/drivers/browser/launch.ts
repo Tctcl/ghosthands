@@ -6,6 +6,7 @@ import type { Readable, Writable } from "node:stream";
 import type { DownloadPlaces } from "./downloads.js";
 import { Gate, type TestAllowance } from "./gate.js";
 import type { BrowserKind } from "../../../shared/extension-protocol.js";
+import type { CursorLook } from "../../../shared/cursors.js";
 import type { Point, Size } from "../../../shared/geometry.js";
 import type { Session } from "../contract.js";
 import { CdpPipe, type Cdp } from "./pipe.js";
@@ -19,7 +20,7 @@ export interface OwnView {
   size(): Size;
   visible(): boolean;
   show(): Promise<void>;
-  cursor(at: Point | undefined, label: string, slot: number): void;
+  cursor(at: Point | undefined, label: string, slot: number, look?: CursorLook): void;
   onUser(listener: () => void): void;
 }
 
