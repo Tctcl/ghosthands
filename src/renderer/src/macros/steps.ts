@@ -55,6 +55,30 @@ export const STEP_KIND_LABELS: Readonly<Record<MacroStepKind, string>> = {
   launch_app: "Open an app by package",
 };
 
+export interface RoleChoice {
+  readonly value: string;
+  readonly label: string;
+}
+
+/** Common roles in plain words, plus whatever role is already set on the step. */
+export function roleChoices(current: string): readonly RoleChoice[] {
+  const listValue = current === "listbox" ? "listbox" : "combobox";
+  const choices: RoleChoice[] = [
+    { value: "", label: "Any role" },
+    { value: "button", label: "Button" },
+    { value: "link", label: "Link" },
+    { value: "textbox", label: "Field" },
+    { value: "checkbox", label: "Tick box" },
+    { value: listValue, label: "List" },
+    { value: "tab", label: "Tab" },
+    { value: "menuitem", label: "Menu entry" },
+  ];
+  if (current !== "" && !choices.some((choice) => choice.value === current)) {
+    return [...choices, { value: current, label: current }];
+  }
+  return choices;
+}
+
 const onSlot = (slotId: string | undefined): { on?: string } => (slotId === undefined ? {} : { on: slotId });
 
 /** A new step of this kind that already works on this device. */

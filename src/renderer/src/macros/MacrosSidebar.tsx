@@ -9,10 +9,8 @@ import {
   type MacroRunProgress,
   type MacroStep,
 } from "../../../shared/macros.js";
-import { macroStepInstruction } from "../../../shared/rescue.js";
-import { describeSchedule, type ScheduleInput } from "../../../shared/schedules.js";
 import type { DeviceLook } from "../../../shared/looks.js";
-import { Icon } from "../Icons";
+import { Icon, type IconName } from "../Icons";
 import { resolveDeviceLook } from "../lookUtils";
 import type { SessionRailItem } from "../sessionRail";
 import { type SchedulesView, useSchedules } from "../useSchedules";
@@ -31,10 +29,14 @@ import {
   macroStepCountText,
   macroStepDevice,
   missingBlanks,
+  panelStepInstruction,
   planMacroRun,
   resolveRunChoices,
   runProgressLine,
   runProgressPercent,
+  scheduleInputsFor,
+  scheduleLine,
+  splitBlanks,
   type MacroPanelTarget,
   type MacroRunContext,
   type MacroRunPlan,
@@ -50,6 +52,91 @@ function errorText(error: unknown): string {
 
 function slotForStep(devices: readonly MacroDeviceSlot[], step: Pick<MacroStep, "on">): MacroDeviceSlot | undefined {
   return macroStepDevice({ devices }, step);
+}
+
+function stepTextFor(devices: readonly MacroDeviceSlot[], step: MacroStep): string {
+  const slot = slotForStep(devices, step);
+  return panelStepInstruction(step, slot?.kind ?? devices[0]?.kind ?? "phone");
+}
+
+/** One instruction line with named blanks drawn as small chips instead of braces. */
+function InstructionText({ text }: { readonly text: string }) {
+  const parts = splitBlanks(text);
+  return (
+    <>
+      {parts.map((part, index) =>
+        part.kind === "blank" ? (
+          <span key={`${index}-${part.name}`} className="mac-blank-chip" aria-label={`Blank ${part.name}`}>
+            {part.name}
+          </span>
+        ) : (
+          part.text
+        ),
+      )}
+    </>
+  );
+}
+
+interface MenuAction {
+  readonly label: string;
+  readonly icon: IconName;
+  readonly danger?: boolean | undefined;
+  readonly onClick: () => void;
+}
+
+/** A small three-dots menu that closes on Escape or a click outside. */
+function MoreMenu({ label, items }: { readonly label: string; readonly items: readonly MenuAction[] }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (event: PointerEvent): void => {
+      if (event.target instanceof Node && ref.current?.contains(event.target) !== true) setOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [open]);
+  return (
+    <div className="mac-menu-wrap" ref={ref}>
+      <button
+        type="button"
+        className="icon-btn sm"
+        aria-label={label}
+        title={label}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => setOpen((value) => !value)}
+      >
+        <Icon name="more" size="sm" />
+      </button>
+      {open && (
+        <div className="menu mac-menu" role="menu" aria-label={label}>
+          {items.map((item) => (
+            <button
+              key={item.label}
+              type="button"
+              className={item.danger === true ? "menu-item mac-menu-danger" : "menu-item"}
+              role="menuitem"
+              onClick={() => {
+                setOpen(false);
+                item.onClick();
+              }}
+            >
+              <Icon name={item.icon} size="sm" />
+              {item.label}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
 }
 
 function deviceLabel(device: Device, looks: Readonly<Record<string, DeviceLook>> | undefined): string {
@@ -148,7 +235,7 @@ function RunControls({
     <div className={`mac-run-state is-${run.state}`}>
       <div className="mac-run-line">
         <span className="mac-run-text" role="status">
-          {runProgressLine(run, macro)}
+          <InstructionText text={runProgressLine(run, macro)} />
         </span>
         {run.state === "running" && (
           <button type="button" className="btn xs" onClick={() => onStop(run.runId)}>
@@ -243,7 +330,7 @@ function RunPromptCard({
         </p>
       )}
       <div className="mac-actions">
-        <button type="button" className="btn sm primary" disabled={missing.length > 0} onClick={onSubmit}>
+        <button type="button" className="btn sm active" disabled={missing.length > 0} onClick={onSubmit}>
           Run
         </button>
         <button type="button" className="btn sm" onClick={onCancel}>
@@ -285,7 +372,9 @@ function ReadingSteps({
         <li key={`${index}-${step.kind}`} className="mac-reading-step">
           <span className="mac-step-num">{index + 1}</span>
           <StepIconFor devices={devices} step={step} />
-          <span className="mac-step-instruction">{macroStepInstruction(step)}</span>
+          <span className="mac-step-instruction">
+            <InstructionText text={stepTextFor(devices, step)} />
+          </span>
         </li>
       ))}
     </ol>
@@ -415,7 +504,9 @@ function DraftView({
                     />
                     <span className="mac-step-num">{index + 1}</span>
                     <StepIconFor devices={devices} step={step} />
-                    <span className="mac-step-instruction">{macroStepInstruction(step)}</span>
+                    <span className="mac-step-instruction">
+                      <InstructionText text={stepTextFor(devices, step)} />
+                    </span>
                   </label>
                 </li>
               );
@@ -449,28 +540,75 @@ function DraftView({
   );
 }
 
+interface ScheduleOption {
+  readonly value: string;
+  readonly label: string;
+}
+
+function scheduleOptionsForSlot(
+  slot: MacroDeviceSlot,
+  devices: readonly Device[],
+  looks: Readonly<Record<string, DeviceLook>> | undefined,
+  sessions: readonly SessionRailItem[],
+  savedSessions: readonly string[],
+): ScheduleOption[] {
+  if (slot.kind === "phone") {
+    return devices.map((device) => ({ value: device.serial, label: deviceLabel(device, looks) }));
+  }
+  if (slot.kind === "browser") {
+    return [
+      ...sessions.filter((item) => item.kind === "browser").map((item) => ({ value: item.deviceKey, label: item.name })),
+      { value: "new", label: "Empty browser" },
+      ...savedSessions.map((name) => ({ value: `saved:${name}`, label: `Saved session: ${name}` })),
+    ];
+  }
+  return sessions.filter((item) => item.kind === "app").map((item) => ({ value: item.deviceKey, label: item.name }));
+}
+
 function ScheduleSection({
   macro,
   schedules,
   devices,
+  looks,
+  sessions,
+  savedSessions,
   nameFor,
+  nameForSession,
 }: {
   readonly macro: Macro;
   readonly schedules: SchedulesView;
   readonly devices: readonly Device[];
+  readonly looks: Readonly<Record<string, DeviceLook>> | undefined;
+  readonly sessions: readonly SessionRailItem[];
+  readonly savedSessions: readonly string[];
   readonly nameFor: (serial: string) => string;
+  readonly nameForSession: (device: string) => string;
 }) {
+  const [formOpen, setFormOpen] = useState(false);
   const [mode, setMode] = useState<"daily" | "interval">("daily");
   const [time, setTime] = useState("09:00");
   const [every, setEvery] = useState("30");
-  const [serials, setSerials] = useState<readonly string[]>([]);
+  const [selections, setSelections] = useState<Readonly<Record<string, readonly string[]>>>({});
   const [message, setMessage] = useState<{ readonly ok: boolean; readonly text: string }>();
+  const [saving, setSaving] = useState(false);
   const matching = schedules.schedules.filter((schedule) => schedule.macroId === macro.id);
-  const toggleSerial = (serial: string): void => {
-    setSerials((list) => (list.includes(serial) ? list.filter((item) => item !== serial) : [...list, serial]));
+  const optionsBySlot = macro.devices.map((slot) => ({
+    slot,
+    options: scheduleOptionsForSlot(slot, devices, looks, sessions, savedSessions),
+  }));
+  const slotChosen = (slotId: string): readonly string[] => selections[slotId] ?? [];
+  const toggleChoice = (slotId: string, value: string): void => {
+    setSelections((current) => {
+      const list = current[slotId] ?? [];
+      return {
+        ...current,
+        [slotId]: list.includes(value) ? list.filter((item) => item !== value) : [...list, value],
+      };
+    });
   };
+  const hasChoice = macro.devices.length > 0 && macro.devices.every((slot) => slotChosen(slot.id).length > 0);
   const create = async (): Promise<void> => {
-    if (serials.length === 0) return;
+    if (!hasChoice) return;
     const everyMinutes = Number(every);
     if (mode === "interval" && (!Number.isInteger(everyMinutes) || everyMinutes < 1 || everyMinutes > 1440)) {
       setMessage({ ok: false, text: "Enter minutes between 1 and 1440." });
@@ -480,23 +618,40 @@ function ScheduleSection({
       setMessage({ ok: false, text: "Choose a time of day." });
       return;
     }
-    const input: ScheduleInput =
+    const timing =
       mode === "daily"
-        ? { macroId: macro.id, mode: "daily", time, serials: [...serials] }
-        : { macroId: macro.id, mode: "interval", everyMinutes, serials: [...serials] };
-    const ok = await schedules.create(input);
-    if (ok) {
-      setMessage({ ok: true, text: "Schedule saved." });
-      setSerials([]);
-    } else {
-      setMessage({ ok: false, text: "Could not save the schedule. Check the time and phones, then try again." });
+        ? { mode: "daily" as const, time }
+        : { mode: "interval" as const, everyMinutes };
+    const inputs = scheduleInputsFor(macro, selections, timing);
+    if (inputs.length === 0) return;
+    setSaving(true);
+    setMessage(undefined);
+    let saved = 0;
+    for (const input of inputs) {
+      if (!(await schedules.create(input))) break;
+      saved += 1;
     }
+    setSaving(false);
+    if (saved === inputs.length) {
+      setMessage({ ok: true, text: saved === 1 ? "Schedule saved." : `${saved} schedules saved.` });
+      setSelections({});
+      setFormOpen(false);
+    } else {
+      setMessage({ ok: false, text: "Could not save the schedule. Check the time and devices, then try again." });
+    }
+  };
+  const slotLegend = (slot: MacroDeviceSlot): string => {
+    if (macro.devices.length > 1) return `${slot.id} · ${MACRO_KIND_LABELS[slot.kind]}`;
+    if (slot.kind === "phone") return "Phones";
+    return MACRO_KIND_LABELS[slot.kind];
   };
   return (
     <section className="mac-schedule" aria-label="Schedule">
       <div className="mac-section-head">
         <span className="mac-section-title">Schedule</span>
-        <span className="small muted">{matching.length === 0 ? "Off" : matching.length === 1 ? "1 schedule" : `${matching.length} schedules`}</span>
+        <span className="small muted">
+          {matching.length === 0 ? "None" : matching.length === 1 ? "1 schedule" : `${matching.length} schedules`}
+        </span>
       </div>
       {schedules.error !== undefined && (
         <p className="mac-status fail" role="alert">
@@ -506,20 +661,17 @@ function ScheduleSection({
       {matching.length > 0 && (
         <ul className="mac-schedule-list">
           {matching.map((schedule) => {
-            const names = schedule.serials.map((serial) => nameFor(serial));
+            const line = scheduleLine(schedule, macro, nameFor, nameForSession);
             return (
               <li key={schedule.id} className="mac-schedule-row">
-                <div className="mac-schedule-copy">
-                  <span>{describeSchedule(schedule)}</span>
-                  <span className="small muted">{names.join(", ")}</span>
-                </div>
+                <span className="mac-schedule-line">{line}</span>
                 <div className="mac-schedule-actions">
                   <label className="mac-sched-switch" title={schedule.enabled ? "Turn off" : "Turn on"}>
                     <input
                       className="switch-input"
                       type="checkbox"
                       checked={schedule.enabled}
-                      aria-label={`${describeSchedule(schedule)} is ${schedule.enabled ? "on" : "off"}`}
+                      aria-label={`${line} is ${schedule.enabled ? "on" : "off"}`}
                       onChange={() =>
                         void schedules.setEnabled({ id: schedule.id, enabled: !schedule.enabled })
                       }
@@ -528,7 +680,8 @@ function ScheduleSection({
                   </label>
                   <button
                     type="button"
-                    className="btn xs danger"
+                    className="btn xs"
+                    aria-label={`Delete schedule ${line}`}
                     onClick={() => void schedules.remove(schedule.id)}
                   >
                     Delete
@@ -539,76 +692,86 @@ function ScheduleSection({
           })}
         </ul>
       )}
-      <div className="mac-schedule-form">
-        <div className="mac-field-grid">
-          <label className="mac-field">
-            <span>Runs</span>
-            <select
-              className="input"
-              value={mode}
-              onChange={(event) => setMode(event.target.value === "interval" ? "interval" : "daily")}
-            >
-              <option value="daily">Daily at a time</option>
-              <option value="interval">Every N minutes</option>
-            </select>
-          </label>
-          {mode === "daily" ? (
+      {formOpen ? (
+        <div className="mac-schedule-form">
+          <div className="mac-field-grid">
             <label className="mac-field">
-              <span>Time</span>
-              <input
+              <span>Runs</span>
+              <select
                 className="input"
-                type="time"
-                value={time}
-                onChange={(event) => setTime(event.target.value)}
-              />
+                value={mode}
+                onChange={(event) => setMode(event.target.value === "interval" ? "interval" : "daily")}
+              >
+                <option value="daily">Daily at a time</option>
+                <option value="interval">Every N minutes</option>
+              </select>
             </label>
-          ) : (
-            <label className="mac-field">
-              <span>Every minutes</span>
-              <input
-                className="input"
-                type="number"
-                min={1}
-                max={1440}
-                value={every}
-                onChange={(event) => setEvery(event.target.value)}
-              />
-            </label>
-          )}
-        </div>
-        <fieldset className="mac-schedule-devices">
-          <legend>Phones</legend>
-          {devices.length === 0 ? (
-            <span className="small muted">No phones are connected.</span>
-          ) : (
-            devices.map((device) => (
-              <label key={device.serial} className="mac-check">
+            {mode === "daily" ? (
+              <label className="mac-field">
+                <span>Time</span>
                 <input
-                  type="checkbox"
-                  checked={serials.includes(device.serial)}
-                  onChange={() => toggleSerial(device.serial)}
+                  className="input"
+                  type="time"
+                  value={time}
+                  onChange={(event) => setTime(event.target.value)}
                 />
-                {nameFor(device.serial)}
               </label>
-            ))
-          )}
-        </fieldset>
+            ) : (
+              <label className="mac-field">
+                <span>Every minutes</span>
+                <input
+                  className="input"
+                  type="number"
+                  min={1}
+                  max={1440}
+                  value={every}
+                  onChange={(event) => setEvery(event.target.value)}
+                />
+              </label>
+            )}
+          </div>
+          {optionsBySlot.map(({ slot, options }) => (
+            <fieldset key={slot.id} className="mac-schedule-devices">
+              <legend>{slotLegend(slot)}</legend>
+              {options.length === 0 ? (
+                <span className="small muted">
+                  {slot.kind === "desktop" ? "No program is open." : "No phones are connected."}
+                </span>
+              ) : (
+                options.map((option) => (
+                  <label key={option.value} className="mac-check">
+                    <input
+                      type="checkbox"
+                      checked={slotChosen(slot.id).includes(option.value)}
+                      onChange={() => toggleChoice(slot.id, option.value)}
+                    />
+                    {option.label}
+                  </label>
+                ))
+              )}
+            </fieldset>
+          ))}
+          <div className="mac-actions">
+            <button type="button" className="btn sm" disabled={saving || !hasChoice} onClick={() => void create()}>
+              {saving ? "Saving" : "Add schedule"}
+            </button>
+            <button type="button" className="btn sm" disabled={saving} onClick={() => setFormOpen(false)}>
+              Cancel
+            </button>
+          </div>
+        </div>
+      ) : (
         <div className="mac-actions">
-          <button
-            type="button"
-            className="btn sm"
-            disabled={serials.length === 0 || (mode === "daily" && time.trim() === "")}
-            onClick={() => void create()}
-          >
-            Add schedule
+          <button type="button" className="btn sm" onClick={() => setFormOpen(true)}>
+            Add a schedule
           </button>
         </div>
-        {message !== undefined && (
-          <p className={message.ok ? "mac-status ok" : "mac-status fail"} role="status">
-            {message.text}
-          </p>
-        )}
-      </div>
+      )}
+      {message !== undefined && (
+        <p className={message.ok ? "mac-status ok" : "mac-status fail"} role="status">
+          {message.text}
+        </p>
+      )}
     </section>
   );
 }
@@ -618,7 +781,11 @@ function MacroDetail({
   macros,
   schedules,
   devices,
+  looks,
+  sessions,
+  savedSessions,
   nameFor,
+  nameForSession,
   focusStepIndex,
   onBack,
   onNotice,
@@ -638,7 +805,11 @@ function MacroDetail({
   readonly macros: MacrosView;
   readonly schedules: SchedulesView;
   readonly devices: readonly Device[];
+  readonly looks: Readonly<Record<string, DeviceLook>> | undefined;
+  readonly sessions: readonly SessionRailItem[];
+  readonly savedSessions: readonly string[];
   readonly nameFor: (serial: string) => string;
+  readonly nameForSession: (device: string) => string;
   readonly focusStepIndex: number | undefined;
   readonly onBack: () => void;
   readonly onNotice: (notice: { readonly ok: boolean; readonly text: string } | undefined) => void;
@@ -658,6 +829,7 @@ function MacroDetail({
   const [rows, setRows] = useState<EditRow[]>(() =>
     focusStepIndex !== undefined ? macro.steps.map(EditRowKeyed) : [],
   );
+  const [openStepKey, setOpenStepKey] = useState<number | undefined>(() => rows[focusStepIndex ?? -1]?.key);
   const [editAbout, setEditAbout] = useState(macro.about ?? "");
   const [problems, setProblems] = useState<Readonly<Record<number, string>>>({});
   const [renaming, setRenaming] = useState(false);
@@ -676,7 +848,9 @@ function MacroDetail({
   }, [highlight]);
 
   const startEditing = (stepIndex?: number): void => {
-    setRows(macro.steps.map(EditRowKeyed));
+    const nextRows = macro.steps.map(EditRowKeyed);
+    setRows(nextRows);
+    setOpenStepKey(stepIndex === undefined ? undefined : nextRows[stepIndex]?.key);
     setEditAbout(macro.about ?? "");
     setProblems({});
     setEditing(true);
@@ -688,6 +862,7 @@ function MacroDetail({
     setEditing(false);
     setProblems({});
     setHighlight(undefined);
+    setOpenStepKey(undefined);
     setEditAbout(macro.about ?? "");
   };
 
@@ -730,6 +905,7 @@ function MacroDetail({
     const row = rows[index];
     if (row === undefined) return;
     setRows(rows.filter((_item, position) => position !== index));
+    if (openStepKey === row.key) setOpenStepKey(undefined);
     setProblems((current) => {
       if (!(row.key in current)) return current;
       const next = { ...current };
@@ -751,6 +927,7 @@ function MacroDetail({
     const step = defaultStep(kind, slot.kind, slot.id);
     const row = EditRowKeyed(step);
     setRows((current) => [...current, row]);
+    setOpenStepKey(row.key);
   };
 
   const saveEdit = async (): Promise<void> => {
@@ -804,6 +981,18 @@ function MacroDetail({
   const addKindValue = allowedKinds.find((item) => item === addKind) ?? allowedKinds[0];
   const hasProblem = Object.keys(problems).length > 0;
   const multi = macro.devices.length > 1;
+  const macroMenu: readonly MenuAction[] = [
+    { label: "Export", icon: "external", onClick: () => void exportMacro() },
+    {
+      label: "Delete",
+      icon: "x",
+      danger: true,
+      onClick: () => {
+        setConfirmDelete(true);
+        setRenaming(false);
+      },
+    },
+  ];
 
   return (
     <section className="mac-detail" aria-label={macro.name}>
@@ -818,19 +1007,7 @@ function MacroDetail({
               Edit
             </button>
           )}
-          <button type="button" className="btn xs" onClick={() => void exportMacro()}>
-            Export
-          </button>
-          <button
-            type="button"
-            className="btn xs danger"
-            onClick={() => {
-              setConfirmDelete(true);
-              setRenaming(false);
-            }}
-          >
-            Delete
-          </button>
+          <MoreMenu label="Macro menu" items={macroMenu} />
         </div>
       </div>
 
@@ -855,7 +1032,7 @@ function MacroDetail({
           <div className="mac-actions">
             <button
               type="button"
-              className="btn xs primary"
+              className="btn xs active"
               disabled={savingRename || renameValue.trim() === ""}
               onClick={() => void saveRename()}
             >
@@ -947,15 +1124,27 @@ function MacroDetail({
               {rows.map((row, index) => {
                 const slot = slotForStep(macro.devices, row.step);
                 const kind = slot?.kind ?? "phone";
+                const open = openStepKey === row.key;
                 return (
                   <li
                     key={row.key}
                     id={`mac-edit-step-${index}`}
-                    className={`mac-edit-step${highlight === index ? " is-focus" : ""}`}
+                    className={`mac-edit-step${open ? " is-open" : ""}${highlight === index ? " is-focus" : ""}`}
                   >
-                    <div className="mac-edit-head">
-                      <span className="mac-step-num">{index + 1}</span>
-                      <span className="mac-step-kind">{STEP_KIND_LABELS[row.step.kind]}</span>
+                    <div className="mac-edit-row">
+                      <button
+                        type="button"
+                        className="mac-edit-row-open"
+                        aria-expanded={open}
+                        onClick={() => setOpenStepKey((current) => (current === row.key ? undefined : row.key))}
+                      >
+                        <span className="mac-step-num">{index + 1}</span>
+                        <StepIconFor devices={macro.devices} step={row.step} />
+                        <span className="mac-edit-row-text">
+                          <InstructionText text={stepTextFor(macro.devices, row.step)} />
+                        </span>
+                        <Icon name="chevron" size="xs" className={open ? "mac-chevron is-open" : "mac-chevron"} />
+                      </button>
                       <div className="mac-edit-actions">
                         <button
                           type="button"
@@ -989,13 +1178,15 @@ function MacroDetail({
                         </button>
                       </div>
                     </div>
-                    <StepFields
-                      step={row.step}
-                      devices={macro.devices}
-                      deviceKind={kind}
-                      onChange={(next) => changeRow(row.key, next)}
-                      onProblem={(problem) => problemForRow(row.key, problem)}
-                    />
+                    {open && (
+                      <StepFields
+                        step={row.step}
+                        devices={macro.devices}
+                        deviceKind={kind}
+                        onChange={(next) => changeRow(row.key, next)}
+                        onProblem={(problem) => problemForRow(row.key, problem)}
+                      />
+                    )}
                   </li>
                 );
               })}
@@ -1077,14 +1268,25 @@ function MacroDetail({
               >
                 <span className="mac-step-num">{index + 1}</span>
                 {multi && <StepIconFor devices={macro.devices} step={step} />}
-                <span className="mac-step-instruction">{macroStepInstruction(step)}</span>
+                <span className="mac-step-instruction">
+                  <InstructionText text={stepTextFor(macro.devices, step)} />
+                </span>
               </li>
             ))}
           </ol>
         </section>
       )}
 
-      <ScheduleSection macro={macro} schedules={schedules} devices={devices} nameFor={nameFor} />
+      <ScheduleSection
+        macro={macro}
+        schedules={schedules}
+        devices={devices}
+        looks={looks}
+        sessions={sessions}
+        savedSessions={savedSessions}
+        nameFor={nameFor}
+        nameForSession={nameForSession}
+      />
     </section>
   );
 }
@@ -1098,6 +1300,8 @@ export function MacrosSidebar({
   selectedDeviceKey,
   selectedDisplay,
   recording,
+  runRequest,
+  onRunRequestHandled,
   onClose,
 }: {
   readonly macros: MacrosView;
@@ -1108,6 +1312,8 @@ export function MacrosSidebar({
   readonly selectedDeviceKey: string | undefined;
   readonly selectedDisplay: string | undefined;
   readonly recording: MacroRecordingView;
+  readonly runRequest?: { readonly nonce: number; readonly macroId: string } | undefined;
+  readonly onRunRequestHandled?: ((nonce: number) => void) | undefined;
   readonly onClose: () => void;
 }) {
   const schedules = useSchedules();
@@ -1116,8 +1322,6 @@ export function MacrosSidebar({
   const [focusStepIndex, setFocusStepIndex] = useState<number>();
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState<{ readonly ok: boolean; readonly text: string }>();
-  const [menuOpen, setMenuOpen] = useState(false);
-  const menuRef = useRef<HTMLDivElement>(null);
   const [savedSessions, setSavedSessions] = useState<readonly string[]>([]);
   const [lastDraft, setLastDraft] = useState<MacroDraft>();
   const [lastBusy, setLastBusy] = useState(false);
@@ -1129,6 +1333,7 @@ export function MacrosSidebar({
   const [visibleRunIds, setVisibleRunIds] = useState<ReadonlySet<string>>(new Set());
   const [pendingRuns, setPendingRuns] = useState<readonly PendingRun[]>([]);
   const [runPrompt, setRunPrompt] = useState<RunPrompt>();
+  const handledRunRequest = useRef(0);
 
   useEffect(() => {
     let active = true;
@@ -1180,22 +1385,6 @@ export function MacrosSidebar({
     };
   }, []);
 
-  useEffect(() => {
-    if (!menuOpen) return;
-    const onPointerDown = (event: PointerEvent): void => {
-      if (event.target instanceof Node && menuRef.current?.contains(event.target) !== true) setMenuOpen(false);
-    };
-    const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key === "Escape") setMenuOpen(false);
-    };
-    document.addEventListener("pointerdown", onPointerDown);
-    document.addEventListener("keydown", onKeyDown);
-    return () => {
-      document.removeEventListener("pointerdown", onPointerDown);
-      document.removeEventListener("keydown", onKeyDown);
-    };
-  }, [menuOpen]);
-
   const selectedMacro = macros.macros.find((macro) => macro.id === selectedMacroId);
   const draft: MacroDraft | undefined =
     lastDraft ?? (recording.state.recording ? undefined : recording.state.draft);
@@ -1225,7 +1414,6 @@ export function MacrosSidebar({
     setDetailNonce((value) => value + 1);
     setStatus(undefined);
     setRunPrompt(undefined);
-    setMenuOpen(false);
   };
 
   const backToList = (): void => {
@@ -1378,6 +1566,37 @@ export function MacrosSidebar({
     setRunPrompt({ macroId: macro.id, plan, selections, params });
   };
 
+  const requestRunRef = useRef(requestRun);
+  useEffect(() => {
+    requestRunRef.current = requestRun;
+  });
+  useEffect(() => {
+    if (runRequest === undefined || handledRunRequest.current === runRequest.nonce) return;
+    const macro = macros.macros.find((item) => item.id === runRequest.macroId);
+    if (macro === undefined) return;
+    const request = runRequest;
+    const timer = window.setTimeout(() => {
+      if (handledRunRequest.current === request.nonce) return;
+      handledRunRequest.current = request.nonce;
+      onRunRequestHandled?.(request.nonce);
+      if (recording.state.recording) {
+        setStatus({ ok: false, text: "Stop recording before running a macro." });
+        return;
+      }
+      if (draft !== undefined) {
+        setStatus({ ok: false, text: "Save or discard the draft before running a macro." });
+        return;
+      }
+      setSelectedMacroId(undefined);
+      setFocusStepIndex(undefined);
+      setDetailNonce((value) => value + 1);
+      setRunPrompt(undefined);
+      setStatus(undefined);
+      void requestRunRef.current(macro);
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [runRequest, macros.macros, onRunRequestHandled, recording.state.recording, draft]);
+
   const submitPrompt = async (): Promise<void> => {
     if (runPrompt === undefined) return;
     const macro = macros.macros.find((item) => item.id === runPrompt.macroId);
@@ -1480,9 +1699,10 @@ export function MacrosSidebar({
           {!active && (
             <button
               type="button"
-              className="btn xs primary mac-run-btn"
+              className="btn xs mac-run-btn"
               onClick={() => void requestRun(macro)}
             >
+              <Icon name="play" size="xs" />
               Run
             </button>
           )}
@@ -1500,7 +1720,11 @@ export function MacrosSidebar({
       macros={macros}
       schedules={schedules}
       devices={devices}
+      looks={looks}
+      sessions={sessions}
+      savedSessions={savedSessions}
       nameFor={nameForSerial}
+      nameForSession={nameForDeviceKey}
       focusStepIndex={focusStepIndex}
       onBack={backToList}
       onNotice={setStatus}
@@ -1522,41 +1746,16 @@ export function MacrosSidebar({
   );
 
   const menu = (
-    <div className="mac-menu-wrap" ref={menuRef}>
-      <button
-        type="button"
-        className="icon-btn sm"
-        aria-label="Macros menu"
-        title="Macros menu"
-        aria-haspopup="menu"
-        aria-expanded={menuOpen}
-        onClick={() => setMenuOpen((open) => !open)}
-      >
-        <Icon name="more" size="sm" />
-      </button>
-      {menuOpen && (
-        <div className="menu mac-menu" role="menu" aria-label="Macros menu">
-          <button
-            type="button"
-            className="menu-item"
-            role="menuitem"
-            onClick={() => {
-              setMenuOpen(false);
-              void importMacro();
-            }}
-          >
-            <Icon name="copy" size="sm" />
-            Import macro
-          </button>
-        </div>
-      )}
-    </div>
+    <MoreMenu
+      label="Macros menu"
+      items={[{ label: "Import macro", icon: "copy", onClick: () => void importMacro() }]}
+    />
   );
 
   return (
     <ToolSidebar
       title="Macros"
-      note="Record once, run on any device."
+      note="Steps that run without AI."
       closeLabel="Close macros"
       onClose={onClose}
       menu={menu}

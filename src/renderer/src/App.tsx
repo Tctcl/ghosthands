@@ -423,6 +423,8 @@ export function App() {
   const agentInput = useRef<HTMLTextAreaElement>(null);
   // Game controls, many phones, the combined camera and macros use the same place as the agent chat, one at a time.
   const [openedTool, setTool] = useState<"games" | "many" | "combined" | "macros">();
+  const [macroRequest, setMacroRequest] = useState<{ readonly nonce: number; readonly macroId: string }>();
+  const macroRequestNonce = useRef(0);
   const openAgent = useCallback(() => {
     setTool(undefined);
     setAgentOpen(true);
@@ -444,6 +446,17 @@ export function App() {
     if (activeTool === "macros") closeTool();
     else openTool("macros");
   }, [activeTool, closeTool, openTool]);
+  const requestMacroRun = useCallback(
+    (macroId: string) => {
+      openTool("macros");
+      macroRequestNonce.current += 1;
+      setMacroRequest({ nonce: macroRequestNonce.current, macroId });
+    },
+    [openTool],
+  );
+  const clearMacroRequest = useCallback((nonce: number) => {
+    setMacroRequest((current) => (current?.nonce === nonce ? undefined : current));
+  }, []);
   // The Macros panel keeps its own list, so pick up its changes wherever macros are offered next.
   const refreshMacros = macros.refresh;
   const macrosOffered = commandOpen || activeTool === "many" || activeTool === "macros" || route.kind === "rescue";
@@ -739,11 +752,6 @@ export function App() {
     toggleFullscreen,
   ]);
 
-  const macroSerial =
-    controlSerial !== undefined && devices.some((device) => device.serial === controlSerial && isReady(device))
-      ? controlSerial
-      : visibleDevices.find((device) => isReady(device))?.serial;
-
   const runShortcut = (id: ShortcutActionId): void => {
     switch (id) {
       case "command-bar":
@@ -803,15 +811,10 @@ export function App() {
     } else if (run.kind === "ask") {
       openAgent();
       setAsk((current) => ({ id: (current?.id ?? Date.now()) + 1, text: run.text }));
-    } else if (macroSerial === undefined) {
-      addUserAction("could not run a macro: connect a phone first", "macro", false);
+    } else if (!macros.macros.some((macro) => macro.id === run.macroId)) {
+      addUserAction("could not run a macro: it was not found", "macro", false);
     } else {
-      void macros.run(macroSerial, run.macroId).then(
-        (outcome) => {
-          if (!outcome.ok) addUserAction(`could not run a macro: ${outcome.message}`, "macro", false);
-        },
-        (error: unknown) => addUserAction(`could not run a macro: ${errorText(error)}`, "macro", false),
-      );
+      requestMacroRun(run.macroId);
     }
   };
   useShortcuts(appSettings.shortcuts, runShortcut, runCustomShortcut);
@@ -911,12 +914,9 @@ export function App() {
           return {
             id: macro.id,
             name: macro.name,
-            subtitle: macroSerial === undefined ? "Connect a phone to run" : "Run on the selected phone",
-            disabled: macroSerial === undefined,
-            run: () => {
-              if (macroSerial === undefined) return;
-              void macros.run(macroSerial, macro.id).catch(() => undefined);
-            },
+            subtitle: "Run or choose a device",
+            disabled: false,
+            run: () => requestMacroRun(macro.id),
           };
         }),
         onOpenSettings: openSettings,
@@ -1211,6 +1211,8 @@ export function App() {
             selectedDeviceKey={selectedPanelDeviceKey}
             selectedDisplay={selectedPanelDisplay}
             recording={macroRecording}
+            runRequest={macroRequest}
+            onRunRequestHandled={clearMacroRequest}
             onClose={closeTool}
           />
         </ErrorBoundary>

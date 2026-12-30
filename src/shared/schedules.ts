@@ -16,17 +16,37 @@ export const scheduleTimeSchema = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 
 
 export const scheduleEveryMinutesSchema = z.number().int().min(1).max(1440);
 
+/** One slot's chosen device for a schedule, the same shape the window sends to startMacro. */
+export const scheduleDeviceChoiceSchema = z
+  .object({
+    slot: z.string().regex(/^[a-z0-9][a-z0-9-]{0,30}$/, "a short device name such as phone"),
+    device: z.string().min(1).max(300),
+    display: z.string().min(1).max(200).optional(),
+  })
+  .strict();
+
+const scheduleDevicesSchema = z.array(scheduleDeviceChoiceSchema).min(1).max(6).optional();
+
+function hasScheduleDevice(value: { readonly serials: readonly string[]; readonly devices?: readonly unknown[] | undefined }): boolean {
+  return value.serials.length > 0 || (value.devices?.length ?? 0) > 0;
+}
+
+const noDeviceIssue = { message: "Give at least one phone or device.", path: ["serials"] };
+
 const dailyScheduleSchema = z
   .object({
     id: scheduleIdSchema,
     macroId: macroIdSchema,
     mode: z.literal("daily"),
     time: scheduleTimeSchema,
-    /** Device serials the macro runs on, in order. */
-    serials: z.array(scheduleSerialSchema).min(1).max(32),
+    /** Phone serials the macro runs on, in order. Older files use only this. Empty when `devices` is set. */
+    serials: z.array(scheduleSerialSchema).max(32),
+    /** One device choice per macro device slot, for browsers, programs and macros with several devices. */
+    devices: scheduleDevicesSchema,
     enabled: z.boolean(),
   })
-  .strict();
+  .strict()
+  .refine(hasScheduleDevice, noDeviceIssue);
 
 const intervalScheduleSchema = z
   .object({
@@ -34,10 +54,12 @@ const intervalScheduleSchema = z
     macroId: macroIdSchema,
     mode: z.literal("interval"),
     everyMinutes: scheduleEveryMinutesSchema,
-    serials: z.array(scheduleSerialSchema).min(1).max(32),
+    serials: z.array(scheduleSerialSchema).max(32),
+    devices: scheduleDevicesSchema,
     enabled: z.boolean(),
   })
-  .strict();
+  .strict()
+  .refine(hasScheduleDevice, noDeviceIssue);
 
 /** One saved schedule, stored in the app's data folder. */
 export const scheduleSchema = z.discriminatedUnion("mode", [dailyScheduleSchema, intervalScheduleSchema]);
@@ -50,19 +72,23 @@ export const scheduleInputSchema = z.discriminatedUnion("mode", [
       macroId: macroIdSchema,
       mode: z.literal("daily"),
       time: scheduleTimeSchema,
-      serials: z.array(scheduleSerialSchema).min(1).max(32),
+      serials: z.array(scheduleSerialSchema).max(32),
+      devices: scheduleDevicesSchema,
       enabled: z.boolean().optional(),
     })
-    .strict(),
+    .strict()
+    .refine(hasScheduleDevice, noDeviceIssue),
   z
     .object({
       macroId: macroIdSchema,
       mode: z.literal("interval"),
       everyMinutes: scheduleEveryMinutesSchema,
-      serials: z.array(scheduleSerialSchema).min(1).max(32),
+      serials: z.array(scheduleSerialSchema).max(32),
+      devices: scheduleDevicesSchema,
       enabled: z.boolean().optional(),
     })
-    .strict(),
+    .strict()
+    .refine(hasScheduleDevice, noDeviceIssue),
 ]);
 export type ScheduleInput = z.infer<typeof scheduleInputSchema>;
 

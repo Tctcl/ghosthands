@@ -12,7 +12,7 @@ import {
 } from "../../../shared/macros.js";
 import { macroStepInstruction } from "../../../shared/rescue.js";
 import { scopeCovers, scopeLabel } from "../../../shared/scope.js";
-import { describeSchedule, type Schedule } from "../../../shared/schedules.js";
+import { describeSchedule, type Schedule, type ScheduleInput } from "../../../shared/schedules.js";
 import type { IconName } from "../Icons";
 
 export const MACRO_KIND_LABELS: Readonly<Record<MacroDeviceKind, string>> = {
@@ -307,19 +307,70 @@ export function missingBlanks(blanks: readonly string[], params: Readonly<Record
   return blanks.filter((name) => (params[name] ?? "").trim() === "");
 }
 
+/** When plain numbers are enough: 500 ms -> "0.5 s", 1000 ms -> "1 s". */
+export function waitWords(ms: number): string {
+  const seconds = ms / 1000;
+  return `${Number(seconds.toFixed(3))} s`;
+}
+
+/** One step in the panel's words: device-aware and with waits in seconds. */
+export function panelStepInstruction(step: MacroStep, deviceKind: MacroDeviceKind): string {
+  if (step.kind === "wait") return `Wait ${waitWords(step.ms)}.`;
+  return macroStepInstruction(step, deviceKind);
+}
+
+export type StepTextPart =
+  | { readonly kind: "text"; readonly text: string }
+  | { readonly kind: "blank"; readonly name: string };
+
+/** Splits a step instruction into plain text and named blanks, for drawing blanks as chips. */
+export function splitBlanks(text: string): StepTextPart[] {
+  const parts: StepTextPart[] = [];
+  let at = 0;
+  for (const match of text.matchAll(/\{\{\s*([A-Za-z0-9_-]+)\s*\}\}/g)) {
+    const start = match.index ?? 0;
+    if (start > at) parts.push({ kind: "text", text: text.slice(at, start) });
+    const name = match[1];
+    if (name !== undefined) parts.push({ kind: "blank", name });
+    at = start + match[0].length;
+  }
+  if (at < text.length) parts.push({ kind: "text", text: text.slice(at) });
+  if (parts.length === 0) return [{ kind: "text", text }];
+  // A blank that is the whole quoted text reads better without the quotes around the chip.
+  const adjusted: StepTextPart[] = parts.map((part) => ({ ...part }));
+  for (let index = 1; index < adjusted.length - 1; index += 1) {
+    const current = adjusted[index];
+    if (current?.kind !== "blank") continue;
+    const previous = adjusted[index - 1];
+    const next = adjusted[index + 1];
+    if (
+      previous?.kind === "text" &&
+      next?.kind === "text" &&
+      previous.text.endsWith('"') &&
+      next.text.startsWith('"')
+    ) {
+      adjusted[index - 1] = { kind: "text", text: previous.text.slice(0, -1) };
+      adjusted[index + 1] = { kind: "text", text: next.text.slice(1) };
+    }
+  }
+  return adjusted.filter((part) => part.kind === "blank" || part.text !== "");
+}
+
 export function runInstructionAt(
-  macro: { readonly steps: readonly MacroStep[] } | undefined,
+  macro: { readonly steps: readonly MacroStep[]; readonly devices?: readonly MacroDeviceSlot[] } | undefined,
   step: number,
 ): string | undefined {
   const instruction = macro?.steps[Math.max(0, step - 1)];
   if (instruction === undefined) return undefined;
-  return macroStepInstruction(instruction).replace(/\.$/, "");
+  const slot = macro?.devices === undefined ? undefined : macroStepDevice({ devices: macro.devices }, instruction);
+  const kind = slot?.kind ?? "phone";
+  return panelStepInstruction(instruction, kind).replace(/\.$/, "");
 }
 
 /** What a running or finished macro says in one plain line. */
 export function runProgressLine(
   run: Pick<MacroRunProgress, "state" | "step" | "totalSteps" | "error">,
-  macro?: { readonly steps: readonly MacroStep[] } | undefined,
+  macro?: { readonly steps: readonly MacroStep[]; readonly devices?: readonly MacroDeviceSlot[] } | undefined,
 ): string {
   if (run.state === "done") return "Done.";
   if (run.state === "stopped") return "Stopped.";
@@ -358,6 +409,72 @@ export function macroSchemaProblem(macroLike: unknown): string | undefined {
   const issue = parsed.error.issues[0];
   if (issue === undefined) return "The macro is not valid.";
   return issue.message;
+}
+
+/** Plain names of the devices a schedule runs on, for one quiet line. */
+export function scheduleDeviceLine(
+  schedule: Pick<Schedule, "serials" | "devices">,
+  macro: { readonly devices: readonly MacroDeviceSlot[] },
+  nameForSerial: (serial: string) => string,
+  nameForSession: (device: string) => string,
+): string {
+  if (schedule.devices !== undefined && schedule.devices.length > 0) {
+    return schedule.devices
+      .map((choice) => {
+        const slot = macro.devices.find((item) => item.id === choice.slot);
+        if (slot?.kind === "browser") {
+          if (choice.device === "new") return "Empty browser";
+          if (choice.device.startsWith("saved:")) return `Saved session: ${choice.device.slice("saved:".length)}`;
+          return nameForSession(choice.device);
+        }
+        if (slot?.kind === "desktop") return nameForSession(choice.device);
+        return nameForSerial(choice.device);
+      })
+      .join(", ");
+  }
+  return schedule.serials.map((serial) => nameForSerial(serial)).join(", ");
+}
+
+/** One plain line for a saved schedule, such as "Daily at 09:00 on Pixel 7 Pro". */
+export function scheduleLine(
+  schedule: Schedule,
+  macro: { readonly devices: readonly MacroDeviceSlot[] },
+  nameForSerial: (serial: string) => string,
+  nameForSession: (device: string) => string,
+): string {
+  const when = describeSchedule(schedule);
+  const names = scheduleDeviceLine(schedule, macro, nameForSerial, nameForSession);
+  return names === "" ? when : `${when} on ${names}`;
+}
+
+/** The schedules to create for the ticked and chosen devices, one per combination. */
+export function scheduleInputsFor(
+  macro: { readonly id: string; readonly devices: readonly MacroDeviceSlot[] },
+  selections: Readonly<Record<string, readonly string[]>>,
+  timing:
+    | { readonly mode: "daily"; readonly time: string }
+    | { readonly mode: "interval"; readonly everyMinutes: number },
+): ScheduleInput[] {
+  const lists = macro.devices.map((slot) => selections[slot.id] ?? []);
+  if (lists.length === 0 || lists.some((list) => list.length === 0)) return [];
+  const base =
+    timing.mode === "daily"
+      ? { macroId: macro.id, mode: "daily" as const, time: timing.time }
+      : { macroId: macro.id, mode: "interval" as const, everyMinutes: timing.everyMinutes };
+  const legacyPhone = macro.devices.length === 1 && macro.devices[0]?.kind === "phone";
+  if (legacyPhone) return [{ ...base, serials: [...(lists[0] ?? [])] }];
+  let combinations: string[][] = [[]];
+  for (const list of lists) {
+    combinations = combinations.flatMap((combination) => list.map((value) => [...combination, value]));
+  }
+  if (combinations.length > 32) combinations = combinations.slice(0, 32);
+  return combinations.map((values) => {
+    const devices = macro.devices.flatMap((slot, index) => {
+      const device = values[index];
+      return device === undefined || device === "" ? [] : [{ slot: slot.id, device }];
+    });
+    return { ...base, serials: [], devices };
+  });
 }
 
 

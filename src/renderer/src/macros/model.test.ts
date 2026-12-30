@@ -19,11 +19,17 @@ import {
   macroStepDevice,
   macroWhereText,
   missingBlanks,
+  panelStepInstruction,
   planMacroRun,
   resolveRunChoices,
   runProgressLine,
   runProgressPercent,
   runSerialForMacro,
+  scheduleDeviceLine,
+  scheduleInputsFor,
+  scheduleLine,
+  splitBlanks,
+  waitWords,
   type MacroRunContext,
 } from "./model";
 
@@ -369,7 +375,7 @@ describe("run progress text", () => {
 
   it("names the step while running", () => {
     expect(runProgressLine(run({ step: 1 }), PHONE_MACRO)).toBe('Step 1 of 2: Tap "Search"');
-    expect(runProgressLine(run({ step: 2 }), PHONE_MACRO)).toBe("Step 2 of 2: Wait 500 ms");
+    expect(runProgressLine(run({ step: 2 }), PHONE_MACRO)).toBe("Step 2 of 2: Wait 0.5 s");
     expect(runProgressLine(run({ step: 1 }), undefined)).toBe("Step 1 of 2");
     expect(runProgressPercent(run({ step: 1 }))).toBe(50);
   });
@@ -379,7 +385,7 @@ describe("run progress text", () => {
     expect(runProgressPercent(run({ state: "done", step: 2 }))).toBe(100);
     expect(runProgressLine(run({ state: "stopped", step: 2 }), PHONE_MACRO)).toBe("Stopped.");
     expect(runProgressLine(run({ state: "failed", step: 2, error: "It took too long." }), PHONE_MACRO)).toBe(
-      "Step 2 of 2 failed: Wait 500 ms. It took too long.",
+      "Step 2 of 2 failed: Wait 0.5 s. It took too long.",
     );
     expect(runProgressLine(run({ state: "failed", step: 1, error: "" }), PHONE_MACRO)).toBe(
       'Step 1 of 2 failed: Tap "Search". It stopped without a reason.',
@@ -387,6 +393,142 @@ describe("run progress text", () => {
     expect(failedStepIndex(run({ state: "failed", step: 1 }), PHONE_MACRO)).toBe(0);
     expect(failedStepIndex(run({ state: "failed", step: 9 }), PHONE_MACRO)).toBeUndefined();
     expect(failedStepIndex(run({ state: "done", step: 1 }), PHONE_MACRO)).toBeUndefined();
+  });
+
+  it("uses Click and page words for browsers and programs, and seconds for waits in the panel", () => {
+    expect(panelStepInstruction({ kind: "tap", target: { role: "link", name: "Deals" } }, "phone")).toBe(
+      'Tap "Deals".',
+    );
+    expect(panelStepInstruction({ kind: "tap", target: { role: "link", name: "Deals" } }, "browser")).toBe(
+      'Click "Deals".',
+    );
+    expect(panelStepInstruction({ kind: "tap", target: { role: "button", name: "Save" } }, "desktop")).toBe(
+      'Click "Save".',
+    );
+    expect(panelStepInstruction({ kind: "tap", position: { x: 0.5, y: 0.5 } }, "browser")).toBe(
+      "Click the page at 50% from the left and 50% from the top.",
+    );
+    expect(panelStepInstruction({ kind: "checkpoint", text: "Done" }, "browser")).toBe(
+      'Check: the page shows "Done".',
+    );
+    expect(panelStepInstruction({ kind: "assert", text: "Saved" }, "desktop")).toBe(
+      'Check that the page shows "Saved".',
+    );
+    expect(panelStepInstruction({ kind: "wait", ms: 500 }, "phone")).toBe("Wait 0.5 s.");
+    expect(panelStepInstruction({ kind: "wait", ms: 1000 }, "browser")).toBe("Wait 1 s.");
+    expect(waitWords(250)).toBe("0.25 s");
+    const browserMacro: Macro = {
+      ...WEB_MACRO,
+      steps: [{ kind: "tap", target: { role: "link", name: "Deals" } }],
+    };
+    expect(runProgressLine(run({ step: 1, totalSteps: 1 }), browserMacro)).toBe('Step 1 of 1: Click "Deals"');
+  });
+
+  it("splits blanks for chips, so braces are never shown", () => {
+    expect(splitBlanks('Write "{{password}}" into "Password".')).toEqual([
+      { kind: "text", text: "Write " },
+      { kind: "blank", name: "password" },
+      { kind: "text", text: ' into "Password".' },
+    ]);
+    expect(splitBlanks('Check that the page shows "{{text}}".')).toEqual([
+      { kind: "text", text: "Check that the page shows " },
+      { kind: "blank", name: "text" },
+      { kind: "text", text: "." },
+    ]);
+    expect(splitBlanks('Write "Hello {{name}}" into "Field".')).toEqual([
+      { kind: "text", text: 'Write "Hello ' },
+      { kind: "blank", name: "name" },
+      { kind: "text", text: '" into "Field".' },
+    ]);
+    expect(splitBlanks("Type: {{ first }} and {{second}}")).toEqual([
+      { kind: "text", text: "Type: " },
+      { kind: "blank", name: "first" },
+      { kind: "text", text: " and " },
+      { kind: "blank", name: "second" },
+    ]);
+    expect(splitBlanks("Open the shop.")).toEqual([{ kind: "text", text: "Open the shop." }]);
+  });
+
+  it("writes schedules in plain words for phones, browsers and programs", () => {
+    const phoneName = (serial: string): string => (serial === "PIXEL7PRO" ? "Pixel 7 Pro" : serial);
+    const sessionName = (device: string): string => {
+      if (device === "browser-1") return "example.com";
+      if (device === "app-1") return "notepad.exe";
+      return device;
+    };
+    const phoneSchedule: Schedule = { ...DAILY, serials: ["PIXEL7PRO"] };
+    expect(scheduleLine(phoneSchedule, PHONE_MACRO, phoneName, sessionName)).toBe("Daily at 07:30 on Pixel 7 Pro");
+    const browserSchedule: Schedule = {
+      id: "33333333-3333-4333-8333-333333333333",
+      macroId: "web-one",
+      mode: "daily",
+      time: "09:00",
+      serials: [],
+      devices: [{ slot: "shop", device: "saved:work" }],
+      enabled: true,
+    };
+    expect(scheduleDeviceLine(browserSchedule, WEB_MACRO, phoneName, sessionName)).toBe("Saved session: work");
+    expect(browserSchedule.devices).toEqual([{ slot: "shop", device: "saved:work" }]);
+    expect(
+      scheduleLine({ ...browserSchedule, devices: [{ slot: "shop", device: "new" }] }, WEB_MACRO, phoneName, sessionName),
+    ).toBe("Daily at 09:00 on Empty browser");
+    expect(
+      scheduleLine({ ...browserSchedule, devices: [{ slot: "shop", device: "browser-1" }] }, WEB_MACRO, phoneName, sessionName),
+    ).toBe("Daily at 09:00 on example.com");
+    expect(
+      scheduleLine(
+        { ...browserSchedule, devices: [{ slot: "notes", device: "app-1" }] },
+        DESKTOP_MACRO,
+        phoneName,
+        sessionName,
+      ),
+    ).toBe("Daily at 09:00 on notepad.exe");
+  });
+
+  it("builds phone ticks as serials and every device choice for several devices", () => {
+    const phoneInputs = scheduleInputsFor(PHONE_MACRO, { phone: ["PIXEL7PRO", "PIXEL8"] }, { mode: "daily", time: "08:15" });
+    expect(phoneInputs).toEqual([
+      { macroId: "phone-one", mode: "daily", time: "08:15", serials: ["PIXEL7PRO", "PIXEL8"] },
+    ]);
+    expect(scheduleInputsFor(PHONE_MACRO, { phone: [] }, { mode: "daily", time: "08:15" })).toEqual([]);
+    const browserInputs = scheduleInputsFor(
+      WEB_MACRO,
+      { shop: ["saved:work", "new"] },
+      { mode: "interval", everyMinutes: 30 },
+    );
+    expect(browserInputs).toEqual([
+      {
+        macroId: "web-one",
+        mode: "interval",
+        everyMinutes: 30,
+        serials: [],
+        devices: [{ slot: "shop", device: "saved:work" }],
+      },
+      {
+        macroId: "web-one",
+        mode: "interval",
+        everyMinutes: 30,
+        serials: [],
+        devices: [{ slot: "shop", device: "new" }],
+      },
+    ]);
+    const multiInputs = scheduleInputsFor(
+      DESKTOP_MACRO,
+      { notes: ["app-1"], phone: ["PIXEL7PRO"] },
+      { mode: "daily", time: "10:00" },
+    );
+    expect(multiInputs).toEqual([
+      {
+        macroId: "desk-one",
+        mode: "daily",
+        time: "10:00",
+        serials: [],
+        devices: [
+          { slot: "notes", device: "app-1" },
+          { slot: "phone", device: "PIXEL7PRO" },
+        ],
+      },
+    ]);
   });
 
   it("reports the first schema problem in plain words", () => {

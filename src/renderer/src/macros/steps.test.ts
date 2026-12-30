@@ -10,6 +10,7 @@ import {
   moveStep,
   removeStep,
   replaceStep,
+  roleChoices,
   toggleUnticked,
   defaultStep,
 } from "./steps";
@@ -52,6 +53,27 @@ describe("step kinds per device", () => {
         expect(okStep(result).kind).toBe(stepKind);
       }
     }
+  });
+
+  it("offers common roles in plain words plus the role already set", () => {
+    const common = roleChoices("");
+    expect(common.map((choice) => choice.label)).toEqual([
+      "Any role",
+      "Button",
+      "Link",
+      "Field",
+      "Tick box",
+      "List",
+      "Tab",
+      "Menu entry",
+    ]);
+    expect(common.map((choice) => choice.value)).toContain("textbox");
+    expect(common.map((choice) => choice.value)).toContain("checkbox");
+    expect(roleChoices("combobox").find((choice) => choice.label === "List")?.value).toBe("combobox");
+    expect(roleChoices("listbox").find((choice) => choice.label === "List")?.value).toBe("listbox");
+    const custom = roleChoices("searchbox");
+    expect(custom.at(-1)).toEqual({ value: "searchbox", label: "searchbox" });
+    expect(roleChoices("button").some((choice) => choice.value === "searchbox")).toBe(false);
   });
 
   it("does not allow select on a phone and rejects it when editing", () => {

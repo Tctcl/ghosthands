@@ -1,6 +1,7 @@
 import { describeGameMoves } from "./game-play.js";
 import type {
   Macro,
+  MacroDeviceKind,
   MacroFailedStep,
   MacroKey,
   MacroKeyModifiers,
@@ -201,8 +202,9 @@ function targetWord(target: MacroTarget): string {
   return target.name ?? target.text ?? target.desc ?? target.resourceId ?? target.role ?? target.className ?? "element";
 }
 
-/** Plain-words instruction for one macro step, used in the printable rescue guide. */
-export function macroStepInstruction(step: MacroStep): string {
+/** Plain-words instruction for one macro step, used in the panel and the printable rescue guide. */
+export function macroStepInstruction(step: MacroStep, deviceKind: MacroDeviceKind = "phone"): string {
+  const phone = deviceKind === "phone";
   switch (step.kind) {
     case "key":
       return `Press ${keyStepLabel(step.key, step.modifiers)}.`;
@@ -211,16 +213,23 @@ export function macroStepInstruction(step: MacroStep): string {
     case "voice":
       return `Say out loud: "${step.text}"`;
     case "checkpoint":
-      return `Check: the phone shows or says "${step.text}".`;
+      return phone
+        ? `Check: the phone shows or says "${step.text}".`
+        : `Check: the page shows "${step.text}".`;
     case "wait":
       return `Wait ${step.ms} ms.`;
     case "launch_app":
       return `Open the app ${step.package}.`;
     case "tap":
-      if (step.target !== undefined) return `Tap "${targetWord(step.target)}".`;
+      if (step.target !== undefined) return `${phone ? "Tap" : "Click"} "${targetWord(step.target)}".`;
+      if (phone) {
+        return step.position === undefined
+          ? "Tap the screen."
+          : `Tap the screen at ${percent(step.position.x)} from the left and ${percent(step.position.y)} from the top.`;
+      }
       return step.position === undefined
-        ? "Tap the screen."
-        : `Tap the screen at ${percent(step.position.x)} from the left and ${percent(step.position.y)} from the top.`;
+        ? "Click the page."
+        : `Click the page at ${percent(step.position.x)} from the left and ${percent(step.position.y)} from the top.`;
     case "swipe":
       return `Swipe from ${percent(step.from.x)}, ${percent(step.from.y)} to ${percent(step.to.x)}, ${percent(step.to.y)}.`;
     case "wait_for_element": {
@@ -228,10 +237,14 @@ export function macroStepInstruction(step: MacroStep): string {
       return `Wait for "${target}" to appear.`;
     }
     case "assert": {
-      if (step.text !== undefined) return `Check that the phone shows "${step.text}".`;
+      if (step.text !== undefined) {
+        return phone
+          ? `Check that the phone shows "${step.text}".`
+          : `Check that the page shows "${step.text}".`;
+      }
       if (step.target !== undefined) {
         const target = targetWord(step.target);
-        return `Check that "${target}" is on screen.`;
+        return phone ? `Check that "${target}" is on screen.` : `Check that "${target}" is on the page.`;
       }
       return "Check the screen.";
     }
