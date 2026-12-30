@@ -248,6 +248,10 @@ export function describeAction(action: Action, step?: Step): string {
       const asked = step?.dialog === undefined ? "" : ` ${step.dialog.kind} "${step.dialog.message}"`;
       return `answer ${action.dialog}${asked} with ${action.accept ? "OK" : "Cancel"}${action.text === undefined ? "" : `, ${action.text.length} characters`}`;
     }
+    case "tab":
+      return `switch to tab ${action.tab}`;
+    case "close_tab":
+      return `close tab ${action.tab}`;
     case "click_at":
       return `click at ${action.at.x}, ${action.at.y}`;
     case "drag_at":
@@ -703,6 +707,7 @@ export class DriverHost {
       ...(seen.scope === undefined ? {} : { scope: seen.scope }),
       ...(seen.events === undefined ? {} : { events: seen.events }),
       ...(seen.dialog === undefined ? {} : { dialog: seen.dialog }),
+      ...(seen.tabs === undefined ? {} : { tabs: seen.tabs }),
       ...(seen.settled === undefined ? {} : { settled: seen.settled }),
       ...(seen.picture === undefined ? {} : { picture: seen.picture }),
     };

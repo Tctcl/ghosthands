@@ -311,6 +311,12 @@ class NotShown extends Error {}
 
 const quote = (text: unknown): string => JSON.stringify(typeof text === "string" ? text.slice(0, 200) : "");
 
+export interface TabHooks {
+  readonly atClose: () => Promise<void>;
+  /** The page asked for a new tab or window. */
+  readonly onWindow?: () => void;
+}
+
 /** One tab of a browser that Ghosthands started. */
 export class BrowserSession implements Session {
   private readonly frames = new Map<string, FrameInfo>();
@@ -341,6 +347,8 @@ export class BrowserSession implements Session {
   private requests = 0;
   private scrolled = false;
   private alive = true;
+  /** The user sees this tab. Another one can come to the front in the middle of a batch. */
+  private inFront = true;
   private button: Point | undefined;
   private readonly keys = new Map<string, Readonly<Record<string, unknown>>>();
   private readonly stops: (() => void)[] = [];
@@ -350,13 +358,12 @@ export class BrowserSession implements Session {
     private readonly browser: RunningBrowser,
     private readonly targetId: string,
     private readonly sessionId: string,
-    /** Closes the browser too, when this session started it. */
-    private readonly atClose: () => Promise<void>,
+    private readonly hooks: TabHooks,
   ) {}
 
-  static async attach(browser: RunningBrowser, targetId: string, atClose: () => Promise<void>): Promise<BrowserSession> {
+  static async attach(browser: RunningBrowser, targetId: string, hooks: TabHooks): Promise<BrowserSession> {
     const { sessionId } = await browser.cdp.send<{ sessionId: string }>("Target.attachToTarget", { targetId, flatten: true });
-    const session = new BrowserSession(browser, targetId, sessionId, atClose);
+    const session = new BrowserSession(browser, targetId, sessionId, hooks);
     session.stops.push(
       browser.cdp.onEvent((event) => session.handle(event)),
       browser.cdp.onClose(() => {
@@ -371,8 +378,30 @@ export class BrowserSession implements Session {
     return session;
   }
 
+  /** Whether this state is one of this tab's. */
+  knows(stateId: string): boolean {
+    return this.states.has(stateId);
+  }
+
+  address(): string {
+    return this.frames.get(this.targetId)?.url ?? "";
+  }
+
+  setFront(front: boolean): void {
+    this.inFront = front;
+  }
+
+  async toFront(): Promise<void> {
+    await this.page("Page.bringToFront");
+  }
+
+  /** Waits until the page has come to rest. */
+  rest(signal: AbortSignal): Promise<boolean> {
+    return this.settle(signal);
+  }
+
   connected(): boolean {
-    return this.alive && this.browser.cdp.open;
+    return this.alive && this.browser.cdp.open && this.frames.has(this.targetId);
   }
 
   async observe(request: ObserveRequest): Promise<Observation> {
@@ -416,8 +445,11 @@ export class BrowserSession implements Session {
         break;
       }
       await this.settle(signal);
+      // The tab closed itself, as a sign-in window does.
+      if (!this.connected()) return { steps };
       if (form) sent(index, mark);
       stopped = this.dialog === undefined ? this.moved(before, action) : "The page asks something and waits, so the rest was not done. Answer the dialog first.";
+      if (stopped === undefined && !this.inFront) stopped = "Another tab came to the front, so the rest was not done.";
       if (stopped !== undefined) break;
     }
     if (!this.connected() || signal.aborted || steps.at(-1)?.outcome === "unknown") return { steps };
@@ -425,8 +457,10 @@ export class BrowserSession implements Session {
     if (lastSend !== undefined) sent(lastSend.index, lastSend.mark);
     const looked = await this.look(batch.stateId).catch((error: unknown) => {
       if (error instanceof NotShown) return error;
+      if (!this.connected()) return undefined;
       throw error;
     });
+    if (looked === undefined) return { steps };
     if (looked instanceof NotShown) return { steps, stopped: looked.message };
     const { observation } = looked;
     return { steps, observation: observation.dialog === undefined ? { ...observation, settled } : observation, ...(stopped === undefined ? {} : { stopped }) };
@@ -496,7 +530,7 @@ export class BrowserSession implements Session {
     }
     this.alive = false;
     this.states.clear();
-    await this.atClose();
+    await this.hooks.atClose();
   }
 
   /** Something the agent should hear about with the next look. */
@@ -569,6 +603,7 @@ export class BrowserSession implements Session {
       return;
     }
     if (method === "Browser.downloadWillBegin") {
+      if (!this.frames.has(params["frameId"] as string)) return;
       this.loading = false;
       this.note(`A download was blocked: ${quote(params["suggestedFilename"])}.`);
       return;
@@ -639,7 +674,7 @@ export class BrowserSession implements Session {
         this.dialogOver(params["result"] === true, "itself");
         return;
       case "Page.windowOpen":
-        this.note(`A new tab was not opened: ${quote(params["url"])}. Use goto to open it here.`);
+        this.hooks.onWindow?.();
         return;
       case "Page.fileChooserOpened":
         this.note("The page asked for a file. Files can't be chosen yet.");
@@ -669,6 +704,11 @@ export class BrowserSession implements Session {
     this.tell({ phase: "opened", dialog });
     if (siteOf(params["url"] as string) !== siteOf(this.main().url)) {
       this.note(`A frame from another site asked something: ${quote(dialog.message)}. It was answered with Cancel.`);
+      void this.endDialog(false, "itself").catch(() => undefined);
+      return;
+    }
+    if (!this.inFront) {
+      this.note(`This tab asked something in the background: ${quote(dialog.message)}. It was answered with Cancel.`);
       void this.endDialog(false, "itself").catch(() => undefined);
       return;
     }
@@ -934,6 +974,7 @@ export class BrowserSession implements Session {
       form = first.step.form !== undefined;
       await this.allow(onStep, { ...first.step, index });
       if (signal.aborted) return { result: { outcome: "held" }, form: false };
+      if (!this.inFront) throw new Failed("stale", "Another tab is in front now. Look at the new state.");
       // The user may have taken a minute to answer, and the page didn't wait.
       const again = await this.prepare(state, action);
       if (signal.aborted) return { result: { outcome: "held" }, form: false };
@@ -1346,6 +1387,9 @@ export class BrowserSession implements Session {
         return;
       case "release":
         await this.releaseAll();
+        return;
+      case "tab":
+        // Done by the tabs around this one.
         return;
       case "clipboard":
         // Done by the core, which has the computer's clipboard.

@@ -1,31 +1,36 @@
-import type { BrowserInput } from "../../../shared/browsers.js";
+import type { BrowserInput, BrowserTab } from "../../../shared/browsers.js";
 import type { Capabilities, Driver, Target } from "../contract.js";
 import type { RunningBrowser } from "./launch.js";
-import type { CdpEvent } from "./pipe.js";
-import { BrowserSession } from "./session.js";
+import { BrowserTabs } from "./tabs.js";
 
 export const MAX_BROWSERS = 4;
 
 interface Running {
   readonly browser: RunningBrowser;
   readonly page: string;
-  session: BrowserSession | undefined;
+  session: BrowserTabs | undefined;
 }
 
-/** Browsers that Ghosthands starts, each with one tab and a profile of its own: an empty one, or a saved session. */
+/** Browsers that Ghosthands starts, each with a profile of its own: an empty one, or a saved session. */
 export class BrowserDriver implements Driver {
   readonly kind = "browser";
   readonly capabilities: Capabilities = {
-    actions: ["click", "fill", "select", "press", "scroll", "goto", "back", "wait_for", "answer"],
+    actions: ["click", "fill", "select", "press", "scroll", "goto", "back", "wait_for", "answer", "tab", "close_tab"],
     streams: ["picture"],
     maxTargets: MAX_BROWSERS,
   };
+  private tabsChanged: (target: string, tabs: readonly BrowserTab[]) => void = () => undefined;
   private readonly running = new Map<string, Running>();
 
   /** Stays after a crash, so the browser comes back with the same session. */
   private readonly chosen = new Map<string, string>();
 
   constructor(private readonly launch: (session?: string) => Promise<RunningBrowser>) {}
+
+  /** Told whenever a tab of a browser opens, closes, moves to another site or comes to the front. */
+  onTabs(listener: (target: string, tabs: readonly BrowserTab[]) => void): void {
+    this.tabsChanged = listener;
+  }
 
   /** The saved session this browser starts with next. Without one it starts empty. */
   choose(target: string, session: string | undefined): void {
@@ -42,10 +47,12 @@ export class BrowserDriver implements Driver {
   }
 
   /** A session that started its browser closes it too. One that attached to a running browser leaves it open. */
-  async open(target: string, how: "attach" | "start"): Promise<BrowserSession> {
+  async open(target: string, how: "attach" | "start"): Promise<BrowserTabs> {
     const running = this.running.get(target) ?? (await this.start(target));
-    const session = await BrowserSession.attach(running.browser, running.page, () => (how === "start" ? this.quit(target) : Promise.resolve()));
+    const session = await BrowserTabs.attach(running.browser, running.page, () => (how === "start" ? this.quit(target) : Promise.resolve()));
     running.session = session;
+    session.onTabs((tabs) => this.tabsChanged(target, tabs));
+    this.tabsChanged(target, session.list());
     return session;
   }
 
@@ -85,13 +92,6 @@ export class BrowserDriver implements Driver {
     cdp.onClose(() => {
       if (this.running.get(target) === running) this.running.delete(target);
     });
-    // A tab nobody can see must not run, so a new one is closed. The session tells the agent its address.
-    cdp.onEvent(({ method, params }: CdpEvent) => {
-      if (method !== "Target.targetCreated") return;
-      const info = params["targetInfo"] as { readonly targetId: string; readonly type: string };
-      if (info.type === "page" && info.targetId !== page) void cdp.send("Target.closeTarget", { targetId: info.targetId }).catch(() => undefined);
-    });
-    await cdp.send("Target.setDiscoverTargets", { discover: true });
     return running;
   }
 }

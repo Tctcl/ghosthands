@@ -1,4 +1,4 @@
-import type { PageDialog } from "../../shared/browsers.js";
+import type { BrowserTab, PageDialog } from "../../shared/browsers.js";
 import type { Point, Size } from "../../shared/geometry.js";
 
 /**
@@ -91,6 +91,8 @@ export interface Observation {
   readonly events?: readonly string[];
   /** Open right now. Everything else waits until it is answered with this state. */
   readonly dialog?: PageDialog;
+  /** Set when there is more than one tab. This shows the one in front. */
+  readonly tabs?: readonly BrowserTab[];
   /** After acting: whether the target came to rest, or was still changing when the time was up. */
   readonly settled?: boolean;
   readonly picture?: Frame;
@@ -124,6 +126,8 @@ export type Action = Expecting &
     | { readonly do: "wait_for"; readonly text: string; readonly timeoutMs: number }
     // Without an answer a dialog counts as cancelled. `text` is only for a prompt.
     | { readonly do: "answer"; readonly dialog: string; readonly accept: boolean; readonly text?: string }
+    // Brings another tab to the front, or closes one. The numbers after it would mean another page, so it comes last.
+    | { readonly do: "tab" | "close_tab"; readonly tab: number }
     // By position: only where the driver lists them (games, canvas). Nothing checks what is there.
     | { readonly do: "click_at"; readonly at: Point }
     | { readonly do: "drag_at"; readonly from: Point; readonly to: Point }

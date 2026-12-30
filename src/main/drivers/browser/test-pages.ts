@@ -43,6 +43,10 @@ const PAGES: Record<string, string> = {
     <button onclick="window.open('/card')">Popup</button>
     <a href="/file" download="notes.txt">Download</a>
     <input type="file" aria-label="Upload"><p id="out"></p>`,
+  "/opener": `<!doctype html><title>Opener</title><button onclick="window.open('/signin','_blank','width=400,height=400')">Sign in</button>
+    <a href="/form" target="_blank">New tab</a><button onclick="for(let i=0;i<12;i++)window.open('/form?'+i)">Many</button>
+    <p id="out">signed out</p><script>onmessage=(event)=>{out.textContent=event.data}</script>`,
+  "/signin": `<!doctype html><title>Sign in</title><button onclick="opener.postMessage('signed in as Ada','*');setTimeout(()=>window.close(),50)">Allow</button>`,
   "/ask": `<!doctype html><title>Ask</title><button onclick="out.textContent='confirm '+confirm('Empty the list?')">Empty</button>
     <button onclick="out.textContent='prompt '+prompt('Your name?','Nobody')">Name</button>
     <button onclick="out.textContent='code '+prompt('Your password?')">Code</button>

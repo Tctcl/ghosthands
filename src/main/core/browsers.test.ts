@@ -31,6 +31,7 @@ function setup(options: { readonly shows?: boolean } = {}) {
       for (const device of devices) if (device.id === id) device.running = false;
     }),
     killAll: vi.fn<() => void>(),
+    onTabs: vi.fn<() => void>(),
     choose: vi.fn<(id: string, session: string | undefined) => void>(),
   });
   const events: BrowsersEvent[] = [];

@@ -1,5 +1,5 @@
 import type { AgentAction, AgentsState } from "../../shared/agents.js";
-import type { BrowserInput, BrowsersEvent, DialogQuestion, OpenBrowser, PageDialog, SavedSession } from "../../shared/browsers.js";
+import type { BrowserInput, BrowsersEvent, DialogQuestion, OpenBrowser, BrowserTab, PageDialog, SavedSession } from "../../shared/browsers.js";
 import { HOLD_MS } from "../../shared/control.js";
 import type { RiskyKind } from "../../shared/levels.js";
 import type { AgentHub } from "../agents/hub.js";
@@ -86,6 +86,7 @@ export class Browsers {
   private paused = false;
 
   constructor(private readonly deps: BrowsersDeps) {
+    deps.driver.onTabs((id, tabs) => this.update(id, { tabs: tabs.length > 1 ? tabs : undefined }));
     this.host = new DriverHost({
       drivers: [deps.driver],
       onSession: ({ id }) => this.stream(id),
@@ -356,12 +357,12 @@ export class Browsers {
     await driver.input(id, { ...key, action: "up" });
   }
 
-  private update(id: string, change: { readonly yours?: OpenBrowser["yours"] | undefined; readonly dialog?: PageDialog | undefined }): void {
+  private update(id: string, change: { readonly yours?: OpenBrowser["yours"] | undefined; readonly dialog?: PageDialog | undefined; readonly tabs?: readonly BrowserTab[] | undefined }): void {
     const owner = this.owners.get(id);
     if (owner === undefined) return;
-    const { yours, dialog, ...rest } = { ...owner.browser, ...change };
-    if (yours === owner.browser.yours && dialog === owner.browser.dialog) return;
-    const browser: OpenBrowser = { ...rest, ...(yours === undefined ? {} : { yours }), ...(dialog === undefined ? {} : { dialog }) };
+    const { yours, dialog, tabs, ...rest } = { ...owner.browser, ...change };
+    if (yours === owner.browser.yours && dialog === owner.browser.dialog && JSON.stringify(tabs) === JSON.stringify(owner.browser.tabs)) return;
+    const browser: OpenBrowser = { ...rest, ...(yours === undefined ? {} : { yours }), ...(dialog === undefined ? {} : { dialog }), ...(tabs === undefined ? {} : { tabs }) };
     this.owners.set(id, { ...owner, browser });
     this.deps.send({ kind: "changed", browser });
   }
@@ -403,7 +404,7 @@ export class Browsers {
   /** A risky press counts until the agent opens another page, because a dialog can come late. */
   private remember(context: StepContext): void {
     const { action, step, target } = context;
-    if (action.do === "goto" || action.do === "back") this.lastPress.delete(target.id);
+    if (action.do === "goto" || action.do === "back" || action.do === "tab" || action.do === "close_tab") this.lastPress.delete(target.id);
     if (action.do !== "click" && action.do !== "press") return;
     const risk = this.risk(context)?.kind ?? this.lastPress.get(target.id)?.risk;
     this.lastPress.set(target.id, { name: step.element?.name ?? "", around: step.around ?? [], ...(risk === undefined ? {} : { risk }) });

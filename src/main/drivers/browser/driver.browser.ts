@@ -6,7 +6,7 @@ import type { Action, Observation } from "../contract.js";
 import { DriverHost, type ActionLogEntry, type HostRules } from "../host.js";
 import { BrowserDriver } from "./driver.js";
 import { launchBrowser } from "./launch.js";
-import type { BrowserSession } from "./session.js";
+import type { BrowserTabs } from "./tabs.js";
 import { asked, csrfPosts, fetchPosts, page, path, port, posted, productPosts, profiles, searched, SECRET, startPages, stopPages } from "./test-pages.js";
 
 beforeAll(startPages);
@@ -18,7 +18,7 @@ const LAN = Object.values(networkInterfaces())
   .find(({ address, family }) => family === "IPv4" && placeOf(address) === "home-network")?.address;
 
 describe.skipIf(LAN === undefined)("a browser as users get it", () => {
-  let session: BrowserSession;
+  let session: BrowserTabs;
   const lan = (name: string): string => `http://${LAN ?? ""}:${port}${name}`;
   const go = async (address: string) => {
     const { stateId } = await session.observe({}).catch(() => ({ stateId: last }));
@@ -251,13 +251,21 @@ describe("the managed browser", () => {
     expect((await look()).text).not.toContain('"hit"');
   });
 
-  it("reports dialogs, new tabs, downloads and file choosers instead of hanging", async () => {
+  it("reports dialogs, downloads and file choosers instead of hanging, and shows a new tab", async () => {
     await go("/noisy");
-    for (const [name, event] of [["Alert", "Hello"], ["Popup", "/card"], ["Download", "notes.txt"], ["Upload", "file"]] as const) {
+    for (const [name, event] of [["Alert", "Hello"], ["Download", "notes.txt"], ["Upload", "file"]] as const) {
       now = await look();
       await act({ do: "click", element: ref(name) });
       expect(JSON.stringify(now.events ?? [])).toContain(event);
     }
+    now = await look();
+    await act({ do: "click", element: ref("Popup") });
+    expect(now.text).toContain("/card");
+    const [, popup] = now.tabs ?? [];
+    expect(popup?.front).toBe(true);
+    await act({ do: "close_tab", tab: popup?.id ?? 0 });
+    expect(now.text).toContain("Popup");
+    expect(now.tabs).toBeUndefined();
   });
 
   /** Clicks something that asks, and gives back what was asked. */

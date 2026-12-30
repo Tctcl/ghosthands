@@ -39,6 +39,13 @@ export interface SavedSession {
   readonly usedBy?: string;
 }
 
+/** One tab of a browser. Only the website is told, because an agent may not be allowed to see the page. */
+export interface BrowserTab {
+  readonly id: number;
+  readonly site: string;
+  readonly front: boolean;
+}
+
 /** A browser that Ghosthands started for an agent, as the window shows it. */
 export interface OpenBrowser {
   /** "browser-1" */
@@ -51,6 +58,8 @@ export interface OpenBrowser {
   /** The user uses it right now and its agent waits. "kept" until they hand it back, "now" until a moment after their last input. */
   readonly yours?: "now" | "kept";
   readonly dialog?: PageDialog;
+  /** Set when there is more than one. */
+  readonly tabs?: readonly BrowserTab[];
 }
 
 export type BrowsersEvent =
@@ -85,6 +94,7 @@ export const browserInputSchema = z.discriminatedUnion("kind", [
   /** The computer's clipboard. Only the main process touches it, and only for the user's own shortcut. */
   z.object({ kind: z.literal("clipboard"), action: z.enum(["copy", "cut", "paste"]) }).strict(),
   z.object({ kind: z.literal("answer"), dialog: z.string().max(20), accept: z.boolean(), text: z.string().max(10_000).optional() }).strict(),
+  z.object({ kind: z.literal("tab"), action: z.enum(["show", "close"]), tab: z.number().int().positive() }).strict(),
   /** The panel lost the keyboard: lifts whatever is still down. */
   z.object({ kind: z.literal("release") }).strict(),
 ]);
