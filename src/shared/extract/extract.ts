@@ -1849,11 +1849,16 @@ export function extractPage(document: DocLike, options: ExtractOptions): Extract
       const hosts = rawLinkHosts(row);
       return hosts.length > 0 && hosts.every((host) => host === pageHostKey);
     };
+    /** Link words that say nothing about which offer it is. */
+    const PLAIN_LABEL =
+      /^(?:\(?[\d.,]+\)?\s*(?:bewertung(?:en)?|reviews?|ratings?)?|zum (?:angebot|shop)|händler bewerten!?|(?:view|see|go to) (?:offer|deal|shop)|(?:mehr )?infos?|agb|details|mehr|more)$/iu;
+    const ROW_PRICE = /(?:€|£|\$|\bEUR|\bUSD|\bGBP|\bCHF)\s?\d|\d\s?(?:€|£|\$|EUR\b|USD\b|GBP\b|CHF\b)/u;
     const candidateStats = (
       rows: readonly DocElementLike[],
-    ): { readonly linked: number; readonly linkedWithText: number; readonly textTotal: number } => {
+    ): { readonly linked: number; readonly priced: number; readonly useful: number; readonly textTotal: number } => {
       let linked = 0;
-      let linkedWithText = 0;
+      let priced = 0;
+      let useful = 0;
       let textTotal = 0;
       for (const row of rows) {
         const text = rowTextOf(row);
@@ -1866,9 +1871,12 @@ export function extractPage(document: DocLike, options: ExtractOptions): Extract
         };
         countLinks(row);
         if (rowLinks > 0) linked += 1;
-        if (rowLinks > 0 && text !== "") linkedWithText += 1;
+        // Some shops make a whole offer one button, so an offer can have a price and no link.
+        const hasPrice = text.length >= 20 && ROW_PRICE.test(text);
+        if (hasPrice) priced += 1;
+        if (text !== "" && (rowLinks > 0 || hasPrice)) useful += 1;
       }
-      return { linked, linkedWithText, textTotal };
+      return { linked, priced, useful, textTotal };
     };
     const hasHeadingIn = (el: DocElementLike): boolean => {
       let found = false;
@@ -1886,7 +1894,7 @@ export function extractPage(document: DocLike, options: ExtractOptions): Extract
       visit(el, 0);
       return found;
     };
-    const candidates: { rows: DocElementLike[]; linked: number; linkedWithText: number; textTotal: number }[] = [];
+    const candidates: { rows: DocElementLike[]; linked: number; priced: number; useful: number; textTotal: number }[] = [];
     const considerParent = (parent: DocElementLike): void => {
       const direct = childElements(parent).filter((child) => rowAllowed(child));
       const groups = new Map<string, DocElementLike[]>();
@@ -1905,11 +1913,11 @@ export function extractPage(document: DocLike, options: ExtractOptions): Extract
         const tag = key.split("#")[0] ?? "";
         const semantic = tag === "li" || tag === "article" || tag === "tr" || key.endsWith("#listitem");
         const stats = candidateStats(group);
-        if (!semantic && stats.linked < Math.max(1, Math.floor(group.length * 0.6))) continue;
+        if (!semantic && Math.max(stats.linked, stats.priced) < Math.max(1, Math.floor(group.length * 0.6))) continue;
         if (tag === "a" && stats.linked < group.length) continue;
         if (stats.textTotal < group.length * 2) continue;
         if (semantic && stats.linked === 0) {
-          if (tag !== "tr") {
+          if (tag !== "tr" && stats.priced * 2 < group.length) {
             const headingRows = group.filter((row) => hasHeadingIn(row)).length;
             if (headingRows * 2 < group.length) continue;
           }
@@ -1949,6 +1957,8 @@ export function extractPage(document: DocLike, options: ExtractOptions): Extract
         const container = outer.rows.find((row) => row !== firstInner && hasAncestorIn(firstInner, new Set([row])));
         if (container === undefined) continue;
         if (!inner.rows.every((row) => row === container || hasAncestorIn(row, new Set([container])))) continue;
+        // The shops of a product page are inside one of its sections. They are the list, the sections aren't.
+        if (inner.priced >= 3 && inner.priced * 2 > inner.rows.length && outer.priced * 2 <= outer.rows.length) continue;
         nestedInner.add(inner);
         // A wrapper row that holds a nested list is the list's own item, not an offer.
         if (innerIsList) {
@@ -1959,7 +1969,7 @@ export function extractPage(document: DocLike, options: ExtractOptions): Extract
         break;
       }
     }
-    const activeCandidates: { rows: DocElementLike[]; linked: number; linkedWithText: number; textTotal: number }[] = [];
+    const activeCandidates: { rows: DocElementLike[]; linked: number; priced: number; useful: number; textTotal: number }[] = [];
     for (const candidate of candidates) {
       if (nestedInner.has(candidate)) continue;
       const remove = removeRows.get(candidate);
@@ -1969,14 +1979,27 @@ export function extractPage(document: DocLike, options: ExtractOptions): Extract
       activeCandidates.push({ rows, ...stats });
     }
     const ordered = activeCandidates.toSorted(
-      (a, b) => b.linkedWithText - a.linkedWithText || b.textTotal - a.textTotal || b.rows.length - a.rows.length,
+      (a, b) => b.useful - a.useful || b.textTotal - a.textTotal || b.rows.length - a.rows.length,
     );
     // A row of advertisements can be longer than the results, so it is only taken when there is nothing else.
     let chosen: ExtractedListItem[] | undefined;
+    // Similar products can be a few more than the offers of the page, but they say much less.
+    const most = ordered[0];
+    const fuller =
+      most === undefined
+        ? undefined
+        : ordered.slice(1).find((other) => other.useful >= most.useful * 0.6 && other.textTotal > most.textTotal * 2);
+    if (fuller !== undefined) {
+      ordered.splice(ordered.indexOf(fuller), 1);
+      ordered.unshift(fuller);
+    }
     for (const candidate of ordered.slice(0, 6)) {
       const rowsOut: ExtractedListItem[] = [];
+      const mostlyPriced = candidate.priced >= candidate.rows.length * 0.6;
       for (const row of candidate.rows) {
         const full = rowTextOf(row);
+        // The heading row of a price table is not an offer.
+        if (mostlyPriced && !/\d/u.test(full) && rawLinkHosts(row).length === 0) continue;
         const linksIn: { readonly address?: string | undefined; readonly label: string; readonly aria: string; readonly ad: boolean }[] = [];
         const headings: string[] = [];
         const alts: string[] = [];
@@ -2019,17 +2042,21 @@ export function extractPage(document: DocLike, options: ExtractOptions): Extract
         if (name === "") {
           let bestLabel = "";
           for (const link of linksIn) {
-            if (!urlLike(link.label) && link.label.length > bestLabel.length) bestLabel = link.label;
+            if (!urlLike(link.label) && !PLAIN_LABEL.test(link.label) && link.label.length > bestLabel.length) bestLabel = link.label;
           }
           if (bestLabel !== "") name = bestLabel;
         }
         if (name === "") {
           for (const link of linksIn) {
-            if (link.aria !== "" && !urlLike(link.aria) && link.aria.length > name.length) name = link.aria;
+            if (link.aria !== "" && !urlLike(link.aria) && !PLAIN_LABEL.test(link.aria) && link.aria.length > name.length) name = link.aria;
           }
         }
         if (name === "") {
-          if (full !== "") name = full.slice(0, 120);
+          const lower = full.toLowerCase();
+          const alt = alts.find((value) => value.length >= 8 && lower.includes(value.toLowerCase()));
+          const part = full.split(" · ").find((value) => /\S\s+\S/u.test(value) && !ROW_PRICE.test(value));
+          if (alt !== undefined) name = alt;
+          else if (full !== "") name = (part ?? full).slice(0, 120);
           else if (alts.length > 0) name = alts[0] ?? "";
         }
         name = cleanLimit(name, 200);
@@ -2057,7 +2084,16 @@ export function extractPage(document: DocLike, options: ExtractOptions): Extract
           .replace(/(?:\s*·\s*){2,}/gu, " · ")
           .replace(/^[\s|,;:·•\-–—]+/u, "")
           .replace(/[\s|,;:·•\-–—]+$/u, "");
+        const whole = rest;
         rest = cleanLimit(rest, MAX_LIST_TEXT);
+        if (whole.search(ROW_PRICE) > 100) {
+          // A long description must not push the price out, also not when the row is shortened again later.
+          const parts = whole.split(" · ");
+          const at = parts.findIndex((part) => ROW_PRICE.test(part));
+          const before = at > 0 && /^(?:ab|from|von|nur|now|jetzt)$/iu.test(parts[at - 1] ?? "") ? `${parts[at - 1]} ` : "";
+          const price = cleanLimit(`${before}${parts[at] ?? ""}`, 80);
+          rest = `${price} · ${cleanLimit(whole, MAX_LIST_TEXT - price.length - 3)}`;
+        }
         const ad =
           linksIn.some((link) => link.ad) ||
           /(?:^|[^a-zäöüß])(?:sponsored|anzeige|gesponsert|advertisement|promoted|ad)(?:[^a-zäöüß]|$)/iu.test(`${full} ${name}`);

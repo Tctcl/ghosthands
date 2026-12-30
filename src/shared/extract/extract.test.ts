@@ -112,6 +112,35 @@ describe("extractPage", () => {
     expect(others.some((product) => product.name === "Camping Lamp")).toBe(false);
   });
 
+  it("takes offers that are buttons without a link, and not a few magazine links", () => {
+    const offers = Array.from({ length: 5 }, (_, index) => `<div><div role="button"><span>Similar</span><div>Desk lamp number ${index}</div><p>Dimmable, warm light</p><div>from ${index + 1}9,00 €</div></div></div>`).join("");
+    const magazine = ["Gifts for everyone", "Things for students", "Better light at home"].map((name, index) => `<li><a href="/topics/${index}">${name}</a></li>`).join("");
+    const list = extractPage(parseHtml(`<html><head><title>lamps</title></head><body><main><div>${offers}</div><ul>${magazine}</ul></main></body></html>`), { what: "list", address: "https://shop.test/?q=lamp" }).list;
+    expect(list?.map((row) => row.name)).toEqual([0, 1, 2, 3, 4].map((index) => `Desk lamp number ${index}`));
+    expect(list?.[0]?.text).toContain("19,00 €");
+  });
+
+  it("keeps the price of a row with a long description", () => {
+    const rows = [1, 2, 3].map((index) => `<li><a href="/p/${index}">Desk lamp ${index}</a><p>${"Dimmable with warm light and a long cable. ".repeat(20)}</p><span>ab</span> <b>${index}49,00 €</b></li>`).join("");
+    const list = extractPage(parseHtml(`<html><head><title>lamps</title></head><body><main><ul>${rows}</ul></main></body></html>`), { what: "list", address: "https://shop.test/" }).list;
+    expect(list?.map((row) => row.text?.includes("49,00 €"))).toEqual([true, true, true]);
+  });
+
+  it("takes the shops of a product page and not its sections", () => {
+    const shops = [1, 2, 3, 4, 5].map((index) => `<div><a href="https://shop${index}.test/lamp">Lamp shop number ${index}</a> <b>${index}9,00 €</b> <span>in stock</span></div>`).join("");
+    const body = `<section><h2>5 offers</h2><div>${shops}</div></section><section><h2>Properties</h2><p>Warm light</p><a href="/a">More</a></section><section><h2>Documents</h2><p>Manual</p><a href="/b">Manual</a></section><section><h2>Links</h2><p>Maker</p><a href="/c">Maker</a></section>`;
+    const list = extractPage(parseHtml(`<html><head><title>lamp</title></head><body><main>${body}</main></body></html>`), { what: "list", address: "https://prices.test/lamp" }).list;
+    expect(list?.map((row) => row.name)).toEqual([1, 2, 3, 4, 5].map((index) => `Lamp shop number ${index}`));
+  });
+
+  it("takes the shops and not a few more similar products, and names them after the shop", () => {
+    const shops = ["Lampenhaus", "Lichtladen", "Leuchtenwelt", "Hellmacher"].map((shop, index) => `<div><b>${index + 1}9,00 €</b> <a href="/go/${index}">zum Angebot</a> <a href="/shop/${index}">${shop}</a> <a href="/rating/${index}">${index}061 Bewertungen</a> <span>In stock, sent within one or two working days, pay by card or in advance, free delivery from 50 euros</span></div>`).join("");
+    const similar = [1, 2, 3, 4, 5, 6].map((index) => `<li><a href="/p/${index}">Other lamp ${index}</a> <b>9,00 €</b></li>`).join("");
+    const body = `<div><div><span>Price</span><span>Shop</span></div>${shops}</div><ul>${similar}</ul>`;
+    const list = extractPage(parseHtml(`<html><head><title>lamp</title></head><body><main>${body}</main></body></html>`), { what: "list", address: "https://prices.test/lamp" }).list;
+    expect(list?.map((row) => row.name)).toEqual(["Lampenhaus", "Lichtladen", "Leuchtenwelt", "Hellmacher"]);
+  });
+
   it("takes the results and not a longer row of advertisements", () => {
     const ads = Array.from({ length: 9 }, (_, index) => `<li><a href="https://shop.test/a${index}">Lamp number ${index} with a long name</a> <span>Sponsored</span> <b>${index}9,00 €</b> free shipping</li>`).join("");
     const results = Array.from({ length: 5 }, (_, index) => `<li><h2><a href="https://test${index}.example/lamps">Lamp test ${index}</a></h2><p>We measured lamps.</p></li>`).join("");
