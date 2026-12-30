@@ -499,5 +499,9 @@ export async function startPages(): Promise<void> {
 
 export function stopPages(): void {
   server?.close();
-  rmSync(profiles, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  try {
+    rmSync(profiles, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  } catch {
+    // Windows can keep a browser's temp folder for a moment after it ended. It stays in the temp folder then.
+  }
 }

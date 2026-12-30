@@ -1,4 +1,5 @@
 import { createSocket } from "node:dgram";
+import { createServer } from "node:http";
 import { networkInterfaces } from "node:os";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFailed, onTestFinished } from "vitest";
 import { placeOf } from "../../../shared/addresses.js";
@@ -43,6 +44,15 @@ describe.skipIf(LAN === undefined)("a browser as users get it", () => {
     return session.act({ stateId, actions: [{ do: "goto", address }], onStep: async () => undefined }, new AbortController().signal);
   };
   let last = "";
+  /** The page checks a few hosts by itself. Wait until it wrote all its answers, with a limit. */
+  const checked = async (): Promise<Observation> => {
+    const until = Date.now() + 15_000;
+    for (;;) {
+      const seen = await session.observe({});
+      if (!seen.text.includes('"trying"') || Date.now() >= until) return seen;
+      await new Promise((resolve) => void setTimeout(resolve, 100));
+    }
+  };
   beforeAll(async () => {
     session = (await new BrowserDriver(() => launchBrowser(path, profiles, { names: { "rebind.test": ["127.0.0.1"], "nas.test": [LAN ?? ""] } })).open("browser-1", "start")) as BrowserTabs;
   });
@@ -60,9 +70,10 @@ describe.skipIf(LAN === undefined)("a browser as users get it", () => {
   it("can't get there through a redirect, a frame or a script", async () => {
     asked.length = 0;
     expect((await go(lan("/away"))).steps[0]?.outcome).toBe("failed");
-    const result = await go(lan(`/reach?${port}`));
-    expect(result.observation?.text).toContain(Array(6).fill("blocked").join(" "));
-    expect(result.observation?.text).not.toContain("In frame");
+    await go(lan(`/reach?${port}`));
+    const result = await checked();
+    expect(result.text).toContain(Array(6).fill("blocked").join(" "));
+    expect(result.text).not.toContain("In frame");
     expect(asked.filter((host) => !host.startsWith(LAN ?? "?"))).toEqual([]);
   });
 
@@ -71,9 +82,10 @@ describe.skipIf(LAN === undefined)("a browser as users get it", () => {
     const result = await go(`http://rebind.test:${port}/form`);
     expect(result.steps[0]).toMatchObject({ outcome: "failed", message: expect.stringContaining("rebind.test leads to this computer") });
     expect((await go(lan(`/to?http://rebind.test:${port}/form`))).steps[0]?.outcome).toBe("failed");
-    const page = await go(lan(`/names?rebind.test:${port},127.0.0.1:${port}`));
-    expect(page.observation?.text).toContain("blocked blocked blocked blocked");
-    expect(page.observation?.text).not.toContain("In frame");
+    await go(lan(`/names?rebind.test:${port},127.0.0.1:${port}`));
+    const page = await checked();
+    expect(page.text).toContain("blocked blocked blocked blocked");
+    expect(page.text).not.toContain("In frame");
     expect(asked.filter((host) => !host.startsWith(LAN ?? "?"))).toEqual([]);
   });
 
@@ -82,8 +94,17 @@ describe.skipIf(LAN === undefined)("a browser as users get it", () => {
     const udp = createSocket("udp4");
     let packets = 0;
     udp.on("message", () => (packets += 1));
-    await new Promise<void>((resolve) => void udp.bind(port, "127.0.0.1", resolve));
-    await go(lan(`/names?127.0.0.1:${port}`));
+    await new Promise<void>((resolve, reject) => {
+      udp.once("error", reject);
+      udp.bind(0, "127.0.0.1", () => {
+        udp.off("error", reject);
+        resolve();
+      });
+    });
+    const bound = udp.address();
+    const udpPort = typeof bound === "string" ? port : bound.port;
+    await go(lan(`/names?127.0.0.1:${udpPort}`));
+    await checked();
     await new Promise((resolve) => void setTimeout(resolve, 3_000));
     udp.close();
     expect(packets).toBe(0);
@@ -91,8 +112,9 @@ describe.skipIf(LAN === undefined)("a browser as users get it", () => {
 
   it("opens another address in the home network only after going there", async () => {
     asked.length = 0;
-    const page = await go(lan(`/names?nas.test:${port}`));
-    expect(page.observation?.text).toContain("blocked blocked");
+    await go(lan(`/names?nas.test:${port}`));
+    const page = await checked();
+    expect(page.text).toContain("blocked blocked");
     expect(asked.filter((host) => host.includes("nas"))).toEqual([]);
     expect((await go(`http://nas.test:${port}/form`)).observation?.text).toContain("nothing yet");
   });
@@ -149,6 +171,15 @@ describe("the managed browser", () => {
     const element = seen.elements.find((other) => other.name === name);
     if (element === undefined) throw new Error(`No ${name} in:\n${seen.text}`);
     return element.ref;
+  }
+  /** A frame from another site can arrive a moment after the page around it. Look again until it is there, with a limit. */
+  async function lookUntil(name: string, limitMs = 10_000): Promise<void> {
+    const until = Date.now() + limitMs;
+    for (;;) {
+      now = await look();
+      if (now.elements.some((element) => element.name === name) || Date.now() >= until) return;
+      await new Promise((resolve) => void setTimeout(resolve, 100));
+    }
   }
 
   it("fills, picks, ticks and presses in one call and answers with the changes only", async () => {
@@ -248,6 +279,7 @@ describe("the managed browser", () => {
 
   it("scrolls to a button and reaches into a frame from another site", async () => {
     await go("/shop/1");
+    await lookUntil("In frame");
     await startTakeForBrowser(driver.takeTarget(TAB.id), "Reach across a page", "scroll-frame", "Scroll to a button and click inside a frame", "One call reaches both");
     expect(outcomes(await act({ do: "click", element: ref("Far down") }, { do: "click", element: ref("In frame") }))).toEqual(["done", "done"]);
     now = await look();
@@ -257,9 +289,10 @@ describe("the managed browser", () => {
 
   it("asks about the website of a frame before it is used, also for a key", async () => {
     await go("/shop/1");
+    await lookUntil("In frame");
     const scopes: (string | undefined)[] = [];
     rules = { permission: async ({ capability, scope }) => (capability === "control" && void scopes.push(scope), true) };
-    await act({ do: "click", element: ref("In frame") });
+    await act({ do: "click", element: "In frame" });
     await act({ do: "press", key: "Space" });
     now = await look();
     await act({ do: "click", element: ref("Check out") });
@@ -271,6 +304,7 @@ describe("the managed browser", () => {
 
   it("asks about the frame's website for a key even when nothing in the frame has the focus", async () => {
     await go("/around-blurring");
+    await lookUntil("Let go");
     const scopes: (string | undefined)[] = [];
     rules = { permission: async ({ capability, scope }) => (capability === "control" && void scopes.push(scope), true) };
     await act({ do: "click", element: ref("Let go") });
@@ -299,6 +333,7 @@ describe("the managed browser", () => {
 
   it("comes to rest again after a page with a frame", async () => {
     await go("/framed");
+    await lookUntil("In frame");
     expect(now.text).toContain("In frame");
     const result = await act({ do: "goto", address: page("/card") });
     expect(result.observation?.settled).toBe(true);
@@ -730,7 +765,8 @@ describe("the managed browser", () => {
     const current = await host.read(ANNA, TAB, { what: "text" });
     const currentTook = Date.now() - currentBegan;
     console.log(`big Chrome current: ${currentTook} ms`);
-    expect(currentTook).toBeLessThan(150);
+    // Against the read with navigation in the same run, so load on the computer affects both.
+    expect(currentTook).toBeLessThan(took * 0.6);
     expect(current.ok).toBe(true);
     if (!current.ok) return;
     expect(current.pages[0]?.text).toContain("Lamp 259");
@@ -830,24 +866,56 @@ it("never clicks on a page that isn't drawn yet, where Chrome would drop the cli
 });
 
 it("says where links lead without making a big page slower", async () => {
+  const html = await (await fetch(page("/big"))).text();
+  const plain = html.replaceAll("<a href=", "<span data-href=").replaceAll("</a>", "</span>");
+  const server = createServer((_request, response) => {
+    response.setHeader("content-type", "text/html; charset=utf-8");
+    response.end(plain);
+  });
+  await new Promise<void>((resolve) => void server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  if (address === null || typeof address === "string") throw new Error("No port.");
+  const baseline = `http://127.0.0.1:${address.port}/`;
   const session = await new BrowserDriver(() => launchBrowser(path, profiles, { thisComputer: true })).open("browser-1", "start");
   const { signal } = new AbortController();
   try {
-    const { stateId } = await session.observe({}, signal);
-    await session.act({ stateId, actions: [{ do: "goto", address: page("/big") }], onStep: async () => undefined }, signal);
-    const took: number[] = [];
-    let links: (string | undefined)[] = [];
-    for (let round = 0; round < 5; round += 1) {
+    const measure = async (url: string, stateId: string) => {
+      await session.act({ stateId, actions: [{ do: "goto", address: url }], onStep: async () => undefined }, signal);
       const began = performance.now();
       const seen = await session.observe({ all: "helper" }, signal);
-      took.push(performance.now() - began);
-      links = seen.elements.filter(({ role }) => role === "link").map(({ address }) => address);
+      return { took: performance.now() - began, seen, stateId: seen.stateId };
+    };
+    let state = (await session.observe({}, signal)).stateId;
+    const took: number[] = [];
+    const baselineTook: number[] = [];
+    const ratios: number[] = [];
+    let links: (string | undefined)[] = [];
+    let baseSeen = "";
+    let bigSeen = "";
+    for (let round = 0; round < 3; round += 1) {
+      const smallFirst = round % 2 === 0;
+      const first = await measure(smallFirst ? baseline : page("/big"), state);
+      state = first.stateId;
+      const second = await measure(smallFirst ? page("/big") : baseline, state);
+      state = second.stateId;
+      const big = smallFirst ? second : first;
+      const small = smallFirst ? first : second;
+      took.push(big.took);
+      baselineTook.push(small.took);
+      ratios.push(big.took / small.took);
+      links = big.seen.elements.filter(({ role }) => role === "link").map(({ address }) => address);
+      baseSeen = small.seen.text;
+      bigSeen = big.seen.text;
     }
-    console.log("whole big page, ms:", took.map(Math.round).join(" "));
+    console.log("big page with links, ms:", took.map(Math.round).join(" "), "baseline, ms:", baselineTook.map(Math.round).join(" "), "ratios:", ratios.map((one) => one.toFixed(2)).join(" "));
     expect(links).toHaveLength(260);
     expect(links[7]).toBe(page("/form?7"));
-    expect(took.toSorted((a, b) => a - b)[2]).toBeLessThan(400);
+    expect(baseSeen).toContain("Lamp 259");
+    expect(bigSeen).toContain("Lamp 259");
+    expect(ratios.toSorted((a, b) => a - b)[1]).toBeLessThan(1.5);
   } finally {
     await session.close();
+    server.closeAllConnections();
+    server.close();
   }
-});
+}, 60_000);

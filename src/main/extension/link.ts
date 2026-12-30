@@ -164,6 +164,9 @@ export class ExtensionLink {
         say({ kind: "refused", message: "This version of the extension doesn't fit. Update Ghosthands and the extension." });
         return socket.close();
       }
+      // The proof check starts now, so the time before the message was mostly the browser starting or pairing.
+      clearTimeout(quiet);
+      quiet = setTimeout(() => socket.close(), PROVE_MS);
       const answer = await this.pairing.answer(message.data, nonce);
       if (socket.readyState !== socket.OPEN) return;
       if (!answer.ok) {
@@ -175,6 +178,9 @@ export class ExtensionLink {
       this.browsers.get(answer.id)?.end();
       this.browsers.set(answer.id, browser);
       say({ kind: "welcome", proof: answer.proof, ...(answer.paired === undefined ? {} : { paired: answer.paired }) });
+      // It proved itself, so it gets the same quiet time as later before its first message after the welcome.
+      clearTimeout(quiet);
+      quiet = setTimeout(() => socket.close(), QUIET_MS);
       this.changed();
     };
     socket.on("message", (data, binary) => {

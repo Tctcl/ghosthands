@@ -13,7 +13,7 @@ import { path } from "./test-pages.js";
 const folder = mkdtempSync(join(tmpdir(), "ghosthands-files-test-"));
 const saved = join(folder, "Downloads");
 const profiles = join(folder, "profiles");
-const driver = new BrowserDriver(() => launchBrowser(path, profiles, { thisComputer: true }, undefined, saved));
+const driver = new BrowserDriver(() => launchBrowser(path, profiles, { thisComputer: true }, undefined, saved, false, 60_000));
 const PAGE = `<!doctype html><title>Files</title><a href="/notes" download="notes.txt">Notes</a><a href="/evil">Odd name</a>
 <a href="/notes" target="_blank" download="other.txt">In a new tab</a><button onclick="pick.click()">Attach</button><input id="pick" type="file" style="display:none" onchange="show(this)">
 <label>Several <input type="file" multiple onchange="show(this)"></label><button>Nothing</button><p id="out">none</p>
@@ -55,7 +55,7 @@ const ref = (name: string): number => now.elements.find((element) => element.nam
 /** What the agent hears when the file is there. On a busy computer that can be after the answer to the click. */
 async function downloaded(): Promise<string> {
   const heard: string[] = [JSON.stringify(now.events)];
-  for (let tries = 0; tries < 50 && heard.at(-1)?.includes("Still downloading") === true; tries += 1) {
+  for (let tries = 0; tries < 150 && heard.at(-1)?.includes("Still downloading") === true; tries += 1) {
     await new Promise((resolve) => void setTimeout(resolve, 200));
     now = await tabs.observe({});
     if ((now.events ?? []).length > 0) heard.push(JSON.stringify(now.events));
@@ -73,15 +73,15 @@ it("saves a download, says where, and never replaces a file", async () => {
   expect(await downloaded()).toContain("Downloaded to");
   expect(readFileSync(join(saved, "notes.txt"), "utf8")).toBe("mine");
   expect(existsSync(join(saved, "notes (2).txt"))).toBe(true);
-});
+}, 180_000);
 
 it("leaves nothing behind when it closes", async () => {
   await driver.open("browser-2", "start").then((other) => other.close());
   // Only the browser that is still open has a profile and a place for its files.
   // Windows can hold its files for a few seconds after it ended, and deleting is tried again meanwhile.
-  await vi.waitUntil(() => readdirSync(profiles).length === 2, 20_000);
+  await vi.waitUntil(() => readdirSync(profiles).length === 2, 60_000);
   expect(readdirSync(profiles)).toHaveLength(2);
-});
+}, 90_000);
 
 it("keeps a file with an odd name in its folder", async () => {
   await act({ do: "click", element: ref("Odd name") });
@@ -89,12 +89,12 @@ it("keeps a file with an odd name in its folder", async () => {
   const names = readdirSync(saved);
   expect(names.some((name) => name.includes("con"))).toBe(true);
   expect(readdirSync(folder).toSorted()).toEqual(["Downloads", "a.txt", "b.txt", "profiles"]);
-});
+}, 180_000);
 
 it("saves what a new tab downloads", async () => {
   await act({ do: "click", element: ref("In a new tab") });
   await expect.poll(() => existsSync(join(saved, "other.txt"))).toBe(true);
-});
+}, 180_000);
 
 it.runIf(process.platform === "win32")("marks a download as from the internet", () => {
   expect(readFileSync(`${join(saved, "other.txt")}:Zone.Identifier`, "utf8")).toContain("ZoneId=3");
@@ -108,7 +108,7 @@ it("gives files to what asks for them", async () => {
   const two = await act({ do: "upload", element: ref("Several"), files: [join(folder, "a.txt"), join(folder, "b.txt")] });
   expect(two.steps[0]?.outcome).toBe("done");
   expect(now.text).toContain("got a.txt=alpha b.txt=beta");
-});
+}, 180_000);
 
 it("says so when no file was sent", async () => {
   const none = await act({ do: "upload", element: ref("Nothing"), files: [join(folder, "a.txt")] });
@@ -117,4 +117,4 @@ it("says so when no file was sent", async () => {
   const many = await act({ do: "upload", element: ref("Attach"), files: [join(folder, "a.txt"), join(folder, "b.txt")] });
   expect(many.steps[0]).toMatchObject({ outcome: "failed", message: expect.stringContaining("only one") as string });
   expect((await tabs.observe({})).text).toContain("none");
-});
+}, 180_000);

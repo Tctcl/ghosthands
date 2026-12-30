@@ -45,7 +45,8 @@ export interface LinkOptions {
 
 type HandshakeMode = "none" | "prove" | "pair" | "verifying";
 
-const HANDSHAKE_TIMEOUT_MS = 10_000;
+/** Pairing runs 600,000 rounds of PBKDF2 twice, which takes longer on a busy or slow computer. */
+const HANDSHAKE_TIMEOUT_MS = 30_000;
 const ALIVE_INTERVAL_MS = 20_000;
 const MAX_EARLY = 20;
 const RECONNECT_DELAYS = [1_000, 2_000, 5_000];

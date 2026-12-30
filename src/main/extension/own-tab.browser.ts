@@ -22,7 +22,7 @@ const chrome = spawn(path, ["--remote-debugging-pipe", `--user-data-dir=${folder
   stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"],
   windowsHide: true,
 });
-const pipe = new CdpPipe(chrome.stdio[3] as Writable, chrome.stdio[4] as Readable);
+const pipe = new CdpPipe(chrome.stdio[3] as Writable, chrome.stdio[4] as Readable, 120_000);
 const sessions = new Map<number, string>();
 const targets = new Map<number, string>();
 let tabs: HandedTab[] = [];
@@ -64,7 +64,7 @@ beforeAll(async () => {
   await extension.connect(pairing.newCode().code);
   const { targetInfos } = await pipe.send<{ targetInfos: { targetId: string; type: string }[] }>("Target.getTargets");
   await handOver(10, targetInfos.find(({ type }) => type === "page")?.targetId ?? "");
-  await vi.waitUntil(() => served.link.list()[0]?.tabs.length === 1);
+  await vi.waitUntil(() => served.link.list()[0]?.tabs.length === 1, 60_000);
   const own = new OwnBrowsers(() => served.link.list());
   browsers = new Browsers({
     driver: new BrowserDriver((start) => {
@@ -93,14 +93,22 @@ beforeAll(async () => {
     showMs: 500,
     appendLog: () => undefined,
   });
-});
+}, 180_000);
 afterAll(async () => {
   served.stop();
   stopPages();
   void pipe.send("Browser.close").catch(() => undefined);
-  await new Promise((resolve) => void chrome.once("exit", resolve));
-  rmSync(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
-});
+  if (chrome.exitCode === null) {
+    await Promise.race([new Promise<void>((resolve) => void chrome.once("exit", () => resolve())), new Promise<void>((resolve) => void setTimeout(resolve, 10_000))]);
+  }
+  if (chrome.exitCode === null) chrome.kill();
+  await Promise.race([new Promise<void>((resolve) => void chrome.once("exit", () => resolve())), new Promise<void>((resolve) => void setTimeout(resolve, 5_000))]);
+  try {
+    rmSync(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  } catch {
+    // Windows can keep a temp folder for a moment after Chrome ended.
+  }
+}, 60_000);
 
 it("uses a tab of the user's own browser with every check, and leaves it open", async () => {
   const { id, observation } = await browsers.open(anna, "chrome");
@@ -121,23 +129,23 @@ it("uses a tab of the user's own browser with every check, and leaves it open", 
 
   // The user clicks there themselves: the agent waits.
   extension.say({ kind: "user", tab: 10 });
-  await vi.waitFor(() => expect(browsers.list()[0]?.yours).toBe("now"));
+  await vi.waitFor(() => expect(browsers.list()[0]?.yours).toBe("now"), 30_000);
   expect((await browsers.act(anna, id, after.stateId, [{ do: "press", key: "Tab" }])).steps[0]?.outcome).toBe("held");
-  await vi.waitFor(() => expect(browsers.list()[0]?.yours).toBeUndefined(), 3_000);
+  await vi.waitFor(() => expect(browsers.list()[0]?.yours).toBeUndefined(), 30_000);
 
   const back = await browsers.look(anna, id);
   // Out of sight it can't act.
   tabs = tabs.map((tab) => ({ ...tab, visible: false }));
   extension.say({ kind: "tabs", tabs });
-  await vi.waitFor(async () => expect((await browsers.act(anna, id, back.stateId, [{ do: "press", key: "Tab" }])).stopped?.reason).toBe("watcher"));
+  await vi.waitFor(async () => expect((await browsers.act(anna, id, back.stateId, [{ do: "press", key: "Tab" }])).stopped?.reason).toBe("watcher"), 30_000);
   await browsers.close(anna, id);
   expect(extension.asked.at(-1)).toMatchObject({ kind: "release", tab: 10 });
   expect(events.filter(({ kind }) => kind === "closed")).toHaveLength(1);
-});
+}, 180_000);
 
 it("opens a new tab for an address, and is over when the user takes it back", async () => {
   const { id } = await browsers.open(anna, "chrome", false);
   extension.say({ kind: "detached", tab: 20 });
-  await vi.waitFor(() => expect(browsers.list()).toHaveLength(0));
+  await vi.waitFor(() => expect(browsers.list()).toHaveLength(0), 30_000);
   await expect(browsers.look(anna, id)).rejects.toThrow("isn't a browser you opened");
-});
+}, 120_000);

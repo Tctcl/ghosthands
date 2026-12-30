@@ -123,7 +123,7 @@ export async function removeOldProfiles(folder: string): Promise<void> {
 }
 
 /** Starts a browser with an empty profile of its own, which is deleted when it closes, or with the one in `kept`, which stays. */
-export async function launchBrowser(path: string, profiles: string, allowance: TestAllowance = {}, kept?: string, downloadsTo?: string, again = false): Promise<RunningBrowser> {
+export async function launchBrowser(path: string, profiles: string, allowance: TestAllowance = {}, kept?: string, downloadsTo?: string, again = false, startMs?: number): Promise<RunningBrowser> {
   mkdirSync(kept ?? profiles, { recursive: true });
   const profile = kept ?? mkdtempSync(join(profiles, "profile-"));
   // Next to the profile, so what a crash leaves there is removed with the old profiles.
@@ -134,7 +134,10 @@ export async function launchBrowser(path: string, profiles: string, allowance: T
     child.once("exit", () => resolve());
     child.once("error", () => resolve());
   });
-  const cdp = new CdpPipe(child.stdio[3] as Writable, child.stdio[4] as Readable);
+  const cdp =
+    startMs === undefined
+      ? new CdpPipe(child.stdio[3] as Writable, child.stdio[4] as Readable)
+      : new CdpPipe(child.stdio[3] as Writable, child.stdio[4] as Readable, startMs);
   const gone = exited.then(async () => {
     cdp.end();
     gate.close();
@@ -161,7 +164,7 @@ export async function launchBrowser(path: string, profiles: string, allowance: T
   };
   const started = await Promise.race([
     cdp.send<{ readonly product: string; readonly userAgent: string }>("Browser.getVersion").catch(() => undefined),
-    within(START_MS).then(() => undefined),
+    within(startMs ?? START_MS).then(() => undefined),
   ]);
   if (started !== undefined) {
     const wanted = plainUserAgent(started);
@@ -169,7 +172,7 @@ export async function launchBrowser(path: string, profiles: string, allowance: T
     // Only the browser knows its name, and it takes another one only at its start. So the first one starts twice.
     userAgents.set(path, wanted);
     await browser.close();
-    return launchBrowser(path, profiles, allowance, kept, downloadsTo, true);
+    return launchBrowser(path, profiles, allowance, kept, downloadsTo, true, startMs);
   }
   await browser.close();
   throw new Error("The browser didn't start. Update Chrome or Edge, or set GHOSTHANDS_BROWSER_PATH to another one.");
