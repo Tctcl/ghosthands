@@ -182,9 +182,9 @@ import type { DriverHelper, DriverHelperHost } from "../helpers/driver-helper.js
 import type { HelperStore } from "../helpers/helper-store.js";
 import type { HelperRoom } from "../helpers/locked-room.js";
 import type { Helper } from "../helpers/written-helper.js";
-import { formatScope } from "../../shared/scope.js";
+import { formatScope, parseScope, scopeFromDriver, scopeLabel, scopeOf, type Scope } from "../../shared/scope.js";
 import { helperSourceScope } from "../../shared/written-helpers.js";
-import { briefText, pageTitle, searchPages, type KnowledgeEntry, type KnowledgePage, type KnowledgeScope, type KnowledgeType } from "../../shared/knowledge.js";
+import { briefText, pageTitle, searchPages, type KnowledgeEntry, type KnowledgePage, type KnowledgeScope, type KnowledgeType, type NewEntry } from "../../shared/knowledge.js";
 import type { KnowledgeStore } from "../knowledge/store.js";
 import { CHESS_MOVE, HelperManager, type HelperFiles } from "../helpers/manager.js";
 import {
@@ -290,6 +290,7 @@ const MAX_READ_PIXELS = 2_500_000;
 
 export interface KnowledgeAnswer {
   readonly package?: string;
+  readonly scope?: string;
   readonly pages: readonly KnowledgePage[];
   readonly found?: readonly { readonly page: string; readonly entry: KnowledgeEntry }[];
 }
@@ -300,6 +301,9 @@ export interface SaveKnowledgeRequest {
   readonly about: KnowledgeScope;
   readonly name?: string | undefined;
   readonly package?: string | undefined;
+  readonly scope?: string | undefined;
+  readonly browser?: string | undefined;
+  readonly app?: string | undefined;
   readonly source?: string | undefined;
   readonly replaces?: string | undefined;
 }
@@ -478,8 +482,12 @@ export interface HubDeps {
   readonly helperFiles?: HelperFiles | undefined;
   /** Helpers agents wrote, and the locked-down place they run in. */
   readonly writtenHelpers?: { readonly store: HelperStore; readonly room: HelperRoom } | undefined;
-  /** Notes, research and lessons about apps and phones. */
+  /** Notes, research and lessons about apps, websites, programs and phones. */
   readonly knowledge?: KnowledgeStore | undefined;
+  /** The website of a browser an agent has open, with the same permission checks as looking. */
+  readonly browserScope?: ((agent: AgentSession, id: string) => Promise<string | undefined>) | undefined;
+  /** The program of a desktop app an agent is using, with the same permission checks as looking. */
+  readonly desktopScope?: ((agent: AgentSession, id: string) => Promise<string | undefined>) | undefined;
   /** Reads text from the picture and writes down speech, on this PC. */
   readonly recognition?: Pick<Recognition, "lines" | "line" | "prepareSpeech" | "transcribe"> | undefined;
   /** Persistent "always allow" grants, stored in the app data folder. */
@@ -1168,6 +1176,10 @@ export class AgentHub {
   /** Live MCP sessions by session id. */
   private readonly soundUses = new Set<AgentListening>();
   private readonly sessions = new Map<string, AgentSession>();
+  /** Scopes each agent session already got a brief for, through a browser or desktop program. */
+  private readonly briefed = new Map<string, Set<string>>();
+  private browserScope: ((agent: AgentSession, id: string) => Promise<string | undefined>) | undefined;
+  private desktopScope: ((agent: AgentSession, id: string) => Promise<string | undefined>) | undefined;
   /** Device names by serial, for prompts and the activity list. */
   private readonly names = new Map<string, string>();
   /** One action lock per device and display, so touches within a screen never interleave. */
@@ -1209,6 +1221,8 @@ export class AgentHub {
   constructor(private readonly deps: HubDeps) {
     this.sleep = deps.sleep ?? defaultSleep;
     this.now = deps.now ?? (() => new Date());
+    this.browserScope = deps.browserScope;
+    this.desktopScope = deps.desktopScope;
     this.control = deps.control ?? new ControlManager(() => undefined, () => this.now().getTime());
     this.userClickWaitMs = deps.userClickWaitMs ?? 50_000;
     this.mapRecorder = deps.maps === undefined ? undefined : new MapRecorder(deps.maps, () => this.now().getTime());
@@ -1695,6 +1709,7 @@ export class AgentHub {
     const targets = [...this.sessions.values()].filter((session) => session.nickname === nickname);
     for (const session of targets) {
       this.sessions.delete(session.id);
+      this.briefed.delete(session.id);
       session.ended = true;
       this.endRules(session.id);
       this.helpers.remove(session.id);
@@ -1730,6 +1745,17 @@ export class AgentHub {
   /** True while the session is still registered in the hub. */
   hasSession(id: string): boolean {
     return this.sessions.has(id);
+  }
+
+  /** Gives the hub the browser and desktop services, so a browser or app id can name its website or program. */
+  setDeviceScopes(devices: {
+    readonly browsers?: { helperScope(agent: AgentSession, id: string): Promise<string | undefined> };
+    readonly desktops?: { helperScope(agent: AgentSession, id: string): Promise<string | undefined> };
+  }): void {
+    const browsers = devices.browsers;
+    if (browsers !== undefined) this.browserScope = (agent, id) => browsers.helperScope(agent, id);
+    const desktops = devices.desktops;
+    if (desktops !== undefined) this.desktopScope = (agent, id) => desktops.helperScope(agent, id);
   }
 
   /** Changes who may control a device and returns the new state. */
@@ -1850,6 +1876,7 @@ export class AgentHub {
     const current = this.sessions.get(session.id);
     if (current === undefined) return;
     this.sessions.delete(session.id);
+    this.briefed.delete(current.id);
     this.endRules(current.id);
     this.helpers.remove(current.id);
     // Another session of the same named agent keeps what the user allowed.
@@ -3206,12 +3233,117 @@ export class AgentHub {
     }
   }
 
+  /** A few lines about a website or program, once per agent and session, read from memory. */
+  knowledgeBriefForScope(agent: AgentSession, rawScope: string | undefined, kind: "web" | "desktop"): string | undefined {
+    if (this.deps.knowledge === undefined || rawScope === undefined) return undefined;
+    const scope = scopeFromDriver(rawScope, kind === "web" ? "browser" : "desktop", kind);
+    if (scope === undefined || scope.kind !== kind) return undefined;
+    const key = formatScope(scope);
+    const seen = this.briefed.get(agent.id);
+    if (seen?.has(key) === true) return undefined;
+    let brief: string | undefined;
+    try {
+      brief = briefText(this.deps.knowledge.forScope(key));
+    } catch {
+      return undefined;
+    }
+    if (brief === undefined) return undefined;
+    const next = seen ?? new Set<string>();
+    next.add(key);
+    this.briefed.set(agent.id, next);
+    return brief;
+  }
+
+  private async knowledgeScopeFor(
+    agent: AgentSession,
+    request: { readonly scope?: string | undefined; readonly browser?: string | undefined; readonly app?: string | undefined },
+  ): Promise<Scope | undefined> {
+    const given = [request.scope, request.browser, request.app].filter((value) => value !== undefined).length;
+    if (given > 1) throw new AgentError("Give only one of scope, browser or app.");
+    if (request.scope !== undefined) {
+      const parsed = parseScope(request.scope);
+      if (parsed === undefined) throw new AgentError("That isn't a scope. Use android:com.example, web:example.com or desktop:notepad.exe.");
+      return parsed;
+    }
+    if (request.browser !== undefined) {
+      if (this.browserScope === undefined) throw new AgentError("Browsers aren't available in this copy of Ghosthands.");
+      let raw: string | undefined;
+      try {
+        raw = await this.browserScope(agent, request.browser);
+      } catch (error) {
+        throw new AgentError(error instanceof Error ? error.message : String(error));
+      }
+      if (raw === undefined) throw new AgentError(`${request.browser} has no website open. Open one with browser_open or give scope, such as web:example.com.`);
+      const parsed = scopeFromDriver(raw, "browser");
+      if (parsed?.kind !== "web") throw new AgentError(`${request.browser} is not on a website that can be saved.`);
+      return parsed;
+    }
+    if (request.app !== undefined) {
+      if (this.desktopScope === undefined) throw new AgentError("Apps on this computer aren't available in this copy of Ghosthands.");
+      let raw: string | undefined;
+      try {
+        raw = await this.desktopScope(agent, request.app);
+      } catch (error) {
+        throw new AgentError(error instanceof Error ? error.message : String(error));
+      }
+      if (raw === undefined) throw new AgentError(`${request.app} has no program name that can be saved.`);
+      const parsed = scopeFromDriver(raw, "desktop");
+      if (parsed?.kind !== "desktop") throw new AgentError(`${request.app} is not a program that can be saved.`);
+      return parsed;
+    }
+    return undefined;
+  }
+
+  private knowledgeDevice(scope: Scope | undefined, request: { readonly browser?: string | undefined; readonly app?: string | undefined }): Device {
+    if (request.browser !== undefined) {
+      return { serial: request.browser, state: "device", model: scope === undefined ? request.browser : scopeLabel(scope) };
+    }
+    if (request.app !== undefined) {
+      return { serial: request.app, state: "device", model: scope === undefined ? request.app : scopeLabel(scope) };
+    }
+    if (scope?.kind === "web") return { serial: "browser", state: "device", model: scopeLabel(scope) };
+    if (scope?.kind === "desktop") return { serial: DESKTOP_SERIAL, state: "device", model: scopeLabel(scope) };
+    if (scope !== undefined) return { serial: formatScope(scope), state: "device", model: scopeLabel(scope) };
+    return { serial: "knowledge", state: "device", model: "knowledge" };
+  }
+
   async readKnowledge(
     agent: AgentSession,
     serial: string | undefined,
-    request: { readonly package?: string | undefined; readonly search?: string | undefined },
+    request: {
+      readonly package?: string | undefined;
+      readonly search?: string | undefined;
+      readonly scope?: string | undefined;
+      readonly browser?: string | undefined;
+      readonly app?: string | undefined;
+    },
     display?: string,
   ): Promise<KnowledgeAnswer> {
+    if (request.scope !== undefined || request.browser !== undefined || request.app !== undefined) {
+      this.assertNotPaused(agent);
+      const store = this.knowledgeStore();
+      let scope: Scope | undefined;
+      let ok = false;
+      const summary = summarize("read_knowledge", { search: request.search !== undefined });
+      try {
+        scope = await this.knowledgeScopeFor(agent, request);
+        if (scope === undefined) throw new AgentError("Give a scope, a browser id or an app id.");
+        const packageName = scope.kind === "android" ? { package: scope.target } : {};
+        if (request.search !== undefined) {
+          const found = searchPages(store.list(), request.search).map(({ page, entry }) => ({ page: pageTitle(page), entry }));
+          ok = true;
+          return { scope: formatScope(scope), ...packageName, pages: [], found };
+        }
+        const pages = store.forScope(scope).map(({ text: _text, ...page }) => page);
+        ok = true;
+        return { scope: formatScope(scope), ...packageName, pages };
+      } catch (error) {
+        if (error instanceof AgentError) throw error;
+        throw new AgentError(error instanceof Error ? error.message : String(error));
+      } finally {
+        this.record(agent, this.knowledgeDevice(scope, request), "read_knowledge", summary, ok, display ?? MAIN_DISPLAY);
+      }
+    }
     return this.act(
       agent,
       serial,
@@ -3239,41 +3371,130 @@ export class AgentHub {
     display?: string,
   ): Promise<{ readonly page: string; readonly id: string }> {
     const { about, type } = request;
-    return this.act(
-      agent,
-      serial,
-      "view",
-      "save_knowledge",
-      // The text itself is on the knowledge page. The list of actions only says that something was saved.
-      { type, about: { app: "an app", kind: "a kind of app", company: "a company's apps", maker: "a phone maker", everything: "every app" }[about] },
-      async (device, activeDisplay) => {
-        const store = this.knowledgeStore();
-        const name =
-          about === "app"
-            ? (request.package ?? (await this.frontApp(device.serial, activeDisplay)))
-            : about === "maker"
-              ? (request.name ?? (await this.makerOf(device.serial)))
-              : (request.name ?? "");
-        if (name === undefined) throw new AgentError(about === "app" ? "Ghosthands can't tell which app is open. Give its package." : "The phone didn't say who made it. Give a name.");
-        try {
-          const { page, id } = store.add(
-            { about, name, app: request.package },
-            {
-              type,
-              text: request.text,
-              by: agent.id === "user" ? "you" : agent.nickname,
-              date: this.now().toISOString().slice(0, 10),
-              source: request.source,
-              replaces: request.replaces,
-            },
-          );
-          return { page: pageTitle(page), id };
-        } catch (error) {
-          throw new AgentError(error instanceof Error ? error.message : String(error));
+    const scopeGiven = request.scope !== undefined || request.browser !== undefined || request.app !== undefined;
+    if (!scopeGiven && about !== "web" && about !== "desktop") {
+      return this.act(
+        agent,
+        serial,
+        "view",
+        "save_knowledge",
+        // The text itself is on the knowledge page. The list of actions only says that something was saved.
+        {
+          type,
+          about: {
+            app: "an app",
+            web: "a website",
+            desktop: "a program",
+            kind: "a kind of app",
+            company: "a company's apps",
+            maker: "a phone maker",
+            everything: "every app",
+          }[about],
+        },
+        async (device, activeDisplay) => {
+          const store = this.knowledgeStore();
+          const name =
+            about === "app"
+              ? (request.package ?? (await this.frontApp(device.serial, activeDisplay)))
+              : about === "maker"
+                ? (request.name ?? (await this.makerOf(device.serial)))
+                : (request.name ?? "");
+          if (name === undefined) throw new AgentError(about === "app" ? "Ghosthands can't tell which app is open. Give its package." : "The phone didn't say who made it. Give a name.");
+          try {
+            const { page, id } = store.add(
+              { about, name, app: request.package },
+              {
+                type,
+                text: request.text,
+                by: agent.id === "user" ? "you" : agent.nickname,
+                date: this.now().toISOString().slice(0, 10),
+                source: request.source,
+                replaces: request.replaces,
+              },
+            );
+            return { page: pageTitle(page), id };
+          } catch (error) {
+            throw new AgentError(error instanceof Error ? error.message : String(error));
+          }
+        },
+        display === undefined ? undefined : { display },
+      );
+    }
+    this.assertNotPaused(agent);
+    const store = this.knowledgeStore();
+    const labels: Readonly<Record<KnowledgeScope, string>> = {
+      app: "an app",
+      web: "a website",
+      desktop: "a program",
+      kind: "a kind of app",
+      company: "a company's apps",
+      maker: "a phone maker",
+      everything: "every app",
+    };
+    let scope: Scope | undefined;
+    let ok = false;
+    let summary = summarize("save_knowledge", { type, about: labels[about] });
+    try {
+      scope = await this.knowledgeScopeFor(agent, request);
+      const entry: NewEntry = {
+        type,
+        text: request.text,
+        by: agent.id === "user" ? "you" : agent.nickname,
+        date: this.now().toISOString().slice(0, 10),
+        ...(request.source === undefined ? {} : { source: request.source }),
+        ...(request.replaces === undefined ? {} : { replaces: request.replaces }),
+      };
+      if (about === "app" || about === "web" || about === "desktop") {
+        let target = scope;
+        if (about !== "app" && target !== undefined && target.kind !== about) {
+          throw new AgentError(about === "web" ? "That scope isn't a website." : "That scope isn't a program.");
         }
-      },
-      display === undefined ? undefined : { display },
-    );
+        if (target === undefined && about !== "app") {
+          const named = scopeOf(about, request.name ?? "");
+          if (named === undefined) {
+            throw new AgentError(about === "web" ? "Give a website's host name, such as example.com." : "Give the program's file name, such as notepad.exe.");
+          }
+          target = named;
+        }
+        if (target === undefined) throw new AgentError("Give scope, a browser id or an app id.");
+        const pageAbout = target.kind === "android" ? "app" : target.kind;
+        summary = summarize("save_knowledge", { type, about: labels[pageAbout] });
+        const { page, id } = store.add({ about: pageAbout, name: target.target }, entry);
+        ok = true;
+        return { page: pageTitle(page), id };
+      }
+      if (about === "kind" || about === "company") {
+        const name = request.name ?? "";
+        if (name === "") throw new AgentError("Give the name of the kind of app or the company, such as chess or supercell.");
+        const { page, id } = store.add(
+          {
+            about,
+            name,
+            ...(request.package === undefined ? {} : { app: request.package }),
+            ...(scope === undefined ? {} : { scope: formatScope(scope) }),
+          },
+          entry,
+        );
+        ok = true;
+        return { page: pageTitle(page), id };
+      }
+      if (about === "maker") {
+        if (scope !== undefined && scope.kind !== "android") throw new AgentError("Knowledge about a phone maker only applies to phones.");
+        const name = request.name ?? "";
+        if (name === "") throw new AgentError("The phone didn't say who made it. Give a name.");
+        const { page, id } = store.add({ about, name }, entry);
+        ok = true;
+        return { page: pageTitle(page), id };
+      }
+      const { page, id } = store.add({ about: "everything", name: "" }, entry);
+      ok = true;
+      return { page: pageTitle(page), id };
+    } catch (error) {
+      if (error instanceof AgentError) throw error;
+      throw new AgentError(error instanceof Error ? error.message : String(error));
+    } finally {
+      this.record(agent, this.knowledgeDevice(scope, request), "save_knowledge", summary, ok, display ?? MAIN_DISPLAY);
+    }
   }
 
   saveAdapter(agent: AgentSession, adapter: unknown): AdapterSummary {

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { AdapterSummary, MapSummary } from "../../../../shared/adapters/state.js";
 import { appName, type AppNames } from "../../../../shared/app-names.js";
 import { gamePackageSchema } from "../../../../shared/games.js";
-import { KNOWLEDGE_SCOPES, knowledgeFileName, knowledgeName, pageTitle, type KnowledgeFile, type KnowledgeScope } from "../../../../shared/knowledge.js";
+import { knowledgeFileName, knowledgeName, pageTitle, type KnowledgeFile, type KnowledgeScope } from "../../../../shared/knowledge.js";
 import { parseScope, scopeLabel, type ScopeKind } from "../../../../shared/scope.js";
 import type { WrittenHelper } from "../../../../shared/written-helpers.js";
 import { Icon } from "../../Icons";
@@ -33,16 +33,20 @@ export interface AppEntry {
 
 type Open =
   | { readonly kind: "app"; readonly scope: string }
-  | { readonly kind: "shared"; readonly about: KnowledgeScope; readonly name: string; readonly editing: boolean }
+  | { readonly kind: "shared"; readonly about: SharedScope; readonly name: string; readonly editing: boolean }
   | { readonly kind: "adapter" };
 
-const SCOPE_LABELS: Readonly<Record<Exclude<KnowledgeScope, "app">, string>> = {
-  kind: "A kind of app",
-  company: "Apps by a company",
+type SharedScope = "kind" | "company" | "maker" | "everything";
+export type AppsFilter = "all" | ScopeKind;
+
+const SHARED_SCOPE_LABELS: Readonly<Record<SharedScope, string>> = {
+  kind: "A kind of app, website or program",
+  company: "Apps and websites by a company",
   maker: "Phones by a maker",
-  everything: "Every app and phone",
+  everything: "Everything",
 };
-const NAME_HINTS: Readonly<Record<KnowledgeScope, string>> = { app: "", kind: "chess", company: "supercell", maker: "google", everything: "" };
+const NAME_HINTS: Readonly<Record<SharedScope, string>> = { kind: "chess", company: "supercell", maker: "google", everything: "" };
+const SHARED_SCOPES = Object.keys(SHARED_SCOPE_LABELS) as readonly SharedScope[];
 
 const NEW_ADAPTER = `{
   "package": "com.example.app",
@@ -58,45 +62,84 @@ function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-function scopeOfHelper(helper: WrittenHelper): string {
-  const parsed = parseScope(helper.scope);
-  if (parsed !== undefined) return `${parsed.kind}:${parsed.target}`;
-  return helper.scope;
+function scopeKeyOfHelper(helper: WrittenHelper): { readonly scope: string; readonly kind: ScopeKind; readonly package?: string } {
+  const raw = helper.scope ?? (helper.package === undefined ? "" : `android:${helper.package}`);
+  const parsed = parseScope(raw);
+  if (parsed === undefined) {
+    return { scope: raw, kind: "android", ...(helper.package === undefined ? {} : { package: helper.package }) };
+  }
+  return {
+    scope: `${parsed.kind}:${parsed.target}`,
+    kind: parsed.kind,
+    ...(parsed.kind === "android" ? { package: helper.package ?? parsed.target } : {}),
+  };
 }
 
 export function appsOf({ adapters, maps, helpers, pages }: Known): AppEntry[] {
-  const own = pages.filter((page) => page.about === "app");
-  const helperByPackage = new Map<string, WrittenHelper>();
-  const otherHelpers: WrittenHelper[] = [];
-  for (const helper of helpers) {
-    const parsed = parseScope(scopeOfHelper(helper));
-    if (parsed?.kind === "android") helperByPackage.set(parsed.target, helper);
-    else otherHelpers.push(helper);
+  interface Draft {
+    readonly scope: string;
+    readonly kind: ScopeKind;
+    package?: string;
+    helper?: WrittenHelper;
+    page?: KnowledgeFile;
   }
-  const packages = new Set([...adapters.map((item) => item.package), ...maps.map((item) => item.package), ...helperByPackage.keys(), ...own.map((page) => page.name)]);
-  const apps = [...packages].map((packageName): AppEntry => ({
-    scope: `android:${packageName}`,
-    kind: "android",
-    package: packageName,
-    adapter: adapters.find((item) => item.package === packageName),
-    map: maps.find((item) => item.package === packageName),
-    helper: helperByPackage.get(packageName),
-    page: own.find((page) => page.name === packageName),
+  const entries = new Map<string, Draft>();
+  const ensure = (scope: string, kind: ScopeKind, packageName?: string): Draft => {
+    const found = entries.get(scope);
+    if (found !== undefined) {
+      if (found.package === undefined && packageName !== undefined) found.package = packageName;
+      return found;
+    }
+    const draft: Draft = { scope, kind, ...(packageName === undefined ? {} : { package: packageName }) };
+    entries.set(scope, draft);
+    return draft;
+  };
+  for (const adapter of adapters) ensure(`android:${adapter.package}`, "android", adapter.package);
+  for (const map of maps) ensure(`android:${map.package}`, "android", map.package);
+  for (const helper of helpers) {
+    const found = scopeKeyOfHelper(helper);
+    ensure(found.scope, found.kind, found.package).helper = helper;
+  }
+  for (const page of pages) {
+    if (page.about === "app") {
+      const draft = ensure(`android:${page.name}`, "android", page.name);
+      draft.page = page;
+    } else if (page.about === "web") {
+      const draft = ensure(`web:${page.name}`, "web");
+      draft.page = page;
+    } else if (page.about === "desktop") {
+      const draft = ensure(`desktop:${page.name}`, "desktop");
+      draft.page = page;
+    }
+  }
+  return [...entries.values()].map((draft): AppEntry => ({
+    scope: draft.scope,
+    kind: draft.kind,
+    ...(draft.package === undefined ? {} : { package: draft.package }),
+    adapter: draft.kind === "android" && draft.package !== undefined ? adapters.find((item) => item.package === draft.package) : undefined,
+    map: draft.kind === "android" && draft.package !== undefined ? maps.find((item) => item.package === draft.package) : undefined,
+    helper: draft.helper,
+    page: draft.page,
   }));
-  const others = otherHelpers.map((helper): AppEntry => {
-    const scope = scopeOfHelper(helper);
-    const parsed = parseScope(scope);
-    return {
-      scope,
-      kind: parsed?.kind ?? "android",
-      ...(parsed?.kind === "android" ? { package: parsed.target } : {}),
-      adapter: undefined,
-      map: undefined,
-      helper,
-      page: undefined,
-    };
+}
+
+export function filterApps(apps: readonly AppEntry[], query: string, kind: AppsFilter, names: AppNames): AppEntry[] {
+  const wanted = query.trim().toLowerCase();
+  return apps.filter((app) => {
+    if (kind !== "all" && app.kind !== kind) return false;
+    if (wanted === "") return true;
+    const pageText = [
+      ...(app.page?.entries.map((entry) => entry.text) ?? []),
+      ...(app.page?.kinds ?? []),
+      ...(app.page?.companies ?? []),
+    ];
+    return [nameOf(app, names), app.scope, app.package ?? "", ...pageText].join(" ").toLowerCase().includes(wanted);
   });
-  return [...apps, ...others];
+}
+
+/** Search and filter show once there are more than 10 apps, websites and programs. */
+export function needsAppsFilter(count: number): boolean {
+  return count > 10;
 }
 
 /** A person's name for a website, program or app. */
@@ -113,6 +156,11 @@ export function appIcon(app: AppEntry): "globe" | "monitor" | undefined {
   return app.kind === "web" ? "globe" : app.kind === "desktop" ? "monitor" : undefined;
 }
 
+/** The icon for every entry in the list, including Android apps. */
+export function entryIcon(app: AppEntry): "phone" | "globe" | "monitor" {
+  return app.kind === "web" ? "globe" : app.kind === "desktop" ? "monitor" : "phone";
+}
+
 function summaryOf({ adapter, helper, map, page }: AppEntry): string {
   const count = page?.entries.length ?? 0;
   const parts = [
@@ -126,24 +174,26 @@ function summaryOf({ adapter, helper, map, page }: AppEntry): string {
 }
 
 function AppView({ app, run }: { readonly app: AppEntry; readonly run: Run }) {
+  const about: KnowledgeScope = app.kind === "android" ? "app" : app.kind;
+  const name = app.kind === "android" ? app.package : scopeLabel(app.scope);
   return (
     <>
       {app.helper !== undefined && <HelperSection helper={app.helper} run={run} />}
       {app.adapter !== undefined && <AdapterSection adapter={app.adapter} run={run} />}
-      {app.package !== undefined && (
-        <KnowledgeSection title="What agents learned" about="app" name={app.package} page={app.page} run={run} />
-      )}
+      {name !== undefined && <KnowledgeSection title="What agents learned" about={about} name={name} page={app.page} run={run} />}
       {app.map !== undefined && <WaysSection map={app.map} run={run} />}
     </>
   );
 }
 
-/** Everything Ghosthands knows about each app: what it reads, what agents learned and which helpers may run. */
+/** Everything Ghosthands knows about each app, website and program: what it reads, what agents learned and which helpers may run. */
 export function AppsSettings() {
   const [known, setKnown] = useState<Known>();
   const [open, setOpen] = useState<Open>();
-  const [about, setAbout] = useState<KnowledgeScope>("kind");
+  const [about, setAbout] = useState<SharedScope>("kind");
   const [newName, setNewName] = useState("");
+  const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState<AppsFilter>("all");
   const [error, setError] = useState<string>();
   const [message, setMessage] = useState<string>();
   const back = useRef<HTMLButtonElement>(null);
@@ -206,7 +256,14 @@ export function AppsSettings() {
   const sorted = apps.toSorted(
     (a, b) => Number(b.helper?.waiting !== undefined) - Number(a.helper?.waiting !== undefined) || nameOf(a, names).localeCompare(nameOf(b, names)),
   );
-  const shared = known?.pages.filter((page) => page.about !== "app") ?? [];
+  const filtersNeeded = needsAppsFilter(apps.length);
+  const visible = filtersNeeded ? filterApps(sorted, query, filter, names) : sorted;
+  const shared = (known?.pages ?? []).flatMap((page) => {
+    const pageAbout = page.about;
+    return pageAbout === "kind" || pageAbout === "company" || pageAbout === "maker" || pageAbout === "everything"
+      ? [{ page, about: pageAbout }]
+      : [];
+  });
 
   const notices = (
     <>
@@ -226,11 +283,11 @@ export function AppsSettings() {
   if (open !== undefined) {
     const app = open.kind === "app" ? apps.find((item) => item.scope === open.scope) : undefined;
     return (
-      <section className="settings-section" aria-label="App">
+      <section className="settings-section" aria-label="App, website or program">
         <div className="apps-head">
           <button ref={back} type="button" className="btn sm" onClick={() => show(undefined)}>
             <Icon name="chevron" size="sm" className="to-left" />
-            All apps
+            All apps and websites
           </button>
           {open.kind === "app" && (
             <div>
@@ -240,14 +297,14 @@ export function AppsSettings() {
           )}
         </div>
         {notices}
-        {open.kind === "app" && app === undefined && <p className="small muted">Nothing is saved about this app any more.</p>}
+        {open.kind === "app" && app === undefined && <p className="small muted">Nothing is saved about this app, website or program any more.</p>}
         {app !== undefined && <AppView key={app.scope} app={app} run={run} />}
         {open.kind === "shared" && (
           <KnowledgeSection
             title={pageTitle(open)}
             about={open.about}
             name={open.name}
-            page={shared.find((page) => page.about === open.about && page.name === open.name)}
+            page={shared.find(({ page, about: pageAbout }) => pageAbout === open.about && page.name === open.name)?.page}
             run={run}
             startEditing={open.editing}
           />
@@ -258,20 +315,41 @@ export function AppsSettings() {
   }
 
   return (
-    <section className="settings-section" aria-label="Apps">
+    <section className="settings-section" aria-label="Apps and websites">
       {notices}
-      {known !== undefined && apps.length === 0 && <p className="small muted">No apps or websites yet. They appear here once an agent has used one.</p>}
-      {sorted.length > 0 && (
+      {known !== undefined && apps.length === 0 && (
+        <p className="small muted">No apps, websites or programs yet. They appear here once an agent has used one.</p>
+      )}
+      {filtersNeeded && (
+        <div className="knowledge-new">
+          <label>
+            <span className="small">Search</span>
+            <input
+              className="input"
+              type="search"
+              value={query}
+              placeholder="Name or what is known"
+              onChange={(event) => setQuery(event.target.value)}
+            />
+          </label>
+          <label>
+            <span className="small">Show</span>
+            <select className="input" value={filter} onChange={(event) => setFilter(event.target.value as AppsFilter)}>
+              <option value="all">Apps, websites and programs</option>
+              <option value="android">Apps</option>
+              <option value="web">Websites</option>
+              <option value="desktop">Programs</option>
+            </select>
+          </label>
+        </div>
+      )}
+      {visible.length > 0 && (
         <ul className="apps-list">
-          {sorted.map((app) => (
+          {visible.map((app) => (
             <li key={app.scope}>
               <button type="button" className="apps-row" onClick={() => show({ kind: "app", scope: app.scope })}>
                 <span className="apps-letter" aria-hidden="true">
-                  {appIcon(app) === undefined ? (
-                    nameOf(app, names).charAt(0).toUpperCase()
-                  ) : (
-                    <Icon name={appIcon(app) === "globe" ? "globe" : "monitor"} size="sm" />
-                  )}
+                  <Icon name={entryIcon(app)} size="sm" />
                 </span>
                 <span className="apps-text">
                   <strong>{nameOf(app, names)}</strong>
@@ -285,20 +363,21 @@ export function AppsSettings() {
           ))}
         </ul>
       )}
+      {filtersNeeded && visible.length === 0 && <p className="small muted">No match.</p>}
 
       <div className="settings-card">
         <div>
           <h3 className="label">Knowledge for more than one app</h3>
           <p className="small muted">
-            Agents get it for every app it fits. You can write here too, and agents can't change your lines. Everything stays on this PC,
-            but agents send what they read to their AI provider, so leave out anything private.
+            Agents get it for every app, website or program it fits. You can write here too, and agents can't change your lines. Everything
+            stays on this PC, but agents send what they read to their AI provider, so leave out anything private.
           </p>
         </div>
         {shared.length > 0 && (
           <ul className="apps-list">
-            {shared.map((page) => (
+            {shared.map(({ page, about: pageAbout }) => (
               <li key={page.file}>
-                <button type="button" className="apps-row" onClick={() => show({ kind: "shared", about: page.about, name: page.name, editing: false })}>
+                <button type="button" className="apps-row" onClick={() => show({ kind: "shared", about: pageAbout, name: page.name, editing: false })}>
                   <span className="apps-text">
                     <strong>{pageTitle(page)}</strong>
                     <span className="small muted">
@@ -325,10 +404,10 @@ export function AppsSettings() {
         >
           <label>
             <span className="small">Applies to</span>
-            <select className="input" value={about} onChange={(event) => setAbout(KNOWLEDGE_SCOPES.find((item) => item === event.target.value) ?? "kind")}>
-              {Object.entries(SCOPE_LABELS).map(([scope, label]) => (
+            <select className="input" value={about} onChange={(event) => setAbout(SHARED_SCOPES.find((item) => item === event.target.value) ?? "kind")}>
+              {SHARED_SCOPES.map((scope) => (
                 <option key={scope} value={scope}>
-                  {label}
+                  {SHARED_SCOPE_LABELS[scope]}
                 </option>
               ))}
             </select>

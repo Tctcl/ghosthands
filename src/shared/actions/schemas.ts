@@ -1,4 +1,5 @@
 import { KNOWLEDGE_SCOPES, KNOWLEDGE_TYPES, MAX_ENTRY_LENGTH } from "../knowledge.js";
+import { parseScope } from "../scope.js";
 import { z } from "zod";
 import { CURSOR_COLORS, CURSOR_FACES, CURSOR_HATS } from "../cursors.js";
 import { gamePlayDirectionSchema, MAX_GAME_MOVES, MAX_GAME_PLAY_MS } from "../game-play.js";
@@ -575,8 +576,24 @@ export const saveAdapterInputSchema = z.object({ adapter: z.record(z.string(), z
 
 export const saveHelperInputSchema = writtenHelperSchema.extend({ serial: serialSchema.optional() });
 
+const knowledgeScopeSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(300)
+  .refine((value) => parseScope(value) !== undefined, "a scope such as web:example.com or desktop:notepad.exe");
+const knowledgeBrowserSchema = z.string().regex(/^browser-[1-9]$/, "a browser id such as browser-1");
+const knowledgeAppSchema = z.string().regex(/^app-\d{1,5}$/, "an app id such as app-1");
+
 export const readKnowledgeInputSchema = z
-  .object({ ...onScreen, package: gamePackageSchema.optional(), search: z.string().trim().min(2).max(200).optional() })
+  .object({
+    ...onScreen,
+    package: gamePackageSchema.optional(),
+    scope: knowledgeScopeSchema.optional(),
+    browser: knowledgeBrowserSchema.optional(),
+    app: knowledgeAppSchema.optional(),
+    search: z.string().trim().min(2).max(200).optional(),
+  })
   .strict();
 
 export const saveKnowledgeInputSchema = z
@@ -588,6 +605,10 @@ export const saveKnowledgeInputSchema = z
     /** The kind of app, the company or the phone maker. */
     name: z.string().trim().min(1).max(60).optional(),
     package: gamePackageSchema.optional(),
+    /** A scope such as web:example.com, or the current website or program through a browser or app id. */
+    scope: knowledgeScopeSchema.optional(),
+    browser: knowledgeBrowserSchema.optional(),
+    app: knowledgeAppSchema.optional(),
     source: z.url({ protocol: /^https?$/ }).max(300).optional(),
     replaces: z.string().regex(/^[0-9a-f]{6}$/, "an id from read_knowledge").optional(),
   })

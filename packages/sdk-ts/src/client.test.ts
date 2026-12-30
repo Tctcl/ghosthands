@@ -420,6 +420,35 @@ describe("Ghosthands TypeScript SDK", () => {
     });
   });
 
+  it("reads and saves knowledge for websites and programs by scope or browser and app ids", async () => {
+    const fake = recordingFetch((call) =>
+      call.url.includes("/knowledge") ? jsonResponse({ scope: "web:example.com", pages: [] }) : jsonResponse({ page: "example.com", id: "abc123" }),
+    );
+    const gh = new Ghosthands({ token: "gh_test", fetch: fake.fetch });
+
+    await gh.readKnowledge({ scope: "web:example.com" });
+    await gh.readKnowledge({ browser: "browser-1" });
+    await gh.readKnowledge({ app: "app-1" });
+    await gh.saveKnowledge({
+      type: "lesson",
+      text: "The menu is on the left.",
+      about: "app",
+      browser: "browser-1",
+    });
+
+    const readUrls = fake.calls.slice(0, 3).map((call) => new URL(call.url).searchParams);
+    expect(readUrls[0]?.get("scope")).toBe("web:example.com");
+    expect(readUrls[1]?.get("browser")).toBe("browser-1");
+    expect(readUrls[2]?.get("app")).toBe("app-1");
+    expect(readUrls[0]?.has("browser")).toBe(false);
+    expect(JSON.parse(fake.calls[3]?.body ?? "")).toEqual({
+      type: "lesson",
+      text: "The menu is on the left.",
+      about: "app",
+      browser: "browser-1",
+    });
+  });
+
   it("calls rescue endpoints with their paths and bodies", async () => {
     const fake = recordingFetch((call) => {
       if (call.url.includes("/rescue/progress")) {

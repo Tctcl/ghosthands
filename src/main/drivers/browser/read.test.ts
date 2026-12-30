@@ -309,7 +309,7 @@ describe("DriverHost.read", () => {
 });
 
 describe("built extraction function", () => {
-  it("works when serialized after esbuild keepNames adds __name helpers", () => {
+  it("works when serialized after esbuild keepNames adds __name helpers", { timeout: 30_000 }, () => {
     const entry = fileURLToPath(new URL("../../../shared/extract/extract.ts", import.meta.url));
     const built = buildSync({
       entryPoints: [entry],

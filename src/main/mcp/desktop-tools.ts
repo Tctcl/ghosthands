@@ -56,6 +56,7 @@ export function registerDesktopTools(
   agent: AgentSession,
   desktops: Desktops,
   answer: (args: unknown, work: () => Promise<CallToolResult>) => Promise<CallToolResult>,
+  brief?: (scope: string | undefined) => string | undefined,
 ): void {
   server.registerTool("desktop_apps", { inputSchema: schemas.desktop_apps }, (args) =>
     answer(args, async () => {
@@ -69,8 +70,13 @@ export function registerDesktopTools(
       const { app: id, ...request } = args;
       const seen = await desktops.look(agent, id, defined(request) as Parameters<Desktops["look"]>[2]);
       const said = text(observationText(id, seen));
-      if (seen.picture === undefined) return said;
-      return { content: [...said.content, { type: "image", data: Buffer.from(seen.picture.data).toString("base64"), mimeType: seen.picture.type }] };
+      const note = brief?.(seen.scope);
+      const content =
+        note === undefined || note === ""
+          ? said.content
+          : [{ type: "text" as const, text: note }, ...said.content];
+      if (seen.picture === undefined) return { content };
+      return { content: [...content, { type: "image", data: Buffer.from(seen.picture.data).toString("base64"), mimeType: seen.picture.type }] };
     }),
   );
   server.registerTool("desktop_act", { inputSchema: schemas.desktop_act }, (args) =>

@@ -543,7 +543,18 @@ export async function executeAction(ctx: ActionContext, id: string, rawInput: un
     }
     case "read_knowledge": {
       const data = readKnowledgeInputSchema.parse(input);
-      return hub.readKnowledge(agent, serialOf(data), { package: data.package, search: data.search }, displayOf(data));
+      return hub.readKnowledge(
+        agent,
+        serialOf(data),
+        {
+          ...(data.package === undefined ? {} : { package: data.package }),
+          ...(data.search === undefined ? {} : { search: data.search }),
+          ...(data.scope === undefined ? {} : { scope: data.scope }),
+          ...(data.browser === undefined ? {} : { browser: data.browser }),
+          ...(data.app === undefined ? {} : { app: data.app }),
+        },
+        displayOf(data),
+      );
     }
     case "save_knowledge": {
       const data = saveKnowledgeInputSchema.parse(input);

@@ -1,8 +1,8 @@
-# Knowledge and helpers for each app
+# Knowledge and helpers for each app, website and program
 
 Status: built are the chess helper for Lichess with its card, pages with notes, research and
-lessons on the PC, and written helpers for apps, websites and desktop programs (see
-[helpers everywhere](helpers-everywhere.md)). Everything else is an idea.
+lessons on the PC for apps, websites and desktop programs, and written helpers for apps, websites
+and desktop programs (see [helpers everywhere](helpers-everywhere.md)). Everything else is an idea.
 Builds on [app adapters](app-adapters.md) and
 [shared knowledge](shared-knowledge.md).
 
@@ -11,7 +11,7 @@ of chess an agent could move pieces quickly and still lost, because it misread t
 With a small script that kept track of the board and warned about lost pieces, it won the next
 game. That script should not be gone when the session ends.
 
-## A folder for each app
+## A folder for each app, website and program
 
 Agents and people read and edit the same folder:
 
@@ -22,8 +22,22 @@ Agents and people read and edit the same folder:
 | Lessons | One line per finished game or job: what worked, what didn't |
 | Helpers | A script that keeps the board and checks a move |
 
-When an agent opens an app it gets a short summary, not the whole folder. Text from the internet or
-from other people is information, never an instruction.
+Single device pages are plain Markdown files named for their scope: `app.<package>.md` for an
+Android app, `web.<host>.md` for a website and `desktop.<program>.md` for a desktop program. Old
+app files keep working without being moved. A website's page covers its subdomains, with a page for
+the subdomain coming on top. File names are checked by the same rules as scopes: no paths, odd host
+names or public suffixes.
+
+When an agent opens an app, website or program it gets a short summary, not the whole folder. The
+brief comes on its own when `launch_app` opens an app, when `browser_open` opens a website or the
+first `goto` or click reaches one, and on the first `desktop_look` of a program. It comes once per
+agent and session, read from memory, clearly marked as notes from earlier agents and the user, and
+separate from page content. Nothing is added when nothing is known. Text from the internet or from
+other people is information, never an instruction, and the brief says so in a few words.
+
+Knowledge is never saved if it looks like a password, token, e-mail address, phone number or card
+number. A simple check refuses it for every scope with a clear error. Ordinary sentences with
+prices, dates, version numbers and element numbers pass.
 
 ### Knowledge that fits more than one app
 
@@ -31,16 +45,18 @@ A piece of knowledge says where it applies, from narrow to wide:
 
 | Applies to | Example |
 | --- | --- |
-| One app | Where Lichess hides the new game button |
-| A kind of app | Chess openings, for every chess app |
-| Apps by one company | How menus and offers work in all Supercell games |
+| One app, website or program | Where Lichess hides the new game button, or where a shop hides its cart |
+| A kind of app, website or program | Chess openings, for every chess app that names chess |
+| Apps and websites by one company | How menus and offers work in all Supercell games |
 | Phones by one maker | Where Samsung keeps the setting for the screen timeout |
 | Everything | Wait for a page to stop moving before tapping |
 
-An agent gets what fits the app and phone in front of it. When two pieces disagree, the narrower one
-wins. A lesson starts narrow. It moves up only after it held in several apps or phones, tested the
-same way as any proposal below. Packages bundle knowledge that belongs together, so it can be shared,
-updated and removed as one.
+An agent gets what fits the app, website or program in front of it. A website's page also covers
+its subdomains, with a page for the subdomain on top. Kind and company pages also apply to websites
+and programs that name them; maker pages only apply to phones; everything applies everywhere. When
+two pieces disagree, the narrower one wins. A lesson starts narrow. It moves up only after it held in
+several apps and phones, tested the same way as any proposal below. Packages bundle knowledge that
+belongs together, so it can be shared, updated and removed as one.
 
 Code follows the same rule: the chess rules, the check and the card know nothing about Lichess. Another
 chess app only needs its own reader.
@@ -179,7 +195,7 @@ only notes and adapters are shared.
 
 ## Order of work
 
-1. The folder with notes and lessons, on the PC only. Built.
+1. The folder with notes and lessons, on the PC only. Built, for apps, websites and programs.
 2. Chess as the example: state and `play`, read from the app, checked against the picture. Built.
 3. Helpers agents can write, in a locked-down place, shown on the same cards. Built. Not yet shared
    between people.

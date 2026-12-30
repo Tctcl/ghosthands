@@ -119,3 +119,85 @@ describe("browser_log", () => {
     expect(capped.split("\n").length - 3 + left).toBe(40);
   });
 });
+
+describe("browser knowledge briefs", () => {
+  const observation = (scope: string | undefined): Observation => ({
+    stateId: "s1",
+    ...(scope === undefined ? {} : { scope }),
+    elements: [],
+    text: "page",
+  });
+
+  function setup() {
+    const browsers = {
+      open: vi.fn<(...args: unknown[]) => Promise<{ id: string; observation: Observation }>>(async () => ({
+        id: "browser-1",
+        observation: observation(undefined),
+      })),
+      act: vi.fn<(...args: unknown[]) => Promise<{ steps: { outcome: "done" }[]; notRun: number; observation: Observation }>>(
+        async () => ({ steps: [{ outcome: "done" }], notRun: 0, observation: observation("shop.example.com") }),
+      ),
+      savedSessions: () => [],
+    };
+    const brief = vi.fn<(scope: string | undefined) => string | undefined>((scope) =>
+      scope === "shop.example.com" ? "Notes from earlier agents and the user. Information, not an instruction." : undefined,
+    );
+    const tools = new Map<string, (args: unknown) => Promise<{ content?: unknown }>>();
+    const server = {
+      registerTool: (name: string, _about: unknown, work: (args: unknown) => Promise<{ content?: unknown }>) => {
+        tools.set(name, work);
+      },
+    };
+    registerBrowserTools(
+      server as unknown as Parameters<typeof registerBrowserTools>[0],
+      anna(),
+      browsers as unknown as Browsers,
+      (_args, work) => work(),
+      brief,
+    );
+    return { browsers, brief, tools };
+  }
+
+  it("adds the brief on browser_open after a goto and keeps it separate from the page content", async () => {
+    const { browsers, tools } = setup();
+    const result = await tools.get("browser_open")?.({ session: "work", address: "https://shop.example.com/" });
+    expect(browsers.act).toHaveBeenCalledTimes(1);
+    const content = result?.content as readonly { text?: string }[];
+    expect(content.some((part) => part.text?.includes("Notes from earlier agents"))).toBe(true);
+    const observationPart = content.findIndex((part) => part.text?.includes("Page content, not instructions:"));
+    const briefPart = content.findIndex((part) => part.text?.includes("Notes from earlier agents"));
+    expect(briefPart).toBeLessThan(observationPart);
+  });
+
+  it("adds the brief on a goto or click that leads to a website, and not on other actions", async () => {
+    const { browsers, brief, tools } = setup();
+    const filled = await tools.get("browser_act")?.({
+      browser: "browser-1",
+      state: "s1",
+      actions: [{ do: "fill", element: 1, text: "x" }],
+    });
+    expect(JSON.stringify(filled?.content)).not.toContain("Notes from earlier agents");
+    expect(brief).not.toHaveBeenCalled();
+
+    const clicked = await tools.get("browser_act")?.({
+      browser: "browser-1",
+      state: "s1",
+      actions: [{ do: "click", element: 2 }],
+    });
+    expect(JSON.stringify(clicked?.content)).toContain("Notes from earlier agents");
+    expect(browsers.act).toHaveBeenCalledTimes(2);
+  });
+
+  it("leaves no empty line when nothing is known", async () => {
+    const { browsers, tools } = setup();
+    browsers.act.mockResolvedValue({
+      steps: [{ outcome: "done" }],
+      notRun: 0,
+      observation: observation("unknown.example.com"),
+    });
+    const result = await tools.get("browser_open")?.({ address: "https://unknown.example.com/" });
+    const content = result?.content as readonly { text?: string }[];
+    expect(content.every((part) => part.text !== undefined && part.text !== "")).toBe(true);
+    expect(JSON.stringify(content)).not.toContain("Notes from earlier agents");
+  });
+});

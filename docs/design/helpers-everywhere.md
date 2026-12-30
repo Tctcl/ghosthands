@@ -9,6 +9,13 @@ built, what went differently from the proposal and what is still open.
 - **Scopes** (`src/shared/scope.ts`): a helper belongs to `android:com.example`, `web:example.com` or
   `desktop:notes.exe`. A website's helper covers its subdomains, but never another site or a public
   suffix. Old package-only helpers load as `android:<package>`.
+- **Knowledge for every scope** (`src/shared/knowledge.ts`, `src/main/knowledge/store.ts`): pages for
+  `app.<package>.md`, `web.<host>.md` and `desktop.<program>.md`. A website's page covers its
+  subdomains, with a subdomain's page on top. Kind and company pages also apply to websites and
+  programs that name them; maker pages only to phones; everything applies everywhere. Agents get a
+  short brief when they open a website or a program, once per agent and session, read from memory
+  and marked as notes from earlier agents and the user, not page content. Saved text is checked for
+  passwords, tokens, e-mail addresses, phone numbers and card numbers. Old app files keep working.
 - **Storage and the locked room** (`src/main/helpers/helper-store.ts`, `locked-room.ts`): one store,
   one checksum over the code, name, about text and pictures, and one sandbox per call. `save_helper`
   takes a scope or an old package. `list_adapters` lists written helpers for every scope.
@@ -51,8 +58,8 @@ built, what went differently from the proposal and what is still open.
 - **`extract` is not a built-in helper.** Reading pages for search or products is `browser_read`, a
   browser tool with its own extractor. With addresses it moves the tab, so it needs the same permission as opening a page. A website's own helper still goes first where it
   exists.
-- **Scopes cover helpers and helper settings first.** Adapters, maps and saved knowledge still use
-  package names; moving them to scopes remains open.
+- **Scopes cover helpers and saved knowledge.** Adapters and maps stay with phones, because they work
+  by position (pixel areas and taps), which websites and programs don't use.
 
 ## Limits that stay
 
@@ -63,8 +70,7 @@ built, what went differently from the proposal and what is still open.
 
 ## Still open
 
-1. Move adapters, maps and saved knowledge from packages to scopes.
-2. Put phone written helpers on the same driver session path as websites and programs, instead of
+1. Put phone written helpers on the same driver session path as websites and programs, instead of
    keeping the older Android input shape and position steps.
-3. Build the shopping helper as a skill on top: search, tests, offers and a recommendation with
+2. Build the shopping helper as a skill on top: search, tests, offers and a recommendation with
    sources and dates.
