@@ -1,5 +1,6 @@
 import type { OpenBrowser } from "../../shared/browsers.js";
 import type { OpenApp } from "../../shared/desktops.js";
+import { browserLabel } from "./browserLabel";
 import { appScreenRef, browserScreenRef, type ScreenRef } from "./canvas/screens";
 import { kindIcon } from "./deviceKind";
 import type { IconName } from "./Icons";
@@ -24,12 +25,13 @@ export function sessionRailItems(
   apps: readonly OpenApp[],
 ): SessionRailItem[] {
   const browserItems = browsers.map((browser): SessionRailItem => {
+    const label = browserLabel(browser, browsers);
     const subtitle =
       browser.own !== undefined
         ? `In your ${browser.own === "edge" ? "Edge" : browser.own === "firefox" ? "Firefox" : "Chrome"}`
         : browser.session !== undefined
           ? `Saved session: ${browser.session}`
-          : "Empty browser";
+          : "";
     const needsAnswer = browser.dialog !== undefined;
     const stateText = needsAnswer
       ? "waiting for your answer"
@@ -42,11 +44,11 @@ export function sessionRailItems(
       screen: browserScreenRef(browser),
       kind: "browser",
       icon: kindIcon("browser"),
-      name: browser.name,
+      name: label.display,
       subtitle,
       state: needsAnswer ? "warn" : "ready",
-      title: `${browser.name} · ${subtitle}`,
-      ariaLabel: `${browser.name}, ${subtitle}, ${stateText}`,
+      title: subtitle === "" ? label.tooltip : `${label.tooltip} · ${subtitle}`,
+      ariaLabel: `${label.display}, ${subtitle === "" ? label.tooltip : subtitle}, ${stateText}`,
     };
   });
   const appItems = apps.map((app): SessionRailItem => {

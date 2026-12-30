@@ -79,6 +79,8 @@ export interface OpenBrowser {
   readonly own?: BrowserKind;
   /** The saved session it uses. Without one it started empty and forgets everything. */
   readonly session?: string;
+  /** The website in front, such as "wikipedia.org", when the browser has one. */
+  readonly site?: string;
   /** The user uses it right now and its agent waits. "kept" until they hand it back, "now" until a moment after their last input. */
   readonly yours?: "now" | "kept";
   readonly dialog?: PageDialog;

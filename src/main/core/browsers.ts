@@ -91,7 +91,11 @@ export class Browsers {
   private paused = false;
 
   constructor(private readonly deps: BrowsersDeps) {
-    deps.driver.onTabs((id, tabs) => this.update(id, { tabs: tabs.length > 1 ? tabs : undefined }));
+    deps.driver.onTabs((id, tabs) => {
+      const front = tabs.find((tab) => tab.front) ?? tabs[0];
+      const site = front === undefined || front.site === "empty page" ? undefined : front.site;
+      this.update(id, { tabs: tabs.length > 1 ? tabs : undefined, site });
+    });
     this.host = new DriverHost({
       drivers: [deps.driver],
       onSession: ({ id }) => this.stream(id),
@@ -385,12 +389,25 @@ export class Browsers {
     await driver.input(id, { ...key, action: "up" });
   }
 
-  private update(id: string, change: { readonly yours?: OpenBrowser["yours"] | undefined; readonly dialog?: PageDialog | undefined; readonly tabs?: readonly BrowserTab[] | undefined }): void {
+  private update(id: string, change: { readonly yours?: OpenBrowser["yours"] | undefined; readonly dialog?: PageDialog | undefined; readonly tabs?: readonly BrowserTab[] | undefined; readonly site?: string | undefined }): void {
     const owner = this.owners.get(id);
     if (owner === undefined) return;
-    const { yours, dialog, tabs, ...rest } = { ...owner.browser, ...change };
-    if (yours === owner.browser.yours && dialog === owner.browser.dialog && JSON.stringify(tabs) === JSON.stringify(owner.browser.tabs)) return;
-    const browser: OpenBrowser = { ...rest, ...(yours === undefined ? {} : { yours }), ...(dialog === undefined ? {} : { dialog }), ...(tabs === undefined ? {} : { tabs }) };
+    const { yours, dialog, tabs, site, ...rest } = { ...owner.browser, ...change };
+    if (
+      yours === owner.browser.yours &&
+      dialog === owner.browser.dialog &&
+      site === owner.browser.site &&
+      JSON.stringify(tabs) === JSON.stringify(owner.browser.tabs)
+    ) {
+      return;
+    }
+    const browser: OpenBrowser = {
+      ...rest,
+      ...(yours === undefined ? {} : { yours }),
+      ...(dialog === undefined ? {} : { dialog }),
+      ...(tabs === undefined ? {} : { tabs }),
+      ...(site === undefined ? {} : { site }),
+    };
     this.owners.set(id, { ...owner, browser });
     this.deps.send({ kind: "changed", browser });
   }

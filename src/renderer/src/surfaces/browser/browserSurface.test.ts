@@ -72,11 +72,40 @@ describe("the tabs of a browser", () => {
 });
 
 describe("the panel of a browser", () => {
-  it("shows the front site as its subtitle", () => {
+  it("names the panel by the website in front and keeps the browser number in the tooltip", () => {
     const panel = browserPanel(browser, null, () => undefined);
-    expect(panel.title).toBe("Browser 1");
-    expect(panel.subtitle).toBe("bank.example/login");
+    expect(panel.title).toBe("bank.example/login");
+    expect(panel.titleTooltip).toBe("Browser 1 · bank.example/login");
+    expect(panel.subtitle).toBeUndefined();
     expect(panel.closing).toBe("Ends it for the agent. A tab you handed over stays open.");
+  });
+
+  it("adds the number when two browsers show the same site", () => {
+    const other: OpenBrowser = {
+      id: "browser-2",
+      name: "Browser 2",
+      agentName: "claude-code",
+      slot: 2,
+      tabs: [{ id: 1, site: "bank.example/login", front: true }],
+    };
+    const panel = browserPanel(browser, null, () => undefined, [browser, other]);
+    expect(panel.title).toBe("bank.example/login (1)");
+    expect(panel.titleTooltip).toBe("Browser 1 · bank.example/login");
+  });
+
+  it("names a browser with one tab by its website and shows no tab row", () => {
+    const single: OpenBrowser = {
+      id: "browser-1",
+      name: "Browser 1",
+      agentName: "claude-code",
+      slot: 1,
+      site: "wikipedia.org",
+      tabs: [{ id: 1, site: "wikipedia.org", front: true }],
+    };
+    expect(visibleTabs(single)).toEqual([]);
+    const panel = browserPanel(single, null, () => undefined);
+    expect(panel.title).toBe("wikipedia.org");
+    expect(panel.titleTooltip).toBe("Browser 1 · wikipedia.org");
   });
 
   it("uses the one browser icon, not an external link icon", () => {

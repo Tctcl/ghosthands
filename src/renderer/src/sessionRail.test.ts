@@ -32,15 +32,17 @@ const app: OpenApp = {
 describe("the dock's open sessions", () => {
   it("shows browsers and apps like phones, with the kind's icon and state", () => {
     const items = sessionRailItems([chrome, asking], [app]);
-    expect(items.map((item) => item.name)).toEqual(["Browser 2", "Browser 3", "notepad.exe"]);
+    expect(items.map((item) => item.name)).toEqual(["Chrome tab", "Empty browser", "notepad.exe"]);
     expect(items.map((item) => item.icon)).toEqual(["globe", "globe", "monitor"]);
     expect(items.map((item) => item.kind)).toEqual(["browser", "browser", "app"]);
     expect(items[0]?.subtitle).toBe("In your Chrome");
     expect(items[0]?.state).toBe("ready");
     expect(items[0]?.ariaLabel).toContain("you have control");
+    expect(items[0]?.title).toContain("Browser 2");
     expect(items[1]?.subtitle).toBe("Saved session: work");
     expect(items[1]?.state).toBe("warn");
     expect(items[1]?.ariaLabel).toContain("waiting for your answer");
+    expect(items[1]?.title).toContain("Browser 3");
     expect(items[2]?.subtitle).toBe("Notes");
     expect(items[2]?.state).toBe("ready");
     expect(items[2]?.screen.id).toBe("app-1#app");
@@ -52,7 +54,8 @@ describe("the dock's open sessions", () => {
       [{ id: "browser-4", name: "Browser 4", agentName: "claude-code", slot: 1 }],
       [{ ...app, title: "" }],
     );
-    expect(empty[0]?.subtitle).toBe("Empty browser");
+    expect(empty[0]?.name).toBe("Empty browser");
+    expect(empty[0]?.subtitle).toBe("");
     expect(empty[1]?.subtitle).toBe("anna is using it");
   });
 });
