@@ -1,12 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { pageNodeSchema, pageViewSchema, type HandedTab, type PageAsk, type PageNode, type PageView } from "../../../shared/extension-protocol.js";
+import type { ReadBatch, ReadPage, ReadResult, ReadWhat } from "../../../shared/extract/types.js";
 import type { Point, Size } from "../../../shared/geometry.js";
-import type { Action, ActionBatch, ActResult, Observation, ObserveRequest, Session, Step, StepResult } from "../contract.js";
+import { ReadStepStopped, type Action, type ActionBatch, type ActResult, type Observation, type ObserveRequest, type Session, type Step, type StepResult } from "../contract.js";
 import { refusedAddress, shortAddress, siteOf } from "./address.js";
 import { KEY_NAMES, parseKey } from "./keys.js";
 import { ADDRESS_MS, Early, missingText, NAMED_MS, pickNamed, severalText, STAYED } from "./named.js";
 import { ConnectionLost } from "./pipe.js";
+import { failedPage, pageFromExtraction, parseExtracted } from "./read.js";
 import { changesText, elementOf, FIELDS, fullText, isSecretField, lineOf, type Item, namesAround } from "./snapshot.js";
 
 /** How long a page may take to come. */
@@ -91,9 +93,115 @@ export class FirefoxSession implements Session {
     return tab === undefined ? undefined : siteOf(tab.address);
   }
 
+  async read(batch: ReadBatch, signal: AbortSignal): Promise<ReadResult> {
+    const what: ReadWhat = batch.what ?? "text";
+    const find = batch.find;
+    const targets: (string | undefined)[] = batch.addresses !== undefined && batch.addresses.length > 0 ? [...batch.addresses] : [undefined];
+    const pages: ReadPage[] = [];
+    let stopped: string | undefined;
+    let stopAfterRecord = false;
+    const record = async (page: ReadPage): Promise<void> => {
+      const index = pages.length;
+      pages.push(page);
+      const decision = await batch.onResult?.(index, page);
+      if (decision !== undefined) {
+        if (decision.page !== undefined) pages[index] = decision.page;
+        if (decision.stop !== undefined) {
+          stopped = decision.stop;
+          stopAfterRecord = true;
+        }
+      }
+    };
+    for (let index = 0; index < targets.length; index += 1) {
+      if (signal.aborted || stopAfterRecord) break;
+      const target = targets[index];
+      let readAt = new Date().toISOString();
+      if (!this.connected()) {
+        await record(failedPage(target, readAt, "The connection to Firefox is gone.", what));
+        continue;
+      }
+      try {
+        if (target === undefined) {
+          const now = await this.state();
+          if (now.address === "" || now.address === "about:blank") {
+            await record(failedPage(undefined, readAt, "There is no page to read. Give an address.", what));
+            continue;
+          }
+          const scope = siteOf(now.address);
+          await batch.onStep({ index, address: now.address, ...(scope === undefined ? {} : { scope }) });
+          if (signal.aborted) break;
+          const extracted = await this.extract(what, find);
+          readAt = new Date().toISOString();
+          await record(pageFromExtraction(extracted, what, readAt));
+          continue;
+        }
+        const refused = refusedAddress(target, true);
+        if (refused !== undefined) {
+          await record(failedPage(target, readAt, refused, what));
+          continue;
+        }
+        const scope = siteOf(target);
+        if (scope === undefined) {
+          await record(failedPage(target, readAt, "Only http and https pages can be read.", what));
+          continue;
+        }
+        await batch.onStep({ index, address: target, scope });
+        if (signal.aborted) break;
+        if (!this.connected()) {
+          await record(failedPage(target, readAt, "The connection to Firefox is gone.", what));
+          continue;
+        }
+        const before = await this.state().catch(() => undefined);
+        if (before === undefined) {
+          await record(failedPage(target, readAt, "The page isn't there any more. Look again.", what));
+          continue;
+        }
+        await this.tab.go(target);
+        const left = await this.leaves({ document: before.document, address: before.address }, LOAD_MS, signal);
+        if (signal.aborted) break;
+        if (left === "no") {
+          const now = await this.state().catch(() => undefined);
+          if (now === undefined || now.document === before.document) {
+            await record(failedPage(target, readAt, "The page didn't load in time.", what));
+            continue;
+          }
+        }
+        const extracted = await this.extract(what, find);
+        readAt = new Date().toISOString();
+        await record(pageFromExtraction(extracted, what, readAt, target));
+      } catch (error) {
+        if (signal.aborted) break;
+        if (error instanceof ReadStepStopped) {
+          if (error.page !== undefined) await record(error.page);
+          else await record(failedPage(target, readAt, error.message, what));
+          stopped = error.message;
+          break;
+        }
+        const message = error instanceof Error ? error.message : String(error);
+        if (/isn't valid|not valid|page request|isn't connected any more/iu.test(message)) {
+          throw new Error("This Firefox extension is older than Ghosthands, or the connection dropped. Reload the extension in Firefox and try again.", { cause: error });
+        }
+        await record(failedPage(target, readAt, message, what));
+        if (error instanceof ConnectionLost) {
+          for (let rest = index + 1; rest < targets.length; rest += 1) {
+            const next = targets[rest];
+            if (next !== undefined) await record(failedPage(next, new Date().toISOString(), "The connection to Firefox is gone.", what));
+          }
+          break;
+        }
+      }
+    }
+    return { pages, ...(stopped === undefined ? {} : { stopped }) };
+  }
+
+  private async extract(what: ReadWhat, find: string | undefined): Promise<ReturnType<typeof parseExtracted>> {
+    const raw = await this.tab.page({ do: "extract", what, ...(find === undefined ? {} : { find }) });
+    return parseExtracted(raw);
+  }
+
   async observe(request: ObserveRequest): Promise<Observation> {
     if (request.log !== undefined) throw new Error("The console and requests can't be read in the user's Firefox. Use Chrome, Edge or a browser of your own.");
-    const { view, items } = await this.read();
+    const { view, items } = await this.readView();
     const observation = this.remember(view, items, request);
     if (request.picture !== true) return observation;
     if (items.some((item) => item.exposed === true)) return { ...observation, events: ["No picture, because a secret field shows its value."] };
@@ -139,7 +247,7 @@ export class FirefoxSession implements Session {
     }
     if (!this.connected() || signal.aborted || steps.at(-1)?.outcome === "unknown") return { steps };
     const settled = await this.settle(REST, signal);
-    const observation = await this.read()
+    const observation = await this.readView()
       .then(({ view, items }) => ({ ...this.remember(view, items, { since: batch.stateId }), settled }))
       .catch(() => undefined);
     return { steps, ...(observation === undefined ? {} : { observation }), ...(stopped === undefined ? {} : { stopped }) };
@@ -153,7 +261,7 @@ export class FirefoxSession implements Session {
     await this.end();
   }
 
-  private async read(): Promise<{ readonly view: PageView; readonly items: readonly Seen[] }> {
+  private async readView(): Promise<{ readonly view: PageView; readonly items: readonly Seen[] }> {
     const view = pageViewSchema.parse(await this.tab.page({ do: "look" }));
     return { view, items: view.nodes.map((node) => this.item(view.document, node)) };
   }
@@ -258,7 +366,7 @@ export class FirefoxSession implements Session {
     let end = Date.now() + NAMED_MS;
     const last = Date.now() + LOAD_MS;
     while (!signal.aborted && this.connected()) {
-      const page = await this.read().catch(() => undefined);
+      const page = await this.readView().catch(() => undefined);
       const picked = page === undefined ? undefined : pickNamed(page.items, action.do, name);
       // A page that is still coming may bring another one with that name, and its own scripts aren't there yet.
       const loading = page?.view.loading !== false;
@@ -322,10 +430,10 @@ export class FirefoxSession implements Session {
           const key = parseKey(action.key);
           if (key === undefined) throw new Failed("failed", `That key can't be pressed. Use one character, ${KEY_NAMES.join(", ")}, or Shift+ with one of them.`);
           const where = await scope();
-          const focused = (await this.read()).items.find(({ states }) => states.includes("focused"));
+          const focused = (await this.readView()).items.find(({ states }) => states.includes("focused"));
           await allow({ ...where, ...(focused === undefined ? {} : { element: elementOf(focused) }), around: namesAround(state.all, focused?.ref) });
           await still(where);
-          if ((await this.read()).items.find(({ states }) => states.includes("focused"))?.ref !== focused?.ref) throw new Failed("stale", "Something else has the focus now. Look again.");
+          if ((await this.readView()).items.find(({ states }) => states.includes("focused"))?.ref !== focused?.ref) throw new Failed("stale", "Something else has the focus now. Look again.");
           if (signal.aborted) return { outcome: "held" };
           sent = true;
           await this.tab.page({ do: "press", document: state.document, key: key.key, shift: key.shift });
@@ -409,7 +517,7 @@ export class FirefoxSession implements Session {
     const wanted = text.toLowerCase();
     for (;;) {
       if (signal.aborted) return { outcome: "held" };
-      const { view, items } = await this.read();
+      const { view, items } = await this.readView();
       if (view.document !== state.document) return { outcome: "stale", message: "The page changed. Look at the new state." };
       if (items.some((item) => lineOf(item).toLowerCase().includes(wanted))) return { outcome: "done" };
       if (Date.now() > end) return { outcome: "failed", message: "The text didn't show up in time." };

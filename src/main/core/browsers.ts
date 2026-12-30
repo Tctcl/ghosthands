@@ -1,5 +1,6 @@
 import type { AgentAction, AgentsState } from "../../shared/agents.js";
 import { isOwnBrowser, type BrowserInput, type BrowsersEvent, type BrowserTab, type DialogQuestion, type OpenBrowser, type PageDialog, type SavedSession } from "../../shared/browsers.js";
+import type { ReadRequest, ReadResult } from "../../shared/extract/types.js";
 import { HOLD_MS } from "../../shared/control.js";
 import type { RiskyKind } from "../../shared/levels.js";
 import type { AgentHub } from "../agents/hub.js";
@@ -234,6 +235,17 @@ export class Browsers {
   /** The actions a browser driver can do, so a helper step outside them is refused before it is sent. */
   helperActions(): readonly ActionKind[] {
     return this.deps.driver.capabilities.actions;
+  }
+
+  async read(agent: AgentSession, id: string, request: ReadRequest = {}): Promise<ReadResult> {
+    const known = this.known(agent);
+    this.checkOwner(agent, id);
+    const result = await this.host.read(known, ref(id), request);
+    if (!result.ok) throw new Error(result.message);
+    return {
+      pages: result.pages,
+      ...(result.stopped === undefined ? {} : { stopped: result.stopped.message }),
+    };
   }
 
   async act(agent: AgentSession, id: string, state: string, actions: readonly Action[]): Promise<HostActResult> {

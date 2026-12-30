@@ -1,4 +1,5 @@
 import type { BrowserInput, BrowserTab } from "../../../shared/browsers.js";
+import type { ReadBatch, ReadResult } from "../../../shared/extract/types.js";
 import type { Action, ActionBatch, ActResult, DialogEvent, FrameSink, Observation, ObserveRequest, Session, StepResult, StopStream, StreamKind } from "../contract.js";
 import { siteOf } from "./address.js";
 import { Downloads } from "./downloads.js";
@@ -83,6 +84,15 @@ export class BrowserTabs implements Session {
   async observe(request: ObserveRequest): Promise<Observation> {
     await this.arrived();
     return this.withTabs(await this.current().session.observe(request));
+  }
+
+  async read(batch: ReadBatch, signal: AbortSignal): Promise<ReadResult> {
+    await this.arrived();
+    const session = this.current().session;
+    if (session.read === undefined) throw new Error("This browser can't read pages.");
+    const result = await session.read(batch, signal);
+    await this.arrived();
+    return result;
   }
 
   async act(batch: ActionBatch, signal: AbortSignal): Promise<ActResult> {

@@ -467,7 +467,7 @@ export class Controller {
   private async requestPage(tabId: number, ask: PageAsk): Promise<unknown> {
     await this.requireHanded(tabId);
     if (this.browser !== "firefox") throw new RequestError("Page requests are only for Firefox. Use cdp instead.");
-    const reads = ask.do === "look" || ask.do === "state";
+    const reads = ask.do === "look" || ask.do === "state" || ask.do === "extract";
     let response = await this.askScript(tabId, reads ? ask : { do: "state" }).catch(() => undefined);
     if (response === undefined) {
       try {

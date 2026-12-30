@@ -1,4 +1,6 @@
 import type { PageAsk, PageNode, PageView } from "../../../src/shared/extension-protocol.js";
+import { extractPage } from "../../../src/shared/extract/extract.js";
+import type { DocElementLike, DocLike, DocNodeLike, ReadWhat } from "../../../src/shared/extract/types.js";
 import { FIELDS } from "../../../src/main/drivers/browser/snapshot.js";
 import { clickElement, fillElement, locate, PageError, pressKeyText, scrollBy, selectOption } from "./actions.js";
 import { KeyBook, readNode, scanPage } from "./look.js";
@@ -32,6 +34,8 @@ let installed = false;
 
 /** How old a look may be whose words are used again for the check right after it. */
 const RECENT_MS = 500;
+/** How long a page may take to become interactive before the read goes on with what is there. */
+const LOAD_MS = 10_000;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null;
@@ -44,6 +48,17 @@ const parseAsk = (raw: unknown): PageAsk | undefined => {
     case "look":
     case "state":
       return { do: doName };
+    case "extract": {
+      const what = raw["what"];
+      const find = raw["find"];
+      if (what !== undefined && what !== "text" && what !== "product" && what !== "links" && what !== "find") return undefined;
+      if (find !== undefined && typeof find !== "string") return undefined;
+      return {
+        do: "extract",
+        ...(what === undefined ? {} : { what: what as ReadWhat }),
+        ...(find === undefined ? {} : { find }),
+      };
+    }
     case "check":
     case "click":
     case "fill":
@@ -117,6 +132,205 @@ const reachableFor = (key: number, element: Element): ReturnType<typeof locate> 
   return placed;
 };
 
+interface PlainElement extends DocElementLike {
+  readonly attributes: Map<string, string>;
+  readonly childNodes: PlainNode[];
+  readonly parentElement: PlainElement | null;
+  readonly hiddenByStyle?: boolean;
+}
+interface PlainText extends DocNodeLike {
+  readonly nodeType: 3;
+  readonly textContent: string;
+  readonly parentElement: PlainElement | null;
+}
+type PlainNode = PlainElement | PlainText;
+
+const EMPTY_ATTRIBUTES = new Map<string, string>();
+
+const plainElementProto = {
+  getAttribute(this: PlainElement, name: string): string | null {
+    const value = this.attributes.get(name.toLowerCase());
+    return value === undefined ? null : value;
+  },
+};
+
+/** A plain tree of the page, so the extractor reads each DOM property once instead of crossing Firefox's wrapper boundary many times. */
+function snapshotDocument(): DocLike {
+  let hasStyles = false;
+  try {
+    for (const el of document.querySelectorAll("style, link")) {
+      const tag = el.tagName.toLowerCase();
+      if (tag === "style" || (el.getAttribute("rel") ?? "").toLowerCase().includes("stylesheet")) {
+        hasStyles = true;
+        break;
+      }
+    }
+  } catch {
+    hasStyles = false;
+  }
+  const hiddenByStyle = (el: Element, attrs: Map<string, string>, directText: boolean): boolean => {
+    if (!directText) return false;
+    const check = (el as unknown as { checkVisibility?: (options?: Record<string, boolean>) => boolean }).checkVisibility;
+    if (typeof check === "function") {
+      try {
+        if (check.call(el, { checkOpacity: true, checkVisibilityCSS: true }) === false) return true;
+      } catch {
+        // Fall through to geometry.
+      }
+    } else if (hasStyles) {
+      let style: CSSStyleDeclaration | undefined;
+      try {
+        style = window.getComputedStyle(el);
+      } catch {
+        style = undefined;
+      }
+      if (style !== undefined) {
+        if (style.display === "none" || style.visibility === "hidden" || style.visibility === "collapse" || Number(style.opacity) === 0 || style.contentVisibility === "hidden") return true;
+        if (Number.parseFloat(style.textIndent || "0") <= -1_000) return true;
+        if (/inset\(\s*50%/u.test(style.clipPath || "")) return true;
+        if ((style.fontSize || "") === "0px") return true;
+        if (style.display === "contents") return false;
+      }
+    }
+    if (attrs.has("id") || attrs.has("class") || attrs.has("style")) {
+      try {
+        const rect = el.getBoundingClientRect();
+        if (rect.width <= 0.5 || rect.height <= 0.5 || (rect.width <= 1 && rect.height <= 1)) return true;
+        if (rect.right + window.scrollX <= 0 || rect.bottom + window.scrollY <= 0) return true;
+      } catch {
+        // Keep it.
+      }
+    }
+    return false;
+  };
+  const plainElements: PlainElement[] = [];
+  const styleHides = (style: string | undefined): boolean => {
+    if (style === undefined) return false;
+    const flat = style.toLowerCase();
+    return /(?:^|;)\s*display\s*:\s*none\b/u.test(flat) ||
+      /(?:^|;)\s*visibility\s*:\s*(?:hidden|collapse)\b/u.test(flat) ||
+      /(?:^|;)\s*opacity\s*:\s*0(?:\.0+)?\s*(?:!important\s*)?(?:;|$)/u.test(flat) ||
+      /(?:^|;)\s*(?:left|top)\s*:\s*-\d{3,}px\b/u.test(flat) ||
+      /(?:^|;)\s*text-indent\s*:\s*-\d{3,}px\b/u.test(flat) ||
+      /(?:^|;)\s*(?:width|height)\s*:\s*0(?:px)?\s*(?:!important\s*)?(?:;|$)/u.test(flat) ||
+      /(?:^|;)\s*font-size\s*:\s*0(?:px)?\s*(?:!important\s*)?(?:;|$)/u.test(flat) ||
+      /(?:^|;)\s*clip-path\s*:\s*inset\(\s*50%/u.test(flat);
+  };
+  const makeElement = (el: Element, parent: PlainElement | null): PlainElement => {
+    const list = el.attributes;
+    const attrs = list.length === 0 ? EMPTY_ATTRIBUTES : new Map<string, string>();
+    for (let index = 0; index < list.length; index += 1) {
+      const item = list[index];
+      if (item !== undefined) attrs.set(item.name.toLowerCase(), item.value);
+    }
+    const plain = Object.create(plainElementProto) as PlainElement;
+    const writable = plain as unknown as {
+      nodeType: number;
+      tagName: string;
+      attributes: Map<string, string>;
+      childNodes: PlainNode[];
+      parentElement: PlainElement | null;
+      textContent: string | null;
+      hiddenByStyle?: boolean;
+      hiddenChecked?: boolean;
+    };
+    writable.nodeType = 1;
+    writable.tagName = el.tagName;
+    writable.attributes = attrs;
+    writable.childNodes = [];
+    writable.parentElement = parent;
+    writable.textContent = null;
+    writable.hiddenByStyle = false;
+    writable.hiddenChecked = true;
+    plainElements.push(plain);
+    let directText = false;
+    const children = el.childNodes;
+    for (let index = 0; index < children.length; index += 1) {
+      const child = children[index];
+      if (child === undefined) continue;
+      if (child.nodeType === 3) {
+        const value = child.textContent ?? "";
+        if (value.trim() !== "") directText = true;
+        writable.childNodes.push({ nodeType: 3, textContent: value, parentElement: plain });
+      } else if (child.nodeType === 1) {
+        writable.childNodes.push(makeElement(child as Element, plain));
+      }
+    }
+    let hidden =
+      attrs.has("hidden") ||
+      attrs.has("inert") ||
+      (attrs.get("aria-hidden") ?? "").trim().toLowerCase() === "true" ||
+      (attrs.get("aria-modal") ?? "").trim().toLowerCase() === "true" ||
+      styleHides(attrs.get("style"));
+    if (!hidden) {
+      const editable = attrs.get("contenteditable");
+      if (editable !== undefined && editable.trim().toLowerCase() !== "false") hidden = true;
+    }
+    if (!hidden && (hasStyles || attrs.has("style"))) hidden = hiddenByStyle(el, attrs, directText);
+    writable.hiddenByStyle = hidden;
+    return plain;
+  };
+  const rootElement = document.documentElement;
+  if (rootElement === null) return { title: document.title, documentElement: null, body: null };
+  const documentElement = makeElement(rootElement, null);
+  let body: PlainElement | null = null;
+  for (const el of plainElements) {
+    if (el.tagName.toLowerCase() === "body") {
+      body = el;
+      break;
+    }
+  }
+  const queryCache = new Map<string, PlainElement[]>();
+  const plainDoc = {
+    title: document.title,
+    documentElement,
+    body,
+    querySelectorAll(selector: string): PlainElement[] {
+      const cached = queryCache.get(selector);
+      if (cached !== undefined) return cached;
+      const parts = selector.split(",").map((part) => part.trim()).filter((part) => part !== "");
+      const parsed = parts.map((part) => {
+        const match = /^([a-z0-9*]*)((?:\[[^\]]+\])*)/iu.exec(part);
+        const tag = (match?.[1] ?? "").toLowerCase();
+        const attrs: { readonly name: string; readonly value?: string }[] = [];
+        const attrPattern = /\[([^\]=]+)(?:=(?:"([^"]*)"|'([^']*)'|([^\]]*)))?\]/gu;
+        let found = attrPattern.exec(match?.[2] ?? "");
+        while (found !== null) {
+          const value = found[2] ?? found[3] ?? found[4];
+          attrs.push({ name: (found[1] ?? "").trim().toLowerCase(), ...(value === undefined ? {} : { value }) });
+          found = attrPattern.exec(match?.[2] ?? "");
+        }
+        return { tag, attrs };
+      });
+      const out: PlainElement[] = [];
+      for (const el of plainElements) {
+        const tag = el.tagName.toLowerCase();
+        for (const part of parsed) {
+          if (part.tag !== "" && part.tag !== "*" && part.tag !== tag) continue;
+          let ok = true;
+          for (const attr of part.attrs) {
+            if (!el.attributes.has(attr.name)) {
+              ok = false;
+              break;
+            }
+            if (attr.value !== undefined && (el.attributes.get(attr.name) ?? "").toLowerCase() !== attr.value.toLowerCase()) {
+              ok = false;
+              break;
+            }
+          }
+          if (ok) {
+            out.push(el);
+            break;
+          }
+        }
+      }
+      queryCache.set(selector, out);
+      return out;
+    },
+  };
+  return plainDoc;
+}
+
 export function installPage(): void {
   const scope = globalThis as unknown as Scope;
   if (installed || scope.ghosthandsPageInstalled === true) return;
@@ -135,8 +349,19 @@ export function installPage(): void {
   const keys = new KeyBook();
   const documentId = newDocumentId();
   let changes = 0;
+  let lastMainChange = performance.now();
   const observer = new MutationObserver((list) => {
     changes += list.length;
+    const main = document.querySelector("main, article, [role=main]");
+    if (main === null) return;
+    for (const record of list) {
+      const target = record.target;
+      const el = target.nodeType === 1 ? (target as Element) : target.parentElement;
+      if (el !== null && (main === el || main.contains(el) || el.contains(main))) {
+        lastMainChange = performance.now();
+        return;
+      }
+    }
   });
   try {
     observer.observe(document, {
@@ -208,6 +433,107 @@ export function installPage(): void {
     return nodes;
   };
 
+  const skipRead = new Set(["script", "style", "noscript", "template", "input", "textarea", "select", "option", "header", "footer", "nav", "aside"]);
+
+  const readNodeText = (node: Node, shell: boolean): string => {
+    try {
+      if (node.nodeType === 3) return node.textContent ?? "";
+      if (node.nodeType !== 1) return "";
+      const element = node as Element;
+      const tag = element.tagName.toLowerCase();
+      if (skipRead.has(tag)) {
+        const always = tag === "script" || tag === "style" || tag === "noscript" || tag === "template" || tag === "input" || tag === "textarea" || tag === "select" || tag === "option";
+        if (!shell || always) return "";
+      }
+      if (element.getAttribute("hidden") !== null || (element.getAttribute("aria-hidden") ?? "").toLowerCase() === "true") return "";
+      let out = "";
+      for (const child of element.childNodes) out += readNodeText(child, shell);
+      return out;
+    } catch {
+      return "";
+    }
+  };
+
+  const productDataThere = (): boolean => {
+    try {
+      for (const script of document.querySelectorAll("script")) {
+        const type = (script.getAttribute("type") ?? "").toLowerCase();
+        if (!type.includes("ld+json")) continue;
+        const content = script.textContent ?? "";
+        if (/"@type"\s*:\s*(?:\[[^\]]*)?["']?(?:[^"']*[/:#])?(?:Product|ProductGroup|IndividualProduct)["']?/iu.test(content)) return true;
+      }
+      return document.querySelector('[itemtype*="Product" i]') !== null ||
+        document.querySelector('meta[property="product:price:amount"]') !== null ||
+        document.querySelector('meta[property="og:type"][content="product" i]') !== null;
+    } catch {
+      return false;
+    }
+  };
+
+  const readyInfo = (what: ReadWhat): { readonly state: string; readonly amount: number; readonly loadingLike: boolean; readonly product: boolean; readonly quiet: number } => {
+    const body = document.body;
+    const main = document.querySelector("main, article, [role=main]");
+    let text = "";
+    if (main !== null) {
+      const raw = main.textContent ?? "";
+      text = raw.length < 400 ? raw.replace(/\s+/gu, " ").trim() : raw;
+    } else if (body !== null) {
+      text = readNodeText(body, true).replace(/\s+/gu, " ").trim();
+    }
+    return {
+      state: document.readyState,
+      amount: text.length,
+      loadingLike: text.length < 80 && /^(?:loading|please wait|just a moment|redirecting|one moment|checking your browser)\b/iu.test(text),
+      product: what === "product" && productDataThere(),
+      quiet: main === null ? -1 : performance.now() - lastMainChange,
+    };
+  };
+
+  const waitForMainContent = (what: ReadWhat, timeoutMs: number): Promise<void> =>
+    new Promise((resolve) => {
+      const start = performance.now();
+      let interactiveAt: number | undefined;
+      let lastAmount: number | undefined;
+      let stableSince = 0;
+      const tick = (): void => {
+        const now = performance.now();
+        const info = readyInfo(what);
+        if (info.product) {
+          resolve();
+          return;
+        }
+        if (info.state === "interactive" || info.state === "complete") {
+          interactiveAt ??= now;
+          if (info.amount > 0 && !info.loadingLike) {
+            if (info.quiet >= 150) {
+              resolve();
+              return;
+            }
+            if (lastAmount === undefined || info.amount !== lastAmount) {
+              lastAmount = info.amount;
+              stableSince = now;
+            } else if (now - stableSince >= 150) {
+              resolve();
+              return;
+            }
+          } else {
+            lastAmount = undefined;
+            stableSince = 0;
+          }
+          if (now - interactiveAt >= 3_000) {
+            resolve();
+            return;
+          }
+        }
+        if (now - start >= timeoutMs) {
+          resolve();
+          return;
+        }
+        setTimeout(tick, 25);
+      };
+      tick();
+    });
+
   const handle = (ask: PageAsk): unknown => {
     if (ask.do !== "look" && ask.do !== "state" && ask.do !== "check") leaving = false;
     switch (ask.do) {
@@ -219,6 +545,18 @@ export function installPage(): void {
           nodes,
         };
         return view;
+      }
+      case "extract": {
+        const what = ask.what ?? "text";
+        const find = ask.find;
+        return waitForMainContent(what, LOAD_MS).then(() => {
+          const snapshot = snapshotDocument();
+          return extractPage(snapshot, {
+            what,
+            ...(find === undefined ? {} : { find }),
+            address: String(document.location.href),
+          });
+        });
       }
       case "state":
         return state();
