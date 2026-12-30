@@ -122,8 +122,27 @@ Windows and Linux (x64) are on GitHub Releases; package manager packages come wi
 - **Video for OBS and the combined camera.** A panel's Share menu copies an address for its screen or camera, which OBS adds as a browser source. Several phones work at once, without a driver. The combined camera puts several of them in one picture, side by side, as a grid or with one in the corner, for OBS or as the webcam in other programs. Video only. Tested in OBS on Windows 11 with the Android emulator (2026-12-24); the combined camera as a webcam has not been tried yet.
 - **Read-only phones.** Mark a phone read-only in the control menu, and agents and scripts can look at its screen but not touch it, use its camera or microphone, or change its clipboard and files.
 - **Rescue and Wi-Fi.** Pair and connect over Wi-Fi, identify a phone in fastboot, rehearse the dead-screen route on an emulator twin with speech, unlock with a saved PIN, and copy files off the phone. Named tokens, always-allow permissions, QA tools and the stdio bridge are built, not yet tested on hardware.
+- **Browsers (early, off by default).** Set `GHOSTHANDS_BROWSER=1`. Agents can use a browser Ghosthands starts (empty or a saved session that keeps sign-ins), with up to 8 tabs, downloads saved under Downloads/Ghosthands, and uploads after you agree. They can also use a tab in your own Chrome or Edge through the extension protocol; the extension itself is not in this repository yet. Automated browser tests run against real Chrome and Edge on Windows 11 and in CI with Chrome; the newer parts have not been tried by hand. [How it works](docs/design/browser-driver.md).
+- **Desktop apps (early, off by default, Windows only).** Set `GHOSTHANDS_DESKTOP=1`. Agents can list open apps, read the front window of an app you allow, and click, type, scroll and press keys there with the real mouse and keyboard. Terminals, password managers, browsers, administrator apps and Ghosthands itself are closed. Unit tests use a fake helper only; the helper binary's source is not in this repository, and it has not been tried by hand. [How it works](docs/design/desktop-driver.md).
 
 </details>
+
+## Browser and desktop control (early)
+
+Both are off by default. Turn them on with an environment variable before the app starts. The desktop is Windows only.
+
+```sh
+GHOSTHANDS_BROWSER=1 pnpm dev                 # Git Bash, macOS, Linux
+$env:GHOSTHANDS_BROWSER=1; pnpm dev           # PowerShell
+
+GHOSTHANDS_DESKTOP=1 pnpm dev                 # Windows only, Git Bash
+$env:GHOSTHANDS_DESKTOP=1; pnpm dev           # Windows only, PowerShell
+```
+
+- **Browser (`GHOSTHANDS_BROWSER=1`).** Tools: `browser_open`, `browser_look`, `browser_act` and `browser_close`. Agents can use an empty browser, a saved session that keeps sign-ins, or a tab in your own Chrome or Edge through the extension, paired under Settings, Agents and permissions. The extension itself is not in this repository yet. [How it works](docs/design/browser-driver.md).
+- **Desktop (`GHOSTHANDS_DESKTOP=1`, Windows only).** Tools: `desktop_apps`, `desktop_look` and `desktop_act`. Agents use the real mouse and keyboard in an app you allow, and let go as soon as you move the mouse or type. A permission for an app covers everything that app can do. The helper binary's source is not in this repository yet. [How it works](docs/design/desktop-driver.md).
+
+Both are early: the browser driver has tests against real Chrome and Edge and CI with Chrome, and the desktop driver has unit tests with a fake helper only. Neither has been tried by hand in full.
 
 ## Planned
 
