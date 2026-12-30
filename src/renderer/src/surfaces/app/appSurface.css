@@ -24,6 +24,14 @@
   background: var(--glass);
   color: var(--muted);
   pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+
+/* Only while pointing at the picture, because it covers a part of it. */
+.app-surface:hover .app-note,
+.app-surface:focus-within .app-note {
+  opacity: 1;
 }
 
 .app-surface .picture-frame {
