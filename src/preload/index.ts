@@ -93,6 +93,7 @@ import type {
 import type { BroadcastInput, BroadcastOutcome, BroadcastTarget, ScreenEvent, ScreenQuality } from "../shared/screen.js";
 import type { WifiDevice } from "../shared/wifi.js";
 import type { AppSettings } from "../shared/settings.js";
+import type { EarlyControlsStatus, RestartAppResult } from "../shared/early.js";
 import type { RecordingResult, RecordingStartResult } from "../shared/recordings.js";
 import type {
   FlowRunListResult,
@@ -334,6 +335,8 @@ const api: GhosthandsApi = {
 
   settingsGet: async () => (await ipcRenderer.invoke(IPC.settingsGet)) as AppSettings,
   settingsSet: async (settings) => (await ipcRenderer.invoke(IPC.settingsSet, settings)) as SettingsUpdateResult,
+  earlyControlsState: async () => (await ipcRenderer.invoke(IPC.earlyControlsState)) as EarlyControlsStatus,
+  restartApp: async () => (await ipcRenderer.invoke(IPC.restartApp)) as RestartAppResult,
   evidencePicture: async (id: string) =>
     (await ipcRenderer.invoke(IPC.evidencePicture, id)) as EvidencePictureResult,
   saveEvidencePicture: async (id: string) =>

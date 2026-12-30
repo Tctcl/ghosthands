@@ -82,6 +82,10 @@ export interface AppSettings {
   readonly shortcuts: ShortcutSettings;
   /** The agent that answers in the sidebar. Null uses the first one installed. */
   readonly chatAgent: AcpAgentId | null;
+  /** Early browser control, turned on only by the user in Settings. Counts after a restart. */
+  readonly earlyBrowser: boolean;
+  /** Early desktop control on Windows, turned on only by the user in Settings. Counts after a restart. */
+  readonly earlyDesktop: boolean;
 }
 
 export const DEFAULT_APP_SETTINGS: AppSettings = {
@@ -107,6 +111,8 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   },
   shortcuts: DEFAULT_SHORTCUT_SETTINGS,
   chatAgent: null,
+  earlyBrowser: false,
+  earlyDesktop: false,
 };
 
 const deviceBaseNameSchema = z
@@ -157,6 +163,8 @@ export const appSettingsSchema: z.ZodType<AppSettings> = z
       .strict(),
     shortcuts: shortcutSettingsSchema,
     chatAgent: acpAgentIdSchema.nullable(),
+    earlyBrowser: z.boolean(),
+    earlyDesktop: z.boolean(),
   })
   .strict();
 
@@ -217,6 +225,8 @@ export function parseStoredAppSettings(raw: unknown): AppSettings {
     flowRuns: { record: recordRuns, keepDays },
     shortcuts: parseStoredShortcuts(record["shortcuts"]),
     chatAgent: acpAgentIdSchema.nullable().catch(null).parse(record["chatAgent"] ?? null),
+    earlyBrowser: record["earlyBrowser"] === true,
+    earlyDesktop: record["earlyDesktop"] === true,
   };
 }
 

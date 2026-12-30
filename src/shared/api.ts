@@ -100,6 +100,7 @@ import type { DeviceOrientation } from "./orientation.js";
 import type { DeviceLook, LooksResult } from "./looks.js";
 import type { WifiDevice } from "./wifi.js";
 import type { AppSettings } from "./settings.js";
+import type { EarlyControlsStatus, RestartAppResult } from "./early.js";
 import type { RecordingLayer, RecordingResult, RecordingStart, RecordingStartResult } from "./recordings.js";
 import type {
   FlowRunListResult,
@@ -491,6 +492,10 @@ export interface GhosthandsApi {
   settingsGet(): Promise<AppSettings>;
   /** Validates and saves video and audio defaults. */
   settingsSet(settings: AppSettings): Promise<SettingsUpdateResult>;
+  /** What browser and desktop control are running with, and whether an environment variable fixes them. */
+  earlyControlsState(): Promise<EarlyControlsStatus>;
+  /** Restarts Ghosthands after the user saves an early browser or desktop switch. */
+  restartApp(): Promise<RestartAppResult>;
   /** One kept screenshot picture by its activity entry id, or that it is no longer kept. */
   evidencePicture(id: string): Promise<EvidencePictureResult>;
   /** Saves one kept screenshot picture to a file the user chooses in the system dialog. */
@@ -841,6 +846,8 @@ export const IPC = {
   clientsPreview: "clients:preview",
   settingsGet: "settings:get",
   settingsSet: "settings:set",
+  earlyControlsState: "early-controls:state",
+  restartApp: "app:restart",
   evidencePicture: "evidence:picture",
   evidenceSave: "evidence:save",
   evidenceClear: "evidence:clear",

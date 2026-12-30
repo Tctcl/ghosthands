@@ -16,6 +16,7 @@ import { UpdatesSection } from "../updates/UpdatesSection";
 import type { AgentsView } from "../useAgents";
 import { AppsSettings } from "./apps/AppsSettings";
 import { AgentsPermissionsSettings } from "./AgentsPermissionsSettings";
+import { EarlyControlsCard } from "../EarlyControlsCard";
 import { ShortcutsSettings } from "../shortcuts/ShortcutsSettings";
 import { ChatAgentSettings } from "../agentchat/ChatAgentSettings";
 import type { Macro } from "../../../shared/macros.js";
@@ -146,6 +147,7 @@ export function SettingsPage({
               chosen={appSettings.chatAgent}
               onChoose={(chatAgent) => void onSaveSettings({ ...appSettings, chatAgent })}
             />
+            <EarlyControlsCard appSettings={appSettings} onSaveSettings={onSaveSettings} />
             <AgentsPermissionsSettings agents={agents} now={now} looks={looks} />
           </>
         )}
