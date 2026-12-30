@@ -21,6 +21,12 @@ export interface AndroidDeps {
   takePicture(serial: string, display: string, size: Size): Promise<Uint8Array>;
   sleep(ms: number): Promise<void>;
   now(): Date;
+  /** Wakes the phone when it is asleep, before input goes out. Optional. */
+  wake?(serial: string, display: string): Promise<void> | void;
+  /** False when no Ghosthands window shows this screen, so input other than lifting a finger must not go out. Optional. */
+  isShown?(serial: string, display: string): boolean;
+  /** The size of the screen's latest picture, in the pixels agents tap in. Optional. */
+  pictureSize?(serial: string, display: string): Size | undefined;
   /** Other displays of a device besides its main screen. Optional. */
   listDisplays?(serial: string): Promise<readonly AndroidDisplay[]> | readonly AndroidDisplay[];
 }

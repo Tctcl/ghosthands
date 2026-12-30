@@ -1,9 +1,58 @@
-import type { Point, Size } from "../../../shared/geometry.js";
+import { mapPoint, type Point, type Size } from "../../../shared/geometry.js";
 import { AndroidKey } from "../../../shared/screen.js";
 import type { ListedElement } from "../../agents/listed.js";
 import { AGENT_KEYS, type ScrollAmount, type ScrollDirection } from "../../agents/gestures.js";
 import { isSecretField, tidy, type Item } from "../browser/snapshot.js";
-import type { UiNode } from "../../ui-tree.js";
+import { isInteresting, type UiNode } from "../../ui-tree.js";
+
+/** One useful element of a screen listing, with its centre in the picture's pixels. */
+export interface UiTreeElement {
+  readonly index: number;
+  readonly text: string;
+  readonly desc: string;
+  readonly id: string;
+  readonly class: string;
+  readonly center: Point;
+  readonly flags: readonly string[];
+}
+
+function uiTreeElementFlags(node: UiNode): string[] {
+  return [
+    node.clickable ? "clickable" : "",
+    node.scrollable ? "scrollable" : "",
+    node.focused ? "focused" : "",
+    node.checked === true ? "checked" : node.checked === false ? "unchecked" : "",
+    node.enabled ? "" : "disabled",
+  ].filter((flag) => flag !== "");
+}
+
+/** Builds the JSON elements matching the numbered screen listing, in the same order and limits. */
+export function uiTreeElementsFrom(nodes: readonly UiNode[], deviceSize: Size, centres: readonly Point[]): UiTreeElement[] {
+  const elements: UiTreeElement[] = [];
+  for (const [i, node] of nodes.filter((candidate) => isInteresting(candidate, deviceSize)).entries()) {
+    const center = centres[i];
+    if (center === undefined) break;
+    elements.push({
+      index: i + 1,
+      text: node.text,
+      desc: node.description,
+      id: node.resourceId,
+      class: node.className,
+      center,
+      flags: uiTreeElementFlags(node),
+    });
+  }
+  return elements;
+}
+
+/** The listed form of every element, for finding one again later. */
+export function listedElementsOf(nodes: readonly UiNode[], deviceSize: Size, shot: Size): ListedElement[] {
+  return nodes
+    .filter((node) => isInteresting(node, deviceSize))
+    .map((node) =>
+      listedOf(node, mapPoint({ x: (node.bounds.left + node.bounds.right) / 2, y: (node.bounds.top + node.bounds.bottom) / 2 }, deviceSize, shot)),
+    );
+}
 
 export interface NodeFacts {
   readonly role: string;

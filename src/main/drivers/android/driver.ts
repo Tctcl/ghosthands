@@ -3,8 +3,18 @@ import { displayName, isReady } from "../../../shared/devices.js";
 import { inside, mapPoint, type Point, type Size } from "../../../shared/geometry.js";
 import { AndroidKey, MAIN_DISPLAY, type ScreenInput } from "../../../shared/screen.js";
 import { frontPackage } from "../../adapters/maps.js";
-import { linePath, plainAsciiLines, scrollGesture, SCROLL_DURATION_MS } from "../../agents/gestures.js";
+import {
+  AGENT_KEYS,
+  linePath,
+  plainAsciiLines,
+  scrollGesture,
+  SCROLL_DURATION_MS,
+  type AgentKey,
+  type ScrollAmount,
+  type ScrollDirection,
+} from "../../agents/gestures.js";
 import { findAgain, type ListedElement } from "../../agents/listed.js";
+import { findElementsInNodes, type ElementSelector, type FoundElement } from "../../qa.js";
 import { changesText, elementOf, fullText, lineOf, namesAround, type Item } from "../browser/snapshot.js";
 import type {
   Action,
@@ -19,19 +29,105 @@ import type {
   StepResult,
   Target,
 } from "../contract.js";
-import { isInteresting, type UiNode } from "../../ui-tree.js";
-import { formatAndroidTarget, parseAndroidTarget, type AndroidDeps, type AndroidDisplay } from "./deps.js";
-import { factsOf, itemOf, listedOf, nodeKey, pageSignature, parseAndroidKey, scrollFromBy } from "./nodes.js";
+import { formatUiTreeListing, isInteresting, type UiNode } from "../../ui-tree.js";
+import {
+  formatAndroidTarget,
+  parseAndroidTarget,
+  type AndroidDeps,
+  type AndroidDisplay,
+  type AndroidUiSnapshot,
+} from "./deps.js";
+import {
+  factsOf,
+  itemOf,
+  listedElementsOf,
+  listedOf,
+  nodeKey,
+  pageSignature,
+  parseAndroidKey,
+  scrollFromBy,
+  uiTreeElementsFrom,
+  type UiTreeElement,
+} from "./nodes.js";
 
 const SETTLE_MS = 300;
 const KEPT_STATES = 32;
 /** One writer per target, so one finger is enough. Per-agent pointer ids come with the core. */
 const POINTER_ID = 0;
 const TAP_HOLD_MS = 50;
+const LONG_PRESS_MS = 600;
+const LONG_PRESS_SLICE_MS = 100;
 const DRAG_DURATION_MS = 400;
 const WAIT_POLL_MS = 200;
 const MAX_WAIT_MS = 30_000;
 const MAX_TARGETS = 64;
+const NOT_SHOWN_MESSAGE =
+  "This screen isn't shown in the Ghosthands window any more, so the rest was not done. Take a screenshot to open it, then try again.";
+
+export type AndroidCursorKind = "tap" | "long_press" | "swipe" | "key" | "text" | "launch";
+
+/** A screen read, with nodes in device pixels. */
+export interface AndroidScreen {
+  readonly nodes: readonly UiNode[];
+  readonly size: Size;
+}
+
+/** One screen read as the hub lists it, and the elements from that listing. */
+export interface AndroidTree {
+  /** Screenshot pixels, what agents see and tap. */
+  readonly size: Size;
+  /** Device pixels, what node bounds use. */
+  readonly deviceSize: Size;
+  readonly nodes: readonly UiNode[];
+  readonly text: string;
+  readonly elements: readonly UiTreeElement[];
+  readonly listed: readonly ListedElement[];
+}
+
+export interface AndroidCursorEvent {
+  readonly kind: AndroidCursorKind;
+  readonly points: readonly Point[];
+  readonly durationMs: number;
+  readonly label?: string;
+}
+
+/** Callbacks for the map learning where taps and reads lead. */
+export interface AndroidMapHooks {
+  readonly saw?: (screen: AndroidScreen) => void;
+  readonly beforeTap?: (screen: AndroidScreen | undefined, pointVideo: Point) => void;
+  readonly beforeBack?: (screen: AndroidScreen | undefined) => void | Promise<void>;
+  readonly scrolled?: () => void;
+  readonly interrupt?: () => void;
+}
+
+/** Callbacks for the recorder of learned ways. */
+export interface AndroidWayHooks {
+  readonly tap?: (screen: AndroidScreen | undefined, pointVideo: Point) => void;
+  readonly afterType?: (text: string) => void;
+  readonly afterKey?: (key: AgentKey) => void;
+}
+
+export interface AndroidHooks {
+  /** The agent's pointer id, so each agent's finger is its own. Default 0. */
+  readonly pointerId?: number;
+  /** Throws when input must stop now: pause, a user hold or a lost controller. */
+  readonly check?: () => void;
+  /** Aborts a running gesture or wait. */
+  readonly signal?: AbortSignal;
+  readonly label?: string;
+  /** A screen the caller already read for the map and way callbacks. */
+  readonly screen?: AndroidScreen;
+  readonly cursor?: (event: AndroidCursorEvent) => void;
+  readonly map?: AndroidMapHooks;
+  readonly way?: AndroidWayHooks;
+  /** Runs before the cursor is drawn and anything is sent. May ask the user. */
+  readonly prepare?: () => Promise<void> | void;
+}
+
+export interface AndroidFound {
+  readonly tree: AndroidTree;
+  readonly elements: readonly FoundElement[];
+}
 
 class Failed extends Error {
   constructor(
@@ -105,7 +201,7 @@ export class AndroidDriver implements Driver {
     return targets;
   }
 
-  async open(target: string, how: "attach" | "start", signal: AbortSignal): Promise<Session> {
+  async open(target: string, how: "attach" | "start", signal: AbortSignal): Promise<AndroidSession> {
     if (signal.aborted) throw new Error("Stopped.");
     const parsed = parseAndroidTarget(target);
     if (parsed === undefined) throw new Error(`Unknown Android target ${target}.`);
@@ -117,9 +213,14 @@ export class AndroidDriver implements Driver {
     void how;
     return new AndroidSession(this.deps, parsed.serial, parsed.display);
   }
+
+  /** A session for a phone and display the core already chose. The hub keeps one of these per screen. */
+  openSession(serial: string, display: string): AndroidSession {
+    return new AndroidSession(this.deps, serial, display);
+  }
 }
 
-class AndroidSession implements Session {
+export class AndroidSession implements Session {
   private readonly name = randomUUID();
   private readonly states = new Map<string, State>();
   private readonly refs = new Map<string, number>();
@@ -131,6 +232,8 @@ class AndroidSession implements Session {
   private lastState = 0;
   private alive = true;
   private gone = false;
+  /** Screenshot pixels of the latest read, for coordinates that stay in the agent's picture. */
+  private lastShotSize: Size | undefined;
 
   constructor(
     private readonly deps: AndroidDeps,
@@ -203,7 +306,176 @@ class AndroidSession implements Session {
     this.liftAll();
   }
 
+  // ---- The hub's side of one screen ----
+
+  /** Reads the screen as the hub lists it: numbered text, elements and the listed form for later. */
+  async readTree(hooks?: AndroidHooks): Promise<AndroidTree> {
+    if (!this.alive || this.gone) throw new Error("The phone is not connected any more. Open the target again.");
+    const snapshot = await this.deps.readUiTree(this.serial, this.display);
+    const tree = this.treeFrom(snapshot);
+    hooks?.map?.saw?.({ nodes: snapshot.nodes, size: snapshot.deviceSize });
+    return tree;
+  }
+
+  /** Looks up elements by text, resource id, description or class, in screenshot pixels. */
+  async findElements(selector: ElementSelector, hooks?: AndroidHooks): Promise<AndroidFound> {
+    const tree = await this.readTree(hooks);
+    return { tree, elements: findElementsInNodes(this.redactedNodes(tree.nodes), selector, tree.deviceSize, tree.size) };
+  }
+
+  /** Finds the element the agent chose from an earlier list, on the screen as it is now. */
+  findAgain(listed: readonly ListedElement[], index: number, tree: AndroidTree): Point | undefined {
+    return findAgain(listed, index, tree.listed);
+  }
+
+  /** Taps a point in the screenshot pixels of the agent's latest picture. */
+  async tapAt(point: Point, hooks?: AndroidHooks): Promise<void> {
+    const at = this.toVideoPoint(point);
+    await hooks?.prepare?.();
+    await this.wake(hooks);
+    hooks?.map?.beforeTap?.(hooks?.screen, at);
+    hooks?.way?.tap?.(hooks?.screen, at);
+    hooks?.cursor?.({ kind: "tap", points: [at], durationMs: 0, ...(hooks?.label === undefined ? {} : { label: hooks.label }) });
+    await this.tapVideo(at, hooks?.pointerId ?? POINTER_ID, hooks);
+  }
+
+  /** Holds a point in the screenshot pixels of the agent's latest picture. */
+  async longPressAt(point: Point, durationMs: number, hooks?: AndroidHooks): Promise<void> {
+    const at = this.toVideoPoint(point);
+    await hooks?.prepare?.();
+    await this.wake(hooks);
+    hooks?.map?.interrupt?.();
+    hooks?.cursor?.({
+      kind: "long_press",
+      points: [at],
+      durationMs,
+      ...(hooks?.label === undefined ? {} : { label: hooks.label }),
+    });
+    await this.longPressVideo(at, durationMs, hooks?.pointerId ?? POINTER_ID, hooks);
+  }
+
+  /** Swipes in a straight line between two points in the screenshot pixels of the agent's latest picture. */
+  async swipeAt(from: Point, to: Point, durationMs: number, hooks?: AndroidHooks): Promise<void> {
+    const a = this.toVideoPoint(from);
+    const b = this.toVideoPoint(to);
+    await hooks?.prepare?.();
+    await this.wake(hooks);
+    hooks?.map?.scrolled?.();
+    hooks?.cursor?.({
+      kind: "swipe",
+      points: [a, b],
+      durationMs,
+      ...(hooks?.label === undefined ? {} : { label: hooks.label }),
+    });
+    await this.swipePointsVideo(a, b, durationMs, hooks?.pointerId ?? POINTER_ID, hooks, true);
+  }
+
+  /** Scrolls the screen the way the hub's scroll tool does, at a point or the centre. */
+  async scroll(direction: ScrollDirection, amount: ScrollAmount, at: Point | undefined, hooks?: AndroidHooks): Promise<void> {
+    const shot = this.currentShotSize();
+    const { from, to } = scrollGesture(direction, amount, shot, at);
+    await this.swipeAt(from, to, SCROLL_DURATION_MS, hooks);
+  }
+
+  /** Types into whatever field has the focus. */
+  async typeFocused(text: string, hooks?: AndroidHooks): Promise<void> {
+    await hooks?.prepare?.();
+    await this.wake(hooks);
+    hooks?.map?.interrupt?.();
+    hooks?.cursor?.({
+      kind: "text",
+      points: [],
+      durationMs: 0,
+      label: hooks?.label ?? `typing ${[...text].length} characters`,
+    });
+    this.checkHooks(hooks);
+    this.typeTextRaw(text, hooks);
+    hooks?.way?.afterType?.(text);
+  }
+
+  /** Clears the focused field with Ctrl+A then Delete. */
+  async clearFocused(hooks?: AndroidHooks): Promise<void> {
+    await hooks?.prepare?.();
+    await this.wake(hooks);
+    hooks?.map?.interrupt?.();
+    hooks?.cursor?.({ kind: "key", points: [], durationMs: 0, label: hooks?.label ?? "clear text" });
+    this.checkHooks(hooks);
+    this.send({ kind: "key", keycode: AndroidKey.a, ctrl: true });
+    this.checkHooks(hooks);
+    this.send({ kind: "key", keycode: AndroidKey.del, ctrl: false });
+  }
+
+  /** Presses one of the keys agents may use. */
+  async pressKey(key: AgentKey, hooks?: AndroidHooks): Promise<void> {
+    await hooks?.prepare?.();
+    await this.wake(hooks);
+    if (key === "back") await hooks?.map?.beforeBack?.(hooks?.screen);
+    else hooks?.map?.interrupt?.();
+    hooks?.cursor?.({ kind: "key", points: [], durationMs: 0, label: hooks?.label ?? key });
+    this.checkHooks(hooks);
+    this.send({ kind: "key", keycode: AGENT_KEYS[key], ctrl: false });
+    hooks?.way?.afterKey?.(key);
+  }
+
   // ---- Looking ----
+
+  /** Secret fields never show their value in a listing, lookup or element. */
+  private redactedNodes(nodes: readonly UiNode[]): readonly UiNode[] {
+    const occurrences = new Map<string, number>();
+    return nodes.map((node) => {
+      const base = nodeKey(node);
+      const count = occurrences.get(base) ?? 0;
+      occurrences.set(base, count + 1);
+      const key = `${base}\u0000${count}`;
+      const secret = factsOf(node).secret || this.secrets.has(key);
+      if (secret) this.secrets.add(key);
+      return secret && node.text !== "" ? { ...node, text: "" } : node;
+    });
+  }
+
+  private treeFrom(snapshot: AndroidUiSnapshot): AndroidTree {
+    const nodes = this.redactedNodes(snapshot.nodes);
+    const listing = formatUiTreeListing(nodes, snapshot.deviceSize, snapshot.size);
+    const elements = uiTreeElementsFrom(nodes, snapshot.deviceSize, listing.centres);
+    const listed = listedElementsOf(nodes, snapshot.deviceSize, snapshot.size);
+    this.lastShotSize = snapshot.size;
+    return {
+      size: snapshot.size,
+      deviceSize: snapshot.deviceSize,
+      nodes: snapshot.nodes,
+      text: listing.text,
+      elements,
+      listed,
+    };
+  }
+
+  private currentShotSize(): Size {
+    const video = this.deps.screenSize(this.serial, this.display);
+    const shot = this.deps.pictureSize?.(this.serial, this.display) ?? this.lastShotSize ?? video;
+    if (shot === undefined) throw new Error("Take a screenshot first, so the screen is open.");
+    return shot;
+  }
+
+  private toVideoPoint(point: Point): Point {
+    const video = this.deps.screenSize(this.serial, this.display);
+    if (video === undefined) throw new Error("Take a screenshot first, so the screen is open.");
+    const shot = this.deps.pictureSize?.(this.serial, this.display) ?? this.lastShotSize ?? video;
+    if (!inside(point, shot)) {
+      throw new Error(`(${point.x}, ${point.y}) is outside the screen, which is ${shot.width}x${shot.height} in screenshot pixels.`);
+    }
+    return mapPoint(point, shot, video);
+  }
+
+  private checkHooks(hooks?: AndroidHooks): void {
+    if (hooks?.signal?.aborted) throw new Error("Stopped.");
+    hooks?.check?.();
+  }
+
+  private async wake(hooks?: AndroidHooks): Promise<void> {
+    this.checkHooks(hooks);
+    await this.deps.wake?.(this.serial, this.display);
+    this.checkHooks(hooks);
+  }
 
   private async readReady(): Promise<Ready> {
     const snapshot = await this.deps.readUiTree(this.serial, this.display);
@@ -380,7 +652,7 @@ class AndroidSession implements Session {
         case "click":
         case "fill":
         case "scroll": {
-          if (action.do === "click" && action.how !== undefined) {
+          if (action.do === "click" && (action.how === "right" || action.how === "double")) {
             throw new Failed("refused", "The phone has no right click or double click. Tap twice instead.");
           }
           const ref = action.element;
@@ -413,7 +685,7 @@ class AndroidSession implements Session {
             return { result: { outcome: done && !signal.aborted ? "done" : "unknown" }, before };
           }
           if (ref === undefined) throw new Failed("stale", "Say which element. Look again.");
-          const item = state.seen.get(ref);
+          const item = typeof ref === "number" ? state.seen.get(ref) : undefined;
           if (item === undefined) throw new Failed("stale", `Number ${ref} isn't in the state you named. Look again.`);
           if (action.do === "fill" && item.role !== "textbox") {
             throw new Failed("failed", "Nothing can be typed here.");
@@ -442,6 +714,10 @@ class AndroidSession implements Session {
           const point = mapPoint(secondAt.at, second.snapshot.size, video);
           sent = true;
           if (action.do === "click") {
+            if (action.how === "long") {
+              const done = await this.longPress(point, action.holdMs ?? LONG_PRESS_MS, signal);
+              return { result: { outcome: done && !signal.aborted ? "done" : "unknown" }, before };
+            }
             const done = await this.tap(point, signal);
             return { result: { outcome: done && !signal.aborted ? "done" : "unknown" }, before };
           }
@@ -478,6 +754,7 @@ class AndroidSession implements Session {
           if (again?.ref !== focused?.ref) throw new Failed("stale", "Something else has the focus now. Look again.");
           if (signal.aborted) return { result: { outcome: "held" } };
           const before: Before = { signature: second.signature, scope: second.scope };
+          await this.wake({ signal });
           sent = true;
           this.send({ kind: "key", keycode, ctrl: false });
           return { result: { outcome: signal.aborted ? "unknown" : "done" }, before };
@@ -495,6 +772,7 @@ class AndroidSession implements Session {
           if (second.scope !== first.scope) throw new Failed("stale", "The app in front changed. Look again.");
           if (signal.aborted) return { result: { outcome: "held" } };
           const before: Before = { signature: second.signature, scope: second.scope };
+          await this.wake({ signal });
           sent = true;
           this.send({ kind: "key", keycode: AndroidKey.back, ctrl: false });
           return { result: { outcome: signal.aborted ? "unknown" : "done" }, before };
@@ -597,7 +875,13 @@ class AndroidSession implements Session {
     }
   }
 
+  private assertShown(input: ScreenInput): void {
+    if (input.kind === "touch" && input.action === "up") return;
+    if (this.deps.isShown?.(this.serial, this.display) === false) throw new Error(NOT_SHOWN_MESSAGE);
+  }
+
   private send(input: ScreenInput): void {
+    this.assertShown(input);
     try {
       this.deps.sendInput(this.serial, this.display, input);
     } catch (error) {
@@ -609,6 +893,7 @@ class AndroidSession implements Session {
   private paste(text: string): void {
     const paste = this.deps.pasteText;
     if (paste === undefined) throw new Error("This text isn't plain ASCII, and pasting it isn't available.");
+    if (this.deps.isShown?.(this.serial, this.display) === false) throw new Error(NOT_SHOWN_MESSAGE);
     try {
       paste.call(this.deps, this.serial, this.display, text);
     } catch (error) {
@@ -635,22 +920,98 @@ class AndroidSession implements Session {
     }
   }
 
-  private async tap(point: Point, signal: AbortSignal): Promise<boolean> {
-    const pointerId = POINTER_ID;
+  private async tapVideo(point: Point, pointerId: number, hooks?: AndroidHooks): Promise<void> {
+    const down: ScreenInput = { kind: "touch", action: "down", x: point.x, y: point.y, pointerId };
+    this.checkHooks(hooks);
+    this.assertShown(down);
     this.fingers.set(pointerId, point);
     try {
-      this.send({ kind: "touch", action: "down", x: point.x, y: point.y, pointerId });
+      this.send(down);
       await this.deps.sleep(TAP_HOLD_MS);
-      if (signal.aborted || !this.fingers.has(pointerId)) {
-        this.lift(pointerId);
-        return false;
-      }
+      this.checkHooks(hooks);
+      if (!this.fingers.has(pointerId)) throw new Error("Stopped.");
       this.fingers.set(pointerId, point);
       this.send({ kind: "touch", action: "up", x: point.x, y: point.y, pointerId });
       this.fingers.delete(pointerId);
-      return true;
     } catch (error) {
       this.lift(pointerId);
+      throw error;
+    }
+  }
+
+  private async longPressVideo(point: Point, durationMs: number, pointerId: number, hooks?: AndroidHooks): Promise<void> {
+    const down: ScreenInput = { kind: "touch", action: "down", x: point.x, y: point.y, pointerId };
+    this.checkHooks(hooks);
+    this.assertShown(down);
+    this.fingers.set(pointerId, point);
+    try {
+      this.send(down);
+      let waited = 0;
+      while (waited < durationMs) {
+        const slice = Math.min(LONG_PRESS_SLICE_MS, durationMs - waited);
+        await this.deps.sleep(slice);
+        waited += slice;
+        this.checkHooks(hooks);
+        if (!this.fingers.has(pointerId)) throw new Error("Stopped.");
+      }
+      this.checkHooks(hooks);
+      if (!this.fingers.has(pointerId)) throw new Error("Stopped.");
+      this.send({ kind: "touch", action: "up", x: point.x, y: point.y, pointerId });
+      this.fingers.delete(pointerId);
+    } catch (error) {
+      this.lift(pointerId);
+      throw error;
+    }
+  }
+
+  private async swipePointsVideo(
+    start: Point,
+    end: Point,
+    durationMs: number,
+    pointerId: number,
+    hooks?: AndroidHooks,
+    sleepZero = false,
+  ): Promise<void> {
+    const path = linePath(start, end, durationMs);
+    let elapsed = 0;
+    try {
+      for (const [index, point] of path.entries()) {
+        const wait = point.at - elapsed;
+        if (wait > 0 || sleepZero) await this.deps.sleep(wait);
+        elapsed = point.at;
+        this.checkHooks(hooks);
+        if (index > 0 && !this.fingers.has(pointerId)) throw new Error("Stopped.");
+        const action = index === 0 ? "down" : index === path.length - 1 ? "up" : "move";
+        const input: ScreenInput = { kind: "touch", action, x: point.x, y: point.y, pointerId };
+        if (action === "down") this.assertShown(input);
+        this.fingers.set(pointerId, { x: point.x, y: point.y });
+        this.send(input);
+        if (action === "up") this.fingers.delete(pointerId);
+      }
+    } catch (error) {
+      this.lift(pointerId);
+      throw error;
+    }
+  }
+
+  private async tap(point: Point, signal: AbortSignal): Promise<boolean> {
+    try {
+      await this.wake({ signal });
+      await this.tapVideo(point, POINTER_ID, { signal });
+      return true;
+    } catch (error) {
+      if (signal.aborted) return false;
+      throw error;
+    }
+  }
+
+  private async longPress(point: Point, durationMs: number, signal: AbortSignal): Promise<boolean> {
+    try {
+      await this.wake({ signal });
+      await this.longPressVideo(point, durationMs, POINTER_ID, { signal });
+      return true;
+    } catch (error) {
+      if (signal.aborted) return false;
       throw error;
     }
   }
@@ -662,45 +1023,36 @@ class AndroidSession implements Session {
     if (signal.aborted) return false;
     this.send({ kind: "key", keycode: AndroidKey.del, ctrl: false });
     if (signal.aborted) return false;
-    this.typeText(text, signal);
+    this.typeTextRaw(text, { signal });
     return !signal.aborted;
   }
 
-  private typeText(text: string, signal: AbortSignal): void {
+  private typeTextRaw(text: string, hooks?: AndroidHooks): void {
     const lines = plainAsciiLines(text);
     if (lines === undefined) {
+      this.checkHooks(hooks);
       this.paste(text);
       return;
     }
     for (const [index, line] of lines.entries()) {
-      if (signal.aborted) return;
-      if (index > 0) this.send({ kind: "key", keycode: AndroidKey.enter, ctrl: false });
-      if (signal.aborted) return;
-      if (line !== "") this.send({ kind: "text", text: line });
+      if (index > 0) {
+        this.checkHooks(hooks);
+        this.send({ kind: "key", keycode: AndroidKey.enter, ctrl: false });
+      }
+      if (line !== "") {
+        this.checkHooks(hooks);
+        this.send({ kind: "text", text: line });
+      }
     }
   }
 
   private async swipe(start: Point, end: Point, durationMs: number, signal: AbortSignal): Promise<boolean> {
-    const path = linePath(start, end, durationMs);
-    const pointerId = POINTER_ID;
-    let elapsed = 0;
     try {
-      for (const [index, point] of path.entries()) {
-        const wait = point.at - elapsed;
-        if (wait > 0) await this.deps.sleep(wait);
-        elapsed = point.at;
-        if (signal.aborted || (index > 0 && !this.fingers.has(pointerId))) {
-          this.lift(pointerId);
-          return false;
-        }
-        const action = index === 0 ? "down" : index === path.length - 1 ? "up" : "move";
-        this.fingers.set(pointerId, { x: point.x, y: point.y });
-        this.send({ kind: "touch", action, x: point.x, y: point.y, pointerId });
-        if (action === "up") this.fingers.delete(pointerId);
-      }
+      await this.wake({ signal });
+      await this.swipePointsVideo(start, end, durationMs, POINTER_ID, { signal });
       return true;
     } catch (error) {
-      this.lift(pointerId);
+      if (signal.aborted) return false;
       throw error;
     }
   }
