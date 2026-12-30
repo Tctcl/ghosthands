@@ -1,77 +1,28 @@
-/* Browsers that agents use: fixed in a corner. Tokens only. */
+/* A browser inside a canvas panel: tabs, the page picture and its dialog. Tokens only. */
 
-.browser-dock {
-  position: fixed;
-  right: var(--space-4);
-  bottom: var(--space-4);
-  /* Below the dialogs, so a large browser never hides a question about it. */
-  z-index: 190;
+.browser-surface {
   display: flex;
-  flex-wrap: wrap;
-  /* Lines start at the top of the scroll box, so overflow scrolls down to every card instead of above it. */
-  align-items: flex-start;
-  align-content: flex-start;
-  justify-content: flex-end;
-  gap: var(--space-3);
-  max-width: calc(100vw - var(--space-8));
-  max-height: calc(100vh - var(--topbar-h) - var(--space-8));
-  overflow-x: hidden;
-  overflow-y: auto;
-  scrollbar-width: thin;
-  pointer-events: none;
-}
-
-.browser-card {
-  width: min(480px, calc(100vw - var(--space-8)));
-  /* Keeps shorter cards at the bottom of their line without pushing overflow above the scroll box. */
-  margin-top: auto;
-  overflow: hidden;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
-  background: var(--surface);
-  color: var(--ink);
-  box-shadow: var(--shadow-pop);
-  pointer-events: auto;
-}
-
-/* A tab in the user's own browser has no page here, only the controls. */
-.browser-card.own {
-  width: auto;
-  max-width: min(480px, calc(100vw - var(--space-8)));
-}
-
-.browser-card.large {
-  width: min(1280px, calc(100vw - var(--space-8)), calc((100vh - var(--topbar-h) - 80px) * 1.6));
-}
-
-/* It wraps, so no button is ever cut off, whatever the agent, session or browser is called. */
-.browser-card header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-2) var(--space-3);
-}
-
-.browser-card header .small {
-  margin-right: auto;
-}
-
-.browser-card header > :not(.swatch) {
+  flex: 1 1 auto;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
   min-width: 0;
-  max-width: 100%;
-  white-space: nowrap;
+  min-height: 0;
+  background: var(--ground);
 }
 
-.browser-card header .chip,
-.browser-card header .label {
-  overflow: hidden;
-  text-overflow: ellipsis;
+.browser-own-body {
+  flex: 1 1 auto;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
 }
 
-/* Tabs between the header and the page. The row scrolls sideways; it never widens the card or covers the page. */
+/* Tabs between the header and the page. The row scrolls sideways; it never widens the panel or covers the page. */
 .browser-tabs {
   display: flex;
+  flex: none;
   flex-wrap: nowrap;
   align-items: center;
   gap: 2px;
@@ -79,7 +30,6 @@
   padding: 3px;
   overflow-x: auto;
   overflow-y: hidden;
-  border-top: 1px solid var(--line);
   border-bottom: 1px solid var(--line);
   background: var(--ground);
   scrollbar-width: thin;
@@ -154,18 +104,6 @@
   outline-offset: -2px;
 }
 
-.browser-page {
-  position: relative;
-  overflow: hidden;
-  background: var(--ground);
-}
-
-.browser-page canvas {
-  display: block;
-  width: 100%;
-  height: auto;
-}
-
 .browser-input {
   position: absolute;
   inset: 0;
@@ -192,6 +130,7 @@
   position: absolute;
   top: var(--space-4);
   left: 50%;
+  z-index: 3;
   display: grid;
   gap: var(--space-2);
   width: min(420px, calc(100% - var(--space-8)));
