@@ -659,6 +659,8 @@ export function isAsleepFromPowerDump(output: string): boolean {
 }
 
 const SETTLE_MS = 400;
+/** How long an empty screen is looked at again after an action. */
+const EMPTY_MS = 2_500;
 /** A remembered tree older than this may be from before the user changed the screen. */
 const TREE_FRESH_MS = 2_000;
 const WAIT_FOR_ELEMENT_POLL_MS = 100;
@@ -5928,8 +5930,16 @@ export class AgentHub {
       const reader = this.deps.reader;
       const androidDisplay = activeDisplay === MAIN_DISPLAY ? 0 : this.deps.screens.androidDisplayId?.(device.serial, activeDisplay);
       const slow = async (): Promise<string> => {
+        const until = this.now().getTime() + EMPTY_MS;
         await this.sleep(SETTLE_MS);
-        return (await this.readUiTree(agent, device, activeDisplay)).text;
+        let page = await this.readUiTree(agent, device, activeDisplay);
+        // An app that is still opening shows nothing yet. Games and videos stay empty, so this ends soon.
+        while (page.elements.length === 0 && this.now().getTime() < until) {
+          await this.sleep(SETTLE_MS);
+          this.assertGestureAllowed(agent, device);
+          page = await this.readUiTree(agent, device, activeDisplay);
+        }
+        return page.text;
       };
       if (reader === undefined || reader.running?.(device.serial) === false || androidDisplay === undefined) return slow();
 

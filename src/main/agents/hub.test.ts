@@ -656,6 +656,28 @@ describe("AgentHub", () => {
     await hub.tapElement(agent, undefined, 2);
   });
 
+  it("looks again while an app that is opening shows nothing yet, but not for long", async () => {
+    let looks = 0;
+    let emptyLooks = 3;
+    const empty = '<?xml version="1.0"?><hierarchy rotation="0"><node index="0" text="" resource-id="" class="android.widget.FrameLayout" package="com.example" content-desc="" clickable="false" enabled="true" focused="false" scrollable="false" bounds="[0,0][1080,2400]" /></hierarchy>';
+    const { hub, agent, sleeps } = setup({
+      advanceTimeOnSleep: true,
+      adb: (args) => {
+        if (!args.includes("uiautomator")) return undefined;
+        looks += 1;
+        return looks <= emptyLooks ? empty : ONE_BUTTON_DUMP;
+      },
+    });
+    const device = { serial: "SERIAL1", state: "device" } as const;
+    expect(await hub.settleUiTree(agent, device)).toContain("1 ");
+    expect(looks).toBe(4);
+    looks = 0;
+    emptyLooks = 100;
+    sleeps.length = 0;
+    expect(await hub.settleUiTree(agent, device)).toContain("No elements found");
+    expect(sleeps.reduce((sum, ms) => sum + ms, 0)).toBeLessThanOrEqual(2_900);
+  });
+
   it("waits for the fast reader page and keeps element numbers valid", async () => {
     let xml = ONE_BUTTON_DUMP;
     let reads = 0;
