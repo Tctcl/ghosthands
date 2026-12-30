@@ -1241,6 +1241,13 @@ interface PhoneTrailTarget {
   readonly secret: boolean;
 }
 
+interface PhoneFocusState {
+  readonly known: boolean;
+  readonly field?: string;
+  readonly secret?: boolean;
+  readonly at: number;
+}
+
 function phoneTargetAt(nodes: readonly UiNode[], size: Size, point: NormalizedPoint): PhoneTrailTarget | undefined {
   const x = point.x * size.width;
   const y = point.y * size.height;
@@ -1326,9 +1333,9 @@ export class AgentHub {
   private readonly wayRecorder: WaysRecorder | undefined;
   private macroTrail: MacroTrail | undefined;
   private macroRuns: MacroRuns | undefined;
-  private readonly pendingUserInputs = new Map<string, { count: number; at: number }>();
   private readonly phoneGestures = new Map<string, { start: Point; last: Point; startedAt: number; moved: boolean; screen: Promise<ScreenNow | undefined> }>();
-  private readonly phoneFocus = new Map<string, { field: string; secret: boolean }>();
+  private readonly phoneFocus = new Map<string, PhoneFocusState>();
+  private readonly phoneTypingAt = new Map<string, number>();
   private readonly phoneTrailQueues = new Map<string, Promise<void>>();
   /** Each agent's last screenshot of a screen, by nickname, serial and display. */
   private readonly lastShots = new Map<string, string>();
@@ -1785,7 +1792,7 @@ export class AgentHub {
   }
 
   private asksBefore(agent: AgentSession, step: AskedStep): boolean {
-    if (step === "always" || agent.id === "user") return true;
+    if (step === "always") return true;
     const { level, unasked } = this.policyOf(agent);
     if (level === "yolo") return false;
     return step === "other" ? level === "ask" : !unasked.includes(step);
@@ -1899,9 +1906,6 @@ export class AgentHub {
 
   /** Records user input on a device, holding agents for two seconds after the last input. */
   noteUserInput(serial: string): ControlState {
-    const at = this.now().getTime();
-    const pending = this.pendingUserInputs.get(serial);
-    this.pendingUserInputs.set(serial, { count: (pending !== undefined && at - pending.at <= 500 ? pending.count : 0) + 1, at });
     this.wayRecorder?.userActed(serial);
     this.stopRulesForSerial(serial);
     const state = this.control.noteUserInput(serial);
@@ -1914,16 +1918,32 @@ export class AgentHub {
     this.macroTrail = trail;
   }
 
-  /**
-   * Called for every input a panel sends. Input that follows noteUserInput was the user's own, and is
-   * remembered with the phone's element under the point and its on-screen position.
-   */
-  noteScreenInput(serial: string, input: ScreenInput, display: string = MAIN_DISPLAY): void {
-    const pending = this.pendingUserInputs.get(serial);
+  /** Reads which field really has the focus in a fresh screen of the phone, or remembers that it isn't known. */
+  private async refreshPhoneFocus(serial: string, display: string): Promise<PhoneFocusState> {
+    const screen = await this.screenNow(serial, display).catch(() => undefined);
+    const focused = screen === undefined ? undefined : focusedEditField(screen.nodes);
+    const state: PhoneFocusState =
+      focused === undefined
+        ? { known: false, at: this.now().getTime() }
+        : { known: true, field: nodeName(focused.node), secret: focused.password, at: this.now().getTime() };
+    this.phoneFocus.set(screenKey(serial, display), state);
+    return state;
+  }
+
+  private async phoneFocusForTyping(serial: string, display: string): Promise<PhoneFocusState> {
+    const key = screenKey(serial, display);
+    const cached = this.phoneFocus.get(key);
+    const last = this.phoneTypingAt.get(key);
     const at = this.now().getTime();
-    if (pending === undefined || at - pending.at > 500 || pending.count <= 0) return;
-    pending.count -= 1;
-    if (pending.count === 0) this.pendingUserInputs.delete(serial);
+    if (cached !== undefined && last !== undefined && at - last <= 1_000) return cached;
+    return this.refreshPhoneFocus(serial, display);
+  }
+
+  /**
+   * Called directly by the window's own input handlers for the user's phone input, never for agents,
+   * games or mirrored input. Reads the focused field fresh so a password is never kept by mistake.
+   */
+  recordUserScreenInput(serial: string, input: ScreenInput, display: string = MAIN_DISPLAY): void {
     if (this.macroTrail === undefined || serial === "pc") return;
     const trail = this.macroTrail;
     const device = this.phoneDevice(serial, display);
@@ -1960,8 +1980,6 @@ export class AgentHub {
         if (!moved) {
           const position = normalizedFromPoint(point, size);
           const found = screen === undefined ? undefined : phoneTargetAt(screen.nodes, screen.size, position);
-          if (found?.target?.name !== undefined) this.phoneFocus.set(queueKey, { field: found.target.name, secret: found.secret });
-          else this.phoneFocus.delete(queueKey);
           trail.record({ type: "tap", device, source: "user", position, ...(found?.target === undefined ? {} : { target: found.target }) });
         } else {
           const from = normalizedFromPoint(gesture.start, size);
@@ -1969,6 +1987,7 @@ export class AgentHub {
           const found = screen === undefined ? undefined : phoneTargetAt(screen.nodes, screen.size, from);
           trail.record({ type: "swipe", device, source: "user", from, to, durationMs, ...(found?.target === undefined ? {} : { target: found.target }) });
         }
+        await this.refreshPhoneFocus(serial, display);
       });
       return;
     }
@@ -1976,42 +1995,48 @@ export class AgentHub {
       const horizontal = Math.abs(input.dx) > Math.abs(input.dy);
       const distance = horizontal ? input.dx : input.dy;
       if (distance === 0) return;
-      const direction = horizontal ? (distance > 0 ? "right" : "left") : distance > 0 ? "down" : "up";
+      const direction = horizontal ? (distance < 0 ? "right" : "left") : distance < 0 ? "down" : "up";
       const amount = Math.min(20, Math.max(0.1, Math.round((Math.abs(distance) / 16) * 10) / 10));
       this.enqueuePhoneTrail(queueKey, () => void trail.record({ type: "scroll", device, source: "user", direction, amount }));
       return;
     }
     if (input.kind === "text" || input.kind === "hidText") {
-      this.enqueuePhoneTrail(queueKey, () => {
-        const focus = this.phoneFocus.get(queueKey);
+      this.enqueuePhoneTrail(queueKey, async () => {
+        const focus = await this.phoneFocusForTyping(serial, display);
         trail.pushUserText({
           device,
           text: input.text,
-          ...(focus === undefined ? {} : { field: focus.field, secret: focus.secret }),
+          known: focus.known,
+          ...(focus.known && focus.field !== undefined ? { field: focus.field } : {}),
+          ...(focus.known && focus.secret === true ? { secret: true } : {}),
         });
+        this.phoneTypingAt.set(queueKey, this.now().getTime());
+        await this.refreshPhoneFocus(serial, display);
       });
       return;
     }
     if (input.kind === "key") {
       const key = macroKeyFromCode(input.keycode);
       if (key === undefined) return;
-      this.enqueuePhoneTrail(queueKey, () => {
+      this.enqueuePhoneTrail(queueKey, async () => {
         if ((key === "backspace" || key === "delete") && trail.hasPendingText(device)) {
           trail.removeUserTextChar(device);
-          return;
+        } else {
+          trail.record({ type: "press", device, source: "user", key });
         }
-        trail.record({ type: "press", device, source: "user", key });
+        await this.refreshPhoneFocus(serial, display);
       });
       return;
     }
     if (input.kind === "hidKey") {
       const modifiers = input.modifiers;
-      this.enqueuePhoneTrail(queueKey, () => {
+      this.enqueuePhoneTrail(queueKey, async () => {
         if (modifiers !== undefined && Object.values(modifiers).some((on) => on === true)) {
           trail.record({ type: "key", device, source: "user", key: input.key, modifiers });
         } else {
           trail.record({ type: "press", device, source: "user", key: input.key });
         }
+        await this.refreshPhoneFocus(serial, display);
       });
     }
   }
@@ -7239,6 +7264,7 @@ export class AgentHub {
           type: "tap",
           device: this.phoneDevice(device.serial, display, scope),
           source: "agent",
+          agentId: agent.id,
           position,
           ...(found?.target === undefined ? {} : { target: found.target }),
         });
@@ -7307,6 +7333,7 @@ export class AgentHub {
               type: "swipe",
               device: this.phoneDevice(device.serial, activeDisplay, scope),
               source: "agent",
+              agentId: agent.id,
               from: start,
               to: end,
               durationMs: Math.max(50, Math.round(durationMs)),
@@ -7348,6 +7375,7 @@ export class AgentHub {
             type: "scroll",
             device: this.phoneDevice(device.serial, activeDisplay, scope),
             source: "agent",
+            agentId: agent.id,
             direction,
             amount: amount === "page" ? 1 : 0.3,
           });
@@ -7493,7 +7521,9 @@ export class AgentHub {
             type: "type",
             device: this.phoneDevice(device.serial, activeDisplay, scope),
             source: "agent",
+            agentId: agent.id,
             text,
+            known: true,
             ...(trailSecret ? { secret: true } : {}),
             ...(trailField === undefined ? {} : { field: trailField }),
           });
@@ -7568,6 +7598,7 @@ export class AgentHub {
             type: "press",
             device: this.phoneDevice(device.serial, activeDisplay, scope),
             source: "agent",
+            agentId: agent.id,
             key,
           });
         }
@@ -7604,6 +7635,7 @@ export class AgentHub {
             type: "launch_app",
             device: this.phoneDevice(device.serial, activeDisplay, resolved),
             source: "agent",
+            agentId: agent.id,
             package: resolved,
           });
         }

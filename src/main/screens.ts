@@ -107,7 +107,6 @@ export class ScreenManager {
   private readonly reconnectAttempts = new Map<string, number>();
   private readonly retryTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private baseVideo: VideoOptions | undefined;
-  private inputHook: ((serial: string, input: ScreenInput, display: string) => void) | undefined;
 
   constructor(
     private readonly deps: SessionDeps,
@@ -118,11 +117,6 @@ export class ScreenManager {
   /** Default video options for sessions started after this call, from saved settings. */
   setVideoOptions(options: VideoOptions): void {
     this.baseVideo = options;
-  }
-
-  /** Told about every input sent to a screen, so the user's own input can be remembered. */
-  setInputHook(hook: ((serial: string, input: ScreenInput, display: string) => void) | undefined): void {
-    this.inputHook = hook;
   }
 
   start(serial: string, display: string = MAIN_DISPLAY, options: ScreenStartOptions = {}): void {
@@ -260,7 +254,6 @@ export class ScreenManager {
   }
 
   input(serial: string, input: ScreenInput, display: string = MAIN_DISPLAY): void {
-    this.inputHook?.(serial, input, display);
     this.sessions.get(screenKey(serial, display))?.input(input);
   }
 

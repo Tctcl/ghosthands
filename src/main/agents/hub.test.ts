@@ -1462,36 +1462,92 @@ it("keeps a yes for an empty browser apart from a saved session, where someone i
   ]);
 });
 
+function focusedFieldDump(name: string, password: boolean): string {
+  return `<?xml version='1.0' encoding='UTF-8' standalone='yes' ?><hierarchy rotation="0"><node index="0" text="" resource-id="" class="android.widget.FrameLayout" package="com.example" content-desc="" clickable="false" enabled="true" focused="false" scrollable="false" bounds="[0,0][1080,2400]"/><node index="1" text="" resource-id="com.example:id/field" class="android.widget.EditText" package="com.example" content-desc="${name}" clickable="true" enabled="true" focused="true" password="${password}" scrollable="false" bounds="[100,100][900,200]"/></hierarchy>UI hierchary dumped to: /dev/tty`;
+}
+
 describe("AgentHub macro trail", () => {
   it("remembers phone key, typing, launching and user panel input", async () => {
-    const { hub, agent } = setup({ adb: dumpReply });
+    let dump = focusedFieldDump("Search", false);
+    const { hub, agent } = setup({ adb: (args) => (args.includes("uiautomator") ? dump : undefined) });
     const trail = new MacroTrail();
     hub.setMacroTrail(trail);
     await hub.key(agent, undefined, "enter");
     await hub.typeText(agent, undefined, "hello");
     await hub.launchApp(agent, undefined, "com.example");
-    const draft = trail.lastMacroSteps("SERIAL1");
+    const draft = trail.lastMacroSteps("SERIAL1", { agentId: agent.id });
     expect(draft.steps.map((step) => step.kind)).toEqual(["press", "type", "launch_app"]);
     expect(draft.steps[0]).toEqual({ kind: "press", key: "enter" });
-    expect(draft.steps[1]).toEqual({ kind: "type", text: "{{text}}" });
+    expect(draft.steps[1]).toEqual({ kind: "type", text: "{{search}}" });
     expect(draft.steps[2]).toEqual({ kind: "launch_app", package: "com.example" });
+    expect(trail.lastMacroSteps("SERIAL1", { agentId: "someone-else" }).steps).toEqual([]);
 
     trail.startRecording();
-    hub.noteUserInput("SERIAL1");
-    hub.noteScreenInput("SERIAL1", { kind: "text", text: "hi" }, "main");
-    await new Promise((resolve) => void setTimeout(resolve, 0));
+    hub.recordUserScreenInput("SERIAL1", { kind: "text", text: "hi" }, "main");
+    await vi.waitFor(() => expect(trail.recordingState().draft?.steps.at(-1)).toEqual({ kind: "type", text: "hi" }), 2_000);
     const draftAfter = trail.stopRecording().draft;
     expect(draftAfter?.steps.at(-1)).toEqual({ kind: "type", text: "hi" });
     expect(draftAfter?.choices).toEqual([{ slot: "phone", device: "SERIAL1" }]);
   });
 
-  it("ignores screen input that did not follow the user's own panel input", async () => {
-    const { hub, agent } = setup({ adb: dumpReply });
+  it("reads the focused phone field fresh and treats unknown typing as secret", async () => {
+    let dump = focusedFieldDump("Search", false);
+    const { hub, advanceTime } = setup({ adb: (args) => (args.includes("uiautomator") ? dump : undefined) });
     const trail = new MacroTrail();
     hub.setMacroTrail(trail);
-    await hub.key(agent, undefined, "home");
-    hub.noteScreenInput("SERIAL1", { kind: "text", text: "not the user" }, "main");
-    await new Promise((resolve) => void setTimeout(resolve, 0));
-    expect(trail.lastMacroSteps("SERIAL1").steps).toEqual([{ kind: "press", key: "home" }]);
+    trail.startRecording();
+    hub.recordUserScreenInput("SERIAL1", { kind: "text", text: "a" }, "main");
+    await vi.waitFor(() => expect(trail.recordingState().draft?.steps.at(-1)).toEqual({ kind: "type", text: "a" }), 2_000);
+    dump = focusedFieldDump("Password", true);
+    hub.recordUserScreenInput("SERIAL1", { kind: "key", keycode: 3, ctrl: false }, "main");
+    await vi.waitFor(() => expect(trail.recordingState().draft?.steps.some((step) => step.kind === "press")).toBe(true), 2_000);
+    hub.recordUserScreenInput("SERIAL1", { kind: "text", text: "b" }, "main");
+    await vi.waitFor(() => expect(trail.recordingState().draft?.steps.at(-1)).toEqual({ kind: "type", text: "{{password}}" }), 2_000);
+    expect(JSON.stringify(trail.recordingState())).not.toContain("\"b\"");
+
+    dump = focusedFieldDump("Search", false);
+    advanceTime(1_500);
+    hub.recordUserScreenInput("SERIAL1", { kind: "text", text: "c" }, "main");
+    await vi.waitFor(() => expect(trail.recordingState().draft?.steps.at(-1)).toEqual({ kind: "type", text: "c" }), 2_000);
+
+    dump = `<?xml version='1.0' encoding='UTF-8' standalone='yes' ?><hierarchy rotation="0"><node index="0" text="" resource-id="" class="android.widget.FrameLayout" package="com.example" content-desc="" clickable="false" enabled="true" focused="false" scrollable="false" bounds="[0,0][1080,2400]"/></hierarchy>UI hierchary dumped to: /dev/tty`;
+    advanceTime(1_500);
+    hub.recordUserScreenInput("SERIAL1", { kind: "text", text: "hunter2" }, "main");
+    await vi.waitFor(() => expect(trail.recordingState().draft?.notes).toContain("Typing in an unknown field was left out. It is a blank now."), 2_000);
+    const stopped = trail.stopRecording();
+    expect(JSON.stringify(stopped)).not.toContain("hunter2");
+    expect(stopped.draft?.steps.at(-1)).toMatchObject({ kind: "type" });
+    expect(JSON.stringify(stopped.draft?.steps.at(-1))).toMatch(/\{\{password2?\}\}/);
+  });
+
+  it("records the user's phone scroll direction from the video deltas", async () => {
+    const { hub } = setup();
+    const trail = new MacroTrail();
+    hub.setMacroTrail(trail);
+    hub.recordUserScreenInput("SERIAL1", { kind: "scroll", x: 10, y: 10, dx: 0, dy: -3 }, "main");
+    await vi.waitFor(() => expect(trail.lastMacroSteps("SERIAL1").steps).toHaveLength(1), 2_000);
+    expect(trail.lastMacroSteps("SERIAL1").steps[0]).toMatchObject({ kind: "scroll", direction: "down" });
+    hub.recordUserScreenInput("SERIAL1", { kind: "scroll", x: 10, y: 10, dx: -2, dy: 0 }, "main");
+    await vi.waitFor(() => expect(trail.lastMacroSteps("SERIAL1").steps).toHaveLength(2), 2_000);
+    expect(trail.lastMacroSteps("SERIAL1").steps[1]).toMatchObject({ kind: "scroll", direction: "right" });
+    hub.noteUserInput("SERIAL1");
+    expect(trail.lastMacroSteps("SERIAL1").steps).toHaveLength(2);
+  });
+
+  it("uses the user's shared policy for risky questions, with nothing asked in YOLO and always kept always", async () => {
+    const { hub, events } = setup();
+    const user = { id: "user", nickname: "you", slot: 1 };
+    const permissions = (): number => events.filter((event) => event.kind === "permission").length;
+    hub.setAgentPolicy(null, { level: "yolo", unasked: [] });
+    events.length = 0;
+    expect(await hub.askForBrowserClick(user, "browser-1", { kind: "buy", label: "Buy", app: "", high: false })).toBe("allow");
+    expect(permissions()).toBe(0);
+    expect(await hub.requireUserClick(user, "get_token", "get the token", "admin")).toBeUndefined();
+    expect(permissions()).toBe(1);
+    hub.setAgentPolicy(null, { level: "ask", unasked: [] });
+    events.length = 0;
+    const asking = hub.askForBrowserClick(user, "browser-1", { kind: "buy", label: "Buy again", app: "", high: false });
+    await vi.waitFor(() => expect(permissions()).toBe(1));
+    await expect(asking).resolves.toBe("allow");
   });
 });

@@ -70,7 +70,7 @@ class FakeHelper {
 let running: Desktops | undefined;
 afterEach(() => running?.stop());
 
-function setup(answers: { app?: "allow" | "deny" | "pending"; click?: "allow" | "deny" } = {}) {
+function setup(answers: { app?: "allow" | "deny" | "pending"; click?: "allow" | "deny"; turnWaitMs?: number } = {}) {
   const fake = new FakeHelper();
   const asked: string[] = [];
   const clicks: string[] = [];
@@ -98,6 +98,7 @@ function setup(answers: { app?: "allow" | "deny" | "pending"; click?: "allow" | 
     showMs: 5,
     drawMs: 0,
     holdMs: 50,
+    ...(answers.turnWaitMs === undefined ? {} : { turnWaitMs: answers.turnWaitMs }),
     now: () => time,
   });
   running = desktops;
@@ -368,5 +369,66 @@ describe("user macros and agents in Desktops", () => {
     await expect(desktops.macroActivate(USER, USER_SESSION, "Notepad")).rejects.toThrow("isn't open in Ghosthands");
     fake.helper.end();
     await expect(desktops.macroActivate(USER, USER_SESSION, "notes")).rejects.toThrow("desktop helper isn't running");
+  });
+
+  it("keeps riskAllowed separate for two user macros at the same time", async () => {
+    const { desktops, fake, clicks } = setup();
+    fake.windows = [window(), window({ window: "101", pid: 11 })];
+    const anna = agent("anna");
+    await desktops.apps(anna);
+    const [first, second] = await desktops.apps(anna);
+    if (first === undefined || second === undefined) throw new Error("No apps.");
+    await desktops.look(anna, first.id);
+    await desktops.look(anna, second.id);
+    const seen1 = await desktops.macroObserve({ ...USER, riskAllowed: true }, USER_SESSION, first.id);
+    const seen2 = await desktops.macroObserve(USER, USER_SESSION, second.id);
+    if (!seen1.ok || !seen2.ok) throw new Error("No look.");
+    clicks.length = 0;
+    const risky2 = await desktops.macroAct(USER, USER_SESSION, second.id, seen2.observation.stateId, [{ do: "click", element: 3 }]);
+    expect(risky2.steps[0]?.outcome).toBe("refused");
+    expect(clicks).toEqual(["message Send message"]);
+    clicks.length = 0;
+    const risky1 = await desktops.macroAct({ ...USER, riskAllowed: true }, USER_SESSION, first.id, seen1.observation.stateId, [{ do: "click", element: 3 }]);
+    expect(risky1.steps[0]?.outcome).toBe("done");
+    expect(clicks).toEqual([]);
+  });
+
+  it("gives a user's macro the turn, tells agents, waits for a running action, and gives the turn back on release", async () => {
+    const { fake, desktops } = setup({ turnWaitMs: 40 });
+    const anna = agent("anna");
+    await desktops.look(anna, "app-1");
+    let release: (() => void) | undefined;
+    const resetRelease = (): void => {
+      release = undefined;
+    };
+    const originalClick = fake.helper.click.bind(fake.helper);
+    fake.helper.click = () => new Promise<void>((resolve) => { release = resolve; });
+    const agentAction = desktops.act(anna, "app-1", (await desktops.look(anna, "app-1")).stateId, [{ do: "click", element: 2 }]);
+    await vi.waitFor(() => expect(release).toBeDefined());
+    await expect(desktops.macroAct(USER, USER_SESSION, "app-1", (await desktops.look(anna, "app-1")).stateId, [{ do: "click", element: 2 }])).rejects.toThrow("Another action is still using the mouse and keyboard");
+    release?.();
+    resetRelease();
+    await expect(agentAction).resolves.toBeDefined();
+
+    const state = await desktops.look(anna, "app-1");
+    const seen = await desktops.macroObserve(USER, USER_SESSION, "app-1");
+    if (!seen.ok) throw new Error("No look.");
+    const userAction = desktops.macroAct(USER, USER_SESSION, "app-1", seen.observation.stateId, [{ do: "click", element: 2 }]);
+    await vi.waitFor(() => expect(release).toBeDefined());
+    await expect(desktops.act(anna, "app-1", state.stateId, [{ do: "click", element: 2 }])).rejects.toThrow("user's macro is using the mouse and keyboard");
+    release?.();
+    await expect(userAction).resolves.toBeDefined();
+    desktops.macroRelease(USER, USER_SESSION, "app-1");
+    fake.helper.click = originalClick;
+    const after = await desktops.look(anna, "app-1");
+    await expect(desktops.act(anna, "app-1", after.stateId, [{ do: "click", element: 2 }])).resolves.toBeDefined();
+  });
+
+  it("does not need an open panel for an agent's macro check, but does for the user", () => {
+    const { desktops } = setup();
+    const anna = agent("anna");
+    const AGENT = { kind: "agent" as const, name: "anna", riskAllowed: false };
+    expect(() => desktops.macroCheck(AGENT, anna, "app-1")).not.toThrow();
+    expect(() => desktops.macroCheck(USER, USER_SESSION, "app-1")).toThrow("isn't open in Ghosthands");
   });
 });

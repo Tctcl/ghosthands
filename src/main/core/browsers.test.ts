@@ -486,10 +486,15 @@ describe("user macros and agents in Browsers", () => {
     await browsers.open(agent("anna"));
     const describe = driver.describeAt as unknown as ReturnType<typeof vi.fn>;
     describe.mockImplementation(() => new Promise(() => undefined));
+    const input = driver.input as unknown as ReturnType<typeof vi.fn>;
+    let calledAt = 0;
+    input.mockImplementation(async () => {
+      calledAt = Date.now();
+    });
     const started = Date.now();
     browsers.input("browser-1", { kind: "mouse", action: "down", x: 100, y: 100, clicks: 1, modifiers: 0 });
-    await vi.waitFor(() => expect(driver.input).toHaveBeenCalled(), 2_000);
-    expect(Date.now() - started).toBeLessThan(600);
+    await vi.waitFor(() => expect(calledAt).toBeGreaterThan(0), 3_000);
+    expect(calledAt - started).toBeLessThan(500);
     const draft = trail.lastMacroSteps("browser-1");
     expect(draft.steps).toEqual([]);
     expect(draft.notes).toContain("A click was left out because looking it up took longer than 150 ms.");
@@ -507,6 +512,8 @@ describe("user macros and agents in Browsers", () => {
     expect(trail.lastMacroSteps("browser-1").notes).toContain("A click on something without a name was left out.");
 
     describe.mockResolvedValueOnce({ role: "textbox", name: "Search" });
+    const focused = driver.describeFocused as unknown as ReturnType<typeof vi.fn>;
+    focused.mockResolvedValue({ role: "textbox", name: "Search" });
     browsers.input("browser-1", { kind: "mouse", action: "down", x: 50, y: 50, clicks: 1, modifiers: 0 });
     browsers.input("browser-1", { kind: "mouse", action: "up", x: 50, y: 50, clicks: 1, modifiers: 0 });
     for (const key of ["a", "b"]) {
@@ -535,5 +542,144 @@ describe("user macros and agents in Browsers", () => {
     browsers.keep(again.id, false);
     await vi.waitFor(() => expect(browsers.list()[0]?.yours).toBeUndefined());
     await browsers.end(again.id);
+  });
+});
+
+describe("browser focus, takeover and memory details", () => {
+  const USER = { kind: "user" as const, name: "user", riskAllowed: false };
+  const USER_SESSION: import("../agents/identity.js").AgentSession = { id: "user", nickname: "you", slot: 1 };
+
+  it("probes the focused field before every recorded letter and blanks a password after the focus moves", async () => {
+    const trail = new MacroTrail();
+    const { browsers, driver } = setup({ trail });
+    await browsers.open(agent("anna"));
+    const focused = driver.describeFocused as unknown as ReturnType<typeof vi.fn>;
+    const answers: { role: string; name: string; secret?: true }[] = [
+      ...Array.from({ length: 3 }, () => ({ role: "textbox", name: "Email" })),
+      ...Array.from({ length: 7 }, () => ({ role: "textbox", name: "Password", secret: true as const })),
+    ];
+    focused.mockImplementation(async () => answers.shift() ?? { role: "textbox", name: "Password", secret: true as const });
+    trail.startRecording();
+    const input = driver.input as unknown as ReturnType<typeof vi.fn>;
+    const key = (key: string): void => {
+      browsers.input("browser-1", { kind: "key", action: "down", key, code: "", keyCode: 0, modifiers: 0, repeat: false });
+      browsers.input("browser-1", { kind: "key", action: "up", key, code: "", keyCode: 0, modifiers: 0, repeat: false });
+    };
+    for (const letter of "ada") key(letter);
+    for (const letter of "hunter2") key(letter);
+    await vi.waitFor(() => expect(input.mock.calls.length).toBeGreaterThanOrEqual(20), 5_000);
+    const draft = trail.stopRecording().draft;
+    expect(draft?.steps).toEqual([
+      { kind: "fill", target: { role: "textbox", name: "Email" }, text: "ada" },
+      { kind: "fill", target: { role: "textbox", name: "Password" }, text: "{{password}}" },
+    ]);
+    expect(JSON.stringify(draft)).not.toContain("hunter2");
+  });
+
+  it("treats slow or unknown focus while recording as secret and leaves a note", async () => {
+    const trail = new MacroTrail();
+    const { browsers, driver } = setup({ trail });
+    await browsers.open(agent("anna"));
+    const focused = driver.describeFocused as unknown as ReturnType<typeof vi.fn>;
+    focused.mockImplementation(() => new Promise(() => undefined));
+    trail.startRecording();
+    const started = Date.now();
+    browsers.input("browser-1", { kind: "text", text: "hunter2" });
+    await vi.waitFor(() => expect(trail.hasPendingText({ kind: "browser", id: "browser-1" })).toBe(true), 2_000);
+    expect(Date.now() - started).toBeLessThan(600);
+    const draft = trail.stopRecording().draft;
+    expect(draft?.steps).toEqual([]);
+    expect(draft?.notes).toContain("Typing in an unknown field was left out. It is a blank now.");
+    expect(JSON.stringify(draft)).not.toContain("hunter2");
+  });
+
+  it("probes focus at the start of typing and again after another key", async () => {
+    const trail = new MacroTrail();
+    const { browsers, driver } = setup({ trail });
+    await browsers.open(agent("anna"));
+    const focused = driver.describeFocused as unknown as ReturnType<typeof vi.fn>;
+    let probes = 0;
+    focused.mockImplementation(async () => {
+      probes += 1;
+      return probes === 1 ? { role: "textbox", name: "Search" } : { role: "textbox", name: "Password", secret: true };
+    });
+    const input = driver.input as unknown as ReturnType<typeof vi.fn>;
+    for (const key of ["a", "b"]) {
+      browsers.input("browser-1", { kind: "key", action: "down", key, code: "", keyCode: 0, modifiers: 0, repeat: false });
+    }
+    await vi.waitFor(() => expect(input.mock.calls.length).toBeGreaterThanOrEqual(2), 2_000);
+    expect(trail.lastMacroSteps("browser-1").steps).toEqual([{ kind: "fill", target: { role: "textbox", name: "Search" }, text: "{{search}}" }]);
+    expect(probes).toBe(1);
+    browsers.input("browser-1", { kind: "key", action: "down", key: "Enter", code: "Enter", keyCode: 13, modifiers: 0, repeat: false });
+    await vi.waitFor(() => expect(input.mock.calls.length).toBeGreaterThanOrEqual(3), 2_000);
+    browsers.input("browser-1", { kind: "text", text: "c" });
+    await vi.waitFor(() => expect(input.mock.calls.length).toBeGreaterThanOrEqual(4), 2_000);
+    expect(probes).toBe(2);
+    const draft = trail.lastMacroSteps("browser-1");
+    expect(draft.steps.at(-1)).toEqual({ kind: "fill", target: { role: "textbox", name: "Password" }, text: "{{password}}" });
+    expect(draft.notes).toContain("Your password was left out. It is a blank now.");
+  });
+
+  it("stops a user's macro when the user uses the browser, and keeps a keep chosen meanwhile", async () => {
+    const { browsers } = setup();
+    const anna = agent("anna");
+    const { id } = await browsers.open(anna);
+    const device = await openSessionDevice({ kind: "browser", device: id, actor: USER, browsers });
+    const seen = await device.look(new AbortController().signal);
+    browsers.keep(id, true);
+    expect(() => device.check()).toThrow(/using this browser/);
+    const refused = await browsers.macroAct(USER, USER_SESSION, id, seen.state, [{ do: "press", key: "Tab" }]);
+    expect(refused.steps[0]?.outcome).toBe("held");
+    await device.close();
+    expect(browsers.list()[0]?.yours).toBe("kept");
+    browsers.keep(id, false);
+    await vi.waitFor(() => expect(browsers.list()[0]?.yours).toBeUndefined());
+    await browsers.end(id);
+  });
+
+  it("keeps riskAllowed separate for two user macros at the same time", async () => {
+    const { browsers, hub, devices } = setup();
+    const [anna, ben] = [agent("anna"), agent("ben")];
+    await browsers.open(anna);
+    await browsers.open(ben);
+    for (const device of devices) {
+      if (device !== undefined) device.items = [{ ...device.item("button", "Buy now") }];
+    }
+    const seen1 = await browsers.macroObserve({ ...USER, riskAllowed: true }, USER_SESSION, "browser-1");
+    const seen2 = await browsers.macroObserve(USER, USER_SESSION, "browser-2");
+    if (!seen1.ok || !seen2.ok) throw new Error("No look.");
+    hub.askForBrowserClick.mockResolvedValue("allow");
+    const risky2 = await browsers.macroAct(USER, USER_SESSION, "browser-2", seen2.observation.stateId, [{ do: "click", element: seen2.observation.elements[0]?.ref ?? 0 }]);
+    expect(risky2.steps[0]?.outcome).toBe("done");
+    expect(hub.askForBrowserClick).toHaveBeenCalledTimes(1);
+    hub.askForBrowserClick.mockClear();
+    const risky1 = await browsers.macroAct({ ...USER, riskAllowed: true }, USER_SESSION, "browser-1", seen1.observation.stateId, [{ do: "click", element: seen1.observation.elements[0]?.ref ?? 0 }]);
+    expect(risky1.steps[0]?.outcome).toBe("done");
+    expect(hub.askForBrowserClick).not.toHaveBeenCalled();
+  });
+
+  it("forgets the last steps of a browser when it closes", async () => {
+    const trail = new MacroTrail();
+    const { browsers } = setup({ trail });
+    const anna = agent("anna");
+    const { id, observation } = await browsers.open(anna);
+    const button = observation.elements.find((element) => element.role === "button")?.ref ?? 0;
+    await browsers.act(anna, id, observation.stateId, [{ do: "click", element: button }]);
+    expect(trail.lastMacroSteps(id).steps).toEqual([{ kind: "tap", target: { role: "button", name: "Check out" } }]);
+    await browsers.close(anna, id);
+    expect(trail.lastMacroSteps(id).steps).toEqual([]);
+  });
+
+  it("records the browser wheel direction from the panel deltas", async () => {
+    const trail = new MacroTrail();
+    const { browsers, driver } = setup({ trail });
+    await browsers.open(agent("anna"));
+    const input = driver.input as unknown as ReturnType<typeof vi.fn>;
+    browsers.input("browser-1", { kind: "wheel", x: 10, y: 10, dx: 0, dy: 3 });
+    await vi.waitFor(() => expect(input.mock.calls.length).toBeGreaterThanOrEqual(1), 2_000);
+    expect(trail.lastMacroSteps("browser-1").steps[0]).toMatchObject({ kind: "scroll", direction: "down" });
+    browsers.input("browser-1", { kind: "wheel", x: 10, y: 10, dx: 3, dy: 0 });
+    await vi.waitFor(() => expect(trail.lastMacroSteps("browser-1").steps).toHaveLength(2), 2_000);
+    expect(trail.lastMacroSteps("browser-1").steps[1]).toMatchObject({ kind: "scroll", direction: "right" });
   });
 });

@@ -1301,10 +1301,14 @@ ipcMain.on(IPC.screenInput, (event, rawSerial: unknown, rawInput: unknown, rawDi
     // The PC clipboard is read here, in main, and only for the user's own paste.
     clipboard
       .readText()
-      .then((text) => screens.paste(serial.data, text, display.data))
+      .then((text) => {
+        hub.recordUserScreenInput(serial.data, { kind: "text", text }, display.data);
+        return screens.paste(serial.data, text, display.data);
+      })
       .catch((error: unknown) => logError("window", "Could not read the PC clipboard:", error));
     return;
   }
+  hub.recordUserScreenInput(serial.data, input.data, display.data);
   screens.input(serial.data, input.data, display.data);
 });
 
