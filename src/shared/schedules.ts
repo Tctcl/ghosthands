@@ -11,10 +11,39 @@ export const scheduleSerialSchema = z
   .max(200)
   .regex(/^[A-Za-z0-9._:-]+$/, "not an adb serial");
 
+/** One device a scheduled macro runs on, for the macro's slot. */
+export const scheduleDeviceChoiceSchema = z
+  .object({
+    slot: z.string().regex(/^[a-z0-9][a-z0-9-]{0,30}$/, "a short name such as phone or shop-tab"),
+    device: z.string().trim().min(1).max(200),
+    display: z.string().trim().min(1).max(100).optional(),
+  })
+  .strict();
+
 /** A local time of day, 00:00 to 23:59. */
 export const scheduleTimeSchema = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "a time like 07:30");
 
 export const scheduleEveryMinutesSchema = z.number().int().min(1).max(1440);
+
+const scheduleTargetFields = {
+  /** Phone serials the macro runs on, one run per phone. May be empty when devices is given. */
+  serials: z.array(scheduleSerialSchema).max(32).default([]),
+  /** Choices for the macro's device slots. */
+  devices: z.array(scheduleDeviceChoiceSchema).min(1).max(32).optional(),
+};
+
+function checkTargets(
+  value: { readonly serials: readonly string[]; readonly devices?: readonly unknown[] | undefined },
+  context: z.RefinementCtx,
+): void {
+  if (value.serials.length === 0 && (value.devices === undefined || value.devices.length === 0)) {
+    context.addIssue({
+      code: "custom",
+      path: ["serials"],
+      message: "Choose at least one phone or device.",
+    });
+  }
+}
 
 const dailyScheduleSchema = z
   .object({
@@ -22,11 +51,11 @@ const dailyScheduleSchema = z
     macroId: macroIdSchema,
     mode: z.literal("daily"),
     time: scheduleTimeSchema,
-    /** Device serials the macro runs on, in order. */
-    serials: z.array(scheduleSerialSchema).min(1).max(32),
+    ...scheduleTargetFields,
     enabled: z.boolean(),
   })
-  .strict();
+  .strict()
+  .superRefine(checkTargets);
 
 const intervalScheduleSchema = z
   .object({
@@ -34,10 +63,11 @@ const intervalScheduleSchema = z
     macroId: macroIdSchema,
     mode: z.literal("interval"),
     everyMinutes: scheduleEveryMinutesSchema,
-    serials: z.array(scheduleSerialSchema).min(1).max(32),
+    ...scheduleTargetFields,
     enabled: z.boolean(),
   })
-  .strict();
+  .strict()
+  .superRefine(checkTargets);
 
 /** One saved schedule, stored in the app's data folder. */
 export const scheduleSchema = z.discriminatedUnion("mode", [dailyScheduleSchema, intervalScheduleSchema]);
@@ -50,19 +80,21 @@ export const scheduleInputSchema = z.discriminatedUnion("mode", [
       macroId: macroIdSchema,
       mode: z.literal("daily"),
       time: scheduleTimeSchema,
-      serials: z.array(scheduleSerialSchema).min(1).max(32),
+      ...scheduleTargetFields,
       enabled: z.boolean().optional(),
     })
-    .strict(),
+    .strict()
+    .superRefine(checkTargets),
   z
     .object({
       macroId: macroIdSchema,
       mode: z.literal("interval"),
       everyMinutes: scheduleEveryMinutesSchema,
-      serials: z.array(scheduleSerialSchema).min(1).max(32),
+      ...scheduleTargetFields,
       enabled: z.boolean().optional(),
     })
-    .strict(),
+    .strict()
+    .superRefine(checkTargets),
 ]);
 export type ScheduleInput = z.infer<typeof scheduleInputSchema>;
 

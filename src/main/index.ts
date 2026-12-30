@@ -90,6 +90,8 @@ import {
   type MacroExportResult,
   type MacroResult,
   type MacroRunOutcome,
+  type MacroRunProgress,
+  type MacroStartResult,
   type MacroTarget,
 } from "../shared/macros.js";
 import {
@@ -251,6 +253,8 @@ import {
   fastbootIdentifySchema,
   fastbootRebootSchema,
   macroTargetAtSchema,
+  macroRunIdSchema,
+  macroStartSchema,
   namedTokenIdSchema,
   orientationRequestSchema,
   permissionAnswerSchema,
@@ -454,6 +458,12 @@ function sendAgentsEvent(event: AgentsEvent): void {
   questionWindow.handle(event);
   for (const window of BrowserWindow.getAllWindows()) {
     if (!window.isDestroyed()) window.webContents.send(IPC.agentsEvent, event);
+  }
+}
+
+function sendMacroProgress(progress: MacroRunProgress): void {
+  for (const window of BrowserWindow.getAllWindows()) {
+    if (!window.isDestroyed()) window.webContents.send(IPC.macrosProgress, progress);
   }
 }
 
@@ -664,6 +674,7 @@ const core = createCore({
     dualCamera: sendDualCameraEvent,
     audio: sendAudioState,
     agents: sendAgentsEvent,
+    macroProgress: sendMacroProgress,
     ownBrowsers: (state) => {
       if (mainWindow !== undefined && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.ownBrowsersEvent, state);
     },
@@ -682,7 +693,7 @@ const core = createCore({
 const {
   actionLogFile, appNames, browsers, camera, cameraPictures, combinedCamera, control, desktops, detectAudioPlan, dualCamera, evidenceStore,
   filesService, gameStore, helperStore, hub, identityResolver, knowledgeDir, knowledgeStore, lastingPhoneId, looksStore,
-  mediaRelay, obsHttp, openNamedTokens, openObsKeys, openTokens, phoneAudioControl, phoneMicService, phoneSpeakerService,
+  macroRuns, mediaRelay, obsHttp, openNamedTokens, openObsKeys, openTokens, phoneAudioControl, phoneMicService, phoneSpeakerService,
   devicePinStore, recognition, rememberWifiDevice, rescueService, runAdb, scheduler, scheduleStore, screens, settingsStore,
   switchService, usage, wifiReconnector, wifiStore,
 } = core;
@@ -2329,7 +2340,13 @@ ipcMain.handle(IPC.macrosCreate, (event, raw: unknown): MacroResult => {
   const parsed = createMacroSchema.safeParse(raw);
   if (!parsed.success) return { ok: false, error: firstIssue(parsed.error) };
   try {
-    return { ok: true, macro: hub.saveMacro("user", parsed.data.name, parsed.data.steps) };
+    return {
+      ok: true,
+      macro: hub.saveMacro("user", parsed.data.name, parsed.data.steps, {
+        ...(parsed.data.about === undefined ? {} : { about: parsed.data.about }),
+        ...(parsed.data.devices === undefined ? {} : { devices: parsed.data.devices }),
+      }),
+    };
   } catch (error) {
     return { ok: false, error: errorText(error) };
   }
@@ -2342,9 +2359,11 @@ ipcMain.handle(IPC.macrosUpdate, (event, raw: unknown): MacroResult => {
   try {
     const patch = {
       ...(parsed.data.name === undefined ? {} : { name: parsed.data.name }),
+      ...(parsed.data.about === undefined ? {} : { about: parsed.data.about }),
+      ...(parsed.data.devices === undefined ? {} : { devices: parsed.data.devices }),
       ...(parsed.data.steps === undefined ? {} : { steps: parsed.data.steps }),
     };
-    return { ok: true, macro: hub.updateMacro(parsed.data.id, patch) };
+    return { ok: true, macro: hub.updateMacro(parsed.data.id, patch, "user") };
   } catch (error) {
     return { ok: false, error: errorText(error) };
   }
@@ -2395,6 +2414,32 @@ ipcMain.handle(
     }
   },
 );
+
+ipcMain.handle(IPC.macrosStart, async (event, raw: unknown): Promise<MacroStartResult> => {
+  if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
+  const parsed = macroStartSchema.safeParse(raw);
+  if (!parsed.success) return { ok: false, error: firstIssue(parsed.error) };
+  try {
+    const result = await macroRuns.start(parsed.data, { kind: "user", name: "user", riskAllowed: false }, "user");
+    usage.macroRun(result.ok);
+    return result;
+  } catch (error) {
+    usage.macroRun(false);
+    return { ok: false, error: errorText(error) };
+  }
+});
+
+ipcMain.handle(IPC.macrosStop, (event, rawRunId: unknown): void => {
+  if (!isTrusted(event)) return;
+  const parsed = macroRunIdSchema.safeParse(rawRunId);
+  if (!parsed.success) return;
+  macroRuns.stop(parsed.data);
+});
+
+ipcMain.handle(IPC.macrosRuns, (event): MacroRunProgress[] => {
+  if (!isTrusted(event)) return [];
+  return [...macroRuns.list()];
+});
 
 ipcMain.handle(IPC.roomsClose, (event, rawRoomId: unknown) => {
   if (!isTrusted(event)) return;

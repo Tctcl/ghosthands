@@ -709,7 +709,7 @@ export async function executeAction(ctx: ActionContext, id: string, rawInput: un
         ...(data.name === undefined ? {} : { name: data.name }),
         ...(data.steps === undefined ? {} : { steps: data.steps }),
       };
-      return { macro: hub.updateMacro(data.id, patch) };
+      return { macro: hub.updateMacro(data.id, patch, agent.nickname) };
     }
     case "delete_macro": {
       const data = deleteMacroInputSchema.parse(input);

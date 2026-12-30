@@ -138,12 +138,16 @@ import { fileBaseName } from "../../shared/files.js";
 import { deviceSizeFrom } from "../device-size.js";
 import {
   MACRO_KEY_CODES,
+  MACRO_SCHEMA_VERSION,
   macroSchema,
   normalizedToPoint,
   type BulkMacroResult,
   type BulkMacroTarget,
   type Macro,
   type MacroBulkOutcome,
+  type MacroDeviceChoice,
+  type MacroDeviceSlot,
+  type MacroKey,
   type MacroParams,
   type MacroRunResult,
   type MacroStep,
@@ -185,8 +189,16 @@ import {
   type ScreenState,
 } from "../screen-state.js";
 import { targetAt } from "../macros/match.js";
-import { MacroRunner, type MacroHost, type MacroUiSnapshot } from "../macros/runner.js";
+import { MacroRunner, macroTreeIsUsersOwn } from "../macros/runner.js";
 import type { MacroStore } from "../macros/store.js";
+import { MacroStepError, type MacroActor, type MacroDevice } from "../macros/device.js";
+import {
+  asMacroStepError,
+  createPhoneDevice,
+  type PhoneMacroBridge,
+  type PhoneMacroScreen,
+} from "../macros/phone-device.js";
+import type { AppNames } from "../../shared/app-names.js";
 import type { Recognition } from "../recognition/service.js";
 import type { ScreenLine, Transcript } from "../../shared/recognition.js";
 import { clipPeak, encodeClip, isSilent, louder, soundBytes } from "../media/sound.js";
@@ -587,6 +599,10 @@ export interface HubDeps {
   readonly phoneFilePollMs?: number | undefined;
   /** Usage sharing: an action finished, a permission was answered, pause changed, or an agent connected. */
   readonly usage?: ((event: UsageHubEvent) => void) | undefined;
+  /** App names by package, so a phone can open an app by its visible name. */
+  readonly appNames?: { names(): AppNames; want(packages: readonly string[], serials: readonly string[]): Promise<void> } | undefined;
+  /** Called when the global pause changes, so running macros can stop. */
+  readonly onPausedChanged?: ((paused: boolean) => void) | undefined;
 }
 
 /** Token and permission administration behind the admin actions. */
@@ -1238,6 +1254,8 @@ export class AgentHub {
   private readonly health: DeviceHealthMonitor;
   /** Live MCP sessions by session id. */
   private readonly soundUses = new Set<AgentListening>();
+  /** Per macro session, whether risky taps can go ahead without asking. */
+  private readonly macroRiskAllowed = new WeakMap<AgentSession, boolean>();
   private readonly sessions = new Map<string, AgentSession>();
   /** Scopes each agent session already got a brief for, through a browser or desktop program. */
   private readonly briefed = new Map<string, Set<string>>();
@@ -1535,6 +1553,7 @@ export class AgentHub {
         new AgentError("The user paused all agents in Ghosthands. Wait until they resume."),
       );
     }
+    this.deps.onPausedChanged?.(paused);
     this.pushState();
   }
 
@@ -2109,6 +2128,7 @@ export class AgentHub {
   async requireCameraAccess(agent: AgentSession, serial: string | undefined, capability: Capability): Promise<Device> {
     this.assertNotPaused(agent);
     const device = await this.resolveDevice(serial, agent);
+    if (agent.id === "user") return device;
     this.assertPhoneWritable(agent, device, capability);
     const answer = await this.mayUse(agent, device.serial, capability);
     if (answer === "pending") {
@@ -2726,6 +2746,7 @@ export class AgentHub {
     device: Device,
     display: string,
     request: AchieveRequest,
+    options: { readonly knownOnly?: boolean } = {},
   ): Promise<AchieveResult> {
     const shot = await this.ensureShotSize(device.serial, display);
     let fresh = await this.readScreen(device.serial, undefined, display);
@@ -2771,13 +2792,20 @@ export class AgentHub {
       }
       return result("done", 0, false, undefined);
     }
-    if (ways === undefined || recorder === undefined || key === undefined) {
+    const knownOnly = options.knownOnly === true;
+    if (ways === undefined || key === undefined || (knownOnly && ways.get(key) === undefined)) {
+      if (knownOnly) {
+        throw new AgentError("Ghosthands doesn't know a way to do this yet. Let an agent do it once.");
+      }
+      throw new AgentError("Remembered ways aren't available in this Ghosthands build.");
+    }
+    if (recorder === undefined) {
       throw new AgentError("Remembered ways aren't available in this Ghosthands build.");
     }
     const remembered = ways.get(key);
     if (remembered !== undefined) {
       recorder.cancel(agent.id, device.serial);
-      const save = this.deps.recordRuns?.();
+      const save = knownOnly ? undefined : this.deps.recordRuns?.();
       const size = current.size ?? deviceSizeOf(current.nodes);
       const trace =
         save === undefined || size === undefined
@@ -2793,13 +2821,32 @@ export class AgentHub {
         }
       };
       try {
-        const replayed = await this.replayWay(agent, device, display, remembered, request, current, shot, ways.salt, key, trace);
+        const replayed = await this.replayWay(
+          agent,
+          device,
+          display,
+          remembered,
+          request,
+          current,
+          shot,
+          ways.salt,
+          key,
+          trace,
+          !knownOnly,
+        );
+        if (knownOnly && replayed.state !== "done") {
+          this.wayRecorder?.cancel(agent.id, device.serial);
+          throw new AgentError(replayed.reason ?? "Ghosthands doesn't know a way to do this yet. Let an agent do it once.");
+        }
         keep(replayed.state === "done" ? "done" : replayed.reason === HANDS_BACK_REASON ? "risky" : "stuck", replayed.reason);
         return replayed;
       } catch (error) {
         keep(error instanceof AgentError ? "cancelled" : "error", error instanceof Error ? error.message : String(error));
         throw error;
       }
+    }
+    if (knownOnly) {
+      throw new AgentError("Ghosthands doesn't know a way to do this yet. Let an agent do it once.");
     }
     recorder.begin(agent.id, device.serial, {
       goalKey: key,
@@ -2870,6 +2917,7 @@ export class AgentHub {
     salt: string,
     key: string,
     trace: WayRecording | undefined,
+    allowLearn = true,
   ): Promise<AchieveResult> {
     let current = start;
     let steps = 0;
@@ -2888,6 +2936,7 @@ export class AgentHub {
     ): AchieveResult => {
       trace?.saw(at.nodes);
       if (handsBack) return this.stuckAt(agent, device, display, reason, count, at, shot);
+      if (!allowLearn) return this.stuckAt(agent, device, display, reason, count, at, shot);
       this.wayRecorder?.cancel(agent.id, device.serial);
       this.wayRecorder?.begin(agent.id, device.serial, {
         goalKey: key,
@@ -3910,22 +3959,31 @@ export class AgentHub {
       "control",
       "do_actions",
       { moves: describeMoves(moves) },
-      async (device, activeDisplay) => {
-        await this.ensureShotSize(device.serial, activeDisplay);
-        const hands = this.adapterHands(agent, device, activeDisplay);
-        const played = await this.withAdapters(async (adapters) => {
-          const helper = await this.helperFor(agent, device, activeDisplay, adapters);
-          return helper === undefined
-            ? adapters.play(device.serial, activeDisplay, moves, timeoutMs, hands)
-            : helper.play(moves, timeoutMs, hands);
-        });
-        return { device, ...played };
-      },
+      async (device, activeDisplay) => this.doActionsOn(agent, device, activeDisplay, moves, timeoutMs),
       {
         ok: (result) => result.moves.every((move) => move.ok),
         summary: (result) => describeMoves(result.moves, result.state.package),
         locksItself: true, ...(display === undefined ? {} : { display }) },
     );
+  }
+
+  private async doActionsOn(
+    agent: AgentSession,
+    device: Device,
+    activeDisplay: string,
+    moves: readonly AdapterMove[],
+    timeoutMs: number,
+    alreadyLocked = false,
+  ): Promise<{ readonly device: Device; readonly moves: readonly AdapterMoveResult[]; readonly state: AdapterReading }> {
+    await this.ensureShotSize(device.serial, activeDisplay);
+    const hands = this.adapterHands(agent, device, activeDisplay, alreadyLocked);
+    const played = await this.withAdapters(async (adapters) => {
+      const helper = await this.helperFor(agent, device, activeDisplay, adapters);
+      return helper === undefined
+        ? adapters.play(device.serial, activeDisplay, moves, timeoutMs, hands)
+        : helper.play(moves, timeoutMs, hands);
+    });
+    return { device, ...played };
   }
 
   /** Turns rules on or off. One set of rules per screen: new ones replace the old. */
@@ -4066,11 +4124,11 @@ export class AgentHub {
   }
 
   /** An adapter's touches go the same way as an agent's own: checked, one at a time, and drawn. */
-  private adapterHands(agent: AgentSession, device: Device, display: string): AdapterHands {
+  private adapterHands(agent: AgentSession, device: Device, display: string, alreadyLocked = false): AdapterHands {
     const at = ([x, y]: readonly [number, number]): Point => this.normalizedToVideo(device.serial, display, { x, y });
     return {
       check: () => this.assertGestureAllowed(agent, device),
-      exclusive: (work) => this.lockFor(device.serial, display).run(work),
+      exclusive: (work) => (alreadyLocked ? work() : this.lockFor(device.serial, display).run(work)),
       tap: async (point, label) => {
         const p = at(point);
         this.cursor(agent, device, display, "tap", [p], 0, label);
@@ -4557,7 +4615,8 @@ export class AgentHub {
     find: (screen: ScreenNow) => RiskyTap | undefined,
     screen: ScreenNow | undefined,
   ): Promise<void> {
-    if (agent.id === "user" || screen === undefined) return;
+    if (screen === undefined) return;
+    if (agent.id === "user" && this.macroRiskAllowed.get(agent) !== false) return;
     const risky = find(screen);
     if (risky === undefined) return;
     if (!this.asksBefore(agent, risky.kind)) {
@@ -7274,13 +7333,14 @@ export class AgentHub {
       { package: packageName },
       async (device, activeDisplay) => {
         await this.ensureShotSize(device.serial, activeDisplay);
+        const resolved = await this.resolveAppPackage(packageName, device.serial);
         if (activeDisplay === MAIN_DISPLAY) {
-          this.wayRecorder?.launchedApp(agent.id, device.serial, packageName);
+          this.wayRecorder?.launchedApp(agent.id, device.serial, resolved);
         } else {
           this.wayRecorder?.markUnlearnable(agent.id, device.serial, "It acted on another screen while a way was being learned.");
         }
-        this.cursor(agent, device, activeDisplay, "launch", [], 0, packageName);
-        this.startAppOn(device.serial, activeDisplay, packageName);
+        this.cursor(agent, device, activeDisplay, "launch", [], 0, resolved);
+        this.startAppOn(device.serial, activeDisplay, resolved);
         return device;
       },
       display === undefined ? undefined : { display },
@@ -7374,26 +7434,54 @@ export class AgentHub {
   }
 
   /** Saves a new macro made by the user or an agent. It is available to run right away. */
-  saveMacro(createdBy: string, name: string, steps: readonly MacroStep[]): Macro {
+  saveMacro(
+    createdBy: string,
+    name: string,
+    steps: readonly MacroStep[],
+    details: { readonly about?: string | undefined; readonly devices?: readonly MacroDeviceSlot[] | undefined } = {},
+  ): Macro {
     const parsed = macroSchema.safeParse({
-      schemaVersion: 1,
+      schemaVersion: MACRO_SCHEMA_VERSION,
       id: randomUUID(),
       name,
       createdBy,
+      ...(details.about === undefined ? {} : { about: details.about }),
+      ...(details.devices === undefined ? {} : { devices: details.devices }),
       steps,
     });
     if (!parsed.success) throw this.invalidMacroError(parsed.error);
     return this.macroStore().save(parsed.data);
   }
 
-  /** Renames a macro or replaces its steps. */
-  updateMacro(id: string, patch: { readonly name?: string; readonly steps?: readonly MacroStep[] }): Macro {
+  /** Renames a macro, replaces its steps or devices, and records who changed its steps. */
+  updateMacro(
+    id: string,
+    patch: {
+      readonly name?: string | undefined;
+      readonly about?: string | undefined;
+      readonly devices?: readonly MacroDeviceSlot[] | undefined;
+      readonly steps?: readonly MacroStep[] | undefined;
+    },
+    changedBy: string = "user",
+  ): Macro {
     const existing = this.macroStore().get(id);
     if (existing === undefined) throw new AgentError(`No macro with id ${id}. Refresh the list and try again.`);
+    let changed = existing.changedBy;
+    if (patch.steps !== undefined) {
+      const name = changedBy.trim();
+      if (name !== "") {
+        const without = (changed ?? []).filter((entry) => entry !== name);
+        without.push(name);
+        changed = without.slice(-20);
+      }
+    }
     const parsed = macroSchema.safeParse({
       ...existing,
       ...(patch.name === undefined ? {} : { name: patch.name }),
+      ...(patch.about === undefined ? {} : { about: patch.about }),
+      ...(patch.devices === undefined ? {} : { devices: patch.devices }),
       ...(patch.steps === undefined ? {} : { steps: patch.steps }),
+      ...(changed === undefined ? {} : { changedBy: changed }),
     });
     if (!parsed.success) throw this.invalidMacroError(parsed.error);
     return this.macroStore().save(parsed.data);
@@ -7495,6 +7583,262 @@ export class AgentHub {
     return { ok: true, results };
   }
 
+  /** Opens one phone for a macro run from the window or a schedule. */
+  async openPhoneMacroDevice(
+    choice: MacroDeviceChoice,
+    slot: MacroDeviceSlot,
+    actor: MacroActor,
+  ): Promise<MacroDevice> {
+    if (slot.kind !== "phone") {
+      throw new Error("Browsers and programs are not available in this build.");
+    }
+    const session: AgentSession =
+      actor.kind === "user"
+        ? { id: "user", nickname: "you", slot: 1 }
+        : { id: `named:${actor.name}`, nickname: actor.name, slot: 1, verified: true };
+    const device = await this.resolveDevice(choice.device, session);
+    const display = this.resolveDisplay(device.serial, choice.display);
+    await this.ensureShotSize(device.serial, display);
+    return this.phoneDeviceFor(session, device, display, "macro", actor.riskAllowed, true);
+  }
+
+  private phoneDeviceFor(
+    agent: AgentSession,
+    device: Device,
+    display: string,
+    label: string,
+    riskAllowed: boolean,
+    perActionLock: boolean,
+  ): MacroDevice {
+    this.macroRiskAllowed.set(agent, riskAllowed);
+    return createPhoneDevice(this.phoneBridge(agent, device, display, label, riskAllowed, perActionLock));
+  }
+
+  private async resolveAppPackage(what: string, serial: string): Promise<string> {
+    const text = what.trim();
+    if (PACKAGE_NAME.test(text)) return text;
+    const appNames = this.deps.appNames;
+    if (appNames === undefined) {
+      throw new AgentError(`No app called ${JSON.stringify(text)} is known. Use its package name such as com.android.chrome.`);
+    }
+    const plain = (value: string): string => value.replace(/\s+/g, " ").trim().toLocaleLowerCase();
+    const wanted = plain(text);
+    const find = (): { readonly packages: string[]; readonly exact: string[] } => {
+      const packages: string[] = [];
+      const exact: string[] = [];
+      for (const [packageName, name] of Object.entries(appNames.names())) {
+        if (plain(name) === wanted) packages.push(packageName);
+        if (name.trim() === text) exact.push(packageName);
+      }
+      return { packages: packages.toSorted(), exact: exact.toSorted() };
+    };
+    let found = find();
+    if (found.packages.length === 0) {
+      await appNames.want([text], [serial]);
+      found = find();
+    }
+    const exact = found.exact[0];
+    if (exact !== undefined) return exact;
+    const first = found.packages[0];
+    if (first === undefined) {
+      throw new AgentError(`No app called ${JSON.stringify(text)} was found on ${this.names.get(serial) ?? serial}.`);
+    }
+    if (found.packages.length > 1) {
+      throw new AgentError(`More than one app is called ${JSON.stringify(text)}. Use the package name instead.`);
+    }
+    return first;
+  }
+
+  private phoneBridge(
+    agent: AgentSession,
+    device: Device,
+    display: string,
+    label: string,
+    riskAllowed: boolean,
+    perActionLock: boolean,
+  ): PhoneMacroBridge {
+    this.macroRiskAllowed.set(agent, riskAllowed);
+    const guarded = async <T>(signal: AbortSignal | undefined, work: () => Promise<T>): Promise<T> => {
+      try {
+        if (signal?.aborted === true) throw new MacroStepError("Stopped.", false, true);
+        const runWork = async (): Promise<T> => {
+          this.assertNotPaused(agent);
+          this.assertAgentPhoneAllowed(agent, device.serial);
+          this.assertControlAvailable(agent, device);
+          if (perActionLock) await this.ensureShotSize(device.serial, display);
+          return work();
+        };
+        if (perActionLock) return await this.lockFor(device.serial, display).run(runWork);
+        return await runWork();
+      } catch (error) {
+        throw asMacroStepError(error);
+      }
+    };
+
+    const bridge: PhoneMacroBridge = {
+      serial: device.serial,
+      display,
+      name: displayName(device),
+      check: (): void => {
+        try {
+          this.assertNotPaused(agent);
+          this.assertAgentPhoneAllowed(agent, device.serial);
+          this.assertControlAvailable(agent, device);
+        } catch (error) {
+          throw asMacroStepError(error);
+        }
+      },
+      readScreen: (signal): Promise<PhoneMacroScreen | undefined> =>
+        guarded(signal, async () => {
+          const read = await this.readScreen(device.serial, undefined, display);
+          if (read?.size === undefined) return undefined;
+          return { nodes: read.nodes, size: read.size };
+        }),
+      size: (): Size | undefined => this.sizeOf(device.serial, display),
+      tap: (point, how, signal): Promise<void> =>
+        guarded(signal, async () => {
+          const p = this.normalizedToVideo(device.serial, display, point);
+          await this.askBeforeTap(agent, device, display, p, await this.quickScreen(device.serial, display));
+          if (how === "long") {
+            const duration = 600;
+            this.cursor(agent, device, display, "long_press", [p], duration, label);
+            await this.longPressOn(agent, device, display, p, duration);
+            return;
+          }
+          this.cursor(agent, device, display, "tap", [p], 0, label);
+          await this.tapOnScreen(agent, device, display, p);
+          if (how === "double") {
+            await this.sleep(80);
+            this.cursor(agent, device, display, "tap", [p], 0, label);
+            await this.tapOnScreen(agent, device, display, p);
+          }
+        }),
+      swipe: (from, to, durationMs, signal): Promise<void> =>
+        guarded(signal, async () => {
+          const a = this.normalizedToVideo(device.serial, display, from);
+          const b = this.normalizedToVideo(device.serial, display, to);
+          this.cursor(agent, device, display, "swipe", [a, b], durationMs, label);
+          await this.swipeOnScreen(agent, device, display, a, b, durationMs);
+        }),
+      type: (text, signal): Promise<void> =>
+        guarded(signal, async () => {
+          this.cursor(agent, device, display, "text", [], 0, `${label}: typing ${[...text].length} characters`);
+          const session = this.androidSession(device.serial, display);
+          await session.typeFocused(text, this.androidHooks(agent, device, display, { cursor: false }));
+        }),
+      clear: (signal): Promise<void> =>
+        guarded(signal, async () => {
+          this.cursor(agent, device, display, "key", [], 0, `${label}: clear text`);
+          const session = this.androidSession(device.serial, display);
+          await session.clearFocused(this.androidHooks(agent, device, display, { cursor: false }));
+        }),
+      press: (key: MacroKey, modifiers, signal): Promise<void> =>
+        guarded(signal, async () => {
+          this.cursor(agent, device, display, "key", [], 0, `${label}: ${keyStepLabel(key, modifiers)}`);
+          this.assertGestureAllowed(agent, device);
+          if (modifiers !== undefined && Object.values(modifiers).some((on) => on === true)) {
+            this.sendInput(device.serial, display, { kind: "hidKey", key, modifiers });
+          } else {
+            this.sendInput(device.serial, display, { kind: "key", keycode: MACRO_KEY_CODES[key], ctrl: false });
+          }
+        }),
+      scroll: (direction, amount, signal): Promise<void> =>
+        guarded(signal, async () => {
+          const session = this.androidSession(device.serial, display);
+          const scrollAmount: "page" | "small" = amount >= 0.75 ? "page" : "small";
+          const times = amount > 1 ? Math.min(Math.round(amount), 20) : 1;
+          for (let count = 0; count < times; count += 1) {
+            await session.scroll(
+              direction,
+              scrollAmount,
+              undefined,
+              this.androidHooks(agent, device, display, { label: `${label}: scroll ${direction}` }),
+            );
+          }
+        }),
+      open: (what, signal): Promise<void> =>
+        guarded(signal, async () => {
+          const packageName = await this.resolveAppPackage(what, device.serial);
+          await this.ensureShotSize(device.serial, display);
+          this.cursor(agent, device, display, "launch", [], 0, `${label}: ${packageName}`);
+          this.startAppOn(device.serial, display, packageName);
+        }),
+      speak: (text, signal): Promise<void> =>
+        guarded(signal, async () => {
+          if (this.deps.speak === undefined) {
+            throw new AgentError("PC speech is not available. Read the voice step out loud yourself, or export the instructions.");
+          }
+          this.cursor(agent, device, display, "key", [], 0, `${label}: saying ${JSON.stringify(text)}`);
+          await this.deps.speak(text);
+        }),
+      playGame: (packageName, moves, signal): Promise<void> =>
+        guarded(signal, async () => {
+          await this.playGameOn(agent, device, display, packageName, moves, `${label}: `);
+        }),
+      helper: (step, signal): Promise<void> =>
+        guarded(signal, async () => {
+          const move = { do: step.do, ...(step.when === undefined ? {} : { when: step.when }) };
+          const result = await this.doActionsOn(agent, device, display, [move], 20_000, true);
+          const failed = result.moves.find((item) => !item.ok);
+          if (failed !== undefined) {
+            throw new AgentError(failed.problem ?? `The helper couldn't do ${JSON.stringify(failed.do)}.`);
+          }
+        }),
+      goal: (step, signal): Promise<void> =>
+        guarded(signal, async () => {
+          const result = await this.achieveOn(
+            agent,
+            device,
+            display,
+            { goal: step.goal, doneWhen: { text: step.doneWhen } },
+            { knownOnly: true },
+          );
+          if (result.state !== "done") {
+            throw new AgentError(result.reason ?? "Ghosthands doesn't know a way to do this yet. Let an agent do it once.");
+          }
+        }),
+      goTo: (step, signal): Promise<void> =>
+        guarded(signal, async () => {
+          await this.walkTo(agent, device, display, step.place);
+        }),
+      photo: (step, signal): Promise<void> =>
+        guarded(signal, async () => {
+          const camera = this.deps.camera;
+          if (camera?.photo === undefined) {
+            throw new AgentError("Camera photos aren't available in this Ghosthands build.");
+          }
+          const state = camera.state(device.serial);
+          const wasRunning = state.running && state.audioOnly !== true;
+          let started = false;
+          try {
+            if (!wasRunning) {
+              await this.startCamera(agent, device.serial, {
+                camera: step.camera,
+                ...(step.lens === undefined ? {} : { lens: step.lens }),
+              });
+              started = true;
+            } else if (step.lens !== undefined) {
+              try {
+                await this.setCamera(agent, device.serial, { lens: step.lens });
+              } catch {
+                // A plain camera has no lenses; the current camera still takes the photo.
+              }
+            }
+            await this.takePhoto(agent, device.serial, { format: "jpeg", quality: 95, count: 1, flash: false });
+          } finally {
+            if (started) {
+              try {
+                await this.stopCamera(agent, device.serial);
+              } catch {
+                camera.stop(device.serial);
+              }
+            }
+          }
+        }),
+    };
+    return bridge;
+  }
+
   private async runMacroOn(
     agent: AgentSession,
     device: Device,
@@ -7503,74 +7847,20 @@ export class AgentHub {
     params: MacroParams,
   ): Promise<MacroRunResult> {
     await this.ensureShotSize(device.serial, display);
-    const host: MacroHost = {
-      readUi: async (): Promise<MacroUiSnapshot | undefined> => {
-        const read = await this.readScreen(device.serial, undefined, display);
-        if (read?.size === undefined) return undefined;
-        return { nodes: read.nodes, device: read.size };
-      },
-      tap: async (point) => {
-        const p = this.normalizedToVideo(device.serial, display, point);
-        if (agent.id !== "user") await this.askBeforeTap(agent, device, display, p, await this.quickScreen(device.serial, display));
-        this.cursor(agent, device, display, "tap", [p], 0, macro.name);
-        await this.tapOnScreen(agent, device, display, p);
-      },
-      swipe: async (from, to, durationMs) => {
-        const a = this.normalizedToVideo(device.serial, display, from);
-        const b = this.normalizedToVideo(device.serial, display, to);
-        this.cursor(agent, device, display, "swipe", [a, b], durationMs, macro.name);
-        await this.swipeOnScreen(agent, device, display, a, b, durationMs);
-      },
-      typeText: async (text) => {
-        this.cursor(agent, device, display, "text", [], 0, `${macro.name}: typing ${[...text].length} characters`);
-        const session = this.androidSession(device.serial, display);
-        await session.typeFocused(text, this.androidHooks(agent, device, display, { cursor: false }));
-      },
-      pressKey: async (key, modifiers) => {
-        this.cursor(agent, device, display, "key", [], 0, `${macro.name}: ${keyStepLabel(key, modifiers)}`);
-        if (modifiers !== undefined && Object.values(modifiers).some((on) => on === true)) {
-          this.sendInput(device.serial, display, { kind: "hidKey", key, modifiers });
-        } else {
-          this.sendInput(device.serial, display, { kind: "key", keycode: MACRO_KEY_CODES[key], ctrl: false });
-        }
-      },
-      checkCheckpoint: async (expected) => {
-        const read = await this.readScreen(device.serial, undefined, display);
-        if (read === undefined) {
-          throw new Error(`Could not read the screen to check for "${expected}". Try again, or check the phone yourself.`);
-        }
-        const wanted = expected.toLocaleLowerCase();
-        const found = read.nodes.some(
-          (node) =>
-            node.text.toLocaleLowerCase().includes(wanted) ||
-            node.description.toLocaleLowerCase().includes(wanted),
-        );
-        if (!found) {
-          throw new Error(`Checkpoint failed: "${expected}" is not visible on the screen. Check the phone and try again.`);
-        }
-      },
-      speak: async (text) => {
-        if (this.deps.speak === undefined) {
-          throw new Error("PC speech is not available. Read the voice step out loud yourself, or export the instructions.");
-        }
-        this.cursor(agent, device, display, "key", [], 0, `${macro.name}: saying ${JSON.stringify(text)}`);
-        await this.deps.speak(text);
-      },
-      playGame: async (packageName, moves) => {
-        await this.playGameOn(agent, device, display, packageName, moves, `${macro.name}: `);
-      },
-      launchApp: async (packageName) => {
-        this.cursor(agent, device, display, "launch", [], 0, `${macro.name}: ${packageName}`);
-        this.startAppOn(device.serial, display, packageName);
-      },
+    const riskAllowed = agent.id === "user" ? macroTreeIsUsersOwn(macro, this.macroStore()) : false;
+    const devices = new Map<string, MacroDevice>();
+    for (const slot of macro.devices) {
+      if (slot.kind !== "phone") {
+        throw new AgentError("Browsers and programs are not available in this build.");
+      }
+      devices.set(slot.id, this.phoneDeviceFor(agent, device, display, macro.name, riskAllowed, false));
+    }
+    const result = await new MacroRunner(devices, {
+      macros: this.macroStore(),
+      checkParams: false,
       sleep: (ms) => this.sleep(ms),
-      assertRunning: () => {
-        this.assertNotPaused(agent);
-        this.assertAgentPhoneAllowed(agent, device.serial);
-        this.assertControlAvailable(agent, device);
-      },
-    };
-    const result = await new MacroRunner(host).run(macro, params);
+      now: () => this.now().getTime(),
+    }).run(macro, params);
     return { ...result, serial: device.serial };
   }
 

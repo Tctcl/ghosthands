@@ -75,6 +75,8 @@ import { appListShellArgs, DEVICE_SERVER_PATH } from "../scrcpy/server.js";
 import { MacroStore, nodeMacroFiles } from "../macros/store.js";
 import { nodeScheduleFile, ScheduleStore } from "../macros/schedule-store.js";
 import { MacroScheduler } from "../macros/scheduler.js";
+import { MacroRuns, type OpenMacroDevice } from "../macros/runs.js";
+import type { MacroRunProgress } from "../../shared/macros.js";
 import { startMcpHttp } from "../mcp/http.js";
 import { CombinedCamera } from "../media/combined.js";
 import { createObsHandler } from "../media/obs-http.js";
@@ -122,6 +124,8 @@ export interface CorePane {
   ownBrowsers(state: OwnBrowsersState): void;
   /** Puts text the user copied on a phone on the PC's clipboard. */
   copyText(text: string): void;
+  /** Reports one macro run step or final state. */
+  macroProgress?(progress: MacroRunProgress): void;
   /** The PC's clipboard, for the user's own Ctrl+C and Ctrl+V in a browser. Agents never get to it. */
   readonly clipboard: { read(): Promise<string>; write(text: string): Promise<void> };
 }
@@ -204,6 +208,7 @@ export function createCore(deps: CoreDeps) {
     exists: (path) => existsSync(path),
   });
   let hub: AgentHub;
+  let macroRuns: MacroRuns | undefined;
   const macroStore = new MacroStore(nodeMacroFiles(join(dataDir, "macros")));
   const scheduleStore = new ScheduleStore(nodeScheduleFile(join(dataDir, "schedules.json")));
   const gameStore = new GameProfileStore(nodeGameProfileFiles(join(dataDir, "games")));
@@ -757,6 +762,10 @@ export function createCore(deps: CoreDeps) {
     },
     screenshotMaxSide: SCREENSHOT_MAX_SIDE,
     macros: macroStore,
+    appNames,
+    onPausedChanged: (paused) => {
+      if (paused) macroRuns?.pause();
+    },
     permissionStore,
     agentControls: agentControlStore,
     levels,
@@ -851,25 +860,59 @@ export function createCore(deps: CoreDeps) {
     return wifiStore.list();
   }
 
+  const openMacroDevice: OpenMacroDevice = async (choice, slot, actor) => {
+    if (slot.kind === "phone") return hub.openPhoneMacroDevice(choice, slot, actor);
+    // ---- Session devices plug in here ----
+    // Another worker supplies openSessionDevice(choice, slot, actor) in ./macros/session-device.ts.
+    // When it is ready, replace this throw with: return openSessionDevice(choice, slot, actor);
+    throw new Error("Browsers and programs are not available in this build.");
+  };
+
+  macroRuns = new MacroRuns({
+    macros: macroStore,
+    openDevice: openMacroDevice,
+    send: (progress) => pane.macroProgress?.(progress),
+    isPaused: () => hub.isPaused(),
+    now: () => Date.now(),
+    sleep: (ms) => new Promise<void>((resolve) => setTimeout(resolve, ms)),
+    log: (line) => logAdaptive("macros", line),
+  });
+
+  const resolvedMacroRuns = macroRuns;
   const scheduler = new MacroScheduler({
     store: scheduleStore,
     isPaused: () => hub.isPaused(),
     now: () => new Date(),
     log: (line) => logAdaptive("macros", line),
     run: async (schedule) => {
-      const outcome = await hub.runMacroManyAsUser(
-        schedule.serials.map((serial) => ({ serial })),
-        schedule.macroId,
-      );
-      if (!outcome.ok) throw new Error(outcome.error);
-      const failures = outcome.results
-        .filter((item) => !item.ok)
-        .map((item) => {
-          const failed = item.result?.failedStep;
-          const reason =
-            item.error ??
-            (failed === undefined ? "stopped early" : `step ${failed.index} (${failed.kind}): ${failed.error}`);
-          return `${item.serial}: ${reason}`;
+      const macro = macroStore.get(schedule.macroId) ?? macroStore.find(schedule.macroId);
+      if (macro === undefined) throw new Error(`No macro named ${schedule.macroId}.`);
+      const actor = { kind: "user" as const, name: "user", riskAllowed: false };
+      const started: string[] = [];
+      if (schedule.devices !== undefined && schedule.devices.length > 0) {
+        const choices = schedule.devices.map((device) => ({
+          slot: device.slot,
+          device: device.device,
+          ...(device.display === undefined ? {} : { display: device.display }),
+        }));
+        const outcome = await resolvedMacroRuns.start({ macroId: macro.id, devices: choices }, actor, "schedule");
+        if (!outcome.ok) throw new Error(outcome.error);
+        started.push(outcome.runId);
+      } else {
+        for (const serial of schedule.serials) {
+          const choices = macro.devices.map((slot) => ({ slot: slot.id, device: serial }));
+          const outcome = await resolvedMacroRuns.start({ macroId: macro.id, devices: choices }, actor, "schedule");
+          if (!outcome.ok) throw new Error(outcome.error);
+          started.push(outcome.runId);
+        }
+      }
+      if (started.length === 0) throw new Error("This schedule has no device to run on.");
+      const finished = await Promise.all(started.map((runId) => resolvedMacroRuns.wait(runId)));
+      const failures = finished
+        .filter((progress) => progress.state !== "done")
+        .map((progress) => {
+          const where = progress.devices.map((device) => device.device).join(", ");
+          return `${where}: ${progress.error ?? "stopped early"}`;
         });
       if (failures.length > 0) throw new Error(failures.join("; "));
     },
@@ -1086,7 +1129,7 @@ export function createCore(deps: CoreDeps) {
     ownBrowsers: { state: ownBrowsersState, code: () => openExtension()?.pairing.newCode(), endCode: () => extension?.pairing.endCode(), forget: (id: string) => extension?.link.forget(id) },
     actionLogFile, appNames, browsers, camera, cameraPictures, combinedCamera, control, desktops, detectAudioPlan, devicePinStore, dualCamera,
     evidenceStore, filesService, gameStore, helperStore, hub, identityResolver, knowledgeDir, knowledgeStore, lastingPhoneId,
-    looksStore, mediaRelay, obsHttp, openNamedTokens, openObsKeys, openTokens, phoneAudioControl, phoneMicService,
+    looksStore, macroRuns: resolvedMacroRuns, mediaRelay, obsHttp, openNamedTokens, openObsKeys, openTokens, phoneAudioControl, phoneMicService,
     phoneSpeakerService, recognition, rememberWifiDevice, rescueService, runAdb, scheduler, scheduleStore, screens,
     settingsStore, switchService, usage, wifiReconnector, wifiStore,
   };
