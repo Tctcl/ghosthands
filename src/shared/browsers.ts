@@ -43,6 +43,12 @@ export interface OwnBrowsersState {
   readonly browsers: readonly { readonly id: string; readonly browser: BrowserKind; readonly created: string; readonly connected: boolean; /** Handed over. */ readonly tabs: number }[];
 }
 
+/** A code the user types into the extension. It works once, for two minutes. It is a secret. */
+export interface OwnBrowsersCode {
+  readonly code: string;
+  readonly until: number;
+}
+
 /** A saved session, as the settings show it. */
 export interface SavedSession {
   readonly name: string;

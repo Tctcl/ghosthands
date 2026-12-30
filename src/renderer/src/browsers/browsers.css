@@ -26,6 +26,12 @@
   pointer-events: auto;
 }
 
+/* A tab in the user's own browser has no page here, only the controls. */
+.browser-card.own {
+  width: auto;
+  max-width: min(480px, calc(100vw - var(--space-8)));
+}
+
 .browser-card.large {
   width: min(1280px, calc(100vw - var(--space-8)), calc((100vh - var(--topbar-h) - 80px) * 1.6));
 }

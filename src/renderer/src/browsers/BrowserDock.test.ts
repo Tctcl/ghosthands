@@ -78,6 +78,41 @@ describe("the saved session chip", () => {
   });
 });
 
+describe("a tab in the user's own browser", () => {
+  const own: OpenBrowser = {
+    id: "browser-1",
+    name: "Browser 1",
+    agentName: "claude-code",
+    slot: 1,
+    own: "chrome",
+    tabs,
+  };
+
+  it("shows a small card without any page area or picture", () => {
+    const html = card(own);
+    expect(html).toContain("In your Chrome");
+    expect(html).toContain("claude-code has control");
+    expect(html).toContain("Keep control");
+    expect(html).toContain("Close");
+    expect(html).toContain('title="Ends it for the agent. A tab you handed over stays open."');
+    expect(html).not.toContain('class="browser-page"');
+    expect(html).not.toContain("<canvas");
+    expect(html).not.toContain("Larger");
+    expect(html).not.toContain('role="tablist"');
+  });
+
+  it("offers to hand control back while the user keeps it", () => {
+    const html = card({ ...own, yours: "kept" });
+    expect(html).toContain("You have control, claude-code waits");
+    expect(html).toContain("Hand back");
+  });
+
+  it("names Edge and Firefox as the user knows them", () => {
+    expect(card({ ...own, own: "edge" })).toContain("In your Edge");
+    expect(card({ ...own, own: "firefox" })).toContain("In your Firefox");
+  });
+});
+
 describe("moving between tabs with the keyboard", () => {
   it("moves to the next and previous tab and wraps at both ends", () => {
     expect(nextTabIndex("ArrowRight", 0, 8)).toBe(1);

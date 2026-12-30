@@ -34,6 +34,7 @@ import {
 import { FIRST_RUN_TEXT } from "./disclosure";
 import { openProblemReport } from "./diagnostics/report";
 import { Icon } from "./Icons";
+import { OwnBrowsersCard } from "./OwnBrowsersCard";
 import type { LayoutAction, LayoutState } from "./layout";
 import type { AgentsView } from "./useAgents";
 
@@ -618,6 +619,7 @@ export function AgentsSettings({ agents, now }: { agents: AgentsView; now: numbe
       <div className="settings-card">
         <SavedPermissionsSection permissions={agents.state?.permissions ?? []} />
       </div>
+      <OwnBrowsersCard />
       <SavedBrowserSessionsCard />
     </div>
   );

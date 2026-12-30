@@ -1,4 +1,4 @@
-import type { BrowsersEvent, OpenBrowser } from "../shared/browsers.js";
+import type { BrowsersEvent, OpenBrowser, OwnBrowsersCode, OwnBrowsersState } from "../shared/browsers.js";
 import type { HelperChoiceResult, WrittenHelper } from "../shared/written-helpers.js";
 import type { KnowledgeFile, KnowledgeResult } from "../shared/knowledge.js";
 import type { RecognitionState } from "../shared/recognition.js";
@@ -24,6 +24,7 @@ import {
   type AdbSetupInfo,
   type BrowserSessionForgetResult,
   type BrowserSessionsResult,
+  type OwnBrowserForgetResult,
   type ClientConfigAction,
   type ClientConfigPreview,
   type ClientInfo,
@@ -314,6 +315,14 @@ const api: GhosthandsApi = {
   browserSessions: async () => (await ipcRenderer.invoke(IPC.browserSessions)) as BrowserSessionsResult,
   browserSessionForget: async (name) =>
     (await ipcRenderer.invoke(IPC.browserSessionForget, name)) as BrowserSessionForgetResult,
+  ownBrowsersState: async () => (await ipcRenderer.invoke(IPC.ownBrowsersState)) as OwnBrowsersState,
+  ownBrowsersCode: async () => (await ipcRenderer.invoke(IPC.ownBrowsersCode)) as OwnBrowsersCode | undefined,
+  ownBrowsersEndCode: async () => {
+    await ipcRenderer.invoke(IPC.ownBrowsersEndCode);
+  },
+  ownBrowsersForget: async (id) =>
+    (await ipcRenderer.invoke(IPC.ownBrowsersForget, id)) as OwnBrowserForgetResult,
+  onOwnBrowsersEvent: (listener) => subscribe<OwnBrowsersState>(IPC.ownBrowsersEvent, listener),
   browserInput: (id, input) => ipcRenderer.send(IPC.browserInput, id, input),
   browserKeep: async (id, kept) => {
     await ipcRenderer.invoke(IPC.browserKeep, id, kept);

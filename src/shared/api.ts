@@ -1,4 +1,4 @@
-import type { BrowserInput, BrowsersEvent, OpenBrowser, SavedSession } from "./browsers.js";
+import type { BrowserInput, BrowsersEvent, OpenBrowser, OwnBrowsersCode, OwnBrowsersState, SavedSession } from "./browsers.js";
 import type { RecognitionPart, RecognitionState } from "./recognition.js";
 import type { HelperChoice, HelperChoiceResult, WrittenHelper } from "./written-helpers.js";
 import type { KnowledgeFile, KnowledgeResult } from "./knowledge.js";
@@ -243,6 +243,8 @@ export interface BrowserSessionsResult {
 
 export type BrowserSessionForgetResult = { readonly ok: true } | { readonly ok: false; readonly error: string };
 
+export type OwnBrowserForgetResult = { readonly ok: true } | { readonly ok: false; readonly error: string };
+
 export interface PopoutAlwaysOnTopRequest {
   readonly serial: string;
   readonly display?: string;
@@ -465,6 +467,16 @@ export interface GhosthandsApi {
   browserSessions(): Promise<BrowserSessionsResult>;
   /** Deletes a saved browser session with everything that is signed in there. Only the user does this. */
   browserSessionForget(name: string): Promise<BrowserSessionForgetResult>;
+  /** The user's own browsers paired with Ghosthands, and whether they are available. */
+  ownBrowsersState(): Promise<OwnBrowsersState>;
+  /** Shows a new pairing code for two minutes. Undefined when own browsers are not enabled. */
+  ownBrowsersCode(): Promise<OwnBrowsersCode | undefined>;
+  /** Ends the pairing code now. */
+  ownBrowsersEndCode(): Promise<void>;
+  /** Removes a paired browser. Its extension can't connect until it is paired again. */
+  ownBrowsersForget(id: string): Promise<OwnBrowserForgetResult>;
+  /** Subscribes to the user's own browser changes; returns the unsubscribe function. */
+  onOwnBrowsersEvent(listener: (state: OwnBrowsersState) => void): () => void;
   /** The user's own mouse and keyboard in the panel of a browser. Its agent waits meanwhile. */
   browserInput(id: string, input: BrowserInput): void;
   /** Keeps a browser until the user hands it back, or hands it back. */
@@ -806,6 +818,10 @@ export const IPC = {
   browserInput: "browsers:input",
   browserKeep: "browsers:keep",
   browsersEvent: "browsers:event",
+  ownBrowsersState: "own-browsers:state",
+  ownBrowsersCode: "own-browsers:code",
+  ownBrowsersEndCode: "own-browsers:end-code",
+  ownBrowsersForget: "own-browsers:forget",
   ownBrowsersEvent: "own-browsers:event",
   acpDetect: "acp:detect",
   acpStart: "acp:start",

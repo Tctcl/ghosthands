@@ -13,6 +13,7 @@ import { AgentClients } from "../AgentClients";
 import { McpServerSection, capabilityWords, presenceText } from "../AgentSections";
 import { LevelControl, AgentControlDetails, OwnPhoneControl, AgentPauseButton, StoredAgentControls } from "../agentcontrols";
 import { Icon } from "../Icons";
+import { OwnBrowsersCard } from "../OwnBrowsersCard";
 import { SavedBrowserSessionsCard, ScriptApiSettings } from "../SettingsPanels";
 import type { AgentsView } from "../useAgents";
 import { DeviceIconGlyph } from "./DeviceIcon";
@@ -379,6 +380,7 @@ export function AgentsPermissionsSettings({
         </button>
       </div>
 
+      <OwnBrowsersCard />
       <SavedBrowserSessionsCard />
 
       {adding && (

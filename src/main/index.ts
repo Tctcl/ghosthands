@@ -28,6 +28,7 @@ import {
   type AdbSetupInfo,
   type BrowserSessionForgetResult,
   type BrowserSessionsResult,
+  type OwnBrowserForgetResult,
   type ClientConfigPreview,
   type DeviceListResult,
   type DevicePinResult,
@@ -39,7 +40,7 @@ import {
   type StartVirtualDisplayResult,
   type UnlockActionResult,
 } from "../shared/api.js";
-import { browserInputSchema, sessionNameSchema } from "../shared/browsers.js";
+import { browserInputSchema, sessionNameSchema, type OwnBrowsersCode, type OwnBrowsersState } from "../shared/browsers.js";
 import { controlSetRequestSchema, type ControlState } from "../shared/control.js";
 import {
   audioPlatformFor,
@@ -943,6 +944,33 @@ ipcMain.handle(IPC.browserSessionForget, async (event, rawName: unknown): Promis
   if (browsers === undefined) return { ok: false, error: "Saved browser sessions aren't available." };
   try {
     await browsers.forgetSession(name.data);
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, error: errorText(error) };
+  }
+});
+
+const ownBrowserIdSchema = z.string().uuid();
+
+ipcMain.handle(IPC.ownBrowsersState, (event): OwnBrowsersState =>
+  isTrusted(event) ? core.ownBrowsers.state() : { enabled: false, browsers: [] },
+);
+
+ipcMain.handle(IPC.ownBrowsersCode, (event): OwnBrowsersCode | undefined =>
+  isTrusted(event) ? core.ownBrowsers.code() : undefined,
+);
+
+ipcMain.handle(IPC.ownBrowsersEndCode, (event) => {
+  if (isTrusted(event)) core.ownBrowsers.endCode();
+});
+
+ipcMain.handle(IPC.ownBrowsersForget, (event, rawId: unknown): OwnBrowserForgetResult => {
+  if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
+  const id = ownBrowserIdSchema.safeParse(rawId);
+  if (!id.success) return { ok: false, error: firstIssue(id.error) };
+  if (!core.ownBrowsers.state().enabled) return { ok: false, error: "Your own browsers aren't available." };
+  try {
+    core.ownBrowsers.forget(id.data);
     return { ok: true };
   } catch (error) {
     return { ok: false, error: errorText(error) };

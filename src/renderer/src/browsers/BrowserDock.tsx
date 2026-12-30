@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import type { BrowserTab, OpenBrowser, PageDialog } from "../../../shared/browsers.js";
+import type { BrowserKind } from "../../../shared/extension-protocol.js";
 import { AgentCursors } from "../AgentCursors";
 import { Icon } from "../Icons";
 import { PageInput } from "./PageInput";
@@ -117,7 +118,47 @@ function BrowserTabs({ id, name, tabs }: { id: string; name: string; tabs: reado
   );
 }
 
+const OWN_BROWSER_NAMES: Readonly<Record<BrowserKind, string>> = { chrome: "Chrome", edge: "Edge", firefox: "Firefox" };
+
 export function BrowserCard({ browser, large, onResize }: { browser: OpenBrowser; large: boolean; onResize: () => void }) {
+  if (browser.own !== undefined) return <OwnBrowserCard browser={browser} kind={browser.own} />;
+  return <PageBrowserCard browser={browser} large={large} onResize={onResize} />;
+}
+
+/** A tab in the user's own browser. It is seen there, so there is no picture, and the user's own window decides what is visible. */
+function OwnBrowserCard({ browser, kind }: { browser: OpenBrowser; kind: BrowserKind }) {
+  const { id, yours } = browser;
+  return (
+    <section className="browser-card own" aria-label={`${browser.agentName}, in your ${OWN_BROWSER_NAMES[kind]}`}>
+      <header>
+        <span className="swatch" style={{ background: `var(--agent-${browser.slot})` }} />
+        <span className="label">{browser.agentName}</span>
+        <span className="small muted">{`In your ${OWN_BROWSER_NAMES[kind]}`}</span>
+        <span className="chip label" role="status">
+          {yours === undefined ? `${browser.agentName} has control` : `You have control, ${browser.agentName} waits`}
+        </span>
+        <button
+          type="button"
+          className="button compact"
+          title={yours === "kept" ? `${browser.agentName} goes on after you hand it back` : "For example to sign in. The agent waits until you hand it back"}
+          onClick={() => void window.ghosthands.browserKeep(id, yours !== "kept")}
+        >
+          {yours === "kept" ? "Hand back" : "Keep control"}
+        </button>
+        <button
+          type="button"
+          className="button compact"
+          title="Ends it for the agent. A tab you handed over stays open."
+          onClick={() => void window.ghosthands.browserClose(id)}
+        >
+          Close
+        </button>
+      </header>
+    </section>
+  );
+}
+
+function PageBrowserCard({ browser, large, onResize }: { browser: OpenBrowser; large: boolean; onResize: () => void }) {
   const { id, yours, dialog } = browser;
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const pageRef = useRef<HTMLDivElement>(null);
