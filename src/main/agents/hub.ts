@@ -9,7 +9,7 @@ import {
   type CursorLook,
 } from "../../shared/cursors.js";
 import type { GivenPhones } from "./given-phones.js";
-import { findAgain, type ListedElement } from "./listed.js";
+import type { ListedElement } from "./listed.js";
 import { AndroidDriver, type AndroidSession, type AndroidTree } from "../drivers/android/driver.js";
 import type { AndroidUiSnapshot } from "../drivers/android/deps.js";
 import type { UiTreeElement } from "../drivers/android/nodes.js";
@@ -217,7 +217,6 @@ import { uriSchema, type SettingsPage } from "../validate.js";
 import {
   buildLogcatArgs,
   describeSelector,
-  findElementsInNodes,
   hasSelector,
   parseInstallOutput,
   parseLogcatLines,
@@ -5653,9 +5652,9 @@ export class AgentHub {
       "find_element",
       { ...selector },
       async (device, activeDisplay) => {
-        const snapshot = await this.readUiSnapshot(device, activeDisplay);
-        const elements = findElementsInNodes(snapshot.nodes, selector, snapshot.deviceSize, snapshot.size);
-        return { device, size: snapshot.size, found: elements.length > 0, elements };
+        const session = await this.androidSession(device.serial, activeDisplay);
+        const found = await session.findElements(selector);
+        return { device, size: found.tree.size, found: found.elements.length > 0, elements: found.elements };
       },
       display === undefined ? undefined : { display },
     );
@@ -5682,16 +5681,16 @@ export class AgentHub {
         // Reading the screen takes time too, so the clock counts as well as the pauses.
         const startedAt = this.now().getTime();
         let slept = 0;
+        const session = await this.androidSession(device.serial, activeDisplay);
         for (;;) {
           this.assertNotPaused(agent);
-          const snapshot = await this.readUiSnapshot(device, activeDisplay);
-          const elements = findElementsInNodes(snapshot.nodes, selector, snapshot.deviceSize, snapshot.size);
-          if (elements.length > 0) {
-            return { device, size: snapshot.size, found: true, elements };
+          const found = await session.findElements(selector);
+          if (found.elements.length > 0) {
+            return { device, size: found.tree.size, found: true, elements: found.elements };
           }
           const remaining = timeoutMs - Math.max(slept, this.now().getTime() - startedAt);
           if (remaining <= 0) {
-            return { device, size: snapshot.size, found: false, elements: [] };
+            return { device, size: found.tree.size, found: false, elements: [] };
           }
           const wait = Math.min(WAIT_FOR_ELEMENT_POLL_MS, remaining);
           await this.sleep(wait);
@@ -5807,33 +5806,6 @@ export class AgentHub {
     return { text: tree.text, size: tree.size, elements: tree.elements };
   }
 
-  private async readUiSnapshot(
-    device: Device,
-    display: string = MAIN_DISPLAY,
-  ): Promise<{
-    readonly size: Size;
-    readonly deviceSize: Size;
-    readonly nodes: readonly UiNode[];
-    readonly text: string;
-    readonly elements: readonly UiTreeElement[];
-  }> {
-    const size = await this.ensureShotSize(device.serial, display);
-    const read = await this.readScreen(device.serial, undefined, display);
-    if (read === undefined) {
-      throw new AgentError("uiautomator couldn't read the screen (it fails while animations run). Try again, or use a screenshot.");
-    }
-    const { nodes, size: deviceSize } = read;
-    if (deviceSize === undefined) throw new AgentError("The UI tree was empty. Use a screenshot instead.");
-    const listing = formatUiTreeListing(nodes, deviceSize, size);
-    return {
-      size,
-      deviceSize,
-      nodes,
-      text: listing.text,
-      elements: uiTreeElementsFrom(nodes, deviceSize, listing.centres),
-    };
-  }
-
   async listPackages(
     agent: AgentSession,
     serial: string | undefined,
@@ -5895,8 +5867,9 @@ export class AgentHub {
           );
         }
         // The screen may have changed since the agent looked: a popup, a toast, or the user.
-        const now = await this.readUiSnapshot(device, activeDisplay);
-        const found = findAgain(elements, index, now.elements);
+        const session = await this.androidSession(device.serial, activeDisplay);
+        const now = await session.readTree();
+        const found = session.findAgain(elements, index, now);
         if (found === undefined) {
           this.uiElements.set(elementKey(agent.id, device.serial, activeDisplay), now.elements);
           throw new AgentError(`The screen changed since your last ui_tree, so nothing was tapped. This is on it now:\n${now.text}`);
@@ -5925,15 +5898,15 @@ export class AgentHub {
       "tap_element",
       { ...selector },
       async (device, activeDisplay) => {
-        const snapshot = await this.readUiSnapshot(device, activeDisplay);
-        const found = findElementsInNodes(snapshot.nodes, selector, snapshot.deviceSize, snapshot.size);
-        const first = found[0];
+        const session = await this.androidSession(device.serial, activeDisplay);
+        const found = await session.findElements(selector);
+        const first = found.elements[0];
         if (first === undefined) {
           throw new AgentError(
             `No element matching ${describeSelector(selector)} was found on ${displayName(device)}. Take a screenshot or call find_element to see what is on screen.`,
           );
         }
-        await this.tapPoint(agent, device, activeDisplay, first.center, { nodes: snapshot.nodes, size: snapshot.deviceSize });
+        await this.tapPoint(agent, device, activeDisplay, first.center, { nodes: found.tree.nodes, size: found.tree.deviceSize });
         return device;
       },
       display === undefined ? undefined : { display },
