@@ -286,6 +286,8 @@ export interface CameraModeState {
   readonly pro?: CameraProState | false | undefined;
   /** Present while the camera's video is saved to a file. `since` is the time in milliseconds when that began. */
   readonly recording?: { readonly since: number } | undefined;
+  /** Why the last recording stopped by itself, such as a full disk. Kept until the next recording starts. */
+  readonly recordError?: string | undefined;
 }
 
 /** What one phone's camera session reports. */

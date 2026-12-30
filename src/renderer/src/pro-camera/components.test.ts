@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { CameraModeState } from "../../../shared/camera.js";
 import type { Lens } from "../../../shared/pro-camera.js";
-import { ProCameraOverlay, ProCameraPicture } from "./ProCameraOverlay";
+import { PhotoButton, PhotoPreviewThumb, ProCameraOverlay, ProCameraPicture } from "./ProCameraOverlay";
 import { ProCameraSettings } from "./ProCameraSettings";
 import { BACK_LENSES, makeLens, makeMeasured, makeSettings } from "./fixtures";
 import { DEFAULT_PHOTO_OPTIONS } from "./photo";
@@ -133,6 +133,69 @@ describe("camera controls on the picture", () => {
     expect(html).toContain('aria-label="Manual settings"');
   });
 
+  it("shows the file type and count instead of an empty image for RAW only photos", () => {
+    const html = renderToStaticMarkup(
+      createElement(PhotoPreviewThumb, {
+        preview: { files: ["/c/a.dng", "/c/b.dng"], preview: undefined, key: 1 },
+        onOpen: () => undefined,
+      }),
+    );
+    expect(html).not.toContain("<img");
+    expect(html).not.toContain("src=");
+    expect(html).toContain(">DNG<");
+    expect(html).toContain(">2<");
+    expect(html).toContain("2 DNG files saved");
+
+    const jpeg = renderToStaticMarkup(
+      createElement(PhotoPreviewThumb, {
+        preview: { files: ["/c/a.jpg"], preview: "data:image/jpeg;base64,AA==", key: 2 },
+        onOpen: () => undefined,
+      }),
+    );
+    expect(jpeg).toContain('<img src="data:image/jpeg;base64,AA=="');
+  });
+
+  it("shows the busy state on the photo button while a photo is taken", () => {
+    const html = renderToStaticMarkup(
+      createElement(PhotoButton, {
+        photoBusy: true,
+        countdown: undefined,
+        onTakePhoto: () => undefined,
+        onCancelCountdown: () => undefined,
+      }),
+    );
+    expect(html).toContain('class="pro-cam-shutter is-busy"');
+    expect(html).toContain('aria-label="Taking photo"');
+    expect(html).toContain('title="Taking photo"');
+    expect(html).toContain('aria-busy="true"');
+    expect(html).toContain("disabled");
+    const idle = renderToStaticMarkup(
+      createElement(PhotoButton, {
+        photoBusy: false,
+        countdown: undefined,
+        onTakePhoto: () => undefined,
+        onCancelCountdown: () => undefined,
+      }),
+    );
+    expect(idle).toContain('aria-label="Take photo"');
+    expect(idle).not.toContain("is-busy");
+  });
+
+  it("shows a recording error from the camera state", () => {
+    const html = renderToStaticMarkup(
+      createElement(ProCameraOverlay, {
+        camera: fakeCamera(stateWithPro({ recordError: "The video file could not be written." })),
+        serial: "SERIAL",
+        facing: "back",
+        canvasRef: createRef<HTMLCanvasElement>(),
+        pictureRect: undefined,
+        compact: false,
+      }),
+    );
+    expect(html).toContain('role="alert"');
+    expect(html).toContain("The video file could not be written.");
+  });
+
   it("starts with the record button off and no error messages", () => {
     const camera = fakeCamera(stateWithPro());
     const html = renderToStaticMarkup(
@@ -210,6 +273,22 @@ describe("manual settings panel", () => {
     expect(html).toContain('aria-label="Focus auto"');
     expect(html).toContain('aria-label="White balance auto"');
     expect(html).toContain('type="range"');
+  });
+
+  it("shows how close the lens can focus in the focus part and on the lens buttons", () => {
+    const lens = makeLens({ id: "0:7", automatic: false, equivalentMm: 120, nearestFocus: 1.25 });
+    const lenses = [...BACK_LENSES.filter((entry) => entry.id !== "0:7"), lens];
+    const html = renderToStaticMarkup(
+      createElement(ProCameraSettings, {
+        controller: makeController({ lenses, sideLenses: lenses }),
+        settings: makeSettings({ lens: "0:7" }),
+        lens,
+        onClose: () => undefined,
+      }),
+    );
+    expect(html).toContain("Sharp from 80 cm");
+    expect(html).toContain('title="5x, sharp from 80 cm"');
+    expect(html).toContain("brightening after the sensor.");
   });
 
   it("does not show what a lens cannot do", () => {

@@ -1,5 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_PRO_SETTINGS, fitSettings, lensFactor, lensSchema, photoRequestSchema, proChangeSchema, shutterText, type Lens } from "./pro-camera.js";
+import {
+  DEFAULT_PRO_SETTINGS,
+  fitChange,
+  fitSettings,
+  lensFactor,
+  lensSchema,
+  photoRequestSchema,
+  proChangeSchema,
+  shutterText,
+  type Lens,
+} from "./pro-camera.js";
 
 const main: Lens = lensSchema.parse({
   id: "0", facing: "back", automatic: true, equivalentMm: 24, aperture: 1.85, zoom: [0.55, 30],
@@ -22,6 +32,23 @@ describe("pro camera settings", () => {
 
   it("keeps the exposure correction while one of ISO and shutter is automatic", () => {
     expect(fitSettings({ ...DEFAULT_PRO_SETTINGS, iso: 100, ev: 1.5 }, main).ev).toBe(1.5);
+  });
+
+  it("fits the frame rate to the chosen size like the phone does", () => {
+    const lens: Lens = {
+      ...main,
+      video: [
+        { width: 3840, height: 2160, maxFps: 60 },
+        { width: 1920, height: 1080, maxFps: 29.97 },
+      ],
+    };
+    const fitted = fitSettings({ ...DEFAULT_PRO_SETTINGS, width: 1920, height: 1080, fps: 60 }, lens);
+    expect(fitted).toMatchObject({ width: 1920, height: 1080, fps: 29 });
+    const change = fitChange({ width: 1920, height: 1080, fps: 60 }, { ...DEFAULT_PRO_SETTINGS, lens: "0" }, lens);
+    expect(change).toMatchObject({ lens: "0", width: 1920, height: 1080, fps: 29 });
+    expect(fitChange({ fps: 60 }, { ...DEFAULT_PRO_SETTINGS, width: 1920, height: 1080, lens: "0" }, lens)).toEqual({
+      fps: 29,
+    });
   });
 
   it("names shutter times and lenses the way photographers do", () => {

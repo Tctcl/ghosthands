@@ -24,8 +24,18 @@ import { parseForwardPort } from "./server.js";
 export const PRO_CAMERA_SERVER_CLASS = "com.ghosthands.dualcam.ProCameraServer";
 export const DEVICE_PRO_CAMERA_DEX_PATH = DEVICE_DUAL_CAMERA_DEX_PATH;
 export const PRO_CAMERA_PUSH_TIMEOUT_MS = 30_000;
+export const PRO_FIRST_FRAME_TIMEOUT_MS = 15_000;
 export const PRO_SET_TIMEOUT_MS = 5_000;
 export const PRO_PHOTO_TIMEOUT_MS = 60_000;
+const PRO_PHOTO_EXTRA_SHOT_MS = 15_000;
+const PRO_PHOTO_RAW_MS = 15_000;
+
+/** How long a photo request may take: longer for bursts, brackets and RAW files over Wi-Fi. */
+export function proPhotoTimeoutMs(request: PhotoRequest): number {
+  const shots = request.bracket?.length ?? request.count;
+  const raw = request.format === "raw" || request.format === "both";
+  return PRO_PHOTO_TIMEOUT_MS + Math.max(0, shots - 1) * PRO_PHOTO_EXTRA_SHOT_MS + (raw ? PRO_PHOTO_RAW_MS : 0);
+}
 
 export type ProCameraSessionEvent =
   | CameraSessionEvent
@@ -145,6 +155,7 @@ export class ProCameraSession implements ManagedProCameraSession {
   private height: number;
   private running = false;
   private lastServerLine = "";
+  private firstFrameTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(
     readonly serial: string,
@@ -158,6 +169,10 @@ export class ProCameraSession implements ManagedProCameraSession {
 
   async start(): Promise<void> {
     this.onEvent({ type: "status", status: "starting" });
+    this.firstFrameTimer = setTimeout(() => {
+      this.firstFrameTimer = undefined;
+      if (!this.stopping) this.fail("The camera program sent no picture in time.");
+    }, PRO_FIRST_FRAME_TIMEOUT_MS);
     try {
       await this.startServer();
       if (this.stopping) return;
@@ -202,7 +217,7 @@ export class ProCameraSession implements ManagedProCameraSession {
     const parsed = photoRequestSchema.parse(request);
     const result = await this.send(
       (id) => ({ id, do: "photo", photo: parsed }),
-      PRO_PHOTO_TIMEOUT_MS,
+      proPhotoTimeoutMs(parsed),
       "photo",
       "The camera did not take the picture in time.",
     );
@@ -328,6 +343,7 @@ export class ProCameraSession implements ManagedProCameraSession {
               this.running = true;
               this.onEvent({ type: "status", status: "running" });
             }
+            if (event.type === "frame") this.clearFirstFrameTimer();
             this.onEvent(event);
           }
         }
@@ -517,14 +533,22 @@ export class ProCameraSession implements ManagedProCameraSession {
   private fail(message: string): void {
     if (this.stopping || this.failing) return;
     this.failing = true;
+    this.clearFirstFrameTimer();
     this.rejectPending(message);
     this.shutdown();
     this.onEvent({ type: "status", status: "error", message });
   }
 
+  private clearFirstFrameTimer(): void {
+    if (this.firstFrameTimer === undefined) return;
+    clearTimeout(this.firstFrameTimer);
+    this.firstFrameTimer = undefined;
+  }
+
   private shutdown(): void {
     if (this.stopping) return;
     this.stopping = true;
+    this.clearFirstFrameTimer();
     this.video?.destroy();
     this.control?.destroy();
     this.sound?.stop();

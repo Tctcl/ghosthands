@@ -11,11 +11,12 @@ import {
 } from "../../shared/pro-camera.js";
 import type { AdbRunner, AdbSpawner } from "../adb.js";
 import type { CameraSessionEvent, CameraSessionOptions } from "../scrcpy/camera-session.js";
-import type {
-  ManagedProCameraSession,
-  ProCameraSessionDeps,
-  ProCameraSessionEvent,
-  ProPhoto,
+import {
+  PRO_FIRST_FRAME_TIMEOUT_MS,
+  type ManagedProCameraSession,
+  type ProCameraSessionDeps,
+  type ProCameraSessionEvent,
+  type ProPhoto,
 } from "../scrcpy/pro-camera-session.js";
 import type { CameraFrame, VideoFormat } from "./backend.js";
 import type { CameraFileSystem } from "./camera-files.js";
@@ -56,10 +57,18 @@ const PPS = [0, 0, 0, 1, 0x68, 0xee, 0x3c, 0x80];
 const IDR = [0, 0, 0, 1, 0x65, 0x88, 0x84, 0x21];
 const PFRAME = [0, 0, 0, 1, 0x41, 0x9a, 0x22, 0x44];
 
-function memoryFiles(): CameraFileSystem & { readonly written: Map<string, Uint8Array> } {
+function memoryFiles(options: { readonly failAppend?: () => boolean } = {}): CameraFileSystem & {
+  readonly written: Map<string, Uint8Array>;
+  readonly appends: () => number;
+  readonly appendAttempts: () => number;
+} {
   const written = new Map<string, Uint8Array>();
+  let appends = 0;
+  let attempts = 0;
   return {
     written,
+    appends: () => appends,
+    appendAttempts: () => attempts,
     exists: (path) => written.has(path),
     createFolder: () => undefined,
     writeNew: (path, data) => {
@@ -71,6 +80,13 @@ function memoryFiles(): CameraFileSystem & { readonly written: Map<string, Uint8
       written.set(path, Uint8Array.from(data));
     },
     append: (path, data) => {
+      attempts += 1;
+      if (options.failAppend?.() === true) {
+        const error = new Error("ENOSPC: no space left on device") as Error & { code?: string };
+        error.code = "ENOSPC";
+        throw error;
+      }
+      appends += 1;
       const previous = written.get(path) ?? new Uint8Array(0);
       const merged = new Uint8Array(previous.length + data.length);
       merged.set(previous);
@@ -97,8 +113,18 @@ function settingsWithPro(pro: CameraSettings["pro"]): CameraSettings {
   };
 }
 
-function setup(options: { failPro?: boolean; lensesFail?: boolean; photos?: readonly ProPhoto[] } = {}) {
+function setup(
+  options: {
+    failPro?: boolean;
+    lensesFail?: boolean;
+    lenses?: readonly Lens[];
+    photos?: readonly ProPhoto[];
+    failAppend?: () => boolean;
+    throwProCreate?: boolean;
+  } = {},
+) {
   const events: CameraModeEvent[] = [];
+  const logs: string[] = [];
   const pushedFrames: CameraFrame[] = [];
   const startedFormats: VideoFormat[] = [];
   const stoppedVirtual = vi.fn<() => void>();
@@ -111,7 +137,7 @@ function setup(options: { failPro?: boolean; lensesFail?: boolean; photos?: read
     pushFrame: (frame: CameraFrame) => pushedFrames.push(frame),
     stop: stoppedVirtual,
   };
-  const files = memoryFiles();
+  const files = memoryFiles(options.failAppend === undefined ? {} : { failAppend: options.failAppend });
   const storeFile: ProSettingsFile & { text: string | undefined } = {
     text: undefined,
     read() {
@@ -145,6 +171,7 @@ function setup(options: { failPro?: boolean; lensesFail?: boolean; photos?: read
   };
   let emitPlain: ((event: CameraSessionEvent) => void) | undefined;
   let plainOptions: CameraSessionOptions | undefined;
+  let plainCreates = 0;
   const plainSession: ManagedCameraSession = { start: () => undefined, stop: () => undefined };
   const runAdb = vi.fn<AdbRunner>(async (args) => Buffer.from(args.includes("getprop") ? "Pixel 7 Pro\n" : ""));
   const resizeCalls: Array<{ maxSide: number; length: number }> = [];
@@ -163,12 +190,15 @@ function setup(options: { failPro?: boolean; lensesFail?: boolean; photos?: read
       stop: () => undefined,
     },
     emit: (event) => events.push(event),
+    log: (line) => logs.push(line),
     sessionFactory: (_serial, opts, onEvent) => {
+      plainCreates += 1;
       plainOptions = opts;
       emitPlain = onEvent;
       return plainSession;
     },
     proSessionFactory: (_serial, deps, onEvent) => {
+      if (options.throwProCreate === true) throw new Error("The camera program cannot run on this phone.");
       proDeps = deps;
       proSettings = deps.options.settings;
       emitPro = onEvent;
@@ -177,7 +207,7 @@ function setup(options: { failPro?: boolean; lensesFail?: boolean; photos?: read
     proLenses: {
       lenses: async () => {
         if (options.lensesFail === true) throw new Error("The camera program did not print its lens list.");
-        return LENSES;
+        return options.lenses ?? LENSES;
       },
       retain: () => undefined,
       forget: () => undefined,
@@ -210,6 +240,8 @@ function setup(options: { failPro?: boolean; lensesFail?: boolean; photos?: read
     proStops: () => proStops,
     resizeCalls,
     runAdb,
+    logs,
+    plainCreates: () => plainCreates,
   };
 }
 
@@ -268,6 +300,68 @@ describe("CameraManager pro camera", () => {
     await fixture.manager.start(settingsWithPro({ lens: "0:5" }));
     expect(fixture.proDeps()).toBeUndefined();
     expect(fixture.manager.state().pro).toBe(false);
+    expect(fixture.logs.filter((line) => line.includes("plain camera"))).toHaveLength(1);
+    expect(fixture.plainCreates()).toBe(1);
+    expect(fixture.events.some((event) => event.kind === "status" && event.status === "error")).toBe(false);
+  });
+
+  it("falls back once when the phone reports no lenses", async () => {
+    const fixture = setup({ lenses: [] });
+    await fixture.manager.start(settingsWithPro({}));
+    expect(fixture.manager.state()).toMatchObject({ running: true, pro: false });
+    expect(fixture.logs.filter((line) => line.includes("plain camera"))).toHaveLength(1);
+    expect(fixture.plainCreates()).toBe(1);
+  });
+
+  it("falls back once when the camera program cannot be created", async () => {
+    const fixture = setup({ throwProCreate: true });
+    await fixture.manager.start(settingsWithPro({}));
+    expect(fixture.manager.state()).toMatchObject({ running: true, pro: false });
+    expect(fixture.logs.filter((line) => line.includes("plain camera"))).toHaveLength(1);
+    expect(fixture.plainCreates()).toBe(1);
+  });
+
+  it("falls back once when the program exits before the first picture", async () => {
+    const fixture = setup();
+    await fixture.manager.start(settingsWithPro({ lens: "0:5" }));
+    expect(fixture.manager.state().pro).not.toBe(false);
+    fixture.emitPro({ type: "status", status: "error", message: "The camera program stopped (exit code 2)." });
+    await Promise.resolve();
+    expect(fixture.manager.state()).toMatchObject({ running: true, pro: false });
+    expect(fixture.logs.filter((line) => line.includes("plain camera"))).toHaveLength(1);
+    expect(fixture.plainCreates()).toBe(1);
+    expect(fixture.events.some((event) => event.kind === "status" && event.status === "error")).toBe(false);
+  });
+
+  it("falls back once when the first picture never comes", async () => {
+    vi.useFakeTimers();
+    try {
+      const fixture = setup();
+      await fixture.manager.start(settingsWithPro({ lens: "0:5" }));
+      expect(fixture.manager.state().pro).not.toBe(false);
+      await vi.advanceTimersByTimeAsync(PRO_FIRST_FRAME_TIMEOUT_MS);
+      expect(fixture.manager.state()).toMatchObject({ running: true, pro: false });
+      expect(fixture.logs.filter((line) => line.includes("plain camera"))).toHaveLength(1);
+      expect(fixture.plainCreates()).toBe(1);
+      expect(fixture.events.some((event) => event.kind === "status" && event.status === "error")).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("fits a frame rate the lens cannot do at the chosen size", async () => {
+    const lens: Lens = {
+      ...MAIN,
+      video: [
+        { width: 3840, height: 2160, maxFps: 60 },
+        { width: 1920, height: 1080, maxFps: 29.97 },
+      ],
+    };
+    const fixture = setup({ lenses: [lens] });
+    await fixture.manager.start(settingsWithPro({ width: 1920, height: 1080, fps: 60 }));
+    expect(fixture.proDeps()?.options.settings).toMatchObject({ width: 1920, height: 1080, fps: 29 });
+    await fixture.manager.change("SERIAL1", { width: 1920, height: 1080, fps: 60 });
+    expect(fixture.manager.state().pro).toMatchObject({ settings: { width: 1920, height: 1080, fps: 29 } });
   });
 
   it("lists cameras from lenses first and falls back to the dumpsys parser", async () => {
@@ -352,6 +446,87 @@ describe("CameraManager pro camera", () => {
     const firstFile = fixture.files.written.get(stopped.files[0] ?? "") ?? new Uint8Array();
     expect(Buffer.from(firstFile).includes(Buffer.from("ftyp", "ascii"))).toBe(true);
     expect(Buffer.from(firstFile).includes(Buffer.from("ipcm", "ascii"))).toBe(true);
+  });
+
+  it("sends recording state on start and stop, refuses a second start and keeps each part open", async () => {
+    const fixture = setup();
+    await fixture.manager.start(settingsWithPro({ lens: "0:5" }));
+    fixture.emitPro({ type: "config", codec: "avc1.640028", width: 1920, height: 1080 });
+    fixture.emitPro({ type: "frame", key: true, pts: 1_000_000, data: Uint8Array.from([...SPS, ...PPS, ...IDR]) });
+    const beforeStart = fixture.events.length;
+    await fixture.manager.recordStart("SERIAL1");
+    const since = new Date(2026, 11, 30, 14, 30, 12).getTime();
+    expect(fixture.manager.state().recording).toEqual({ since });
+    const started = fixture.events.slice(beforeStart).filter((event) => event.kind === "state");
+    expect(started.at(-1)).toMatchObject({ kind: "state", state: { recording: { since } } });
+    await expect(fixture.manager.recordStart("SERIAL1")).rejects.toThrow(/already running/);
+
+    fixture.emitPro({ type: "frame", key: true, pts: 1_066_666, data: Uint8Array.from([...SPS, ...PPS, ...IDR]) });
+    fixture.emitPro({ type: "frame", key: false, pts: 1_100_000, data: Uint8Array.from(PFRAME) });
+    const beforeStop = fixture.events.length;
+    const stopped = await fixture.manager.recordStop("SERIAL1");
+    expect(stopped.files).toHaveLength(1);
+    expect(fixture.manager.state().recording).toBeUndefined();
+    const stopState = fixture.events.slice(beforeStop).filter((event) => event.kind === "state").at(-1);
+    expect(stopState?.kind).toBe("state");
+    expect(stopState?.kind === "state" ? stopState.state.recording : "missing").toBeUndefined();
+  });
+
+  it("drops the recording from state when the camera stops or fails and still returns the files", async () => {
+    const stoppedFixture = setup();
+    await stoppedFixture.manager.start(settingsWithPro({ lens: "0:5" }));
+    stoppedFixture.emitPro({ type: "config", codec: "avc1.640028", width: 1920, height: 1080 });
+    stoppedFixture.emitPro({ type: "frame", key: true, pts: 1_000_000, data: Uint8Array.from([...SPS, ...PPS, ...IDR]) });
+    await stoppedFixture.manager.recordStart("SERIAL1");
+    stoppedFixture.emitPro({ type: "frame", key: true, pts: 1_066_666, data: Uint8Array.from([...SPS, ...PPS, ...IDR]) });
+    stoppedFixture.emitPro({ type: "frame", key: false, pts: 1_100_000, data: Uint8Array.from(PFRAME) });
+    stoppedFixture.manager.stop();
+    expect(stoppedFixture.manager.state().recording).toBeUndefined();
+    const stopState = stoppedFixture.events.toReversed().find((event) => event.kind === "state");
+    expect(stopState?.kind === "state" ? stopState.state.running : true).toBe(false);
+    expect(stopState?.kind === "state" ? stopState.state.recording : "missing").toBeUndefined();
+    const stoppedFiles = await stoppedFixture.manager.recordStop("SERIAL1");
+    expect(stoppedFiles.files).toHaveLength(1);
+
+    const failedFixture = setup();
+    await failedFixture.manager.start(settingsWithPro({ lens: "0:5" }));
+    failedFixture.emitPro({ type: "config", codec: "avc1.640028", width: 1920, height: 1080 });
+    failedFixture.emitPro({ type: "frame", key: true, pts: 1_000_000, data: Uint8Array.from([...SPS, ...PPS, ...IDR]) });
+    await failedFixture.manager.recordStart("SERIAL1");
+    failedFixture.emitPro({ type: "frame", key: true, pts: 1_066_666, data: Uint8Array.from([...SPS, ...PPS, ...IDR]) });
+    failedFixture.emitPro({ type: "frame", key: false, pts: 1_100_000, data: Uint8Array.from(PFRAME) });
+    failedFixture.emitPro({ type: "status", status: "error", message: "The connection to the camera closed." });
+    expect(failedFixture.manager.state().running).toBe(false);
+    expect(failedFixture.manager.state().recording).toBeUndefined();
+    const failedState = failedFixture.events.toReversed().find((event) => event.kind === "state");
+    expect(failedState?.kind === "state" ? failedState.state.running : true).toBe(false);
+    expect(failedState?.kind === "state" ? failedState.state.recording : "missing").toBeUndefined();
+    const failedFiles = await failedFixture.manager.recordStop("SERIAL1");
+    expect(failedFiles.files).toHaveLength(1);
+  });
+
+  it("stops recording once with a visible error when disk writes fail", async () => {
+    let fail = false;
+    const fixture = setup({ failAppend: () => fail });
+    await fixture.manager.start(settingsWithPro({ lens: "0:5" }));
+    fixture.emitPro({ type: "config", codec: "avc1.640028", width: 1920, height: 1080 });
+    fixture.emitPro({ type: "frame", key: true, pts: 1_000_000, data: Uint8Array.from([...SPS, ...PPS, ...IDR]) });
+    await fixture.manager.recordStart("SERIAL1");
+    fixture.emitPro({ type: "frame", key: true, pts: 1_066_666, data: Uint8Array.from([...SPS, ...PPS, ...IDR]) });
+    fail = true;
+    fixture.emitPro({ type: "frame", key: false, pts: 1_100_000, data: Uint8Array.from(PFRAME) });
+    expect(fixture.manager.state().recording).toBeUndefined();
+    expect(fixture.manager.state().recordError).toContain("could not be written");
+    expect(fixture.manager.state().recordError).toContain("ENOSPC");
+    const attempts = fixture.files.appendAttempts();
+    for (let index = 0; index < 5; index += 1) {
+      fixture.emitPro({ type: "frame", key: false, pts: 1_133_333 + index * 33_333, data: Uint8Array.from(PFRAME) });
+    }
+    expect(fixture.files.appendAttempts()).toBe(attempts);
+    expect(fixture.logs.filter((line) => line.includes("recording"))).toHaveLength(0);
+    const stopped = await fixture.manager.recordStop("SERIAL1");
+    expect(stopped.files).toHaveLength(1);
+    expect(fixture.manager.state().recordError).toContain("could not be written");
   });
 
   it("runs two phones with pro cameras at once and keeps their events apart", async () => {

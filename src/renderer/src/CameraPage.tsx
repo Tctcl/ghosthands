@@ -22,6 +22,9 @@ import {
 } from "../../shared/camera.js";
 import { displayName, isReady, type Device } from "../../shared/devices.js";
 import { cameraSource } from "../../shared/media.js";
+import { lensIdSchema } from "../../shared/pro-camera.js";
+import { loadCameraPrefs, saveCameraPrefs, subscribeCameraPrefs } from "./cameraPrefs";
+import { browserStorage } from "./canvas/useCanvasRoom";
 import { ReportProblemLink } from "./diagnostics/ReportProblemLink";
 import { ProCameraPicture } from "./pro-camera/ProCameraOverlay";
 import type { CameraView } from "./useCamera";
@@ -48,7 +51,7 @@ function decodeSource(value: string): CameraSource {
   if (value === "facing:back") return { kind: "facing", facing: "back" };
   if (value.startsWith("id:")) {
     const id = value.slice(3);
-    if (/^\d+(,\d+)*$/.test(id)) return { kind: "id", id };
+    if (lensIdSchema.safeParse(id).success) return { kind: "id", id };
   }
   return { kind: "facing", facing: "back" };
 }
@@ -85,11 +88,11 @@ export function CameraPage({
       : ready[0]?.serial;
   const [audioOnly, setAudioOnly] = useState<boolean>(DEFAULT_CAMERA_SETTINGS.audioOnly);
   const [source, setSource] = useState<CameraSource>({ kind: "facing", facing: "back" });
-  const [resolution, setResolution] = useState<{ width: number; height: number }>(() => ({
-    width: DEFAULT_CAMERA_SETTINGS.width,
-    height: DEFAULT_CAMERA_SETTINGS.height,
-  }));
-  const [fps, setFps] = useState<number>(DEFAULT_CAMERA_SETTINGS.fps);
+  const [resolution, setResolution] = useState<{ width: number; height: number }>(() => {
+    const prefs = loadCameraPrefs(browserStorage());
+    return { width: prefs.width, height: prefs.height };
+  });
+  const [fps, setFps] = useState<number>(() => loadCameraPrefs(browserStorage()).fps);
   const [mic, setMic] = useState<boolean>(DEFAULT_CAMERA_SETTINGS.mic);
   const [phoneSpeaker, setPhoneSpeaker] = useState<boolean>(DEFAULT_CAMERA_SETTINGS.phoneSpeaker);
   const [audioSampleRate, setAudioSampleRate] = useState<AudioSampleRate>(
@@ -113,6 +116,15 @@ export function CameraPage({
   const cameras = cameraList !== undefined && cameraList.serial === activeSerial ? cameraList.cameras : [];
   const cameraListError =
     cameraList !== undefined && cameraList.serial === activeSerial ? cameraList.error : undefined;
+
+  useEffect(
+    () =>
+      subscribeCameraPrefs((prefs) => {
+        setResolution({ width: prefs.width, height: prefs.height });
+        setFps(prefs.fps);
+      }),
+    [],
+  );
 
   useEffect(() => {
     if (activeSerial === undefined || audioOnly) return;
@@ -162,6 +174,8 @@ export function CameraPage({
     setBusy(true);
     setError(undefined);
     try {
+      const lens =
+        source.kind === "id" && lensIdSchema.safeParse(source.id).success ? source.id : undefined;
       const outcome = await camera.start({
         serial: activeSerial,
         audioOnly,
@@ -174,6 +188,16 @@ export function CameraPage({
         audioSampleRate,
         audioChannels,
         audioBufferMs,
+        ...(audioOnly
+          ? {}
+          : {
+              pro: {
+                width: resolution.width,
+                height: resolution.height,
+                fps,
+                ...(lens === undefined ? {} : { lens }),
+              },
+            }),
       });
       if (!outcome.ok) setError(outcome.error);
     } catch (cause) {
@@ -220,6 +244,27 @@ export function CameraPage({
   const sampleRateNote = AUDIO_SAMPLE_RATE_OPTIONS.find((option) => option.value === audioSampleRate)?.note ?? "";
   const channelNote = AUDIO_CHANNEL_OPTIONS.find((option) => option.value === audioChannels)?.note ?? "";
   const bufferNote = AUDIO_BUFFER_OPTIONS.find((option) => option.value === audioBufferMs)?.note ?? "";
+  const resolutionChoices = CAMERA_RESOLUTIONS.some(
+    (option) => option.width === resolution.width && option.height === resolution.height,
+  )
+    ? CAMERA_RESOLUTIONS
+    : [
+        { width: resolution.width, height: resolution.height, label: `${resolution.width} x ${resolution.height}` },
+        ...CAMERA_RESOLUTIONS,
+      ];
+  const fpsChoices = (CAMERA_FPS as readonly number[]).includes(fps)
+    ? CAMERA_FPS
+    : [...CAMERA_FPS, fps].toSorted((left, right) => left - right);
+
+  const changeSize = (next: { width: number; height: number }): void => {
+    setResolution(next);
+    saveCameraPrefs(browserStorage(), { ...loadCameraPrefs(browserStorage()), width: next.width, height: next.height });
+  };
+
+  const changeFps = (next: number): void => {
+    setFps(next);
+    saveCameraPrefs(browserStorage(), { ...loadCameraPrefs(browserStorage()), fps: next });
+  };
 
   return (
     <section className="camera-page" aria-labelledby="camera-title" hidden={hidden}>
@@ -316,9 +361,9 @@ export function CameraPage({
                     className="camera-input"
                     value={resolutionValue(resolution.width, resolution.height)}
                     disabled={running || busy}
-                    onChange={(event) => setResolution(parseResolution(event.target.value))}
+                    onChange={(event) => changeSize(parseResolution(event.target.value))}
                   >
-                    {CAMERA_RESOLUTIONS.map((option) => (
+                    {resolutionChoices.map((option) => (
                       <option key={option.label} value={resolutionValue(option.width, option.height)}>
                         {option.label}
                       </option>
@@ -331,9 +376,9 @@ export function CameraPage({
                     className="camera-input"
                     value={String(fps)}
                     disabled={running || busy}
-                    onChange={(event) => setFps(Number(event.target.value))}
+                    onChange={(event) => changeFps(Number(event.target.value))}
                   >
-                    {CAMERA_FPS.map((option) => (
+                    {fpsChoices.map((option) => (
                       <option key={option} value={String(option)}>
                         {option} fps
                       </option>

@@ -8,6 +8,7 @@ import {
   loadCameraPrefs,
   parseCameraPrefs,
   saveCameraPrefs,
+  subscribeCameraPrefs,
   type CameraPrefs,
 } from "./cameraPrefs";
 
@@ -72,5 +73,54 @@ describe("camera settings", () => {
     expect(cameraSettingsFor("SERIAL1", "back", DEFAULT_CAMERA_PREFS, forwarding).phoneSpeaker).toBe(true);
     const mic = cameraSettingsFor("SERIAL1", "back", { ...DEFAULT_CAMERA_PREFS, sound: "mic" }, forwarding);
     expect(mic).toMatchObject({ mic: true, phoneSpeaker: false });
+  });
+
+  it("always asks for the pro camera with the chosen size, frame rate and a valid lens id", () => {
+    const prefs = {
+      ...DEFAULT_CAMERA_PREFS,
+      width: 1920,
+      height: 1080,
+      fps: 60,
+      lenses: { [cameraLensKey("SERIAL1", "back")]: "0:5" },
+    };
+    expect(cameraSettingsFor("SERIAL1", "back", prefs, audio).pro).toEqual({
+      width: 1920,
+      height: 1080,
+      fps: 60,
+      lens: "0:5",
+    });
+    expect(cameraSettingsFor("SERIAL2", "back", prefs, audio).pro).toEqual({ width: 1920, height: 1080, fps: 60 });
+    const invalid = { ...DEFAULT_CAMERA_PREFS, lenses: { [cameraLensKey("SERIAL1", "back")]: "x; rm" } };
+    expect(cameraSettingsFor("SERIAL1", "back", invalid, audio)).toMatchObject({
+      camera: { kind: "facing", facing: "back" },
+      pro: { width: 1280, height: 720, fps: 30 },
+    });
+  });
+
+  it("keeps a lens id with a physical lens and ignores lens ids that aren't valid", () => {
+    const storage = memoryStorage({
+      [CAMERA_PREFS_STORAGE_KEY]: JSON.stringify({
+        width: 1920,
+        height: 1080,
+        fps: 60,
+        lenses: { good: "0:5", bad: "0:5; rm" },
+      }),
+    });
+    expect(loadCameraPrefs(storage).lenses).toEqual({ good: "0:5" });
+  });
+
+  it("tells open camera pages when a recording changes the camera size or frame rate", () => {
+    const storage = memoryStorage();
+    const seen: CameraPrefs[] = [];
+    const unsubscribe = subscribeCameraPrefs((prefs) => seen.push(prefs));
+    try {
+      const next = { ...DEFAULT_CAMERA_PREFS, width: 1920, height: 1080, fps: 60 };
+      saveCameraPrefs(storage, next);
+      expect(seen).toEqual([next]);
+    } finally {
+      unsubscribe();
+    }
+    saveCameraPrefs(storage, { ...DEFAULT_CAMERA_PREFS, fps: 15 });
+    expect(seen).toHaveLength(1);
   });
 });
