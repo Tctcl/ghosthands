@@ -100,23 +100,65 @@ export function plainAddress(address: string): string {
   return text === "" ? address.trim() : text;
 }
 
-/** Removes the element number that the browser driver puts in front of a role and name. */
+const ROLE_WORDS: Readonly<Record<string, string>> = {
+  button: "button",
+  link: "link",
+  textbox: "text field",
+  searchbox: "search field",
+  edit: "text field",
+  spinner: "number field",
+  spinbutton: "number field",
+  combobox: "drop-down list",
+  popupbutton: "drop-down list",
+  listbox: "list",
+  listitem: "list item",
+  checkbox: "check box",
+  radio: "radio button",
+  radiobutton: "radio button",
+  switch: "switch",
+  slider: "slider",
+  tab: "tab",
+  tabitem: "tab",
+  option: "option",
+  menuitem: "menu item",
+  menuitemcheckbox: "menu item",
+  menuitemradio: "menu item",
+  treeitem: "tree item",
+  heading: "heading",
+  image: "image",
+  dialog: "dialog",
+  document: "document",
+  progressbar: "progress bar",
+  meter: "meter",
+  togglebutton: "toggle button",
+  disclosuretriangle: "disclosure triangle",
+  canvas: "canvas",
+  iframe: "frame",
+  text: "text",
+};
+
+/** Plain words for a role the drivers use, such as edit, textbox or listitem. */
+function plainRole(raw: string): string {
+  const key = raw.toLowerCase();
+  const known = ROLE_WORDS[key];
+  if (known !== undefined) return known;
+  return raw.replace(/([a-z\d])([A-Z])/g, "$1 $2").toLowerCase();
+}
+
+/** Removes the element number that the driver puts in front of a role and name. */
 function elementText(raw: string): string {
   const text = raw.trim();
   const numbered = /^\d+\s+(.+)$/.exec(text);
-  if (numbered !== null && /^(button|link|checkbox|combobox|textbox|searchbox|menuitem|tab|option|radio|heading|image|listitem|dialog|switch)\b/i.test(numbered[1] ?? "")) {
-    return (numbered[1] ?? "").trim();
-  }
-  return text;
+  return numbered === null ? text : (numbered[1] ?? "").trim();
 }
 
 function plainElement(raw: string): string {
   const element = elementText(raw);
-  const named = /^(button|link|tab|option|checkbox|radio|combobox|searchbox|textbox|menuitem)\s+(.+)$/i.exec(element);
-  if (named === null) return /^\d+$/.test(element) ? `field ${element}` : element;
-  const role = named[1] ?? "";
-  const name = named[2] ?? "";
-  return `the ${role} ${name}`;
+  const named = /^([A-Za-z][\w-]*)\s+(.+)$/.exec(element);
+  if (named !== null) return `the ${plainRole(named[1] ?? "")} ${named[2] ?? ""}`;
+  if (/^\d+$/.test(element)) return `field ${element}`;
+  if (/^[A-Za-z][\w-]*$/.test(element)) return `the ${plainRole(element)}`;
+  return element;
 }
 
 /** Browser and desktop steps in the words people use, not the driver's command names. */

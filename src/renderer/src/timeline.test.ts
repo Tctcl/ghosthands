@@ -180,7 +180,16 @@ describe("readable timeline rows", () => {
       'Click the button "Add to cart"',
     );
     expect(readableAction(entry({ ...base, summary: 'fill 2 searchbox "Search", 22 characters' }))).toBe(
-      'Type 22 characters in the searchbox "Search"',
+      'Type 22 characters in the search field "Search"',
+    );
+    expect(readableAction(entry({ ...base, summary: 'fill 2 edit "Your name", 4 characters' }))).toBe(
+      'Type 4 characters in the text field "Your name"',
+    );
+    expect(readableAction(entry({ ...base, summary: 'click listitem "Row 120"' }))).toBe(
+      'Click the list item "Row 120"',
+    );
+    expect(readableAction(entry({ ...base, summary: 'click 3 listitem "Row 120"' }))).toBe(
+      'Click the list item "Row 120"',
     );
     expect(readableAction(entry({ ...base, summary: "switch to tab 2" }))).toBe("Switch to tab 2");
     expect(readableAction(entry({ ...base, summary: "press a character key" }))).toBe("Press a key");

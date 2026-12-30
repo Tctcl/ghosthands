@@ -1,6 +1,6 @@
 import type { PageNode } from "../../../src/shared/extension-protocol.js";
 import { FIELDS, isSecretField } from "../../../src/main/drivers/browser/snapshot.js";
-import { tidy } from "./pure.js";
+import { heldValue, tidy } from "./pure.js";
 
 /** Roles that Chrome's snapshot keeps as one thing, with their children part of their name. */
 const WHOLE: ReadonlySet<string> = new Set([
@@ -580,6 +580,7 @@ interface Descriptor {
   readonly role: string;
   readonly name: string;
   readonly value?: string;
+  readonly length?: number;
   readonly secret?: boolean;
   readonly exposed?: boolean;
   readonly address?: string;
@@ -610,16 +611,13 @@ function describeElement(el: Element, keys: KeyBook, styles: StyleMap | undefine
       const readable = valueOf(el, tag, role) !== "" && !(tag === "input" && (el as HTMLInputElement).type === "password");
       return { role, name, secret: true, ...(readable ? { exposed: true } : {}), states };
     }
-    const value = tidy(valueOf(el, tag, role));
-    return { role, name, ...(value === "" ? {} : { value }), states };
+    return { role, name, ...heldValue(valueOf(el, tag, role)), states };
   }
   if (role === "combobox" || role === "listbox" || role === "slider" || role === "progressbar" || role === "meter") {
-    const value = tidy(valueOf(el, tag, role));
-    return { role, name, ...(value === "" ? {} : { value }), states };
+    return { role, name, ...heldValue(valueOf(el, tag, role)), states };
   }
   if (role === "textbox" && tag !== "input" && tag !== "textarea") {
-    const value = tidy(valueOf(el, tag, role));
-    return { role, name, ...(value === "" ? {} : { value }), states };
+    return { role, name, ...heldValue(valueOf(el, tag, role)), states };
   }
   const address = role === "link" ? linkAddress(el) : undefined;
   return { role, name, ...(address === undefined ? {} : { address }), states };

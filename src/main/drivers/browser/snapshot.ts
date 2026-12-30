@@ -18,6 +18,8 @@ export interface Item {
   readonly role: string;
   readonly name: string;
   readonly value?: string;
+  /** How long the value really is, when it was cut. Never for a secret field. */
+  readonly length?: number;
   readonly secret?: boolean;
   /** A secret field that shows what is in it, such as a card number. */
   readonly exposed?: boolean;
@@ -33,6 +35,7 @@ export interface Found {
   readonly role: string;
   readonly name: string;
   readonly value?: string;
+  readonly length?: number;
   readonly address?: string;
   readonly states: readonly string[];
   readonly node: number;
@@ -53,8 +56,16 @@ const NAMELESS = new Set([...FIELDS, "button", "link", "checkbox", "radio", "swi
 const STATES = ["disabled", "checked", "pressed", "selected", "expanded", "readonly", "required", "invalid"] as const;
 const MAX_NAME = 200;
 
-export const tidy = (value: unknown): string =>
-  typeof value === "string" || typeof value === "number" ? String(value).replaceAll(/\s+/gu, " ").trim().slice(0, MAX_NAME) : "";
+const oneLine = (value: unknown): string => (typeof value === "string" || typeof value === "number" ? String(value).replaceAll(/\s+/gu, " ").trim() : "");
+
+export const tidy = (value: unknown): string => oneLine(value).slice(0, MAX_NAME);
+
+/** What a field holds, cut like a name, with its real length when something is missing. */
+export function valueOf(value: unknown): { readonly value?: string; readonly length?: number } {
+  const whole = oneLine(value);
+  if (whole === "") return {};
+  return whole.length <= MAX_NAME ? { value: whole } : { value: whole.slice(0, MAX_NAME), length: whole.length };
+}
 
 export function describeAx(node: AxNode): Omit<Found, "node" | "frame"> {
   const role = tidy(node.role?.value);
@@ -62,10 +73,9 @@ export function describeAx(node: AxNode): Omit<Found, "node" | "frame"> {
     const value = node.properties?.find((property) => property.name === name)?.value?.value;
     return value === true || value === "true" || value === "mixed";
   });
-  const value = tidy(node.value?.value);
   const rawAddress = node.properties?.find((property) => property.name === "url")?.value?.value;
   const address = typeof rawAddress === "string" && rawAddress !== "" ? rawAddress.slice(0, 4_000) : undefined;
-  return { role: role === "StaticText" ? "text" : role, name: tidy(node.name?.value), states, ...(value === "" ? {} : { value }), ...(address === undefined ? {} : { address }) };
+  return { role: role === "StaticText" ? "text" : role, name: tidy(node.name?.value), states, ...valueOf(node.value?.value), ...(address === undefined ? {} : { address }) };
 }
 
 /** The tree in reading order, with only what can be read or used. */
@@ -122,7 +132,7 @@ export function lineOf(item: Item): string {
   return [
     `${item.ref} ${item.role}`,
     ...(item.name === "" ? [] : [JSON.stringify(item.name)]),
-    ...(item.value === undefined || item.secret === true ? [] : [`= ${JSON.stringify(item.value)}${item.value.length >= MAX_NAME ? " (cut here)" : ""}`]),
+    ...(item.value === undefined || item.secret === true ? [] : [`= ${JSON.stringify(item.value)}${item.length === undefined ? "" : ` (cut, ${item.length} characters)`}`]),
     ...(states.length === 0 ? [] : [`(${states.join(", ")})`]),
   ].join(" ");
 }

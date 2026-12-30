@@ -80,6 +80,36 @@
   margin: 0;
 }
 
+.connect-ready {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin: 0 var(--space-6) var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid color-mix(in srgb, var(--ecto) 45%, var(--line));
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--ecto) 8%, var(--surface));
+}
+
+.connect-wizard.connect-embedded .connect-ready {
+  margin: 0 0 var(--space-3);
+}
+
+.connect-ready .dot {
+  margin-top: 5px;
+  flex: none;
+}
+
+.connect-ready strong {
+  display: block;
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.connect-ready p {
+  margin: 0;
+}
+
 .connect-dialog .settings-card p {
   margin: 0;
 }

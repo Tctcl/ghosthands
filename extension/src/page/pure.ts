@@ -10,6 +10,13 @@ export function tidy(value: unknown): string {
     : "";
 }
 
+/** What a field holds, cut like a name, with its real length when something is missing. */
+export function heldValue(value: unknown): { value?: string; length?: number } {
+  const whole = clean(value);
+  if (whole === "") return {};
+  return whole.length <= MAX_VALUE ? { value: whole } : { value: whole.slice(0, MAX_VALUE), length: whole.length };
+}
+
 /** Collapses whitespace without the short cut, for short labels and names of things. */
 export function clean(value: unknown): string {
   return typeof value === "string" || typeof value === "number"

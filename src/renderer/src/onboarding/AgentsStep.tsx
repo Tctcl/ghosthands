@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { AgentsState } from "../../../shared/agents.js";
+import { AgentClients } from "../AgentClients";
 import { Icon } from "../Icons";
 import { agentStatusLabel, isUsable } from "../agentchat/chooseAgent";
 import { maskToken, type DetectedAgent } from "./setupDetection";
@@ -34,10 +35,7 @@ export function AgentsStep({ detectedAgents }: { readonly detectedAgents?: reado
   }, []);
 
   const port = state?.port ?? 47110;
-  const address = `127.0.0.1:${port}`;
-  const endpoint = `http://${address}/mcp`;
-  const usableAgent = detectedAgents?.find(isUsable);
-  const tokenLabel = usableAgent === undefined ? "Agent" : usableAgent.name;
+  const endpoint = `http://127.0.0.1:${port}/mcp`;
   const agents = detectedAgents ?? [];
 
   const copy = async (key: string, text: string): Promise<void> => {
@@ -101,7 +99,7 @@ export function AgentsStep({ detectedAgents }: { readonly detectedAgents?: reado
             <span className="setup-copy-icon">
               <GlobeIcon size={14} />
             </span>
-            <code className="setup-copy-value">{address}</code>
+            <code className="setup-copy-value">{endpoint}</code>
             <button type="button" className="btn xs" onClick={() => void copy("address", endpoint)}>
               {copied === "address" ? "Copied" : "Copy"}
             </button>
@@ -109,7 +107,7 @@ export function AgentsStep({ detectedAgents }: { readonly detectedAgents?: reado
         </div>
 
         <div className="setup-agent-field">
-          <span className="setup-field-label">Token · {tokenLabel}</span>
+          <span className="setup-field-label">Shared token</span>
           <div className="setup-copy-field">
             <span className="setup-copy-icon">
               <LockIcon size={14} />
@@ -122,8 +120,19 @@ export function AgentsStep({ detectedAgents }: { readonly detectedAgents?: reado
         </div>
 
         <p className="setup-agent-foot">
-          Each agent gets its own token. Manage tokens in Settings &rarr; Agents and permissions.
+          This is the shared token. Agents that use it choose their own names. Manage tokens in Settings &rarr; Agents
+          and permissions.
         </p>
+      </section>
+
+      <section className="setup-card setup-agent-card setup-agent-clients" aria-label="Installed agents">
+        <span className="setup-card-kicker">Installed agents</span>
+        <h2 className="setup-agent-heading">Set up an installed agent</h2>
+        <p className="setup-card-text">
+          Ghosthands can add itself to the config file of an agent installed on this PC. You see the change before it
+          is written.
+        </p>
+        <AgentClients />
       </section>
     </div>
   );

@@ -296,6 +296,58 @@ describe("macro tools for agents", () => {
     ).toBe(false);
   });
 
+  it("names the phone instead of its serial when a macro runs", async () => {
+    const { hub, agent } = setup();
+    hub.saveMacro("user", "Quick", [{ kind: "wait", ms: 10 }]);
+    const { client, server } = await connected(hub, agent);
+    try {
+      const withDevices = said(
+        await client.callTool({
+          name: "run_macro",
+          arguments: { name: "Quick", devices: [{ slot: "phone", device: "SERIAL1" }] },
+        }),
+      );
+      expect(withDevices).toContain('Ran macro "Quick" on Pixel 8 (1 of 1 steps).');
+      expect(withDevices).not.toContain("SERIAL1");
+      const single = said(await client.callTool({ name: "run_macro", arguments: { name: "Quick" } }));
+      expect(single).toContain('Ran macro "Quick" on Pixel 8 (1 of 1 steps).');
+      expect(single).not.toContain("SERIAL1");
+    } finally {
+      await client.close();
+      await server.close();
+    }
+  });
+
+  it("rejects a wrong macro step and says which kinds and fields are right", async () => {
+    const { hub, agent } = setup();
+    const { client, server } = await connected(hub, agent);
+    try {
+      const wrongKind = await client.callTool({
+        name: "save_macro",
+        arguments: { name: "Bad", steps: [{ kind: "fly" }] },
+      });
+      const wrongKindText = said(wrongKind);
+      expect(wrongKind.isError).toBe(true);
+      expect(wrongKindText).toContain("steps[0].kind");
+      expect(wrongKindText).toContain("'tap'");
+      const wrongFields = await client.callTool({
+        name: "save_macro",
+        arguments: { name: "Bad", steps: [{ kind: "tap" }] },
+      });
+      expect(said(wrongFields)).toContain("Give a target or a position.");
+    } finally {
+      await client.close();
+      await server.close();
+    }
+  });
+
+  it("records desktop actions under the app id so the activity list can show the program's name", () => {
+    const { hub, agent, events } = setup();
+    hub.noteDesktop(agent, "app-1", "click button Add", true);
+    const activity = events.filter((event) => event.kind === "activity").at(-1);
+    expect(activity?.kind === "activity" ? activity.entry.serial : undefined).toBe("app-1");
+  });
+
   it("keeps the save_macro schema with about, devices and last, and tells agents when to use last", () => {
     expect(
       saveMacroInputSchema.safeParse({

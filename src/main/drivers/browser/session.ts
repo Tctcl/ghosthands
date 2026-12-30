@@ -1627,7 +1627,7 @@ export class BrowserSession implements Session {
           this.refs.set(key, ref);
         }
         const secret = FIELDS.has(found.role) ? await this.secret(frame, key, found.node, found.name) : undefined;
-        const { value, address: foundAddress, ...rest } = found;
+        const { value, length, address: foundAddress, ...rest } = found;
         const address = foundAddress !== undefined
           ? resolveAddress(foundAddress, frame.url)
           : found.role === "link" ? await this.linkAddress(frame, found.node) : undefined;
@@ -1639,7 +1639,7 @@ export class BrowserSession implements Session {
             frameId: frame.id,
             loaderId: frame.loaderId,
             ...(secret === undefined
-              ? value === undefined ? {} : { value }
+              ? value === undefined ? {} : { value, ...(length === undefined ? {} : { length }) }
               : { secret: true, ...(value !== undefined && secret === "readable" ? { exposed: true } : {}) }),
           },
         ];

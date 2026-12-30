@@ -1055,7 +1055,7 @@ export const ALL_ACTIONS = [
     id: "save_macro",
     title: "Save a macro",
     description:
-      "Saves a macro made by the caller. Give steps, or last: {device} for what you just did there. You did something that will be needed again: save it with last.",
+      "Saves a macro made by you. You did something that will be needed again: save it with last. last: {device} keeps what you just did there. Or write the steps yourself.",
     input: saveMacroInputSchema,
     output: "{ macro: Macro }",
     permission: "control",

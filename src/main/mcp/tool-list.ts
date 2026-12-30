@@ -99,6 +99,63 @@ export function listedTools(all: boolean): Tool[] {
   return [...core, MORE_TOOLS, USE_TOOL];
 }
 
+const MACRO_DEVICES_DOC =
+  'devices?: 1 to 6 objects {id (slot such as phone or shop-tab), kind "phone" | "browser" | "desktop", scope? (such as web:example.com or desktop:notepad.exe)}; default [{id:"phone",kind:"phone"}].';
+
+const MACRO_STEPS_DOC = [
+  "target: one or more of name (visible name), role (such as button, link, textbox, listitem), text, desc, resourceId, className. Browsers and programs find things by role and name.",
+  "steps: 1 to 200 objects, each with kind and its fields. Common optional fields: on (device slot, default first), retries (0-10), timeoutMs (ms, 1-300000).",
+  "Kinds:",
+  '- tap: target or position {x,y} (0-1); how? "double" | "right" | "long"; allowPositionFallback?',
+  "- swipe: from and to {x,y} (0-1); durationMs? 300 (50-10000); target?; allowPositionFallback?",
+  "- type: text (1-2000)",
+  "- key: key one of back, home, recents, enter, backspace, delete, tab, escape, up, down, left, right, page_up, page_down, move_home, move_end, search, menu; modifiers? {alt?, ctrl?, shift?}",
+  "- wait: ms (1-60000)",
+  "- launch_app: package (such as com.example.app)",
+  "- checkpoint: text (1-500)",
+  "- voice: text (1-500)",
+  "- wait_for_element: target",
+  "- assert: target or text",
+  "- game: package, moves (1-20 of {control, direction? up|down|left|right|up_left|up_right|down_left|down_right|{x,y} (-1 to 1), holdMs? 30-30000, startMs? 0-30000})",
+  "- fill: target, text (max 2000)",
+  "- select: target, option (1-500)",
+  "- press: key (such as Enter, Escape, Ctrl+A)",
+  "- scroll: direction up|down|left|right, amount? 1 (0.1-20)",
+  "- open: what (app package, website address or program name)",
+  "- helper: do, when?",
+  "- goal: goal, doneWhen",
+  "- go_to: place",
+  "- photo: camera? back|front (default back), lens?",
+  "- macro: macro (saved macro name or id)",
+  'Example: [{"kind":"tap","target":{"role":"button","name":"Save"}},{"kind":"fill","target":{"role":"textbox","name":"Name"},"text":"Ada"},{"kind":"wait","ms":500}]',
+  "Phones only: type, key, swipe, voice, game, goal, go_to, photo, launch_app. On phones select is not available; tap the list and then the entry.",
+].join("\n");
+
+/** Compact text instead of the huge step schema, so agents can write steps without paying for it. */
+const MACRO_TOOL_DOCS: Readonly<Record<string, string>> = {
+  save_macro: [
+    "last: {device} saves what was just done on that device. last.steps is a number of latest steps to keep, or extra steps to add.",
+    "Fields: name (1-100); about? (1-300); devices?; steps? or last? (give one, not both).",
+    MACRO_DEVICES_DOC,
+    MACRO_STEPS_DOC,
+  ].join("\n"),
+  update_macro: [
+    "Fields: id (required); name?; about?; devices?; steps? (give at least one change).",
+    MACRO_DEVICES_DOC,
+    MACRO_STEPS_DOC,
+  ].join("\n"),
+  import_macro: [
+    "Fields: id (letters, digits, _ or -); name; createdBy (an agent name); schemaVersion? 1 or 2; about?; changedBy?; devices?; steps.",
+    'Example: {"id":"shop","name":"Order","createdBy":"claude-code","steps":[{"kind":"tap","target":{"role":"button","name":"Save"}}]}',
+    MACRO_DEVICES_DOC,
+    MACRO_STEPS_DOC,
+  ].join("\n"),
+  rehearsal_record: [
+    "Fields: name (1-100), steps (rescue keyboard steps).",
+    MACRO_STEPS_DOC,
+  ].join("\n"),
+};
+
 /** Answers more_tools: every other tool by name, or a few of them in full. */
 export function moreToolsText(names: readonly string[] | undefined): string {
   if (names === undefined) {
@@ -112,7 +169,9 @@ export function moreToolsText(names: readonly string[] | undefined): string {
   return names
     .map((name) => {
       const action = ACTIONS.find((item) => item.id === name);
-      return action === undefined ? `${name}: there is no such tool.` : `${name}: ${action.description}\n${JSON.stringify(schemaOf(action))}`;
+      if (action === undefined) return `${name}: there is no such tool.`;
+      const doc = MACRO_TOOL_DOCS[name];
+      return `${name}: ${action.description}\n${doc ?? JSON.stringify(schemaOf(action))}`;
     })
     .join("\n\n");
 }

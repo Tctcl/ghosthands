@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Point, Size } from "../../../shared/geometry.js";
-import { changesText, elementOf, fullText, isSecretField, lineOf, type Item, namesAround } from "../browser/snapshot.js";
+import { changesText, elementOf, fullText, isSecretField, lineOf, valueOf, type Item, namesAround } from "../browser/snapshot.js";
 import type { Action, ActionBatch, ActResult, Capabilities, Driver, Observation, ObserveRequest, Session, Step, StepResult, Target } from "../contract.js";
 import { appLabel, closedApp, parseDesktopKey, pastes } from "./apps.js";
 import { HelperLost, HelperRefused, type CheckedNode, type DesktopHelper, type DesktopNode, type DesktopWindow } from "./helper.js";
@@ -192,7 +192,7 @@ class DesktopSession implements Session {
           role,
           name: tidy(node.name),
           states: [...(node.enabled ? [] : ["disabled"]), ...marksOf(node, role), ...(node.focused ? ["focused"] : [])],
-          ...(secret ? { secret: true, ...(node.password || value === "" ? {} : { exposed: true }) } : value === "" || value === node.name ? {} : { value: tidy(value) }),
+          ...(secret ? { secret: true, ...(node.password || value === "" ? {} : { exposed: true }) } : value === "" || value === node.name ? {} : valueOf(value)),
           frameId: "",
           loaderId: "",
           node: 0,

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { ACTIONS } from "../../shared/actions/registry.js";
 import { usageText } from "../../shared/tokens.js";
 import { listedTools, moreToolsText, resultTokens } from "./tool-list.js";
 
@@ -13,6 +14,17 @@ describe("the tools agents see", () => {
     const tap = listedTools(false).find(({ name }) => name === "tap");
     expect(tap?.inputSchema.required).toEqual(expect.arrayContaining(["x", "y"]));
     expect(JSON.stringify(tap)).not.toContain("$schema");
+  });
+
+  it("keeps every more_tools answer under 5000 characters and says last saves what was just done first", () => {
+    const over = ACTIONS.filter((action) => moreToolsText([action.id]).length >= 5000).map((action) => action.id);
+    expect(over).toEqual([]);
+    const macros = moreToolsText(["save_macro", "run_macro", "list_macros", "export_macro"]);
+    expect(macros.length).toBeLessThan(5000);
+    const save = moreToolsText(["save_macro"]);
+    expect(save).toMatch(/^save_macro: Saves a macro made by you\. You did something that will be needed again: save it with last\./);
+    expect(save).toContain("Example:");
+    expect(save).toContain("Kinds:");
   });
 
   it("estimates text and pictures", () => {

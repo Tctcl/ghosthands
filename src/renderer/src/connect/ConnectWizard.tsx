@@ -20,7 +20,8 @@ import {
   type QrPairResult,
   type UsbDetectResult,
 } from "../../../shared/connect.js";
-import { connectionKind, displayName, isReady, type Device } from "../../../shared/devices.js";
+import { connectionKind, displayName, isReady } from "../../../shared/devices.js";
+import { connectedPhoneNotice } from "../onboarding/setupDetection";
 import { findWifiServiceForSerial, type WifiDevice } from "../../../shared/wifi.js";
 import { generateQrCredentials } from "./credentials.js";
 import { encodeQr, qrSvgPath } from "./qr.js";
@@ -309,6 +310,7 @@ export function ConnectWizard({
   }, [onClose, embedded]);
 
   const devices = devicesResult?.ok === true ? devicesResult.devices : [];
+  const readyNotice = connectedPhoneNotice(devices);
   const platform =
     adbInfo?.platform ?? (/Windows/i.test(navigator.userAgent) ? "win32" : /Mac/i.test(navigator.userAgent) ? "darwin" : "linux");
   const usbAdbDevices = devices.filter((device) => connectionKind(device) === "usb");
@@ -320,7 +322,6 @@ export function ConnectWizard({
       : usbAdbDevices.length > 0
         ? "offline"
         : "none";
-  const wiredDevice: Device | undefined = usbAdbDevices.find(isReady) ?? usbAdbDevices[0];
   const guide = brandGuide(brand);
   const currentIndex = WIRED_STATES.findIndex((state) => state.id === wiredState);
 
@@ -331,8 +332,8 @@ export function ConnectWizard({
     wiredMessage = "Look at the phone and tap Allow USB debugging. Choose Always allow from this computer. This panel moves on by itself.";
   } else if (wiredState === "offline") {
     wiredMessage = "The phone is listed but isn't answering. Re-plug the USB cable, turn USB debugging off and on, and try another USB port.";
-  } else if (wiredState === "ready") {
-    wiredMessage = `Ready. ${wiredDevice === undefined ? "The phone" : displayName(wiredDevice)} is connected. Close this window and open its screen in Ghosthands.`;
+  } else if (readyNotice !== undefined) {
+    wiredMessage = `${readyNotice.sentence} ${readyNotice.detail}`;
   } else if (usbDevices.length > 0) {
     wiredMessage = "The phone is plugged in. Unlock it and finish the steps on the phone; this panel moves on by itself when adb sees it.";
   } else {
@@ -537,6 +538,16 @@ export function ConnectWizard({
           </header>
         )}
 
+        {readyNotice !== undefined && (
+          <div className="connect-ready" role="status">
+            <span className="dot ready" aria-hidden="true" />
+            <div>
+              <strong>{readyNotice.sentence}</strong>
+              <p className="small muted">{readyNotice.detail}</p>
+            </div>
+          </div>
+        )}
+
         <div className="connect-tabs" role="tablist" aria-label="Connection type">
           {TABS.map((id) => (
             <button
@@ -632,7 +643,7 @@ export function ConnectWizard({
                         <span className="connect-state-mark">
                           {index < currentIndex ? <CheckMark /> : index + 1}
                         </span>
-                        {state.label}
+                        {state.id === "none" && readyNotice !== undefined ? "No USB phone" : state.label}
                       </li>
                     ))}
                   </ol>

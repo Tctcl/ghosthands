@@ -115,6 +115,8 @@ export const pageNodeSchema = z
     name: z.string().max(2_000),
     /** Never sent for a secret field. */
     value: z.string().max(2_000).optional(),
+    /** How long the value really is, when it was cut. Never for a secret field. Older extensions leave it out. */
+    length: z.number().int().nonnegative().optional(),
     secret: z.boolean().optional(),
     /** A secret field that shows what is in it, so no picture may be taken. */
     exposed: z.boolean().optional(),

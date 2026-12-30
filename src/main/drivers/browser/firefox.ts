@@ -9,7 +9,7 @@ import { KEY_NAMES, parseKey } from "./keys.js";
 import { ADDRESS_MS, Early, missingText, NAMED_MS, pickNamed, severalText, STAYED } from "./named.js";
 import { ConnectionLost } from "./pipe.js";
 import { failedPage, pageFromExtraction, parseExtracted, readNeedsRetry } from "./read.js";
-import { changesText, elementOf, FIELDS, fullText, isSecretField, lineOf, type Item, namesAround } from "./snapshot.js";
+import { changesText, elementOf, FIELDS, fullText, isSecretField, lineOf, valueOf, type Item, namesAround } from "./snapshot.js";
 
 /** How long a page may take to come. */
 const LOAD_MS = 10_000;
@@ -357,7 +357,7 @@ export class FirefoxSession implements Session {
       role,
       name,
       states,
-      ...(secret ? { secret: true, ...(value === "" && node.exposed !== true ? {} : { exposed: true }) } : value === "" ? {} : { value }),
+      ...(secret ? { secret: true, ...(value === "" && node.exposed !== true ? {} : { exposed: true }) } : { ...valueOf(value), ...(node.length === undefined ? {} : { length: node.length }) }),
       ...(node.address === undefined ? {} : { address: node.address }),
       frameId: "",
       loaderId: document,
