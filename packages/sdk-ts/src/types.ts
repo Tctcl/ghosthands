@@ -722,8 +722,48 @@ export interface AdapterReading {
     readonly from: AdapterValue;
     readonly to: AdapterValue;
   }[];
+  /** Timing of the rules running on this screen, in milliseconds. */
+  readonly rules?: AdapterRuleTiming;
   /** More to read, such as a whole chess board from a built-in helper. */
   readonly text?: string;
+}
+
+export interface AdapterRuleTiming {
+  readonly count: number;
+  readonly medianMs: number;
+  readonly slowestMs: number;
+  readonly waitingMs: number;
+  readonly readingMs: number;
+  readonly decidingMs: number;
+  readonly sendingMs: number;
+  readonly lastRun?: boolean;
+}
+
+export interface AdapterReplayMoment {
+  readonly moment: number;
+  readonly package: string;
+  readonly screen: string;
+  readonly followedBy?: string;
+  readonly live?: boolean;
+  readonly secondsAgo: number;
+  readonly seconds: number;
+  readonly looks: number;
+}
+
+export interface AdapterReplayAction {
+  readonly secondsAgo: number;
+  readonly do: string;
+  readonly rule: string;
+  readonly screen: string;
+}
+
+export interface AdapterReplayResult {
+  readonly moment: number;
+  readonly moments: readonly AdapterReplayMoment[];
+  readonly seconds: number;
+  readonly looks: number;
+  readonly would: readonly AdapterReplayAction[];
+  readonly did: readonly AdapterReplayAction[];
 }
 
 export interface GoToRequest {
@@ -908,7 +948,7 @@ export interface SetRulesRequest {
   readonly serial?: string;
   readonly display?: string;
   readonly on: boolean;
-  readonly rules?: readonly { readonly when: string; readonly do: string; readonly atMostEveryMs?: number }[];
+  readonly rules?: readonly { readonly when: string; readonly do: string; readonly atMostEveryMs?: number; readonly wait?: boolean }[];
   readonly seconds?: number;
 }
 
@@ -916,6 +956,23 @@ export interface SetRulesResponse {
   readonly on: boolean;
   readonly rules: readonly string[];
   readonly until?: string;
+}
+
+export interface RulesReplayRequest {
+  readonly serial?: string;
+  readonly display?: string;
+  readonly package?: string;
+  readonly rules?: readonly { readonly when: string; readonly do: string; readonly atMostEveryMs?: number; readonly wait?: boolean }[];
+  readonly moment?: number;
+}
+
+export interface RulesReplayResponse {
+  readonly moment: number;
+  readonly moments: readonly AdapterReplayMoment[];
+  readonly seconds: number;
+  readonly looks: number;
+  readonly would: readonly AdapterReplayAction[];
+  readonly did: readonly AdapterReplayAction[];
 }
 
 export interface PlayGameRequest {

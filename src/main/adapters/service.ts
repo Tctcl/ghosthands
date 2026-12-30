@@ -1,19 +1,78 @@
 import { parseExpression, type AdapterValue } from "../../shared/adapters/expression.js";
 import { learnShapes, pictureCells, sameLook, type Crop } from "../../shared/adapters/readers.js";
 import { cropSize, fillIn, parseCall, type ActionCall, type Adapter, type AdapterElement, type AdapterRule, type AdapterStep, type Area } from "../../shared/adapters/schema.js";
-import type { AdapterMoveResult, AdapterReading, AdapterSummary, AdapterWatch } from "../../shared/adapters/state.js";
+import type { AdapterMoveResult, AdapterReading, AdapterReplayMoment, AdapterReplayResult, AdapterRuleTiming, AdapterSummary, AdapterWatch } from "../../shared/adapters/state.js";
 import type { Size } from "../../shared/geometry.js";
 import { elementPlace, findElement, type ScreenElements } from "./elements.js";
+import {
+  EFFECT_MS,
+  EXPECT_MS,
+  MAX_MOMENTS,
+  RuleHistory,
+  keepMoments,
+  momentFromHistory,
+  replayRules,
+  secondsAgo,
+  type RuleMoment,
+} from "./replay.js";
 import type { AdapterStore } from "./store.js";
-import { AdapterWatcher, SETTLED_LOOKS, holds, readCondition, scopeOf, type AdapterChange, type LookArea } from "./watcher.js";
+import { AdapterWatcher, SETTLED_LOOKS, holds, readCondition, scopeOf, type AdapterChange, type AdapterSample, type LookArea } from "./watcher.js";
 
 /** Enough examples of one digit or picture to know it again. More would only slow reading down. */
 const MAX_EXAMPLES = 8;
-const EXPECT_MS = 2000;
-/** After an action without its own check, watch this long for what it changed. */
-const EFFECT_MS = 500;
 /** A routine in a normal app waits this long for the next element to appear. */
 const APPEAR_MS = 4000;
+/** Only the newest timings of one run are kept. */
+const MAX_TIMINGS = 1000;
+
+interface RuleRun {
+  readonly stats: RuleTiming[];
+  readonly package: string;
+  readonly displayKey: string;
+  readonly canAct: (screen: string | undefined) => boolean;
+  history: RuleHistory;
+  screen: string | undefined;
+}
+
+interface RuleTiming {
+  readonly waitingMs: number;
+  readonly readingMs: number;
+  readonly decidingMs: number;
+  readonly sendingMs: number;
+}
+
+interface PerformTiming {
+  readonly frameAt: number;
+  readonly lookStartedAt: number;
+  readonly sampleAt: number;
+  readonly chosenAt: number;
+  readonly record: (timing: RuleTiming) => void;
+}
+
+function medianOf(values: readonly number[]): number {
+  if (values.length === 0) return 0;
+  const sorted = [...values].toSorted((a, b) => a - b);
+  const middle = Math.floor(sorted.length / 2);
+  const value =
+    sorted.length % 2 === 0
+      ? ((sorted[middle - 1] ?? 0) + (sorted[middle] ?? 0)) / 2
+      : (sorted[middle] ?? 0);
+  return Math.round(value);
+}
+
+function summarizeTimings(timings: readonly RuleTiming[], lastRun = false): AdapterRuleTiming {
+  const totals = timings.map((timing) => timing.waitingMs + timing.readingMs + timing.decidingMs + timing.sendingMs);
+  return {
+    count: timings.length,
+    medianMs: medianOf(totals),
+    slowestMs: timings.length === 0 ? 0 : Math.round(Math.max(...totals)),
+    waitingMs: medianOf(timings.map((timing) => timing.waitingMs)),
+    readingMs: medianOf(timings.map((timing) => timing.readingMs)),
+    decidingMs: medianOf(timings.map((timing) => timing.decidingMs)),
+    sendingMs: medianOf(timings.map((timing) => timing.sendingMs)),
+    ...(lastRun ? { lastRun: true } : {}),
+  };
+}
 
 export interface AdapterHost {
   readonly store: AdapterStore;
@@ -26,6 +85,8 @@ export interface AdapterHost {
   /** The line of text in a box. */
   text?(crop: Crop): Promise<{ readonly text: string; readonly certainty: number } | undefined>;
   elements(serial: string, display: string): Promise<ScreenElements | undefined>;
+  /** Calls the listener with each new frame's arrival time while watching. */
+  frames?: ((serial: string, display: string, listener: (at: number) => void) => () => void) | undefined;
   /** Draws the watched boxes, or takes them away when there are none. */
   show(watch: AdapterWatch): void;
 }
@@ -102,8 +163,18 @@ export function describeChanges(changes: readonly AdapterChange[]): string[] {
 
 export class AdapterService {
   private readonly watchers = new Map<string, AdapterWatcher>();
+  /** Rules that are running now, by watcher. */
+  private readonly ruleRuns = new Map<AdapterWatcher, RuleRun>();
+  /** Timing of the last finished run, until the next run starts. */
+  private readonly lastRuns = new Map<AdapterWatcher, RuleTiming[]>();
+  /** Kept moments for each phone display, newest first. */
+  private readonly ruleMoments = new Map<string, RuleMoment[]>();
 
   constructor(private readonly host: AdapterHost) {}
+
+  private displayKey(serial: string, display: string): string {
+    return `${serial}\u0000${display}`;
+  }
 
   list(): AdapterSummary[] {
     return this.host.store.list().map(summarizeAdapter);
@@ -288,46 +359,216 @@ export class AdapterService {
     },
   ): Promise<{ readonly adapter: Adapter; readonly stop: () => void }> {
     const adapter = await this.find(serial, display);
-    const active = (rules ?? adapter.rules).map((rule) => ({
+    const active = (rules ?? adapter.rules).map((rule, index) => ({
       rule,
+      index,
       call: parseCall(adapter, rule.do),
       when: readCondition(adapter, rule.when),
       last: -Infinity,
     }));
     if (active.length === 0) throw new Error(`${adapter.name} has no rules. Give some with rules.`);
     const watcher = this.watcher(serial, display, adapter);
+    const displayKey = this.displayKey(serial, display);
+    const screensWithRules = new Set(active.flatMap(({ call }) => [...call.screens]));
+    const run: RuleRun = {
+      stats: [],
+      package: adapter.package,
+      displayKey,
+      canAct: (screen) => screen !== undefined && screensWithRules.has(screen),
+      history: new RuleHistory(),
+      screen: undefined,
+    };
+    this.ruleRuns.set(watcher, run);
+    this.lastRuns.delete(watcher);
     let busy = false;
     let stopped = false;
+    let stopFailure: (() => void) | undefined;
     const stop = (): void => {
       if (stopped) return;
       stopped = true;
+      stopFailure?.();
+      const current = this.ruleRuns.get(watcher);
+      if (current === run) {
+        this.sealRun(run, run.screen);
+        this.ruleRuns.delete(watcher);
+        this.lastRuns.set(watcher, run.stats.slice(-MAX_TIMINGS));
+      }
       release();
       on.ended();
     };
-    const release = watcher.use((state) => {
-      if (stopped) return;
-      if (on.ends()) {
-        stop();
-        return;
-      }
-      if (busy || state.stop || state.screen === undefined) return;
-      const now = this.host.now();
-      const next = active.find(
-        ({ rule, call, when, last }) =>
-          now - last >= rule.atMostEveryMs &&
-          this.blocked(watcher, call) === undefined &&
-          holds(when, scopeOf(watcher.adapter, state)),
-      );
-      if (next === undefined) return;
-      busy = true;
-      next.last = now;
-      this.perform(watcher, next.call, hands, { serial, display })
-        .then(on.acted, () => undefined)
-        .finally(() => {
-          busy = false;
-        });
+    stopFailure = watcher.onFailure(() => {
+      if (!stopped) stop();
     });
+    const release = watcher.use(
+      (state, sample) => {
+        if (stopped) return;
+        if (sample !== undefined) this.observeScreen(run, sample);
+        if (on.ends()) {
+          stop();
+          return;
+        }
+        if (state.stop) {
+          stop();
+          return;
+        }
+        if (busy || state.screen === undefined) return;
+        const now = this.host.now();
+        const next = active.find(
+          ({ rule, call, when, last }) =>
+            now - last >= rule.atMostEveryMs &&
+            this.blocked(watcher, call) === undefined &&
+            holds(when, scopeOf(watcher.adapter, state)),
+        );
+        if (next === undefined) return;
+        busy = true;
+        next.last = now;
+        const sampleAt = sample?.at ?? now;
+        const lookStartedAt = sample?.lookStartedAt ?? sampleAt;
+        const frameAt = sample?.frameAt ?? lookStartedAt;
+        run.history.rememberAction({
+          at: now,
+          ruleIndex: next.index,
+          when: next.rule.when,
+          do: next.call.shown,
+          screen: state.screen,
+        });
+        this.perform(watcher, next.call, hands, { serial, display }, {
+          waitForEffect: next.rule.wait !== false,
+          timing: {
+            frameAt,
+            lookStartedAt,
+            sampleAt,
+            chosenAt: now,
+            record: (timing) => {
+              run.stats.push(timing);
+              if (run.stats.length > MAX_TIMINGS) run.stats.shift();
+            },
+          },
+        })
+          .then(on.acted, () => undefined)
+          .finally(() => {
+            busy = false;
+          });
+      },
+      { rules: true },
+    );
     return { adapter, stop };
+  }
+
+  /** Keeps only the looks on a screen where the rules can act, sealing the seconds before each change. */
+  private observeScreen(run: RuleRun, sample: AdapterSample): void {
+    const screen = sample.screen;
+    const actable = screen !== undefined && !sample.stop && run.canAct(screen);
+    if (actable) {
+      if (run.screen !== undefined && run.screen !== screen) {
+        this.sealRun(run, screen);
+        run.history = new RuleHistory();
+      }
+      run.screen = screen;
+      run.history.rememberSample(sample);
+      return;
+    }
+    if (run.screen === undefined) return;
+    this.sealRun(run, screen);
+    run.history = new RuleHistory();
+    run.screen = undefined;
+  }
+
+  private sealRun(run: RuleRun, followedBy: string | undefined): void {
+    if (run.screen === undefined) return;
+    const moment = momentFromHistory(run.history, run.package, run.screen, followedBy);
+    if (moment === undefined) return;
+    this.ruleMoments.set(run.displayKey, keepMoments([moment, ...(this.ruleMoments.get(run.displayKey) ?? [])], this.host.now()));
+  }
+
+  private momentsFor(
+    serial: string,
+    display: string,
+    packageName: string | undefined,
+    now: number,
+  ): readonly { readonly moment: RuleMoment; readonly live: boolean }[] {
+    const key = this.displayKey(serial, display);
+    const sealed = keepMoments(this.ruleMoments.get(key) ?? [], now);
+    this.ruleMoments.set(key, sealed);
+    const active: { readonly moment: RuleMoment; readonly live: boolean }[] = [];
+    for (const run of this.ruleRuns.values()) {
+      if (run.displayKey !== key) continue;
+      if (packageName !== undefined && run.package !== packageName) continue;
+      if (run.screen === undefined) continue;
+      const moment = momentFromHistory(run.history, run.package, run.screen, undefined);
+      if (moment !== undefined) active.push({ moment, live: true });
+    }
+    const combined = [
+      ...active,
+      ...sealed
+        .filter((entry) => packageName === undefined || entry.package === packageName)
+        .map((moment) => ({ moment, live: false })),
+    ].toSorted((a, b) => b.moment.endAt - a.moment.endAt);
+    return combined.slice(0, MAX_MOMENTS);
+  }
+
+  /** Forgets kept moments, for one phone or all, when agents lose access. */
+  forgetMoments(serial?: string, display?: string): void {
+    for (const key of this.ruleMoments.keys()) {
+      const [entrySerial, entryDisplay] = key.split("\u0000");
+      if (serial !== undefined && entrySerial !== serial) continue;
+      if (display !== undefined && entryDisplay !== display) continue;
+      this.ruleMoments.delete(key);
+    }
+    for (const run of this.ruleRuns.values()) {
+      if (serial !== undefined) {
+        const [entrySerial] = run.displayKey.split("\u0000");
+        if (entrySerial !== serial) continue;
+      }
+      if (display !== undefined) {
+        const [, entryDisplay] = run.displayKey.split("\u0000");
+        if (entryDisplay !== display) continue;
+      }
+      run.history = new RuleHistory();
+      run.screen = undefined;
+    }
+  }
+
+  /** Replays rules against one kept moment of the last five seconds, without touching the phone. */
+  replay(
+    serial: string,
+    display: string,
+    packageName: string | undefined,
+    rules: readonly AdapterRule[] | undefined,
+    now: number,
+    momentNumber = 1,
+  ): AdapterReplayResult {
+    const moments = this.momentsFor(serial, display, packageName, now);
+    if (moments.length === 0) {
+      return { moment: 1, moments: [], seconds: 0, looks: 0, would: [], did: [] };
+    }
+    const chosen = moments[momentNumber - 1];
+    if (chosen === undefined) {
+      throw new Error(
+        `There ${moments.length === 1 ? "is 1 moment" : `are ${moments.length} moments`}. Pass moment from 1 to ${moments.length}.`,
+      );
+    }
+    const adapter = this.host.store.get(chosen.moment.package);
+    if (adapter === undefined) throw new Error(`There is no adapter for ${chosen.moment.package} any more.`);
+    const activeRules = rules ?? adapter.rules;
+    if (activeRules.length === 0) throw new Error(`${adapter.name} has no rules. Give some with rules.`);
+    const info: AdapterReplayMoment[] = moments.map(({ moment, live }, index) => ({
+      moment: index + 1,
+      package: moment.package,
+      screen: moment.screen,
+      followedBy: moment.followedBy,
+      ...(live ? { live: true } : {}),
+      secondsAgo: secondsAgo(now, moment.endAt),
+      seconds: moment.seconds,
+      looks: moment.looks,
+    }));
+    const snapshot = {
+      samples: chosen.moment.samples,
+      actions: chosen.moment.actions,
+      seconds: chosen.moment.seconds,
+      looks: chosen.moment.looks,
+    };
+    return replayRules(adapter, activeRules, snapshot, now, { moment: momentNumber, moments: info });
   }
 
   /** Why an action can't happen right now, or undefined when it can. */
@@ -350,11 +591,16 @@ export class AdapterService {
     call: ActionCall,
     hands: AdapterHands,
     where: { readonly serial: string; readonly display: string },
+    options?: { readonly waitForEffect?: boolean; readonly timing?: PerformTiming },
   ): Promise<AdapterMoveResult> {
     const { adapter } = watcher;
     const text = call.shown;
     const started = this.host.now();
     const label = `${adapter.name}: ${text}`;
+    let sentAt: number | undefined;
+    const markSent = (): void => {
+      sentAt ??= this.host.now();
+    };
     const place = (at: string | readonly [number, number]): readonly [number, number] => {
       if (typeof at !== "string") return at;
       const name = at.startsWith("$") ? call.params[at.slice(1)] : at;
@@ -370,13 +616,24 @@ export class AdapterService {
           typeof target === "object" && "element" in target
             ? await this.waitForElement(where, target.element, call.params, () => hands.check())
             : place(target);
+        markSent();
         await hands.tap(spot, label);
-      } else if ("type" in one) await hands.type(fillIn(one.type, call.params), label);
-      else if ("key" in one) await hands.key(one.key, label);
-      else if ("goTo" in one) await hands.goTo(fillIn(one.goTo, call.params));
-      else if ("hold" in one) await hands.hold(place(one.hold), one.ms, label);
-      else if ("swipe" in one) await hands.swipe(place(one.swipe.from), place(one.swipe.to), one.swipe.ms, label);
-      else await this.host.sleep(one.wait);
+      } else if ("type" in one) {
+        markSent();
+        await hands.type(fillIn(one.type, call.params), label);
+      } else if ("key" in one) {
+        markSent();
+        await hands.key(one.key, label);
+      } else if ("goTo" in one) {
+        markSent();
+        await hands.goTo(fillIn(one.goTo, call.params));
+      } else if ("hold" in one) {
+        markSent();
+        await hands.hold(place(one.hold), one.ms, label);
+      } else if ("swipe" in one) {
+        markSent();
+        await hands.swipe(place(one.swipe.from), place(one.swipe.to), one.swipe.ms, label);
+      } else await this.host.sleep(one.wait);
     };
     const problem = await hands.exclusive(async () => {
       // The screen may have changed while another touch finished.
@@ -395,13 +652,26 @@ export class AdapterService {
       }
       return undefined;
     });
+    if (options?.timing !== undefined) {
+      const now = this.host.now();
+      const endAt = sentAt ?? now;
+      const timing = options.timing;
+      timing.record({
+        waitingMs: Math.max(0, timing.lookStartedAt - timing.frameAt),
+        readingMs: Math.max(0, timing.sampleAt - timing.lookStartedAt),
+        decidingMs: Math.max(0, timing.chosenAt - timing.sampleAt),
+        sendingMs: Math.max(0, endAt - timing.chosenAt),
+      });
+    }
     if (problem !== undefined) return { do: text, ok: false, problem, changed: [] };
     const expect = call.screens.map((screen) => adapter.screens[screen]?.actions[call.action]?.expect).find((e) => e !== undefined);
     let ok = true;
-    if (expect === undefined) await watcher.until(() => false, EFFECT_MS, () => hands.check());
-    else {
-      const expression = parseExpression(expect);
-      ok = await watcher.until((state) => holds(expression, scopeOf(adapter, state, call.params)), EXPECT_MS, () => hands.check());
+    if (options?.waitForEffect !== false) {
+      if (expect === undefined) await watcher.until(() => false, EFFECT_MS, () => hands.check());
+      else {
+        const expression = parseExpression(expect);
+        ok = await watcher.until((state) => holds(expression, scopeOf(adapter, state, call.params)), EXPECT_MS, () => hands.check());
+      }
     }
     return {
       do: text,
@@ -433,6 +703,14 @@ export class AdapterService {
     const { screen, stop, values } = watcher.state();
     const definition = screen === undefined ? undefined : watcher.adapter.screens[screen];
     const now = this.host.now();
+    const run = this.ruleRuns.get(watcher);
+    const last = this.lastRuns.get(watcher);
+    const timing =
+      run !== undefined
+        ? summarizeTimings(run.stats)
+        : last !== undefined
+          ? summarizeTimings(last, true)
+          : undefined;
     return {
       package: watcher.adapter.package,
       screen,
@@ -445,6 +723,7 @@ export class AdapterService {
         from: from ?? null,
         to: to ?? null,
       })),
+      ...(timing === undefined ? {} : { rules: timing }),
     };
   }
 
@@ -467,6 +746,7 @@ export class AdapterService {
       existing.adapter = adapter;
       return existing;
     }
+    const frames = this.host.frames;
     const watcher: AdapterWatcher = new AdapterWatcher(
       adapter,
       {
@@ -478,6 +758,7 @@ export class AdapterService {
           return this.host.text(crop);
         },
         elements: () => this.host.elements(serial, display),
+        ...(frames === undefined ? {} : { onFrame: (listener: (at: number) => void) => frames(serial, display, listener) }),
       },
       this.host.now,
       this.host.sleep,

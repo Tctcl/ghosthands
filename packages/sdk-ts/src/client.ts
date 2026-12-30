@@ -90,6 +90,8 @@ import type {
   SaveKnowledgeResponse,
   SetRulesRequest,
   SetRulesResponse,
+  RulesReplayRequest,
+  RulesReplayResponse,
   TeachAdapterRequest,
   TeachAdapterResponse,
   WaitStateRequest,
@@ -426,6 +428,10 @@ export class Ghosthands {
 
   setRules(request: SetRulesRequest): Promise<SetRulesResponse> {
     return this.postJson<SetRulesResponse>("/api/v1/set-rules", request);
+  }
+
+  rulesReplay(request: RulesReplayRequest = {}): Promise<RulesReplayResponse> {
+    return this.postJson<RulesReplayResponse>("/api/v1/rules-replay", request);
   }
 
   playGame(request: PlayGameRequest): Promise<PlayGameResponse> {

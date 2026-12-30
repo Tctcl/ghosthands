@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { evaluate, parseExpression, type AdapterValue } from "./expression.js";
 import { learnShapes, pictureCells, readBar, readColor, readPicture, readShapes, sameCrop, textValue, type Crop, sameLook } from "./readers.js";
+import { ADAPTER_GUIDE, RUNNER_EXAMPLE } from "./guide.js";
 import { adapterSchema, cropSize, parseCall } from "./schema.js";
+import { describeRuleTiming } from "./state.js";
 
 const values: Record<string, AdapterValue | undefined> = { elixir: 5, card1: "giant", tower: undefined, ready: true };
 const scope = {
@@ -191,6 +193,90 @@ describe("adapters", () => {
   it("asks for text boxes at one height, whatever the video size", () => {
     const area = [0.1, 0.1, 0.2, 0.02] as [number, number, number, number];
     expect(cropSize("shapes", area, { width: 1080, height: 2340 })).toEqual(cropSize("shapes", area, { width: 540, height: 1170 }));
+  });
+
+  it("accepts fast, looks 1 on colours and pictures, and wait false down to 50 ms", () => {
+    const parsed = adapterSchema.parse({
+      ...ADAPTER,
+      fast: true,
+      screens: {
+        fight: {
+          ...ADAPTER.screens.fight,
+          values: {
+            ...ADAPTER.screens.fight.values,
+            ready: { read: "color", area: [0, 0, 0.1, 0.1], color: [1, 2, 3], looks: 1 },
+            card: { read: "picture", area: [0, 0, 0.1, 0.1], set: "cards", looks: 1 },
+            plain: { read: "color", area: [0, 0, 0.1, 0.1], color: [1, 2, 3] },
+          },
+        },
+      },
+      rules: [{ when: "elixir == 10", do: "play card1 left", atMostEveryMs: 50, wait: false }],
+    });
+    expect(parsed.fast).toBe(true);
+    expect(parsed.rules[0]?.wait).toBe(false);
+    const fight = parsed.screens["fight"];
+    if (fight === undefined) throw new Error("fight screen missing");
+    const ready = fight.values["ready"];
+    const card = fight.values["card"];
+    const plain = fight.values["plain"];
+    expect(ready?.read === "color" ? ready.looks : undefined).toBe(1);
+    expect(card?.read === "picture" ? card.looks : undefined).toBe(1);
+    expect(plain?.read === "color" ? plain.looks : undefined).toBe(2);
+    expect(adapterSchema.parse(ADAPTER).fast).toBe(false);
+    expect(adapterSchema.parse(ADAPTER).rules[0]?.wait).toBe(true);
+    expect(() => adapterSchema.parse({ ...ADAPTER, rules: [{ when: "elixir == 10", do: "play card1 left", atMostEveryMs: 50 }] })).toThrow(
+      /at least 200 unless wait is false/,
+    );
+    expect(() => adapterSchema.parse({ ...ADAPTER, rules: [{ when: "elixir == 10", do: "play card1 left", atMostEveryMs: 49, wait: false }] })).toThrow(
+      /atMostEveryMs|50/,
+    );
+    expect(() =>
+      adapterSchema.parse({
+        ...ADAPTER,
+        screens: { fight: { ...ADAPTER.screens.fight, values: { bad: { read: "bar", area: [0, 0, 0.1, 0.1], color: [1, 2, 3], looks: 1 } } } },
+      }),
+    ).toThrow(/looks|Unrecognized/);
+  });
+
+  it("says the middle and slowest time of running rules in one short line", () => {
+    const line = describeRuleTiming({
+      count: 3,
+      medianMs: 42,
+      slowestMs: 71,
+      waitingMs: 5,
+      readingMs: 12,
+      decidingMs: 2,
+      sendingMs: 23,
+    });
+    expect(line).toBe("Rules: median 42 ms (wait 5, read 12, decide 2, send 23), slowest 71 ms");
+    expect(describeRuleTiming({ count: 0, medianMs: 0, slowestMs: 0, waitingMs: 0, readingMs: 0, decidingMs: 0, sendingMs: 0 })).toBe(
+      "Rules: no action yet.",
+    );
+    expect(
+      describeRuleTiming({
+        count: 1,
+        medianMs: 42,
+        slowestMs: 42,
+        waitingMs: 5,
+        readingMs: 12,
+        decidingMs: 2,
+        sendingMs: 23,
+        lastRun: true,
+      }),
+    ).toBe("Last run: median 42 ms (wait 5, read 12, decide 2, send 23), slowest 42 ms");
+  });
+
+  it("has a valid three-lane runner game as its example", () => {
+    const runner = adapterSchema.parse(JSON.parse(RUNNER_EXAMPLE));
+    expect(runner.fast).toBe(true);
+    expect(Object.keys(runner.screens["run"]?.values ?? {})).toEqual(["laneLeft", "laneCenter", "laneRight"]);
+    expect(Object.keys(runner.screens["run"]?.actions ?? {})).toEqual(["left", "right", "jump"]);
+    expect(runner.rules.map((rule) => rule.do)).toContain("jump");
+    expect(runner.rules.map((rule) => rule.do)).toContain("left");
+    expect(runner.rules.map((rule) => rule.do)).toContain("right");
+    expect(runner.rules.every((rule) => rule.wait === false)).toBe(true);
+    expect(ADAPTER_GUIDE).toContain(RUNNER_EXAMPLE);
+    expect(ADAPTER_GUIDE).toContain("rules_replay");
   });
 });
 

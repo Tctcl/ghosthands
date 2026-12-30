@@ -3475,9 +3475,12 @@ paths:
                       atMostEveryMs:
                         default: 1000
                         type: integer
-                        minimum: 200
+                        minimum: 50
                         maximum: 600000
-                    required: [when, do, atMostEveryMs]
+                      wait:
+                        default: true
+                        type: boolean
+                    required: [when, do, atMostEveryMs, wait]
                     additionalProperties: false
                 seconds:
                   default: 120
@@ -3494,6 +3497,94 @@ paths:
               schema:
                 type: object
                 description: "{ on: boolean, rules: string[], until?: string }"
+        '400':
+          "$ref": "#/components/responses/BadRequest"
+        '401':
+          "$ref": "#/components/responses/Unauthorized"
+        '403':
+          "$ref": "#/components/responses/Forbidden"
+        '409':
+          "$ref": "#/components/responses/Conflict"
+        '500':
+          "$ref": "#/components/responses/ServerError"
+  /api/v1/rules-replay:
+    post:
+      operationId: rulesReplay
+      summary: "Replay changed rules"
+      description: "Runs rules against the last 5 seconds in memory that Ghosthands kept while rules ran, and says what they would have done and when. It never touches the phone, keeps nothing on disk, and skips screens marked stop. Pass rules to try changed ones; without them it uses the adapter's current rules. moment picks a kept moment, 1 is the newest; the result lists the moments, how long ago and which screen followed each. Turn rules on for a few seconds first so there is history."
+      tags: [view]
+      parameters:
+        - "$ref": "#/components/parameters/AgentHeader"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: object
+              properties:
+                serial:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                  pattern: "^[A-Za-z0-9._:-]+$"
+                device:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                  pattern: "^[A-Za-z0-9._:-]+$"
+                display:
+                  type: string
+                  minLength: 1
+                  maxLength: 64
+                  pattern: "^[A-Za-z0-9._:-]+$"
+                room:
+                  type: string
+                  minLength: 1
+                  maxLength: 64
+                  pattern: "^[A-Za-z0-9._:-]+$"
+                package:
+                  type: string
+                  pattern: "^[A-Za-z][\\w]*(\\.[A-Za-z][\\w]*)+$"
+                rules:
+                  minItems: 1
+                  maxItems: 30
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      when:
+                        type: string
+                        minLength: 1
+                        maxLength: 300
+                      do:
+                        type: string
+                        minLength: 1
+                        maxLength: 200
+                      atMostEveryMs:
+                        default: 1000
+                        type: integer
+                        minimum: 50
+                        maximum: 600000
+                      wait:
+                        default: true
+                        type: boolean
+                    required: [when, do, atMostEveryMs, wait]
+                    additionalProperties: false
+                moment:
+                  default: 1
+                  type: integer
+                  minimum: 1
+                  maximum: 9007199254740991
+              required: [moment]
+              additionalProperties: false
+      responses:
+        '200':
+          description: "{ moment: number, moments: AdapterReplayMoment[], would: AdapterReplayAction[], did: AdapterReplayAction[], looks: number, seconds: number }"
+          content:
+            "application/json":
+              schema:
+                type: object
+                description: "{ moment: number, moments: AdapterReplayMoment[], would: AdapterReplayAction[], did: AdapterReplayAction[], looks: number, seconds: number }"
         '400':
           "$ref": "#/components/responses/BadRequest"
         '401':

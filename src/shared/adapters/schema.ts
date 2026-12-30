@@ -64,8 +64,25 @@ const readerSchema = z.discriminatedUnion("read", [
       range: z.tuple([z.number(), z.number()]).optional(),
     })
     .strict(),
-  z.object({ read: z.literal("picture"), area: areaSchema, set: adapterNameSchema }).strict(),
-  z.object({ read: z.literal("color"), area: areaSchema, color: rgb, tolerance }).strict(),
+  z
+    .object({
+      read: z.literal("picture"),
+      area: areaSchema,
+      set: adapterNameSchema,
+      /** How many equal readings a value needs while rules run. */
+      looks: z.union([z.literal(1), z.literal(2)]).default(2),
+    })
+    .strict(),
+  z
+    .object({
+      read: z.literal("color"),
+      area: areaSchema,
+      color: rgb,
+      tolerance,
+      /** How many equal readings a value needs while rules run. */
+      looks: z.union([z.literal(1), z.literal(2)]).default(2),
+    })
+    .strict(),
   z.object({ read: z.literal("bar"), area: areaSchema, color: rgb, tolerance, upright: z.boolean().default(false) }).strict(),
 ]);
 export type AdapterReader = z.infer<typeof readerSchema>;
@@ -129,9 +146,20 @@ export const adapterRuleSchema = z
     /** An action and its parameters, such as "play card1 left". */
     do: z.string().trim().min(1).max(200),
     /** Never more often than this. */
-    atMostEveryMs: z.number().int().min(200).max(600_000).default(1000),
+    atMostEveryMs: z.number().int().min(50).max(600_000).default(1000),
+    /** False lets other rules act as soon as this rule's steps were sent. */
+    wait: z.boolean().default(true),
   })
-  .strict();
+  .strict()
+  .superRefine((rule, context) => {
+    if (rule.wait !== false && rule.atMostEveryMs < 200) {
+      context.addIssue({
+        code: "custom",
+        path: ["atMostEveryMs"],
+        message: "atMostEveryMs must be at least 200 unless wait is false",
+      });
+    }
+  });
 export type AdapterRule = z.infer<typeof adapterRuleSchema>;
 
 const hex = (length: number) => z.string().regex(new RegExp(`^[0-9a-f]{${length}}$`));
@@ -160,6 +188,8 @@ export const adapterSchema = z
     name: z.string().trim().min(1).max(80),
     madeBy: z.string().max(80).optional(),
     notes: z.string().max(2000).default(""),
+    /** Look on every new frame while rules run, up to 60 times a second. */
+    fast: z.boolean().default(false),
     points: z.record(adapterNameSchema, pointSchema).default({}),
     tables: z.record(adapterNameSchema, z.record(z.string().min(1).max(40), z.union([z.number(), z.string().max(80)]))).default({}),
     screens: z.record(adapterNameSchema, screenSchema).default({}),

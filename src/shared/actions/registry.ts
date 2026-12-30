@@ -23,6 +23,7 @@ import {
   saveHelperInputSchema,
   saveKnowledgeInputSchema,
   setRulesInputSchema,
+  rulesReplayInputSchema,
   teachAdapterInputSchema,
   waitStateInputSchema,
   emulatorCreateSchema,
@@ -885,6 +886,19 @@ export const ALL_ACTIONS = [
     modes: ["games", "agents"],
     needsUserClick: false,
     http: { method: "POST", path: "/api/v1/set-rules" },
+  }),
+  action({
+    id: "rules_replay",
+    title: "Replay changed rules",
+    description:
+      "Runs rules against the last 5 seconds in memory that Ghosthands kept while rules ran, and says what they would have done and when. It never touches the phone, keeps nothing on disk, and skips screens marked stop. Pass rules to try changed ones; without them it uses the adapter's current rules. moment picks a kept moment, 1 is the newest; the result lists the moments, how long ago and which screen followed each. Turn rules on for a few seconds first so there is history.",
+    input: rulesReplayInputSchema,
+    output: "{ moment: number, moments: AdapterReplayMoment[], would: AdapterReplayAction[], did: AdapterReplayAction[], looks: number, seconds: number }",
+    permission: "view",
+    modes: ["games", "agents"],
+    needsUserClick: false,
+    http: { method: "POST", path: "/api/v1/rules-replay" },
+    readOnly: true,
   }),
   action({
     id: "audio_setup_plan",
