@@ -888,6 +888,19 @@
   line-height: 17px;
 }
 
+.setup-agent-clients {
+  grid-column: 1 / -1;
+}
+
+.setup-agent-clients .panel-section {
+  gap: var(--space-3);
+}
+
+.setup-agent-clients .panel-section > .small.muted {
+  margin: 0;
+  padding: 0;
+}
+
 .setup-agent-field {
   display: flex;
   flex-direction: column;

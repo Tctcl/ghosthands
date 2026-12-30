@@ -4809,8 +4809,13 @@ export class AgentHub {
     });
   }
 
+  /** The name shown for a serial, such as a phone's model, when it has been seen. */
+  deviceDisplayName(serial: string): string | undefined {
+    return this.names.get(serial);
+  }
+
   noteDesktop(agent: AgentSession, app: string, summary: string, ok: boolean): void {
-    this.record(agent, { serial: DESKTOP_SERIAL, state: "device", model: app }, "desktop_act", summary, ok);
+    this.record(agent, { serial: app, state: "device", model: app }, "desktop_act", summary, ok);
   }
 
   /** Asks before files of this computer go to a website. Counts as posting something. */

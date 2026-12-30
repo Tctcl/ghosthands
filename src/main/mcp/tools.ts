@@ -165,10 +165,14 @@ function errorText(error: unknown): string {
 }
 
 /** Where a macro ran. A new browser is gone again when the agent reads this. */
-function ranOn(input: unknown, serial: string | undefined): string {
+function ranOn(input: unknown, serial: string | undefined, nameOf: (id: string) => string | undefined): string {
   const chosen = runMacroInputSchema.safeParse(input).data?.devices;
-  if (chosen === undefined) return `on ${serial ?? "the phone"}`;
-  const names = chosen.map(({ device }) => (device === "new" || device.startsWith("saved:") ? "a new browser that is closed again" : device));
+  if (chosen === undefined) return `on ${serial === undefined ? "the phone" : (nameOf(serial) ?? serial)}`;
+  const names = chosen.map(({ device }) =>
+    device === "new" || device.startsWith("saved:")
+      ? "a new browser that is closed again"
+      : (nameOf(device) ?? device),
+  );
   return `on ${names.join(" and ")}`;
 }
 
@@ -874,7 +878,7 @@ async function formatResult(
       };
       if (runResult.completed) {
         return text(
-          `Ran macro "${runResult.macroName}" ${ranOn(input, runResult.serial)} (${runResult.stepsRun} of ${runResult.totalSteps} steps).`,
+          `Ran macro "${runResult.macroName}" ${ranOn(input, runResult.serial, (serial) => hub.deviceDisplayName(serial))} (${runResult.stepsRun} of ${runResult.totalSteps} steps).`,
         );
       }
       const failed = runResult.failedStep;

@@ -5,6 +5,7 @@ import type { DoctorCheck } from "../../../shared/devices.js";
 import {
   SETUP_SWITCH_BAN_TEXT,
   buildSwitchRows,
+  connectedPhoneNotice,
   detectAdb,
   detectMediaSetup,
   detectPhone,
@@ -136,6 +137,20 @@ describe("setup detection", () => {
     expect(wifi.status).toBe("connected");
     expect(wifi.detail).toBe("Pixel 7 Pro · Wi-Fi debugging on");
     expect(detectPhone([{ serial: "USB123", state: "offline" }], "wifi").status).toBe("waiting");
+  });
+
+  it("says a ready phone is connected over Wi-Fi or USB before adding another one", () => {
+    expect(connectedPhoneNotice([])).toBeUndefined();
+    expect(connectedPhoneNotice([{ serial: "USB123", state: "offline", model: "Pixel_7_Pro" }])).toBeUndefined();
+    const wifi = connectedPhoneNotice([
+      { serial: "192.168.1.20:37055", state: "device", model: "Pixel_7_Pro" },
+      { serial: "USB123", state: "unauthorized", model: "Pixel_7_Pro" },
+    ]);
+    expect(wifi?.sentence).toBe("Pixel 7 Pro is connected over Wi-Fi.");
+    expect(wifi?.detail).toContain("Nothing more is needed.");
+    expect(wifi?.detail).toContain("add another phone");
+    const usb = connectedPhoneNotice([{ serial: "USB123", state: "device", model: "Pixel_8" }]);
+    expect(usb?.sentence).toBe("Pixel 8 is connected over USB.");
   });
 
   it("finds existing virtual mic, speaker and camera from the audio plan and vcam code", () => {

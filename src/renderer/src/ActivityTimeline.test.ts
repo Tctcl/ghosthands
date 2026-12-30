@@ -59,6 +59,13 @@ describe("the activity list", () => {
     expect(html).not.toContain(">Browser 1<");
   });
 
+  it("names a program by its canvas name in the activity list, also after it closed", () => {
+    const entryWithApp = entry({ serial: "app-1", deviceName: "app-1", tool: "desktop_act", summary: "click button Add" });
+    const html = render([entryWithApp], (serial) => (serial === "app-1" ? "notepad" : undefined));
+    expect(html).toContain(">notepad<");
+    expect(html).not.toContain(">app-1<");
+  });
+
   it("groups several page reads into one row with short sites and full addresses in the tooltip", () => {
     const html = render([
       entry({ serial: "browser-1", deviceName: "Browser 1", tool: "browser_act", summary: "read https://www.example.com/a", time: "2026-12-21T09:41:05.000Z" }),
