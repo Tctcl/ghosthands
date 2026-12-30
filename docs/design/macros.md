@@ -49,11 +49,9 @@ finished runs stay in memory.
   retries is repeated only when nothing was sent.
 - **Stopping.** Stop ends a run at once in the panel, and the device is released after its current call ends. The
   global Pause and Ctrl+Alt+P stop every running macro too, and schedules skip a run while paused.
-- **Using a device yourself.** In a browser or program, the user's own input interrupts the macro and stops it with a
-  clear reason. A keep chosen in the browser meanwhile is kept. On a phone, a macro the user started keeps running
-  while the user touches the phone, because its actions run as the user. A macro an agent started on a phone stops
-  when the user uses it, like any agent action. Whether a user-started phone macro should stop on user input is still
-  open.
+- **Using a device yourself.** On every device, the user's own input interrupts the macro and stops it with a clear
+  reason, also a macro they started themselves. A keep chosen in the browser meanwhile is kept. Fingers on the phone's
+  own screen are not seen, only input through its panel.
 
 ## How it is made
 

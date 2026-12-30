@@ -82,10 +82,9 @@ den Schritt, der gescheitert ist, und den Grund, mit **Open the step**. Jedes Ge
 starten; ein zweiter Lauf auf demselben Gerät wird mit einer Meldung abgelehnt. Drück **Stop**, um einen Lauf zu
 beenden, oder den globalen **Pause**-Knopf bzw. Strg+Alt+P, um Makros und Agenten zu stoppen.
 
-Wenn du einen Browser oder ein Programm selbst benutzt, während dessen Makro läuft (klicken, tippen oder den Browser
-behalten, oder Maus und Tastatur in einem Programm nutzen), stoppt das Makro und sagt, dass du das Gerät benutzt. Auf
-einem Handy läuft ein von dir gestartetes Makro weiter, während du das Handy berührst; drück **Stop**, um es zu
-beenden. Ein Makro, das ein Agent auf einem Handy startet, stoppt, wenn du das Handy benutzt. Makros zeichnen einen
+Wenn du ein Gerät selbst benutzt, während dessen Makro läuft, stoppt das Makro und sagt das: wenn du in seinem Panel
+klickst oder tippst, einen Browser behältst oder Maus und Tastatur in einem Programm nutzt. Finger auf dem Bildschirm
+des Handys selbst sieht Ghosthands nicht, drück dann **Stop**. Makros zeichnen einen
 Cursor mit dem Makronamen, folgen denselben Rechten und demselben Aktionsprotokoll wie Agentenschritte und schreiben
 nur die Länge getippten Texts ins Protokoll.
 

@@ -100,6 +100,25 @@ function save(hub: AgentHub, name: string, steps: MacroStep[], createdBy = "user
   hub.saveMacro(createdBy, name, steps);
 }
 
+describe("the user takes over a phone", () => {
+  it("stops their own macro at the next step, and a later run works again", async () => {
+    const { hub, inputs } = setup();
+    save(hub, "Keys", [{ kind: "press", key: "home" }, { kind: "press", key: "back" }]);
+    const push = inputs.push.bind(inputs);
+    // The user touches the phone while the first key is sent.
+    inputs.push = (...sent) => {
+      hub.noteUserInput("SERIAL1");
+      return push(...sent);
+    };
+    await expect(hub.runMacroAsUser(undefined, "Keys")).rejects.toThrow("You used this phone yourself");
+    const taken = inputs.length;
+    expect(taken).toBeGreaterThan(0);
+    inputs.push = push;
+    expect((await hub.runMacroAsUser(undefined, "Keys")).completed).toBe(true);
+    expect(inputs).toHaveLength(taken * 3);
+  });
+});
+
 describe("phone macro steps through the hub", () => {
   it("opens a package or finds an app by its visible name", async () => {
     const { hub, startedApps } = setup({ names: { "com.example.notes": "Notes", "com.other.notes": "Other" } });

@@ -353,9 +353,8 @@ sends a step event, so the window shows progress and can stop it; the last 20 fi
 - **Never twice.** A step whose result is unknown is not repeated, whatever `retries` says. A press or click with
   retries repeats only when nothing was sent.
 - **Stopping.** Stop ends a run in the window, and the devices are released after their current call ends. Pause and
-  Ctrl+Alt+P stop macros too. Using a browser or program yourself stops its macro and gives it back to you. On a
-  phone, a macro the user started keeps running while the user touches the phone; a macro an agent started stops when
-  the user uses it.
+  Ctrl+Alt+P stop macros too. Using a device yourself stops its macro and gives the device back to you; on a phone
+  that means input through its panel.
 
 ### Making macros
 

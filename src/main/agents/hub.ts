@@ -1339,6 +1339,8 @@ export class AgentHub {
   private readonly phoneGestures = new Map<string, { start: Point; last: Point; startedAt: number; moved: boolean; screen: Promise<ScreenNow | undefined> }>();
   /** Text the user typed on a phone that waits for the next look at its screen. */
   private readonly phoneTexts = new Map<string, { text: string }>();
+  /** How often the user used each phone, so their own macro notices when they take over. */
+  private readonly userInputs = new Map<string, number>();
   private readonly phoneTrailQueues = new Map<string, Promise<void>>();
   /** Each agent's last screenshot of a screen, by nickname, serial and display. */
   private readonly lastShots = new Map<string, string>();
@@ -1909,6 +1911,7 @@ export class AgentHub {
 
   /** Records user input on a device, holding agents for two seconds after the last input. */
   noteUserInput(serial: string): ControlState {
+    this.userInputs.set(serial, (this.userInputs.get(serial) ?? 0) + 1);
     this.wayRecorder?.userActed(serial);
     this.stopRulesForSerial(serial);
     const state = this.control.noteUserInput(serial);
@@ -8124,6 +8127,13 @@ export class AgentHub {
   ): PhoneMacroBridge {
     this.macroRiskAllowed.set(agent, riskAllowed);
     let photoAsked = false;
+    const inputsBefore = this.userInputs.get(device.serial);
+    /** Agents are held back by the control rules. The user's own macro isn't, so it stops here. */
+    const assertNotTakenOver = (): void => {
+      if (agent.id === "user" && this.userInputs.get(device.serial) !== inputsBefore) {
+        throw new MacroStepError("You used this phone yourself, so the macro stopped.", false, true);
+      }
+    };
     const guarded = async <T>(signal: AbortSignal | undefined, work: () => Promise<T>): Promise<T> => {
       try {
         if (signal?.aborted === true) throw new MacroStepError("Stopped.", false, true);
@@ -8131,6 +8141,7 @@ export class AgentHub {
           this.assertNotPaused(agent);
           this.assertAgentPhoneAllowed(agent, device.serial);
           this.assertControlAvailable(agent, device);
+          assertNotTakenOver();
           if (perActionLock) await this.ensureShotSize(device.serial, display);
           return work();
         };
@@ -8150,6 +8161,7 @@ export class AgentHub {
           this.assertNotPaused(agent);
           this.assertAgentPhoneAllowed(agent, device.serial);
           this.assertControlAvailable(agent, device);
+          assertNotTakenOver();
         } catch (error) {
           throw asMacroStepError(error);
         }

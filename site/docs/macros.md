@@ -74,10 +74,9 @@ failed and why, with **Open the step**. Each device can run only one macro at a 
 is refused with a message. Press **Stop** to end a run, or the global **Pause** button or Ctrl+Alt+P to stop macros and
 agents.
 
-If you use a browser or a program yourself while its macro runs (clicking, typing or choosing to keep the browser, or
-using the mouse and keyboard in a program), the macro stops and says you are using it. On a phone, a macro you started
-keeps running while you touch the phone; press **Stop** to end it. A macro an agent runs on a phone stops when you use
-the phone. Macros draw a cursor with the macro's name, follow the same permissions and action log as agent steps, and
+If you use a device yourself while its macro runs, the macro stops and says so: clicking or typing in its panel,
+choosing to keep a browser, or using the mouse and keyboard in a program. Ghosthands can't see fingers on the phone's
+own screen, so press **Stop** there. Macros draw a cursor with the macro's name, follow the same permissions and action log as agent steps, and
 write only the length of typed text to the log.
 
 ## Edit a macro
