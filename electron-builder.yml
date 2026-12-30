@@ -43,6 +43,8 @@ win:
       to: camera-helper/ghosthands_camera_helper.dll
     - from: native/camera-helper/target/release/ghosthands-audio-helper.exe
       to: camera-helper/ghosthands-audio-helper.exe
+    - from: native/desktop-helper/target/release/ghosthands-desktop-helper.exe
+      to: desktop-helper/ghosthands-desktop-helper.exe
   target:
     - target: nsis
       arch:
