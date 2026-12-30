@@ -125,6 +125,7 @@ describe("fast looks", () => {
       ready: true,
       app: "com.example.game" as string | undefined,
       broken: false,
+      foregroundImpl: undefined as (() => Promise<string | undefined>) | undefined,
       beforeLook: undefined as (() => Promise<void> | void) | undefined,
       releaseLook: undefined as (() => void) | undefined,
     };
@@ -132,6 +133,7 @@ describe("fast looks", () => {
     let lookCalls = 0;
     let activeLooks = 0;
     let maxLooks = 0;
+    let foregroundCalls = 0;
     const lookTimes: number[] = [];
     const frameListeners = new Set<(at: number) => void>();
     const fastAdapter = adapterSchema.parse({
@@ -151,7 +153,10 @@ describe("fast looks", () => {
     const watcher = new AdapterWatcher(
       fastAdapter,
       {
-        foreground: async () => phone.app,
+        foreground: () => {
+          foregroundCalls++;
+          return phone.foregroundImpl === undefined ? Promise.resolve(phone.app) : phone.foregroundImpl();
+        },
         size: () => ({ width: 1000, height: 2000 }),
         elements: async () => undefined,
         onFrame: (listener) => {
@@ -215,6 +220,7 @@ describe("fast looks", () => {
       lookCalls: () => lookCalls,
       lookTimes,
       maxLooks: () => maxLooks,
+      foregroundCalls: () => foregroundCalls,
       advance: (ms: number) => {
         now += ms;
       },
@@ -274,6 +280,40 @@ describe("fast looks", () => {
     expect(fixture.lookCalls()).toBe(3);
     expect(fixture.maxLooks()).toBe(1);
     expect(fixture.watcher.state().values["ready"]).toBe(false);
+    release();
+    await fixture.tick();
+  });
+
+  it("checks the app in front next to fast looks, never two at once, and stops acting for another app", async () => {
+    const fixture = framed();
+    const release = fixture.watcher.use(undefined, { rules: true });
+    await fixture.tick(40);
+    await fixture.frame();
+    await fixture.frame();
+    expect(fixture.watcher.state().screen).toBe("fight");
+    expect(fixture.watcher.state().values["ready"]).toBe(true);
+    const beforeCalls = fixture.foregroundCalls();
+    let answer: ((front: string | undefined) => void) | undefined;
+    fixture.phone.foregroundImpl = () =>
+      new Promise((resolve) => {
+        answer = resolve;
+      });
+    fixture.advance(2100);
+    const looksBefore = fixture.lookCalls();
+    await fixture.frame();
+    expect(fixture.lookCalls()).toBe(looksBefore + 1);
+    expect(fixture.foregroundCalls()).toBe(beforeCalls + 1);
+    await fixture.frame();
+    expect(fixture.foregroundCalls()).toBe(beforeCalls + 1);
+    expect(fixture.lookCalls()).toBe(looksBefore + 2);
+    expect(answer).toBeDefined();
+    answer?.("com.example.other");
+    await fixture.tick(40);
+    expect(fixture.watcher.state().screen).toBeUndefined();
+    const looksBeforeOther = fixture.lookCalls();
+    await fixture.frame();
+    expect(fixture.watcher.state().screen).toBeUndefined();
+    expect(fixture.lookCalls()).toBe(looksBeforeOther);
     release();
     await fixture.tick();
   });

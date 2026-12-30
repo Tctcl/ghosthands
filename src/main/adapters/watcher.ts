@@ -47,8 +47,6 @@ export interface WatchedScreen {
   elements(): Promise<ScreenElements | undefined>;
   /** Calls the listener with each new frame's arrival time. Returns a function that stops it. */
   onFrame?(listener: (at: number) => void): () => void;
-  /** Another name for onFrame, for screens that feed frames by subscription. */
-  frames?(listener: (at: number) => void): () => void;
 }
 
 export interface SampleBox {
@@ -151,6 +149,7 @@ export class AdapterWatcher {
   private readonly texts = new Map<string, { readonly crop: Crop; readonly value: AdapterValue | undefined }>();
   private screenCandidate: string | undefined;
   private frontCheckedAt = -Infinity;
+  private frontCheck: Promise<void> | undefined;
   private inFront = true;
   private users = 0;
   private rulesUsers = 0;
@@ -246,22 +245,33 @@ export class AdapterWatcher {
     }
   }
 
-  private frameFeed(): ((listener: (at: number) => void) => () => void) | undefined {
-    const target = this.target;
-    if (target.onFrame !== undefined) return (listener) => target.onFrame?.(listener) ?? (() => undefined);
-    if (target.frames !== undefined) return (listener) => target.frames?.(listener) ?? (() => undefined);
-    return undefined;
+  private isFast(): boolean {
+    return this.rulesUsers > 0 && this.adapter.fast && this.target.onFrame !== undefined;
   }
 
-  private isFast(): boolean {
-    return this.rulesUsers > 0 && this.adapter.fast && this.frameFeed() !== undefined;
+  private startFrontCheck(): Promise<void> {
+    if (this.frontCheck !== undefined) return this.frontCheck;
+    const packageName = this.adapter.package;
+    const work = (async () => {
+      try {
+        const front = await this.target.foreground();
+        this.inFront = front === undefined || front === packageName;
+        // Stop acting at once when another app is in front.
+        if (!this.inFront) this.forget();
+      } finally {
+        this.frontCheckedAt = this.now();
+        this.frontCheck = undefined;
+      }
+    })();
+    this.frontCheck = work;
+    return work;
   }
 
   private async run(): Promise<void> {
     this.failure = undefined;
     this.inARow = 0;
     this.onView(true);
-    const stopFrames = this.frameFeed()?.((at) => this.noteFrame(at));
+    const stopFrames = this.target.onFrame?.((at) => this.noteFrame(at));
     let failures = 0;
     let first = true;
     try {
@@ -340,10 +350,12 @@ export class AdapterWatcher {
     const lookStartedAt = this.now();
     this.lookedSeq = this.frameSeq;
     const frameAt = Math.min(this.latestFrameAt ?? lookStartedAt, lookStartedAt);
-    if (lookStartedAt - this.frontCheckedAt >= FOREGROUND_MS) {
-      const front = await this.target.foreground();
-      this.frontCheckedAt = this.now();
-      this.inFront = front === undefined || front === this.adapter.package;
+    const due = lookStartedAt - this.frontCheckedAt >= FOREGROUND_MS;
+    if (this.isFast()) {
+      // Next to the looks: the check runs in the background and the last answer counts until it is there.
+      if (due && this.frontCheck === undefined) void this.startFrontCheck().catch(() => undefined);
+    } else if (due) {
+      await this.startFrontCheck();
     }
     if (!this.inFront) {
       this.forget();
@@ -375,6 +387,11 @@ export class AdapterWatcher {
     }
     const crops = areas.length === 0 ? [] : await this.target.look(areas);
     const nodes = needsElements ? ((await this.target.elements())?.nodes ?? []) : [];
+    if (!this.inFront) {
+      this.forget();
+      this.finishSample(lookStartedAt, frameAt, {});
+      return;
+    }
     const seen = screens.find(({ marks }) =>
       marks.every(({ mark, at }) => {
         if ("element" in mark) return findElement(nodes, mark.element) !== undefined;
@@ -406,6 +423,11 @@ export class AdapterWatcher {
       const looks = this.rulesUsers > 0 && (reader.read === "color" || reader.read === "picture") ? reader.looks : 2;
       if (reader.read === "text") this.track(name, await this.readText(name, crop, reader.range), 0, 2);
       else this.track(name, readValue(adapter, reader, crop), reader.read === "bar" ? BAR_STEP : 0, looks);
+    }
+    if (!this.inFront) {
+      this.forget();
+      this.finishSample(lookStartedAt, frameAt, {});
+      return;
     }
     this.publish();
     this.finishSample(lookStartedAt, frameAt, boxes);
