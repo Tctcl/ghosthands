@@ -20,6 +20,8 @@ export interface AcpAgentInfo {
   readonly command: string;
   readonly args: readonly string[];
   readonly installHelpUrl: string;
+  /** True when the agent's own program is installed but the add-on that speaks ACP is missing. */
+  readonly addonMissing?: boolean;
   /** False when the agent was found but cannot be started without a shell (for example an unresolvable Windows .cmd shim). */
   readonly supported?: boolean;
   readonly reason?: string;

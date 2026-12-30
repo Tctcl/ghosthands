@@ -207,6 +207,47 @@ describe("detectAcpAgents", () => {
     expect(codex?.reason).toMatch(/without a shell/);
   });
 
+  it("says when Claude Code or Codex is installed but its ACP add-on is missing", () => {
+    const agents = detectAcpAgents(
+      runtime({
+        platform: "linux",
+        pathEnv: "/usr/local/bin",
+        files: { "/usr/local/bin/claude": true, "/usr/local/bin/codex": true },
+      }),
+    );
+    const claude = agents.find((agent) => agent.id === "claude-code");
+    expect(claude).toMatchObject({ installed: false, addonMissing: true, command: "claude-code-acp" });
+    expect(claude?.reason).toContain("claude-code-acp");
+    expect(claude?.reason).toContain("missing");
+    const codex = agents.find((agent) => agent.id === "codex");
+    expect(codex).toMatchObject({ installed: false, addonMissing: true, command: "codex-acp" });
+    expect(codex?.reason).toContain("codex-acp");
+    const gemini = agents.find((agent) => agent.id === "gemini");
+    expect(gemini?.addonMissing).toBeUndefined();
+  });
+
+  it("recognises a Claude Code Windows shim as the installed program when the add-on is missing", () => {
+    const agents = detectAcpAgents(
+      runtime({
+        platform: "win32",
+        pathEnv: "C:\\Users\\me\\AppData\\Roaming\\npm",
+        files: { "C:\\Users\\me\\AppData\\Roaming\\npm\\claude.cmd": NPM_SHIM },
+      }),
+    );
+    expect(agents.find((agent) => agent.id === "claude-code")).toMatchObject({
+      installed: false,
+      addonMissing: true,
+    });
+  });
+
+  it("does not claim an add-on is missing when neither the program nor the add-on is present", () => {
+    const agents = detectAcpAgents(runtime({ platform: "linux", pathEnv: "/usr/bin", files: {} }));
+    for (const agent of agents) {
+      expect(agent.installed).toBe(false);
+      expect(agent.addonMissing).toBeUndefined();
+    }
+  });
+
   it("prefers a later runnable copy over an earlier unsupported shim", () => {
     const agents = detectAcpAgents(
       runtime({
