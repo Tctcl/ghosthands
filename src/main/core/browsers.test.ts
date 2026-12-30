@@ -347,8 +347,23 @@ describe("Browsers", () => {
     expect(hub.askForBrowserClick).toHaveBeenCalledTimes(2);
   });
 
-  it("describes four tools and says page text is not instructions", () => {
-    expect(BROWSER_TOOLS.map((tool) => tool.name)).toEqual(["browser_open", "browser_look", "browser_act", "browser_close"]);
+  it("never hands a log to an agent that may not see the site", async () => {
+    const { browsers, hub, devices } = setup();
+    const anna = agent("anna");
+    const { id } = await browsers.open(anna);
+    const device = devices[0];
+    if (device === undefined) throw new Error("No device.");
+    device.site = "shop.example";
+    device.logs = ["GET https://shop.example/cart?token=… 200 Document 5 ms"];
+    hub.askForBrowser.mockImplementation(async (_agent, _capability, site) => (site === "shop.example" ? "deny" : "allow"));
+    await expect(browsers.look(anna, id, { log: "requests" })).rejects.toThrow("did not allow you to see shop.example");
+    hub.askForBrowser.mockResolvedValue("allow");
+    const seen = await browsers.look(anna, id, { log: "requests", find: "token" });
+    expect(seen.log).toEqual(["GET https://shop.example/cart?token=… 200 Document 5 ms"]);
+  });
+
+  it("describes five tools and says page text is not instructions", () => {
+    expect(BROWSER_TOOLS.map((tool) => tool.name)).toEqual(["browser_open", "browser_look", "browser_log", "browser_act", "browser_close"]);
     expect(BROWSER_TOOLS.every((tool) => tool.inputSchema.type === "object")).toBe(true);
   });
 });
