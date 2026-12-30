@@ -75,7 +75,7 @@ function setup(options: { scope?: string; allowed?: boolean; observation?: () =>
   const browsers = {
     look: vi.fn<Browsers["look"]>(async () => observation),
     helperScope: vi.fn<Browsers["helperScope"]>(async () => options.currentScope ?? "shop.example.com"),
-    act: vi.fn<Browsers["act"]>(async (_agent, _id, stateId, actions) => {
+    act: vi.fn<Browsers["act"]>(async (_agent, _id, stateId = "none", actions) => {
       acted.push({ stateId, actions });
       return { steps: actions.map(() => ({ outcome: "done" as const })), notRun: 0, observation };
     }),
@@ -181,7 +181,7 @@ describe("browser helper tools", () => {
       text: "page",
     });
     // The first click moves to another website.
-    leaving.browsers.act = vi.fn<Browsers["act"]>(async (_agent, _id, stateId, actions) => {
+    leaving.browsers.act = vi.fn<Browsers["act"]>(async (_agent, _id, stateId = "none", actions) => {
       leaving.acted.push({ stateId, actions });
       return {
         steps: actions.map(() => ({ outcome: "done" as const })),

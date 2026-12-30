@@ -306,9 +306,13 @@ export class Browsers {
     };
   }
 
-  async act(agent: AgentSession, id: string, state: string, actions: readonly Action[]): Promise<HostActResult> {
+  /** Opening an address doesn't depend on the page before it, so a call that starts with that needs no state. */
+  async act(agent: AgentSession, id: string, given: string | undefined, actions: readonly Action[]): Promise<HostActResult> {
     const known = this.known(agent);
     this.checkOwner(agent, id);
+    const opens = actions[0]?.do === "goto";
+    if (given === undefined && !opens) throw new Error("Give the state from your last look. Only a call that starts with goto can leave it out.");
+    const state = given === undefined || (opens && !this.host.knows(known, ref(id), given)) ? (await this.look(agent, id)).stateId : given;
     // The user is asked about the real files, and the driver sends the same ones.
     const checked = actions.map((action) => (action.do === "upload" ? { ...action, files: uploadPaths(action.files, this.deps.dataDir) } : action));
     return this.host.act(known, ref(id), state, checked);

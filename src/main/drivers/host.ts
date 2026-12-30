@@ -1076,6 +1076,12 @@ export class DriverHost {
     };
   }
 
+  /** Whether the agent can still act on this state of the target. */
+  knows(agent: HostAgent, target: TargetRef, stateId: string): boolean {
+    const open = this.ready.get(keyOf(target));
+    return open !== undefined && this.stateOf(agent, open, stateId) !== undefined;
+  }
+
   private stateOf(agent: HostAgent, open: Open, stateId: string): KnownState | undefined {
     const state = this.states.get(stateId);
     return state?.open === open && state.agentId === agent.id ? state : undefined;

@@ -114,6 +114,21 @@ describe("Browsers", () => {
     expect(log.join()).not.toContain("WINTER");
   });
 
+  it("opens an address without a state or with a made-up one, and nothing else", async () => {
+    const { browsers } = setup();
+    const anna = agent("anna");
+    const { id, observation } = await browsers.open(anna);
+    const goto = { do: "goto", address: "https://shop.example/" } as const;
+    for (const state of [undefined, "a48d1998"]) {
+      expect((await browsers.act(anna, id, state, [goto])).steps[0]?.outcome).toBe("done");
+    }
+    const field = observation.elements.find((element) => element.name === "Voucher")?.ref ?? 0;
+    const fill = { do: "fill", element: field, text: "WINTER" } as const;
+    await expect(browsers.act(anna, id, undefined, [fill])).rejects.toThrow("Give the state from your last look");
+    expect((await browsers.act(anna, id, "a48d1998", [fill])).stopped?.reason).toBe("stale");
+    await expect(browsers.act(agent("eve"), id, undefined, [goto])).rejects.toThrow("isn't a browser you opened");
+  });
+
   it("lets an agent act while the live window follows it, and not after", async () => {
     let follows = true;
     const { browsers } = setup({ shows: false, followed: () => follows });

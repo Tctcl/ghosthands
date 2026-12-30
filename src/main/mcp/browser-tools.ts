@@ -94,7 +94,7 @@ const schemas = {
       find: z.string().min(1).max(200).optional().describe("Only lines with this text."),
     })
     .strict(),
-  browser_act: z.object({ browser: id, state: z.string().max(60), actions: z.array(action).min(1).max(MAX_ACTIONS) }).strict(),
+  browser_act: z.object({ browser: id, state: z.string().max(60).optional().describe("From your last look or act. Leave it out when the first action is goto."), actions: z.array(action).min(1).max(MAX_ACTIONS) }).strict(),
   browser_close: z.object({ browser: id }).strict(),
 } as const;
 
