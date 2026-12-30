@@ -22,9 +22,10 @@ built, what went differently from the proposal and what is still open.
   Android's element fields including `box` and `center`, and act by position (`tap`, `hold`,
   `swipe`, `key`, `wait`), as before. The built-in chess helper is unchanged.
 - **Tools**: `read_state`, `wait_state` and `do_actions` for phones; `browser_state` and
-  `browser_do` for websites; `desktop_state` and `desktop_do` for programs. The state tools take a
-  condition and timeout; the `do` tools take one action name or up to 10. One call can return the
-  new state and what changed.
+  `browser_do` for websites; `desktop_state` and `desktop_do` for programs. `browser_state` and
+  `desktop_state` take an optional condition and timeout; `browser_do` and `desktop_do` take one
+  action or up to 10; phones use `wait_state` for conditions and `do_actions` for actions. One call
+  can return the new state and what changed.
 - **Reading many pages**: `browser_read` is its own read-only browser tool, not part of a helper.
   It reads up to 10 addresses one after the other in one call, or the page in front, and returns
   text, product data, links or matching parts, with failed pages named and never worked around.
