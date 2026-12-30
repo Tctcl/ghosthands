@@ -79,7 +79,8 @@ import { useGridQuality } from "./canvas/useGridQuality";
 import { MacrosPage } from "./macros/MacrosPage";
 import { FlowsPage } from "./flows";
 import { RescuePage } from "./rescue/RescuePage";
-import { useAgentUses } from "./media/agentUse";
+import type { CameraFacing } from "../../shared/camera.js";
+import { cameraPanelSteps, useAgentUses } from "./media/agentUse";
 import { combinedCamera, useCombinedCamera } from "./media/combined";
 import { cameraSource, screenSource } from "../../shared/media.js";
 import { CombinedPanel } from "./tools/CombinedPanel";
@@ -416,6 +417,21 @@ export function App() {
 
   const combined = useCombinedCamera();
   const agentUses = useAgentUses(agents.state?.soundUses);
+  const agentCamerasRef = useRef<ReadonlyMap<string, CameraFacing>>(new Map());
+  // A camera an agent starts gets a panel, like a screen it asks for: the user sees what it films.
+  useEffect(() => {
+    const steps = cameraPanelSteps(agentUses, agentCamerasRef.current, roomRef.current.panels);
+    agentCamerasRef.current = new Map(
+      agentUses.flatMap((use): [string, CameraFacing][] => (use.camera === undefined ? [] : [[use.serial, use.camera]])),
+    );
+    for (const step of steps) {
+      const device = devicesRef.current.find((item) => item.serial === step.serial);
+      const ref = cameraScreenRef(step.serial, step.facing, device === undefined ? step.serial : displayName(device));
+      if (step.kind === "turn") roomRef.current.setPanelScreen(step.panelId, ref);
+      else roomRef.current.addPanel(ref);
+    }
+    if (steps.length > 0) dispatchRoute({ type: "open-canvas", fromAgent: true });
+  }, [agentUses]);
   const gameSerial = selectedScreen?.display === MAIN_DISPLAY ? selectedScreen.serial : undefined;
   const games = useGames(gameSerial, activeTool === "games", (orientation) => {
     if (gameSerial !== undefined) void window.ghosthands.setOrientation({ serial: gameSerial, orientation }).catch(() => undefined);

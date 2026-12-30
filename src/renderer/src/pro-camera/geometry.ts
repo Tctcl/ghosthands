@@ -97,3 +97,10 @@ export function sameRect(left: PictureRect | undefined, right: PictureRect | und
     Math.abs(left.height - right.height) < 0.5
   );
 }
+
+/** Turns a rectangle measured inside an element that is drawn scaled into the element's own pixels. */
+export function unscaledRect(rect: PictureRect, drawn: PictureSize, layout: PictureSize): PictureRect {
+  const x = drawn.width > 0 && layout.width > 0 ? layout.width / drawn.width : 1;
+  const y = drawn.height > 0 && layout.height > 0 ? layout.height / drawn.height : 1;
+  return { left: rect.left * x, top: rect.top * y, width: rect.width * x, height: rect.height * y };
+}

@@ -19,6 +19,7 @@ import {
   mapToPicture,
   pointInRect,
   relativeRect,
+  unscaledRect,
   sameRect,
   type PicturePoint,
   type PictureRect,
@@ -399,7 +400,8 @@ export function ProCameraPicture({
     const overlay = overlayRef.current;
     if (canvas === null || overlay === null) return;
     const overlayBox = overlay.getBoundingClientRect();
-    setCompact(isCompactWidth(overlayBox.width));
+    const layoutSize = { width: overlay.offsetWidth, height: overlay.offsetHeight };
+    setCompact(isCompactWidth(layoutSize.width));
     if (canvas.width <= 0 || canvas.height <= 0) {
       setPictureRect(undefined);
       return;
@@ -409,9 +411,14 @@ export function ProCameraPicture({
       { left: canvasBox.left, top: canvasBox.top, width: canvasBox.width, height: canvasBox.height },
       { width: canvas.width, height: canvas.height },
     );
-    const next = relativeRect(
-      { left: overlayBox.left, top: overlayBox.top, width: overlayBox.width, height: overlayBox.height },
-      fitted,
+    // A panel that grows is drawn smaller than its layout, and nothing measures again when it has grown.
+    const next = unscaledRect(
+      relativeRect(
+        { left: overlayBox.left, top: overlayBox.top, width: overlayBox.width, height: overlayBox.height },
+        fitted,
+      ),
+      overlayBox,
+      layoutSize,
     );
     setPictureRect((current) => (sameRect(current, next) ? current : next));
   }, []);

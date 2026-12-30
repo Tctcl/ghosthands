@@ -7,9 +7,18 @@ import {
   pointInRect,
   relativeRect,
   sameRect,
+  unscaledRect,
 } from "./geometry";
 
 describe("picture geometry", () => {
+  it("measures a panel that is still growing in its final pixels", () => {
+    expect(
+      unscaledRect({ left: 5, top: 10, width: 100, height: 200 }, { width: 200, height: 250 }, { width: 800, height: 1000 }),
+    ).toEqual({ left: 20, top: 40, width: 400, height: 800 });
+    const rect = { left: 1, top: 2, width: 3, height: 4 };
+    expect(unscaledRect(rect, { width: 0, height: 0 }, { width: 800, height: 1000 })).toEqual(rect);
+  });
+
   it("fits the picture into its box without stretching it", () => {
     const fitted = containRect(
       { left: 0, top: 0, width: 1600, height: 900 },
