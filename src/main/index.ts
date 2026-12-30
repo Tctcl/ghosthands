@@ -29,6 +29,7 @@ import {
   type BrowserSessionForgetResult,
   type BrowserSessionsResult,
   type OwnBrowserForgetResult,
+  type OpenExtensionFolderResult,
   type ClientConfigPreview,
   type DeviceListResult,
   type DevicePinResult,
@@ -40,7 +41,7 @@ import {
   type StartVirtualDisplayResult,
   type UnlockActionResult,
 } from "../shared/api.js";
-import { browserInputSchema, sessionNameSchema, type OwnBrowsersCode, type OwnBrowsersState } from "../shared/browsers.js";
+import { browserInputSchema, sessionNameSchema, type ExtensionFolder, type OwnBrowsersCode, type OwnBrowsersState } from "../shared/browsers.js";
 import { controlSetRequestSchema, type ControlState } from "../shared/control.js";
 import {
   audioPlatformFor,
@@ -346,6 +347,12 @@ const clientEnv: ClientEnv = {
 /** A file that ships beside the app, or lies in resources/ when it runs from the repo. */
 function resourcePath(name: string): string {
   return app.isPackaged ? join(process.resourcesPath, name) : join(app.getAppPath(), "resources", name);
+}
+/** The built extension in resources/ when packaged, or extension/dist/ in the repo. */
+function extensionFolder(kind: ExtensionFolder): string {
+  return app.isPackaged
+    ? join(process.resourcesPath, "browser-extension", kind)
+    : join(app.getAppPath(), "extension", "dist", kind);
 }
 const serverPath = resourcePath("scrcpy-server");
 const agentToolsFile = join(dataDir, "agent-tools.json");
@@ -954,9 +961,10 @@ ipcMain.handle(IPC.browserSessionForget, async (event, rawName: unknown): Promis
 });
 
 const ownBrowserIdSchema = z.string().uuid();
+const extensionFolderSchema = z.enum(["chrome", "firefox"]);
 
 ipcMain.handle(IPC.ownBrowsersState, (event): OwnBrowsersState =>
-  isTrusted(event) ? core.ownBrowsers.state() : { enabled: false, browsers: [] },
+  isTrusted(event) ? core.ownBrowsers.state() : { enabled: false, port: config.mcpPort, browsers: [] },
 );
 
 ipcMain.handle(IPC.ownBrowsersCode, (event): OwnBrowsersCode | undefined =>
@@ -977,6 +985,24 @@ ipcMain.handle(IPC.ownBrowsersForget, (event, rawId: unknown): OwnBrowserForgetR
     return { ok: true };
   } catch (error) {
     return { ok: false, error: errorText(error) };
+  }
+});
+
+ipcMain.handle(IPC.ownBrowsersOpenFolder, async (event, raw: unknown): Promise<OpenExtensionFolderResult> => {
+  if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
+  const parsed = extensionFolderSchema.safeParse(raw);
+  if (!parsed.success) return { ok: false, error: "Not allowed." };
+  const folder = extensionFolder(parsed.data);
+  if (!existsSync(folder)) {
+    return { ok: false, error: "The extension's folder is missing. Build the app again, then try again." };
+  }
+  try {
+    const failure = await shell.openPath(folder);
+    if (failure !== "") return { ok: false, error: `Could not open the extension's folder: ${failure}` };
+    return { ok: true };
+  } catch (error) {
+    logError("settings", "Could not open the extension's folder:", error);
+    return { ok: false, error: `Could not open the extension's folder: ${errorText(error)}` };
   }
 });
 

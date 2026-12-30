@@ -901,9 +901,13 @@ export function createCore(deps: CoreDeps) {
 
   function ownBrowsersState(): OwnBrowsersState {
     const open = openExtension();
-    if (open === undefined) return { enabled: false, browsers: [] };
+    if (open === undefined) return { enabled: false, port: config.mcpPort, browsers: [] };
     const connected = new Map(open.link.list().map((browser) => [browser.id, browser.tabs.length]));
-    return { enabled: true, browsers: open.pairing.list().map((browser) => ({ ...browser, connected: connected.has(browser.id), tabs: connected.get(browser.id) ?? 0 })) };
+    return {
+      enabled: true,
+      port: config.mcpPort,
+      browsers: open.pairing.list().map((browser) => ({ ...browser, connected: connected.has(browser.id), tabs: connected.get(browser.id) ?? 0 })),
+    };
   }
   const browsers = config.browser.enabled ? createBrowsers() : undefined;
 

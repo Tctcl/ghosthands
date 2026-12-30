@@ -5,6 +5,7 @@ import { OwnBrowsersView, formatCodeTimeLeft, type OwnBrowsersViewProps } from "
 
 const baseProps: OwnBrowsersViewProps = {
   enabled: true,
+  port: 47110,
   browsers: [],
   code: undefined,
   expired: false,
@@ -16,6 +17,7 @@ const baseProps: OwnBrowsersViewProps = {
   onCancelCode: () => undefined,
   onConfirm: () => undefined,
   onForget: () => undefined,
+  onOpenFolder: () => undefined,
 };
 
 const chrome = {
@@ -35,13 +37,31 @@ describe("OwnBrowsersView", () => {
     expect(view({ enabled: false })).toBe("");
   });
 
-  it("explains own browsers and offers to connect one", () => {
+  it("explains own browsers, shows how to load the extension and offers the code", () => {
     const html = view({});
     expect(html).toContain("Your own browsers");
     expect(html).toContain(
       "Agents can use tabs in your own browser that you hand over, with your sign-ins. They never see other tabs.",
     );
-    expect(html).toContain("Connect a browser");
+    expect(html).toContain("Chrome or Edge");
+    expect(html).toContain("chrome://extensions (edge://extensions)");
+    expect(html).toContain("Load unpacked");
+    expect(html).toContain("Firefox");
+    expect(html).toContain("about:debugging#/runtime/this-firefox");
+    expect(html).toContain("Load Temporary Add-on");
+    expect(html).toContain("Firefox forgets it when it closes, until the extension is signed.");
+    expect(html.match(/Open the extension&#x27;s folder/g)).toHaveLength(2);
+    expect(html).toContain("started debugging this browser");
+    expect(html).toContain("Cancel there takes every tab back.");
+    expect(html).toContain("Show the code");
+    expect(html).not.toContain("Connect a browser");
+    expect(html).not.toContain("47110");
+  });
+
+  it("shows the port when Ghosthands doesn't use the default one", () => {
+    const html = view({ port: 47111 });
+    expect(html).toContain("Ghosthands uses port 47111.");
+    expect(html).toContain("Set the same port in the extension before you pair.");
   });
 
   it("lists paired browsers with their name and state", () => {
@@ -67,31 +87,29 @@ describe("OwnBrowsersView", () => {
     expect(html).toContain("btn xs danger");
   });
 
-  it("shows the steps, the code large and the time left", () => {
+  it("shows the code large and the time left", () => {
     const html = view({
       code: { code: "ABCD-EFGH-JKLM", until: baseProps.now + 119_000 },
     });
-    expect(html).toContain("Install the Ghosthands extension in your browser.");
-    expect(html).toContain("Open the extension.");
-    expect(html).toContain("Type this code:");
+    expect(html).toContain("Type this code in the extension:");
     expect(html).toContain("own-browser-code-value");
     expect(html).toContain("ABCD-EFGH-JKLM");
     expect(html).toContain("1:59 left");
     expect(html).toContain("Cancel");
-    expect(html).not.toContain("Connect a browser");
+    expect(html).not.toContain("Show the code");
   });
 
-  it("offers a new code when the time is over", () => {
+  it("offers the code again when its time is over", () => {
     const html = view({ expired: true });
     expect(html).toContain("The code has ended. Get a new one to connect a browser.");
-    expect(html).toContain("New code");
+    expect(html).toContain("Show the code");
     expect(html).not.toContain("Connect a browser");
   });
 
   it("treats a code past its time as over even before the timer clears it", () => {
     const html = view({ code: { code: "ABCD-EFGH-JKLM", until: baseProps.now - 1 } });
     expect(html).not.toContain("ABCD-EFGH-JKLM");
-    expect(html).toContain("New code");
+    expect(html).toContain("Show the code");
   });
 
   it("shows errors with role alert", () => {

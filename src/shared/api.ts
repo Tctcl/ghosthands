@@ -1,4 +1,4 @@
-import type { BrowserInput, BrowsersEvent, OpenBrowser, OwnBrowsersCode, OwnBrowsersState, SavedSession } from "./browsers.js";
+import type { BrowserInput, BrowsersEvent, ExtensionFolder, OpenBrowser, OwnBrowsersCode, OwnBrowsersState, SavedSession } from "./browsers.js";
 import type { RecognitionPart, RecognitionState } from "./recognition.js";
 import type { HelperChoice, HelperChoiceResult, WrittenHelper } from "./written-helpers.js";
 import type { KnowledgeFile, KnowledgeResult } from "./knowledge.js";
@@ -245,6 +245,8 @@ export type BrowserSessionForgetResult = { readonly ok: true } | { readonly ok: 
 
 export type OwnBrowserForgetResult = { readonly ok: true } | { readonly ok: false; readonly error: string };
 
+export type OpenExtensionFolderResult = { readonly ok: true } | { readonly ok: false; readonly error: string };
+
 export interface PopoutAlwaysOnTopRequest {
   readonly serial: string;
   readonly display?: string;
@@ -475,6 +477,8 @@ export interface GhosthandsApi {
   ownBrowsersEndCode(): Promise<void>;
   /** Removes a paired browser. Its extension can't connect until it is paired again. */
   ownBrowsersForget(id: string): Promise<OwnBrowserForgetResult>;
+  /** Opens the folder with the built extension for Chrome/Edge or Firefox. */
+  ownBrowsersOpenFolder(folder: ExtensionFolder): Promise<OpenExtensionFolderResult>;
   /** Subscribes to the user's own browser changes; returns the unsubscribe function. */
   onOwnBrowsersEvent(listener: (state: OwnBrowsersState) => void): () => void;
   /** The user's own mouse and keyboard in the panel of a browser. Its agent waits meanwhile. */
@@ -822,6 +826,7 @@ export const IPC = {
   ownBrowsersCode: "own-browsers:code",
   ownBrowsersEndCode: "own-browsers:end-code",
   ownBrowsersForget: "own-browsers:forget",
+  ownBrowsersOpenFolder: "own-browsers:open-folder",
   ownBrowsersEvent: "own-browsers:event",
   acpDetect: "acp:detect",
   acpStart: "acp:start",

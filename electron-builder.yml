@@ -25,6 +25,10 @@ extraResources:
     to: flow-examples
   - from: build/icon.png
     to: tray-icon.png
+  - from: extension/dist/chrome
+    to: browser-extension/chrome
+  - from: extension/dist/firefox
+    to: browser-extension/firefox
 publish:
   provider: github
   owner: Tctcl

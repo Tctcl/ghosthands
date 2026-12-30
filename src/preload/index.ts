@@ -1,4 +1,4 @@
-import type { BrowsersEvent, OpenBrowser, OwnBrowsersCode, OwnBrowsersState } from "../shared/browsers.js";
+import type { BrowsersEvent, ExtensionFolder, OpenBrowser, OwnBrowsersCode, OwnBrowsersState } from "../shared/browsers.js";
 import type { HelperChoiceResult, WrittenHelper } from "../shared/written-helpers.js";
 import type { KnowledgeFile, KnowledgeResult } from "../shared/knowledge.js";
 import type { RecognitionState } from "../shared/recognition.js";
@@ -25,6 +25,7 @@ import {
   type BrowserSessionForgetResult,
   type BrowserSessionsResult,
   type OwnBrowserForgetResult,
+  type OpenExtensionFolderResult,
   type ClientConfigAction,
   type ClientConfigPreview,
   type ClientInfo,
@@ -322,6 +323,8 @@ const api: GhosthandsApi = {
   },
   ownBrowsersForget: async (id) =>
     (await ipcRenderer.invoke(IPC.ownBrowsersForget, id)) as OwnBrowserForgetResult,
+  ownBrowsersOpenFolder: async (folder: ExtensionFolder) =>
+    (await ipcRenderer.invoke(IPC.ownBrowsersOpenFolder, folder)) as OpenExtensionFolderResult,
   onOwnBrowsersEvent: (listener) => subscribe<OwnBrowsersState>(IPC.ownBrowsersEvent, listener),
   browserInput: (id, input) => ipcRenderer.send(IPC.browserInput, id, input),
   browserKeep: async (id, kept) => {
