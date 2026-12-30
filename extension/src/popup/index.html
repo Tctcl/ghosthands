@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Ghosthands</title>
+    <link rel="stylesheet" href="popup.css" />
+    <script src="popup.js" defer></script>
+  </head>
+  <body>
+    <main class="popup">
+      <header class="head">
+        <img src="icons/48.png" alt="" width="28" height="28" />
+        <div>
+          <h1>Ghosthands</h1>
+          <p class="tagline">Watch your agents use your tabs.</p>
+        </div>
+      </header>
+
+      <section class="status" aria-live="polite">
+        <div class="status-line">
+          <span id="statusDot" class="dot" aria-hidden="true"></span>
+          <h2 id="statusTitle">Loading</h2>
+        </div>
+        <p id="statusText" class="muted">Checking the connection.</p>
+        <p id="statusError" class="error" role="alert" hidden></p>
+      </section>
+
+      <section id="pairSection" class="card" hidden>
+        <form id="pairForm" class="row">
+          <label for="codeInput" class="grow">
+            <span class="label">Pairing code</span>
+            <input id="codeInput" type="text" inputmode="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Type the code Ghosthands shows" />
+          </label>
+          <button id="pairButton" type="submit" class="primary">Pair</button>
+        </form>
+      </section>
+
+      <section id="handoverSection" class="card">
+        <h3>This tab</h3>
+        <p id="activeTitle" class="tab-title">No page selected</p>
+        <p id="activeAddress" class="tab-address muted"></p>
+        <button id="handoverButton" type="button" class="primary wide" disabled>Hand this tab to agents</button>
+        <p id="handoverNote" class="muted small"></p>
+      </section>
+
+      <section class="card">
+        <h3>Handed over</h3>
+        <ul id="handedList" class="handed-list"></ul>
+        <p id="handedEmpty" class="muted small">No tabs are handed over.</p>
+      </section>
+
+      <section class="card settings">
+        <form id="portForm" class="row">
+          <label for="portInput" class="grow">
+            <span class="label">Port</span>
+            <input id="portInput" type="number" min="1" max="65535" step="1" value="47110" />
+          </label>
+          <button id="portButton" type="submit" class="secondary">Use port</button>
+        </form>
+        <button id="unpairButton" type="button" class="link-button" hidden>Forget pairing</button>
+      </section>
+
+      <p id="message" class="error" role="alert" hidden></p>
+    </main>
+  </body>
+</html>
