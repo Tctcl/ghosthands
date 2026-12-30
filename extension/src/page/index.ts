@@ -51,12 +51,15 @@ const parseAsk = (raw: unknown): PageAsk | undefined => {
     case "extract": {
       const what = raw["what"];
       const find = raw["find"];
+      const quick = raw["quick"];
       if (what !== undefined && what !== "text" && what !== "product" && what !== "links" && what !== "list" && what !== "find") return undefined;
       if (find !== undefined && typeof find !== "string") return undefined;
+      if (quick !== undefined && typeof quick !== "boolean") return undefined;
       return {
         do: "extract",
         ...(what === undefined ? {} : { what: what as ReadWhat }),
         ...(find === undefined ? {} : { find }),
+        ...(quick === undefined ? {} : { quick }),
       };
     }
     case "check":
@@ -570,14 +573,16 @@ export function installPage(): void {
       case "extract": {
         const what = ask.what ?? "text";
         const find = ask.find;
-        return waitForMainContent(what, LOAD_MS).then(() => {
+        const finish = () => {
           const snapshot = snapshotDocument();
           return extractPage(snapshot, {
             what,
             ...(find === undefined ? {} : { find }),
             address: String(document.location.href),
           });
-        });
+        };
+        if (ask.quick === true) return finish();
+        return waitForMainContent(what, LOAD_MS).then(finish);
       }
       case "state":
         return state();

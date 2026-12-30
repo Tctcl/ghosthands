@@ -323,7 +323,12 @@ describe("unlock with saved PIN", () => {
     expect(outcome).toMatchObject({ unlocked: true });
     expect(wakes).toEqual(["SERIAL1"]);
     expect(events.some((event) => event.kind === "activity" && event.entry.actor === "you" && event.entry.summary === "Unlocked with saved PIN")).toBe(true);
-    expect(log.join("")).not.toContain("2468");
+    expect(log.length).toBeGreaterThan(0);
+    for (const line of log) {
+      // The random id and the time can hold the same digits by chance.
+      const { id: _id, time: _time, ...entry } = JSON.parse(line) as Record<string, unknown>;
+      expect(JSON.stringify(entry)).not.toContain("2468");
+    }
   });
 
   it("reports when the phone stays on the lock screen after Enter", async () => {

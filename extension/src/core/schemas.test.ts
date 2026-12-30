@@ -7,6 +7,7 @@ describe("page extract ask", () => {
   it("accepts extract with optional what and find, and refuses bad values", () => {
     expect(toExtensionSchema.safeParse({ kind: "page", id: 1, tab: 2, ask: { do: "extract", what: "product" } }).success).toBe(true);
     expect(toExtensionSchema.safeParse({ kind: "page", id: 1, tab: 2, ask: { do: "extract", what: "find", find: "lamps" } }).success).toBe(true);
+    expect(toExtensionSchema.safeParse({ kind: "page", id: 1, tab: 2, ask: { do: "extract", what: "list", quick: true } }).success).toBe(true);
     expect(toExtensionSchema.safeParse({ kind: "page", id: 1, tab: 2, ask: { do: "extract", what: "other" } }).success).toBe(false);
     expect(toExtensionSchema.safeParse({ kind: "page", id: 1, tab: 2, ask: { do: "extract", extra: true } }).success).toBe(false);
   });

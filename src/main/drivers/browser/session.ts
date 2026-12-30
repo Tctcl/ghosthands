@@ -42,6 +42,7 @@ import {
   failedPage,
   pageFromExtraction,
   parseExtracted,
+  readNeedsRetry,
   readyExpression,
   readyStateSchema,
   type ReadyState,
@@ -540,18 +541,23 @@ export class BrowserSession implements Session {
           const scope = siteOf(main.url);
           await batch.onStep({ index, address: main.url, ...(scope === undefined ? {} : { scope }) });
           if (signal.aborted) break;
-          const ready = await this.waitForRead(main, signal, what);
+          const waited = await this.waitForRead(main, signal, what);
           if (signal.aborted) break;
           const frame = this.main();
-          const address = ready?.address ?? frame.url;
+          const address = waited.ready?.address ?? frame.url;
           readAt = new Date().toISOString();
-          const extracted = await this.extractFromFrame(frame, {
+          const first = await this.extractFromFrame(frame, {
             what,
             ...(find === undefined ? {} : { find }),
             address,
             ...(this.documentStatus === undefined ? {} : { status: this.documentStatus }),
           });
-          await record(pageFromExtraction(extracted, what, readAt));
+          const finished = await this.readEmptyUntil(frame, first, what, find, waited.usableAt, signal);
+          if (finished.failed !== undefined) {
+            await record(failedPage(undefined, finished.readAt, finished.failed, what));
+            continue;
+          }
+          await record(pageFromExtraction(finished.extracted, what, finished.readAt));
           continue;
         }
         const refused = refusedAddress(target, this.browser.thisComputer);
@@ -596,7 +602,7 @@ export class BrowserSession implements Session {
           await record(failedPage(target, readAt, `The page couldn't be loaded. ${lost ?? errorText}`, what));
           continue;
         }
-        const ready = await this.waitForNavigation(before, signal, what);
+        const waited = await this.waitForNavigation(before, signal, what);
         if (signal.aborted) break;
         if (!this.connected()) {
           await record(failedPage(target, readAt, "The connection to the browser is gone.", what));
@@ -608,19 +614,24 @@ export class BrowserSession implements Session {
           await record(failedPage(target, readAt, `The page couldn't be loaded.${lost === undefined ? "" : ` ${lost}`}`, what));
           continue;
         }
-        if (ready === undefined && frame.loaderId === before.loaderId && frame.url === before.url) {
+        if (waited === undefined && frame.loaderId === before.loaderId && frame.url === before.url) {
           await record(failedPage(target, readAt, "The page didn't load in time.", what));
           continue;
         }
-        const address = ready?.address ?? frame.url;
+        const address = waited?.ready?.address ?? frame.url;
         readAt = new Date().toISOString();
-        const extracted = await this.extractFromFrame(frame, {
+        const first = await this.extractFromFrame(frame, {
           what,
           ...(find === undefined ? {} : { find }),
           address,
           ...(this.documentStatus === undefined ? {} : { status: this.documentStatus }),
         });
-        await record(pageFromExtraction(extracted, what, readAt, target));
+        const finished = await this.readEmptyUntil(frame, first, what, find, waited?.usableAt, signal);
+        if (finished.failed !== undefined) {
+          await record(failedPage(target, finished.readAt, finished.failed, what));
+          continue;
+        }
+        await record(pageFromExtraction(finished.extracted, what, finished.readAt, target));
       } catch (error) {
         if (signal.aborted) break;
         if (error instanceof ReadStepStopped) {
@@ -661,20 +672,25 @@ export class BrowserSession implements Session {
     }
   }
 
-  private async waitContentReady(frame: FrameInfo, signal: AbortSignal, what: ReadWhat): Promise<ReadyState | undefined> {
+  private async waitContentReady(
+    frame: FrameInfo,
+    signal: AbortSignal,
+    what: ReadWhat,
+  ): Promise<{ readonly ready: ReadyState | undefined; readonly usableAt: number | undefined }> {
     const start = Date.now();
     const slow = what === "list" || what === "links" || what === "product";
     let last: ReadyState | undefined;
     let interactiveAt: number | undefined;
+    let usableAt: number | undefined;
     let lastAmount: number | undefined;
     let stableSince = 0;
     let lastCount: number | undefined;
     let countSince = 0;
     let watching = false;
     while (this.connected() && !signal.aborted && Date.now() - start < LOAD_MS) {
-      if (this.dialog !== undefined) return last;
+      if (this.dialog !== undefined) return { ready: last, usableAt };
       const main = this.frames.get(this.targetId);
-      if (main === undefined) return undefined;
+      if (main === undefined) return { ready: undefined, usableAt: undefined };
       if (main.loaderId !== frame.loaderId || main.url !== frame.url) frame = main;
       if (!watching) {
         watching = true;
@@ -688,44 +704,53 @@ export class BrowserSession implements Session {
       const ready = await this.readyInFrame(frame, what);
       if (ready !== undefined) {
         last = ready;
-        if (ready.product) return ready;
+        if (ready.product) return { ready, usableAt: usableAt ?? Date.now() };
         const now = Date.now();
         if (ready.state === "interactive" || ready.state === "complete") {
           interactiveAt ??= now;
+          usableAt ??= now;
           if (ready.amount > 0 && !ready.loadingLike) {
             if (slow) {
               if (lastCount === undefined || ready.count !== lastCount) {
                 lastCount = ready.count;
                 countSince = now;
               } else if (now - countSince >= 500) {
-                return ready;
+                return { ready, usableAt };
               }
             } else if (ready.quiet >= 150) {
-              return ready;
+              return { ready, usableAt };
             } else if (lastAmount === undefined || ready.amount !== lastAmount) {
               lastAmount = ready.amount;
               stableSince = now;
             } else if (now - stableSince >= 150) {
-              return ready;
+              return { ready, usableAt };
             }
           } else {
             lastAmount = undefined;
             stableSince = 0;
             lastCount = undefined;
           }
-          if (now - interactiveAt >= 3_000) return ready;
+          if (now - interactiveAt >= 3_000) return { ready, usableAt };
         }
       }
       await sleep(25);
     }
-    return last;
+    return { ready: last, usableAt };
   }
 
-  private async waitForRead(frame: FrameInfo, signal: AbortSignal, what: ReadWhat): Promise<ReadyState | undefined> {
+  private async waitForRead(
+    frame: FrameInfo,
+    signal: AbortSignal,
+    what: ReadWhat,
+  ): Promise<{ readonly ready: ReadyState | undefined; readonly usableAt: number | undefined }> {
     return this.waitContentReady(frame, signal, what);
   }
 
-  private async waitForNavigation(before: FrameInfo, signal: AbortSignal, what: ReadWhat): Promise<ReadyState | undefined> {
+  private async waitForNavigation(
+    before: FrameInfo,
+    signal: AbortSignal,
+    what: ReadWhat,
+  ): Promise<{ readonly ready: ReadyState | undefined; readonly usableAt: number | undefined } | undefined> {
     const deadline = Date.now() + LOAD_MS;
     while (this.connected() && !signal.aborted && Date.now() < deadline) {
       if (this.dialog !== undefined) return undefined;
@@ -738,6 +763,57 @@ export class BrowserSession implements Session {
       await sleep(25);
     }
     return undefined;
+  }
+
+  /** Looks again at a ready page with no readable text or list, every 250 ms, for up to 4 s since it was usable. */
+  private async readEmptyUntil(
+    initialFrame: FrameInfo,
+    initial: ReturnType<typeof parseExtracted>,
+    what: ReadWhat,
+    find: string | undefined,
+    usableAt: number | undefined,
+    signal: AbortSignal,
+  ): Promise<{ readonly extracted: ReturnType<typeof parseExtracted>; readonly readAt: string; readonly failed?: string }> {
+    let frame = initialFrame;
+    let extracted = initial;
+    let readAt = new Date().toISOString();
+    const deadline = (usableAt ?? Date.now()) + 4_000;
+    while (readNeedsRetry(extracted, what) && Date.now() < deadline && this.connected() && !signal.aborted) {
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) break;
+      await sleep(Math.min(250, remaining));
+      if (!this.connected() || signal.aborted) break;
+      const main = this.main();
+      if (main.url.startsWith("chrome-error:")) {
+        return { extracted, readAt, failed: "The page couldn't be loaded." };
+      }
+      if (main.loaderId !== frame.loaderId || main.url !== frame.url) frame = main;
+      if (!this.inFront) break;
+      try {
+        const ready = await this.readyInFrame(frame, what);
+        if (ready === undefined) continue;
+        const address = ready.address !== "" ? ready.address : frame.url;
+        const next = await this.extractFromFrame(frame, {
+          what,
+          ...(find === undefined ? {} : { find }),
+          address,
+          ...(this.documentStatus === undefined ? {} : { status: this.documentStatus }),
+        });
+        const after = this.main();
+        if (after.loaderId !== frame.loaderId || after.url !== frame.url) {
+          frame = after;
+          continue;
+        }
+        extracted = next;
+        readAt = new Date().toISOString();
+      } catch (error) {
+        if (error instanceof ConnectionLost) throw error;
+        if (error instanceof DialogOpen) return { extracted, readAt, failed: ANSWER_FIRST };
+        const after = this.main();
+        if (after.loaderId !== frame.loaderId || after.url !== frame.url) frame = after;
+      }
+    }
+    return { extracted, readAt };
   }
 
   private async extractFromFrame(frame: FrameInfo, options: ExtractOptions): Promise<ReturnType<typeof parseExtracted>> {

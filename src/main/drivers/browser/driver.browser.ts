@@ -592,6 +592,41 @@ describe("the managed browser", () => {
     expect(consentList.pages[0]?.list?.map((row) => row.name)).toEqual(["Halo Lamp", "Pocket Lamp", "Floor Lamp"]);
   });
 
+  it("looks again at a forwarding page, follows the front tab and checks a new site like a redirect", async () => {
+    const began = Date.now();
+    const forwarded = await host.read(ANNA, TAB, { addresses: [page("/forward")], what: "text" });
+    expect(forwarded.ok).toBe(true);
+    if (!forwarded.ok) return;
+    expect(forwarded.pages[0]).toMatchObject({ address: page("/forwarded"), title: "Forwarded page" });
+    expect(forwarded.pages[0]?.text).toContain("Real content arrived");
+    expect(Date.now() - began).toBeGreaterThanOrEqual(450);
+    const fast = await host.read(ANNA, TAB, { addresses: [page("/forward-fast")], what: "text" });
+    expect(fast.ok).toBe(true);
+    if (!fast.ok) return;
+    expect(fast.pages[0]).toMatchObject({ address: page("/forwarded"), title: "Forwarded page" });
+    expect(fast.pages[0]?.text).toContain("Real content arrived");
+
+    const forwardedList = await host.read(ANNA, TAB, { addresses: [page("/forward-list")], what: "list" });
+    expect(forwardedList.ok).toBe(true);
+    if (!forwardedList.ok) return;
+    expect(forwardedList.pages[0]?.list?.map((row) => row.name)).toEqual(["Halo Lamp", "Glow Lamp", "Pocket Lamp", "Floor Lamp", "Pendant Lamp"]);
+
+    rules = { permission: async ({ capability, scope }) => capability !== "view" || scope !== `localhost:${port}` };
+    const away = await host.read(ANNA, TAB, { addresses: [page("/forward-away")], what: "text" });
+    rules = {};
+    expect(away.ok).toBe(true);
+    if (!away.ok) return;
+    expect(away.pages[0]?.error).toContain(`can't see localhost:${port}`);
+    expect(away.pages[0]?.text).toBeUndefined();
+
+    const emptyBegan = Date.now();
+    const empty = await host.read(ANNA, TAB, { addresses: [page("/empty")], what: "text" });
+    expect(empty.ok).toBe(true);
+    if (!empty.ok) return;
+    expect(empty.pages[0]?.text).toBe("");
+    expect(Date.now() - emptyBegan).toBeLessThan(4_900);
+  }, 30_000);
+
   it("waits for the document to arrive completely, then reads the settled main text", async () => {
     const pieces = await host.read(ANNA, TAB, { addresses: [page("/pieces")], what: "text" });
     expect(pieces.ok).toBe(true);

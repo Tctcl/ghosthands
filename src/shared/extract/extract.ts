@@ -34,6 +34,29 @@ export function extractPage(document: DocLike, options: ExtractOptions): Extract
   const clean = (value: unknown): string =>
     typeof value === "string" || typeof value === "number" ? String(value).replace(/\s+/gu, " ").trim() : "";
   const cleanLimit = (value: unknown, limit: number): string => clean(value).slice(0, limit);
+  /** Removes URL breadcrumb paths such as "publisherhttps://site › path › ..." but keeps the words before them. */
+  const dropUrlPaths = (value: string): string => {
+    return clean(
+      value
+        .replace(/https?:\/\/[^\s<>"']+(?:\s*[›>»]\s*[^\s<>"']+)*/giu, " ")
+        .replace(/(^|[\s(])(?:[a-z0-9-]+\.)+[a-z]{2,}\s*[›>»](?:\s*[^\s<>"']+)+/giu, "$1 "),
+    )
+      .replace(/(?:\s*·\s*){2,}/gu, " · ")
+      .replace(/^[\s·]+|[\s·]+$/gu, "");
+  };
+  const dropUrlPathsInText = (value: string): string => {
+    if (!value.includes("http") && !value.includes("›") && !value.includes("»") && !value.includes(">")) return value;
+    return value
+      .replace(/https?:\/\/[^\s<>"']+(?:\s*[›>»]\s*[^\s<>"']+)*/giu, " ")
+      .replace(/(^|[\s(])(?:[a-z0-9-]+\.)+[a-z]{2,}\s*[›>»](?:\s*[^\s<>"']+)+/giu, "$1 ")
+      .split("\n")
+      .map((line) => {
+        const indent = /^[ \t]*/u.exec(line)?.[0] ?? "";
+        const rest = line.slice(indent.length).replace(/[ \t]{2,}/gu, " ").replace(/[ \t]+$/u, "");
+        return indent + rest;
+      })
+      .join("\n");
+  };
 
   const tagCache = new Map<DocElementLike, string>();
   const tagOf = (el: DocElementLike): string => {
@@ -200,10 +223,75 @@ export function extractPage(document: DocLike, options: ExtractOptions): Extract
       return undefined;
     }
   };
-  const cleanLink = (href: string | undefined, base: string): string | undefined => {
-    const url = resolveUrl(href, base);
-    return url === undefined ? undefined : sanitizeUrl(url).href.replaceAll("%E2%80%A6", "…").slice(0, 2_000);
+  const decodeBase64Url = (value: string): string | undefined => {
+    try {
+      const normalized = value.replace(/-/gu, "+").replace(/_/gu, "/");
+      const padded = normalized + "=".repeat((4 - (normalized.length % 4)) % 4);
+      const raw = atob(padded);
+      try {
+        return decodeURIComponent(
+          [...raw].map((char) => `%${(char.codePointAt(0) ?? 0).toString(16).padStart(2, "0")}`).join(""),
+        );
+      } catch {
+        return raw;
+      }
+    } catch {
+      return undefined;
+    }
   };
+  const validHttp = (value: string | null | undefined): URL | undefined => {
+    if (value === null || value === undefined) return undefined;
+    const trimmed = value.trim();
+    if (!/^https?:\/\//iu.test(trimmed)) return undefined;
+    try {
+      const url = new URL(trimmed);
+      return url.protocol === "http:" || url.protocol === "https:" ? url : undefined;
+    } catch {
+      return undefined;
+    }
+  };
+  const hostKey = (host: string): string => host.toLowerCase().replace(/^www\./u, "");
+  const isGoogleHost = (host: string): boolean => /^(?:www\.)?google\.(?:com|de|at|ch|co\.uk)$/u.test(host.toLowerCase());
+  const forwardInfo = (url: URL): { readonly ad: boolean; readonly target?: URL } | undefined => {
+    const host = url.hostname.toLowerCase();
+    const path = url.pathname.toLowerCase();
+    if ((host === "bing.com" || host === "www.bing.com") && (path === "/ck/a" || path === "/aclk")) {
+      const ad = path === "/aclk";
+      const u = url.searchParams.get("u");
+      let target: URL | undefined;
+      if (u !== null) {
+        const raw = u.startsWith("a1") ? u.slice(2) : u;
+        target = validHttp(decodeBase64Url(raw)) ?? validHttp(u);
+      }
+      if (target === undefined) {
+        target = validHttp(url.searchParams.get("url") ?? url.searchParams.get("q") ?? url.searchParams.get("adurl"));
+      }
+      return { ad, ...(target === undefined ? {} : { target }) };
+    }
+    if ((host === "duckduckgo.com" || host === "www.duckduckgo.com") && (path === "/l/" || path === "/l")) {
+      const target = validHttp(url.searchParams.get("uddg"));
+      return { ad: false, ...(target === undefined ? {} : { target }) };
+    }
+    if (isGoogleHost(host) && (path === "/url" || path === "/url/" || path === "/aclk")) {
+      const ad = path === "/aclk";
+      const target = validHttp(url.searchParams.get("q") ?? url.searchParams.get("url") ?? url.searchParams.get("adurl"));
+      return { ad, ...(target === undefined ? {} : { target }) };
+    }
+    return undefined;
+  };
+  const linkInfo = (href: string | undefined, base: string): { readonly address?: string | undefined; readonly ad: boolean } => {
+    const url = resolveUrl(href, base);
+    if (url === undefined) return { ad: false };
+    const forward = forwardInfo(url);
+    if (forward !== undefined) {
+      if (forward.target !== undefined) {
+        return { address: sanitizeUrl(forward.target).href.replaceAll("%E2%80%A6", "…").slice(0, 2_000), ad: forward.ad };
+      }
+      if (forward.ad) return { ad: true };
+    }
+    return { address: sanitizeUrl(url).href.replaceAll("%E2%80%A6", "…").slice(0, 2_000), ad: forward?.ad === true };
+  };
+  const cleanLink = (href: string | undefined, base: string): string | undefined => linkInfo(href, base).address;
   const siteOf = (address: string): string | undefined => {
     try {
       const url = new URL(address);
@@ -247,6 +335,9 @@ export function extractPage(document: DocLike, options: ExtractOptions): Extract
   }
   const displayAddress = cleanPageAddress(SOURCE_ADDRESS);
   const site = siteOf(SOURCE_ADDRESS);
+  const pageHostKey = hostKey(siteOf(SOURCE_ADDRESS) ?? "");
+  const BOILERPLATE_ROW =
+    /^(?:related searches(?: for)?\b|some results have been removed\b|see more\b|see all\b|show all\b|open menu\b|menu\b|more results\b)/iu;
   const title = cleanLimit(document.title, 300);
 
   // ---- Hidden content and clutter ----
@@ -436,7 +527,8 @@ export function extractPage(document: DocLike, options: ExtractOptions): Extract
   };
   const findOpenDialog = (): { readonly label: string; readonly roots: ReadonlySet<DocElementLike>; readonly bypass: ReadonlySet<DocElementLike> } | undefined => {
     const ariaRoots: DocElementLike[] = [];
-    for (const el of all()) {
+    const ariaCandidates = queryAll("[aria-hidden], [inert]") ?? all().filter((el) => hasAttr(el, "aria-hidden") || hasAttr(el, "inert"));
+    for (const el of ariaCandidates) {
       const tag = tagOf(el);
       if (SKIP_TAGS.has(tag) || tag === "html" || tag === "body") continue;
       const ariaHidden = (el.getAttribute("aria-hidden") ?? "").trim().toLowerCase() === "true";
@@ -556,46 +648,110 @@ export function extractPage(document: DocLike, options: ExtractOptions): Extract
     return result;
   };
 
-  const visibleText = (el: DocElementLike, limit = 10_000): string => {
-    let out = "";
-    const walk = (node: DocElementLike): void => {
-      if (out.length >= limit) return;
-      if (isHidden(node)) return;
-      const tag = tagOf(node);
-      if (SKIP_TAGS.has(tag)) return;
-      if (tag === "br") {
-        out += " ";
-        return;
-      }
-      const nodes = childNodes(node);
-      for (let index = 0; index < nodes.length; index += 1) {
-        if (out.length >= limit) return;
-        const child = nodes[index];
-        if (child === undefined) continue;
-        if (child.nodeType === 3) out += (child.textContent ?? "").replace(/\s+/gu, " ");
-        else if (isElement(child)) walk(child);
+  const mainContentRoots = new Set<DocElementLike>();
+  const INLINE_MARK_TAGS = new Set(["b", "strong", "em", "i", "mark", "span"]);
+  const isLetterChar = (char: string): boolean => char !== "" && /\p{L}/u.test(char);
+  const attachesBefore = (char: string): boolean =>
+    char === "" || /[\s,.;:!?%)\]}>»”’…\-–—/]/u.test(char) || /[€$£¥]/u.test(char);
+  const attachesAfter = (char: string): boolean => char === "" || /[\s([{<«“‘\-–—/]/u.test(char);
+  const attachedPair = (left: string, right: string): boolean =>
+    attachesBefore(right) || attachesAfter(left) || (/[,.:]/u.test(left) && /\d/u.test(right));
+  const isSkippedButton = (el: DocElementLike): boolean => {
+    const tag = tagOf(el);
+    if (tag !== "button") {
+      const role = attr(el, "role");
+      if (role === undefined || role.trim().toLowerCase() !== "button") return false;
+    }
+    if (mainContentRoots.size > 0) return !hasAncestorIn(el, mainContentRoots);
+    let current: DocElementLike | undefined = el;
+    let guard = 0;
+    while (current !== undefined && guard < 100) {
+      const tag = tagOf(current);
+      if (tag === "header" || tag === "footer" || tag === "nav" || tag === "aside") return true;
+      const hint = `${attr(current, "id") ?? ""} ${attr(current, "class") ?? ""}`.toLowerCase();
+      if (/(?:^|[-_\s])(?:header|footer|menu|nav|navbar|navigation|topbar|sidebar)(?:$|[-_\s])/u.test(hint)) return true;
+      const parent: DocNodeLike | null | undefined = current.parentElement;
+      current = isElement(parent) ? parent : undefined;
+      guard += 1;
+    }
+    return false;
+  };
+  const spacedString = (el: DocElementLike, separator: string): string => {
+    interface Segment {
+      readonly text: string;
+      readonly elementTag?: string | undefined;
+      readonly block?: boolean | undefined;
+      readonly whitespace?: boolean | undefined;
+    }
+    const segments: Segment[] = [];
+    const collect = (node: DocElementLike): void => {
+      for (const child of childNodes(node)) {
+        if (child.nodeType === 3) {
+          const norm = (child.textContent ?? "").replace(/\s+/gu, " ");
+          if (norm === "") continue;
+          if (norm.trim() === "") {
+            segments.push({ text: " ", whitespace: true });
+            continue;
+          }
+          segments.push({ text: norm });
+        } else if (isElement(child)) {
+          if (isHidden(child) || SKIP_TAGS.has(tagOf(child))) continue;
+          const childTag = tagOf(child);
+          if (childTag === "br") {
+            segments.push({ text: " ", whitespace: true });
+            continue;
+          }
+          if (childTag === "img") continue;
+          const block = BLOCK_TAGS.has(childTag);
+          const raw = spacedString(child, separator);
+          const content = block ? raw.trim() : raw;
+          if (content === "") continue;
+          segments.push({ text: content, elementTag: childTag, block });
+        }
       }
     };
-    walk(el);
-    return out.replace(/\s+/gu, " ").trim().slice(0, limit);
-  };
-
-  const plainText = (el: DocElementLike): string => {
+    collect(el);
     let out = "";
-    const walk = (node: DocElementLike): void => {
-      if (isHidden(node)) return;
-      if (SKIP_TAGS.has(tagOf(node))) return;
-      const nodes = childNodes(node);
-      for (let index = 0; index < nodes.length; index += 1) {
-        const child = nodes[index];
-        if (child === undefined) continue;
-        if (child.nodeType === 3) out += (child.textContent ?? "").replace(/\s+/gu, " ");
-        else if (isElement(child)) walk(child);
+    let prev: Segment | undefined;
+    let pendingSpace = false;
+    for (const segment of segments) {
+      if (segment.whitespace === true) {
+        pendingSpace = true;
+        continue;
       }
-    };
-    walk(el);
-    return out.replace(/\s+/gu, " ").trim();
+      const piece = segment.text;
+      if (out !== "") {
+        const leftRaw = out[out.length - 1] ?? "";
+        const rightRaw = piece[0] ?? "";
+        const boundarySpace = pendingSpace || /\s/u.test(leftRaw) || /\s/u.test(rightRaw);
+        if (boundarySpace) {
+          if (!/\s/u.test(leftRaw) && !/\s/u.test(rightRaw)) {
+            out += prev?.block === true || segment.block === true ? separator : " ";
+          }
+        } else {
+          const leftIsMark = prev?.elementTag !== undefined && INLINE_MARK_TAGS.has(prev.elementTag);
+          const rightIsMark = segment.elementTag !== undefined && INLINE_MARK_TAGS.has(segment.elementTag);
+          const wordJoin =
+            ((leftIsMark && segment.elementTag === undefined) || (rightIsMark && prev?.elementTag === undefined)) &&
+            isLetterChar(leftRaw) &&
+            isLetterChar(rightRaw);
+          const blockBoundary = prev?.block === true || segment.block === true;
+          if (blockBoundary) {
+            out += separator;
+          } else if (!wordJoin && !attachedPair(leftRaw, rightRaw)) {
+            const partBoundary = prev?.elementTag !== undefined && segment.elementTag !== undefined;
+            out += partBoundary ? separator : " ";
+          }
+        }
+      }
+      out += piece;
+      pendingSpace = false;
+      prev = segment;
+    }
+    return out.replace(/\s+/gu, " ");
   };
+  const visibleText = (el: DocElementLike, limit = 10_000): string => spacedString(el, " · ").trim().slice(0, limit);
+  const plainText = (el: DocElementLike): string => spacedString(el, " ").trim();
 
   const CLUTTER_TOKENS = new Set([
     "cookie", "cookies", "cookie-banner", "cookie-consent", "cookie-notice", "cookie-consent-banner", "cookie-popup", "cookie-modal", "cookie-box",
@@ -856,6 +1012,7 @@ export function extractPage(document: DocLike, options: ExtractOptions): Extract
     if (isHidden(el)) return "";
     const tag = tagOf(el);
     if (SKIP_TAGS.has(tag)) return "";
+    if (isSkippedButton(el)) return "";
     if (tag === "br") return " ";
     if (tag === "img") return "";
     // Not all clutter names here: a span named "promo" is often the price itself.
@@ -877,14 +1034,66 @@ export function extractPage(document: DocLike, options: ExtractOptions): Extract
     if (BLOCK_TAGS.has(tag)) return ` ${renderInlineChildren(el)} `;
     return renderInlineChildren(el);
   };
-  const renderInlineChildren = (el: DocElementLike): string => {
+  const firstVisibleChar = (text: string): string => {
+    const trimmed = text.replace(/^[\s*_`]+/u, "");
+    return trimmed[0] ?? "";
+  };
+  const lastVisibleChar = (text: string): string => {
+    const trimmed = text.replace(/[\s*_`]+$/u, "");
+    return trimmed[trimmed.length - 1] ?? "";
+  };
+  const renderInlineChildren = (el: DocElementLike, skipLists = false): string => {
     let out = "";
-    const nodes = childNodes(el);
-    for (let index = 0; index < nodes.length; index += 1) {
-      const child = nodes[index];
-      if (child === undefined) continue;
-      if (child.nodeType === 3) out += (child.textContent ?? "").replace(/\s+/gu, " ");
-      else if (isElement(child)) out += renderInlineNode(child);
+    let prevKind: "text" | "element" | "" = "";
+    let prevTag = "";
+    let pendingSpace = false;
+    const append = (piece: string, kind: "text" | "element", tag: string): void => {
+      if (piece === "") return;
+      if (out !== "") {
+        const leftRaw = out[out.length - 1] ?? "";
+        const rightRaw = piece[0] ?? "";
+        const boundarySpace = pendingSpace || /\s/u.test(leftRaw) || /\s/u.test(rightRaw);
+        if (boundarySpace) {
+          if (!/\s/u.test(leftRaw) && !/\s/u.test(rightRaw)) out += " ";
+        } else {
+          const leftEdge = lastVisibleChar(out);
+          const rightEdge = firstVisibleChar(piece);
+          const leftIsMark = prevKind === "element" && INLINE_MARK_TAGS.has(prevTag);
+          const rightIsMark = kind === "element" && INLINE_MARK_TAGS.has(tag);
+          const wordJoin =
+            ((leftIsMark && kind === "text") || (rightIsMark && prevKind === "text")) &&
+            isLetterChar(leftEdge) &&
+            isLetterChar(rightEdge);
+          if (!wordJoin && !attachedPair(leftEdge, rightEdge)) out += " ";
+        }
+      }
+      out += piece;
+      pendingSpace = false;
+      prevKind = kind;
+      prevTag = tag;
+    };
+    for (const child of childNodes(el)) {
+      if (child.nodeType === 3) {
+        const norm = (child.textContent ?? "").replace(/\s+/gu, " ");
+        if (norm === "") continue;
+        if (norm.trim() === "") {
+          if (out !== "") pendingSpace = true;
+          continue;
+        }
+        append(norm, "text", "");
+      } else if (isElement(child)) {
+        if (isHidden(child)) continue;
+        const childTag = tagOf(child);
+        if (SKIP_TAGS.has(childTag) || isSkippedButton(child)) continue;
+        if (skipLists && (childTag === "ul" || childTag === "ol")) continue;
+        if (childTag === "br") {
+          append(" ", "text", "");
+          continue;
+        }
+        if (childTag === "img") continue;
+        const piece = renderInlineNode(child);
+        if (piece !== "") append(piece, "element", childTag);
+      }
     }
     return out;
   };
@@ -898,23 +1107,13 @@ export function extractPage(document: DocLike, options: ExtractOptions): Extract
     for (const li of childElements(listEl)) {
       if (tagOf(li) !== "li") continue;
       if (isHidden(li) || isClutter(li, false)) continue;
-      let text = "";
       const nested: DocElementLike[] = [];
-      for (const child of childNodes(li)) {
-        if (child.nodeType === 3) {
-          text += (child.textContent ?? "").replace(/\s+/gu, " ");
-        } else if (isElement(child)) {
-          const childTag = tagOf(child);
-          if (childTag === "ul" || childTag === "ol") {
-            nested.push(child);
-            continue;
-          }
-          if (isHidden(child) || isClutter(child, false)) continue;
-          if (BLOCK_TAGS.has(childTag)) text += ` ${clean(renderInlineChildren(child))} `;
-          else text += renderInlineNode(child);
-        }
+      for (const child of childElements(li)) {
+        if (isHidden(child) || isClutter(child, false)) continue;
+        const childTag = tagOf(child);
+        if (childTag === "ul" || childTag === "ol") nested.push(child);
       }
-      const cleanText = clean(text);
+      const cleanText = clean(renderInlineChildren(li, true));
       const marker = ordered ? `${number}.` : "-";
       number += 1;
       if (cleanText !== "") lines.push(`${"  ".repeat(depth)}${marker} ${cleanText}`);
@@ -984,6 +1183,7 @@ export function extractPage(document: DocLike, options: ExtractOptions): Extract
       if (isHidden(node) || isClutter(node, rootIsBody)) return;
       const tag = tagOf(node);
       if (SKIP_TAGS.has(tag)) return;
+      if (isSkippedButton(node)) return;
       if (tag === "h1" || tag === "h2" || tag === "h3" || tag === "h4" || tag === "h5" || tag === "h6") {
         const level = Number(tag.slice(1));
         const text = clean(renderInlineChildren(node));
@@ -1044,7 +1244,20 @@ export function extractPage(document: DocLike, options: ExtractOptions): Extract
   };
 
   const { root, rootIsBody } = pickRoot();
-  const blocks = root === null ? [] : renderBlocks(root, rootIsBody);
+  const mainRoots = queryAll("main, [role=main], article") ?? all().filter((el) => {
+    const tag = tagOf(el);
+    const role = (attr(el, "role") ?? "").trim().toLowerCase();
+    return tag === "main" || tag === "article" || role === "main";
+  });
+  for (const el of mainRoots) {
+    if (!isHidden(el) && !isClutter(el, rootIsBody)) mainContentRoots.add(el);
+  }
+  if (root !== null && (tagOf(root) === "main" || tagOf(root) === "article" || (attr(root, "role") ?? "").trim().toLowerCase() === "main")) {
+    mainContentRoots.add(root);
+  }
+  const blocks = root === null ? [] : renderBlocks(root, rootIsBody).map((block) =>
+    block.startsWith("```") ? block : dropUrlPathsInText(block),
+  );
   const textBody = blocks.join("\n\n");
   let products: ExtractedProduct[] = [];
   let productCut: ExtractionCut | undefined;
@@ -1510,8 +1723,15 @@ export function extractPage(document: DocLike, options: ExtractOptions): Extract
       if (tag === "a" || (attr(el, "role") ?? "").trim().toLowerCase() === "link") {
         const address = cleanLink(attr(el, "href"), base);
         if (address !== undefined) {
-          const name = clean(plainText(el)).slice(0, 300) || clean(attr(el, "aria-label") ?? attr(el, "title") ?? "").slice(0, 300);
-          if (name !== "" && !seen.has(address)) {
+          const name =
+            clean(dropUrlPaths(plainText(el))).slice(0, 300) ||
+            clean(dropUrlPaths(attr(el, "aria-label") ?? attr(el, "title") ?? "")).slice(0, 300);
+          const rawUrl = resolveUrl(attr(el, "href"), base);
+          const engineHost = rawUrl !== undefined && hostKey(rawUrl.hostname) === pageHostKey;
+          const boilerplate =
+            BOILERPLATE_ROW.test(name.toLowerCase()) &&
+            (engineHost || hostKey(siteOf(address) ?? "") === pageHostKey);
+          if (name !== "" && !boilerplate && !seen.has(address)) {
             seen.add(address);
             found.push({ name, address });
           }
@@ -1599,6 +1819,57 @@ export function extractPage(document: DocLike, options: ExtractOptions): Extract
       if (/^(?:https?:\/\/|www\.)/iu.test(trimmed)) return true;
       return /^[a-z0-9-]+(?:\.[a-z0-9-]+)+\s*[›>»]/iu.test(trimmed);
     };
+    const rowTextCache = new Map<DocElementLike, string>();
+    const rowTextOf = (row: DocElementLike): string => {
+      const cached = rowTextCache.get(row);
+      if (cached !== undefined) return cached;
+      const text = dropUrlPaths(visibleText(row, 10_000));
+      rowTextCache.set(row, text);
+      return text;
+    };
+    const rawLinkHosts = (row: DocElementLike): string[] => {
+      const hosts: string[] = [];
+      const collect = (node: DocElementLike): void => {
+        if (isHidden(node) || SKIP_TAGS.has(tagOf(node))) return;
+        if (tagOf(node) === "a") {
+          const url = resolveUrl(attr(node, "href"), base);
+          if (url !== undefined) hosts.push(hostKey(url.hostname));
+        }
+        for (const child of childElements(node)) collect(child);
+      };
+      collect(row);
+      return hosts;
+    };
+    const rowIsNoise = (row: DocElementLike): boolean => {
+      const full = rowTextOf(row);
+      const lower = full.toLowerCase();
+      if (/^(?:show all|see all|show more|see more|alle anzeigen|mehr anzeigen)\b/iu.test(lower) && lower.length <= 40) return true;
+      if (!BOILERPLATE_ROW.test(lower)) return false;
+      if (lower.length <= 100) return true;
+      const hosts = rawLinkHosts(row);
+      return hosts.length > 0 && hosts.every((host) => host === pageHostKey);
+    };
+    const candidateStats = (
+      rows: readonly DocElementLike[],
+    ): { readonly linked: number; readonly linkedWithText: number; readonly textTotal: number } => {
+      let linked = 0;
+      let linkedWithText = 0;
+      let textTotal = 0;
+      for (const row of rows) {
+        const text = rowTextOf(row);
+        textTotal += text.length;
+        let rowLinks = 0;
+        const countLinks = (node: DocElementLike): void => {
+          if (isHidden(node) || SKIP_TAGS.has(tagOf(node))) return;
+          if (tagOf(node) === "a" && resolveUrl(attr(node, "href"), base) !== undefined) rowLinks += 1;
+          for (const child of childElements(node)) countLinks(child);
+        };
+        countLinks(row);
+        if (rowLinks > 0) linked += 1;
+        if (rowLinks > 0 && text !== "") linkedWithText += 1;
+      }
+      return { linked, linkedWithText, textTotal };
+    };
     const hasHeadingIn = (el: DocElementLike): boolean => {
       let found = false;
       const visit = (node: DocElementLike, depth: number): void => {
@@ -1615,7 +1886,7 @@ export function extractPage(document: DocLike, options: ExtractOptions): Extract
       visit(el, 0);
       return found;
     };
-    const candidates: { readonly rows: DocElementLike[]; readonly score: number }[] = [];
+    const candidates: { rows: DocElementLike[]; linked: number; linkedWithText: number; textTotal: number }[] = [];
     const considerParent = (parent: DocElementLike): void => {
       const direct = childElements(parent).filter((child) => rowAllowed(child));
       const groups = new Map<string, DocElementLike[]>();
@@ -1628,43 +1899,31 @@ export function extractPage(document: DocLike, options: ExtractOptions): Extract
         if (current === undefined) groups.set(key, [child]);
         else current.push(child);
       }
-      for (const [key, group] of groups) {
+      for (const [key, rawGroup] of groups) {
+        const group = rawGroup.filter((row) => !rowIsNoise(row));
         if (group.length < 3) continue;
         const tag = key.split("#")[0] ?? "";
         const semantic = tag === "li" || tag === "article" || tag === "tr" || key.endsWith("#listitem");
-        let linked = 0;
-        let textTotal = 0;
-        let linkTotal = 0;
-        for (const row of group) {
-          textTotal += visibleText(row, 5_000).length;
-          let rowLinks = 0;
-          const countLinks = (node: DocElementLike): void => {
-            if (isHidden(node) || SKIP_TAGS.has(tagOf(node))) return;
-            if (tagOf(node) === "a" && cleanLink(attr(node, "href"), base) !== undefined) rowLinks += 1;
-            for (const child of childElements(node)) countLinks(child);
-          };
-          countLinks(row);
-          if (rowLinks > 0) linked += 1;
-          linkTotal += rowLinks;
-        }
-        if (!semantic && linked < Math.max(1, Math.floor(group.length * 0.6))) continue;
-        if (tag === "a" && linked < group.length) continue;
-        if (textTotal < group.length * 2) continue;
-        if (semantic && linked === 0) {
+        const stats = candidateStats(group);
+        if (!semantic && stats.linked < Math.max(1, Math.floor(group.length * 0.6))) continue;
+        if (tag === "a" && stats.linked < group.length) continue;
+        if (stats.textTotal < group.length * 2) continue;
+        if (semantic && stats.linked === 0) {
           if (tag !== "tr") {
             const headingRows = group.filter((row) => hasHeadingIn(row)).length;
             if (headingRows * 2 < group.length) continue;
           }
-          if (textTotal < 30) continue;
+          if (stats.textTotal < 30) continue;
         }
         const shapes = group.map(shapeOf);
-        const seed = shapes[0];
         let sameShape = 0;
-        if (seed !== undefined) {
-          for (const shape of shapes) if (similarShape(seed, shape)) sameShape += 1;
+        for (const seed of shapes) {
+          let count = 0;
+          for (const shape of shapes) if (similarShape(seed, shape)) count += 1;
+          if (count > sameShape) sameShape = count;
         }
         if (sameShape < 3) continue;
-        candidates.push({ rows: group, score: textTotal + linkTotal * 25 + group.length });
+        candidates.push({ rows: group, ...stats });
       }
     };
     const walkForLists = (el: DocElementLike, depth: number): void => {
@@ -1676,15 +1935,58 @@ export function extractPage(document: DocLike, options: ExtractOptions): Extract
       for (const child of childElements(el)) walkForLists(child, depth + 1);
     };
     walkForLists(root, 0);
-    let bestCandidate: { readonly rows: DocElementLike[]; readonly score: number } | undefined;
+    // A list nested in one item of an outer list is not the list of the page, and its wrapper item is not an offer.
+    const nestedInner = new Set<(typeof candidates)[number]>();
+    const removeRows = new Map<(typeof candidates)[number], Set<DocElementLike>>();
+    for (const inner of candidates) {
+      const firstInner = inner.rows[0];
+      if (firstInner === undefined) continue;
+      const innerTag = tagOf(firstInner);
+      const innerRole = (attr(firstInner, "role") ?? "").trim().toLowerCase();
+      const innerIsList = innerTag === "li" || innerTag === "article" || innerTag === "tr" || innerRole === "listitem";
+      for (const outer of candidates) {
+        if (outer === inner) continue;
+        const container = outer.rows.find((row) => row !== firstInner && hasAncestorIn(firstInner, new Set([row])));
+        if (container === undefined) continue;
+        if (!inner.rows.every((row) => row === container || hasAncestorIn(row, new Set([container])))) continue;
+        nestedInner.add(inner);
+        // A wrapper row that holds a nested list is the list's own item, not an offer.
+        if (innerIsList) {
+          const remove = removeRows.get(outer) ?? new Set<DocElementLike>();
+          remove.add(container);
+          removeRows.set(outer, remove);
+        }
+        break;
+      }
+    }
+    const activeCandidates: { rows: DocElementLike[]; linked: number; linkedWithText: number; textTotal: number }[] = [];
     for (const candidate of candidates) {
-      if (bestCandidate === undefined || candidate.score > bestCandidate.score) bestCandidate = candidate;
+      if (nestedInner.has(candidate)) continue;
+      const remove = removeRows.get(candidate);
+      const rows = remove === undefined ? candidate.rows : candidate.rows.filter((row) => !remove.has(row));
+      if (rows.length < 3) continue;
+      const stats = candidateStats(rows);
+      activeCandidates.push({ rows, ...stats });
+    }
+    let bestCandidate: (typeof activeCandidates)[number] | undefined;
+    for (const candidate of activeCandidates) {
+      if (bestCandidate === undefined) {
+        bestCandidate = candidate;
+        continue;
+      }
+      const better =
+        candidate.linkedWithText !== bestCandidate.linkedWithText
+          ? candidate.linkedWithText > bestCandidate.linkedWithText
+          : candidate.textTotal !== bestCandidate.textTotal
+            ? candidate.textTotal > bestCandidate.textTotal
+            : candidate.rows.length > bestCandidate.rows.length;
+      if (better) bestCandidate = candidate;
     }
     if (bestCandidate !== undefined) {
       const rowsOut: ExtractedListItem[] = [];
       for (const row of bestCandidate.rows) {
-        const full = clean(visibleText(row, 10_000));
-        const linksIn: { readonly address: string; readonly label: string; readonly aria: string }[] = [];
+        const full = rowTextOf(row);
+        const linksIn: { readonly address?: string | undefined; readonly label: string; readonly aria: string; readonly ad: boolean }[] = [];
         const headings: string[] = [];
         const alts: string[] = [];
         const collect = (node: DocElementLike): void => {
@@ -1692,7 +1994,7 @@ export function extractPage(document: DocLike, options: ExtractOptions): Extract
           const tag = tagOf(node);
           if (SKIP_TAGS.has(tag)) return;
           if (/^h[1-6]$/u.test(tag)) {
-            const text = clean(plainText(node));
+            const text = clean(dropUrlPaths(plainText(node)));
             if (text !== "") headings.push(text);
           }
           if (tag === "img") {
@@ -1701,12 +2003,14 @@ export function extractPage(document: DocLike, options: ExtractOptions): Extract
           }
           const role = (attr(node, "role") ?? "").trim().toLowerCase();
           if (tag === "a" || role === "link") {
-            const address = cleanLink(attr(node, "href"), base);
-            if (address !== undefined) {
+            const href = attr(node, "href");
+            if (resolveUrl(href, base) !== undefined) {
+              const info = linkInfo(href, base);
               linksIn.push({
-                address,
-                label: clean(plainText(node)),
-                aria: clean(attr(node, "aria-label") ?? attr(node, "title") ?? ""),
+                ...(info.address === undefined ? {} : { address: info.address }),
+                label: clean(dropUrlPaths(plainText(node))),
+                aria: clean(dropUrlPaths(attr(node, "aria-label") ?? attr(node, "title") ?? "")),
+                ad: info.ad,
               });
             }
           }
@@ -1740,7 +2044,7 @@ export function extractPage(document: DocLike, options: ExtractOptions): Extract
         name = cleanLimit(name, 200);
         if (name === "") continue;
         const nameNorm = norm(name);
-        let mainLink: { readonly address: string; readonly label: string; readonly aria: string } | undefined;
+        let mainLink: (typeof linksIn)[number] | undefined;
         for (const link of linksIn) {
           const label = norm(link.label);
           if (label === "" || urlLike(link.label)) continue;
@@ -1758,9 +2062,14 @@ export function extractPage(document: DocLike, options: ExtractOptions): Extract
         let rest = full;
         const escaped = name.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
         rest = rest.replace(new RegExp(escaped, "giu"), " ");
-        rest = clean(rest).replace(/^[\s|,;:·•\-–—]+/u, "").replace(/[\s|,;:·•\-–—]+$/u, "");
+        rest = clean(rest)
+          .replace(/(?:\s*·\s*){2,}/gu, " · ")
+          .replace(/^[\s|,;:·•\-–—]+/u, "")
+          .replace(/[\s|,;:·•\-–—]+$/u, "");
         rest = cleanLimit(rest, MAX_LIST_TEXT);
-        const ad = /(?:^|[^a-zäöüß])(?:sponsored|anzeige|gesponsert|advertisement|promoted|ad)(?:[^a-zäöüß]|$)/iu.test(`${full} ${name}`);
+        const ad =
+          linksIn.some((link) => link.ad) ||
+          /(?:^|[^a-zäöüß])(?:sponsored|anzeige|gesponsert|advertisement|promoted|ad)(?:[^a-zäöüß]|$)/iu.test(`${full} ${name}`);
         rowsOut.push({
           name,
           ...(address === undefined ? {} : { address }),

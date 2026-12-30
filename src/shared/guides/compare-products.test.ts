@@ -47,6 +47,9 @@ describe("compare products guide", () => {
       expect(COMPARE_PRODUCTS_GUIDE).toContain(part);
     }
     expect(COMPARE_PRODUCTS_GUIDE).not.toContain("—");
+    expect(COMPARE_PRODUCTS_GUIDE.indexOf("bing.com/search?q=")).toBeLessThan(
+      COMPARE_PRODUCTS_GUIDE.indexOf("duckduckgo.com/?q="),
+    );
   });
 
   it("names only tools and what values that exist in the real schemas", () => {

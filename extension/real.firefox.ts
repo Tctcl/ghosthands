@@ -268,6 +268,30 @@ describe.skipIf(FIREFOX === undefined)("the extension in Firefox", () => {
     await until(() => handed().length === 0);
   }, 60_000);
 
+  it("looks again at a forwarding page and follows the front tab", async () => {
+    driver.choose("browser-1", { own: "firefox", handed: false });
+    const session = await driver.open("browser-1", "start");
+    const read = session.read;
+    expect(read).toBeDefined();
+    if (read === undefined) return;
+    const warned = Date.now();
+    const forwarded = await read.call(session, { addresses: [page("/forward")], what: "text", onStep: async () => undefined }, signal);
+    expect(forwarded.pages[0]).toMatchObject({ address: page("/forwarded"), title: "Forwarded page" });
+    expect(forwarded.pages[0]?.text).toContain("Real content arrived");
+    expect(Date.now() - warned).toBeGreaterThanOrEqual(450);
+    const fast = await read.call(session, { addresses: [page("/forward-fast")], what: "text", onStep: async () => undefined }, signal);
+    expect(fast.pages[0]).toMatchObject({ address: page("/forwarded"), title: "Forwarded page" });
+    expect(fast.pages[0]?.text).toContain("Real content arrived");
+    const forwardedList = await read.call(session, { addresses: [page("/forward-list")], what: "list", onStep: async () => undefined }, signal);
+    expect(forwardedList.pages[0]?.list?.map((row) => row.name)).toEqual(["Halo Lamp", "Glow Lamp", "Pocket Lamp", "Floor Lamp", "Pendant Lamp"]);
+    const emptyBegan = Date.now();
+    const empty = await read.call(session, { addresses: [page("/empty")], what: "text", onStep: async () => undefined }, signal);
+    expect(empty.pages[0]?.text).toBe("");
+    expect(Date.now() - emptyBegan).toBeLessThan(4_900);
+    await session.close();
+    await until(() => handed().length === 0);
+  }, 40_000);
+
   it("waits for the document, script-drawn content and hidden styles, and reads /big quickly", async () => {
     driver.choose("browser-1", { own: "firefox", handed: false });
     const session = await driver.open("browser-1", "start");

@@ -146,7 +146,7 @@ export type PageAsk =
   /** Answers with a PageView. */
   | { readonly do: "look" }
   /** Runs the pure extractor over the page and answers with an ExtractedPage. */
-  | { readonly do: "extract"; readonly what?: ReadWhat; readonly find?: string }
+  | { readonly do: "extract"; readonly what?: ReadWhat; readonly find?: string; readonly quick?: boolean }
   /** Answers with { document, address, changes, loading, leaving }. */
   | { readonly do: "state" }
   /** Scrolls to the element. Answers with { node, x, y, reachable, around, scrolled }: read fresh, `reachable` false when something covers it. */

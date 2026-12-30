@@ -5,7 +5,7 @@ export const COMPARE_PRODUCTS_GUIDE = `Comparing products: tests first, prices l
 
 Use one browser (browser_open) and keep it for the whole task.
 
-1. Search with browser_read, what "list": use https://duckduckgo.com/?q=... first. If it fails or shows no list, use https://www.bing.com/search?q=.... A site that blocks you or shows a captcha is left alone and named in the answer, never worked around. Do not try other ways into it.
+1. Search with browser_read, what "list": use https://www.bing.com/search?q=... first. If it fails or shows no list, use https://duckduckgo.com/?q=.... A site that blocks you or shows a captcha is left alone and named in the answer, never worked around. Do not try other ways into it.
 
 2. Search for tests of this year and month, not for shop pages. Add the product name plus words such as test, review or measured, and the current year. Read 4 to 6 tests from different publishers in one call with browser_read what "text". Prefer tests that measured something themselves, such as brightness, battery life or noise. Say when a page earns money from its links or ads. Note the date of every test. A test older than 12 months counts less.
 
