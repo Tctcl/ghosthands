@@ -57,6 +57,16 @@ public final class FocusMath {
     };
   }
 
+  /** Where a point of the upright picture lies in the picture as the sensor sends it. The turn is clockwise in degrees. */
+  public static double[] uprightToSensor(double x, double y, int turn) {
+    return switch (CaptureMath.normalizeDegrees(turn)) {
+      case 90 -> new double[] {y, 1 - x};
+      case 180 -> new double[] {1 - x, 1 - y};
+      case 270 -> new double[] {1 - y, x};
+      default -> new double[] {x, y};
+    };
+  }
+
   /**
    * Focus point as a fraction of the picture the user sees. The picture we send and save from the front camera
    * is not mirrored, so pictureMirrored is false for it; the parameter stays here so the mirrored case is tested.

@@ -16,9 +16,9 @@ public final class KelvinMath {
   };
   /** XYZ with a D50 whitepoint to linear sRGB (the whitepoint of Camera2's sensor forward matrix). */
   public static final double[] LINEAR_SRGB_FROM_XYZ_D50 = {
-      2.493496911941425, -0.9313836179191239, -0.40271078445071684,
-      -0.8294889695615747, 1.7626640603183463, 0.023624685841943577,
-      0.03584583024378447, -0.07617238926804182, 0.9568845240076872
+      3.1338561, -1.6168667, -0.4906146,
+      -0.9787684, 1.9161415, 0.0334540,
+      0.0719453, -0.2289914, 1.4052427
   };
   private static final double MIN_GAIN = 0.1;
   private static final double MAX_GAIN = 8.0;
@@ -74,11 +74,41 @@ public final class KelvinMath {
     return new double[] {gainRed, 1.0, 1.0, gainBlue};
   }
 
-  /** COLOR_CORRECTION_TRANSFORM from sensor RGB to linear sRGB: xyzToSrgb * sensorToXyz. */
+  /**
+   * COLOR_CORRECTION_TRANSFORM from white balanced sensor RGB to linear sRGB: xyzToSrgb * sensorToXyz.
+   * Every row adds up to one, so what the gains made neutral stays neutral.
+   */
   public static double[] colorTransform(double[] sensorToXyz, double[] xyzToSrgb) {
     double[] left = xyzToSrgb == null || xyzToSrgb.length != 9 ? identity3x3() : xyzToSrgb;
     double[] right = sensorToXyz == null || sensorToXyz.length != 9 ? identity3x3() : sensorToXyz;
-    return multiply3x3(left, right);
+    double[] out = multiply3x3(left, right);
+    for (int row = 0; row < 3; row++) {
+      double sum = out[row * 3] + out[row * 3 + 1] + out[row * 3 + 2];
+      if (sum < 0.1) return identity3x3();
+      for (int col = 0; col < 3; col++) out[row * 3 + col] /= sum;
+    }
+    return out;
+  }
+
+  /**
+   * Mixes the matrices measured under warm light (about 2856 K) and daylight (about 6504 K).
+   * The mix follows 1/kelvin, like the DNG specification. With one matrix missing the other is used.
+   */
+  public static double[] between(double[] warm, double[] daylight, double kelvin) {
+    if (warm == null) return daylight;
+    if (daylight == null) return warm;
+    double share = SettingsModel.clamp((1.0 / kelvin - 1.0 / 6504) / (1.0 / 2856 - 1.0 / 6504), 0, 1);
+    double[] out = new double[9];
+    for (int index = 0; index < 9; index++) out[index] = warm[index] * share + daylight[index] * (1 - share);
+    return out;
+  }
+
+  public static boolean isAlmostIdentity(double[] matrix) {
+    double[] identity = identity3x3();
+    for (int index = 0; index < 9; index++) {
+      if (Math.abs(matrix[index] - identity[index]) > 0.05) return false;
+    }
+    return true;
   }
 
   public static double[] identity3x3() {

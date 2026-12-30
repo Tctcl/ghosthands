@@ -18,7 +18,7 @@ const PURE_SOURCES = [
   "SettingsChange.java",
   "PhotoRequest.java",
   "ProProtocol.java",
-  "LensMath.java",
+  "LensMath.java", "LightColors.java", "LightPreset.java",
   "MediaMath.java",
   "ExposureMath.java",
   "FocusMath.java",

@@ -207,7 +207,8 @@ public final class ProProtocol {
   }
 
   public static Map<String, Object> measuredEvent(
-      String lens, double iso, long shutterNs, double aperture, double focus, String focusState, double zoom) {
+      String lens, double iso, long shutterNs, double aperture, double focus, String focusState, double zoom,
+      int rotation) {
     Map<String, Object> measured = Json.object(
         "lens", lens,
         "iso", Math.max(0, iso),
@@ -215,7 +216,8 @@ public final class ProProtocol {
         "aperture", Math.max(0, aperture),
         "focus", Math.max(0, focus),
         "focusState", focusState,
-        "zoom", Math.max(0.0001, zoom));
+        "zoom", Math.max(0.0001, zoom),
+        "rotation", rotation);
     return Json.object("event", "measured", "measured", measured);
   }
 

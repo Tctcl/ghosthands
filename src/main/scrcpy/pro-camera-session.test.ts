@@ -170,13 +170,13 @@ describe("ProCameraSession", () => {
     control.push(
       jsonFrame({
         event: "measured",
-        measured: { lens: "0", iso: 100, shutterNs: 4_000_000, aperture: 1.85, focus: 2, focusState: "focused", zoom: 1 },
+        measured: { lens: "0", iso: 100, shutterNs: 4_000_000, aperture: 1.85, focus: 2, focusState: "focused", zoom: 1, rotation: 0 },
       }),
     );
     await flush();
     expect(events).toContainEqual({
       type: "measured",
-      measured: { lens: "0", iso: 100, shutterNs: 4_000_000, aperture: 1.85, focus: 2, focusState: "focused", zoom: 1 },
+      measured: { lens: "0", iso: 100, shutterNs: 4_000_000, aperture: 1.85, focus: 2, focusState: "focused", zoom: 1, rotation: 0 },
     });
 
     const changed = session.change({ iso: 200 });

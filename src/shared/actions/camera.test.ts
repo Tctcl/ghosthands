@@ -118,6 +118,7 @@ describe("friendly camera settings", () => {
       focus: 2,
       focusState: "focused",
       zoom: 1,
+      rotation: 0,
     });
     expect(lines[0]).toContain("5x tele");
     expect(lines[1]).toContain("ISO 200");

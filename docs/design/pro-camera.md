@@ -32,3 +32,13 @@ with `ProAnswer`. Every command gets exactly one answer with its id; a photo com
 
 Every use asks for the same front or back camera permission as before, and the same badge shows while a camera is on. Agents
 can save photos and videos only into the user's Ghosthands folder. Photos carry no place.
+
+## Learned on a Pixel 7 Pro
+
+- A single lens of a camera group ignores manual ISO, shutter, focus and colour gains unless they are also set for its own id
+  (`setPhysicalCameraKey`). `addressLens` does that for every key the phone lists.
+- The phone's published colour matrices are placeholders. Kelvin therefore uses the gains of the phone's own presets
+  (`LightColors`), learned with a few frames the first time a lens gets a kelvin value.
+- ISO includes the brightening after the sensor (`CONTROL_POST_RAW_SENSITIVITY_BOOST`), measured and set. RAW files don't have it.
+- The video comes as the sensor sees it. `measured.rotation` says how far to turn it clockwise. Focus points are always fractions of
+  the upright picture; the phone turns them back.

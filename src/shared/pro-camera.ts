@@ -116,6 +116,8 @@ export const measuredSchema = z
     focus: z.number().nonnegative(),
     focusState: z.enum(["idle", "searching", "focused", "failed"]),
     zoom: z.number().positive(),
+    /** How far the video has to be turned clockwise to stand upright. Photos are saved upright already. */
+    rotation: z.union([z.literal(0), z.literal(90), z.literal(180), z.literal(270)]).default(0),
   })
   .readonly();
 export type Measured = z.infer<typeof measuredSchema>;

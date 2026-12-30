@@ -228,7 +228,12 @@ final class LensScanner {
           logical.get(CameraCharacteristics.SENSOR_INFO_EXPOSURE_TIME_RANGE));
       if (sensitivity != null && exposure != null) {
         model.isoMin = sensitivity.getLower();
-        model.isoMax = sensitivity.getUpper();
+        Range<Integer> boost = firstNonNull(
+            lens.get(CameraCharacteristics.CONTROL_POST_RAW_SENSITIVITY_BOOST_RANGE),
+            logical.get(CameraCharacteristics.CONTROL_POST_RAW_SENSITIVITY_BOOST_RANGE));
+        handle.sensorIsoMax = sensitivity.getUpper();
+        handle.boostMax = boost == null ? 100 : boost.getUpper();
+        model.isoMax = ExposureMath.highestIso(handle.sensorIsoMax, handle.boostMax);
         model.shutterMinNs = exposure.getLower();
         model.shutterMaxNs = exposure.getUpper();
       } else {
@@ -522,35 +527,36 @@ final class LensScanner {
   }
 
   private static void readCalibration(LensHandle handle, CameraCharacteristics lens, CameraCharacteristics logical) {
-    android.hardware.camera2.params.ColorSpaceTransform colorTransform = firstNonNull(
-        lens.get(CameraCharacteristics.SENSOR_COLOR_TRANSFORM1),
-        logical.get(CameraCharacteristics.SENSOR_COLOR_TRANSFORM1));
-    android.hardware.camera2.params.ColorSpaceTransform calibration = firstNonNull(
-        lens.get(CameraCharacteristics.SENSOR_CALIBRATION_TRANSFORM1),
-        logical.get(CameraCharacteristics.SENSOR_CALIBRATION_TRANSFORM1));
-    android.hardware.camera2.params.ColorSpaceTransform forward = firstNonNull(
-        lens.get(CameraCharacteristics.SENSOR_FORWARD_MATRIX1),
-        logical.get(CameraCharacteristics.SENSOR_FORWARD_MATRIX1));
-    double[] colorMatrix = toMatrix(colorTransform);
-    double[] calibrationMatrix = toMatrix(calibration);
-    double[] forwardMatrix = toMatrix(forward);
-    if (colorMatrix != null || calibrationMatrix != null) {
-      double[] xyzToSensor = KelvinMath.identity3x3();
-      if (colorMatrix != null) xyzToSensor = KelvinMath.multiply3x3(xyzToSensor, colorMatrix);
-      if (calibrationMatrix != null) xyzToSensor = KelvinMath.multiply3x3(calibrationMatrix, xyzToSensor);
-      handle.kelvinXyzToSensor = xyzToSensor;
-    }
-    if (forwardMatrix != null) {
-      handle.kelvinTransform = KelvinMath.colorTransform(forwardMatrix, KelvinMath.LINEAR_SRGB_FROM_XYZ_D50);
-    } else if (handle.kelvinXyzToSensor != null) {
-      handle.kelvinTransform = KelvinMath.colorTransform(
-          KelvinMath.invert3x3(handle.kelvinXyzToSensor), KelvinMath.LINEAR_SRGB_FROM_XYZ_D65);
-    } else {
-      handle.kelvinTransform = KelvinMath.identity3x3();
-    }
+    // A phone may name its two lights in either order. 21 is D65, 17 is standard light A.
+    Integer first = firstNonNull(
+        lens.get(CameraCharacteristics.SENSOR_REFERENCE_ILLUMINANT1),
+        logical.get(CameraCharacteristics.SENSOR_REFERENCE_ILLUMINANT1));
+    boolean firstIsDaylight = first != null && first == CameraCharacteristics.SENSOR_REFERENCE_ILLUMINANT1_D65;
+    double[] xyz1 = xyzToSensor(lens, logical,
+        CameraCharacteristics.SENSOR_COLOR_TRANSFORM1, CameraCharacteristics.SENSOR_CALIBRATION_TRANSFORM1);
+    double[] xyz2 = xyzToSensor(lens, logical,
+        CameraCharacteristics.SENSOR_COLOR_TRANSFORM2, CameraCharacteristics.SENSOR_CALIBRATION_TRANSFORM2);
+    double[] forward1 = toMatrix(firstNonNull(
+        lens.get(CameraCharacteristics.SENSOR_FORWARD_MATRIX1), logical.get(CameraCharacteristics.SENSOR_FORWARD_MATRIX1)));
+    double[] forward2 = toMatrix(firstNonNull(
+        lens.get(CameraCharacteristics.SENSOR_FORWARD_MATRIX2), logical.get(CameraCharacteristics.SENSOR_FORWARD_MATRIX2)));
+    handle.warmXyzToSensor = firstIsDaylight ? xyz2 : xyz1;
+    handle.daylightXyzToSensor = firstIsDaylight ? xyz1 : xyz2;
+    handle.warmForward = firstIsDaylight ? forward2 : forward1;
+    handle.daylightForward = firstIsDaylight ? forward1 : forward2;
   }
 
-  private static double[] toMatrix(android.hardware.camera2.params.ColorSpaceTransform transform) {
+  private static double[] xyzToSensor(
+      CameraCharacteristics lens, CameraCharacteristics logical,
+      CameraCharacteristics.Key<android.hardware.camera2.params.ColorSpaceTransform> color,
+      CameraCharacteristics.Key<android.hardware.camera2.params.ColorSpaceTransform> calibration) {
+    double[] colorMatrix = toMatrix(firstNonNull(lens.get(color), logical.get(color)));
+    if (colorMatrix == null) return null;
+    double[] calibrationMatrix = toMatrix(firstNonNull(lens.get(calibration), logical.get(calibration)));
+    return calibrationMatrix == null ? colorMatrix : KelvinMath.multiply3x3(calibrationMatrix, colorMatrix);
+  }
+
+  static double[] toMatrix(android.hardware.camera2.params.ColorSpaceTransform transform) {
     if (transform == null) return null;
     Rational[] elements = new Rational[9];
     transform.copyElements(elements, 0);

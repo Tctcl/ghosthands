@@ -229,15 +229,15 @@ describe("CameraManager pro camera", () => {
     const stateEvents = fixture.events.filter((event) => event.kind === "state").length;
     fixture.emitPro({
       type: "measured",
-      measured: { lens: "0:5", iso: 100, shutterNs: 4_000_000, aperture: 3.5, focus: 2, focusState: "focused", zoom: 1 },
+      measured: { lens: "0:5", iso: 100, shutterNs: 4_000_000, aperture: 3.5, focus: 2, focusState: "focused", zoom: 1, rotation: 0 },
     });
     expect(fixture.events.at(-1)).toEqual({
       kind: "measured",
-      measured: { lens: "0:5", iso: 100, shutterNs: 4_000_000, aperture: 3.5, focus: 2, focusState: "focused", zoom: 1 },
+      measured: { lens: "0:5", iso: 100, shutterNs: 4_000_000, aperture: 3.5, focus: 2, focusState: "focused", zoom: 1, rotation: 0 },
     });
     expect(fixture.events.filter((event) => event.kind === "state").length).toBe(stateEvents);
     expect(fixture.manager.state().pro).toMatchObject({
-      measured: { lens: "0:5", iso: 100, shutterNs: 4_000_000, aperture: 3.5, focus: 2, focusState: "focused", zoom: 1 },
+      measured: { lens: "0:5", iso: 100, shutterNs: 4_000_000, aperture: 3.5, focus: 2, focusState: "focused", zoom: 1, rotation: 0 },
     });
   });
 
@@ -404,7 +404,7 @@ describe("CameraManager pro camera", () => {
     ]);
     emitters.get("A")?.({
       type: "measured",
-      measured: { lens: "0:5", iso: 100, shutterNs: 4_000_000, aperture: 3.5, focus: 2, focusState: "focused", zoom: 1 },
+      measured: { lens: "0:5", iso: 100, shutterNs: 4_000_000, aperture: 3.5, focus: 2, focusState: "focused", zoom: 1, rotation: 0 },
     });
     expect(events.filter((event) => event.kind === "measured").map((event) => event.serial)).toEqual(["A"]);
     fleet.stop("A");

@@ -28,8 +28,14 @@ final class LensHandle {
   boolean supportsZoomRatio;
   boolean supportsCct;
   Range<Integer> cctRange;
-  double[] kelvinXyzToSensor;
-  double[] kelvinTransform;
+  /** The phone maker's color measurements under warm light and daylight; each can be missing. */
+  double[] warmXyzToSensor;
+  double[] daylightXyzToSensor;
+  double[] warmForward;
+  double[] daylightForward;
+  final LightColors lights = new LightColors();
+  int sensorIsoMax;
+  int boostMax = 100;
   double modelEquivalentFocal;
   double sensorWidthMm;
   double sensorHeightMm;
@@ -53,6 +59,28 @@ final class LensHandle {
   int[] availableVideoStabilization = new int[0];
   int[][] fpsRanges = new int[0][];
   int sensorOrientationForJpeg;
+
+  double[] xyzToSensor(double kelvin) {
+    return KelvinMath.between(warmXyzToSensor, daylightXyzToSensor, kelvin);
+  }
+
+  /** Some phones publish placeholder matrices that would leave every color as the sensor sees it. */
+  boolean needsLightColors() {
+    return KelvinMath.isAlmostIdentity(sensorToSrgb(5500));
+  }
+
+  /** Turns white balanced sensor colors into linear sRGB. */
+  double[] sensorToSrgb(double kelvin) {
+    double[] forward = KelvinMath.between(warmForward, daylightForward, kelvin);
+    if (forward != null) return KelvinMath.colorTransform(forward, KelvinMath.LINEAR_SRGB_FROM_XYZ_D50);
+    double[] toSensor = xyzToSensor(kelvin);
+    if (toSensor == null) return KelvinMath.identity3x3();
+    // Without a forward matrix the gains have to be taken out again before the way back to XYZ.
+    double[] gains = KelvinMath.rggbGains(kelvin, toSensor);
+    double[] ungain = {1 / gains[0], 0, 0, 0, 1, 0, 0, 0, 1 / gains[3]};
+    return KelvinMath.colorTransform(
+        KelvinMath.multiply3x3(KelvinMath.invert3x3(toSensor), ungain), KelvinMath.LINEAR_SRGB_FROM_XYZ_D65);
+  }
 
   boolean physical() {
     return physicalId != null && !physicalId.isEmpty();

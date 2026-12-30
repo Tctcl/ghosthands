@@ -52,6 +52,7 @@ export function makeMeasured(overrides: Partial<Measured> = {}): Measured {
     focus: 2,
     focusState: "focused",
     zoom: 1,
+    rotation: 0,
     ...overrides,
   };
 }

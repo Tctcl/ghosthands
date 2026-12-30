@@ -18,6 +18,7 @@ public final class ProCameraTests {
     testMediaMath();
     testExposureMath();
     testFocusMath();
+    testUprightPoint();
     testKelvinMath();
     testAvcMath();
     testCaptureMath();
@@ -237,7 +238,9 @@ public final class ProCameraTests {
     Map<String, Object> error = ProProtocol.errorAnswer(9, "x".repeat(600));
     eq(error.get("ok"), false, "error answer ok false");
     eq(((String) error.get("error")).length(), 500, "error answer truncates to 500");
-    Map<String, Object> measured = ProProtocol.measuredEvent("0:5", 100, 1000, 1.8, 0.2, "focused", 2);
+    eq(Json.asObject(ProProtocol.measuredEvent("0", 100, 1000, 1.8, 0.2, "idle", 1, 270).get("measured"), "m").get("rotation"),
+        270, "measured tells how the picture stands");
+    Map<String, Object> measured = ProProtocol.measuredEvent("0:5", 100, 1000, 1.8, 0.2, "focused", 2, 90);
     eq(Json.asObject(measured.get("measured"), "measured").get("lens"), "0:5", "measured lens");
     eq(Json.asObject(measured.get("measured"), "measured").get("focusState"), "focused", "measured focus state");
     Map<String, Object> photoEvent = ProProtocol.photoEvent(3, 1, 4, ProProtocol.photoTaken(
@@ -247,7 +250,7 @@ public final class ProCameraTests {
     eq(Json.asObject(photoEvent.get("photo"), "photo").get("format"), "jpeg", "photo event format");
     eq(Json.asObject(photoEvent.get("photo"), "photo").get("bytes"), 12345, "photo event bytes");
     eq(Json.asObject(photoEvent.get("photo"), "photo").get("equivalentMm"), 24.0, "photo event equivalent mm");
-    eq(Json.asObject(ProProtocol.measuredEvent("0", 100, 1000, 1.8, 0.2, "idle", 1).get("measured"), "m")
+    eq(Json.asObject(ProProtocol.measuredEvent("0", 100, 1000, 1.8, 0.2, "idle", 1, 0).get("measured"), "m")
         .get("shutterNs"), 1000L, "measured shutter ns");
   }
 
@@ -432,6 +435,24 @@ public final class ProCameraTests {
     check(otherCorner.right <= 4100 && otherCorner.bottom <= 3050, "far corner region clamped");
   }
 
+  private static void testUprightPoint() {
+    // Turned a quarter clockwise, the sensor's top left corner ends up at the top right.
+    double[] corner = FocusMath.uprightToSensor(1, 0, 90);
+    close(corner[0], 0, 1e-9, "quarter turn x");
+    close(corner[1], 0, 1e-9, "quarter turn y");
+    double[] low = FocusMath.uprightToSensor(0.2, 0.7, 90);
+    close(low[0], 0.7, 1e-9, "quarter turn inner x");
+    close(low[1], 0.8, 1e-9, "quarter turn inner y");
+    double[] half = FocusMath.uprightToSensor(0.2, 0.7, 180);
+    close(half[0], 0.8, 1e-9, "half turn x");
+    close(half[1], 0.3, 1e-9, "half turn y");
+    double[] back = FocusMath.uprightToSensor(0, 0, 270);
+    close(back[0], 1, 1e-9, "three quarter turn x");
+    close(back[1], 0, 1e-9, "three quarter turn y");
+    double[] same = FocusMath.uprightToSensor(0.2, 0.7, 0);
+    close(same[0], 0.2, 1e-9, "no turn x");
+  }
+
   private static void testKelvinMath() {
     double[] xy = KelvinMath.blackbodyXy(6500);
     close(xy[0], 0.313, 0.01, "6500K x near D65");
@@ -475,6 +496,47 @@ public final class ProCameraTests {
     close(inverted[1], 0.0, 1e-6, "matrix inverse off diagonal");
     double[] transform = KelvinMath.colorTransform(sensor, KelvinMath.LINEAR_SRGB_FROM_XYZ_D50);
     eq(transform.length, 9, "color transform has nine values");
+    double[] white = KelvinMath.multiply3x3Vector(KelvinMath.LINEAR_SRGB_FROM_XYZ_D50, new double[] {0.9642, 1.0, 0.8249});
+    for (int row = 0; row < 3; row++) {
+      close(white[row], 1.0, 0.002, "D50 white is neutral in sRGB, channel " + row);
+      close(transform[row * 3] + transform[row * 3 + 1] + transform[row * 3 + 2], 1.0, 1e-9, "white stays white, channel " + row);
+    }
+    double[] a = {2, 0, 0, 0, 2, 0, 0, 0, 2};
+    double[] b = {4, 0, 0, 0, 4, 0, 0, 0, 4};
+    close(KelvinMath.between(a, b, 2000)[0], 2, 1e-9, "warm light uses the warm matrix");
+    close(KelvinMath.between(a, b, 9000)[0], 4, 1e-9, "blue light uses the daylight matrix");
+    double middle = KelvinMath.between(a, b, 4000)[0];
+    check(middle > 2 && middle < 4, "between both lights the matrices are mixed");
+    check(KelvinMath.between(null, b, 2000) == b, "one matrix is enough");
+    check(KelvinMath.isAlmostIdentity(new double[] {0.99, 0, 0, 0, 1, 0, 0, 0.01, 1}), "placeholder matrix is recognised");
+    check(!KelvinMath.isAlmostIdentity(transform), "a real matrix is not a placeholder");
+
+    LightColors lights = new LightColors();
+    lights.learn(2856, 1.4368, 1, 2.138, transform);
+    check(!lights.ready(), "one light is not enough");
+    lights.learn(5500, 2.266, 1, 1.4678, transform);
+    lights.learn(7500, 2.6908, 1, 1.2744, transform);
+    lights.learn(0, 1, 1, 1, transform);
+    check(lights.ready(), "learned lights are ready");
+    close(lights.gains(5500)[0], 2.266, 1e-9, "a learned light keeps its red gain");
+    close(lights.gains(2856)[3], 2.138, 1e-9, "a learned light keeps its blue gain");
+    double[] between = lights.gains(4000);
+    check(between[0] > 1.4368 && between[0] < 2.266 && between[3] < 2.138 && between[3] > 1.4678, "gains between two lights");
+    check(lights.gains(9500)[0] > 2.6908 && lights.gains(9500)[3] < 1.2744, "bluer light than learned continues the line");
+    check(lights.gains(2200)[0] < 1.4368 && lights.gains(2200)[3] > 2.138, "warmer light than learned continues the line");
+    eq(LightPreset.nearest(3000), LightPreset.INCANDESCENT, "nearest preset for warm light");
+    eq(LightPreset.nearest(9000), LightPreset.SHADE, "nearest preset for blue light");
+
+    ExposureMath.Gain low = ExposureMath.gain(400, 1142, 1599);
+    eq(low.sensorIso, 400, "a low ISO needs only the sensor");
+    eq(low.boost, 100, "a low ISO is not brightened");
+    ExposureMath.Gain high = ExposureMath.gain(3200, 1142, 1599);
+    eq(high.sensorIso, 1142, "a high ISO uses all of the sensor");
+    eq(high.boost, 280, "the rest is brightened");
+    eq(ExposureMath.gain(5000, 1142, 100).boost, 100, "no brightening where the phone has none");
+    eq(ExposureMath.highestIso(1142, 1599), 12800.0, "highest ISO is capped");
+    eq(ExposureMath.highestIso(1142, 100), 1142.0, "highest ISO without brightening");
+    eq(ExposureMath.highestIso(25600, 100), 25600.0, "the sensor's own range is never cut");
   }
 
   private static void testAvcMath() {

@@ -85,6 +85,7 @@ final class CameraWorker {
   private volatile CameraCaptureSession captureSession;
   private volatile Surface encoderSurface;
   private volatile boolean haveMeasurement;
+  private volatile LensHandle learningLens;
   private volatile double lastMeasuredIso;
   private volatile double lastMeasuredShutterNs;
   private volatile boolean halfPending;
@@ -653,10 +654,58 @@ final class CameraWorker {
         session.setRepeatingRequest(request, repeatingCallback, cameraHandler);
       }
       if (triggerFocus) triggerAutofocus(session, device, lens, model, target);
+      if (model.whiteBalanceKelvin && lens.model.kelvin && !lens.supportsCct && !lens.lights.ready() && lens.needsLightColors()) {
+        learnLightColors(session, device, lens, model, target);
+      }
     } catch (Throwable error) {
       if (!closing && !stopRequested) {
         System.err.println("Ghosthands pro camera could not apply the settings: " + error.getMessage());
       }
+    }
+  }
+
+  /** Asks for a few frames with the phone's own presets and reads the color gains it used. */
+  private void learnLightColors(
+      CameraCaptureSession session, CameraDevice device, LensHandle lens, SettingsModel model, Surface target) throws CameraAccessException {
+    if (learningLens == lens) return;
+    learningLens = lens;
+    List<CaptureRequest> requests = new ArrayList<>();
+    for (LightPreset light : LightPreset.values()) {
+      if (!contains(lens.availableAwbModes, awbMode(light.preset))) continue;
+      for (int frame = 0; frame < LightPreset.FRAMES; frame++) {
+        CaptureRequest.Builder builder = newBuilder(device, lens, CameraDevice.TEMPLATE_RECORD);
+        populateRequest(builder, model, lens, false);
+        builder.set(CaptureRequest.CONTROL_AWB_MODE, awbMode(light.preset));
+        builder.addTarget(target);
+        builder.setTag(light);
+        requests.add(builder.build());
+      }
+    }
+    if (requests.isEmpty()) return;
+    synchronized (requestLock) {
+      session.captureBurst(requests, new CameraCaptureSession.CaptureCallback() {
+        @Override
+        public void onCaptureCompleted(CameraCaptureSession ignored, CaptureRequest request, TotalCaptureResult result) {
+          RggbChannelVector gains = readResult(result, CaptureResult.COLOR_CORRECTION_GAINS);
+          ColorSpaceTransform transform = readResult(result, CaptureResult.COLOR_CORRECTION_TRANSFORM);
+          if (request.getTag() instanceof LightPreset light && gains != null && transform != null) {
+            lens.lights.learn(light.kelvin, gains.getRed(), (gains.getGreenEven() + gains.getGreenOdd()) / 2.0, gains.getBlue(),
+                LensScanner.toMatrix(transform));
+          }
+        }
+
+        @Override
+        public void onCaptureSequenceCompleted(CameraCaptureSession ignored, int sequence, long frame) {
+          learningLens = null;
+          if (closing || stopRequested || handle != lens || !lens.lights.ready()) return;
+          pushRepeatingWith(settings, lens, false);
+        }
+
+        @Override
+        public void onCaptureSequenceAborted(CameraCaptureSession ignored, int sequence) {
+          learningLens = null;
+        }
+      }, cameraHandler);
     }
   }
 
@@ -701,7 +750,7 @@ final class CameraWorker {
       }
     }
     if (exposure != null && lens.model.manualSensor()) {
-      applyManualExposure(builder, model, exposure);
+      applyManualExposure(builder, model, lens, exposure);
     } else {
       builder.set(CaptureRequest.CONTROL_AE_MODE, CameraMetadata.CONTROL_AE_MODE_ON);
       builder.set(CaptureRequest.CONTROL_AE_EXPOSURE_COMPENSATION, ExposureMath.compensationSteps(model.ev, lens.model));
@@ -723,24 +772,42 @@ final class CameraWorker {
     applyTorch(builder, model, lens);
     applyStabilization(builder, model, lens);
     applyProcessing(builder, model, lens);
+    addressLens(builder, lens);
     if (pixelModeMax) {
       Integer maxMode = AndroidKeys.metadataInt("SENSOR_PIXEL_MODE_MAXIMUM_RESOLUTION");
       AndroidKeys.setRequest(builder, "SENSOR_PIXEL_MODE", maxMode != null ? maxMode : 2);
     }
   }
 
-  private void applyManualExposure(CaptureRequest.Builder builder, SettingsModel model, ExposureMath.Exposure exposure) {
+  private void applyManualExposure(
+      CaptureRequest.Builder builder, SettingsModel model, LensHandle lens, ExposureMath.Exposure exposure) {
     builder.set(CaptureRequest.CONTROL_AE_MODE, CameraMetadata.CONTROL_AE_MODE_OFF);
-    builder.set(CaptureRequest.SENSOR_SENSITIVITY, (int) Math.max(1, Math.round(exposure.iso)));
+    ExposureMath.Gain gain = ExposureMath.gain(exposure.iso, lens.sensorIsoMax, lens.boostMax);
+    builder.set(CaptureRequest.SENSOR_SENSITIVITY, gain.sensorIso);
+    if (lens.boostMax > 100) builder.set(CaptureRequest.CONTROL_POST_RAW_SENSITIVITY_BOOST, gain.boost);
     builder.set(CaptureRequest.SENSOR_EXPOSURE_TIME, Math.max(1, exposure.shutterNs));
     builder.set(CaptureRequest.SENSOR_FRAME_DURATION, ExposureMath.frameDurationNs(model.fps, exposure.shutterNs));
     builder.set(CaptureRequest.CONTROL_AE_LOCK, model.lockExposure);
     builder.set(CaptureRequest.CONTROL_AE_EXPOSURE_COMPENSATION, 0);
   }
 
+  /** A single lens of a camera group only follows manual values that are addressed to it by its own id. */
+  private static void addressLens(CaptureRequest.Builder builder, LensHandle lens) {
+    if (!lens.physical()) return;
+    List<CaptureRequest.Key<?>> keys = lens.logicalCharacteristics.getAvailablePhysicalCameraRequestKeys();
+    if (keys == null) return;
+    for (CaptureRequest.Key<?> key : keys) copyToLens(builder, key, lens.physicalId);
+  }
+
+  private static <T> void copyToLens(CaptureRequest.Builder builder, CaptureRequest.Key<T> key, String physicalId) {
+    T value = builder.get(key);
+    if (value != null) builder.setPhysicalCameraKey(key, value, physicalId);
+  }
+
   private void applyPointFocus(CaptureRequest.Builder builder, SettingsModel model, LensHandle lens) {
+    double[] point = FocusMath.uprightToSensor(model.focusX, model.focusY, uprightTurn(lens));
     FocusMath.Rect region = FocusMath.focusRegion(
-        model.focusX, model.focusY, lens.activeArray.left, lens.activeArray.top,
+        point[0], point[1], lens.activeArray.left, lens.activeArray.top,
         lens.activeArray.width(), lens.activeArray.height(), model.width, model.height,
         model.zoom, lens.front, false);
     MeteringRectangle[] regions = new MeteringRectangle[] {
@@ -796,12 +863,18 @@ final class CameraWorker {
         usedCct = modeSet && temperatureSet;
       }
       if (!usedCct) {
-        double[] gains = KelvinMath.rggbGains(model.kelvin, lens.kelvinXyzToSensor);
+        boolean learned = lens.lights.ready();
+        if (!learned && lens.needsLightColors()) {
+          // Close enough until the phone's own colors are learned, a few frames later.
+          builder.set(CaptureRequest.CONTROL_AWB_MODE, awbMode(LightPreset.nearest(model.kelvin).preset));
+          return;
+        }
+        double[] gains = learned ? lens.lights.gains(model.kelvin) : KelvinMath.rggbGains(model.kelvin, lens.xyzToSensor(model.kelvin));
         builder.set(CaptureRequest.COLOR_CORRECTION_MODE, CameraMetadata.COLOR_CORRECTION_MODE_TRANSFORM_MATRIX);
         builder.set(CaptureRequest.COLOR_CORRECTION_GAINS, new RggbChannelVector(
             (float) gains[0], (float) gains[1], (float) gains[2], (float) gains[3]));
-        double[] transform = lens.kelvinTransform != null ? lens.kelvinTransform : KelvinMath.identity3x3();
-        builder.set(CaptureRequest.COLOR_CORRECTION_TRANSFORM, toColorSpaceTransform(transform));
+        builder.set(CaptureRequest.COLOR_CORRECTION_TRANSFORM, toColorSpaceTransform(
+            learned ? lens.lights.transform() : lens.sensorToSrgb(model.kelvin)));
       }
       builder.set(CaptureRequest.CONTROL_AWB_LOCK, model.lockWhiteBalance);
     } else {
@@ -949,7 +1022,7 @@ final class CameraWorker {
   }
 
   private void updateMeasurement(TotalCaptureResult result) {
-    Integer iso = readResult(result, CaptureResult.SENSOR_SENSITIVITY);
+    Double iso = readIso(result);
     Long shutter = readResult(result, CaptureResult.SENSOR_EXPOSURE_TIME);
     if (iso != null && shutter != null && iso > 0 && shutter > 0) {
       synchronized (measurementLock) {
@@ -968,7 +1041,7 @@ final class CameraWorker {
     LensHandle lens = handle;
     SettingsModel model = settings;
     if (lens == null || model == null) return;
-    Integer isoValue = readResult(result, CaptureResult.SENSOR_SENSITIVITY);
+    Double isoValue = readIso(result);
     Long shutterValue = readResult(result, CaptureResult.SENSOR_EXPOSURE_TIME);
     Float apertureValue = readResult(result, CaptureResult.LENS_APERTURE);
     Float focusValue = readResult(result, CaptureResult.LENS_FOCUS_DISTANCE);
@@ -989,19 +1062,28 @@ final class CameraWorker {
     double focus = focusValue != null && Float.isFinite(focusValue) && focusValue >= 0 ? focusValue : 0;
     String focusState = LensMath.focusState(afState);
     String json = Json.stringify(ProProtocol.measuredEvent(
-        lensId, iso, shutter, aperture, focus, focusState, zoom));
+        lensId, iso, shutter, aperture, focus, focusState, zoom, uprightTurn(lens)));
     controlSender.sendJson(json, true);
+  }
+
+  /** ISO as photographers mean it: the sensor's own plus what the phone brightens afterwards. */
+  private Double readIso(TotalCaptureResult result) {
+    Integer sensor = readResult(result, CaptureResult.SENSOR_SENSITIVITY);
+    if (sensor == null) return null;
+    Integer boost = readResult(result, CaptureResult.CONTROL_POST_RAW_SENSITIVITY_BOOST);
+    return (double) Math.round(sensor * (boost == null || boost < 100 ? 1.0 : boost / 100.0));
   }
 
   private <T> T readResult(TotalCaptureResult result, CaptureResult.Key<T> key) {
     if (result == null) return null;
-    T value = AndroidKeys.resultValue(result, key);
-    if (value != null) return value;
     LensHandle lens = handle;
     if (lens != null && lens.physical()) {
-      value = AndroidKeys.physicalResultValue(result, lens.physicalId, key);
-      if (value != null) return value;
+      // The group's own values can belong to another lens.
+      T own = AndroidKeys.physicalResultValue(result, lens.physicalId, key);
+      if (own != null) return own;
     }
+    T value = AndroidKeys.resultValue(result, key);
+    if (value != null) return value;
     try {
       for (CaptureResult physical : result.getPhysicalCameraResults().values()) {
         if (physical != null) {
@@ -1118,7 +1200,7 @@ final class CameraWorker {
     LensHandle lens = handle;
     SettingsModel model = settings;
     PhotoJob job = new PhotoJob(commandId, request);
-    job.jpegOrientationDegrees = CaptureMath.jpegOrientation(lens.sensorOrientation, deviceRotationDegrees(), lens.front);
+    job.jpegOrientationDegrees = uprightTurn(lens);
     resultStore.clear();
     activeJob = job;
     boolean manualBracket = request.bracket != null && canManualBracket(model, lens);
@@ -1184,7 +1266,7 @@ final class CameraWorker {
     LensHandle lens = handle;
     SettingsModel model = settings;
     PhotoJob job = new PhotoJob(commandId, request);
-    job.jpegOrientationDegrees = CaptureMath.jpegOrientation(lens.sensorOrientation, deviceRotationDegrees(), lens.front);
+    job.jpegOrientationDegrees = uprightTurn(lens);
     boolean manualBracket = request.bracket != null && canManualBracket(model, lens);
     boolean autoBracket = request.bracket != null && !manualBracket;
     if (autoBracket && !lens.model.hasEv) throw new IOException("This lens cannot bracket exposures.");
@@ -1503,7 +1585,8 @@ final class CameraWorker {
       builder.addTarget(rawSurface);
     }
     if (manualExposure != null) {
-      applyManualExposure(builder, model, manualExposure);
+      applyManualExposure(builder, model, lens, manualExposure);
+      addressLens(builder, lens);
     }
     if (flash) {
       builder.set(CaptureRequest.FLASH_MODE, CameraMetadata.FLASH_MODE_SINGLE);
@@ -1554,7 +1637,7 @@ final class CameraWorker {
     synchronized (settleLock) {
       if (!settleArmed) return;
       Integer aeState = readResult(result, CaptureResult.CONTROL_AE_STATE);
-      Integer iso = readResult(result, CaptureResult.SENSOR_SENSITIVITY);
+      Double iso = readIso(result);
       Long shutter = readResult(result, CaptureResult.SENSOR_EXPOSURE_TIME);
       boolean converged = aeState != null && (aeState == CameraMetadata.CONTROL_AE_STATE_CONVERGED
           || aeState == CameraMetadata.CONTROL_AE_STATE_LOCKED);
@@ -1660,7 +1743,7 @@ final class CameraWorker {
       job.fail("The picture is empty or larger than 128 MiB.");
       return;
     }
-    Integer isoValue = readResult(pending.result, CaptureResult.SENSOR_SENSITIVITY);
+    Double isoValue = readIso(pending.result);
     Long shutterValue = readResult(pending.result, CaptureResult.SENSOR_EXPOSURE_TIME);
     Float apertureValue = readResult(pending.result, CaptureResult.LENS_APERTURE);
     double iso = isoValue != null ? isoValue : lastMeasuredIso;
@@ -1683,6 +1766,11 @@ final class CameraWorker {
       job.acceptingImages = false;
       job.finish();
     }
+  }
+
+  /** How far the picture has to be turned clockwise to stand upright, in degrees. */
+  private int uprightTurn(LensHandle lens) {
+    return CaptureMath.jpegOrientation(lens.sensorOrientation, deviceRotationDegrees(), lens.front);
   }
 
   private int deviceRotationDegrees() {

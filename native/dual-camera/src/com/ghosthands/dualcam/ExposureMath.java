@@ -12,7 +12,32 @@ public final class ExposureMath {
     }
   }
 
+  /** How an ISO value is reached: the sensor first, then brightening in the phone's picture processor (100 is none). */
+  public static final class Gain {
+    public final int sensorIso;
+    public final int boost;
+
+    Gain(int sensorIso, int boost) {
+      this.sensorIso = sensorIso;
+      this.boost = boost;
+    }
+  }
+
+  /** The highest ISO offered when brightening is included. More than this is only noise. */
+  public static final int HIGHEST_ISO = 12_800;
+
   private ExposureMath() {}
+
+  public static Gain gain(double iso, int sensorMax, int boostMax) {
+    int sensor = (int) Math.max(1, Math.round(sensorMax > 0 ? Math.min(iso, sensorMax) : iso));
+    int boost = (int) Math.round(100.0 * iso / sensor);
+    return new Gain(sensor, Math.max(100, Math.min(Math.max(100, boostMax), boost)));
+  }
+
+  public static double highestIso(int sensorMax, int boostMax) {
+    double withBoost = sensorMax * Math.max(100, boostMax) / 100.0;
+    return Math.max(sensorMax, Math.min(HIGHEST_ISO, withBoost));
+  }
 
   public static double evFactor(double ev) {
     return Math.pow(2.0, ev);
