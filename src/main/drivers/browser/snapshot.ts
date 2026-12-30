@@ -187,3 +187,14 @@ export function ranges(numbers: readonly number[]): string {
   }
   return parts.map(([from, to]) => (from === to ? `${from}` : `${from}-${to}`)).join(", ");
 }
+
+const AROUND = 10;
+
+/** The nearest other names of everything there is, also what a search or a short answer left out. Never what is in a field. */
+export function namesAround(all: readonly Pick<Item, "ref" | "name">[], ref: number | undefined): string[] {
+  const at = Math.max(0, all.findIndex((item) => item.ref === ref));
+  return all
+    .slice(Math.max(0, at - AROUND), at + AROUND + 1)
+    .filter((item) => item.ref !== ref && item.name !== "")
+    .map(({ name }) => name);
+}

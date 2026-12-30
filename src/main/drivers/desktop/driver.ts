@@ -1,14 +1,13 @@
 import { randomUUID } from "node:crypto";
 import type { Point, Size } from "../../../shared/geometry.js";
-import { changesText, elementOf, fullText, isSecretField, lineOf, type Item } from "../browser/snapshot.js";
+import { changesText, elementOf, fullText, isSecretField, lineOf, type Item, namesAround } from "../browser/snapshot.js";
 import type { Action, ActionBatch, ActResult, Capabilities, Driver, Observation, ObserveRequest, Session, Step, StepResult, Target } from "../contract.js";
-import { appLabel, closedApp, parseDesktopKey } from "./apps.js";
+import { appLabel, closedApp, parseDesktopKey, pastes } from "./apps.js";
 import { HelperLost, HelperRefused, type CheckedNode, type DesktopHelper, type DesktopNode, type DesktopWindow } from "./helper.js";
 
 const SETTLE_MS = 3_000;
 const QUIET_MS = 200;
 const KEPT_STATES = 32;
-const AROUND = 10;
 export const FIELDS: ReadonlySet<string> = new Set(["edit", "combobox", "document", "spinner"]);
 /** They only hold other things. What is in them is listed by itself. */
 const HOLDERS = new Set(["pane", "group", "window", "custom", "titlebar", "scrollbar", "thumb", "separator", "toolbar", "menubar", "tab", "list", "tree", "table", "datagrid", "header", "statusbar"]);
@@ -31,6 +30,8 @@ interface State {
   readonly window: string;
   readonly seen: ReadonlyMap<number, Seen>;
   readonly lines: ReadonlyMap<number, string>;
+  /** Everything there is in its order, because the words around a button say what it does. */
+  readonly all: readonly Seen[];
 }
 
 export interface OwnApp {
@@ -210,7 +211,7 @@ class DesktopSession implements Session {
     for (const [ref, item] of before?.seen ?? []) if (live.has(ref) && !seen.has(ref)) seen.set(ref, item);
     this.lastState += 1;
     const stateId = `${this.name}.${this.lastState}`;
-    this.states.set(stateId, { window: window.window, seen, lines: new Map(items.map((item) => [item.ref, lineOf(item)])) });
+    this.states.set(stateId, { window: window.window, seen, lines: new Map(items.map((item) => [item.ref, lineOf(item)])), all: items });
     for (const id of [...this.states.keys()].slice(0, -KEPT_STATES)) this.states.delete(id);
     return {
       items,
@@ -274,7 +275,8 @@ class DesktopSession implements Session {
           if ("refused" in key) throw new Failed("refused", key.refused);
           await same();
           const focused = await this.focused(state);
-          await allow({ ...(focused === undefined ? {} : { element: elementOf(focused) }), around: around(state, focused?.ref) });
+          if (focused !== undefined && !FIELDS.has(focused.role) && pastes(focused.name)) throw new Failed("refused", "That would paste the user's clipboard. Use fill with the text.");
+          await allow({ ...(focused === undefined ? {} : { element: elementOf(focused) }), around: namesAround(state.all, focused?.ref) });
           const window = await go();
           // A key goes to whatever has the focus, so that must still be what the user was asked about.
           if ((await this.focused(state))?.ref !== focused?.ref) throw new Failed("stale", "Something else has the focus now. Look again.");
@@ -288,10 +290,11 @@ class DesktopSession implements Session {
           if (action.element === undefined) throw new Failed("refused", "Say which element to scroll.");
           const item = state.seen.get(action.element);
           if (item === undefined) throw new Failed("stale", `Number ${action.element} isn't in the state you named. Look again.`);
+          if (action.do === "click" && !FIELDS.has(item.role) && pastes(item.name)) throw new Failed("refused", "That would paste the user's clipboard. Use fill with the text.");
           if (action.do === "fill" && !FIELDS.has(item.role)) throw new Failed("failed", "Nothing can be typed here.");
           const window = await same();
           const first = await this.same(window, item);
-          await allow({ element: elementOf(item), around: around(state, item.ref), ...(first.at == null ? {} : { at: first.at }), size: sizeOf(window) });
+          await allow({ element: elementOf(item), around: namesAround(state.all, item.ref), ...(first.at == null ? {} : { at: first.at }), size: sizeOf(window) });
           const front = await go();
           const now = await this.same(front, item);
           if (!now.reachable || now.at == null) throw new Failed("stale", `Something covers number ${item.ref}, or it can't be seen. Nothing was sent.`);
@@ -357,10 +360,3 @@ class DesktopSession implements Session {
 
 const tidy = (text: string): string => text.replaceAll(/\s+/gu, " ").trim().slice(0, 200);
 const sizeOf = ({ width, height }: DesktopWindow): Size => ({ width, height });
-
-/** The nearest other texts, never what is in a field. */
-function around(state: State, ref: number | undefined): string[] {
-  const items = [...state.seen.values()].toSorted((a, b) => a.ref - b.ref);
-  const at = Math.max(0, items.findIndex((item) => item.ref === ref));
-  return items.slice(Math.max(0, at - AROUND), at + AROUND + 1).filter((item) => item.ref !== ref && item.name !== "").map(({ name }) => name);
-}

@@ -114,6 +114,8 @@ export const pageNodeSchema = z
     /** Never sent for a secret field. */
     value: z.string().max(2_000).optional(),
     secret: z.boolean().optional(),
+    /** A secret field that shows what is in it, so no picture may be taken. */
+    exposed: z.boolean().optional(),
     states: z.array(z.string().max(40)).max(12),
   })
   .strict();

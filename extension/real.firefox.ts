@@ -160,6 +160,14 @@ describe.skipIf(FIREFOX === undefined)("the extension in Firefox", () => {
     expect((await act(session, form?.stateId ?? "", { do: "click", element: form?.elements[0]?.ref ?? 0 })).steps[0]?.outcome).toBe("stale");
     // A password is never handed over.
     expect(next.observation?.text).not.toContain("hunter2");
+    const show = await act(session, next.observation?.stateId ?? "", { do: "goto", address: page("/show") });
+    expect((await session.observe({ picture: true }, signal)).picture).toBeDefined();
+    const button = show.observation?.elements.find(({ name }) => name === "Show")?.ref ?? 0;
+    await act(session, show.observation?.stateId ?? "", { do: "click", element: button });
+    // Now the field shows the password, and so would a picture.
+    const shown = await session.observe({ picture: true }, signal);
+    expect(shown.picture).toBeUndefined();
+    expect(shown.text).not.toContain("hunter2");
     await session.close();
     await until(() => handed().length === 0);
   });

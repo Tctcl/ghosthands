@@ -4,7 +4,8 @@ export type Place = "this-computer" | "link-local" | "home-network" | "elsewhere
 function placeOfNumbers(a: number, b: number): Place {
   if (a === 127 || a === 0) return "this-computer";
   if (a === 169 && b === 254) return "link-local";
-  if (a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168)) return "home-network";
+  // 100.64 to 100.127 are private networks such as Tailscale's.
+  if (a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127)) return "home-network";
   return "elsewhere";
 }
 

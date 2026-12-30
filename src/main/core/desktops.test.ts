@@ -146,6 +146,34 @@ describe("Desktops", () => {
     expect(fake.did.filter((step) => step !== "release")).toEqual([]);
   });
 
+  it("asks by everything in the window, not only by what a search showed", async () => {
+    const { fake, desktops, clicks } = setup();
+    fake.nodes = [node("a", "edit", "Amount", { focused: true }), node("b", "text", "Delete your account?"), node("c", "button", "Yes"), node("d", "button", "Buy now"), node("e", "edit", "Delete account")];
+    const anna = agent("anna");
+    await desktops.apps(anna);
+    const yes = await desktops.look(anna, "app-1", { find: "Yes" });
+    expect(yes.elements).toHaveLength(1);
+    expect((await desktops.act(anna, "app-1", yes.stateId, [{ do: "click", element: yes.elements[0]?.ref ?? 0 }])).steps[0]?.outcome).toBe("refused");
+    const none = await desktops.look(anna, "app-1", { find: "zzz" });
+    expect((await desktops.act(anna, "app-1", none.stateId, [{ do: "press", key: "Enter" }])).steps[0]?.outcome).toBe("refused");
+    const all = await desktops.look(anna, "app-1", { all: true });
+    expect((await desktops.act(anna, "app-1", all.stateId, [{ do: "click", element: all.elements.find(({ name }) => name === "Delete account")?.ref ?? 0 }])).steps[0]?.outcome).toBe("refused");
+    expect(clicks).toEqual(["delete_account Yes", "delete_account Delete your account?", "delete_account Delete account"]);
+    expect(fake.did.filter((step) => step !== "release")).toEqual([]);
+  });
+
+  it("never pastes from a menu, by click or by Enter", async () => {
+    const { fake, desktops } = setup();
+    fake.nodes = [node("a", "menuitem", "&Paste\tCtrl+V"), node("b", "menuitem", "Einfügen", { focused: true }), node("c", "menuitem", "Pastels")];
+    const anna = agent("anna");
+    await desktops.apps(anna);
+    const seen = await desktops.look(anna, "app-1", { all: true });
+    const act = async (action: Parameters<Desktops["act"]>[3][number]) => (await desktops.act(anna, "app-1", seen.stateId, [action])).steps[0]?.outcome;
+    expect([await act({ do: "click", element: 1 }), await act({ do: "click", element: 2 }), await act({ do: "press", key: "Enter" })]).toEqual(["refused", "refused", "refused"]);
+    expect(fake.did.filter((step) => step !== "release")).toEqual([]);
+    expect(await act({ do: "click", element: 3 })).toBe("done");
+  });
+
   it("sends nothing when the element changed, is covered, or another window is in front", async () => {
     const { fake, desktops } = setup();
     const anna = agent("anna");

@@ -44,8 +44,7 @@ import {
   isSecretField,
   lineOf,
   type AxNode,
-  type Item,
-} from "./snapshot.js";
+  type Item, namesAround } from "./snapshot.js";
 
 /** A page or a frame in it. Frames from other sites run in a process, and so a protocol session, of their own. */
 interface FrameInfo {
@@ -74,6 +73,8 @@ interface State {
   readonly seen: ReadonlyMap<number, Item>;
   /** Every line of the page, to tell what changed. */
   readonly lines: ReadonlyMap<number, string>;
+  /** Everything on the page in its order, because the words around a button say what it does. */
+  readonly all: readonly Item[];
   readonly events: number;
   /** The dialog the agent saw with it. */
   readonly dialog?: string;
@@ -153,7 +154,6 @@ const CHOOSER_MS = 3_000;
 const MAX_WAIT_MS = 30_000;
 const KEPT_STATES = 64;
 const KEPT_EVENTS = 20;
-const AROUND = 10;
 /** Long enough for the user to be asked, short enough that a forgotten page goes on. */
 const DIALOG_MS = 120_000;
 const MAX_MESSAGE = 500;
@@ -1075,6 +1075,7 @@ export class BrowserSession implements Session {
       loaderId: known?.loaderId ?? main.loaderId,
       seen: known?.seen ?? new Map(),
       lines: known?.lines ?? new Map(),
+      all: known?.all ?? [],
       dialog: dialog.id,
     });
     return this.observation(state, main, known, await this.title(), "The page waits for the answer.", { elements: [], dialog: publicPart(dialog) });
@@ -1133,7 +1134,7 @@ export class BrowserSession implements Session {
     const seen = new Map(shown.map((item) => [item.ref, item]));
     // What the agent saw earlier still counts, as long as it is there and unchanged.
     for (const [ref, item] of before?.seen ?? []) if (live.has(ref) && !seen.has(ref)) seen.set(ref, item);
-    const state = this.remember({ loaderId: main.loaderId, seen, lines: new Map(items.map((item) => [item.ref, lineOf(item)])) });
+    const state = this.remember({ loaderId: main.loaderId, seen, lines: new Map(items.map((item) => [item.ref, lineOf(item)])), all: items });
     const lost = this.browser.gate.problemSince(this.failures);
     const title = main.url.startsWith("chrome-error:") ? `This page couldn't be loaded.${lost === undefined ? "" : ` ${lost}`}` : await this.title();
     const more = { elements: shown.map(elementOf), ...(onlyChanges && since !== undefined ? { since } : {}) };
@@ -1191,8 +1192,12 @@ export class BrowserSession implements Session {
     }
   }
 
-  private scope(): { readonly scope?: string } {
-    const site = siteOf(this.main().url);
+  /** The website an action reaches. A frame of another website is that website, so it is asked about by itself. */
+  private scope(frame: FrameInfo = this.main()): { readonly scope?: string } {
+    // An empty frame belongs to the page around it.
+    let from: FrameInfo | undefined = frame;
+    while (from !== undefined && siteOf(from.url) === undefined) from = this.frames.get(from.parentId ?? "");
+    const site = siteOf((from ?? this.main()).url);
     return site === undefined ? {} : { scope: site };
   }
 
@@ -1255,10 +1260,10 @@ export class BrowserSession implements Session {
         if (key === undefined) throw new Failed("failed", `That key can't be pressed. Use one character, ${KEY_NAMES.join(", ")}, or Shift+ with one of them.`);
         const focused = await this.focused();
         const element = focused?.element;
-        const around = this.around(state, element?.ref);
+        const around = namesAround(state.all, element?.ref);
         const form = key.key === "Enter" && focused !== undefined ? await this.pressForm(focused, around) : undefined;
         return {
-          step: { ...this.scope(), ...(element === undefined ? {} : { element }), around, ...(form === undefined ? {} : { form }) },
+          step: { ...this.scope(focused?.frame), ...(element === undefined ? {} : { element }), around, ...(form === undefined ? {} : { form }) },
           send: async (sent, signal) => {
             sent();
             await this.press(key, signal);
@@ -1266,9 +1271,10 @@ export class BrowserSession implements Session {
         };
       }
       case "scroll": {
-        const at = action.element === undefined ? { x: this.view.width / 2, y: this.view.height / 2 } : (await this.reach(state, action.element)).at;
+        const over = action.element === undefined ? undefined : await this.reach(state, action.element);
+        const at = over?.at ?? { x: this.view.width / 2, y: this.view.height / 2 };
         return {
-          step: { ...this.scope(), at, size: this.view, ...(action.element === undefined ? {} : { element: elementOf(this.seen(state, action.element)) }) },
+          step: { ...this.scope(over?.frame), at, size: this.view, ...(action.element === undefined ? {} : { element: elementOf(this.seen(state, action.element)) }) },
           send: async (sent) => {
             sent();
             await this.mouse("mouseWheel", at, { deltaX: action.by.x, deltaY: action.by.y });
@@ -1284,10 +1290,10 @@ export class BrowserSession implements Session {
         if (action.do === "fill" && (!FIELDS.has(item.role) || item.states.includes("readonly"))) {
           throw new Failed("failed", "Nothing can be typed here.");
         }
-        const around = this.around(state, item.ref);
+        const around = namesAround(state.all, item.ref);
         const form = action.do === "click" ? await this.clickForm(item, objectId, frame, around) : undefined;
         return {
-          step: { ...this.scope(), at, size: this.view, element: elementOf(item), around, ...(form === undefined ? {} : { form }) },
+          step: { ...this.scope(frame), at, size: this.view, element: elementOf(item), around, ...(form === undefined ? {} : { form }) },
           send: async (sent, signal) => {
             sent();
             if (action.do === "select") {
@@ -1393,18 +1399,29 @@ export class BrowserSession implements Session {
 
   /** The element that has the focus, because a key goes there. */
   private async focused(): Promise<{ readonly element: Element; readonly objectId: string; readonly frame: FrameInfo } | undefined> {
-    const main = this.main();
-    const { result } = await this.ask<{ result: { objectId?: string; subtype?: string } }>("Runtime.evaluate", {
-      expression: "document.activeElement === document.body ? null : document.activeElement",
-      contextId: await this.world(main),
-    });
-    if (result.objectId === undefined || result.subtype === "null") return undefined;
-    const { nodes } = await this.ask<{ nodes: readonly AxNode[] }>("Accessibility.getPartialAXTree", { objectId: result.objectId, fetchRelatives: false });
-    const node = nodes[0];
-    if (node?.backendDOMNodeId === undefined) return undefined;
-    const { role, name } = describeAx(node);
-    const element: Element = { ref: this.refs.get(`${main.id} ${main.loaderId} ${node.backendDOMNodeId}`) ?? 0, role, name };
-    return { element, objectId: result.objectId, frame: main };
+    let frame = this.main();
+    // The focus can be in a frame, and in a frame of that one.
+    for (let depth = 0; depth < 10; depth += 1) {
+      const { result } = await this.send<{ result: { objectId?: string; subtype?: string } }>(
+        "Runtime.evaluate",
+        { expression: "document.activeElement === document.body ? null : document.activeElement", contextId: await this.world(frame) },
+        frame.sessionId,
+      );
+      if (result.objectId === undefined || result.subtype === "null") return undefined;
+      const { node: described } = await this.send<{ node: { frameId?: string; nodeName?: string } }>("DOM.describeNode", { objectId: result.objectId }, frame.sessionId);
+      const inner = /^i?frame$/i.test(described.nodeName ?? "") ? this.frames.get(described.frameId ?? "") : undefined;
+      if (inner !== undefined) {
+        frame = inner;
+        continue;
+      }
+      const { nodes } = await this.send<{ nodes: readonly AxNode[] }>("Accessibility.getPartialAXTree", { objectId: result.objectId, fetchRelatives: false }, frame.sessionId);
+      const node = nodes[0];
+      if (node?.backendDOMNodeId === undefined) return undefined;
+      const { role, name } = describeAx(node);
+      const element: Element = { ref: this.refs.get(`${frame.id} ${frame.loaderId} ${node.backendDOMNodeId}`) ?? 0, role, name };
+      return { element, objectId: result.objectId, frame };
+    }
+    return undefined;
   }
 
   private async rawForm(objectId: string, frame: FrameInfo, mode: "click" | "press"): Promise<RawForm | undefined> {
@@ -1480,16 +1497,6 @@ export class BrowserSession implements Session {
     const risk = riskyButton(name, around);
     if (risk === undefined || (risk.kind !== "buy" && risk.kind !== "post" && risk.kind !== "message")) return undefined;
     return this.factOf(raw, true, risk.label);
-  }
-
-  /** The nearest other texts, never what is in a field. */
-  private around(state: State, ref: number | undefined): string[] {
-    const items = [...state.seen.values()].toSorted((a, b) => a.ref - b.ref);
-    const at = Math.max(0, items.findIndex((item) => item.ref === ref));
-    return items
-      .slice(Math.max(0, at - AROUND), at + AROUND + 1)
-      .filter((item) => item.ref !== ref && item.name !== "")
-      .map((item) => item.name);
   }
 
   private mouse(type: string, at: Point, more: Readonly<Record<string, unknown>> = {}): Promise<unknown> {

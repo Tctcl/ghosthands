@@ -412,9 +412,13 @@ export class Browsers {
 
   /** Goes by the words on the button and around it. A key counts when it presses the button that has the focus. */
   private risk({ action, step }: StepContext): ReturnType<typeof riskyButton> {
+    if (step.element !== undefined && FIELDS.has(step.element.role)) {
+      // A page can call any button a field. Its own words count, not those around it.
+      if (action.do === "click" || action.do === "fill") return riskyButton(step.element.name, []);
+      return action.do === "press" && action.key === "Enter" ? enterIn(step) : undefined;
+    }
     const presses = action.do === "click" || (action.do === "press" && (action.key === "Enter" || action.key === "Space"));
     if (!presses || step.element === undefined) return undefined;
-    if (FIELDS.has(step.element.role)) return action.do === "press" && action.key === "Enter" ? sendButton(step.around ?? []) : undefined;
     return riskyButton(step.element.name, step.around ?? []);
   }
 
@@ -505,4 +509,11 @@ function labelOf(action: Action): string | undefined {
     default:
       return describeAction(action);
   }
+}
+
+/** Enter in a field presses the button of its form. Where nobody knows the form, any risky button near it counts. */
+function enterIn({ around = [], element, form }: StepContext["step"]): ReturnType<typeof riskyButton> {
+  if (form !== undefined) return riskyButton(form.button, around) ?? sendButton(around);
+  if (element?.role === "searchbox") return sendButton(around);
+  return around.map((name) => riskyButton(name, [])).find((risk) => risk !== undefined);
 }

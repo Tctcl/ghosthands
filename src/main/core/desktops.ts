@@ -164,9 +164,10 @@ export class Desktops {
 
   private risk({ action, step }: StepContext): ReturnType<typeof riskyButton> {
     const enter = action.do === "press" && /(?:^|\+)Enter$/i.test(action.key);
-    // In many chats Enter sends, and so can a line break in a text. The button next to the field says so.
-    if (enter && (step.element === undefined || FIELDS.has(step.element.role))) return sendButton(step.around ?? []);
+    // Enter presses the dialog's own button. In many chats it sends, and so can a line break in a text. The button next to the field says so.
+    if (enter && (step.element === undefined || FIELDS.has(step.element.role))) return (step.around ?? []).map((name) => riskyButton(name, [])).find((risk) => risk !== undefined);
     if (action.do === "fill" && /[\r\n]/.test(action.text)) return sendButton(step.around ?? []);
+    if (step.element !== undefined && FIELDS.has(step.element.role)) return action.do === "click" || action.do === "fill" ? riskyButton(step.element.name, []) : undefined;
     const presses = action.do === "click" || enter || (action.do === "press" && /(?:^|\+)Space$/i.test(action.key));
     return presses && step.element !== undefined ? riskyButton(step.element.name, step.around ?? []) : undefined;
   }

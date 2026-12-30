@@ -47,3 +47,6 @@ export function parseDesktopKey(raw: string): DesktopKey | { readonly refused: s
   if (has("ctrl") && has("alt")) return { refused: "Shortcuts with Ctrl and Alt can belong to Windows or to other apps." };
   return { key, modifiers };
 }
+
+/** A menu entry or button that pastes, in the languages the other checks know. */
+export const pastes = (name: string): boolean => /^(?:paste|einfügen|inhalte einfügen|coller|collage|pegar|pegado)(?![\p{L}])/iu.test(name.replaceAll(/[&\u200B-\u200F]/gu, "").trim());

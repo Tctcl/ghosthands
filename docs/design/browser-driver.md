@@ -306,10 +306,10 @@ Nothing in this part has been tried by hand.
   the user clicks **Hand back** after **Keep control**, and has to look again
   afterwards. If the user takes the tab back or detaches the debugger from Chrome's bar,
   the agent's browser ends, and a handed tab stays open.
-- **Firefox.** The extension has a Firefox 140+ build without the DevTools protocol
-  path: the app's `FirefoxSession` sends `page`, `go` and `picture` asks, but the page
-  script in `extension/src/page/index.ts` is still a stub. Firefox is not tested
-  against a real Firefox yet.
+- **Firefox.** Extensions have no DevTools protocol there, so in Firefox 140+ a script of
+  the extension reads the page and acts in it. Its clicks and keys are the page's own
+  events, not real input: a website can tell, and some ignore them. The console, requests
+  and uploads don't work there. Tested against a real Firefox with an empty profile.
 - **Limits.** Own-browser tabs don't follow pop-ups or new windows; the agent stays on
   its one tab. The app side only sends CDP commands and answers `Browser.*`,
   `Emulation.*`, screencast and tab activation commands itself with empty results.
@@ -325,7 +325,12 @@ Nothing in this part has been tried by hand.
   background tab, or in a frame from another site, is answered with Cancel. In a
   managed browser a file chooser doesn't open by itself; use `upload`.
 - Agents can't use shortcuts with Ctrl or Cmd. Ctrl+V would paste your clipboard. You can.
-- A site is its exact host and port, so `www.` and other subdomains ask again.
+- A site is its exact host and port, so `www.` and other subdomains ask again. `http`
+  and `https` on the usual ports count as one site.
+- An agent that may see a page also reads the frames in it, as the user does. Clicking,
+  typing or scrolling in a frame of another website asks about that website first.
+- In your own browser the cursor is drawn inside the page, so a page can hide it. Chrome
+  and Edge still show their bar, and every step is in the activity list.
 - Addresses in your own network can be opened, after the same question per site. The
   question shows the exact address and says that it is in your network when the
   address shows it. A page can't reach one that nobody was asked about.

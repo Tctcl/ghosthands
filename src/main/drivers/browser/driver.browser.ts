@@ -96,7 +96,7 @@ describe("the managed browser", () => {
       drivers: [driver],
       rules: {
         permission: async (question) => rules.permission?.(question) ?? true,
-        risk: () => undefined,
+        risk: (context) => rules.risk?.(context),
         confirm: async () => false,
         watched: () => true,
         draw: async () => undefined,
@@ -234,6 +234,30 @@ describe("the managed browser", () => {
     now = await look();
     expect(now.text).toContain('"Reached"');
     expect(now.text).toContain('"Frame clicked"');
+  });
+
+  it("asks about the website of a frame before it is used, also for a key", async () => {
+    await go("/shop/1");
+    const scopes: (string | undefined)[] = [];
+    rules = { permission: async ({ capability, scope }) => (capability === "control" && void scopes.push(scope), true) };
+    await act({ do: "click", element: ref("In frame") });
+    await act({ do: "press", key: "Space" });
+    now = await look();
+    await act({ do: "click", element: ref("Check out") });
+    expect(scopes).toEqual([`localhost:${port}`, `localhost:${port}`, `127.0.0.1:${port}`]);
+    rules = { permission: async ({ scope }) => scope !== `localhost:${port}` };
+    now = await look();
+    expect(outcomes(await act({ do: "click", element: ref("Frame clicked") }))).toEqual(["refused"]);
+  });
+
+  it("knows the words around a button that a search left out", async () => {
+    await go("/shop/1");
+    now = await look({ find: "Check out" });
+    expect(now.elements).toHaveLength(1);
+    let around: readonly string[] = [];
+    rules = { risk: ({ step }) => void (around = step.around ?? []) };
+    await act({ do: "click", element: ref("Check out") });
+    expect(around).toContain("Your cart");
   });
 
   it("comes to rest again after a page with a frame", async () => {

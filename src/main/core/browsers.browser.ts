@@ -23,6 +23,7 @@ interface Note {
 const CHAT = `<title>Chat</title><textarea aria-label="Message"></textarea><button>Send</button><p></p><script>
 document.querySelector("textarea").onkeydown = (event) => { if (event.key === "Enter") document.querySelector("p").textContent = "sent " + event.target.value; };
 </script>`;
+const ORDER = `<title>Order</title><form onsubmit="event.preventDefault();out.textContent='bought'"><input aria-label="Amount"><button>Buy now</button></form><p id="out"></p>`;
 const notes: Note[] = [];
 const firstCookies: string[] = [];
 const log: { readonly phase: string; readonly agent?: string; readonly target?: string }[] = [];
@@ -50,7 +51,7 @@ beforeAll(async () => {
       firstCookies.push(new URL(request.url, "http://x").searchParams.get("as") ?? "");
     }
     response.setHeader("content-type", "text/html");
-    response.end(request.url === "/chat" ? CHAT : PAGE);
+    response.end(request.url === "/chat" ? CHAT : request.url === "/order" ? ORDER : PAGE);
   });
   await new Promise<void>((resolve) => void server.listen(0, resolve));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -324,6 +325,20 @@ describe("a browser the user uses too", () => {
     clickAnswer = "allow";
     expect((await send()).steps.map((step) => step.outcome)).toEqual(["done", "done"]);
     expect((await mine.look(anna, id)).text).toContain("sent hi");
+  });
+
+  it("asks before Enter presses the button of a form that spends money", async () => {
+    await free();
+    const { stateId } = await mine.look(anna, id);
+    await mine.act(anna, id, stateId, [{ do: "goto", address: `${base}/order` }]);
+    const seen = await mine.look(anna, id, { find: "Amount" });
+    askedClicks.length = 0;
+    clickAnswer = "skipped";
+    const result = await mine.act(anna, id, seen.stateId, [{ do: "fill", element: seen.elements[0]?.ref ?? 0, text: "2" }, { do: "press", key: "Enter" }]);
+    clickAnswer = "allow";
+    expect(result.steps.map((step) => step.outcome)).toEqual(["done", "refused"]);
+    expect(askedClicks).toEqual(["buy Buy now"]);
+    expect((await mine.look(anna, id)).text).not.toContain("bought");
   });
 
   it("asks the user before OK when the click before it was risky, and not otherwise", async () => {

@@ -594,6 +594,7 @@ interface Descriptor {
   readonly name: string;
   readonly value?: string;
   readonly secret?: boolean;
+  readonly exposed?: boolean;
   readonly states: string[];
 }
 
@@ -605,7 +606,10 @@ function describeElement(el: Element, keys: KeyBook, styles: StyleMap | undefine
   const states = statesOf(el, role, tag, active);
   if (FIELDS.has(role)) {
     const secret = keys.isSecret(el, name);
-    if (secret) return { role, name, secret: true, states };
+    if (secret) {
+      const readable = valueOf(el, tag, role) !== "" && !(tag === "input" && (el as HTMLInputElement).type === "password");
+      return { role, name, secret: true, ...(readable ? { exposed: true } : {}), states };
+    }
     const value = tidy(valueOf(el, tag, role));
     return { role, name, ...(value === "" ? {} : { value }), states };
   }

@@ -24,7 +24,9 @@ text with Ctrl+A then the text, or Delete when the text is empty. Keys are lette
 digits, F1 to F12 and named keys such as Enter, Tab and arrows, with Ctrl+, Alt+ or
 Shift+ before them. Ctrl+V, Shift+Insert, Alt+Tab, Alt+F4, Alt+Escape, Alt+Space,
 Ctrl+Escape and any Ctrl+Alt combination are refused, and the Windows key is not
-accepted. The clipboard is never read or written.
+accepted. Ghosthands never reads or writes the
+clipboard, and refuses Ctrl+V and menu entries named Paste. That goes by names, so an
+app with its own word for it can still paste, and Ctrl+C copies.
 
 ## Who asks what and when
 

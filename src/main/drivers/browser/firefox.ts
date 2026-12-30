@@ -6,12 +6,11 @@ import type { Action, ActionBatch, ActResult, Observation, ObserveRequest, Sessi
 import { refusedAddress, shortAddress, siteOf } from "./address.js";
 import { KEY_NAMES, parseKey } from "./keys.js";
 import { ConnectionLost } from "./pipe.js";
-import { changesText, elementOf, FIELDS, fullText, isSecretField, lineOf, type Item } from "./snapshot.js";
+import { changesText, elementOf, FIELDS, fullText, isSecretField, lineOf, type Item, namesAround } from "./snapshot.js";
 
 const SETTLE_MS = 10_000;
 const QUIET_MS = 300;
 const KEPT_STATES = 32;
-const AROUND = 10;
 
 const checkedSchema = z.object({ node: pageNodeSchema, x: z.number(), y: z.number(), reachable: z.boolean(), around: z.array(z.string()) });
 const stateSchema = pageViewSchema.pick({ document: true, address: true, changes: true, loading: true });
@@ -54,6 +53,8 @@ interface State {
   readonly document: string;
   readonly seen: ReadonlyMap<number, Seen>;
   readonly lines: ReadonlyMap<number, string>;
+  /** Everything there is in its order, because the words around a button say what it does. */
+  readonly all: readonly Seen[];
 }
 
 /**
@@ -144,7 +145,7 @@ export class FirefoxSession implements Session {
       role,
       name,
       states,
-      ...(secret ? { secret: true, ...(value === "" ? {} : { exposed: true }) } : value === "" ? {} : { value }),
+      ...(secret ? { secret: true, ...(value === "" && node.exposed !== true ? {} : { exposed: true }) } : value === "" ? {} : { value }),
       frameId: "",
       loaderId: document,
       node: key,
@@ -175,7 +176,7 @@ export class FirefoxSession implements Session {
     }
     this.lastState += 1;
     const stateId = `${this.name}.${this.lastState}`;
-    this.states.set(stateId, { document: view.document, seen, lines: new Map(items.map((item) => [item.ref, lineOf(item)])) });
+    this.states.set(stateId, { document: view.document, seen, lines: new Map(items.map((item) => [item.ref, lineOf(item)])), all: items });
     for (const id of [...this.states.keys()].slice(0, -KEPT_STATES)) this.states.delete(id);
     const site = siteOf(view.address);
     return {
@@ -246,7 +247,7 @@ export class FirefoxSession implements Session {
           if (key === undefined) throw new Failed("failed", `That key can't be pressed. Use one character, ${KEY_NAMES.join(", ")}, or Shift+ with one of them.`);
           const where = await scope();
           const focused = (await this.read()).items.find(({ states }) => states.includes("focused"));
-          await allow({ ...where, ...(focused === undefined ? {} : { element: elementOf(focused) }), around: around(state, focused?.ref) });
+          await allow({ ...where, ...(focused === undefined ? {} : { element: elementOf(focused) }), around: namesAround(state.all, focused?.ref) });
           await still(where);
           if ((await this.read()).items.find(({ states }) => states.includes("focused"))?.ref !== focused?.ref) throw new Failed("stale", "Something else has the focus now. Look again.");
           if (signal.aborted) return { outcome: "held" };
@@ -339,9 +340,3 @@ export class FirefoxSession implements Session {
 }
 
 const middle = ({ width, height }: Size): Point => ({ x: width / 2, y: height / 2 });
-
-function around(state: State, ref: number | undefined): string[] {
-  const items = [...state.seen.values()].toSorted((a, b) => a.ref - b.ref);
-  const at = Math.max(0, items.findIndex((item) => item.ref === ref));
-  return items.slice(Math.max(0, at - AROUND), at + AROUND + 1).filter((item) => item.ref !== ref && item.name !== "").map(({ name }) => name);
-}
