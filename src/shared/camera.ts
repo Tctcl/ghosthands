@@ -1,5 +1,7 @@
 /** Types shared by the camera and audio mode in main, preload and the window. */
 
+import type { Lens, Measured, PhotoRequest, PhotoTaken, ProChange, ProSettings } from "./pro-camera.js";
+
 export const CAMERA_GUIDE_URL = "https://tctcl.de/apps/ghosthands/docs/camera-and-audio/";
 
 export type CameraFacing = "front" | "back";
@@ -81,6 +83,8 @@ export interface CameraSettings {
   readonly audioSampleRate: AudioSampleRate;
   readonly audioChannels: AudioChannels;
   readonly audioBufferMs: AudioBufferSize;
+  /** Pro camera settings to change when the phone supports lenses and manual settings. */
+  readonly pro?: ProChange | undefined;
 }
 
 export const DEFAULT_CAMERA_SETTINGS = {
@@ -257,6 +261,13 @@ export interface CameraModeInfo {
 
 export type CameraStreamStatus = "starting" | "running" | "stopped" | "error";
 
+/** Lenses and manual settings of a running pro camera. */
+export interface CameraProState {
+  readonly lenses: readonly Lens[];
+  readonly settings: ProSettings;
+  readonly measured?: Measured | undefined;
+}
+
 /** What the window needs to show a live badge and remember the active camera session. */
 export interface CameraModeState {
   readonly running: boolean;
@@ -271,6 +282,8 @@ export interface CameraModeState {
   readonly deviceName?: string;
   /** True when other programs see this phone as the virtual camera. Only one phone can be. */
   readonly webcam?: boolean;
+  /** Lenses and settings of the pro camera, or false when it fell back to the plain camera. */
+  readonly pro?: CameraProState | false | undefined;
 }
 
 /** What one phone's camera session reports. */
@@ -278,7 +291,8 @@ export type CameraModeEvent =
   | { readonly kind: "state"; readonly state: CameraModeState }
   | { readonly kind: "status"; readonly status: CameraStreamStatus; readonly message?: string }
   | { readonly kind: "config"; readonly codec: string; readonly width: number; readonly height: number }
-  | { readonly kind: "frame"; readonly key: boolean; readonly pts: number; readonly data: Uint8Array };
+  | { readonly kind: "frame"; readonly key: boolean; readonly pts: number; readonly data: Uint8Array }
+  | { readonly kind: "measured"; readonly measured: Measured };
 
 export type CameraEvent = CameraModeEvent & { readonly serial: string };
 
@@ -287,3 +301,48 @@ export type CameraActionResult = { readonly ok: true } | { readonly ok: false; r
 export type CameraListResult =
   | { readonly ok: true; readonly cameras: readonly CameraInfo[] }
   | { readonly ok: false; readonly error: string };
+
+export type CameraLensesResult =
+  | { readonly ok: true; readonly lenses: readonly Lens[] }
+  | { readonly ok: false; readonly error: string };
+
+export type CameraChangeResult =
+  | { readonly ok: true; readonly settings: ProSettings; readonly measured?: Measured | undefined }
+  | { readonly ok: false; readonly error: string };
+
+export interface CameraPhotoPreview {
+  readonly jpeg: Uint8Array;
+  readonly width: number;
+  readonly height: number;
+}
+
+export interface CameraPhotoOutcome {
+  readonly files: readonly string[];
+  readonly taken: readonly PhotoTaken[];
+  readonly settings: ProSettings;
+  readonly preview?: CameraPhotoPreview | undefined;
+}
+
+export type CameraPhotoResult =
+  | {
+      readonly ok: true;
+      readonly files: readonly string[];
+      readonly taken: readonly PhotoTaken[];
+      readonly settings: ProSettings;
+      /** Small preview as a data URL. */
+      readonly preview?: string | undefined;
+    }
+  | { readonly ok: false; readonly error: string };
+
+export type CameraRecordStartResult =
+  | { readonly ok: true; readonly folder?: string | undefined }
+  | { readonly ok: false; readonly error: string };
+
+export type CameraRecordStopResult =
+  | { readonly ok: true; readonly files: readonly string[] }
+  | { readonly ok: false; readonly error: string };
+
+export interface CameraPhotoRequestOptions {
+  readonly request: PhotoRequest;
+  readonly previewMaxSide?: number | undefined;
+}

@@ -1,0 +1,292 @@
+import { Duplex } from "node:stream";
+import { describe, expect, it, vi } from "vitest";
+import { DEFAULT_PRO_SETTINGS, photoRequestSchema, type ProSettings } from "../../shared/pro-camera.js";
+import type { AdbProcess, AdbRunner, AdbSpawner } from "../adb.js";
+import {
+  ProCameraSession,
+  type ManagedSoundSession,
+  type ProCameraSessionDeps,
+  type ProCameraSessionEvent,
+} from "./pro-camera-session.js";
+import type { CameraSessionEvent, CameraSessionOptions } from "./camera-session.js";
+
+function packet(flags: number, pts: bigint, payload: number[]): Buffer {
+  const header = Buffer.alloc(16);
+  header.writeInt32BE(flags, 0);
+  header.writeBigInt64BE(pts, 4);
+  header.writeInt32BE(payload.length, 12);
+  return Buffer.concat([header, Buffer.from(payload)]);
+}
+
+function jsonFrame(value: unknown): Buffer {
+  const payload = Buffer.from(JSON.stringify(value), "utf8");
+  const frame = Buffer.alloc(5 + payload.length);
+  frame[0] = 0x4a;
+  frame.writeInt32BE(payload.length, 1);
+  payload.copy(frame, 5);
+  return frame;
+}
+
+function pictureFrame(data: Uint8Array): Buffer {
+  const frame = Buffer.alloc(5 + data.length);
+  frame[0] = 0x50;
+  frame.writeInt32BE(data.length, 1);
+  frame.set(data, 5);
+  return frame;
+}
+
+const SPS = [0, 0, 0, 1, 0x67, 0x64, 0x00, 0x28];
+const IDR = [0, 0, 0, 1, 0x65, 0xaa, 0xbb];
+const CONFIG = packet(2, 0n, SPS);
+const KEY = packet(1, 33_333n, IDR);
+
+function fakeSocket(written: Buffer[] = []): Duplex {
+  return new Duplex({
+    read() {},
+    write(chunk: Buffer, _encoding, callback) {
+      written.push(chunk);
+      callback();
+    },
+  });
+}
+
+function setup(options: { audioSource?: "mic"; sound?: boolean; missingDex?: boolean } = {}) {
+  const adbCalls: string[][] = [];
+  const runAdb = vi.fn<AdbRunner>(async (args) => {
+    adbCalls.push([...args]);
+    if (args.includes("tcp:0")) {
+      const name = args.at(-1) ?? "";
+      return Buffer.from(name.includes("control") ? "27185\n" : "27184\n");
+    }
+    return Buffer.from("");
+  });
+  const server: AdbProcess = {
+    stdout: null,
+    stderr: null,
+    once: () => server,
+    kill: vi.fn<() => boolean>(() => true),
+  };
+  const spawnAdb = vi.fn<AdbSpawner>(() => server);
+  const video = fakeSocket();
+  const controlWritten: Buffer[] = [];
+  const control = fakeSocket(controlWritten);
+  video.push(Buffer.from([...CONFIG, ...KEY]));
+  const connect = vi.fn<(port: number) => Duplex>((port) => (port === 27184 ? video : control));
+  const events: ProCameraSessionEvent[] = [];
+  let soundEvents: ((event: CameraSessionEvent) => void) | undefined;
+  let soundOptionsSeen: CameraSessionOptions | undefined;
+  const soundStart = vi.fn<() => void>();
+  const soundStop = vi.fn<() => void>();
+  const sound: ManagedSoundSession = { start: soundStart, stop: soundStop };
+  const settings: ProSettings = { ...DEFAULT_PRO_SETTINGS };
+  const deps: ProCameraSessionDeps = {
+    runAdb,
+    spawnAdb,
+    connect,
+    serverPath: "/tmp/scrcpy-server",
+    serverVersion: "5.1",
+    dexPath: options.missingDex === true ? undefined : "/tmp/dual-camera.dex",
+    exists: (path) => path.endsWith(".dex"),
+    options: {
+      settings,
+      camera: { kind: "facing", facing: "back" },
+      facing: "back",
+      width: 1920,
+      height: 1080,
+      fps: 30,
+      ...(options.audioSource === undefined ? {} : { audioSource: options.audioSource }),
+    },
+    ...(options.sound === true
+      ? {
+          soundSessionFactory: (soundOptions: CameraSessionOptions, onEvent: (event: CameraSessionEvent) => void) => {
+            soundOptionsSeen = soundOptions;
+            soundEvents = onEvent;
+            return sound;
+          },
+        }
+      : {}),
+  };
+  const session = new ProCameraSession("SERIAL", deps, (event) => events.push(event));
+  return {
+    session,
+    events,
+    adbCalls,
+    spawnAdb,
+    video,
+    control,
+    controlWritten,
+    connect,
+    soundStart,
+    soundStop,
+    soundOptions: () => soundOptionsSeen,
+    emitSound: (event: CameraSessionEvent) => soundEvents?.(event),
+  };
+}
+
+async function flush(): Promise<void> {
+  await new Promise<void>((resolve) => setImmediate(resolve));
+}
+
+describe("ProCameraSession", () => {
+  it("pushes the dex, forwards two sockets, runs ProCameraServer and parses video", async () => {
+    const { session, events, adbCalls, spawnAdb, connect, controlWritten } = setup();
+    await session.start();
+    expect(adbCalls[0]).toEqual(["-s", "SERIAL", "push", "/tmp/dual-camera.dex", "/data/local/tmp/ghosthands-dual-camera.dex"]);
+    expect(adbCalls.some((args) => args.some((arg) => arg.startsWith("localabstract:ghosthands_pro_video_")))).toBe(true);
+    expect(adbCalls.some((args) => args.some((arg) => arg.startsWith("localabstract:ghosthands_pro_control_")))).toBe(true);
+    const args = spawnAdb.mock.calls[0]?.[0] ?? [];
+    expect(args).toContain("com.ghosthands.dualcam.ProCameraServer");
+    expect(args).toContain("run");
+    const encoded = args.at(-1) ?? "";
+    expect(JSON.parse(Buffer.from(encoded, "base64").toString("utf8"))).toEqual(DEFAULT_PRO_SETTINGS);
+    expect(connect.mock.calls.map(([port]) => port)).toEqual([27184, 27185]);
+    expect(events).toContainEqual({ type: "status", status: "starting" });
+    expect(events).toContainEqual({ type: "status", status: "running" });
+    expect(events).toContainEqual({ type: "config", codec: "avc1.640028", width: 1920, height: 1080 });
+    expect(events.some((event) => event.type === "frame" && event.key && event.pts === 33_333)).toBe(true);
+    expect(controlWritten).toEqual([]);
+    session.stop();
+    expect(events.at(-1)).toEqual({ type: "status", status: "stopped" });
+  });
+
+  it("emits measured values and answers change commands with what is set", async () => {
+    const { session, events, control, controlWritten } = setup();
+    await session.start();
+    control.push(
+      jsonFrame({
+        event: "measured",
+        measured: { lens: "0", iso: 100, shutterNs: 4_000_000, aperture: 1.85, focus: 2, focusState: "focused", zoom: 1 },
+      }),
+    );
+    await flush();
+    expect(events).toContainEqual({
+      type: "measured",
+      measured: { lens: "0", iso: 100, shutterNs: 4_000_000, aperture: 1.85, focus: 2, focusState: "focused", zoom: 1 },
+    });
+
+    const changed = session.change({ iso: 200 });
+    const written = controlWritten[0] ?? Buffer.alloc(0);
+    const command = JSON.parse(written.subarray(5).toString("utf8")) as { id: number; do: string; change: unknown };
+    expect(command).toMatchObject({ id: 1, do: "set", change: { iso: 200 } });
+    const settings = { ...DEFAULT_PRO_SETTINGS, iso: 200, width: 3840, height: 2160 };
+    control.push(jsonFrame({ id: command.id, ok: true, settings }));
+    expect(await changed).toEqual(settings);
+    expect(session.latestConfig()).toBeDefined();
+  });
+
+  it("rejects a refused command with the phone's plain error text", async () => {
+    const { session, control, controlWritten } = setup();
+    await session.start();
+    const changed = session.change({ lens: "9" });
+    const id = (JSON.parse((controlWritten[0] ?? Buffer.alloc(0)).subarray(5).toString("utf8")) as { id: number }).id;
+    control.push(jsonFrame({ id, ok: false, error: "This lens is in use by another app." }));
+    await expect(changed).rejects.toThrow("This lens is in use by another app.");
+  });
+
+  it("times out a setting after 5 s and a photo after 60 s", async () => {
+    vi.useFakeTimers();
+    try {
+      const { session, control, controlWritten } = setup();
+      await session.start();
+      const changed = session.change({ iso: 100 });
+      const rejected = changed.then(
+        () => undefined,
+        (error: unknown) => (error instanceof Error ? error.message : String(error)),
+      );
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(await rejected).toContain("did not answer the setting in time");
+
+      const photo = session.photo(photoRequestSchema.parse({}));
+      const photoRejected = photo.then(
+        () => undefined,
+        (error: unknown) => (error instanceof Error ? error.message : String(error)),
+      );
+      const id = (JSON.parse((controlWritten.at(-1) ?? Buffer.alloc(0)).subarray(5).toString("utf8")) as { id: number }).id;
+      control.push(
+        jsonFrame({
+          event: "photo",
+          id,
+          index: 0,
+          of: 1,
+          photo: { format: "jpeg", width: 10, height: 10, iso: 100, shutterNs: 4_000_000, aperture: 1.8, equivalentMm: 24, ev: 0, bytes: 3 },
+        }),
+      );
+      control.push(pictureFrame(Uint8Array.from([1, 2, 3])));
+      await vi.advanceTimersByTimeAsync(59_999);
+      expect(await Promise.race([photoRejected, Promise.resolve("pending")])).toBe("pending");
+      await vi.advanceTimersByTimeAsync(1);
+      expect(await photoRejected).toContain("did not take the picture in time");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("returns a photo with its bytes after the photo event and answer", async () => {
+    const { session, control, controlWritten } = setup();
+    await session.start();
+    const photo = session.photo(photoRequestSchema.parse({}));
+    const command = JSON.parse((controlWritten[0] ?? Buffer.alloc(0)).subarray(5).toString("utf8")) as { id: number };
+    const taken = {
+      format: "jpeg",
+      width: 4080,
+      height: 3072,
+      iso: 100,
+      shutterNs: 4_000_000,
+      aperture: 1.85,
+      equivalentMm: 24,
+      ev: 0,
+      bytes: 3,
+    };
+    control.push(jsonFrame({ event: "photo", id: command.id, index: 0, of: 1, photo: taken }));
+    control.push(pictureFrame(Uint8Array.from([7, 8, 9])));
+    control.push(jsonFrame({ id: command.id, ok: true }));
+    const result = await photo;
+    expect(result).toHaveLength(1);
+    expect(result[0]?.photo).toEqual(taken);
+    expect([...(result[0]?.data ?? [])]).toEqual([7, 8, 9]);
+  });
+
+  it("fails on a wrong line and rejects waiting commands", async () => {
+    const { session, events, control, controlWritten } = setup();
+    await session.start();
+    const changed = session.change({ iso: 100 });
+    const rejected = changed.then(
+      () => undefined,
+      (error: unknown) => (error instanceof Error ? error.message : String(error)),
+    );
+    control.push(jsonFrame({ id: "x", ok: true }));
+    await flush();
+    expect(await rejected).toContain("does not understand");
+    expect(events).toContainEqual({
+      type: "status",
+      status: "error",
+      message: "The camera program sent a line Ghosthands does not understand.",
+    });
+    expect(controlWritten).toHaveLength(1);
+  });
+
+  it("runs the sound session as a second scrcpy session and passes its audio through", async () => {
+    const { session, events, soundStart, soundStop, soundOptions, emitSound } = setup({ audioSource: "mic", sound: true });
+    await session.start();
+    expect(soundStart).toHaveBeenCalled();
+    expect(soundOptions()?.video).toBe(false);
+    emitSound({ type: "audio", pts: 1, pcm: Uint8Array.from([1, 2, 3, 4]) });
+    emitSound({ type: "status", status: "error", message: "The microphone is busy." });
+    expect(events).toContainEqual({ type: "audio", pts: 1, pcm: Uint8Array.from([1, 2, 3, 4]) });
+    expect(events).toContainEqual({ type: "audioError", message: "The microphone is busy." });
+    expect(events.some((event) => event.type === "status" && event.status === "error")).toBe(false);
+    session.stop();
+    expect(soundStop).toHaveBeenCalled();
+  });
+
+  it("fails when the dex is missing before starting anything", async () => {
+    const { session, events, adbCalls } = setup({ missingDex: true });
+    await session.start();
+    expect(events).toContainEqual({
+      type: "status",
+      status: "error",
+      message: "The pro camera helper is missing. Build it with pnpm build:dual-camera.",
+    });
+    expect(adbCalls.some((args) => args.includes("push"))).toBe(false);
+  });
+});
