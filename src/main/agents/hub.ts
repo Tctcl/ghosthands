@@ -3796,6 +3796,18 @@ export class AgentHub {
     });
   }
 
+  /** Asks before files of this computer go to a website. Counts as posting something. */
+  askForBrowserUpload(agent: AgentSession, browser: string, site: string, files: readonly string[]): Promise<ClickAnswer> {
+    return this.askForClick(agent, "post", JSON.stringify(["upload", browser, site, files]), {
+      serial: browser,
+      deviceName: browser,
+      capability: "control",
+      site,
+      requestTitle: `send ${files.length} ${files.length === 1 ? "file" : "files"} to ${site}`,
+      files,
+    });
+  }
+
   noteBrowser(agent: AgentSession, browser: string, summary: string, ok: boolean): void {
     this.record(agent, { serial: browser, state: "device", model: browser }, "browser_act", summary, ok);
   }

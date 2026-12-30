@@ -4,6 +4,7 @@ import { z } from "zod";
 import type { AgentSession } from "../agents/identity.js";
 import { sessionNameSchema, type PageDialog } from "../../shared/browsers.js";
 import type { Browsers } from "../core/browsers.js";
+import { MAX_UPLOADS } from "../drivers/browser/uploads.js";
 import { MAX_ACTIONS, type Action, type Observation } from "../drivers/contract.js";
 import type { HostActResult } from "../drivers/host.js";
 
@@ -17,6 +18,10 @@ const action = z.discriminatedUnion("do", [
   z.object({ do: z.literal("click"), element, expect, again }).strict(),
   z.object({ do: z.literal("fill"), element, text: z.string().max(10_000), expect }).strict(),
   z.object({ do: z.literal("select"), element, option: z.string().max(300), expect }).strict(),
+  z
+    .object({ do: z.literal("upload"), element, files: z.array(z.string().min(1).max(1_000)).min(1).max(MAX_UPLOADS).describe("Full paths. The user is asked."), expect })
+    .strict()
+    .describe("Gives files to the element that asks for them."),
   z.object({ do: z.literal("press"), key: z.string().min(1).max(30), expect, again }).strict(),
   z
     .object({

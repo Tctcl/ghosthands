@@ -245,7 +245,7 @@ export class FakeDriver implements Driver {
     readonly devices: readonly FakeDevice[],
     options: { readonly maxTargets?: number; readonly faults?: readonly Fault[] } = {},
   ) {
-    this.capabilities = { actions: ["click", "fill", "press", "goto", "click_at"], streams: [], maxTargets: options.maxTargets ?? 4 };
+    this.capabilities = { actions: ["click", "fill", "press", "goto", "upload", "click_at"], streams: [], maxTargets: options.maxTargets ?? 4 };
     this.faults = new Set(options.faults);
   }
 

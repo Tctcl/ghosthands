@@ -166,12 +166,14 @@ export async function ghosthands(path: string, folder: string): Promise<Connecte
   const browsers: Browsers = new Browsers({
     driver,
     saved: { list: () => [], remove: async () => undefined },
+    dataDir: folder,
     hub: {
       assertAgentCanAct: () => undefined,
       hasSession: () => true,
       askForBrowser: async () => "allow",
       askForBrowserClick: async () => "allow",
       askForBrowserDialog: async () => "allow",
+      askForBrowserUpload: async () => "deny",
       noteBrowser: () => undefined,
     },
     send: (event) => {

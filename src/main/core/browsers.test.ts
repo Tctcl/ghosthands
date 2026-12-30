@@ -1,3 +1,6 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import type { AgentsState } from "../../shared/agents.js";
 import type { BrowsersEvent } from "../../shared/browsers.js";
@@ -7,6 +10,8 @@ import type { FormFact } from "../drivers/contract.js";
 import { FakeDevice, FakeDriver } from "../drivers/fake.js";
 import { actText, BROWSER_TOOLS, registerBrowserTools } from "../mcp/browser-tools.js";
 import { Browsers, type BrowsersDeps } from "./browsers.js";
+
+const DATA = join(tmpdir(), "ghosthands-data-of-a-test");
 
 function agent(id: string): AgentSession {
   return Object.assign(createSession(id), { nickname: id });
@@ -42,6 +47,7 @@ function setup(options: { readonly shows?: boolean } = {}) {
     askForBrowser: vi.fn<BrowsersDeps["hub"]["askForBrowser"]>(async () => "allow"),
     askForBrowserClick: vi.fn<BrowsersDeps["hub"]["askForBrowserClick"]>(async () => "deny"),
     askForBrowserDialog: vi.fn<BrowsersDeps["hub"]["askForBrowserDialog"]>(async () => "deny"),
+    askForBrowserUpload: vi.fn<BrowsersDeps["hub"]["askForBrowserUpload"]>(async () => "deny"),
     noteBrowser: vi.fn<BrowsersDeps["hub"]["noteBrowser"]>(),
   };
   const saved = { list: vi.fn<() => string[]>(() => ["work"]), remove: vi.fn<(name: string) => Promise<void>>(async () => undefined) };
@@ -50,6 +56,7 @@ function setup(options: { readonly shows?: boolean } = {}) {
   const browsers: Browsers = new Browsers({
     driver: driver as unknown as BrowserDriver,
     saved,
+    dataDir: DATA,
     hub,
     draw,
     clipboard: { read: async () => "", write: async () => undefined },
@@ -154,6 +161,26 @@ describe("Browsers", () => {
     expect(driver.quit).toHaveBeenCalledWith("browser-1");
     expect(browsers.savedSessions()).toEqual([{ name: "work" }]);
     await expect(browsers.open(agent("ben"), "work")).resolves.toBeDefined();
+  });
+
+  it("asks about the exact files before a website gets them", async () => {
+    const { browsers, hub, devices } = setup();
+    const folder = mkdtempSync(join(tmpdir(), "ghosthands-upload-"));
+    const file = join(folder, "cv.pdf");
+    writeFileSync(file, "x");
+    mkdirSync(DATA, { recursive: true });
+    writeFileSync(join(DATA, "token"), "secret");
+    const anna = agent("anna");
+    const { id, observation } = await browsers.open(anna);
+    const element = observation.elements.find(({ role }) => role === "button")?.ref ?? 0;
+    const upload = (path: string) => browsers.act(anna, id, observation.stateId, [{ do: "upload", element, files: [path] }]);
+    expect((await upload(file)).steps[0]).toMatchObject({ outcome: "refused" });
+    expect(hub.askForBrowserUpload).toHaveBeenCalledWith(anna, id, expect.any(String), [expect.stringMatching(/cv\.pdf$/)]);
+    expect(devices[0]?.received).toEqual([]);
+    hub.askForBrowserUpload.mockResolvedValue("allow");
+    await expect(upload(join(DATA, "token"))).rejects.toThrow("can't be sent");
+    expect(hub.askForBrowserUpload).toHaveBeenCalledTimes(1);
+    for (const path of [folder, DATA]) rmSync(path, { recursive: true, force: true });
   });
 
   it("deletes a saved session only when nobody uses it", async () => {

@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 import { placeOf } from "../../shared/addresses.js";
 import type { PermissionAnswer, PermissionPrompt } from "../../shared/agents.js";
 import { lightHint, permissionChoices } from "./permissionChoices";
-import { dialogCopy, riskyTapCopy } from "./riskyTap";
+import { dialogCopy, riskyTapCopy, uploadCopy } from "./riskyTap";
 import { useAppNames } from "./useAppNames";
 
 /** Asks the user before an agent sees or controls a device. Deny has focus, so Enter never grants by accident. */
@@ -39,6 +39,7 @@ export function PermissionDialog({
   const { title, body } =
     riskyTapCopy(prompt, names) ??
     dialogCopy(prompt) ??
+    uploadCopy(prompt) ??
     (prompt.needsUserClick === true
       ? {
           title: `${prompt.agentName} needs your click: ${prompt.requestTitle ?? "an action"}`,

@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import type { Readable, Writable } from "node:stream";
+import type { DownloadPlaces } from "./downloads.js";
 import { Gate, type TestAllowance } from "./gate.js";
 import { CdpPipe, type Cdp } from "./pipe.js";
 
@@ -10,6 +11,8 @@ export interface RunningBrowser {
   readonly cdp: Cdp;
   readonly gate: Pick<Gate, "allow" | "failures" | "problemSince">;
   readonly thisComputer: boolean;
+  /** Without it downloads are blocked. */
+  readonly downloads?: DownloadPlaces;
   close(): Promise<void>;
   /** For quitting: ends it without waiting. */
   kill(): void;
@@ -85,9 +88,11 @@ export async function removeOldProfiles(folder: string): Promise<void> {
 }
 
 /** Starts a browser with an empty profile of its own, which is deleted when it closes, or with the one in `kept`, which stays. */
-export async function launchBrowser(path: string, profiles: string, allowance: TestAllowance = {}, kept?: string): Promise<RunningBrowser> {
+export async function launchBrowser(path: string, profiles: string, allowance: TestAllowance = {}, kept?: string, downloadsTo?: string): Promise<RunningBrowser> {
   mkdirSync(kept ?? profiles, { recursive: true });
   const profile = kept ?? mkdtempSync(join(profiles, "profile-"));
+  // Next to the profile, so what a crash leaves there is removed with the old profiles.
+  const arriving = downloadsTo === undefined ? undefined : mkdtempSync(join((mkdirSync(profiles, { recursive: true }), profiles), "profile-files-"));
   const gate = await Gate.open(allowance);
   const child = spawn(path, browserArgs(profile, gate.port), { stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"], windowsHide: true });
   const exited = new Promise<void>((resolve) => {
@@ -99,12 +104,14 @@ export async function launchBrowser(path: string, profiles: string, allowance: T
     cdp.end();
     gate.close();
     if (kept === undefined) await removeProfile(profile);
+    if (arriving !== undefined) await removeProfile(arriving);
   });
   const within = (ms: number): Promise<unknown> => new Promise((resolve) => void setTimeout(resolve, ms).unref());
   const browser: RunningBrowser = {
     cdp,
     gate,
     thisComputer: allowance.thisComputer === true,
+    ...(arriving === undefined || downloadsTo === undefined ? {} : { downloads: { arriving, folder: downloadsTo } }),
     kill: () => {
       // Ended the hard way, the browser loses the last sign-ins. It also quits by itself once the pipe is gone.
       if (kept === undefined) child.kill();

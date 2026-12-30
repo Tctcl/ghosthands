@@ -82,6 +82,13 @@ interface Prepared {
   readonly send: (sent: () => void, signal: AbortSignal) => Promise<void>;
 }
 
+/** The page opened a file chooser. */
+interface FileAsked {
+  readonly sessionId: string;
+  readonly node: number | undefined;
+  readonly several: boolean;
+}
+
 /** One action with whether it could have sent a form. */
 interface Acted {
   readonly result: StepResult;
@@ -133,6 +140,7 @@ const ANSWER_FIRST = "The page asks something and waits. Nothing was sent. Answe
 const QUIET_MS = 120;
 const SETTLE_MS = 3_000;
 const LOAD_MS = 10_000;
+const CHOOSER_MS = 3_000;
 const MAX_WAIT_MS = 30_000;
 const KEPT_STATES = 64;
 const KEPT_EVENTS = 20;
@@ -346,6 +354,8 @@ export class BrowserSession implements Session {
   private navigations = 0;
   private requests = 0;
   private scrolled = false;
+  /** Set while an upload waits for the page to ask for a file. */
+  private chooser: ((asked: FileAsked) => void) | undefined;
   private alive = true;
   /** The user sees this tab. Another one can come to the front in the middle of a batch. */
   private inFront = true;
@@ -374,8 +384,11 @@ export class BrowserSession implements Session {
     await session.page("Emulation.setDeviceMetricsOverride", { ...VIEW, deviceScaleFactor: 1, mobile: false });
     // Nothing may wait for a window that nobody sees.
     await session.page("Page.setInterceptFileChooserDialog", { enabled: true, cancel: true });
-    await browser.cdp.send("Browser.setDownloadBehavior", { behavior: "deny", eventsEnabled: true });
     return session;
+  }
+
+  holds(frameId: string): boolean {
+    return this.frames.has(frameId);
   }
 
   /** Whether this state is one of this tab's. */
@@ -540,6 +553,15 @@ export class BrowserSession implements Session {
     if (this.events.length > KEPT_EVENTS) this.events.shift();
   }
 
+  /** What happened since this state was made. The agent hears it now, so the state counts it as told. */
+  newsAfter(stateId: string): readonly string[] {
+    const state = this.states.get(stateId);
+    const news = state === undefined ? 0 : Math.min(this.eventCount - state.events, this.events.length);
+    if (state === undefined || news <= 0) return [];
+    this.states.set(stateId, { ...state, events: this.eventCount });
+    return this.events.slice(-news);
+  }
+
   // ---- The page and its frames ----
 
   private page<T = unknown>(method: string, params: Readonly<Record<string, unknown>> = {}): Promise<T> {
@@ -603,9 +625,8 @@ export class BrowserSession implements Session {
       return;
     }
     if (method === "Browser.downloadWillBegin") {
-      if (!this.frames.has(params["frameId"] as string)) return;
-      this.loading = false;
-      this.note(`A download was blocked: ${quote(params["suggestedFilename"])}.`);
+      // The page stays as it is.
+      if (this.holds(params["frameId"] as string)) this.loading = false;
       return;
     }
     if (sessionId === undefined || !this.ownSession(sessionId)) return;
@@ -677,7 +698,8 @@ export class BrowserSession implements Session {
         this.hooks.onWindow?.();
         return;
       case "Page.fileChooserOpened":
-        this.note("The page asked for a file. Files can't be chosen yet.");
+        if (this.chooser === undefined) this.note("The page asked for a file. Use upload on the element that asks, with the files.");
+        else this.chooser({ sessionId, node: params["backendNodeId"] as number | undefined, several: params["mode"] === "selectMultiple" });
         return;
       case "Inspector.targetCrashed":
         this.alive = false;
@@ -1091,6 +1113,7 @@ export class BrowserSession implements Session {
       }
       case "click":
       case "fill":
+      case "upload":
       case "select": {
         const { item, at, objectId, frame } = await this.reach(state, action.element);
         if (item.states.includes("disabled")) throw new Failed("failed", "This is disabled right now.");
@@ -1112,6 +1135,7 @@ export class BrowserSession implements Session {
               if (result.value?.error !== undefined) throw new Failed("failed", result.value.error);
               return;
             }
+            if (action.do === "upload") return this.upload(at, action.files, signal);
             await this.click(at, signal).catch((error: unknown) => {
               if (action.do !== "fill" || !(error instanceof DialogOpen)) throw error;
               throw new Failed("stale", "A dialog opened when the field was clicked, so nothing was typed. Answer it first.");
@@ -1317,6 +1341,26 @@ export class BrowserSession implements Session {
     if (this.button === undefined) return;
     this.button = undefined;
     await this.mouse("mouseReleased", at, { button: "left", clickCount: 1 });
+  }
+
+  /** Presses what asks for a file, and answers that question. The computer's own file window never opens. */
+  private async upload(at: Point, files: readonly string[], signal: AbortSignal): Promise<void> {
+    let timer: NodeJS.Timeout | undefined;
+    const asked = new Promise<FileAsked | undefined>((resolve) => {
+      this.chooser = resolve;
+      timer = setTimeout(() => resolve(undefined), CHOOSER_MS);
+    });
+    try {
+      await this.click(at, signal);
+      const answer = await asked;
+      if (signal.aborted) return;
+      if (answer?.node === undefined) throw new Failed("failed", "This didn't ask for a file. No file was sent.");
+      if (files.length > 1 && !answer.several) throw new Failed("failed", "This takes only one file. No file was sent.");
+      await this.send("DOM.setFileInputFiles", { files, backendNodeId: answer.node }, answer.sessionId);
+    } finally {
+      clearTimeout(timer);
+      this.chooser = undefined;
+    }
   }
 
   /** Replaces what is in the field that was just clicked. */

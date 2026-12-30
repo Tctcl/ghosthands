@@ -873,11 +873,12 @@ export function createCore(deps: CoreDeps) {
     const logFile = join(logDir, "browser-actions.jsonl");
     return new Browsers({
       saved,
+      dataDir,
       driver: new BrowserDriver(async (session) => {
         const path = findBrowser({ platform: process.platform, chosen: config.browser.path, programFolders: config.browser.programFolders });
         if (path === undefined) throw new Error("No Chrome, Edge or Chromium was found. Install one, or set GHOSTHANDS_BROWSER_PATH.");
         await cleaned;
-        return launchBrowser(path, profiles, {}, session === undefined ? undefined : saved.profile(session));
+        return launchBrowser(path, profiles, {}, session === undefined ? undefined : saved.profile(session), join(paths.downloads, "Ghosthands"));
       }),
       hub,
       send: (event) => pane.browsers(event),

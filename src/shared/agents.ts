@@ -204,6 +204,8 @@ export interface PermissionPrompt {
     /** The button is in the upper half of the screen, so the question belongs in the lower one. */
     readonly high: boolean;
   };
+  /** Set when an agent wants to send these files of this computer to a website. Full paths. */
+  readonly files?: readonly string[];
   /** Set when an agent wants to say OK to a dialog of a website. */
   readonly dialog?: DialogQuestion;
 }

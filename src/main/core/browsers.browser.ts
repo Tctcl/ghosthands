@@ -57,12 +57,14 @@ beforeAll(async () => {
   browsers = new Browsers({
     driver: new BrowserDriver(() => launchBrowser(path, profiles, { thisComputer: true })),
     saved: { list: () => [], remove: async () => undefined },
+    dataDir: profiles,
     hub: {
       assertAgentCanAct: () => undefined,
       hasSession: () => true,
       askForBrowser: async () => "allow",
       askForBrowserClick: async () => "deny",
       askForBrowserDialog: async () => "deny",
+      askForBrowserUpload: async () => "deny",
       noteBrowser: () => undefined,
     },
     send: (event) => {
@@ -159,6 +161,7 @@ describe("a browser the user uses too", () => {
     mine = new Browsers({
       driver: new BrowserDriver(() => launchBrowser(path, profiles, { thisComputer: true })),
       saved: { list: () => [], remove: async () => undefined },
+      dataDir: profiles,
       hub: {
         assertAgentCanAct: () => undefined,
         hasSession: () => true,
@@ -171,6 +174,7 @@ describe("a browser the user uses too", () => {
           askedDialogs.push(question);
           return answer;
         },
+        askForBrowserUpload: async () => "deny",
         noteBrowser: () => undefined,
       },
       send: (event) => {

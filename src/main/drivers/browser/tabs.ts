@@ -1,6 +1,7 @@
 import type { BrowserInput, BrowserTab } from "../../../shared/browsers.js";
 import type { Action, ActionBatch, ActResult, DialogEvent, FrameSink, Observation, ObserveRequest, Session, StepResult, StopStream, StreamKind } from "../contract.js";
 import { siteOf } from "./address.js";
+import { Downloads } from "./downloads.js";
 import type { RunningBrowser } from "./launch.js";
 import type { CdpEvent } from "./pipe.js";
 import { BrowserSession } from "./session.js";
@@ -40,16 +41,22 @@ export class BrowserTabs implements Session {
   private readonly tabListeners = new Set<(tabs: readonly BrowserTab[]) => void>();
   private readonly stops: (() => void)[] = [];
   private closing = false;
+  private readonly downloads: Downloads;
 
   private constructor(
     private readonly browser: RunningBrowser,
     private readonly atClose: () => Promise<void>,
-  ) {}
+  ) {
+    this.downloads = new Downloads(browser.cdp, browser.downloads, (frameId, text) =>
+      ([...this.tabs.values()].find(({ session }) => session.holds(frameId)) ?? this.tabs.get(this.front))?.session.note(text),
+    );
+  }
 
   static async attach(browser: RunningBrowser, targetId: string, atClose: () => Promise<void>): Promise<BrowserTabs> {
     const tabs = new BrowserTabs(browser, atClose);
     await tabs.add(targetId, undefined);
     tabs.stops.push(browser.cdp.onEvent((event) => tabs.handle(event)));
+    await tabs.downloads.start();
     await browser.cdp.send("Target.setDiscoverTargets", { discover: true });
     return tabs;
   }
@@ -80,6 +87,7 @@ export class BrowserTabs implements Session {
     const before = at < 0 ? batch.actions : batch.actions.slice(0, at);
     const result: ActResult = before.length === 0 ? { steps: [] } : await tab.session.act({ ...batch, actions: before }, signal);
     await this.arrived();
+    await this.downloads.rest(APPEAR_MS);
     const finished = result.steps.length === before.length && result.steps.every(({ outcome }) => outcome === "done") && result.stopped === undefined;
     const action = batch.actions[at];
     if (action !== undefined && isTabAction(action) && finished && tab.id === this.front && !signal.aborted) {
@@ -90,7 +98,11 @@ export class BrowserTabs implements Session {
       const rest = at < batch.actions.length - 1 && step.outcome === "done" ? { stopped: "Another tab is in front, so the rest was not done." } : {};
       return { steps, ...(await this.lookAtFront(signal)), ...rest };
     }
-    if (tab.id === this.front) return result.observation === undefined ? result : { ...result, observation: this.withTabs(result.observation) };
+    if (tab.id === this.front) {
+      if (result.observation === undefined) return result;
+      const events = [...(result.observation.events ?? []), ...tab.session.newsAfter(result.observation.stateId)];
+      return { ...result, observation: this.withTabs(events.length === 0 ? result.observation : { ...result.observation, events }) };
+    }
     if (!this.connected() || signal.aborted || result.steps.at(-1)?.outcome === "unknown") return { steps: result.steps };
     const left = batch.actions.length > result.steps.length && result.steps.every(({ outcome }) => outcome === "done");
     return { steps: result.steps, ...(await this.lookAtFront(signal)), ...(left ? { stopped: "Another tab came to the front, so the rest was not done." } : {}) };
@@ -134,7 +146,7 @@ export class BrowserTabs implements Session {
     this.closing = true;
     this.sink = undefined;
     for (const stop of this.stops) stop();
-    await Promise.allSettled(this.opening.values());
+    await Promise.allSettled([this.downloads.stop(), ...this.opening.values()]);
     await Promise.allSettled([...this.tabs.values()].map(({ session }) => session.close()));
     this.tabs.clear();
     await this.atClose();
@@ -189,7 +201,9 @@ export class BrowserTabs implements Session {
     while (this.opening.size > 0) await Promise.allSettled(this.opening.values());
   }
 
-  private handle({ method, params }: CdpEvent): void {
+  private handle(event: CdpEvent): void {
+    this.downloads.handle(event);
+    const { method, params } = event;
     if (method === "Target.targetDestroyed") {
       const tab = [...this.tabs.values()].find(({ targetId }) => targetId === params["targetId"]);
       if (tab !== undefined) this.gone(tab);

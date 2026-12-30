@@ -119,6 +119,8 @@ export type Action = Expecting &
     | { readonly do: "click"; readonly element: number; readonly again?: boolean }
     | { readonly do: "fill"; readonly element: number; readonly text: string }
     | { readonly do: "select"; readonly element: number; readonly option: string }
+    // Full paths on this computer. The core has checked them and asks the user about exactly these.
+    | { readonly do: "upload"; readonly element: number; readonly files: readonly string[] }
     | { readonly do: "scroll"; readonly element?: number; readonly by: Point }
     | { readonly do: "press"; readonly key: string; readonly again?: boolean }
     | { readonly do: "goto"; readonly address: string }

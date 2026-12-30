@@ -15,7 +15,7 @@ interface Running {
 export class BrowserDriver implements Driver {
   readonly kind = "browser";
   readonly capabilities: Capabilities = {
-    actions: ["click", "fill", "select", "press", "scroll", "goto", "back", "wait_for", "answer", "tab", "close_tab"],
+    actions: ["click", "fill", "select", "press", "scroll", "goto", "back", "upload", "wait_for", "answer", "tab", "close_tab"],
     streams: ["picture"],
     maxTargets: MAX_BROWSERS,
   };

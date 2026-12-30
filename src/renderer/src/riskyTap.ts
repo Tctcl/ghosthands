@@ -31,6 +31,16 @@ export function riskyTapCopy(prompt: PermissionPrompt, names: AppNames): { reado
   };
 }
 
+/** The question before files of this computer go to a website. */
+export function uploadCopy(prompt: PermissionPrompt): { readonly title: string; readonly body: string } | undefined {
+  if (prompt.files === undefined) return undefined;
+  const count = prompt.files.length;
+  return {
+    title: `${prompt.agentName} wants to send ${count === 1 ? "a file" : `${count} files`} to ${prompt.site ?? "a website"}`,
+    body: `${count === 1 ? "This file leaves" : "These files leave"} your computer: ${prompt.files.join(", ")}. Your answer counts for this one time.`,
+  };
+}
+
 /** The question before an agent says OK to a dialog of a website, or enters something in one. */
 export function dialogCopy(prompt: PermissionPrompt): { readonly title: string; readonly body: string } | undefined {
   if (prompt.dialog === undefined) return undefined;

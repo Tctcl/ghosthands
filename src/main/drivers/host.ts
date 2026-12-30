@@ -234,6 +234,8 @@ export function describeAction(action: Action, step?: Step): string {
       return `fill ${action.element}${on}, ${action.text.length} characters`;
     case "select":
       return `select in ${action.element}${on}, ${action.option.length} characters`;
+    case "upload":
+      return `upload ${action.files.length} ${action.files.length === 1 ? "file" : "files"} with ${action.element}${on}`;
     case "scroll":
       return `scroll${action.element === undefined ? "" : ` ${action.element}${on}`} by ${action.by.x}, ${action.by.y}`;
     case "press":

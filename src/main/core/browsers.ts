@@ -9,13 +9,16 @@ import type { Action, Observation, ObserveRequest, StopStream, Target } from "..
 import type { BrowserDriver } from "../drivers/browser/driver.js";
 import type { SavedSessions } from "../drivers/browser/saved.js";
 import { shortAddress } from "../drivers/browser/address.js";
+import { uploadPaths } from "../drivers/browser/uploads.js";
 import { FIELDS } from "../drivers/browser/snapshot.js";
 import { describeAction, DriverHost, type ActionLogEntry, type HostActResult, type StepContext, type TargetRef } from "../drivers/host.js";
 
 export interface BrowsersDeps {
   readonly driver: BrowserDriver;
   readonly saved: Pick<SavedSessions, "list" | "remove">;
-  readonly hub: Pick<AgentHub, "assertAgentCanAct" | "hasSession" | "askForBrowser" | "askForBrowserClick" | "askForBrowserDialog" | "noteBrowser">;
+  readonly hub: Pick<AgentHub, "assertAgentCanAct" | "hasSession" | "askForBrowser" | "askForBrowserClick" | "askForBrowserDialog" | "askForBrowserUpload" | "noteBrowser">;
+  /** What Ghosthands stores. Never sent to a website. */
+  readonly dataDir: string;
   readonly send: (event: BrowsersEvent) => void;
   readonly draw: (action: AgentAction) => void;
   readonly appendLog: (line: string) => void;
@@ -94,6 +97,7 @@ export class Browsers {
       rules: {
         permission: ({ agent, target, capability, scope }) => this.permission(agent.id, target.id, capability, scope),
         risk: (context) => {
+          if (context.action.do === "upload") return "it sends files from this computer to the website";
           const question = this.dialogQuestion(context);
           if (question !== undefined) return question.risk === undefined ? "it enters text in a dialog" : RISKS[question.risk];
           const risk = this.risk(context);
@@ -194,7 +198,9 @@ export class Browsers {
   async act(agent: AgentSession, id: string, state: string, actions: readonly Action[]): Promise<HostActResult> {
     const known = this.known(agent);
     this.checkOwner(agent, id);
-    return this.host.act(known, ref(id), state, actions);
+    // The user is asked about the real files, and the driver sends the same ones.
+    const checked = actions.map((action) => (action.do === "upload" ? { ...action, files: uploadPaths(action.files, this.deps.dataDir) } : action));
+    return this.host.act(known, ref(id), state, checked);
   }
 
   async close(agent: AgentSession, id: string): Promise<void> {
@@ -413,6 +419,10 @@ export class Browsers {
   private async confirm(context: StepContext): Promise<boolean | "pending" | "skipped"> {
     const { agent, step, target } = context;
     const session = this.agents.get(agent.id);
+    if (session !== undefined && context.action.do === "upload") {
+      const answer = await this.deps.hub.askForBrowserUpload(session, target.id, step.scope ?? "", context.action.files);
+      return answer === "pending" || answer === "skipped" ? answer : answer === "allow";
+    }
     const question = this.dialogQuestion(context);
     if (session !== undefined && question !== undefined) {
       const answer = await this.deps.hub.askForBrowserDialog(session, target.id, step.dialog?.id ?? "", step.scope ?? "", question);
@@ -465,6 +475,8 @@ function labelOf(action: Action): string | undefined {
       return "typing";
     case "select":
       return "choosing";
+    case "upload":
+      return "choosing a file";
     case "answer":
       return action.accept ? "answering OK" : "answering Cancel";
     default:
