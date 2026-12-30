@@ -472,6 +472,23 @@ export function scheduleUnavailable(
   });
 }
 
+/** Why an old schedule cannot be switched on again, in words for its switch tooltip. */
+export function scheduleUnavailableTitle(
+  schedule: Pick<Schedule, "devices">,
+  macro: { readonly devices: readonly MacroDeviceSlot[] },
+): string {
+  const choice = schedule.devices?.find((candidate) => {
+    const slot = macro.devices.find((item) => item.id === candidate.slot);
+    if (slot === undefined) return true;
+    if (slot.kind === "browser") return candidate.device !== "new" && !candidate.device.startsWith("saved:");
+    return slot.kind === "desktop";
+  });
+  const slot = choice === undefined ? undefined : macro.devices.find((item) => item.id === choice.slot);
+  if (slot?.kind === "desktop") return "This program was closed. It can't be switched on again.";
+  if (slot?.kind === "browser") return "This browser was closed. It can't be switched on again.";
+  return "This device was closed. It can't be switched on again.";
+}
+
 /** One plain line for a saved schedule, such as "Daily at 09:00 on Pixel 7 Pro". */
 export function scheduleLine(
   schedule: Schedule,

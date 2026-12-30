@@ -19,6 +19,13 @@ from ghosthands import (  # noqa: E402
     DevicesResponse,
     Ghosthands,
     GhosthandsError,
+    Macro,
+    MacroDeviceChoice,
+    MacroDeviceSlot,
+    MacroFillStep,
+    MacroGoalStep,
+    MacroStep,
+    SaveMacroResponse,
     TransportRequest,
     TransportResponse,
 )
@@ -385,6 +392,101 @@ class GhosthandsTestCase(unittest.TestCase):
                 "browser": "browser-1",
             },
         )
+
+    def test_sends_every_macro_field_for_run_save_and_update(self) -> None:
+        macro: Macro = {
+            "schemaVersion": 2,
+            "id": "macro-1",
+            "name": "Shop",
+            "about": "Buys the weekly order.",
+            "createdBy": "user",
+            "changedBy": ["user", "claude"],
+            "devices": [{"id": "shop", "kind": "browser", "scope": "web:example.com"}],
+            "steps": [{"kind": "open", "what": "https://example.com"}],
+        }
+
+        def respond(request: TransportRequest) -> TransportResponse:
+            if request.url.endswith("/run-macro"):
+                return json_response(
+                    {
+                        "macroId": "macro-1",
+                        "macroName": "Shop",
+                        "completed": True,
+                        "stepsRun": 1,
+                        "totalSteps": 1,
+                    }
+                )
+            return json_response(
+                {"macro": macro, "notes": ["Your password was left out. It is a blank now."]}
+            )
+
+        fake = FakeTransport(respond)
+        client = Ghosthands(token="gh_test", transport=fake)
+
+        devices: list[MacroDeviceChoice] = [
+            {"slot": "shop", "device": "saved:work"},
+            {"slot": "phone", "device": "SERIAL1", "display": "main"},
+        ]
+        slots: list[MacroDeviceSlot] = [{"id": "shop", "kind": "browser", "scope": "web:example.com"}]
+        steps: list[MacroStep] = [
+            {"kind": "fill", "target": {"role": "textbox", "name": "Name"}, "text": "{{name}}"},
+            {"kind": "goal", "goal": "Open settings", "doneWhen": "Settings is visible"},
+        ]
+        fill: MacroFillStep = {"kind": "fill", "target": {"name": "Name"}, "text": "Hi"}
+        goal: MacroGoalStep = {"kind": "goal", "goal": "Done", "doneWhen": "Done"}
+
+        client.run_macro("Shop", devices=devices, params={"name": "Luke"})
+        client.run_macro(
+            "Shop",
+            serial="SERIAL1",
+            device="SERIAL1",
+            display="main",
+            room="room-1",
+            params={"name": "Luke"},
+        )
+        saved: SaveMacroResponse = client.save_macro(  # type: ignore[assignment]
+            "Shop",
+            about="Buys the weekly order.",
+            devices=slots,
+            last={"device": "browser-1", "steps": 5},
+        )
+        client.save_macro("Shop", steps=[*steps, fill, goal])
+        updated = client.update_macro(
+            "macro-1",
+            about="Updated about.",
+            devices=[{"id": "phone", "kind": "phone"}],
+        )
+
+        bodies = [json.loads(request.body.decode("utf-8")) for request in fake.requests if request.body is not None]
+        self.assertEqual(bodies[0], {"name": "Shop", "devices": devices, "params": {"name": "Luke"}})
+        self.assertEqual(
+            bodies[1],
+            {
+                "name": "Shop",
+                "serial": "SERIAL1",
+                "device": "SERIAL1",
+                "display": "main",
+                "room": "room-1",
+                "params": {"name": "Luke"},
+            },
+        )
+        self.assertEqual(
+            bodies[2],
+            {
+                "name": "Shop",
+                "about": "Buys the weekly order.",
+                "devices": slots,
+                "last": {"device": "browser-1", "steps": 5},
+            },
+        )
+        self.assertEqual(bodies[3], {"name": "Shop", "steps": [*steps, fill, goal]})
+        self.assertEqual(
+            bodies[4],
+            {"id": "macro-1", "about": "Updated about.", "devices": [{"id": "phone", "kind": "phone"}]},
+        )
+        self.assertEqual(saved["notes"], ["Your password was left out. It is a blank now."])
+        self.assertEqual(saved["macro"], macro)
+        self.assertEqual(updated["macro"], macro)
 
     def test_explains_unreachable_app_and_wrong_token(self) -> None:
         def refuse(_request: TransportRequest) -> TransportResponse:

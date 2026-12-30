@@ -99,12 +99,18 @@ The client covers these endpoints:
 | `teachAdapter(request)`      | `POST /api/v1/teach-adapter` |
 
 Action methods take the JSON body fields from the OpenAPI file directly, such
-as `then_ui_tree`, `duration_ms` and `third_party_only`. `saveHelper` takes either
-a `scope` such as `web:example.com` or `desktop:notes.exe`, or an Android
-`package`, and its answer says the scope and whether the user's YOLO setting
-allowed it. `AdapterReading` carries `scope`, `rows`, `rowsFrom` and `card` when
-a helper returns them. A named token from the Agents card fixes the caller name
-and colour; the `agent` option is ignored for it.
+as `then_ui_tree`, `duration_ms` and `third_party_only`. `runMacro` takes
+`devices`, `params`, `serial`, `display` and `device`. A device choice names a
+slot and a device; a browser can use `new` or `saved:<name>`. `saveMacro` takes
+`about`, `devices`, `steps` and `last`, and its answer includes `notes`.
+`updateMacro` takes `about` and `devices`. Macro steps cover every kind, and
+`Macro` includes `about`, `devices`, `changedBy` and `schemaVersion`.
+`saveHelper` takes either a `scope` such as `web:example.com` or
+`desktop:notes.exe`, or an Android `package`, and its answer says the scope and
+whether the user's YOLO setting allowed it. `AdapterReading` carries `scope`,
+`rows`, `rowsFrom` and `card` when a helper returns them. A named token from the
+Agents card fixes the caller name and colour; the `agent` option is ignored for
+it.
 
 ## Test runner
 
@@ -114,13 +120,20 @@ against the running app and writes JUnit XML for CI:
 ```sh
 ghosthands-run --macro "Order coffee" --serial SERIAL1 --junit reports/ghosthands.xml
 ghosthands-run nightly.json tests/login-flow.mjs
+ghosthands-run shop.json --device shop=saved:work --param code=1234
 ```
 
 Test files export a default function `(gh, context)` or an array of
 `{ name, run }` cases. Options include `--macro` (repeatable), `--serial`,
-`--junit`, `--token`, `--base-url`, `--agent`, `--timeout-ms` and `--help`.
-JSON files can hold one exported macro, a list of macro names, or
-`{ "macros": [...] }`.
+`--device`, `--param`, `--junit`, `--token`, `--base-url`, `--agent`,
+`--timeout-ms` and `--help`. `--device <slot>=<device>` is repeatable and picks
+a device for a macro slot, for example `--device browser=new`,
+`--device browser=saved:work` or `--device phone=SERIAL1`. A macro with one
+browser slot and no choice uses `new`, and a missing choice fails with a message
+that names the slot. `--serial` still works for one phone slot.
+`--param <name>=<value>` fills a blank and is repeatable. A JSON macro is
+imported whole, including its devices. JSON files can hold one exported macro,
+a list of macro names, or `{ "macros": [...] }`.
 
 ## Options
 

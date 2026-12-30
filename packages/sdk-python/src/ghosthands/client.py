@@ -1439,10 +1439,13 @@ class Ghosthands:
         name: str,
         *,
         serial: str | None = None,
+        device: str | None = None,
         display: str | None = None,
         room: str | None = None,
+        devices: Sequence[Mapping[str, object]] | None = None,
         params: Mapping[str, str] | None = None,
     ) -> dict[str, object]:
+        """Runs a saved macro. devices gives one {slot, device} choice for every slot; a browser can be new or saved:<name>."""
         response = self._request(
             "POST",
             "/api/v1/run-macro",
@@ -1450,16 +1453,39 @@ class Ghosthands:
                 {
                     "name": name,
                     "serial": serial,
+                    "device": device,
                     "display": display,
                     "room": room,
+                    "devices": None if devices is None else [dict(choice) for choice in devices],
                     "params": dict(params) if params is not None else None,
                 }
             ),
         )
         return self._parse(response, _parse_object)
 
-    def save_macro(self, name: str, steps: list[object]) -> dict[str, object]:
-        response = self._request("POST", "/api/v1/save-macro", body={"name": name, "steps": steps})
+    def save_macro(
+        self,
+        name: str,
+        steps: Sequence[object] | None = None,
+        *,
+        about: str | None = None,
+        devices: Sequence[Mapping[str, object]] | None = None,
+        last: Mapping[str, object] | None = None,
+    ) -> dict[str, object]:
+        """Saves a macro from steps, or from last: {device} for what was just done there."""
+        response = self._request(
+            "POST",
+            "/api/v1/save-macro",
+            body=_compact(
+                {
+                    "name": name,
+                    "about": about,
+                    "devices": None if devices is None else [dict(device) for device in devices],
+                    "steps": None if steps is None else list(steps),
+                    "last": None if last is None else dict(last),
+                }
+            ),
+        )
         return self._parse(response, _parse_object)
 
     def update_macro(
@@ -1467,12 +1493,22 @@ class Ghosthands:
         id: str,
         *,
         name: str | None = None,
-        steps: list[object] | None = None,
+        about: str | None = None,
+        devices: Sequence[Mapping[str, object]] | None = None,
+        steps: Sequence[object] | None = None,
     ) -> dict[str, object]:
         response = self._request(
             "POST",
             "/api/v1/update-macro",
-            body=_compact({"id": id, "name": name, "steps": steps}),
+            body=_compact(
+                {
+                    "id": id,
+                    "name": name,
+                    "about": about,
+                    "devices": None if devices is None else [dict(device) for device in devices],
+                    "steps": None if steps is None else list(steps),
+                }
+            ),
         )
         return self._parse(response, _parse_object)
 

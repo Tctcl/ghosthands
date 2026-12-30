@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Literal
+from typing import Literal, TypedDict
 
 UiFlag = Literal["clickable", "scrollable", "focused", "checked", "unchecked", "disabled"]
 
@@ -235,3 +235,264 @@ class CopyFileResponse:
     path: str
     name: str
     size: int
+
+
+MacroDeviceKind = Literal["phone", "browser", "desktop"]
+
+
+class NormalizedPoint(TypedDict):
+    x: float
+    y: float
+
+
+class _MacroDeviceSlotRequired(TypedDict):
+    id: str
+    kind: MacroDeviceKind
+
+
+class MacroDeviceSlot(_MacroDeviceSlotRequired, total=False):
+    scope: str
+
+
+class _MacroDeviceChoiceRequired(TypedDict):
+    slot: str
+    device: str
+
+
+class MacroDeviceChoice(_MacroDeviceChoiceRequired, total=False):
+    display: str
+
+
+class MacroTarget(TypedDict, total=False):
+    resourceId: str
+    text: str
+    desc: str
+    className: str
+    role: str
+    name: str
+
+
+class MacroKeyModifiers(TypedDict, total=False):
+    alt: bool
+    ctrl: bool
+    shift: bool
+
+
+class _MacroStepOptions(TypedDict, total=False):
+    on: str
+    retries: int
+    timeoutMs: int
+
+
+class MacroGameMove(TypedDict, total=False):
+    control: str
+    direction: str | dict[str, float]
+    holdMs: int
+    startMs: int
+
+
+class MacroTapStep(_MacroStepOptions, total=False):
+    kind: Literal["tap"]
+    target: MacroTarget
+    position: NormalizedPoint
+    how: Literal["double", "right", "long"]
+    allowPositionFallback: bool
+
+
+MacroSwipeStep = TypedDict(
+    "MacroSwipeStep",
+    {
+        "kind": Literal["swipe"],
+        "target": MacroTarget,
+        "from": NormalizedPoint,
+        "to": NormalizedPoint,
+        "durationMs": int,
+        "allowPositionFallback": bool,
+        "on": str,
+        "retries": int,
+        "timeoutMs": int,
+    },
+    total=False,
+)
+
+
+class MacroTypeStep(_MacroStepOptions, total=False):
+    kind: Literal["type"]
+    text: str
+
+
+class MacroKeyStep(_MacroStepOptions, total=False):
+    kind: Literal["key"]
+    key: KeyName
+    modifiers: MacroKeyModifiers
+
+
+class MacroWaitStep(_MacroStepOptions, total=False):
+    kind: Literal["wait"]
+    ms: int
+
+
+class MacroLaunchAppStep(_MacroStepOptions, total=False):
+    kind: Literal["launch_app"]
+    package: str
+
+
+class MacroCheckpointStep(_MacroStepOptions, total=False):
+    kind: Literal["checkpoint"]
+    text: str
+
+
+class MacroVoiceStep(_MacroStepOptions, total=False):
+    kind: Literal["voice"]
+    text: str
+
+
+class MacroWaitForElementStep(_MacroStepOptions, total=False):
+    kind: Literal["wait_for_element"]
+    target: MacroTarget
+
+
+class MacroAssertStep(_MacroStepOptions, total=False):
+    kind: Literal["assert"]
+    target: MacroTarget
+    text: str
+
+
+class MacroGameStep(_MacroStepOptions, total=False):
+    kind: Literal["game"]
+    package: str
+    moves: list[MacroGameMove]
+
+
+class MacroFillStep(_MacroStepOptions, total=False):
+    kind: Literal["fill"]
+    target: MacroTarget
+    text: str
+
+
+class MacroSelectStep(_MacroStepOptions, total=False):
+    kind: Literal["select"]
+    target: MacroTarget
+    option: str
+
+
+class MacroPressStep(_MacroStepOptions, total=False):
+    kind: Literal["press"]
+    key: str
+
+
+class MacroScrollStep(_MacroStepOptions, total=False):
+    kind: Literal["scroll"]
+    direction: ScrollDirection
+    amount: float
+
+
+class MacroOpenStep(_MacroStepOptions, total=False):
+    kind: Literal["open"]
+    what: str
+
+
+class MacroHelperStep(_MacroStepOptions, total=False):
+    kind: Literal["helper"]
+    do: str
+    when: str
+
+
+class MacroGoalStep(_MacroStepOptions, total=False):
+    kind: Literal["goal"]
+    goal: str
+    doneWhen: str
+
+
+class MacroGoToStep(_MacroStepOptions, total=False):
+    kind: Literal["go_to"]
+    place: str
+
+
+class MacroPhotoStep(_MacroStepOptions, total=False):
+    kind: Literal["photo"]
+    camera: Literal["front", "back"]
+    lens: str
+
+
+class MacroMacroStep(_MacroStepOptions, total=False):
+    kind: Literal["macro"]
+    macro: str
+
+
+MacroStep = (
+    MacroTapStep
+    | MacroSwipeStep
+    | MacroTypeStep
+    | MacroKeyStep
+    | MacroWaitStep
+    | MacroLaunchAppStep
+    | MacroCheckpointStep
+    | MacroVoiceStep
+    | MacroWaitForElementStep
+    | MacroAssertStep
+    | MacroGameStep
+    | MacroFillStep
+    | MacroSelectStep
+    | MacroPressStep
+    | MacroScrollStep
+    | MacroOpenStep
+    | MacroHelperStep
+    | MacroGoalStep
+    | MacroGoToStep
+    | MacroPhotoStep
+    | MacroMacroStep
+)
+
+
+class _MacroRequired(TypedDict):
+    schemaVersion: int
+    id: str
+    name: str
+    createdBy: str
+    devices: list[MacroDeviceSlot]
+    steps: list[MacroStep]
+
+
+class Macro(_MacroRequired, total=False):
+    about: str
+    changedBy: list[str]
+
+
+class MacrosResponse(TypedDict):
+    macros: list[Macro]
+
+
+class MacroLast(TypedDict, total=False):
+    device: str
+    steps: int | list[MacroStep]
+
+
+class _SaveMacroResponseRequired(TypedDict):
+    macro: Macro
+
+
+class SaveMacroResponse(_SaveMacroResponseRequired, total=False):
+    notes: list[str]
+
+
+class ImportMacroResponse(TypedDict):
+    macro: Macro
+
+
+class MacroFailedStep(TypedDict):
+    index: int
+    kind: str
+    error: str
+
+
+class MacroRunResult(TypedDict, total=False):
+    macroId: str
+    macroName: str
+    completed: bool
+    stepsRun: int
+    totalSteps: int
+    failedStep: MacroFailedStep
+    serial: str
+    display: str
+    room: str

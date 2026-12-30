@@ -412,11 +412,29 @@ export interface NormalizedPoint {
   readonly y: number;
 }
 
+export type MacroDeviceKind = "phone" | "browser" | "desktop";
+
+/** One device a macro uses. Which one it really is gets chosen when the macro starts. */
+export interface MacroDeviceSlot {
+  readonly id: string;
+  readonly kind: MacroDeviceKind;
+  readonly scope?: string;
+}
+
+/** One chosen device for a macro slot. A browser may be "new" or "saved:<name>". */
+export interface MacroDeviceChoice {
+  readonly slot: string;
+  readonly device: string;
+  readonly display?: string;
+}
+
 export interface MacroTarget {
   readonly resourceId?: string;
   readonly text?: string;
   readonly desc?: string;
   readonly className?: string;
+  readonly role?: string;
+  readonly name?: string;
 }
 
 export interface MacroKeyModifiers {
@@ -425,41 +443,37 @@ export interface MacroKeyModifiers {
   readonly shift?: boolean;
 }
 
+interface MacroStepOptions {
+  readonly on?: string;
+  readonly retries?: number;
+  readonly timeoutMs?: number;
+}
+
 export type MacroStep =
-  | {
+  | ({
       readonly kind: "tap";
       readonly target?: MacroTarget;
-      readonly position: NormalizedPoint;
+      readonly position?: NormalizedPoint;
+      readonly how?: "double" | "right" | "long";
       readonly allowPositionFallback?: boolean;
-      readonly retries?: number;
-      readonly timeoutMs?: number;
-    }
-  | {
+    } & MacroStepOptions)
+  | ({
       readonly kind: "swipe";
       readonly target?: MacroTarget;
       readonly from: NormalizedPoint;
       readonly to: NormalizedPoint;
       readonly durationMs: number;
       readonly allowPositionFallback?: boolean;
-      readonly retries?: number;
-      readonly timeoutMs?: number;
-    }
-  | { readonly kind: "type"; readonly text: string; readonly retries?: number; readonly timeoutMs?: number }
-  | {
+    } & MacroStepOptions)
+  | ({ readonly kind: "type"; readonly text: string } & MacroStepOptions)
+  | ({
       readonly kind: "key";
       readonly key: KeyName;
       readonly modifiers?: MacroKeyModifiers;
-      readonly retries?: number;
-      readonly timeoutMs?: number;
-    }
-  | { readonly kind: "wait"; readonly ms: number; readonly retries?: number; readonly timeoutMs?: number }
-  | {
-      readonly kind: "launch_app";
-      readonly package: string;
-      readonly retries?: number;
-      readonly timeoutMs?: number;
-    }
-  | {
+    } & MacroStepOptions)
+  | ({ readonly kind: "wait"; readonly ms: number } & MacroStepOptions)
+  | ({ readonly kind: "launch_app"; readonly package: string } & MacroStepOptions)
+  | ({
       readonly kind: "game";
       readonly package: string;
       readonly moves: readonly {
@@ -468,30 +482,42 @@ export type MacroStep =
         readonly holdMs?: number;
         readonly startMs?: number;
       }[];
-      readonly retries?: number;
-      readonly timeoutMs?: number;
-    }
-  | { readonly kind: "checkpoint"; readonly text: string; readonly retries?: number; readonly timeoutMs?: number }
-  | { readonly kind: "voice"; readonly text: string; readonly retries?: number; readonly timeoutMs?: number }
-  | {
-      readonly kind: "wait_for_element";
-      readonly target: MacroTarget;
-      readonly retries?: number;
-      readonly timeoutMs?: number;
-    }
-  | {
+    } & MacroStepOptions)
+  | ({ readonly kind: "checkpoint"; readonly text: string } & MacroStepOptions)
+  | ({ readonly kind: "voice"; readonly text: string } & MacroStepOptions)
+  | ({ readonly kind: "wait_for_element"; readonly target: MacroTarget } & MacroStepOptions)
+  | ({
       readonly kind: "assert";
       readonly target?: MacroTarget;
       readonly text?: string;
-      readonly retries?: number;
-      readonly timeoutMs?: number;
-    };
+    } & MacroStepOptions)
+  | ({ readonly kind: "fill"; readonly target: MacroTarget; readonly text: string } & MacroStepOptions)
+  | ({ readonly kind: "select"; readonly target: MacroTarget; readonly option: string } & MacroStepOptions)
+  | ({ readonly kind: "press"; readonly key: string } & MacroStepOptions)
+  | ({
+      readonly kind: "scroll";
+      readonly direction: ScrollDirection;
+      readonly amount: number;
+    } & MacroStepOptions)
+  | ({ readonly kind: "open"; readonly what: string } & MacroStepOptions)
+  | ({ readonly kind: "helper"; readonly do: string; readonly when?: string } & MacroStepOptions)
+  | ({ readonly kind: "goal"; readonly goal: string; readonly doneWhen: string } & MacroStepOptions)
+  | ({ readonly kind: "go_to"; readonly place: string } & MacroStepOptions)
+  | ({
+      readonly kind: "photo";
+      readonly camera: "front" | "back";
+      readonly lens?: string;
+    } & MacroStepOptions)
+  | ({ readonly kind: "macro"; readonly macro: string } & MacroStepOptions);
 
 export interface Macro {
   readonly schemaVersion: number;
   readonly id: string;
   readonly name: string;
+  readonly about?: string;
   readonly createdBy: string;
+  readonly changedBy?: readonly string[];
+  readonly devices: readonly MacroDeviceSlot[];
   readonly steps: readonly MacroStep[];
 }
 
@@ -507,8 +533,10 @@ export interface MacroReferenceQuery {
 export interface RunMacroRequest {
   readonly name: string;
   readonly serial?: string;
+  readonly device?: string;
   readonly display?: string;
   readonly room?: string;
+  readonly devices?: readonly MacroDeviceChoice[];
   readonly params?: Readonly<Record<string, string>>;
 }
 
@@ -530,13 +558,23 @@ export interface MacroRunResult {
   readonly room?: string;
 }
 
+export interface MacroLast {
+  readonly device: string;
+  readonly steps?: number | readonly MacroStep[];
+}
+
 export interface SaveMacroRequest {
   readonly name: string;
-  readonly steps: readonly MacroStep[];
+  readonly about?: string;
+  readonly devices?: readonly MacroDeviceSlot[];
+  readonly steps?: readonly MacroStep[];
+  readonly last?: MacroLast;
 }
 
 export interface SaveMacroResponse {
   readonly macro: Macro;
+  /** Things left out while saving, such as a password now saved as a blank. */
+  readonly notes?: readonly string[];
 }
 
 export interface ImportMacroResponse {
@@ -1037,6 +1075,8 @@ export interface StopCameraResponse {
 export interface UpdateMacroRequest {
   readonly id: string;
   readonly name?: string;
+  readonly about?: string;
+  readonly devices?: readonly MacroDeviceSlot[];
   readonly steps?: readonly MacroStep[];
 }
 
