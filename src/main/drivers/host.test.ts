@@ -115,6 +115,16 @@ describe("DriverHost", () => {
     expect(outcomes(await host.act(ANNA, TAB, stateId, Array.from({ length: 21 }, () => ENTER)))).toEqual(["refused"]);
   });
 
+  it("hands the page address and link addresses to the agent unchanged", async () => {
+    const { look, device } = setup();
+    device.pageAddress = "https://example.com/list?q=tea";
+    device.items = [{ ...device.item("link", "Item"), address: "https://example.com/item?token=abc" }];
+    const seen = await look();
+    expect(seen.address).toBe("https://example.com/list?q=tea");
+    expect(seen.elements).toMatchObject([{ role: "link", name: "Item", address: "https://example.com/item?token=abc" }]);
+    expect(seen.elements[0]?.address).toBe("https://example.com/item?token=abc");
+  });
+
   it("compares with an earlier state only when it belongs to the agent", async () => {
     const { host, look, device } = setup();
     const { stateId } = await look();

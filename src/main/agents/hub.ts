@@ -167,6 +167,7 @@ import { AdapterService, type AdapterHands, type AdapterMove, type TeachRequest 
 import type { AdapterStore } from "../adapters/store.js";
 import type { Area } from "../../shared/adapters/schema.js";
 import type { LookArea } from "../adapters/watcher.js";
+import type { DriverHelper, DriverHelperHost } from "../helpers/driver-helper.js";
 import type { HelperStore } from "../helpers/helper-store.js";
 import type { HelperRoom } from "../helpers/locked-room.js";
 import type { Helper } from "../helpers/written-helper.js";
@@ -1584,6 +1585,19 @@ export class AgentHub {
   /** Only a named token has a level of its own. Every other agent has the shared token's. */
   private policyOf(agent: AgentSession): AgentPolicy {
     return this.levels.policy(agent.verified === true ? agent.nickname : null);
+  }
+
+  /** Whether agents in YOLO may save helpers that run without a separate OK. Turning it off puts those helpers back to waiting. */
+  setHelpersInYolo(on: boolean): void {
+    if (this.levels.state().helpersInYolo === on) return;
+    this.levels.setHelpersInYolo(on);
+    if (!on) {
+      const released = this.deps.writtenHelpers?.store.releaseYolo() ?? [];
+      for (const scope of released) this.helpers.restart(scope);
+      if (released.length > 0) this.helpersChanged();
+    }
+    this.record(USER, this.pcDevice(), "set_helpers_yolo", on ? "allowed helpers from agents in YOLO" : "put helpers allowed by YOLO back to waiting", true);
+    this.pushState();
   }
 
   /** Sets how much the agents of a token may do, or of the shared token with null. Open questions it answers close. */
@@ -3031,6 +3045,27 @@ export class AgentHub {
     return this.deps.writtenHelpers?.store.waiting() ?? 0;
   }
 
+  /** The written helpers and their locked room, for tools outside the phone path. */
+  writtenHelperService():
+    | {
+        readonly store: HelperStore;
+        readonly room: HelperRoom;
+        open(agent: AgentSession, scope: string, browserId: string, host: DriverHelperHost): DriverHelper;
+      }
+    | undefined {
+    const written = this.deps.writtenHelpers;
+    if (written === undefined) return undefined;
+    return {
+      ...written,
+      open: (agent, scope, browserId, host) =>
+        this.helpers.openDriver(
+          scope,
+          { agentId: agent.id, agentName: agent.nickname, slot: agent.slot, serial: browserId, deviceName: browserId },
+          host,
+        ),
+    };
+  }
+
   /** The user allowed or removed a helper. Running copies of the old one end. */
   helpersChanged(packageName?: string): void {
     if (packageName !== undefined) this.helpers.restart(packageName);
@@ -3045,19 +3080,46 @@ export class AgentHub {
   async saveHelper(
     agent: AgentSession,
     serial: string | undefined,
-    helper: { readonly package: string; readonly [key: string]: unknown },
+    helper: { readonly scope?: string | undefined; readonly package?: string | undefined; readonly [key: string]: unknown },
   ): Promise<{ readonly name: string; readonly allowed: boolean }> {
-    return this.act(agent, serial, "view", "save_helper", { package: helper.package }, async () => {
-      const store = this.deps.writtenHelpers?.store;
-      if (store === undefined) throw new AgentError("Written helpers aren't available in this copy of Ghosthands.");
-      if (this.helpers.builtIn(helper.package)) throw new AgentError("This app already has a built-in helper. Use read_state.");
-      try {
-        const saved = store.propose(helper, agent.id === "user" ? "you" : agent.nickname, this.now().toISOString().slice(0, 10));
-        return { name: saved.helper.name, allowed: saved.allowed };
-      } catch (error) {
-        throw new AgentError(error instanceof Error ? error.message : String(error));
-      }
-    });
+    const where = helper.scope ?? helper.package ?? "";
+    return this.actPc(
+      agent,
+      "view",
+      "save_helper",
+      helper.scope === undefined ? { package: helper.package } : { scope: helper.scope },
+      async () => {
+        const store = this.deps.writtenHelpers?.store;
+        if (store === undefined) throw new AgentError("Written helpers aren't available in this copy of Ghosthands.");
+        if (this.helpers.builtIn(where)) throw new AgentError("This app already has a built-in helper. Use read_state.");
+        try {
+          const madeBy = agent.id === "user" ? "you" : agent.nickname;
+          const saved = store.propose(helper, madeBy, this.now().toISOString().slice(0, 10));
+          let allowed = saved.allowed;
+          if (
+            !allowed &&
+            agent.id !== "user" &&
+            this.levels.state().helpersInYolo &&
+            this.policyOf(agent).level === "yolo"
+          ) {
+            const choice = saved.helper.scope !== undefined
+              ? { scope: saved.helper.scope, hash: saved.helper.hash }
+              : { package: saved.helper.package ?? "", hash: saved.helper.hash };
+            try {
+              store.allowByYolo(choice, madeBy);
+              allowed = true;
+            } catch {
+              // Another agent's waiting version, or a changed one: it stays waiting for the user.
+              allowed = false;
+            }
+          }
+          return { name: saved.helper.name, allowed };
+        } catch (error) {
+          throw new AgentError(error instanceof Error ? error.message : String(error));
+        }
+      },
+      serial === undefined ? undefined : { serial },
+    );
   }
 
   /** The helper for the app in front, if there is one. Helpers work on the main screen only. */

@@ -117,6 +117,8 @@ export const pageNodeSchema = z
     secret: z.boolean().optional(),
     /** A secret field that shows what is in it, so no picture may be taken. */
     exposed: z.boolean().optional(),
+    /** Where a link leads. Older extensions leave it out. */
+    address: z.string().max(4_000).optional(),
     states: z.array(z.string().max(40)).max(12),
   })
   .strict();

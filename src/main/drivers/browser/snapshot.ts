@@ -21,6 +21,8 @@ export interface Item {
   readonly secret?: boolean;
   /** A secret field that shows what is in it, such as a card number. */
   readonly exposed?: boolean;
+  /** Where a link leads, when known. */
+  readonly address?: string;
   readonly states: readonly string[];
   readonly frameId: string;
   readonly loaderId: string;
@@ -31,6 +33,7 @@ export interface Found {
   readonly role: string;
   readonly name: string;
   readonly value?: string;
+  readonly address?: string;
   readonly states: readonly string[];
   readonly node: number;
   /** Set for a frame, whose own content belongs here. */
@@ -60,7 +63,9 @@ export function describeAx(node: AxNode): Omit<Found, "node" | "frame"> {
     return value === true || value === "true" || value === "mixed";
   });
   const value = tidy(node.value?.value);
-  return { role: role === "StaticText" ? "text" : role, name: tidy(node.name?.value), states, ...(value === "" ? {} : { value }) };
+  const rawAddress = node.properties?.find((property) => property.name === "url")?.value?.value;
+  const address = typeof rawAddress === "string" && rawAddress !== "" ? rawAddress.slice(0, 4_000) : undefined;
+  return { role: role === "StaticText" ? "text" : role, name: tidy(node.name?.value), states, ...(value === "" ? {} : { value }), ...(address === undefined ? {} : { address }) };
 }
 
 /** The tree in reading order, with only what can be read or used. */
@@ -128,16 +133,21 @@ export function elementOf(item: Item): Element {
     role: item.role,
     name: item.name,
     ...(item.secret === true ? { secret: true } : item.value === undefined ? {} : { value: item.value }),
+    ...(item.address === undefined ? {} : { address: item.address }),
   };
 }
 
 /** What an answer may hold. About 600 tokens are enough to see what kind of page it is. */
 const SHORT = { lines: 60, text: 2_200 } as const;
 const WHOLE_PAGE = { lines: Infinity, text: 40_000 } as const;
+/** One more than a helper gets, so it can say that something is missing. */
+const FOR_HELPER = { lines: 5_001, text: Infinity } as const;
+
+export type Whole = boolean | "helper";
 
 /** The first lines that fit. */
-export function cut(items: readonly Item[], whole = false): { readonly shown: readonly Item[]; readonly missing: number } {
-  const limit = whole ? WHOLE_PAGE : SHORT;
+export function cut(items: readonly Item[], whole: Whole = false): { readonly shown: readonly Item[]; readonly missing: number } {
+  const limit = whole === "helper" ? FOR_HELPER : whole ? WHOLE_PAGE : SHORT;
   let length = 0;
   let count = 0;
   for (const item of items) {
@@ -148,7 +158,7 @@ export function cut(items: readonly Item[], whole = false): { readonly shown: re
   return { shown: items.slice(0, count), missing: items.length - count };
 }
 
-const more = (missing: number, whole: boolean): string[] =>
+const more = (missing: number, whole: Whole): string[] =>
   missing === 0 ? [] : [`… ${missing} more. Look with find to search them${whole ? "" : ", or with all to list them"}.`];
 
 export interface Listed {
@@ -160,13 +170,13 @@ export interface Listed {
 
 const lengthOf = (items: readonly Item[]): number => items.reduce((sum, item) => sum + lineOf(item).length + 1, 0);
 
-export function fullText(items: readonly Item[], whole = false): Listed {
+export function fullText(items: readonly Item[], whole: Whole = false): Listed {
   const { shown, missing } = cut(items, whole);
   return { text: [...shown.map(lineOf), ...more(missing, whole)].join("\n"), shown, length: lengthOf(items) };
 }
 
 /** What is new, different or gone since the agent last looked. */
-export function changesText(before: ReadonlyMap<number, string>, items: readonly Item[], whole = false): Listed {
+export function changesText(before: ReadonlyMap<number, string>, items: readonly Item[], whole: Whole = false): Listed {
   const changed = items.filter((item) => before.get(item.ref) !== lineOf(item));
   const now = new Set(items.map((item) => item.ref));
   const gone = [...before.keys()].filter((ref) => !now.has(ref));

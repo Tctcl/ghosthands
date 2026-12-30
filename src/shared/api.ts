@@ -433,6 +433,8 @@ export interface GhosthandsApi {
   setAgentPhones(nickname: string, phones: readonly string[] | null): Promise<void>;
   /** Sets how much the agents of a named token may do without a question, or those of the shared token with null. */
   setAgentPolicy(name: string | null, policy: AgentPolicy): Promise<void>;
+  /** Whether agents in YOLO may use helpers they wrote without the user allowing each version. */
+  setHelpersInYolo(on: boolean): Promise<void>;
   /** Locks a phone so agents and scripts can look but not touch, or lifts that lock. */
   setPhoneReadOnly(serial: string, readOnly: boolean): Promise<void>;
   /** From the live view: pauses every agent and hides the view. */
@@ -818,6 +820,7 @@ export const IPC = {
   agentPause: "agents:agent-pause",
   agentPhones: "agents:agent-phones",
   agentPolicy: "agents:agent-policy",
+  helpersInYolo: "agents:helpers-in-yolo",
   phoneReadOnly: "agents:phone-read-only",
   phoneGive: "agents:phone-give",
   openFullApp: "live:open-full-app",

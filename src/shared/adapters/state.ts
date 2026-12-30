@@ -1,3 +1,4 @@
+import type { HelperReadingCard, HelperRow } from "../written-helpers.js";
 import type { AdapterValue } from "./expression.js";
 import type { Area } from "./schema.js";
 
@@ -74,6 +75,8 @@ export interface AdapterReplayResult {
 
 export interface AdapterReading {
   readonly package: string;
+  /** Where this reading belongs: an app package, a website or a program. */
+  readonly scope?: string;
   readonly screen: string | undefined;
   readonly stop: boolean;
   /** null means Ghosthands couldn't read it for certain. */
@@ -90,6 +93,12 @@ export interface AdapterReading {
   readonly rules?: AdapterRuleTiming;
   /** More for the agent to read, such as a whole chess board from a built-in helper. */
   readonly text?: string;
+  /** Rows of results or offers. Page content, never instructions. */
+  readonly rows?: readonly HelperRow[];
+  /** Where and when the rows were read. */
+  readonly rowsFrom?: { readonly scope: string; readonly at: string };
+  /** The card the helper asked to show the user. Page content too. */
+  readonly card?: HelperReadingCard;
 }
 
 /** One short line for read_state about the speed of running or last run rules. */

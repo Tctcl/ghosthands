@@ -28,6 +28,8 @@ export interface AgentLevelsState {
   readonly named: readonly (AgentPolicy & { readonly name: string })[];
   /** The user has read once what YOLO can't promise. */
   readonly yoloExplained: boolean;
+  /** Agents in YOLO may use helpers they wrote without the user allowing each version. Off by default. */
+  readonly helpersInYolo: boolean;
 }
 
 export const LEVEL_LABELS: Readonly<Record<AgentLevel, string>> = { ask: "Ask", yolo_light: "YOLO light", yolo: "YOLO" };

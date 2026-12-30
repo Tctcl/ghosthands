@@ -71,8 +71,8 @@ export interface ObserveRequest {
   readonly since?: string;
   /** Only what contains this text, also from the part of a long page that is otherwise cut off. */
   readonly find?: string;
-  /** Everything, where otherwise only the first lines are shown. */
-  readonly all?: boolean;
+  /** Everything, where otherwise only the first lines are shown. "helper" is for helpers in the app: up to 5,001 elements, and `text` can be too long for an agent. */
+  readonly all?: boolean | "helper";
   /** A picture as well, for charts and layout. */
   readonly picture?: boolean;
   /** Read the page's own console messages, or its network requests. */
@@ -89,6 +89,8 @@ export interface Observation {
   readonly text: string;
   /** The website or app this shows, for permissions that hold only there. */
   readonly scope?: string;
+  /** The page's own address, when this is a website. */
+  readonly address?: string;
   /** What happened meanwhile, one sentence each: a dialog, a new tab, a download. */
   readonly events?: readonly string[];
   /** Open right now. Everything else waits until it is answered with this state. */
@@ -111,6 +113,8 @@ export interface Element {
   readonly value?: string;
   /** A password or card field. */
   readonly secret?: boolean;
+  /** Where a link leads, when known. */
+  readonly address?: string;
 }
 
 interface Expecting {

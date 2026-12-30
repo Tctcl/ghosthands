@@ -582,7 +582,20 @@ interface Descriptor {
   readonly value?: string;
   readonly secret?: boolean;
   readonly exposed?: boolean;
+  readonly address?: string;
   readonly states: string[];
+}
+
+function linkAddress(el: Element): string | undefined {
+  const resolved = Reflect.get(el, "href");
+  if (typeof resolved === "string" && resolved !== "") return resolved.slice(0, 4_000);
+  const href = el.getAttribute("href");
+  if (href === null || href === "") return undefined;
+  try {
+    return new URL(href, el.ownerDocument.baseURI).href.slice(0, 4_000);
+  } catch {
+    return href.slice(0, 4_000);
+  }
 }
 
 function describeElement(el: Element, keys: KeyBook, styles: StyleMap | undefined, active: Element | null, knownRole?: string): Descriptor | undefined {
@@ -608,7 +621,8 @@ function describeElement(el: Element, keys: KeyBook, styles: StyleMap | undefine
     const value = tidy(valueOf(el, tag, role));
     return { role, name, ...(value === "" ? {} : { value }), states };
   }
-  return { role, name, states };
+  const address = role === "link" ? linkAddress(el) : undefined;
+  return { role, name, ...(address === undefined ? {} : { address }), states };
 }
 
 const describeText = (node: Text): Descriptor | undefined => {

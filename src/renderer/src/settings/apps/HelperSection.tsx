@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { diffLines } from "../../../../shared/line-diff.js";
+import { parseScope, scopeLabel } from "../../../../shared/scope.js";
 import type { HelperVersion, WrittenHelper } from "../../../../shared/written-helpers.js";
 import { ConfirmButton } from "./ConfirmButton";
 import type { Run } from "./run";
@@ -67,6 +68,8 @@ function Changes({ before, after }: { readonly before: HelperVersion; readonly a
 
 function Details({ version }: { readonly version: HelperVersion }) {
   const pictures = version.pictures.length;
+  const scope = version.scope ?? (version.package === undefined ? undefined : `android:${version.package}`);
+  const parsed = scope === undefined ? undefined : parseScope(scope);
   return (
     <div className="adapter-details small">
       <dl>
@@ -81,13 +84,19 @@ function Details({ version }: { readonly version: HelperVersion }) {
           </dd>
         </div>
         <div>
+          <dt>Works on</dt>
+          <dd>
+            {parsed === undefined ? (scope ?? "one app") : `${scopeLabel(parsed)} (${scope})`}
+          </dd>
+        </div>
+        <div>
           <dt>Code</dt>
           <dd>{version.code.trimEnd().split("\n").length} lines</dd>
         </div>
         <div>
           <dt>Gets</dt>
           <dd>
-            The text this app shows{pictures === 0 ? "" : pictures === 1 ? ", and one small picture of a part of the screen" : `, and ${pictures} small pictures of parts of the screen`}
+            The text this app or site shows{pictures === 0 ? "" : pictures === 1 ? ", and one small picture of a part of the screen" : `, and ${pictures} small pictures of parts of the screen`}
           </dd>
         </div>
       </dl>
@@ -95,18 +104,28 @@ function Details({ version }: { readonly version: HelperVersion }) {
   );
 }
 
-/** The helper agents wrote for one app. The user sees the whole code, or every change, before it may run. */
+/** The helper agents wrote for one app, website or program. The user sees the whole code, or every change, before it may run. */
 export function HelperSection({ helper, run }: { readonly helper: WrittenHelper; readonly run: Run }) {
-  const { package: packageName, allowed, waiting } = helper;
+  const { allowed, waiting } = helper;
+  const fallback = helper.package === undefined ? undefined : `android:${helper.package}`;
+  const scope = helper.scope ?? fallback;
+  const choice = (hash: string) => (helper.scope !== undefined ? { scope: helper.scope, hash } : { package: helper.package ?? "", hash });
   return (
     <section className="settings-card" aria-label="Helper">
       <div>
         <h3 className="label">Helper: {(waiting ?? allowed)?.name}</h3>
         <p className="small muted">
-          {waiting === undefined ? "Allowed. " : allowed === undefined ? "Waits for your OK. " : "A changed version waits for your OK. The one you allowed keeps working. "}
-          Helpers run locked away: no internet, no files, no other apps. Their taps use the agent's own permissions, and Pause stops
-          them. A helper can still read the app wrongly or tap the wrong thing in it, so only allow code you understand or an agent
-          you trust.
+          {waiting === undefined
+            ? allowed?.allowedBy === "yolo"
+              ? "Allowed by YOLO. "
+              : "Allowed. "
+            : allowed === undefined
+              ? "Waits for your OK. "
+              : "A changed version waits for your OK. The one you allowed keeps working. "}
+          {scope === undefined ? "" : `Only works on ${scopeLabel(parseScope(scope) ?? scope)}. `}
+          Helpers run locked away: no internet, no files, no other apps or websites. Their steps use the agent's own permissions, and
+          Pause stops them. A helper can still read the screen wrongly or act on the wrong thing, so only allow code you understand or
+          an agent you trust.
         </p>
       </div>
       {waiting !== undefined && (
@@ -117,14 +136,14 @@ export function HelperSection({ helper, run }: { readonly helper: WrittenHelper;
             <button
               type="button"
               className="btn primary"
-              onClick={() => void run(() => window.ghosthands.allowHelper({ package: packageName, hash: waiting.hash }), `${waiting.name} may run now.`)}
+              onClick={() => void run(() => window.ghosthands.allowHelper(choice(waiting.hash)), `${waiting.name} may run now.`)}
             >
               Allow this version
             </button>
             <button
               type="button"
               className="btn"
-              onClick={() => void run(() => window.ghosthands.removeHelper({ package: packageName, hash: waiting.hash }), "Declined and deleted.")}
+              onClick={() => void run(() => window.ghosthands.removeHelper(choice(waiting.hash)), "Declined and deleted.")}
             >
               Decline
             </button>
@@ -142,7 +161,7 @@ export function HelperSection({ helper, run }: { readonly helper: WrittenHelper;
             <ConfirmButton
               label="Remove"
               confirm="Remove this helper"
-              onConfirm={() => void run(() => window.ghosthands.removeHelper({ package: packageName, hash: allowed.hash }), "Removed.")}
+              onConfirm={() => void run(() => window.ghosthands.removeHelper(choice(allowed.hash)), "Removed.")}
             />
           </div>
         </>

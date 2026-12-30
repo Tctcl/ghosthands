@@ -17,6 +17,7 @@ import { OwnBrowsersCard } from "../OwnBrowsersCard";
 import { SavedBrowserSessionsCard, ScriptApiSettings } from "../SettingsPanels";
 import type { AgentsView } from "../useAgents";
 import { DeviceIconGlyph } from "./DeviceIcon";
+import { HelpersYoloSetting } from "./HelpersYoloSetting";
 import type { DeviceLooksView } from "./useDeviceLooks";
 
 const CAPABILITY_ORDER: readonly AgentCapability[] = [
@@ -180,6 +181,7 @@ export function AgentsPermissionsSettings({
   const [copied, setCopied] = useState<string>();
   const [message, setMessage] = useState<string>();
   const [actionError, setActionError] = useState<string>();
+  const [helpersYoloBusy, setHelpersYoloBusy] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -219,6 +221,21 @@ export function AgentsPermissionsSettings({
       setActionError(errorText(cause));
     }
   }, []);
+
+  const setHelpersInYolo = async (on: boolean): Promise<void> => {
+    if (helpersYoloBusy) return;
+    setHelpersYoloBusy(true);
+    setActionError(undefined);
+    setMessage(undefined);
+    try {
+      await window.ghosthands.setHelpersInYolo(on);
+      setMessage(on ? "Agents in YOLO may now use helpers they write." : "Helpers allowed by YOLO wait for your OK again.");
+    } catch (cause) {
+      setActionError(errorText(cause));
+    } finally {
+      setHelpersYoloBusy(false);
+    }
+  };
 
   const copyNamed = async (id: string): Promise<void> => {
     try {
@@ -698,6 +715,12 @@ export function AgentsPermissionsSettings({
         </summary>
         <ScriptApiSettings port={state?.port} />
       </details>
+
+      <HelpersYoloSetting
+        checked={state?.levels?.helpersInYolo === true}
+        disabled={state === undefined || helpersYoloBusy}
+        onChange={(on) => void setHelpersInYolo(on)}
+      />
 
       <div className="settings-card">
         <h3 className="label">Permission model</h3>

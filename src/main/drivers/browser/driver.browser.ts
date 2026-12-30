@@ -543,3 +543,26 @@ it("never clicks on a page that isn't drawn yet, where Chrome would drop the cli
     await session.close();
   }
 });
+
+it("says where links lead without making a big page slower", async () => {
+  const session = await new BrowserDriver(() => launchBrowser(path, profiles, { thisComputer: true })).open("browser-1", "start");
+  const { signal } = new AbortController();
+  try {
+    const { stateId } = await session.observe({}, signal);
+    await session.act({ stateId, actions: [{ do: "goto", address: page("/big") }], onStep: async () => undefined }, signal);
+    const took: number[] = [];
+    let links: (string | undefined)[] = [];
+    for (let round = 0; round < 5; round += 1) {
+      const began = performance.now();
+      const seen = await session.observe({ all: "helper" }, signal);
+      took.push(performance.now() - began);
+      links = seen.elements.filter(({ role }) => role === "link").map(({ address }) => address);
+    }
+    console.log("whole big page, ms:", took.map(Math.round).join(" "));
+    expect(links).toHaveLength(260);
+    expect(links[7]).toBe(page("/form?7"));
+    expect(took.toSorted((a, b) => a - b)[2]).toBeLessThan(400);
+  } finally {
+    await session.close();
+  }
+});
