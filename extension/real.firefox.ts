@@ -245,6 +245,10 @@ describe.skipIf(FIREFOX === undefined)("the extension in Firefox", () => {
     expect(list.pages[0]?.list?.[1]?.name).not.toContain("ALT-SECRET");
     expect(list.pages[0]?.list?.[4]?.address).toBeUndefined();
 
+    const logos = await read.call(session, { addresses: [page("/logo-offers")], what: "list", onStep: async () => undefined }, signal);
+    expect(logos.pages[0]?.list?.map((row) => row.name)).toEqual(["Halo Desk Lamp", "Pocket Lamp", "Floor Lamp"]);
+    expect(logos.pages[0]?.list?.[0]?.text).toContain("Galaxus");
+
     const waves = await read.call(session, { addresses: [page("/waves")], what: "list", onStep: async () => undefined }, signal);
     expect(waves.pages[0]?.list?.map((row) => row.name)).toEqual(Array.from({ length: 10 }, (_, index) => `Result ${index + 1}`));
 

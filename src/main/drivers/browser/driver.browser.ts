@@ -767,6 +767,15 @@ describe("the managed browser", () => {
     expect(result.pages[0]?.text).toBeUndefined();
   });
 
+  it("reads offers whose shop is only a logo", async () => {
+    const result = await host.read(ANNA, TAB, { addresses: [page("/logo-offers")], what: "list" });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.pages[0]?.list?.map((row) => row.name)).toEqual(["Halo Desk Lamp", "Pocket Lamp", "Floor Lamp"]);
+    expect(result.pages[0]?.list?.[0]?.text).toContain("Galaxus");
+    expect(result.pages[0]?.list?.[0]?.text).not.toContain("Halo Desk Lamp");
+  });
+
   it("reads /big as text quickly", async () => {
     const began = Date.now();
     const result = await host.read(ANNA, TAB, { addresses: [page("/big")], what: "text" });

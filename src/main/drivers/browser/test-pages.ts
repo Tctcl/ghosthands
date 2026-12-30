@@ -179,6 +179,14 @@ const PAGES: Record<string, string> = {
         <div class="row"><h3>Pendant Lamp</h3><p>New · 44,00 € · North Shop</p></div>
       </div>
     </main>`,
+  "/logo-offers": `<!doctype html><title>Lamp offers</title>
+    <main><h1>Offers for the Halo Lamp</h1>
+      <div class="offers">
+        <div class="offer"><div class="title">Halo Desk Lamp</div><span>99,95 €</span><a href="https://shop.test/galaxus"><img alt="Galaxus" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=="></a></div>
+        <div class="offer"><div class="title">Pocket Lamp</div><span>39,90 €</span><a href="https://shop.test/leuchtenwelt"><img alt="Leuchtenwelt" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=="></a></div>
+        <div class="offer"><div class="title">Floor Lamp</div><span>74,00 €</span><a href="https://shop.test/lichtladen"><img alt="Lichtladen" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=="></a></div>
+      </div>
+    </main>`,
   "/waves": `<!doctype html><title>Waves</title>
     <main><h1>Results</h1>
       <ol id="results" class="results"><li class="result"><a href="/result/1">Result 1</a><p>Arrives first</p></li></ol>

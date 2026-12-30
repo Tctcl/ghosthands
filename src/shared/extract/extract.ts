@@ -357,6 +357,11 @@ export function extractPage(document: DocLike, options: ExtractOptions): Extract
     "hr", "html", "legend", "li", "main", "nav", "ol", "p", "pre", "section", "summary", "table", "tbody", "td",
     "tfoot", "th", "thead", "tr", "ul",
   ]);
+  const isPictureElement = (el: DocElementLike): boolean => {
+    const tag = tagOf(el);
+    if (tag === "img" || tag === "svg") return true;
+    return (attr(el, "role") ?? "").trim().toLowerCase() === "img";
+  };
 
   const styleHidden = (style: string | undefined): boolean => {
     if (style === undefined) return false;
@@ -390,7 +395,7 @@ export function extractPage(document: DocLike, options: ExtractOptions): Extract
     return false;
   };
 
-  const computedHidden = (el: DocElementLike): boolean => {
+  const computedHidden = (el: DocElementLike, checkGeometry = true): boolean => {
     let hidden = false;
     try {
       const raw = el as unknown as {
@@ -434,7 +439,7 @@ export function extractPage(document: DocLike, options: ExtractOptions): Extract
         }
       }
       const hasSelector = hasAttr(el, "id") || hasAttr(el, "class") || hasAttr(el, "style");
-      if (!hidden && hasSelector && typeof raw.getBoundingClientRect === "function") {
+      if (checkGeometry && !hidden && hasSelector && typeof raw.getBoundingClientRect === "function") {
         const rect = raw.getBoundingClientRect();
         if (rect.width <= 0.5 || rect.height <= 0.5 || (rect.width <= 1 && rect.height <= 1)) hidden = true;
         if (!hidden) {
@@ -639,13 +644,81 @@ export function extractPage(document: DocLike, options: ExtractOptions): Extract
               break;
             }
           }
-          if (hasText && (documentHasStyles() || hasAttr(el, "style"))) result = computedHidden(el);
+          const picture = isPictureElement(el);
+          if ((hasText || picture) && (documentHasStyles() || hasAttr(el, "style"))) result = computedHidden(el, hasText);
         }
       }
     }
     if (!result && isInOpenDialog(el)) result = true;
     hiddenCache.set(el, result);
     return result;
+  };
+
+  const wordsCache = new Map<DocElementLike, boolean>();
+  const hasWords = (el: DocElementLike): boolean => {
+    const cached = wordsCache.get(el);
+    if (cached !== undefined) return cached;
+    let found = false;
+    for (const child of childNodes(el)) {
+      if (found) break;
+      if (child.nodeType === 3) {
+        if ((child.textContent ?? "").trim() !== "") found = true;
+      } else if (isElement(child)) {
+        if (isPictureElement(child) || isHidden(child)) continue;
+        const tag = tagOf(child);
+        if (SKIP_TAGS.has(tag) || tag === "br") continue;
+        if (hasWords(child)) found = true;
+      }
+    }
+    wordsCache.set(el, found);
+    return found;
+  };
+
+  const isTargetContainer = (el: DocElementLike): boolean => {
+    const tag = tagOf(el);
+    if (tag === "a" || tag === "button" || BLOCK_TAGS.has(tag)) return true;
+    const role = (attr(el, "role") ?? "").trim().toLowerCase();
+    return role === "link" || role === "button";
+  };
+
+  const FILE_NAME = /^(?:.*[/\\])?.*\.(?:png|jpe?g|gif|webp|avif|svg|ico|bmp|tiff?|heic|heif)(?:[?#].*)?$/iu;
+  const titleTextOf = (el: DocElementLike, depth: number): string => {
+    if (depth > 4) return "";
+    for (const child of childElements(el)) {
+      if (tagOf(child) === "title") {
+        const text = clean(rawText(child));
+        if (text !== "") return text;
+      }
+    }
+    for (const child of childElements(el)) {
+      const text = titleTextOf(child, depth + 1);
+      if (text !== "") return text;
+    }
+    return "";
+  };
+  const pictureNameCache = new Map<DocElementLike, string>();
+  const pictureNameOf = (el: DocElementLike): string => {
+    const cached = pictureNameCache.get(el);
+    if (cached !== undefined) return cached;
+    let name = "";
+    if (isPictureElement(el) && !isHidden(el)) {
+      const tag = tagOf(el);
+      if (tag === "svg") {
+        name =
+          clean(attr(el, "aria-label") ?? "") ||
+          titleTextOf(el, 0) ||
+          clean(attr(el, "title") ?? "");
+      } else {
+        name =
+          clean(attr(el, "alt") ?? "") ||
+          clean(attr(el, "aria-label") ?? "") ||
+          clean(attr(el, "title") ?? "");
+        if (name === "" && (attr(el, "role") ?? "").trim().toLowerCase() === "img") name = titleTextOf(el, 0);
+      }
+      if (name.length > 80 || FILE_NAME.test(name)) name = "";
+    }
+    pictureNameCache.set(el, name);
+    return name;
   };
 
   const mainContentRoots = new Set<DocElementLike>();
@@ -676,15 +749,20 @@ export function extractPage(document: DocLike, options: ExtractOptions): Extract
     }
     return false;
   };
-  const spacedString = (el: DocElementLike, separator: string): string => {
+  const spacedString = (
+    el: DocElementLike,
+    separator: string,
+    allowPictures = true,
+    pictureFilter?: (name: string) => boolean,
+  ): string => {
     interface Segment {
       readonly text: string;
       readonly elementTag?: string | undefined;
       readonly block?: boolean | undefined;
       readonly whitespace?: boolean | undefined;
     }
-    const segments: Segment[] = [];
-    const collect = (node: DocElementLike): void => {
+    const collect = (node: DocElementLike, emitPictures: boolean): string => {
+      const segments: Segment[] = [];
       for (const child of childNodes(node)) {
         if (child.nodeType === 3) {
           const norm = (child.textContent ?? "").replace(/\s+/gu, " ");
@@ -695,63 +773,77 @@ export function extractPage(document: DocLike, options: ExtractOptions): Extract
           }
           segments.push({ text: norm });
         } else if (isElement(child)) {
-          if (isHidden(child) || SKIP_TAGS.has(tagOf(child))) continue;
           const childTag = tagOf(child);
+          if (isPictureElement(child)) {
+            if (emitPictures) {
+              const name = pictureNameOf(child);
+              if (name !== "" && (pictureFilter === undefined || pictureFilter(name))) {
+                segments.push({ text: name, elementTag: childTag });
+              }
+            }
+            continue;
+          }
+          if (isHidden(child) || SKIP_TAGS.has(childTag)) continue;
           if (childTag === "br") {
             segments.push({ text: " ", whitespace: true });
             continue;
           }
-          if (childTag === "img") continue;
           const block = BLOCK_TAGS.has(childTag);
-          const raw = spacedString(child, separator);
+          const childEmit = allowPictures && (isTargetContainer(child) ? !hasWords(child) : emitPictures);
+          const raw = collect(child, childEmit);
           const content = block ? raw.trim() : raw;
           if (content === "") continue;
           segments.push({ text: content, elementTag: childTag, block });
         }
       }
-    };
-    collect(el);
-    let out = "";
-    let prev: Segment | undefined;
-    let pendingSpace = false;
-    for (const segment of segments) {
-      if (segment.whitespace === true) {
-        pendingSpace = true;
-        continue;
-      }
-      const piece = segment.text;
-      if (out !== "") {
-        const leftRaw = out[out.length - 1] ?? "";
-        const rightRaw = piece[0] ?? "";
-        const boundarySpace = pendingSpace || /\s/u.test(leftRaw) || /\s/u.test(rightRaw);
-        if (boundarySpace) {
-          if (!/\s/u.test(leftRaw) && !/\s/u.test(rightRaw)) {
-            out += prev?.block === true || segment.block === true ? separator : " ";
-          }
-        } else {
-          const leftIsMark = prev?.elementTag !== undefined && INLINE_MARK_TAGS.has(prev.elementTag);
-          const rightIsMark = segment.elementTag !== undefined && INLINE_MARK_TAGS.has(segment.elementTag);
-          const wordJoin =
-            ((leftIsMark && segment.elementTag === undefined) || (rightIsMark && prev?.elementTag === undefined)) &&
-            isLetterChar(leftRaw) &&
-            isLetterChar(rightRaw);
-          const blockBoundary = prev?.block === true || segment.block === true;
-          if (blockBoundary) {
-            out += separator;
-          } else if (!wordJoin && !attachedPair(leftRaw, rightRaw)) {
-            const partBoundary = prev?.elementTag !== undefined && segment.elementTag !== undefined;
-            out += partBoundary ? separator : " ";
+      let out = "";
+      let prev: Segment | undefined;
+      let pendingSpace = false;
+      for (const segment of segments) {
+        if (segment.whitespace === true) {
+          pendingSpace = true;
+          continue;
+        }
+        const piece = segment.text;
+        if (out !== "") {
+          const leftRaw = out[out.length - 1] ?? "";
+          const rightRaw = piece[0] ?? "";
+          const boundarySpace = pendingSpace || /\s/u.test(leftRaw) || /\s/u.test(rightRaw);
+          if (boundarySpace) {
+            if (!/\s/u.test(leftRaw) && !/\s/u.test(rightRaw)) {
+              out += prev?.block === true || segment.block === true ? separator : " ";
+            }
+          } else {
+            const leftIsMark = prev?.elementTag !== undefined && INLINE_MARK_TAGS.has(prev.elementTag);
+            const rightIsMark = segment.elementTag !== undefined && INLINE_MARK_TAGS.has(segment.elementTag);
+            const wordJoin =
+              ((leftIsMark && segment.elementTag === undefined) || (rightIsMark && prev?.elementTag === undefined)) &&
+              isLetterChar(leftRaw) &&
+              isLetterChar(rightRaw);
+            const blockBoundary = prev?.block === true || segment.block === true;
+            if (blockBoundary) {
+              out += separator;
+            } else if (!wordJoin && !attachedPair(leftRaw, rightRaw)) {
+              const partBoundary = prev?.elementTag !== undefined && segment.elementTag !== undefined;
+              out += partBoundary ? separator : " ";
+            }
           }
         }
+        out += piece;
+        pendingSpace = false;
+        prev = segment;
       }
-      out += piece;
-      pendingSpace = false;
-      prev = segment;
-    }
-    return out.replace(/\s+/gu, " ");
+      return out.replace(/\s+/gu, " ");
+    };
+    return collect(el, allowPictures && !hasWords(el));
   };
-  const visibleText = (el: DocElementLike, limit = 10_000): string => spacedString(el, " · ").trim().slice(0, limit);
-  const plainText = (el: DocElementLike): string => spacedString(el, " ").trim();
+  const visibleText = (
+    el: DocElementLike,
+    limit = 10_000,
+    allowPictures = true,
+    pictureFilter?: (name: string) => boolean,
+  ): string => spacedString(el, " · ", allowPictures, pictureFilter).trim().slice(0, limit);
+  const plainText = (el: DocElementLike, allowPictures = true): string => spacedString(el, " ", allowPictures).trim();
 
   const CLUTTER_TOKENS = new Set([
     "cookie", "cookies", "cookie-banner", "cookie-consent", "cookie-notice", "cookie-consent-banner", "cookie-popup", "cookie-modal", "cookie-box",
@@ -1008,7 +1100,7 @@ export function extractPage(document: DocLike, options: ExtractOptions): Extract
 
   // ---- Main text as Markdown ----
 
-  const renderInlineNode = (el: DocElementLike): string => {
+  const renderInlineNode = (el: DocElementLike, pictures?: boolean): string => {
     if (isHidden(el)) return "";
     const tag = tagOf(el);
     if (SKIP_TAGS.has(tag)) return "";
@@ -1018,21 +1110,21 @@ export function extractPage(document: DocLike, options: ExtractOptions): Extract
     // Not all clutter names here: a span named "promo" is often the price itself.
     if (/(?:^|\s)mw-editsection(?:\s|$)/u.test(attr(el, "class") ?? "")) return "";
     // Only the words of a link: addresses would take most of the answer, and "links" gives them.
-    if (tag === "a") return renderInlineChildren(el);
+    if (tag === "a") return renderInlineChildren(el, false, pictures);
     if (tag === "strong" || tag === "b") {
-      const text = clean(renderInlineChildren(el));
+      const text = clean(renderInlineChildren(el, false, pictures));
       return text === "" ? "" : `**${text}**`;
     }
     if (tag === "em" || tag === "i") {
-      const text = clean(renderInlineChildren(el));
+      const text = clean(renderInlineChildren(el, false, pictures));
       return text === "" ? "" : `*${text}*`;
     }
     if (tag === "code") {
-      const text = clean(renderInlineChildren(el));
+      const text = clean(renderInlineChildren(el, false, pictures));
       return text === "" ? "" : `\`${text}\``;
     }
-    if (BLOCK_TAGS.has(tag)) return ` ${renderInlineChildren(el)} `;
-    return renderInlineChildren(el);
+    if (BLOCK_TAGS.has(tag)) return ` ${renderInlineChildren(el, false, pictures)} `;
+    return renderInlineChildren(el, false, pictures);
   };
   const firstVisibleChar = (text: string): string => {
     const trimmed = text.replace(/^[\s*_`]+/u, "");
@@ -1042,7 +1134,8 @@ export function extractPage(document: DocLike, options: ExtractOptions): Extract
     const trimmed = text.replace(/[\s*_`]+$/u, "");
     return trimmed[trimmed.length - 1] ?? "";
   };
-  const renderInlineChildren = (el: DocElementLike, skipLists = false): string => {
+  const renderInlineChildren = (el: DocElementLike, skipLists = false, pictures?: boolean): string => {
+    const allowPictures = pictures ?? !hasWords(el);
     let out = "";
     let prevKind: "text" | "element" | "" = "";
     let prevTag = "";
@@ -1082,16 +1175,23 @@ export function extractPage(document: DocLike, options: ExtractOptions): Extract
         }
         append(norm, "text", "");
       } else if (isElement(child)) {
-        if (isHidden(child)) continue;
         const childTag = tagOf(child);
+        if (isPictureElement(child)) {
+          if (allowPictures) {
+            const name = pictureNameOf(child);
+            if (name !== "") append(name, "element", childTag);
+          }
+          continue;
+        }
+        if (isHidden(child)) continue;
         if (SKIP_TAGS.has(childTag) || isSkippedButton(child)) continue;
         if (skipLists && (childTag === "ul" || childTag === "ol")) continue;
         if (childTag === "br") {
           append(" ", "text", "");
           continue;
         }
-        if (childTag === "img") continue;
-        const piece = renderInlineNode(child);
+        const childPictures = isTargetContainer(child) ? !hasWords(child) : allowPictures;
+        const piece = renderInlineNode(child, childPictures);
         if (piece !== "") append(piece, "element", childTag);
       }
     }
@@ -1179,9 +1279,16 @@ export function extractPage(document: DocLike, options: ExtractOptions): Extract
       const trimmed = text.trim();
       if (trimmed !== "") blocks.push(trimmed);
     };
-    const walk = (node: DocElementLike): void => {
-      if (isHidden(node) || isClutter(node, rootIsBody)) return;
+    const walk = (node: DocElementLike, inheritedPictures: boolean): void => {
       const tag = tagOf(node);
+      if (isPictureElement(node)) {
+        if (inheritedPictures) {
+          const name = pictureNameOf(node);
+          if (name !== "" && !isClutter(node, rootIsBody)) para += ` ${name} `;
+        }
+        return;
+      }
+      if (isHidden(node) || isClutter(node, rootIsBody)) return;
       if (SKIP_TAGS.has(tag)) return;
       if (isSkippedButton(node)) return;
       if (tag === "h1" || tag === "h2" || tag === "h3" || tag === "h4" || tag === "h5" || tag === "h6") {
@@ -1214,30 +1321,29 @@ export function extractPage(document: DocLike, options: ExtractOptions): Extract
         emit("---");
         return;
       }
-      if (INLINE_TAGS.has(tag)) {
-        para += renderInlineNode(node);
-        return;
-      }
-      if (!BLOCK_TAGS.has(tag)) {
-        para += renderInlineNode(node);
+      if (INLINE_TAGS.has(tag) || !BLOCK_TAGS.has(tag)) {
+        const pictures = isTargetContainer(node) ? !hasWords(node) : inheritedPictures;
+        para += renderInlineNode(node, pictures);
         return;
       }
       flush();
+      const blockPictures = !hasWords(node);
       const nodes = childNodes(node);
       for (let index = 0; index < nodes.length; index += 1) {
         const child = nodes[index];
         if (child === undefined) continue;
         if (child.nodeType === 3) para += (child.textContent ?? "").replace(/\s+/gu, " ");
-        else if (isElement(child)) walk(child);
+        else if (isElement(child)) walk(child, blockPictures);
       }
       flush();
     };
+    const rootPictures = !hasWords(root);
     const rootNodes = childNodes(root);
     for (let index = 0; index < rootNodes.length; index += 1) {
       const child = rootNodes[index];
       if (child === undefined) continue;
       if (child.nodeType === 3) para += (child.textContent ?? "").replace(/\s+/gu, " ");
-      else if (isElement(child)) walk(child);
+      else if (isElement(child)) walk(child, rootPictures);
     }
     flush();
     return blocks;
@@ -1820,10 +1926,30 @@ export function extractPage(document: DocLike, options: ExtractOptions): Extract
       return /^[a-z0-9-]+(?:\.[a-z0-9-]+)+\s*[›>»]/iu.test(trimmed);
     };
     const rowTextCache = new Map<DocElementLike, string>();
+    const rowWordsCache = new Map<DocElementLike, string>();
+    const rowWordsOf = (row: DocElementLike): string => {
+      const cached = rowWordsCache.get(row);
+      if (cached !== undefined) return cached;
+      const text = dropUrlPaths(visibleText(row, 10_000, false));
+      rowWordsCache.set(row, text);
+      return text;
+    };
+    const normalizedWords = (value: string): string => value.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
     const rowTextOf = (row: DocElementLike): string => {
       const cached = rowTextCache.get(row);
       if (cached !== undefined) return cached;
-      const text = dropUrlPaths(visibleText(row, 10_000));
+      const words = normalizedWords(rowWordsOf(row));
+      const wordsKey = words === "" ? "" : ` ${words} `;
+      const used = new Set<string>();
+      const filter = (name: string): boolean => {
+        const key = normalizedWords(name);
+        if (key === "") return true;
+        if (wordsKey !== "" && wordsKey.includes(` ${key} `)) return false;
+        if (used.has(key)) return false;
+        used.add(key);
+        return true;
+      };
+      const text = dropUrlPaths(visibleText(row, 10_000, true, filter));
       rowTextCache.set(row, text);
       return text;
     };
@@ -2000,15 +2126,16 @@ export function extractPage(document: DocLike, options: ExtractOptions): Extract
         const full = rowTextOf(row);
         // The heading row of a price table is not an offer.
         if (mostlyPriced && !/\d/u.test(full) && rawLinkHosts(row).length === 0) continue;
-        const linksIn: { readonly address?: string | undefined; readonly label: string; readonly aria: string; readonly ad: boolean }[] = [];
+        const linksIn: { readonly address?: string | undefined; readonly label: string; readonly aria: string; readonly words: boolean; readonly ad: boolean }[] = [];
         const headings: string[] = [];
         const alts: string[] = [];
+        const words = rowWordsOf(row);
         const collect = (node: DocElementLike): void => {
           if (isHidden(node)) return;
           const tag = tagOf(node);
           if (SKIP_TAGS.has(tag)) return;
           if (/^h[1-6]$/u.test(tag)) {
-            const text = clean(dropUrlPaths(plainText(node)));
+            const text = clean(dropUrlPaths(plainText(node, false)));
             if (text !== "") headings.push(text);
           }
           if (tag === "img") {
@@ -2022,8 +2149,9 @@ export function extractPage(document: DocLike, options: ExtractOptions): Extract
               const info = linkInfo(href, base);
               linksIn.push({
                 ...(info.address === undefined ? {} : { address: info.address }),
-                label: clean(dropUrlPaths(plainText(node))),
+                label: clean(dropUrlPaths(plainText(node, false))),
                 aria: clean(dropUrlPaths(attr(node, "aria-label") ?? attr(node, "title") ?? "")),
+                words: hasWords(node),
                 ad: info.ad,
               });
             }
@@ -2048,15 +2176,15 @@ export function extractPage(document: DocLike, options: ExtractOptions): Extract
         }
         if (name === "") {
           for (const link of linksIn) {
-            if (link.aria !== "" && !urlLike(link.aria) && !PLAIN_LABEL.test(link.aria) && link.aria.length > name.length) name = link.aria;
+            if (link.words && link.aria !== "" && !urlLike(link.aria) && !PLAIN_LABEL.test(link.aria) && link.aria.length > name.length) name = link.aria;
           }
         }
         if (name === "") {
-          const lower = full.toLowerCase();
+          const lower = words.toLowerCase();
           const alt = alts.find((value) => value.length >= 8 && lower.includes(value.toLowerCase()));
-          const part = full.split(" · ").find((value) => /\S\s+\S/u.test(value) && !ROW_PRICE.test(value));
+          const part = words.split(" · ").find((value) => /\S\s+\S/u.test(value) && !ROW_PRICE.test(value));
           if (alt !== undefined) name = alt;
-          else if (full !== "") name = (part ?? full).slice(0, 120);
+          else if (words !== "") name = (part ?? words).slice(0, 120);
           else if (alts.length > 0) name = alts[0] ?? "";
         }
         name = cleanLimit(name, 200);
