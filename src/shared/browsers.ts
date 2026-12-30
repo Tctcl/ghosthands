@@ -37,9 +37,14 @@ export const sessionNameSchema = z
 export const sessionChoiceSchema = z.union([browserKindSchema, sessionNameSchema]);
 export const isOwnBrowser = (session: string): session is BrowserKind => browserKindSchema.safeParse(session).success;
 
+/** Which built extension folder to open. Chrome and Edge use the same one. */
+export type ExtensionFolder = "chrome" | "firefox";
+
 /** The user's own browsers with the Ghosthands extension. */
 export interface OwnBrowsersState {
   readonly enabled: boolean;
+  /** The port of Ghosthands' local server, which the extension connects to. */
+  readonly port: number;
   readonly browsers: readonly { readonly id: string; readonly browser: BrowserKind; readonly created: string; readonly connected: boolean; /** Handed over. */ readonly tabs: number }[];
 }
 

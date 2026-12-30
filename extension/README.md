@@ -81,41 +81,51 @@ nothing is sent anywhere else.
 ## Build and test
 
 ```sh
-pnpm build:extension   # writes extension/dist/chrome and extension/dist/firefox
+pnpm build             # the app and the extension
+pnpm build:extension   # only the extension, into extension/dist/chrome and extension/dist/firefox
 pnpm typecheck
 pnpm lint
 pnpm test
+pnpm test:browser      # includes extension/real.browser.ts in a real Chrome
 ```
 
 `extension/dist` is generated and ignored by git. The build uses esbuild and
-copies the icons from `build/icons/`.
+copies the icons from `build/icons/`. The app's `pnpm build` runs
+`build:extension` first, and electron-builder copies the two folders into the
+app's resources as `browser-extension/chrome` and `browser-extension/firefox`.
+The app's **Settings**, under **Agents and permissions** and **Your own
+browsers**, has **Open the extension's folder** for each.
 
 ## Loading it unpacked
+
+The folder is `extension/dist/chrome` or `extension/dist/firefox` in the repo,
+and `browser-extension/chrome` or `browser-extension/firefox` in the installed
+app's resources. The app's button opens the right one.
 
 Chrome (125 or newer):
 
 1. Open `chrome://extensions`.
 2. Turn on **Developer mode**.
-3. Choose **Load unpacked** and select `extension/dist/chrome`.
+3. Choose **Load unpacked** and select the Chrome folder.
 4. Pin Ghosthands if you want the toolbar button.
 
 Edge (125 or newer):
 
 1. Open `edge://extensions`.
 2. Turn on **Developer mode**.
-3. Choose **Load unpacked** and select `extension/dist/chrome`.
+3. Choose **Load unpacked** and select the Chrome folder.
 
 Firefox (140 or newer):
 
 1. Open `about:debugging#/runtime/this-firefox`.
 2. Choose **Load Temporary Add-on…**.
-3. Select `extension/dist/firefox/manifest.json`.
+3. Select `manifest.json` in the Firefox folder.
 
 A temporary Firefox add-on is removed when Firefox closes. A permanent install
 needs a signed package.
 
 After loading, open the popup, set the port if Ghosthands is using another one,
-start Ghosthands and type the code it shows.
+start Ghosthands, press **Show the code** and type the code in the extension.
 
 ## Permissions
 
@@ -149,13 +159,19 @@ connections only to `ws://127.0.0.1:*`. There is no remote code and no `eval`.
 
 ## Protocol notes
 
-The wording in `src/shared/extension-protocol.ts` leaves a few byte choices
-open. This build uses:
+The encoding, as implemented in `extension/src/core/link.ts` and
+`src/main/extension/pairing.ts`:
 
-- PBKDF2 salt for pairing = app nonce followed directly by extension nonce (no
-  separator); the wrap key uses `"wrap:" + salt`.
-- `paired.iv` and `paired.secret` are read as hex, or as base64 if they aren't
-  hex; the decrypted real secret is used as UTF-8 text in HMAC-SHA-256.
+- PBKDF2-SHA-256, 600,000 rounds, 32 bytes, salt = app nonce (64 hex characters)
+  followed directly by extension nonce (no separator); the wrap key uses the
+  same salt with `"wrap:"` in front.
+- Nonces are 32 random bytes as 64 lowercase hex characters. Proofs are
+  HMAC-SHA-256 in lowercase hex.
+- The pairing secret is 32 raw bytes. The app sends it in `paired.secret` as
+  hex of the AES-256-GCM ciphertext and 16-byte tag, with `paired.iv` as hex of
+  the 12-byte IV. After decrypting, the extension requires exactly 32 bytes and
+  stores it in `storage.local` as 64 lowercase hex characters. Both sides use
+  the decoded raw bytes as the HMAC-SHA-256 key, not UTF-8 text.
 - `about:blank` is allowed only for a tab Ghosthands itself opened with `open`,
   until its first http/https navigation.
 

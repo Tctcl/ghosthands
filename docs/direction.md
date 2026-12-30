@@ -21,9 +21,9 @@ them, and you always watch, steer and can stop it. It is free and open source
 | Order | Device | State |
 | --- | --- | --- |
 | 1 | Android phones and emulators | In alpha; 1.0 is Android only |
-| 2 | Browser: your own Chrome tabs, and browsers Ghosthands starts | Built behind `GHOSTHANDS_BROWSER=1`; the extension is not in this repository yet ([design](design/browser-driver.md)) |
+| 2 | Browser: your own Chrome tabs, and browsers Ghosthands starts | Built behind `GHOSTHANDS_BROWSER=1`, with the extension in `extension/` ([design](design/browser-driver.md)) |
 | 3 | Nintendo Switch | Code exists, off behind `SWITCH_ENABLED` |
-| 4 | Desktop: apps on this computer | Built behind `GHOSTHANDS_DESKTOP=1`, Windows only, early ([design](design/desktop-driver.md)) |
+| 4 | Desktop: apps on this computer | Built behind `GHOSTHANDS_DESKTOP=1`, Windows only, early, helper in `native/desktop-helper/` ([design](design/desktop-driver.md)) |
 | 5 | Anything, through drivers people write themselves | After two built-in drivers fit the [contract](adr/0002-device-driver-contract.md) |
 
 ## Two modes
