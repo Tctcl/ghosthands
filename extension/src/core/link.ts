@@ -237,7 +237,7 @@ export class Link {
 
   private scheduleReconnect(): void {
     if (this.stopped || this.reconnectTimer !== undefined) return;
-    const delay = RECONNECT_DELAYS[this.attempt] ?? 15_000;
+    const delay = RECONNECT_DELAYS[this.attempt] ?? 5_000;
     this.attempt++;
     this.reconnectTimer = this.timers.setTimeout(() => {
       this.reconnectTimer = undefined;

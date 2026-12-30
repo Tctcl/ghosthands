@@ -30,6 +30,9 @@ declare const chrome: BrowserLike | undefined;
 
 let installed = false;
 
+/** How old a look may be whose words are used again for the check right after it. */
+const RECENT_MS = 500;
+
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null;
 
@@ -192,10 +195,17 @@ export function installPage(): void {
 
   const reachable = reachableFor;
 
+  let lastScan: { readonly nodes: PageNode[]; readonly at: number } | undefined;
+  const scan = (): PageNode[] => {
+    const nodes = scanPage(keys);
+    lastScan = { nodes, at: performance.now() };
+    return nodes;
+  };
+
   const handle = (ask: PageAsk): unknown => {
     switch (ask.do) {
       case "look": {
-        const nodes = scanPage(keys).slice(0, 20_000);
+        const nodes = scan().slice(0, 20_000);
         const view: PageView = {
           ...state(),
           title: String(document.title ?? "").slice(0, 500),
@@ -212,7 +222,9 @@ export function installPage(): void {
         if (placed === undefined) {
           throw new PageError(`Number ${ask.key} is stale: it isn't visible. Look at the new state.`, true);
         }
-        const all = scanPage(keys);
+        // The element itself was just read again. The words around it may come from the look a moment ago.
+        const recent = lastScan !== undefined && performance.now() - lastScan.at < RECENT_MS ? lastScan.nodes : undefined;
+        const all = recent?.some((node) => node.key === ask.key) === true ? recent : scan();
         const at = all.findIndex((node) => node.key === ask.key);
         const around: string[] = [];
         if (at >= 0) {

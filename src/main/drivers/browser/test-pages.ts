@@ -30,6 +30,13 @@ const shop = (port: number): string => `<!doctype html><title>Shop</title>
 const ADS = `<div id="ads"></div><iframe src="/slow-ad" title="Ad"></iframe><script>setInterval(()=>{ads.innerHTML='<a href="#">Ad '+Date.now()+'</a>'},25)</script>`;
 
 const PAGES: Record<string, string> = {
+  // As big as a product page of a large shop, and as deeply nested.
+  "/big": `<!doctype html><title>Big</title><main id="m"></main><script>
+    const deep = (inner) => '<div class="a-row a-section">'.repeat(18) + inner + '</div>'.repeat(18);
+    let html = '';
+    for (let i = 0; i < 260; i++) html += deep('<h3 class="a-title">Lamp ' + i + '</h3><p>Glows <b>softly</b> in <i>many</i> colours</p><a href="/form?' + i + '"><span>Look at</span> <span>lamp ' + i + '</span></a><button>Add lamp ' + i + '</button><span class="price"><span>19</span><sup>99</sup></span>');
+    m.innerHTML = html;
+  </script>`,
   "/busy": `<!doctype html><title>Busy shop</title>${ADS}<form action="/busy-found"><label>Search <input type="search" name="q"></label><button>Go</button></form>`,
   "/busy-found": `<!doctype html><title>Found</title>${ADS}<button>Add to cart</button><div id="list"></div><script>setTimeout(()=>{list.innerHTML='<a href="/busy-lamp">Ghost lamp, changes colour</a> <a href="/busy">Other lamp</a>'},300)</script>`,
   "/busy-lamp": `<!doctype html><title>Lamp</title>${ADS}<button onclick="this.after(' In your cart: 1 lamp')">Add to cart</button><button>Remove</button><button>Remove</button><a href="http://localhost:0/">Away</a>`,

@@ -82,16 +82,12 @@ const tagOf = (el: Element): string => (el.localName === null ? "" : el.localNam
 
 const isAriaHidden = (el: Element): boolean => (el.getAttribute("aria-hidden") ?? "").trim().toLowerCase() === "true";
 
+const CURSOR = '[id*="ghosthands" i], [class*="ghosthands" i], [class~="agent-cursor" i], [data-ghosthands], [data-ghosthands-cursor]';
+
 /** The cursor the extension draws for the agent must never be seen as page content. */
 export function isGhosthandsCursor(el: Element): boolean {
-  const tag = tagOf(el);
-  if (tag.includes("ghosthands")) return true;
-  if (!el.hasAttributes()) return false;
-  const id = (el.getAttribute("id") ?? "").toLowerCase();
-  if (id.includes("ghosthands")) return true;
-  const cls = (el.getAttribute("class") ?? "").toLowerCase();
-  if (cls.includes("ghosthands") || /\bagent-cursor\b/u.test(cls)) return true;
-  return el.hasAttribute("data-ghosthands") || el.hasAttribute("data-ghosthands-cursor");
+  // One question to the browser, because this is asked for every element of the page.
+  return tagOf(el).includes("ghosthands") || el.matches(CURSOR);
 }
 
 const styleShown = (style: CSSStyleDeclaration): boolean =>
@@ -281,16 +277,7 @@ function labelText(label: Element): string {
 
 function labelTextFor(el: Element): string {
   const id = el.getAttribute("id");
-  let wrapped: Element | undefined;
-  let at: Element | null = el.parentElement;
-  while (at !== null) {
-    if (tagOf(at) === "label") {
-      wrapped = at;
-      break;
-    }
-    at = at.parentElement;
-  }
-  if ((id === null || id === "") && wrapped === undefined) return "";
+  if ((id === null || id === "") && el.parentElement?.closest("label") == null) return "";
   const labels = labelsOf(el);
   if (labels.length === 0) return "";
   const parts: string[] = [];
@@ -630,14 +617,19 @@ const describeText = (node: Text): Descriptor | undefined => {
   return { role: "StaticText", name, states: [] };
 };
 
-function textVisible(node: Text, styles: StyleMap): boolean {
-  const parent = node.parentElement;
-  if (parent === null) return false;
+/** What a parent says about its texts. Undefined when each text has to be measured by itself. */
+function textsShown(parent: Element, styles: StyleMap): boolean | undefined {
   const shown = visibilityOf(parent);
   if (shown === false) return false;
   if (shown === undefined && !styleShown(styleOf(parent, styles))) return false;
   const rect = parent.getBoundingClientRect();
-  if (rect.width > 0 && rect.height > 0) return true;
+  return rect.width > 0 && rect.height > 0 ? true : undefined;
+}
+
+function textVisible(node: Text, parent: Element, styles: StyleMap, parents: Map<Element, boolean | undefined>): boolean {
+  if (!parents.has(parent)) parents.set(parent, textsShown(parent, styles));
+  const known = parents.get(parent);
+  if (known !== undefined) return known;
   const range = parent.ownerDocument.createRange();
   range.selectNodeContents(node);
   for (const part of range.getClientRects()) if (part.width > 0 && part.height > 0) return true;
@@ -690,6 +682,7 @@ export function readNode(keys: KeyBook, node: Node): PageNode | undefined {
 /** The whole page in reading order, with open shadow roots and same-origin frames walked inline. */
 export function scanPage(keys: KeyBook, rootDocument: Document = document): PageNode[] {
   const styles: StyleMap = new Map();
+  const parents = new Map<Element, boolean | undefined>();
   const active = deepActiveElement(rootDocument);
   interface Item {
     readonly node: Node;
@@ -709,15 +702,12 @@ export function scanPage(keys: KeyBook, rootDocument: Document = document): Page
       continue;
     }
     if (node.nodeType === 3) {
+      // The cursor was left out on the way down, so its texts never come here.
       const text = node as Text;
       const parent = text.parentElement;
       if (parent === null) continue;
-      const parentStyle = styleOf(parent, styles);
-      if (parentStyle.visibility === "hidden" || parentStyle.visibility === "collapse") continue;
-      if (closestAncestor(text, isGhosthandsCursor) !== undefined) continue;
-      if (!textVisible(text, styles)) continue;
       const descriptor = describeText(text);
-      if (descriptor === undefined) continue;
+      if (descriptor === undefined || !textVisible(text, parent, styles, parents)) continue;
       found.push({ node: text, descriptor });
       continue;
     }

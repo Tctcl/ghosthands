@@ -200,7 +200,7 @@ describe("extension link handshake", () => {
     link.stop();
   });
 
-  it("reconnects after 1, 2, 5, then every 15 seconds", async () => {
+  it("reconnects after 1, 2, then every 5 seconds", async () => {
     const timers = new FakeTimers();
     const storage = new FakeStorage();
     const pairs: SocketPair[] = [];
@@ -218,7 +218,7 @@ describe("extension link handshake", () => {
       onRequest: () => {},
     });
     await link.start();
-    const delays = [1_000, 2_000, 5_000, 15_000, 15_000];
+    const delays = [1_000, 2_000, 5_000, 5_000, 5_000];
     for (const expectedDelay of delays) {
       const current = pairs[pairs.length - 1];
       if (current === undefined) throw new Error("No socket.");
