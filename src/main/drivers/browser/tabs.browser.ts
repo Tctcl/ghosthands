@@ -5,7 +5,7 @@ import { launchBrowser } from "./launch.js";
 import { MAX_TABS, type BrowserTabs } from "./tabs.js";
 import { page, path, profiles, startPages, stopPages } from "./test-pages.js";
 
-const driver = new BrowserDriver(() => launchBrowser(path, profiles, { thisComputer: true }));
+const driver = new BrowserDriver(() => launchBrowser(path, profiles, { thisComputer: true }, undefined, undefined, false, 60_000));
 let tabs: BrowserTabs;
 let now: Observation;
 

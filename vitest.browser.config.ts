@@ -11,8 +11,9 @@ export default defineConfig({
     include: ["src/**/*.browser.ts", "extension/**/*.browser.ts"],
     exclude: [...configDefaults.exclude, "takes/**"],
     environment: "node",
-    testTimeout: 30_000,
-    hookTimeout: 40_000,
+    // Longer than a browser may take to start, which it does twice the first time.
+    testTimeout: 90_000,
+    hookTimeout: 130_000,
     ...(take.enabled
       ? {
           reporters: ["default", new TakeReporter()],

@@ -36,7 +36,7 @@ let now: Observation;
 
 beforeAll(async () => {
   await startPages();
-  const browser = await launchBrowser(path, profiles, { thisComputer: true });
+  const browser = await launchBrowser(path, profiles, { thisComputer: true }, undefined, undefined, false, 60_000);
   tap = new Tap(browser.cdp);
   const driver = new BrowserDriver(async () => ({ ...browser, cdp: tap }));
   tabs = (await driver.open("browser-1", "start")) as BrowserTabs;
