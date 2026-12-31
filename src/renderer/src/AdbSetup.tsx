@@ -5,6 +5,30 @@ import { sanitizeMessagePaths } from "./onboarding/setupDetection";
 const PLATFORM_TOOLS_PAGE_URL = "https://developer.android.com/tools/releases/platform-tools";
 const PLATFORM_TOOLS_DOWNLOAD_URL = "https://dl.google.com/android/repository/platform-tools-latest-windows.zip";
 
+/** The computer's system name for users, not the Node platform code. */
+export function platformLabel(platform: string | undefined): string {
+  switch (platform) {
+    case "win32":
+      return "Windows";
+    case "darwin":
+      return "macOS";
+    case "linux":
+      return "Linux";
+    default:
+      return "Unknown";
+  }
+}
+
+/** True when adb is missing or broken, so the download help is worth showing. */
+export function adbSetupMissing(
+  info: { readonly adbPath: string; readonly error?: string } | undefined,
+  error: string | undefined,
+): boolean {
+  if (error !== undefined) return true;
+  if (info === undefined) return false;
+  return info.error !== undefined || info.adbPath.trim() === "";
+}
+
 export interface AdbInstaller {
   readonly info: AdbSetupInfo | undefined;
   readonly asking: boolean;

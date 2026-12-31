@@ -1,7 +1,10 @@
 import { HELPER_GUIDE } from "../../shared/written-helpers.js";
 import { ADAPTER_GUIDE } from "../../shared/adapters/guide.js";
+import { COMPARE_PRODUCTS_GUIDE, COMPARE_PRODUCTS_GUIDE_LINE } from "../../shared/guides/compare-products.js";
+import { EXPERT_SHOTS_GUIDE } from "../../shared/guides/expert-shots.js";
 import { AgentError, type AgentHub } from "../agents/hub.js";
 import type { AgentSession } from "../agents/identity.js";
+import type { MacroStep } from "../../shared/macros.js";
 import type { ElementSelector } from "../qa.js";
 import {
   achieveInputSchema,
@@ -28,6 +31,7 @@ import {
   saveHelperInputSchema,
   saveKnowledgeInputSchema,
   setRulesInputSchema,
+  rulesReplayInputSchema,
   teachAdapterInputSchema,
   waitStateInputSchema,
   emulatorCreateSchema,
@@ -51,6 +55,7 @@ import {
   openRoomInputSchema,
   openSettingsInputSchema,
   openUriInputSchema,
+  phoneActInputSchema,
   pullFolderSchema,
   qrPairSchema,
   readFileInputSchema,
@@ -73,6 +78,10 @@ import {
   speakSchema,
   speechInfoInputSchema,
   cameraPictureInputSchema,
+  cameraLensesInputSchema,
+  setCameraInputSchema,
+  takePhotoInputSchema,
+  recordCameraInputSchema,
   listenInputSchema,
   readTextInputSchema,
   screenshotInputSchema,
@@ -324,6 +333,10 @@ export async function executeAction(ctx: ActionContext, id: string, rawInput: un
           : await hub.tapElementBySelector(agent, serial, selectorOf(data), display);
       return deviceResult(hub, agent, device, data.then_ui_tree, display);
     }
+    case "phone_act": {
+      const data = phoneActInputSchema.parse(input);
+      return hub.phoneAct(agent, serialOf(data), data.actions, displayOf(data));
+    }
     case "long_press": {
       const data = longPressInputSchema.parse(input);
       const display = displayOf(data);
@@ -468,9 +481,10 @@ export async function executeAction(ctx: ActionContext, id: string, rawInput: un
         ...(data.overwrite === undefined ? {} : { overwrite: data.overwrite }),
       });
     }
-    case "camera_status":
-      getTokenInputSchema.parse(input);
-      return hub.cameraStatus();
+    case "camera_status": {
+      const data = serialInputSchema.parse(input);
+      return hub.cameraStatus(data.serial, agent);
+    }
     case "start_camera": {
       const data = startCameraInputSchema.parse(input);
       const result = await hub.startCamera(agent, data.serial, {
@@ -483,12 +497,54 @@ export async function executeAction(ctx: ActionContext, id: string, rawInput: un
         ...(data.sample_rate === undefined ? {} : { audioSampleRate: data.sample_rate }),
         ...(data.channels === undefined ? {} : { audioChannels: data.channels }),
         ...(data.buffer_ms === undefined ? {} : { audioBufferMs: data.buffer_ms }),
+        ...(data.lens === undefined ? {} : { lens: data.lens }),
+        ...(data.zoom === undefined ? {} : { zoom: data.zoom }),
+        ...(data.iso === undefined ? {} : { iso: data.iso }),
+        ...(data.shutter === undefined ? {} : { shutter: data.shutter }),
+        ...(data.ev === undefined ? {} : { ev: data.ev }),
+        ...(data.focus === undefined ? {} : { focus: data.focus }),
+        ...(data.white_balance === undefined ? {} : { white_balance: data.white_balance }),
+        ...(data.torch === undefined ? {} : { torch: data.torch }),
+        ...(data.stabilization === undefined ? {} : { stabilization: data.stabilization }),
+        ...(data.size === undefined ? {} : { size: data.size }),
+        ...(data.bitrate === undefined ? {} : { bitrate: data.bitrate }),
+        ...(data.locks === undefined ? {} : { locks: data.locks }),
+        ...(data.noise_reduction === undefined ? {} : { noise_reduction: data.noise_reduction }),
+        ...(data.sharpening === undefined ? {} : { sharpening: data.sharpening }),
       });
       return result;
     }
     case "camera_picture": {
       const data = cameraPictureInputSchema.parse(input);
       return hub.cameraPicture(agent, data.serial, data.camera);
+    }
+    case "camera_lenses": {
+      const data = cameraLensesInputSchema.parse(input);
+      return hub.cameraLenses(agent, data.serial ?? data.device);
+    }
+    case "set_camera": {
+      const data = setCameraInputSchema.parse(input);
+      const { serial, device, ...friendly } = data;
+      return hub.setCamera(agent, serial ?? device, friendly);
+    }
+    case "take_photo": {
+      const data = takePhotoInputSchema.parse(input);
+      return hub.takePhoto(
+        agent,
+        data.serial ?? data.device,
+        {
+          format: data.format,
+          quality: data.quality,
+          count: data.count,
+          ...(data.bracket === undefined ? {} : { bracket: data.bracket }),
+          flash: data.flash,
+        },
+        data.size,
+      );
+    }
+    case "record_camera": {
+      const data = recordCameraInputSchema.parse(input);
+      return hub.recordCamera(agent, data.serial ?? data.device, data.action);
     }
     case "listen": {
       const data = listenInputSchema.parse(input);
@@ -532,7 +588,11 @@ export async function executeAction(ctx: ActionContext, id: string, rawInput: un
       const data = listAdaptersInputSchema.parse(input);
       const adapters = [...hub.helperSummaries(), ...hub.listAdapters()].filter((adapter) => data.package === undefined || adapter.package === data.package);
       const maps = hub.listMaps().filter((map) => data.package === undefined || map.package === data.package);
-      return { adapters, maps, ...(data.guide === true ? { guide: `${ADAPTER_GUIDE}\n\n${HELPER_GUIDE}` } : {}) };
+      return {
+        adapters,
+        maps,
+        ...(data.guide === true ? { guide: `${ADAPTER_GUIDE}\n\n${HELPER_GUIDE}\n\n${COMPARE_PRODUCTS_GUIDE_LINE}` } : {}),
+      };
     }
     case "save_adapter":
       return { adapter: hub.saveAdapter(agent, saveAdapterInputSchema.parse(input).adapter) };
@@ -542,7 +602,21 @@ export async function executeAction(ctx: ActionContext, id: string, rawInput: un
     }
     case "read_knowledge": {
       const data = readKnowledgeInputSchema.parse(input);
-      return hub.readKnowledge(agent, serialOf(data), { package: data.package, search: data.search }, displayOf(data));
+      if (data.guide !== undefined) {
+        return { pages: [], guide: data.guide === "expert-shots" ? EXPERT_SHOTS_GUIDE : COMPARE_PRODUCTS_GUIDE };
+      }
+      return hub.readKnowledge(
+        agent,
+        serialOf(data),
+        {
+          ...(data.package === undefined ? {} : { package: data.package }),
+          ...(data.search === undefined ? {} : { search: data.search }),
+          ...(data.scope === undefined ? {} : { scope: data.scope }),
+          ...(data.browser === undefined ? {} : { browser: data.browser }),
+          ...(data.app === undefined ? {} : { app: data.app }),
+        },
+        displayOf(data),
+      );
     }
     case "save_knowledge": {
       const data = saveKnowledgeInputSchema.parse(input);
@@ -572,6 +646,10 @@ export async function executeAction(ctx: ActionContext, id: string, rawInput: un
     case "set_rules": {
       const data = setRulesInputSchema.parse(input);
       return hub.setRules(agent, serialOf(data), { on: data.on, rules: data.rules, seconds: data.seconds }, displayOf(data));
+    }
+    case "rules_replay": {
+      const data = rulesReplayInputSchema.parse(input);
+      return hub.rulesReplay(agent, serialOf(data), { package: data.package, rules: data.rules, moment: data.moment }, displayOf(data));
     }
     case "play_game": {
       const data = playGameInputSchema.parse(input);
@@ -619,25 +697,98 @@ export async function executeAction(ctx: ActionContext, id: string, rawInput: un
       return { macros: hub.listMacros() };
     case "run_macro": {
       const data = runMacroInputSchema.parse(input);
-      return hub.runMacro(
+      if (data.devices !== undefined) {
+        return hub.runMacroWithDevices(agent, data.name, data.devices, data.params ?? {});
+      }
+      const macro = hub.findMacro(data.name);
+      if (macro === undefined) {
+        return hub.runMacro(
+          agent,
+          serialOf(data),
+          data.name,
+          data.params ?? {},
+          displayOf(data),
+        );
+      }
+      const nonPhone = macro.devices.filter((slot) => slot.kind !== "phone");
+      if (nonPhone.length > 0) {
+        const list = macro.devices
+          .map((slot) => {
+            const example = slot.kind === "phone" ? "SERIAL1" : slot.kind === "browser" ? "new" : "<program id>";
+            return `{"slot":"${slot.id}","device":"${example}"}`;
+          })
+          .join(", ");
+        throw new AgentError(
+          `This macro needs ${nonPhone.map((slot) => `${slot.id} (${slot.kind})`).join(", ")}. Give every slot with devices: [${list}]. For a browser, new opens an empty one and saved:<name> opens a saved session.`,
+        );
+      }
+      const phoneSlots = macro.devices.filter((slot) => slot.kind === "phone");
+      if (phoneSlots.length > 1) {
+        throw new AgentError(
+          "This macro uses more than one phone. Start it with devices so each slot can have its own phone.",
+        );
+      }
+      const phoneSlot = phoneSlots[0];
+      if (phoneSlot === undefined) {
+        return hub.runMacro(
+          agent,
+          serialOf(data),
+          data.name,
+          data.params ?? {},
+          displayOf(data),
+        );
+      }
+      const choice = await hub.resolvePhoneMacroChoice(
         agent,
         serialOf(data),
-        data.name,
-        data.params ?? {},
+        phoneSlot.id,
         displayOf(data),
       );
+      return hub.runMacroWithDevices(agent, data.name, [choice], data.params ?? {});
     }
     case "save_macro": {
       const data = saveMacroInputSchema.parse(input);
-      return { macro: hub.saveMacro(agent.nickname, data.name, data.steps) };
+      let steps: readonly MacroStep[] = data.steps ?? [];
+      let devices = data.devices;
+      let notes: readonly string[] = [];
+      if (data.last !== undefined) {
+        const draft = await hub.lastMacroStepsFor(agent, data.last.device);
+        notes = draft.notes;
+        devices ??= [...draft.devices];
+        let picked = draft.steps;
+        if (typeof data.last.steps === "number") {
+          picked = picked.slice(-data.last.steps);
+        } else if (data.last.steps !== undefined) {
+          picked = [...picked, ...data.last.steps];
+        }
+        if (picked.length === 0) {
+          throw new AgentError(
+            `No last steps from ${data.last.device} for you yet. Use the serial, browser id or program name you worked with there. If you did nothing there yet, do the steps once first.`,
+          );
+        }
+        steps = picked;
+      }
+      const macro = hub.saveMacro(
+        agent.nickname,
+        data.name,
+        steps,
+        {
+          ...(data.about === undefined ? {} : { about: data.about }),
+          ...(devices === undefined ? {} : { devices }),
+        },
+        { agent: true },
+      );
+      return { macro, ...(notes.length === 0 ? {} : { notes }) };
     }
     case "update_macro": {
       const data = updateMacroInputSchema.parse(input);
       const patch = {
         ...(data.name === undefined ? {} : { name: data.name }),
+        ...(data.about === undefined ? {} : { about: data.about }),
+        ...(data.devices === undefined ? {} : { devices: data.devices }),
         ...(data.steps === undefined ? {} : { steps: data.steps }),
       };
-      return { macro: hub.updateMacro(data.id, patch) };
+      return { macro: hub.updateMacro(data.id, patch, agent.nickname, { agent: true }) };
     }
     case "delete_macro": {
       const data = deleteMacroInputSchema.parse(input);
@@ -653,7 +804,7 @@ export async function executeAction(ctx: ActionContext, id: string, rawInput: un
     }
     case "import_macro": {
       const data = importMacroInputSchema.parse(input);
-      return { macro: hub.importMacro(data) };
+      return { macro: hub.importMacro(data, { agent }) };
     }
     case "start_screen": {
       const data = startScreenInputSchema.parse(input);

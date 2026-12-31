@@ -1,5 +1,7 @@
 import { useId, useState, type FormEvent } from "react";
 import type { QuestionPrompt, QuestionReply } from "../../../shared/questions.js";
+import { kindIcon, questionDeviceKind } from "../deviceKind";
+import { Icon } from "../Icons";
 
 /**
  * One ask_user card. The question is plain text from an agent, so it is rendered as text
@@ -17,6 +19,7 @@ export function QuestionCard({
   const inputId = useId();
   const [text, setText] = useState("");
   const choices = question.choices ?? [];
+  const deviceKind = questionDeviceKind(question.serial, question.deviceName);
 
   const submit = (event: FormEvent<HTMLFormElement>): void => {
     event.preventDefault();
@@ -33,7 +36,14 @@ export function QuestionCard({
         <span className="label question-agent">{question.agentName}</span>
         {question.verified === true && <span className="chip label">verified</span>}
         {question.deviceName !== undefined && (
-          <span className="small muted question-device">{question.deviceName}</span>
+          <span className="question-device">
+            {deviceKind !== undefined && (
+              <span className="question-device-icon" aria-hidden="true">
+                <Icon name={kindIcon(deviceKind)} size="xs" />
+              </span>
+            )}
+            {question.deviceName}
+          </span>
         )}
       </div>
       {question.secret && <p className="small question-warning">Only share this if you started this task.</p>}
@@ -69,7 +79,12 @@ export function QuestionCard({
             autoComplete="off"
             spellCheck={false}
           />
-          <button type="submit" className="btn primary" disabled={text.length === 0}>
+          <button
+            type="submit"
+            className="btn primary"
+            disabled={text.length === 0}
+            title={text.length === 0 ? "Type an answer first." : undefined}
+          >
             Send
           </button>
         </form>

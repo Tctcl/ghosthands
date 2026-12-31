@@ -3,7 +3,14 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { basename, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { Ghosthands, type GhosthandsOptions } from "./client.js";
-import type { Macro, MacroRunResult, MacroStep } from "./types.js";
+import type {
+  Macro,
+  MacroDeviceChoice,
+  MacroDeviceSlot,
+  MacroRunResult,
+  MacroStep,
+  RunMacroRequest,
+} from "./types.js";
 
 const DEFAULT_JUNIT_PATH = "ghosthands-junit.xml";
 const DEFAULT_AGENT = "ghosthands-run";
@@ -16,7 +23,14 @@ Needs the app open on this PC and a token from the Agents card (or GHOSTHANDS_TO
 
 Options:
   --macro <name|id>    Run a saved macro. Repeat to run several.
-  --serial <serial>    Device serial for macro runs. Optional with one ready device.
+  --serial <serial>    Phone serial for a macro with one phone slot. Optional with one ready device.
+  --device <slot>=<device>
+                       Choose the device for a macro slot. Repeat for each slot, such as
+                       --device browser=new, --device browser=saved:work or
+                       --device phone=SERIAL1. A macro with one browser slot uses new when
+                       no choice is given.
+  --param <name>=<value>
+                       Fill a {{name}} blank in a macro. Repeat for each blank.
   --junit <path>       Where to write JUnit XML. Default ${DEFAULT_JUNIT_PATH}.
   --token <token>      API token. Defaults to GHOSTHANDS_TOKEN.
   --base-url <url>     App root address. Default http://127.0.0.1:47110.
@@ -31,7 +45,8 @@ Files:
 
 Examples:
   ghosthands-run --macro "Order coffee" --serial SERIAL1 --junit reports/ghosthands.xml
-  ghosthands-run nightly.json tests/login-flow.mjs`;
+  ghosthands-run nightly.json tests/login-flow.mjs
+  ghosthands-run shop.json --device shop=saved:work --param code=1234`;
 
 export class RunnerUsageError extends Error {
   override name = "RunnerUsageError";
@@ -42,6 +57,8 @@ export interface RunnerOptions {
   readonly baseUrl?: string;
   readonly agent: string;
   readonly serial?: string;
+  readonly devices: Readonly<Record<string, string>>;
+  readonly params: Readonly<Record<string, string>>;
   readonly junitPath: string;
   readonly timeoutMs: number;
   readonly macros: readonly string[];
@@ -55,9 +72,19 @@ function optionValue(argv: readonly string[], index: number, name: string): { re
   return { value, next: index + 1 };
 }
 
+function optionAssignment(raw: string, option: string): { readonly name: string; readonly value: string } {
+  const split = raw.indexOf("=");
+  if (split <= 0 || split === raw.length - 1) {
+    throw new RunnerUsageError(`${option} needs <name>=<value>. Run ghosthands-run --help for usage.`);
+  }
+  return { name: raw.slice(0, split), value: raw.slice(split + 1) };
+}
+
 export function parseRunnerArgs(argv: readonly string[]): RunnerOptions {
   const macros: string[] = [];
   const files: string[] = [];
+  const devices: Record<string, string> = {};
+  const params: Record<string, string> = {};
   let token: string | undefined;
   let baseUrl: string | undefined;
   let agent = DEFAULT_AGENT;
@@ -96,6 +123,30 @@ export function parseRunnerArgs(argv: readonly string[]): RunnerOptions {
         index = parsed.next;
         break;
       }
+      case "--device": {
+        const parsed = optionValue(argv, index, arg);
+        const assignment = optionAssignment(parsed.value, arg);
+        if (!/^[a-z0-9][a-z0-9-]{0,30}$/.test(assignment.name)) {
+          throw new RunnerUsageError(
+            `--device needs a slot name such as browser or phone. Run ghosthands-run --help for usage.`,
+          );
+        }
+        devices[assignment.name] = assignment.value;
+        index = parsed.next;
+        break;
+      }
+      case "--param": {
+        const parsed = optionValue(argv, index, arg);
+        const assignment = optionAssignment(parsed.value, arg);
+        if (!/^[A-Za-z0-9_-]+$/.test(assignment.name)) {
+          throw new RunnerUsageError(
+            `--param needs a blank name of letters, digits, underscores or hyphens. Run ghosthands-run --help for usage.`,
+          );
+        }
+        params[assignment.name] = assignment.value;
+        index = parsed.next;
+        break;
+      }
       case "--junit": {
         const parsed = optionValue(argv, index, arg);
         junitPath = parsed.value;
@@ -130,6 +181,8 @@ export function parseRunnerArgs(argv: readonly string[]): RunnerOptions {
     ...(token === undefined ? {} : { token }),
     ...(baseUrl === undefined ? {} : { baseUrl }),
     ...(serial === undefined ? {} : { serial }),
+    devices,
+    params,
     agent,
     junitPath,
     timeoutMs,
@@ -282,13 +335,83 @@ function macroFailure(result: MacroRunResult): string | undefined {
   return `Macro "${result.macroName}" stopped at step ${failed.index} (${failed.kind}): ${failed.error}`;
 }
 
-async function runNamedMacro(client: Ghosthands, name: string, serial: string | undefined): Promise<void> {
-  const result = await client.runMacro({
-    name,
-    ...(serial === undefined ? {} : { serial }),
-  });
+function macroSlots(devices: readonly MacroDeviceSlot[] | undefined): readonly MacroDeviceSlot[] {
+  return devices !== undefined && devices.length > 0 ? devices : [{ id: "phone", kind: "phone" }];
+}
+
+function macroRunBody(
+  name: string,
+  devices: readonly MacroDeviceSlot[] | undefined,
+  options: RunnerOptions,
+  alone: boolean,
+): RunMacroRequest {
+  const slots = macroSlots(devices);
+  const known = new Set(slots.map((slot) => slot.id));
+  // With several macros, a choice may be meant for another one.
+  for (const slot of alone ? Object.keys(options.devices) : []) {
+    if (!known.has(slot)) throw new Error(`Macro "${name}" has no device slot "${slot}".`);
+  }
+  const params = Object.keys(options.params).length === 0 ? {} : { params: options.params };
+  const phones = slots.filter((slot) => slot.kind === "phone");
+  const browsers = slots.filter((slot) => slot.kind === "browser");
+  const only = slots.length === 1 ? slots[0] : undefined;
+  if (only !== undefined && only.kind === "phone" && options.devices[only.id] === undefined) {
+    return {
+      name,
+      ...(options.serial === undefined ? {} : { serial: options.serial }),
+      ...params,
+    };
+  }
+  const choices: MacroDeviceChoice[] = [];
+  const missing: MacroDeviceSlot[] = [];
+  for (const slot of slots) {
+    const chosen = options.devices[slot.id];
+    if (chosen !== undefined) {
+      choices.push({ slot: slot.id, device: chosen });
+    } else if (slot.kind === "browser" && browsers.length === 1) {
+      choices.push({ slot: slot.id, device: "new" });
+    } else if (slot.kind === "phone" && phones.length === 1 && options.serial !== undefined) {
+      choices.push({ slot: slot.id, device: options.serial });
+    } else {
+      missing.push(slot);
+    }
+  }
+  if (missing.length > 0) {
+    const first = missing[0];
+    const list = missing.map((slot) => `${slot.id} (${slot.kind})`).join(", ");
+    const hint = first?.kind === "browser" ? " A browser accepts new or saved:<name>." : "";
+    throw new Error(
+      `Macro "${name}" needs a device for ${list}. Pass --device ${first?.id ?? "slot"}=<device>.${hint}`,
+    );
+  }
+  return { name, devices: choices, ...params };
+}
+
+async function runNamedMacro(
+  client: Ghosthands,
+  name: string,
+  devices: readonly MacroDeviceSlot[] | undefined,
+  options: RunnerOptions,
+  alone: boolean,
+): Promise<void> {
+  const result = await client.runMacro(macroRunBody(name, devices, options, alone));
   const failure = macroFailure(result);
   if (failure !== undefined) throw new Error(failure);
+}
+
+async function runSavedMacro(
+  client: Ghosthands,
+  name: string,
+  options: RunnerOptions,
+  alone: boolean,
+): Promise<void> {
+  const { macros } = await client.listMacros();
+  const wanted = name.trim().toLowerCase();
+  const found =
+    macros.find((macro) => macro.id === name) ??
+    macros.find((macro) => macro.name.trim().toLowerCase() === wanted);
+  if (found === undefined) throw new Error(`Macro "${name}" was not found.`);
+  await runNamedMacro(client, name, found.devices, options, alone);
 }
 
 function isMacroShape(value: unknown): value is Record<string, unknown> & { id: string; name: string } {
@@ -302,11 +425,24 @@ function isMacroShape(value: unknown): value is Record<string, unknown> & { id: 
 }
 
 function macroFromRecord(value: Record<string, unknown> & { id: string; name: string }): Macro {
+  const schemaVersion = typeof value["schemaVersion"] === "number" ? value["schemaVersion"] : 1;
+  const createdBy = typeof value["createdBy"] === "string" ? value["createdBy"] : "user";
+  const about = typeof value["about"] === "string" ? value["about"] : undefined;
+  const changedBy =
+    Array.isArray(value["changedBy"]) && value["changedBy"].every((item) => typeof item === "string")
+      ? (value["changedBy"] as readonly string[])
+      : undefined;
+  const devices: readonly MacroDeviceSlot[] = Array.isArray(value["devices"])
+    ? (value["devices"] as readonly MacroDeviceSlot[])
+    : [{ id: "phone", kind: "phone" }];
   return {
-    schemaVersion: typeof value["schemaVersion"] === "number" ? value["schemaVersion"] : 1,
+    schemaVersion,
     id: value.id,
     name: value.name,
-    createdBy: typeof value["createdBy"] === "string" ? value["createdBy"] : "user",
+    ...(about === undefined ? {} : { about }),
+    createdBy,
+    ...(changedBy === undefined ? {} : { changedBy }),
+    devices,
     steps: value["steps"] as readonly MacroStep[],
   };
 }
@@ -317,7 +453,7 @@ function addImportedMacroJob(
   suite: string,
   label: string,
   record: Record<string, unknown> & { id: string; name: string },
-  serial: string | undefined,
+  options: RunnerOptions,
 ): void {
   const macro = macroFromRecord(record);
   jobs.push({
@@ -325,7 +461,8 @@ function addImportedMacroJob(
     name: label,
     run: async () => {
       const imported = await client.importMacro(macro);
-      await runNamedMacro(client, imported.macro.id, serial);
+      const slots = imported.macro.devices ?? macro.devices;
+      await runNamedMacro(client, imported.macro.id, slots, options, jobs.length === 1);
     },
   });
 }
@@ -336,7 +473,7 @@ function addMacroListJobs(
   suite: string,
   items: readonly unknown[],
   file: string,
-  serial: string | undefined,
+  options: RunnerOptions,
 ): void {
   for (const item of items) {
     if (typeof item === "string") {
@@ -345,10 +482,10 @@ function addMacroListJobs(
       jobs.push({
         suite,
         name: `run macro ${name}`,
-        run: () => runNamedMacro(client, name, serial),
+        run: () => runSavedMacro(client, name, options, jobs.length === 1),
       });
     } else if (isMacroShape(item)) {
-      addImportedMacroJob(jobs, client, suite, `import and run macro ${item.name}`, item, serial);
+      addImportedMacroJob(jobs, client, suite, `import and run macro ${item.name}`, item, options);
     } else {
       throw new RunnerUsageError(`Each entry in ${file} must be a macro name or a macro JSON object.`);
     }
@@ -360,19 +497,19 @@ function addManifestJobs(
   client: Ghosthands,
   parsed: unknown,
   file: string,
-  serial: string | undefined,
+  options: RunnerOptions,
 ): void {
   const suite = basename(file);
   if (Array.isArray(parsed)) {
-    addMacroListJobs(jobs, client, suite, parsed, file, serial);
+    addMacroListJobs(jobs, client, suite, parsed, file, options);
     return;
   }
   if (isRecord(parsed) && Array.isArray(parsed["macros"])) {
-    addMacroListJobs(jobs, client, suite, parsed["macros"], file, serial);
+    addMacroListJobs(jobs, client, suite, parsed["macros"], file, options);
     return;
   }
   if (isMacroShape(parsed)) {
-    addImportedMacroJob(jobs, client, suite, `import and run macro ${parsed.name}`, parsed, serial);
+    addImportedMacroJob(jobs, client, suite, `import and run macro ${parsed.name}`, parsed, options);
     return;
   }
   throw new RunnerUsageError(
@@ -440,7 +577,7 @@ export async function runRunner(argv: readonly string[], deps: RunnerDeps = {}):
       jobs.push({
         suite: "macros",
         name: `run macro ${macro}`,
-        run: () => runNamedMacro(client, macro, options.serial),
+        run: () => runSavedMacro(client, macro, options, jobs.length === 1),
       });
     }
     for (const file of options.files) {
@@ -463,7 +600,7 @@ export async function runRunner(argv: readonly string[], deps: RunnerDeps = {}):
         } catch {
           throw new RunnerUsageError(`Could not read ${file} as JSON. Check the file and try again.`);
         }
-        addManifestJobs(jobs, client, parsed, file, options.serial);
+        addManifestJobs(jobs, client, parsed, file, options);
       } else {
         throw new RunnerUsageError(`Don't know how to run ${file}. Use a .json macro list or a .js/.mjs/.ts SDK test file.`);
       }

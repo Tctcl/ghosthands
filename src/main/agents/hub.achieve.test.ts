@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { AgentsEvent } from "../../shared/agents.js";
+import { checkRecording, type Recording } from "../../shared/flows/recording.js";
 import type { ScreenInput } from "../../shared/screen.js";
 import type { AdbRunner } from "../adb.js";
 import type { GameProfileFiles } from "../games/store.js";
@@ -100,7 +101,7 @@ function filesFor(files: Map<string, string>): GameProfileFiles {
   };
 }
 
-function setup(options: { xml?: string; open?: string } = {}) {
+function setup(options: { xml?: string; open?: string; recordRuns?: () => ((recording: Recording) => void) | undefined } = {}) {
   const events: AgentsEvent[] = [];
   const inputs: ScreenInput[] = [];
   const startedApps: Array<{ readonly serial: string; readonly name: string }> = [];
@@ -164,6 +165,7 @@ function setup(options: { xml?: string; open?: string } = {}) {
     },
     now: () => new Date(time),
     ways,
+    recordRuns: options.recordRuns,
   });
   const agent = hub.openSession(createSession("session-1"), "claude-code");
   const touchDowns = (): ScreenInput[] =>
@@ -796,5 +798,89 @@ describe("achieve without a model", () => {
     expect(fixture.ways.list()).toHaveLength(1);
     expect(fixture.hub.forgetMap(APP)).toBe(true);
     expect(fixture.ways.list()).toEqual([]);
+  });
+});
+
+describe("recording a repeated way", () => {
+  function recorded(xml?: string) {
+    const runs: Recording[] = [];
+    const fixture = setup({ ...(xml === undefined ? {} : { xml }), recordRuns: () => (run) => void runs.push(run) });
+    return { runs, fixture };
+  }
+
+  it("records what was read and done, and only for a way that is repeated", async () => {
+    const { runs, fixture } = recorded();
+    await learnOpenDisplay(fixture);
+    expect(runs).toEqual([]);
+    fixture.reader.xml = HOME;
+    await fixture.hub.achieve(fixture.agent, "SERIAL1", OPEN_GOAL);
+    expect(runs).toHaveLength(1);
+    const run = runs[0];
+    expect(checkRecording(run)).toMatchObject({ ok: true });
+    expect(run?.result).toMatchObject({ state: "done", steps: 1 });
+    expect(run?.device).toEqual({ name: "Pixel_8", ...SIZE });
+    expect(run?.events.map((event) => [event.round, event.piece, event.status])).toEqual([
+      [1, "read_screen", "ok"],
+      [1, "check_done", "no"],
+      [1, "act", "ok"],
+      [2, "read_screen", "ok"],
+      [2, "check_done", "yes"],
+    ]);
+    expect(run?.events[2]?.data).toEqual({ kind: "tap", text: "Tap Open display", x: 500, y: 550 });
+  });
+
+  it("does the same with recording off, and when saving fails", async () => {
+    for (const recordRuns of [() => undefined, () => () => { throw new Error("disk full"); }]) {
+      const fixture = setup({ recordRuns });
+      await learnOpenDisplay(fixture);
+      fixture.reader.xml = HOME;
+      expect(await fixture.hub.achieve(fixture.agent, "SERIAL1", OPEN_GOAL)).toMatchObject({ state: "done", steps: 1 });
+    }
+  });
+
+  it("never holds typed values, drafts or passwords", async () => {
+    const { runs, fixture } = recorded(fieldScreen());
+    fixture.setInputHook((input) => {
+      if (input.kind === "text") fixture.reader.xml = NOTE_READY;
+    });
+    const goal = { goal: "write hunter22 as a note", doneWhen: { text: "Note ready" }, values: { note: "hunter22" } };
+    await fixture.hub.achieve(fixture.agent, "SERIAL1", goal);
+    await fixture.hub.typeText(fixture.agent, "SERIAL1", "hunter22");
+    await fixture.hub.achieve(fixture.agent, "SERIAL1", goal);
+    fixture.setInputHook((input) => {
+      if (input.kind === "text") fixture.reader.xml = screen(textNode("Note ready", "ready", 300), textNode("Saved: HUNTER22", "saved", 700));
+    });
+    fixture.reader.xml = screen(
+      textNode("Write note", "title", 300),
+      el({ id: "note_field", cls: "EditText", focused: true, text: "Dear Ada", bounds: [100, 500, 900, 600] }),
+      textNode(`Preview: ${"long ".repeat(60)}Dear   Ada`, "preview", 700),
+      el({ id: "password_field", cls: "EditText", password: true, text: "s3cret", bounds: [100, 800, 900, 900] }),
+    );
+    expect(await fixture.hub.achieve(fixture.agent, "SERIAL1", goal)).toMatchObject({ state: "done" });
+    const text = JSON.stringify(runs);
+    expect(runs).toHaveLength(1);
+    expect(text).toContain("Write note");
+    expect(text).toContain('Type the value \\"note\\"');
+    for (const secret of [/hunter22/i, /Dear/, /s3cret/]) expect(text).not.toMatch(secret);
+  });
+
+  it("records why a way got stuck, was handed back or was paused", async () => {
+    const { runs, fixture } = recorded();
+    await learnOpenDisplay(fixture);
+    fixture.reader.xml = HOME;
+    let paused = false;
+    fixture.setInputHook((input) => {
+      if (paused || input.kind !== "touch" || input.action !== "down") return;
+      paused = true;
+      fixture.hub.setPaused(true);
+    });
+    await expect(fixture.hub.achieve(fixture.agent, "SERIAL1", OPEN_GOAL)).rejects.toThrow(/paused/);
+    expect(runs[0]?.result.state).toBe("cancelled");
+    fixture.hub.setPaused(false);
+    fixture.reader.xml = screen(textNode("Another page", "title", 300), button("Other", "other"));
+    expect(await fixture.hub.achieve(fixture.agent, "SERIAL1", OPEN_GOAL)).toMatchObject({ state: "stuck" });
+    expect(runs[1]?.result.state).toBe("stuck");
+    expect(runs[1]?.events.at(-1)).toMatchObject({ piece: "hand_back", status: "stuck" });
+    for (const run of runs) expect(checkRecording(run)).toMatchObject({ ok: true });
   });
 });

@@ -19,6 +19,8 @@ export interface AcpChatState {
   readonly session: AcpSessionSnapshot | undefined;
   readonly message: string;
   readonly thought: string;
+  /** True when something happened since the last thought chunk, so the next one starts on a new line. */
+  readonly thoughtBreak: boolean;
   readonly permissions: readonly AcpPermissionRequest[];
 }
 
@@ -27,8 +29,15 @@ export const INITIAL_ACP_CHAT_STATE: AcpChatState = {
   session: undefined,
   message: "",
   thought: "",
+  thoughtBreak: false,
   permissions: [],
 };
+
+function appendThought(current: string, breakBefore: boolean, text: string): string {
+  if (current === "" || !breakBefore) return current + text;
+  if (current.endsWith("\n") || text.startsWith("\n")) return current + text;
+  return `${current}\n${text}`;
+}
 
 function pastTurn(state: AcpChatState): AcpChatTurn | undefined {
   const { session } = state;
@@ -62,6 +71,7 @@ export function applyAcpEvent(state: AcpChatState, event: AcpEvent): AcpChatStat
         session,
         message: newSession || newTurn ? "" : state.message,
         thought: newSession || newTurn ? "" : state.thought,
+        thoughtBreak: newSession || newTurn ? false : state.thought !== "",
         permissions: ended
           ? state.permissions.filter((request) => request.sessionId !== session.sessionId)
           : state.permissions,
@@ -69,10 +79,18 @@ export function applyAcpEvent(state: AcpChatState, event: AcpEvent): AcpChatStat
     }
     case "message":
       if (state.session?.sessionId !== event.sessionId || state.session.turn !== event.turn) return state;
-      return { ...state, message: state.message + event.text };
+      return {
+        ...state,
+        message: state.message + event.text,
+        thoughtBreak: state.thought !== "" ? true : state.thoughtBreak,
+      };
     case "thought":
       if (state.session?.sessionId !== event.sessionId || state.session.turn !== event.turn) return state;
-      return { ...state, thought: state.thought + event.text };
+      return {
+        ...state,
+        thought: appendThought(state.thought, state.thoughtBreak, event.text),
+        thoughtBreak: false,
+      };
     case "permission":
       if (state.permissions.some((request) => request.requestId === event.request.requestId)) return state;
       return { ...state, permissions: [...state.permissions, event.request] };

@@ -1,3 +1,4 @@
+import { platformLabel } from "../AdbSetup";
 import { Icon } from "../Icons";
 import {
   useCallback,
@@ -19,7 +20,8 @@ import {
   type QrPairResult,
   type UsbDetectResult,
 } from "../../../shared/connect.js";
-import { connectionKind, displayName, isReady, type Device } from "../../../shared/devices.js";
+import { connectionKind, displayName, isReady } from "../../../shared/devices.js";
+import { connectedPhoneNotice } from "../onboarding/setupDetection";
 import { findWifiServiceForSerial, type WifiDevice } from "../../../shared/wifi.js";
 import { generateQrCredentials } from "./credentials.js";
 import { encodeQr, qrSvgPath } from "./qr.js";
@@ -308,6 +310,7 @@ export function ConnectWizard({
   }, [onClose, embedded]);
 
   const devices = devicesResult?.ok === true ? devicesResult.devices : [];
+  const readyNotice = connectedPhoneNotice(devices);
   const platform =
     adbInfo?.platform ?? (/Windows/i.test(navigator.userAgent) ? "win32" : /Mac/i.test(navigator.userAgent) ? "darwin" : "linux");
   const usbAdbDevices = devices.filter((device) => connectionKind(device) === "usb");
@@ -319,7 +322,6 @@ export function ConnectWizard({
       : usbAdbDevices.length > 0
         ? "offline"
         : "none";
-  const wiredDevice: Device | undefined = usbAdbDevices.find(isReady) ?? usbAdbDevices[0];
   const guide = brandGuide(brand);
   const currentIndex = WIRED_STATES.findIndex((state) => state.id === wiredState);
 
@@ -330,8 +332,8 @@ export function ConnectWizard({
     wiredMessage = "Look at the phone and tap Allow USB debugging. Choose Always allow from this computer. This panel moves on by itself.";
   } else if (wiredState === "offline") {
     wiredMessage = "The phone is listed but isn't answering. Re-plug the USB cable, turn USB debugging off and on, and try another USB port.";
-  } else if (wiredState === "ready") {
-    wiredMessage = `Ready. ${wiredDevice === undefined ? "The phone" : displayName(wiredDevice)} is connected. Close this window and open its screen in Ghosthands.`;
+  } else if (readyNotice !== undefined) {
+    wiredMessage = "Plug in another phone to add it.";
   } else if (usbDevices.length > 0) {
     wiredMessage = "The phone is plugged in. Unlock it and finish the steps on the phone; this panel moves on by itself when adb sees it.";
   } else {
@@ -512,25 +514,39 @@ export function ConnectWizard({
         className={embedded ? "connect-wizard connect-embedded" : "connect-wizard"}
         role={embedded ? "region" : "dialog"}
         aria-modal={embedded ? undefined : true}
-        aria-labelledby="connect-title"
+        aria-labelledby={embedded ? undefined : "connect-title"}
         aria-describedby="connect-desc"
         tabIndex={embedded ? undefined : -1}
       >
-        <header className="connect-head">
-          <div>
-            <h2 id="connect-title" className="heading">
-              Connect a phone
-            </h2>
-            <p id="connect-desc" className="small muted">
-              Add a phone with a cable, or pair one over Wi-Fi.
-            </p>
-          </div>
-          {!embedded && (
+        {embedded ? (
+          <p id="connect-desc" className="small muted">
+            Add a phone with a cable, or pair one over Wi-Fi.
+          </p>
+        ) : (
+          <header className="connect-head">
+            <div>
+              <h2 id="connect-title" className="heading">
+                Connect a phone
+              </h2>
+              <p id="connect-desc" className="small muted">
+                Add a phone with a cable, or pair one over Wi-Fi.
+              </p>
+            </div>
             <button type="button" className="icon-btn" onClick={onClose} aria-label="Close" title="Close">
               <Icon name="x" />
             </button>
-          )}
-        </header>
+          </header>
+        )}
+
+        {readyNotice !== undefined && (
+          <div className="connect-ready" role="status">
+            <span className="dot ready" aria-hidden="true" />
+            <div>
+              <strong>{readyNotice.sentence}</strong>
+              <p className="small muted">{readyNotice.detail}</p>
+            </div>
+          </div>
+        )}
 
         <div className="connect-tabs" role="tablist" aria-label="Connection type">
           {TABS.map((id) => (
@@ -627,7 +643,7 @@ export function ConnectWizard({
                         <span className="connect-state-mark">
                           {index < currentIndex ? <CheckMark /> : index + 1}
                         </span>
-                        {state.label}
+                        {state.id === "none" && readyNotice !== undefined ? "No USB phone" : state.label}
                       </li>
                     ))}
                   </ol>
@@ -705,6 +721,7 @@ export function ConnectWizard({
                       className="button compact"
                       onClick={newQrCode}
                       disabled={qrStatus.kind === "pairing"}
+                      title={qrStatus.kind === "pairing" ? "Wait for the pairing to finish." : undefined}
                     >
                       New code
                     </button>
@@ -728,7 +745,7 @@ export function ConnectWizard({
                               ? "Paired and connected"
                               : "Pairing problem"}
                       </strong>
-                      <span className="small muted connect-watch-sub">adb mdns services · _adb-tls-pairing._tcp</span>
+                      <span className="small muted connect-watch-sub">On this network only</span>
                     </div>
                   </div>
                   <p className={qrStatus.kind === "error" ? "small error-text" : "small"}>{qrStatus.text}</p>
@@ -842,6 +859,13 @@ export function ConnectWizard({
                     type="button"
                     className="button compact primary connect-block"
                     disabled={switchTarget === undefined || switchBusy}
+                    title={
+                      switchTarget === undefined
+                        ? "Plug in a phone with USB debugging allowed first."
+                        : switchBusy
+                          ? "Switching the phone to Wi-Fi."
+                          : undefined
+                    }
                     onClick={() => void switchWifi()}
                   >
                     {switchBusy
@@ -937,7 +961,7 @@ export function ConnectWizard({
                       <dt>adb path</dt>
                       <dd className="code">{adbInfo?.adbPath ?? "Checking..."}</dd>
                       <dt>Platform</dt>
-                      <dd className="code">{platform}</dd>
+                      <dd className="code">{platformLabel(platform)}</dd>
                       {adbInfo?.version !== undefined && (
                         <>
                           <dt>Version</dt>

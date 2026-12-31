@@ -84,9 +84,11 @@ die Einrichtung stehen unter [Agent verbinden](../agents/).
   und Aktionsprotokoll. Die TypeScript- und Python-SDKs liegen in `packages/` und sind noch nicht veröffentlicht. Das
   TypeScript-Paket bringt `ghosthands-run` mit, einen Testläufer für gespeicherte Makros und SDK-Testdateien, der
   JUnit-XML für CI schreibt.
-- Makros: Schritte aufzeichnen, bearbeiten und abspielen, mit MCP-Tools und Script-API-Endpunkten für Agenten und
-  Skripte, dazu Wiederholungen, Zeitlimits pro Schritt, `wait_for_element`- und `assert`-Schritte, JSON-Export und
-  -Import sowie tägliche oder Intervall-Zeitpläne auf gewählten Geräten, solange die App offen ist.
+- Makros: Schritte auf Handys, in Browsern und in Programmen aus der **Macros**-Seitenleiste aufzeichnen, bearbeiten
+  und starten, auch über mehrere Geräte in einem Makro, mit JSON-Export und -Import sowie täglichen oder
+  Intervall-Zeitplänen, solange die App offen ist. MCP-Tools und Script-API-Endpunkte dienen Agenten und Skripten.
+  Siehe [Makros](../macros/). Browser wurden am 2026-12-30 von Hand in der echten App ausprobiert; Programme und Handys mit
+  den neuen Makros wurden noch nicht von Hand ausprobiert.
 - Die Arbeitsfläche: Bildschirme, zusätzliche Bildschirme und Kameras mehrerer Handys nebeneinander, gespeichert als
   Räume. Der Kamera-Kern (Live-Vorschau, Nur-Ton-Modus, Gerätenamen, Optionen für Abtastrate, Kanäle und Puffer,
   virtuelle Linux-Kamera, VB-Cable-/PipeWire-Audio) ist gebaut, aber noch nicht auf echten Geräten getestet. Die

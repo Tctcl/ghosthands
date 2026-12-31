@@ -79,7 +79,7 @@
 }
 
 .dw-device-status {
-  font-size: 10.5px;
+  font-size: 11px;
   line-height: 1.35;
   color: var(--muted);
   overflow-wrap: anywhere;
@@ -145,7 +145,7 @@
   background: color-mix(in srgb, var(--lantern) 16%, var(--ground));
   color: var(--lantern);
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 11px;
   line-height: 1;
 }
 
@@ -154,7 +154,7 @@
   padding: var(--space-3) var(--space-1) 0;
   border-top: 1px solid var(--line-soft);
   color: var(--muted);
-  font-size: 10.5px;
+  font-size: 11px;
   line-height: 1.45;
 }
 
@@ -247,7 +247,7 @@
 
 .dw-label {
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 11px;
   line-height: 16px;
   font-weight: 500;
   letter-spacing: 0.07em;
@@ -384,7 +384,7 @@
   background: var(--ground);
   color: var(--muted);
   font-family: var(--font-mono);
-  font-size: 9.5px;
+  font-size: 11px;
   font-weight: 500;
   line-height: 1.3;
   white-space: nowrap;
@@ -548,7 +548,7 @@
 
 .dw-check-status {
   font-family: var(--font-mono);
-  font-size: 9px;
+  font-size: 11px;
   font-weight: 500;
   letter-spacing: 0.05em;
   text-transform: uppercase;
@@ -688,7 +688,7 @@
 .dw-folder-path {
   color: var(--muted);
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 11px;
   overflow-wrap: anywhere;
 }
 
@@ -762,7 +762,7 @@
   flex: none;
   color: var(--muted);
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 11px;
 }
 
 .dw-dir-button {
@@ -1029,7 +1029,7 @@
   background: color-mix(in srgb, var(--live) 14%, var(--ground));
   color: var(--live);
   font-family: var(--font-mono);
-  font-size: 9.5px;
+  font-size: 11px;
   font-weight: 500;
   white-space: nowrap;
 }
@@ -1338,7 +1338,7 @@
   color: var(--ink);
 }
 .fb-sort {
-  font-size: 8px;
+  font-size: 11px;
   line-height: 1;
 }
 .fb-row:hover {

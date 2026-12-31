@@ -1,9 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 import type { AgentsEvent, PermissionAnswer } from "../../shared/agents.js";
 import type { CameraModeInfo, CameraModeState, CameraSettings } from "../../shared/camera.js";
+import { DEFAULT_PRO_SETTINGS, lensSchema, proSettingsSchema, type Lens } from "../../shared/pro-camera.js";
 import type { ScreenInput } from "../../shared/screen.js";
 import type { AdbRunner } from "../adb.js";
-import { AgentHub, AsyncMutex, isAsleepFromPowerDump, parseWakefulness, describeMoves, summarize, type CameraControl, type ScreenControl } from "./hub.js";
+import { MacroTrail } from "../macros/trail.js";
+import { AgentHub, AsyncMutex, isAsleepFromPowerDump, parseWakefulness, describeMoves, summarize, type CameraControl, type HubDeps, type ScreenControl } from "./hub.js";
 import { createSession } from "./identity.js";
 import { PermissionStore } from "./permission-store.js";
 
@@ -25,6 +27,9 @@ function setup(
     apkStat?: (path: string) => { readonly isFile: boolean; readonly size: number } | undefined;
     clipboard?: string;
     camera?: CameraControl;
+    reader?: HubDeps["reader"];
+    advanceTimeOnSleep?: boolean;
+    androidDisplayId?: (serial: string, display: string) => number | undefined;
   } = {},
 ) {
   const events: AgentsEvent[] = [];
@@ -36,10 +41,12 @@ function setup(
   let running = options.running ?? true;
   let power = options.power ?? AWAKE;
   let clipboardText = options.clipboard ?? "phone clipboard";
+  let devices = options.devices ?? DEVICES;
   let time = Date.parse("2026-01-01T00:00:00Z");
   const screens: ScreenControl = {
     isRunning: () => running,
     ...(options.shown === undefined ? {} : { isShown: options.shown }),
+    ...(options.androidDisplayId === undefined ? {} : { androidDisplayId: options.androidDisplayId }),
     size: () => (running ? { width: 1080, height: 2400 } : undefined),
     waitRunning: async () => {
       running = true;
@@ -57,7 +64,7 @@ function setup(
     },
   };
   const runAdb = vi.fn<AdbRunner>(async (args) => {
-    if (args[0] === "devices") return Buffer.from(options.devices ?? DEVICES);
+    if (args[0] === "devices") return Buffer.from(devices);
     if (args.includes("power")) {
       if (options.power !== undefined) return Buffer.from(power);
       if (options.adb) return Buffer.from(options.adb(args) ?? "");
@@ -83,11 +90,13 @@ function setup(
     screenshotMaxSide: 1280,
     sleep: async (ms) => {
       sleeps.push(ms);
+      if (options.advanceTimeOnSleep === true) time += ms;
     },
     now: () => new Date(time),
     ...(options.permissionStore === undefined ? {} : { permissionStore: options.permissionStore }),
     ...(options.apkStat === undefined ? {} : { apkStat: options.apkStat }),
     ...(options.camera === undefined ? {} : { camera: options.camera }),
+    ...(options.reader === undefined ? {} : { reader: options.reader }),
   });
   const agent = hub.openSession(createSession("session-1"), "claude-code");
   const powerChecks = () => runAdb.mock.calls.filter((call) => call[0].includes("power")).length;
@@ -107,6 +116,9 @@ function setup(
     powerChecks,
     setPower: (value: string) => {
       power = value;
+    },
+    setDevices: (value: string) => {
+      devices = value;
     },
     advanceTime: (ms: number) => {
       time += ms;
@@ -166,6 +178,7 @@ describe("summarize", () => {
     expect(summarize("clear_text", {})).toBe("cleared the focused field");
     expect(summarize("screen_state", {})).toBe("read the screen state");
     expect(summarize("tap_element", { index: 2 })).toBe("tapped element 2");
+    expect(summarize("phone_act", { actions: 3 })).toBe("did 3 actions in one call");
     expect(summarize("scroll", { direction: "down", amount: "page" })).toBe("scrolled down a page");
     expect(summarize("scroll", { direction: "up", amount: "small" })).toBe("scrolled up a little");
     expect(summarize("open_uri", { uri: "https://example.com" })).toBe("opened https://example.com");
@@ -241,6 +254,9 @@ describe("AgentHub sessions", () => {
     hub.setNickname(agent, "navigator");
     await hub.tap(agent, undefined, { x: 288, y: 640 });
     expect(events.some((e) => e.kind === "permission" && e.prompt.agentName === "navigator")).toBe(true);
+    // Every window that shows the question has to hear that it is answered.
+    const asked = events.flatMap((e) => (e.kind === "permission" ? [e.prompt.id] : []));
+    expect(events.flatMap((e) => (e.kind === "permissionDone" ? [e.id] : []))).toEqual(asked);
     expect(events.some((e) => e.kind === "action" && e.action.agentName === "navigator")).toBe(true);
     expect(JSON.parse(log[0] ?? "{}")).toMatchObject({ agentName: "navigator" });
   });
@@ -476,6 +492,27 @@ describe("AgentHub", () => {
     });
   });
 
+  it("never types on the phone without a serial right after a browser or program", async () => {
+    const { hub, agent } = setup();
+    hub.noteBrowser(agent, "browser-1", "Type 5 characters", true);
+    await expect(hub.typeText(agent, undefined, "hello")).rejects.toThrow(/Nothing was sent.*browser-1 last.*pass serial SERIAL1.*browser_act/);
+    hub.noteDesktop(agent, "app-1", "Click", true);
+    await expect(hub.tap(agent, undefined, { x: 1, y: 1 })).rejects.toThrow(/app-1 last.*desktop_act/);
+    await hub.tap(agent, "SERIAL1", { x: 1, y: 1 });
+    await expect(hub.tap(agent, undefined, { x: 1, y: 1 })).resolves.toBeDefined();
+  });
+
+  it("keeps the website or program in each activity entry it was made on", () => {
+    const { hub, agent, events } = setup();
+    hub.noteBrowser(agent, "browser-1", "goto https://bing.com/search", true, "bing.com");
+    hub.noteDesktop(agent, "app-1", "Click button Save", true, "notepad");
+    const entries = events.filter((event) => event.kind === "activity").map((event) => event.entry);
+    expect(entries).toMatchObject([
+      { serial: "browser-1", deviceName: "bing.com" },
+      { deviceName: "notepad", tool: "desktop_act" },
+    ]);
+  });
+
   it("asks for a serial when several devices are ready", async () => {
     const { hub, agent } = setup({ devices: `${DEVICES}SERIAL2  device model:Pixel_9\n` });
     await expect(hub.tap(agent, undefined, { x: 1, y: 1 })).rejects.toThrow(/Several devices.*Pass a serial/);
@@ -643,6 +680,224 @@ describe("AgentHub", () => {
     await hub.tapElement(agent, undefined, 2);
   });
 
+  it("looks again while an app that is opening shows nothing yet, but not for long", async () => {
+    let looks = 0;
+    let emptyLooks = 3;
+    const empty = '<?xml version="1.0"?><hierarchy rotation="0"><node index="0" text="" resource-id="" class="android.widget.FrameLayout" package="com.example" content-desc="" clickable="false" enabled="true" focused="false" scrollable="false" bounds="[0,0][1080,2400]" /></hierarchy>';
+    const { hub, agent, sleeps } = setup({
+      advanceTimeOnSleep: true,
+      adb: (args) => {
+        if (!args.includes("uiautomator")) return undefined;
+        looks += 1;
+        return looks <= emptyLooks ? empty : ONE_BUTTON_DUMP;
+      },
+    });
+    const device = { serial: "SERIAL1", state: "device" } as const;
+    expect(await hub.settleUiTree(agent, device)).toContain("1 ");
+    expect(looks).toBe(4);
+    looks = 0;
+    emptyLooks = 100;
+    sleeps.length = 0;
+    expect(await hub.settleUiTree(agent, device)).toContain("No elements found");
+    expect(sleeps.reduce((sum, ms) => sum + ms, 0)).toBeLessThanOrEqual(2_900);
+  });
+
+  it("says that the screen is off instead of guessing why nothing was found", async () => {
+    const { hub, agent } = setup({
+      adb: (args) => {
+        if (args.includes("power")) return "mWakefulness=Dozing";
+        return args.includes("uiautomator") ? '<?xml version="1.0"?><hierarchy rotation="0"><node index="0" text="" resource-id="" class="android.widget.FrameLayout" package="com.example" content-desc="" clickable="false" enabled="true" focused="false" scrollable="false" bounds="[0,0][1080,2400]" /></hierarchy>' : undefined;
+      },
+    });
+    const { text, elements } = await hub.uiTree(agent, undefined);
+    expect(text).toContain("screen is off");
+    expect(elements).toEqual([]);
+  });
+
+  it("waits for the fast reader page and keeps element numbers valid", async () => {
+    let xml = ONE_BUTTON_DUMP;
+    let reads = 0;
+    const reader: NonNullable<HubDeps["reader"]> = {
+      read: async () => {
+        reads += 1;
+        return { xml, size: { width: 1080, height: 2400 }, events: 1 };
+      },
+      stop: async () => undefined,
+      running: () => true,
+    };
+    const { hub, agent, sleeps, inputs, runAdb } = setup({ reader, advanceTimeOnSleep: true });
+    await hub.uiTree(agent, undefined);
+    const device = await hub.tap(agent, undefined, { x: 288, y: 640 });
+    xml = ONE_BUTTON_DUMP.replace(
+      "</node></hierarchy>",
+      '<node index="1" text="Help" resource-id="" class="android.widget.Button" package="com.example" content-desc="" clickable="true" enabled="true" focused="false" scrollable="false" bounds="[100,1500][980,1700]" /></node></hierarchy>',
+    );
+    sleeps.length = 0;
+    reads = 0;
+    const text = await hub.settleUiTree(agent, device);
+    expect(text).toContain('2 "Help"');
+    expect(sleeps).toEqual([40]);
+    expect(reads).toBe(2);
+    expect(runAdb.mock.calls.some(([args]) => args.includes("uiautomator"))).toBe(false);
+    inputs.length = 0;
+    await hub.tapElement(agent, undefined, 2);
+    expect(inputs).toEqual([
+      { kind: "touch", action: "down", x: 540, y: 1599, pointerId: 1 },
+      { kind: "touch", action: "up", x: 540, y: 1599, pointerId: 1 },
+    ]);
+  });
+
+  it("falls back to the 400 ms read when the fast reader fails in the middle", async () => {
+    let xml = ONE_BUTTON_DUMP;
+    let reads = 0;
+    let failOnCall: number | undefined;
+    const reader: NonNullable<HubDeps["reader"]> = {
+      read: async () => {
+        reads += 1;
+        if (failOnCall !== undefined && reads >= failOnCall) return undefined;
+        return { xml, size: { width: 1080, height: 2400 }, events: 1 };
+      },
+      stop: async () => undefined,
+      running: () => true,
+    };
+    const { hub, agent, sleeps } = setup({
+      reader,
+      adb: (args) => (args.includes("uiautomator") ? xml : undefined),
+      advanceTimeOnSleep: true,
+    });
+    await hub.uiTree(agent, undefined);
+    const device = await hub.tap(agent, undefined, { x: 288, y: 640 });
+    xml = ONE_BUTTON_DUMP.replace(
+      "</node></hierarchy>",
+      '<node index="1" text="Help" resource-id="" class="android.widget.Button" package="com.example" content-desc="" clickable="true" enabled="true" focused="false" scrollable="false" bounds="[100,1500][980,1700]" /></node></hierarchy>',
+    );
+    sleeps.length = 0;
+    failOnCall = reads + 2;
+    const text = await hub.settleUiTree(agent, device);
+    expect(sleeps).toEqual([40, 400]);
+    expect(text).toContain('2 "Help"');
+    await hub.tapElement(agent, undefined, 2);
+  });
+
+  it("stops a fast settle when the agents are paused while waiting", async () => {
+    let xml = ONE_BUTTON_DUMP;
+    let reads = 0;
+    let armed = false;
+    let pausedHub: AgentHub | undefined;
+    const reader: NonNullable<HubDeps["reader"]> = {
+      read: async () => {
+        reads += 1;
+        if (armed && reads === 2) pausedHub?.setPaused(true);
+        return { xml, size: { width: 1080, height: 2400 }, events: 1 };
+      },
+      stop: async () => undefined,
+      running: () => true,
+    };
+    const fixture = setup({ reader, advanceTimeOnSleep: true });
+    pausedHub = fixture.hub;
+    await fixture.hub.uiTree(fixture.agent, undefined);
+    const device = await fixture.hub.tap(fixture.agent, undefined, { x: 288, y: 640 });
+    xml = ONE_BUTTON_DUMP.replace(
+      "</node></hierarchy>",
+      '<node index="1" text="Help" resource-id="" class="android.widget.Button" package="com.example" content-desc="" clickable="true" enabled="true" focused="false" scrollable="false" bounds="[100,1500][980,1700]" /></node></hierarchy>',
+    );
+    reads = 0;
+    armed = true;
+    await expect(fixture.hub.settleUiTree(fixture.agent, device)).rejects.toThrow(/paused all agents/);
+  });
+
+  it("does not return the page the user opened by hand when the remembered tree is old", async () => {
+    let xml = ONE_BUTTON_DUMP;
+    const reader: NonNullable<HubDeps["reader"]> = {
+      read: async () => {
+        return { xml, size: { width: 1080, height: 2400 }, events: 1 };
+      },
+      stop: async () => undefined,
+      running: () => true,
+    };
+    const { hub, agent, sleeps, advanceTime } = setup({ reader, advanceTimeOnSleep: true });
+    const tree = await hub.uiTree(agent, undefined);
+    advanceTime(2_100);
+    xml = ONE_BUTTON_DUMP.replace(
+      "</node></hierarchy>",
+      '<node index="1" text="Help" resource-id="" class="android.widget.Button" package="com.example" content-desc="" clickable="true" enabled="true" focused="false" scrollable="false" bounds="[100,1500][980,1700]" /></node></hierarchy>',
+    );
+    sleeps.length = 0;
+    const text = await hub.settleUiTree(agent, tree.device);
+    expect(text).toContain('2 "Help"');
+    expect(sleeps).toEqual(Array.from({ length: 30 }, () => 40));
+  });
+
+  it("waits at least 400 ms when no tree was remembered before", async () => {
+    let xml = ONE_BUTTON_DUMP;
+    const reader: NonNullable<HubDeps["reader"]> = {
+      read: async () => {
+        return { xml, size: { width: 1080, height: 2400 }, events: 1 };
+      },
+      stop: async () => undefined,
+      running: () => true,
+    };
+    const { hub, agent, sleeps } = setup({ reader, advanceTimeOnSleep: true });
+    xml = ONE_BUTTON_DUMP.replace(
+      "</node></hierarchy>",
+      '<node index="1" text="Help" resource-id="" class="android.widget.Button" package="com.example" content-desc="" clickable="true" enabled="true" focused="false" scrollable="false" bounds="[100,1500][980,1700]" /></node></hierarchy>',
+    );
+    sleeps.length = 0;
+    const text = await hub.settleUiTree(agent, { serial: "SERIAL1", state: "device" });
+    expect(text).toContain('2 "Help"');
+    expect(sleeps).toEqual(Array.from({ length: 10 }, () => 40));
+  });
+
+  it("forgets remembered trees when a device disconnects", async () => {
+    let xml = ONE_BUTTON_DUMP;
+    const reader: NonNullable<HubDeps["reader"]> = {
+      read: async () => {
+        return { xml, size: { width: 1080, height: 2400 }, events: 1 };
+      },
+      stop: async () => undefined,
+      running: () => true,
+    };
+    const { hub, agent, sleeps, setDevices } = setup({ reader, advanceTimeOnSleep: true });
+    const tree = await hub.uiTree(agent, undefined);
+    setDevices("List of devices attached\n");
+    await hub.listDevices();
+    setDevices(DEVICES);
+    xml = ONE_BUTTON_DUMP.replace(
+      "</node></hierarchy>",
+      '<node index="1" text="Help" resource-id="" class="android.widget.Button" package="com.example" content-desc="" clickable="true" enabled="true" focused="false" scrollable="false" bounds="[100,1500][980,1700]" /></node></hierarchy>',
+    );
+    sleeps.length = 0;
+    const text = await hub.settleUiTree(agent, tree.device);
+    expect(text).toContain('2 "Help"');
+    expect(sleeps).toEqual(Array.from({ length: 10 }, () => 40));
+  });
+
+  it("forgets a remembered tree when an extra screen closes", async () => {
+    let xml = ONE_BUTTON_DUMP;
+    const reader: NonNullable<HubDeps["reader"]> = {
+      read: async () => {
+        return { xml, size: { width: 1080, height: 2400 }, events: 1 };
+      },
+      stop: async () => undefined,
+      running: () => true,
+    };
+    const { hub, agent, sleeps } = setup({
+      reader,
+      advanceTimeOnSleep: true,
+      androidDisplayId: (_serial, display) => (display === "virtual-1" ? 2 : undefined),
+    });
+    const tree = await hub.uiTree(agent, undefined, "virtual-1");
+    await hub.stopScreen(agent, "SERIAL1", "virtual-1");
+    xml = ONE_BUTTON_DUMP.replace(
+      "</node></hierarchy>",
+      '<node index="1" text="Help" resource-id="" class="android.widget.Button" package="com.example" content-desc="" clickable="true" enabled="true" focused="false" scrollable="false" bounds="[100,1500][980,1700]" /></node></hierarchy>',
+    );
+    sleeps.length = 0;
+    const text = await hub.settleUiTree(agent, tree.device, "virtual-1");
+    expect(text).toContain('2 "Help"');
+    expect(sleeps).toEqual(Array.from({ length: 10 }, () => 40));
+  });
+
   it("opens a URI with the VIEW intent and logs only the URI", async () => {
     const { hub, agent, runAdb, log, events } = setup();
     await hub.openUri(agent, undefined, "https://example.com/path?a=1#top");
@@ -791,6 +1046,7 @@ describe("AgentHub", () => {
       audioSampleRate: 44_100,
       audioChannels: 1,
       audioBufferMs: 160,
+      pro: {},
     });
     expect(result.state.startedBy).toBe("claude-code");
     expect(fixture.events.filter((event) => event.kind === "permission").map((event) => event.prompt.capability)).toEqual(
@@ -824,6 +1080,7 @@ describe("AgentHub", () => {
     const fixture = setup({ camera });
     await fixture.hub.startCamera(fixture.agent, "SERIAL1", { audioOnly: true, audioSource: "output" });
     expect(started[0]).toMatchObject({ audioOnly: true, mic: false, phoneSpeaker: true });
+    expect(started[0]?.pro).toBeUndefined();
     const prompts = fixture.events
       .filter((event) => event.kind === "permission")
       .map((event) => event.prompt.capability);
@@ -848,6 +1105,135 @@ describe("AgentHub", () => {
     ).rejects.toThrow(/did not allow/);
     expect(start).not.toHaveBeenCalled();
     expect(fixture.events.some((event) => event.kind === "activity" && event.entry.ok === false)).toBe(true);
+  });
+
+  it("checks the other side's permission when set_camera changes lens, and takes photos and records with camera permission", async () => {
+    const main: Lens = lensSchema.parse({
+      id: "0",
+      facing: "back",
+      automatic: true,
+      equivalentMm: 24,
+      aperture: 1.85,
+      zoom: [0.55, 30],
+      iso: [48, 1142],
+      shutterNs: [26_503, 8_310_343_667],
+      ev: { min: -4, max: 4, step: 1 / 6 },
+      nearestFocus: 9.5,
+      focusPoint: true,
+      whiteBalance: ["auto", "daylight"],
+      kelvin: true,
+      stabilization: ["off", "optical"],
+      processing: ["fast", "high"],
+      torchLevels: 1,
+      raw: true,
+      video: [{ width: 1920, height: 1080, maxFps: 60 }],
+      photo: [{ width: 4080, height: 3072 }],
+    });
+    const front: Lens = { ...main, id: "1", facing: "front" };
+    let state: CameraModeState = {
+      running: true,
+      serial: "SERIAL1",
+      mic: false,
+      phoneSpeaker: false,
+      cameraFacing: "back",
+      pro: { lenses: [main, front], settings: DEFAULT_PRO_SETTINGS },
+    };
+    const changes: unknown[] = [];
+    const photos: unknown[] = [];
+    const startedSettings: CameraSettings[] = [];
+    let recorded = false;
+    const camera: CameraControl = {
+      state: () => state,
+      start: async (settings) => {
+        startedSettings.push(settings);
+      },
+      stop: () => undefined,
+      lenses: async () => [main, front],
+      change: async (_serial, change) => {
+        changes.push(change);
+        const settings = proSettingsSchema.parse({
+          ...DEFAULT_PRO_SETTINGS,
+          ...Object.fromEntries(Object.entries(change).filter(([, value]) => value !== undefined)),
+        });
+        state = { ...state, cameraFacing: "front", pro: { lenses: [main, front], settings } };
+        return settings;
+      },
+      photo: async (_serial, request) => {
+        photos.push(request);
+        return {
+          files: ["/videos/Ghosthands/Camera/photo.jpg"],
+          taken: [
+            {
+              format: "jpeg",
+              width: 4080,
+              height: 3072,
+              iso: 100,
+              shutterNs: 4_000_000,
+              aperture: 1.85,
+              equivalentMm: 24,
+              ev: 0,
+              bytes: 4,
+            },
+          ],
+          settings: { ...DEFAULT_PRO_SETTINGS, lens: "1" },
+          preview: { jpeg: Uint8Array.from([0xff, 0xd8]), width: 1280, height: 960 },
+        };
+      },
+      recordStart: async () => {
+        recorded = true;
+        return { folder: "/videos/Ghosthands/Camera" };
+      },
+      recordStop: async () => {
+        recorded = false;
+        return { files: ["/videos/Ghosthands/Camera/video.mp4"] };
+      },
+    };
+    const fixture = setup({ camera });
+    const lenses = await fixture.hub.cameraLenses(fixture.agent, "SERIAL1");
+    expect(lenses.lenses.map((lens) => lens.id)).toEqual(["0", "1"]);
+    expect(lenses.lenses[0]?.closest_focus_m).toBe(0.11);
+
+    const changed = await fixture.hub.setCamera(fixture.agent, "SERIAL1", { lens: "front", iso: 200 });
+    expect(changes).toEqual([{ lens: "1", iso: 200 }]);
+    expect(changed.settings).toMatchObject({ lens: "1", iso: 200 });
+    expect(
+      fixture.events.filter((event) => event.kind === "permission").map((event) => event.prompt.capability),
+    ).toEqual(["front_camera"]);
+
+    await fixture.hub.startCamera(fixture.agent, "SERIAL1", {
+      lens: "front",
+      iso: 400,
+      width: 1920,
+      height: 1080,
+      fps: 60,
+    });
+    expect(startedSettings[0]).toMatchObject({
+      camera: { kind: "facing", facing: "front" },
+      pro: { lens: "1", iso: 400, width: 1920, height: 1080, fps: 60 },
+    });
+
+    const taken = await fixture.hub.takePhoto(fixture.agent, "SERIAL1", {
+      format: "jpeg",
+      quality: 95,
+      count: 1,
+      flash: false,
+    });
+    expect(photos).toHaveLength(1);
+    expect(taken.files).toEqual(["/videos/Ghosthands/Camera/photo.jpg"]);
+    expect(taken.preview?.jpeg).toEqual(Uint8Array.from([0xff, 0xd8]));
+
+    const started = await fixture.hub.recordCamera(fixture.agent, "SERIAL1", "start");
+    expect(started.folder).toBe("/videos/Ghosthands/Camera");
+    expect(recorded).toBe(true);
+    const stopped = await fixture.hub.recordCamera(fixture.agent, "SERIAL1", "stop");
+    expect(stopped.files).toEqual(["/videos/Ghosthands/Camera/video.mp4"]);
+    expect(fixture.log.some((line) => JSON.parse(line).tool === "set_camera")).toBe(true);
+    expect(fixture.log.some((line) => JSON.parse(line).tool === "take_photo")).toBe(true);
+    expect(fixture.log.some((line) => JSON.parse(line).tool === "record_camera")).toBe(true);
+
+    const status = await fixture.hub.cameraStatus("SERIAL1", fixture.agent);
+    expect(status.lenses?.map((lens) => lens.id)).toEqual(["0", "1"]);
+    expect(status.state.pro).toMatchObject({ settings: { iso: 200 } });
   });
 });
 
@@ -1089,5 +1475,167 @@ describe("QA tools through the hub", () => {
     hub.setPaused(true);
     await expect(hub.getClipboard(agent, undefined)).rejects.toThrow(/paused/);
     await expect(hub.setClipboard(agent, undefined, "x")).rejects.toThrow(/paused/);
+  });
+});
+
+it("keeps a yes for an empty browser apart from a saved session, where someone is signed in", async () => {
+  const { hub, events } = setup();
+  const agent = createSession("navigator");
+  hub.openSession(agent, "navigator");
+  const asked = () => events.flatMap((event) => (event.kind === "permission" ? [{ site: event.prompt.site, session: event.prompt.session }] : []));
+  await hub.askForBrowser(agent, "control", "https://shop.example:8443");
+  await hub.askForBrowser(agent, "control", "https://shop.example:8443");
+  expect(asked()).toEqual([{ site: "https://shop.example:8443", session: undefined }]);
+  await hub.askForBrowser(agent, "control", "https://shop.example:8443", "work");
+  await hub.askForBrowser(agent, "control", "https://shop.example:8443", "home");
+  await hub.askForBrowser(agent, "control", undefined, "work");
+  expect(asked().slice(1)).toEqual([
+    { site: "https://shop.example:8443", session: "work" },
+    { site: "https://shop.example:8443", session: "home" },
+    { site: "", session: "work" },
+  ]);
+});
+
+function focusedFieldDump(name: string, password: boolean): string {
+  return `<?xml version='1.0' encoding='UTF-8' standalone='yes' ?><hierarchy rotation="0"><node index="0" text="" resource-id="" class="android.widget.FrameLayout" package="com.example" content-desc="" clickable="false" enabled="true" focused="false" scrollable="false" bounds="[0,0][1080,2400]"/><node index="1" text="" resource-id="com.example:id/field" class="android.widget.EditText" package="com.example" content-desc="${name}" clickable="true" enabled="true" focused="true" password="${password}" scrollable="false" bounds="[100,100][900,200]"/></hierarchy>UI hierchary dumped to: /dev/tty`;
+}
+
+describe("AgentHub macro trail", () => {
+  it("remembers phone key, typing, launching and user panel input", async () => {
+    let dump = focusedFieldDump("Search", false);
+    const { hub, agent } = setup({ adb: (args) => (args.includes("uiautomator") ? dump : undefined) });
+    const trail = new MacroTrail();
+    hub.setMacroTrail(trail);
+    await hub.key(agent, undefined, "enter");
+    await hub.typeText(agent, undefined, "hello");
+    await hub.launchApp(agent, undefined, "com.example");
+    const draft = trail.lastMacroSteps("SERIAL1", { agentId: agent.id });
+    expect(draft.steps.map((step) => step.kind)).toEqual(["press", "type", "launch_app"]);
+    expect(draft.steps[0]).toEqual({ kind: "press", key: "enter" });
+    expect(draft.steps[1]).toEqual({ kind: "type", text: "{{search}}" });
+    expect(draft.steps[2]).toEqual({ kind: "launch_app", package: "com.example" });
+    expect(trail.lastMacroSteps("SERIAL1", { agentId: "someone-else" }).steps).toEqual([]);
+
+    trail.startRecording();
+    hub.recordUserScreenInput("SERIAL1", { kind: "text", text: "hi" }, "main");
+    await vi.waitFor(() => expect(trail.recordingState().draft?.steps.at(-1)).toEqual({ kind: "type", text: "hi" }), 2_000);
+    const draftAfter = trail.stopRecording().draft;
+    expect(draftAfter?.steps.at(-1)).toEqual({ kind: "type", text: "hi" });
+    expect(draftAfter?.choices).toEqual([{ slot: "phone", device: "SERIAL1" }]);
+  });
+
+  it("reads the focused phone field fresh and treats unknown typing as secret", async () => {
+    let dump = focusedFieldDump("Search", false);
+    const { hub, advanceTime } = setup({ adb: (args) => (args.includes("uiautomator") ? dump : undefined) });
+    const trail = new MacroTrail();
+    hub.setMacroTrail(trail);
+    trail.startRecording();
+    hub.recordUserScreenInput("SERIAL1", { kind: "text", text: "a" }, "main");
+    await vi.waitFor(() => expect(trail.recordingState().draft?.steps.at(-1)).toEqual({ kind: "type", text: "a" }), 2_000);
+    dump = focusedFieldDump("Password", true);
+    hub.recordUserScreenInput("SERIAL1", { kind: "key", keycode: 3, ctrl: false }, "main");
+    await vi.waitFor(() => expect(trail.recordingState().draft?.steps.some((step) => step.kind === "press")).toBe(true), 2_000);
+    hub.recordUserScreenInput("SERIAL1", { kind: "text", text: "b" }, "main");
+    await vi.waitFor(() => expect(trail.recordingState().draft?.steps.at(-1)).toEqual({ kind: "type", text: "{{password}}" }), 2_000);
+    expect(JSON.stringify(trail.recordingState())).not.toContain("\"b\"");
+
+    dump = focusedFieldDump("Search", false);
+    advanceTime(1_500);
+    hub.recordUserScreenInput("SERIAL1", { kind: "text", text: "c" }, "main");
+    await vi.waitFor(() => expect(trail.recordingState().draft?.steps.at(-1)).toEqual({ kind: "type", text: "c" }), 2_000);
+
+    dump = `<?xml version='1.0' encoding='UTF-8' standalone='yes' ?><hierarchy rotation="0"><node index="0" text="" resource-id="" class="android.widget.FrameLayout" package="com.example" content-desc="" clickable="false" enabled="true" focused="false" scrollable="false" bounds="[0,0][1080,2400]"/></hierarchy>UI hierchary dumped to: /dev/tty`;
+    advanceTime(1_500);
+    hub.recordUserScreenInput("SERIAL1", { kind: "text", text: "hunter2" }, "main");
+    await vi.waitFor(() => expect(trail.recordingState().draft?.notes).toContain("Typing in an unknown field was left out. It is a blank now."), 2_000);
+    const stopped = trail.stopRecording();
+    expect(JSON.stringify(stopped)).not.toContain("hunter2");
+    expect(stopped.draft?.steps.at(-1)).toMatchObject({ kind: "type" });
+    expect(JSON.stringify(stopped.draft?.steps.at(-1))).toMatch(/\{\{password2?\}\}/);
+  });
+
+  it("keeps no letter of a password when the phone moves the focus on its own", async () => {
+    let reads = 0;
+    const { hub } = setup({
+      adb: (args) => {
+        if (!args.includes("uiautomator")) return undefined;
+        reads += 1;
+        // The first look still sees the field before.
+        return reads === 1 ? focusedFieldDump("Search", false) : focusedFieldDump("Password", true);
+      },
+    });
+    const trail = new MacroTrail();
+    hub.setMacroTrail(trail);
+    trail.startRecording();
+    for (const letter of "hunter2") hub.recordUserScreenInput("SERIAL1", { kind: "text", text: letter }, "main");
+    await hub.settleUserInput();
+    const stopped = trail.stopRecording();
+    expect(stopped.draft?.steps).toEqual([{ kind: "launch_app", package: "com.example" }, { kind: "type", text: "{{password}}" }]);
+  });
+
+  it("puts fast typing together and has all of it when the recording stops", async () => {
+    const { hub } = setup({ adb: (args) => (args.includes("uiautomator") ? focusedFieldDump("Search", false) : undefined) });
+    const trail = new MacroTrail();
+    hub.setMacroTrail(trail);
+    trail.startRecording();
+    for (const letter of "pizza") hub.recordUserScreenInput("SERIAL1", { kind: "text", text: letter }, "main");
+    await hub.settleUserInput();
+    expect(trail.stopRecording().draft?.steps).toEqual([{ kind: "launch_app", package: "com.example" }, { kind: "type", text: "pizza" }]);
+  });
+
+  it("leaves out taps on the phone's own keyboard", async () => {
+    const dump = focusedFieldDump("Password", true).replace("</hierarchy>", `<node index="2" text="" resource-id="" class="android.inputmethodservice.Keyboard$Key" package="com.google.android.inputmethod.latin" content-desc="h" clickable="true" enabled="true" focused="false" scrollable="false" bounds="[0,1800][200,2000]"/></hierarchy>`);
+    const { hub } = setup({ adb: (args) => (args.includes("uiautomator") ? dump : undefined) });
+    const trail = new MacroTrail();
+    hub.setMacroTrail(trail);
+    trail.startRecording();
+    hub.recordUserScreenInput("SERIAL1", { kind: "touch", action: "down", x: 100, y: 1900 }, "main");
+    hub.recordUserScreenInput("SERIAL1", { kind: "touch", action: "up", x: 100, y: 1900 }, "main");
+    await hub.settleUserInput();
+    const { draft } = trail.stopRecording();
+    expect(draft?.steps).toEqual([]);
+    expect(draft?.notes.join()).toContain("own keyboard was left out");
+  });
+
+  it("never starts a reader on the phone while nothing is recorded", async () => {
+    const adb = vi.fn<(args: readonly string[]) => string | undefined>(() => undefined);
+    const { hub } = setup({ adb });
+    hub.setMacroTrail(new MacroTrail());
+    hub.recordUserScreenInput("SERIAL1", { kind: "touch", action: "down", x: 100, y: 1900 }, "main");
+    hub.recordUserScreenInput("SERIAL1", { kind: "touch", action: "up", x: 100, y: 1900 }, "main");
+    hub.recordUserScreenInput("SERIAL1", { kind: "text", text: "a" }, "main");
+    await hub.settleUserInput();
+    expect(adb).not.toHaveBeenCalled();
+  });
+
+  it("records the user's phone scroll direction from the video deltas", async () => {
+    const { hub } = setup();
+    const trail = new MacroTrail();
+    hub.setMacroTrail(trail);
+    hub.recordUserScreenInput("SERIAL1", { kind: "scroll", x: 10, y: 10, dx: 0, dy: -3 }, "main");
+    await vi.waitFor(() => expect(trail.lastMacroSteps("SERIAL1").steps).toHaveLength(1), 2_000);
+    expect(trail.lastMacroSteps("SERIAL1").steps[0]).toMatchObject({ kind: "scroll", direction: "down" });
+    hub.recordUserScreenInput("SERIAL1", { kind: "scroll", x: 10, y: 10, dx: -2, dy: 0 }, "main");
+    await vi.waitFor(() => expect(trail.lastMacroSteps("SERIAL1").steps).toHaveLength(2), 2_000);
+    expect(trail.lastMacroSteps("SERIAL1").steps[1]).toMatchObject({ kind: "scroll", direction: "right" });
+    hub.noteUserInput("SERIAL1");
+    expect(trail.lastMacroSteps("SERIAL1").steps).toHaveLength(2);
+  });
+
+  it("uses the user's shared policy for risky questions, with nothing asked in YOLO and always kept always", async () => {
+    const { hub, events } = setup();
+    const user = { id: "user", nickname: "you", slot: 1 };
+    const permissions = (): number => events.filter((event) => event.kind === "permission").length;
+    hub.setAgentPolicy(null, { level: "yolo", unasked: [] });
+    events.length = 0;
+    expect(await hub.askForBrowserClick(user, "browser-1", { kind: "buy", label: "Buy", app: "", high: false })).toBe("allow");
+    expect(permissions()).toBe(0);
+    expect(await hub.requireUserClick(user, "get_token", "get the token", "admin")).toBeUndefined();
+    expect(permissions()).toBe(1);
+    hub.setAgentPolicy(null, { level: "ask", unasked: [] });
+    events.length = 0;
+    const asking = hub.askForBrowserClick(user, "browser-1", { kind: "buy", label: "Buy again", app: "", high: false });
+    await vi.waitFor(() => expect(permissions()).toBe(1));
+    await expect(asking).resolves.toBe("allow");
   });
 });

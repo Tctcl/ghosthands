@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { Ghosthands, GhosthandsError, type FetchLike } from "./index.js";
+import {
+  Ghosthands,
+  GhosthandsError,
+  type FetchLike,
+  type Macro,
+  type MacroStep,
+  type RunMacroRequest,
+  type SaveMacroRequest,
+  type UpdateMacroRequest,
+} from "./index.js";
 
 interface RecordedCall {
   readonly url: string;
@@ -233,6 +242,40 @@ describe("Ghosthands TypeScript SDK", () => {
     expect(JSON.parse(fake.calls[10]?.body ?? "")).toEqual({ page: "WIFI_SETTINGS" });
   });
 
+  it("posts phone_act steps in one call", async () => {
+    const fake = recordingFetch(() =>
+      jsonResponse({
+        device: DEVICE,
+        steps: [
+          { do: "click", outcome: "done" },
+          { do: "fill", outcome: "done" },
+        ],
+        notRun: 0,
+        ui_tree: '1 "Go"',
+        width: 576,
+        height: 1280,
+        elements: [],
+      }),
+    );
+    const gh = new Ghosthands({ token: "gh_test", fetch: fake.fetch });
+    const request = {
+      serial: "SERIAL1",
+      display: "main",
+      actions: [
+        { do: "click" as const, element: 1 },
+        { do: "fill" as const, element: "Name", text: "Ada" },
+      ],
+    };
+
+    const result = await gh.phoneAct(request);
+
+    expect(result.steps).toHaveLength(2);
+    expect(result.ui_tree).toBe('1 "Go"');
+    expect(fake.calls[0]?.url).toBe("http://127.0.0.1:47110/api/v1/phone-act");
+    expect(fake.calls[0]?.method).toBe("POST");
+    expect(JSON.parse(fake.calls[0]?.body ?? "")).toEqual(request);
+  });
+
   it("calls QA, clipboard and selector tap endpoints", async () => {
     const fake = recordingFetch((call) => {
       if (call.url.includes("/find-element")) {
@@ -398,6 +441,57 @@ describe("Ghosthands TypeScript SDK", () => {
     }
   });
 
+  it("saves a helper for a website scope and returns whether YOLO allowed it", async () => {
+    const fake = recordingFetch(() =>
+      jsonResponse({ name: "Reader", allowed: true, scope: "web:example.com", yolo: true }),
+    );
+    const gh = new Ghosthands({ token: "gh_test", fetch: fake.fetch });
+
+    const saved = await gh.saveHelper({
+      scope: "web:example.com",
+      name: "Reader",
+      about: "Reads offers on the example website.",
+      code: "function read() { return null; }",
+    });
+
+    expect(saved).toEqual({ name: "Reader", allowed: true, scope: "web:example.com", yolo: true });
+    expect(JSON.parse(fake.calls[0]?.body ?? "")).toEqual({
+      scope: "web:example.com",
+      name: "Reader",
+      about: "Reads offers on the example website.",
+      code: "function read() { return null; }",
+    });
+  });
+
+  it("reads and saves knowledge for websites and programs by scope or browser and app ids", async () => {
+    const fake = recordingFetch((call) =>
+      call.url.includes("/knowledge") ? jsonResponse({ scope: "web:example.com", pages: [] }) : jsonResponse({ page: "example.com", id: "abc123" }),
+    );
+    const gh = new Ghosthands({ token: "gh_test", fetch: fake.fetch });
+
+    await gh.readKnowledge({ scope: "web:example.com" });
+    await gh.readKnowledge({ browser: "browser-1" });
+    await gh.readKnowledge({ app: "app-1" });
+    await gh.saveKnowledge({
+      type: "lesson",
+      text: "The menu is on the left.",
+      about: "app",
+      browser: "browser-1",
+    });
+
+    const readUrls = fake.calls.slice(0, 3).map((call) => new URL(call.url).searchParams);
+    expect(readUrls[0]?.get("scope")).toBe("web:example.com");
+    expect(readUrls[1]?.get("browser")).toBe("browser-1");
+    expect(readUrls[2]?.get("app")).toBe("app-1");
+    expect(readUrls[0]?.has("browser")).toBe(false);
+    expect(JSON.parse(fake.calls[3]?.body ?? "")).toEqual({
+      type: "lesson",
+      text: "The menu is on the left.",
+      about: "app",
+      browser: "browser-1",
+    });
+  });
+
   it("calls rescue endpoints with their paths and bodies", async () => {
     const fake = recordingFetch((call) => {
       if (call.url.includes("/rescue/progress")) {
@@ -424,6 +518,115 @@ describe("Ghosthands TypeScript SDK", () => {
       connectPort: 5555,
     });
     expect(JSON.parse(fake.calls[2]?.body ?? "")).toEqual({ serial: "SERIAL1", folder: "DCIM" });
+  });
+
+  it("sends every macro field for run, save and update and returns notes and macro fields", async () => {
+    const steps: readonly MacroStep[] = [
+      {
+        kind: "tap",
+        target: { role: "button", name: "Buy" },
+        position: { x: 0.5, y: 0.5 },
+        how: "double",
+        allowPositionFallback: true,
+        on: "shop",
+        retries: 1,
+        timeoutMs: 1000,
+      },
+      { kind: "swipe", from: { x: 0, y: 0 }, to: { x: 1, y: 1 }, durationMs: 300 },
+      { kind: "type", text: "Hi {{name}}", on: "phone" },
+      { kind: "key", key: "enter", modifiers: { alt: true } },
+      { kind: "wait", ms: 10 },
+      { kind: "launch_app", package: "com.example.app" },
+      { kind: "game", package: "com.example.game", moves: [{ control: "Jump", direction: { x: 0, y: -1 } }] },
+      { kind: "checkpoint", text: "Done" },
+      { kind: "voice", text: "Open settings" },
+      { kind: "wait_for_element", target: { name: "Done", role: "text" } },
+      { kind: "assert", target: { name: "Done" }, text: "Done" },
+      { kind: "fill", target: { name: "Name", role: "textbox" }, text: "{{name}}" },
+      { kind: "select", target: { name: "Size", role: "combobox" }, option: "Large" },
+      { kind: "press", key: "Ctrl+A" },
+      { kind: "scroll", direction: "down", amount: 2 },
+      { kind: "open", what: "https://example.com" },
+      { kind: "helper", do: "add_to_cart", when: "the cart is empty" },
+      { kind: "goal", goal: "Open settings", doneWhen: "Settings is visible" },
+      { kind: "go_to", place: "Settings" },
+      { kind: "photo", camera: "front", lens: "5x" },
+      { kind: "macro", macro: "Other macro" },
+    ];
+    const macro: Macro = {
+      schemaVersion: 2,
+      id: "macro-1",
+      name: "Shop",
+      about: "Buys the weekly order.",
+      createdBy: "user",
+      changedBy: ["user", "claude"],
+      devices: [
+        { id: "shop", kind: "browser", scope: "web:example.com" },
+        { id: "phone", kind: "phone" },
+      ],
+      steps,
+    };
+    const fake = recordingFetch((call) => {
+      if (call.url.endsWith("/run-macro")) {
+        return jsonResponse({
+          macroId: "macro-1",
+          macroName: "Shop",
+          completed: true,
+          stepsRun: 21,
+          totalSteps: 21,
+        });
+      }
+      if (call.url.endsWith("/save-macro")) {
+        return jsonResponse({ macro, notes: ["Your password was left out. It is a blank now."] });
+      }
+      return jsonResponse({ macro });
+    });
+    const gh = new Ghosthands({ token: "gh_test", fetch: fake.fetch });
+
+    const runWithDevices: RunMacroRequest = {
+      name: "Shop",
+      devices: [{ slot: "shop", device: "saved:work" }, { slot: "phone", device: "SERIAL1", display: "main" }],
+      params: { name: "Luke" },
+    };
+    const runWithSerial: RunMacroRequest = {
+      name: "Shop",
+      serial: "SERIAL1",
+      display: "main",
+      room: "room-1",
+      device: "SERIAL1",
+      params: { name: "Luke" },
+    };
+    await gh.runMacro(runWithDevices);
+    await gh.runMacro(runWithSerial);
+
+    const saveWithLast: SaveMacroRequest = {
+      name: "Shop",
+      about: "Buys the weekly order.",
+      devices: [{ id: "shop", kind: "browser", scope: "web:example.com" }],
+      last: { device: "browser-1", steps: 5 },
+    };
+    const saved = await gh.saveMacro(saveWithLast);
+    const saveWithSteps: SaveMacroRequest = { name: "Shop", steps };
+    await gh.saveMacro(saveWithSteps);
+
+    const update: UpdateMacroRequest = {
+      id: "macro-1",
+      about: "Updated about.",
+      devices: [{ id: "phone", kind: "phone" }],
+    };
+    const updated = await gh.updateMacro(update);
+
+    expect(JSON.parse(fake.calls[0]?.body ?? "")).toEqual(runWithDevices);
+    expect(JSON.parse(fake.calls[1]?.body ?? "")).toEqual(runWithSerial);
+    expect(JSON.parse(fake.calls[2]?.body ?? "")).toEqual(saveWithLast);
+    expect(JSON.parse(fake.calls[3]?.body ?? "")).toEqual(saveWithSteps);
+    expect(JSON.parse(fake.calls[4]?.body ?? "")).toEqual(update);
+    expect(saved.notes).toEqual(["Your password was left out. It is a blank now."]);
+    expect(saved.macro.about).toBe("Buys the weekly order.");
+    expect(saved.macro.devices).toEqual(macro.devices);
+    expect(saved.macro.changedBy).toEqual(["user", "claude"]);
+    expect(saved.macro.schemaVersion).toBe(2);
+    expect(updated.macro.id).toBe("macro-1");
   });
 
   it("shows the server message for other errors and bad responses", async () => {

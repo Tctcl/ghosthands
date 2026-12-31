@@ -30,13 +30,21 @@ describe("SettingsStore app settings", () => {
       video: { maxSize: 1080, maxFps: 30, bitRate: 4_000_000, codec: "h264" },
       audio: { forwarding: true, sampleRate: 44_100, bufferMs: 160, cameraName: "My Phone", micName: "My Mic" },
       evidence: { keep: false },
+      flowRuns: { record: true, keepDays: 30 },
       shortcuts: { changed: { macros: null }, custom: [] },
       chatAgent: "opencode",
+      earlyBrowser: true,
+      earlyDesktop: false,
+      keepInTray: true,
     });
+    expect(saved.keepInTray).toBe(true);
     expect(saved.video.maxSize).toBe(1080);
     expect(saved.evidence.keep).toBe(false);
+    expect(saved.earlyBrowser).toBe(true);
+    expect(saved.earlyDesktop).toBe(false);
     expect(file.writes[0]).toContain('"cameraName": "My Phone"');
     expect(file.writes[0]).toContain('"keep": false');
+    expect(file.writes[0]).toContain('"earlyBrowser": true');
     expect(new SettingsStore(file).get()).toEqual(saved);
   });
 

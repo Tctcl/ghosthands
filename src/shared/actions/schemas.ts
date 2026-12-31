@@ -1,10 +1,12 @@
 import { KNOWLEDGE_SCOPES, KNOWLEDGE_TYPES, MAX_ENTRY_LENGTH } from "../knowledge.js";
+import { parseScope } from "../scope.js";
 import { z } from "zod";
 import { CURSOR_COLORS, CURSOR_FACES, CURSOR_HATS } from "../cursors.js";
 import { gamePlayDirectionSchema, MAX_GAME_MOVES, MAX_GAME_PLAY_MS } from "../game-play.js";
 import { adapterNameSchema, adapterRuleSchema, areaSchema, conditionSchema } from "../adapters/schema.js";
 import { gamePackageSchema } from "../games.js";
 import {
+  macroDeviceSchema,
   macroIdSchema,
   macroKeyModifiersSchema,
   macroKeySchema,
@@ -22,6 +24,7 @@ import {
 import { writtenHelperSchema } from "../written-helpers.js";
 import { isWifiAddress } from "../wifi.js";
 import { isSafeAndroidPath } from "../files.js";
+import { cameraProFieldSchemas, hasProSettings } from "./camera.js";
 
 /** adb serials: USB serials, host:port, emulator-NNNN, mDNS names with dots and underscores. */
 export const serialSchema = z
@@ -245,6 +248,49 @@ export const typeTextInputSchema = z
     room: roomIdSchema.optional(),
     text: z.string().min(1).max(2000),
     then_ui_tree: thenUiTreeSchema,
+  })
+  .strict();
+
+export const MAX_PHONE_ACT_ACTIONS = 20;
+
+const phoneActElementSchema = z.union([z.number().int().positive(), z.string().min(1).max(300)]);
+
+export const phoneActActionSchema = z.discriminatedUnion("do", [
+  z.object({ do: z.literal("click"), element: phoneActElementSchema, how: z.enum(["long", "double"]).optional() }).strict(),
+  z.object({ do: z.literal("fill"), element: phoneActElementSchema, text: z.string().max(2000) }).strict(),
+  z.object({ do: z.literal("type"), text: z.string().min(1).max(2000) }).strict(),
+  z.object({ do: z.literal("press"), key: z.string().min(1).max(60) }).strict(),
+  z.object({ do: z.literal("scroll"), element: phoneActElementSchema.optional(), direction: z.enum(SCROLL_DIRECTIONS) }).strict(),
+  z
+    .object({
+      do: z.literal("open"),
+      what: z.string().trim().min(1).max(2000).optional(),
+      app: z.string().trim().min(1).max(2000).optional(),
+      address: z.string().trim().min(1).max(2000).optional(),
+    })
+    .strict()
+    .refine(
+      (value) => [value.what, value.app, value.address].filter((entry) => entry !== undefined).length === 1,
+      { message: "give what, app or address", path: ["what"] },
+    ),
+  z
+    .object({
+      do: z.literal("wait_for"),
+      text: z.string().min(1).max(300),
+      timeoutMs: z.number().int().min(0).max(30_000).default(10_000),
+    })
+    .strict(),
+]);
+
+export type PhoneActAction = z.infer<typeof phoneActActionSchema>;
+
+export const phoneActInputSchema = z
+  .object({
+    serial: serialSchema.optional(),
+    device: serialSchema.optional(),
+    display: roomIdSchema.optional(),
+    room: roomIdSchema.optional(),
+    actions: z.array(phoneActActionSchema).min(1).max(MAX_PHONE_ACT_ACTIONS),
   })
   .strict();
 
@@ -486,10 +532,10 @@ export const startCameraInputSchema = z
     audio_source: z.enum(["mic", "output", "none"]).optional(),
     width: z.number().int().min(160).max(7680).optional(),
     height: z.number().int().min(120).max(4320).optional(),
-    fps: z.number().int().min(1).max(120).optional(),
     sample_rate: z.union([z.literal(48_000), z.literal(44_100), z.literal(32_000), z.literal(16_000)]).optional(),
     channels: z.union([z.literal(1), z.literal(2)]).optional(),
     buffer_ms: z.union([z.literal(40), z.literal(80), z.literal(160)]).optional(),
+    ...cameraProFieldSchemas,
   })
   .strict();
 
@@ -497,6 +543,44 @@ export const cameraPictureInputSchema = z
   .object({
     serial: serialSchema.optional(),
     camera: z.enum(["front", "back"]).optional(),
+  })
+  .strict();
+
+const cameraDeviceFields = {
+  serial: serialSchema.optional(),
+  device: serialSchema.optional(),
+};
+
+export const cameraLensesInputSchema = z.object(cameraDeviceFields).strict();
+
+export const setCameraInputSchema = z
+  .object({
+    ...cameraDeviceFields,
+    ...cameraProFieldSchemas,
+  })
+  .strict()
+  .refine(hasProSettings, { message: "give at least one camera setting to change", path: ["lens"] });
+
+export const takePhotoInputSchema = z
+  .object({
+    ...cameraDeviceFields,
+    format: z.enum(["jpeg", "raw", "both"]).default("jpeg"),
+    count: z.number().int().min(1).max(10).default(1),
+    bracket: z.array(z.number().min(-6).max(6)).min(2).max(7).optional(),
+    flash: z.boolean().default(false),
+    quality: z.number().int().min(1).max(100).default(95),
+    size: z.number().int().min(320).max(4096).optional(),
+  })
+  .strict()
+  .refine((value) => value.bracket === undefined || value.count === 1, {
+    message: "Use count or bracket, not both.",
+    path: ["bracket"],
+  });
+
+export const recordCameraInputSchema = z
+  .object({
+    ...cameraDeviceFields,
+    action: z.enum(["start", "stop"]),
   })
   .strict();
 
@@ -575,8 +659,25 @@ export const saveAdapterInputSchema = z.object({ adapter: z.record(z.string(), z
 
 export const saveHelperInputSchema = writtenHelperSchema.extend({ serial: serialSchema.optional() });
 
+const knowledgeScopeSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(300)
+  .refine((value) => parseScope(value) !== undefined, "a scope such as web:example.com or desktop:notepad.exe");
+const knowledgeBrowserSchema = z.string().regex(/^browser-[1-9]$/, "a browser id such as browser-1");
+const knowledgeAppSchema = z.string().regex(/^app-\d{1,5}$/, "an app id such as app-1");
+
 export const readKnowledgeInputSchema = z
-  .object({ ...onScreen, package: gamePackageSchema.optional(), search: z.string().trim().min(2).max(200).optional() })
+  .object({
+    ...onScreen,
+    package: gamePackageSchema.optional(),
+    scope: knowledgeScopeSchema.optional(),
+    browser: knowledgeBrowserSchema.optional(),
+    app: knowledgeAppSchema.optional(),
+    search: z.string().trim().min(2).max(200).optional(),
+    guide: z.enum(["compare-products", "expert-shots"]).optional(),
+  })
   .strict();
 
 export const saveKnowledgeInputSchema = z
@@ -588,6 +689,10 @@ export const saveKnowledgeInputSchema = z
     /** The kind of app, the company or the phone maker. */
     name: z.string().trim().min(1).max(60).optional(),
     package: gamePackageSchema.optional(),
+    /** A scope such as web:example.com, or the current website or program through a browser or app id. */
+    scope: knowledgeScopeSchema.optional(),
+    browser: knowledgeBrowserSchema.optional(),
+    app: knowledgeAppSchema.optional(),
     source: z.url({ protocol: /^https?$/ }).max(300).optional(),
     replaces: z.string().regex(/^[0-9a-f]{6}$/, "an id from read_knowledge").optional(),
   })
@@ -640,6 +745,17 @@ export const setRulesInputSchema = z
     on: z.boolean(),
     rules: z.array(adapterRuleSchema).min(1).max(30).optional(),
     seconds: z.number().int().min(5).max(1800).default(120),
+  })
+  .strict();
+
+export const rulesReplayInputSchema = z
+  .object({
+    ...onScreen,
+    package: gamePackageSchema.optional(),
+    /** Changed rules to try. Without it, the adapter's current rules are used. */
+    rules: z.array(adapterRuleSchema).min(1).max(30).optional(),
+    /** Which kept moment to replay: 1 is the newest. */
+    moment: z.number().int().min(1).default(1),
   })
   .strict();
 
@@ -811,6 +927,17 @@ export const broadcastRequestSchema = z
 
 // ---- Macros ----
 
+/** One chosen device for a macro slot. A browser may be "new" or "saved:<name>". */
+export const macroDeviceChoiceInputSchema = z
+  .object({
+    slot: z.string().regex(/^[a-z0-9][a-z0-9-]{0,30}$/, "a short name such as phone or shop-tab"),
+    device: z.string().trim().min(1).max(200),
+    display: z.string().trim().min(1).max(100).optional(),
+  })
+  .strict();
+
+const macroAboutInputSchema = z.string().trim().min(1).max(300);
+
 export const runMacroInputSchema = z
   .object({
     name: z.string().trim().min(1).max(100),
@@ -818,27 +945,60 @@ export const runMacroInputSchema = z
     device: serialSchema.optional(),
     display: roomIdSchema.optional(),
     room: roomIdSchema.optional(),
+    devices: z.array(macroDeviceChoiceInputSchema).min(1).max(6).optional(),
     params: z.record(z.string(), z.string()).optional(),
+  })
+  .strict()
+  .refine(
+    (value) =>
+      value.devices === undefined ||
+      (value.serial === undefined &&
+        value.device === undefined &&
+        value.display === undefined &&
+        value.room === undefined),
+    { message: "give devices, or one serial and display, not both", path: ["devices"] },
+  );
+
+export const macroLastInputSchema = z
+  .object({
+    device: z.string().trim().min(1).max(200),
+    steps: z.union([z.number().int().min(1).max(200), macroStepListSchema]).optional(),
   })
   .strict();
 
 export const saveMacroInputSchema = z
   .object({
     name: macroNameSchema,
-    steps: macroStepListSchema,
+    about: macroAboutInputSchema.optional(),
+    devices: z.array(macroDeviceSchema).min(1).max(6).optional(),
+    steps: macroStepListSchema.optional(),
+    last: macroLastInputSchema.optional(),
   })
-  .strict();
+  .strict()
+  .refine((value) => (value.steps !== undefined) !== (value.last !== undefined), {
+    message: "give steps or last",
+    path: ["steps"],
+  });
 
 export const updateMacroInputSchema = z
   .object({
     id: macroIdSchema,
     name: macroNameSchema.optional(),
+    about: macroAboutInputSchema.optional(),
+    devices: z.array(macroDeviceSchema).min(1).max(6).optional(),
     steps: macroStepListSchema.optional(),
   })
   .strict()
-  .refine((value) => value.name !== undefined || value.steps !== undefined, {
-    message: "give a new name or new steps",
-  });
+  .refine(
+    (value) =>
+      value.name !== undefined ||
+      value.about !== undefined ||
+      value.devices !== undefined ||
+      value.steps !== undefined,
+    {
+      message: "give a new name, about, devices or steps",
+    },
+  );
 
 export const deleteMacroInputSchema = z
   .object({

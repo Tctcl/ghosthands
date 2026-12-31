@@ -161,6 +161,7 @@ called by its own name. For a client that searches tools by itself, add `?tools=
 | `list_packages` | Lists installed app package names.                                                        |
 | `tap`           | Taps at a pixel position.                                                                 |
 | `tap_element`   | Taps an element by its number from the agent's latest `ui_tree`, or by text, resource id, content description or class. |
+| `phone_act`     | Does up to 20 steps on a phone in one call: click, fill, type, press, scroll, open and wait_for. Put every step you can see in one call; `tap_element` is for a single tap. Stops at the first failure and returns the screen now. |
 | `long_press`    | Presses and holds at a pixel position.                                                    |
 | `swipe`         | Swipes between two pixel positions; a slow swipe drags.                                   |
 | `scroll`        | Scrolls up, down, left or right by 25% or 60% of the screen, optionally from a given point. |
@@ -183,7 +184,7 @@ called by its own name. For a client that searches tools by itself, add `?tools=
 | `device_health` | Reads connection, screen and battery health for one device or all devices without opening a screen. |
 | `start_screen` / `stop_screen` / `set_screen_quality` | Opens or closes a device screen in the window, or asks scrcpy for lower picture quality. |
 | `broadcast_input` | Sends one tap, swipe, scroll, key or text to several selected screens at once. |
-| `update_macro` / `delete_macro` / `export_macro` / `import_macro` | Edits, removes, exports and imports saved macros. |
+| `list_macros` / `run_macro` / `save_macro` / `update_macro` / `delete_macro` / `export_macro` / `import_macro` | Lists, runs, saves, edits, exports and imports saved macros. See [Macros](../macros/) for devices, blanks and `last`. |
 | `list_named_tokens` / `create_named_token` / `revoke_named_token` / `regenerate_token` / `get_token` / `revoke_permission` | Admin tools for named tokens, the shared token and saved permissions. Every call needs a click from you. |
 | `wifi_pair` / `wifi_connect` | Pairs with a new phone over Wi-Fi and connects to a paired phone. Pairing needs a click from you every time. |
 | `fastboot_identify` / `fastboot_reboot` | Reads a phone in fastboot, or reboots it out of the bootloader. Rebooting needs a click from you. |
@@ -195,7 +196,7 @@ called by its own name. For a client that searches tools by itself, add `?tools=
 
 The shared action registry in `src/shared/actions/` defines every action once (id, title, description, input schema, output shape, permission, modes and whether it needs a user click). MCP tools, script API routes, `docs/api/openapi.yaml` and the TypeScript and Python SDK methods are generated or checked from it, and a parity test fails when a surface drifts.
 
-`tap`, `tap_element`, `swipe`, `scroll`, `type_text`, `key` and `launch_app` accept an optional `then_ui_tree: true`: they wait 400 ms, then append a fresh `ui_tree` list to the result.
+`tap`, `tap_element`, `swipe`, `scroll`, `type_text`, `key` and `launch_app` accept an optional `then_ui_tree: true`: they wait for the new page to settle (up to 5 seconds), then append a fresh `ui_tree` list to the result.
 
 There is no raw shell tool. `install_apk`, `clear_app_data` and `logcat` are fixed tools with validated arguments, control or view permission, and an entry in the action log. Clipboard access is limited to the phone's clipboard behind its own permission.
 

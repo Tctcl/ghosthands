@@ -1,14 +1,21 @@
 import { describe, expect, it } from "vitest";
-import { macroSchema, type Macro } from "../../shared/macros.js";
-import { parseUiDump } from "../ui-tree.js";
-import { MacroRunner, type MacroHost, type MacroUiSnapshot } from "./runner.js";
+import { macroSchema, type Macro, type NormalizedPoint } from "../../shared/macros.js";
+import type { Size } from "../../shared/geometry.js";
+import { parseUiDump, type UiNode } from "../ui-tree.js";
+import { MacroStepError, type MacroDevice, type MacroElement, type MacroLook } from "./device.js";
+import { MacroRunner } from "./runner.js";
 
 const DUMP = `<?xml version='1.0' encoding='UTF-8' standalone='yes' ?><hierarchy rotation="0">
 <node index="0" text="" resource-id="" class="android.widget.FrameLayout" package="com.example" content-desc="" clickable="false" enabled="true" focused="false" scrollable="false" bounds="[0,0][1080,2400]">
 <node index="0" text="Search" resource-id="com.example:id/search" class="android.widget.EditText" package="com.example" content-desc="" clickable="true" enabled="true" focused="false" scrollable="false" bounds="[100,200][500,400]" />
 </node></hierarchy>`;
 
-const SNAPSHOT: MacroUiSnapshot = {
+interface Snapshot {
+  readonly nodes: readonly UiNode[];
+  readonly device: Size;
+}
+
+const SNAPSHOT: Snapshot = {
   nodes: parseUiDump(DUMP),
   device: { width: 1080, height: 2400 },
 };
@@ -22,48 +29,117 @@ function macro(steps: Macro["steps"]): Macro {
   });
 }
 
-function setup(options: { snapshot?: MacroUiSnapshot | undefined; throwOnRead?: boolean; pauseOnCall?: number } = {}) {
+function lookFrom(snapshot: Snapshot): MacroLook {
+  const elements: MacroElement[] = [];
+  const texts: string[] = [];
+  for (const [index, node] of snapshot.nodes.entries()) {
+    if (!node.visibleToUser) continue;
+    const { left, top, right, bottom } = node.bounds;
+    if (right <= left || bottom <= top) continue;
+    const name = node.text !== "" ? node.text : node.description;
+    elements.push({
+      ref: index + 1,
+      role: node.clickable ? "button" : "view",
+      name,
+      resourceId: node.resourceId,
+      text: node.text,
+      desc: node.description,
+      className: node.className,
+      at: {
+        x: (left + right) / 2 / snapshot.device.width,
+        y: (top + bottom) / 2 / snapshot.device.height,
+      },
+    });
+    texts.push(node.text, node.description);
+  }
+  return { state: "1", elements, text: texts.join("\n") };
+}
+
+function pointText(point: NormalizedPoint): string {
+  return `${point.x.toFixed(4)},${point.y.toFixed(4)}`;
+}
+
+function setup(options: { snapshot?: Snapshot | undefined; throwOnRead?: boolean; pauseOnCall?: number } = {}) {
   const calls: string[] = [];
   let assertCalls = 0;
-  const host: MacroHost = {
-    readUi: async () => {
+  let time = 0;
+  const hasSnapshotOption = Object.hasOwn(options, "snapshot") || Object.hasOwn(options, "throwOnRead");
+  const device: MacroDevice = {
+    kind: "phone",
+    name: "Pixel 8",
+    look: async (): Promise<MacroLook> => {
+      if (!hasSnapshotOption) {
+        calls.push("check Developer options");
+        return { state: "1", elements: [], text: "Developer options" };
+      }
       calls.push("readUi");
       if (options.throwOnRead === true) throw new Error("uiautomator failed");
-      return options.snapshot;
+      if (options.snapshot === undefined) return { state: "1", elements: [], text: "" };
+      return lookFrom(options.snapshot);
     },
-    tap: async (point) => {
-      calls.push(`tap ${point.x.toFixed(4)},${point.y.toFixed(4)}`);
+    click: async (_look, element): Promise<void> => {
+      if (element.at !== undefined) calls.push(`tap ${pointText(element.at)}`);
     },
-    swipe: async (from, to, durationMs) => {
-      calls.push(`swipe ${from.x.toFixed(4)},${from.y.toFixed(4)} -> ${to.x.toFixed(4)},${to.y.toFixed(4)} ${durationMs}ms`);
+    fill: async (_look, element, text): Promise<void> => {
+      if (element.at !== undefined) calls.push(`tap ${pointText(element.at)}`);
+      calls.push(`fill ${text}`);
     },
-    typeText: async (text) => {
-      calls.push(`type ${text}`);
+    select: async (_look, _element, option): Promise<void> => {
+      calls.push(`select ${option}`);
     },
-    pressKey: async (key, modifiers) => {
-      const held = modifiers === undefined ? "" : ` [${Object.entries(modifiers).filter(([, on]) => on === true).map(([name]) => name).join("+")}]`;
-      calls.push(`key ${key}${held}`);
+    press: async (key): Promise<void> => {
+      calls.push(`press ${key}`);
     },
-    checkCheckpoint: async (text) => {
-      calls.push(`check ${text}`);
+    scroll: async (direction, amount): Promise<void> => {
+      calls.push(`scroll ${direction} ${amount}`);
     },
-    speak: async (text) => {
-      calls.push(`say ${text}`);
+    open: async (what): Promise<void> => {
+      calls.push(`launch ${what}`);
     },
-    launchApp: async (packageName) => {
-      calls.push(`launch ${packageName}`);
+    special: async (step): Promise<void> => {
+      if (step.kind === "voice") calls.push(`say ${step.text}`);
+      else calls.push(`special ${step.kind}`);
     },
-    sleep: async (ms) => {
-      calls.push(`wait ${ms}`);
+    touch: {
+      tap: async (point): Promise<void> => {
+        calls.push(`tap ${pointText(point)}`);
+      },
+      swipe: async (from, to, durationMs): Promise<void> => {
+        calls.push(`swipe ${pointText(from)} -> ${pointText(to)} ${durationMs}ms`);
+      },
+      type: async (text): Promise<void> => {
+        calls.push(`type ${text}`);
+      },
+      key: async (key, modifiers): Promise<void> => {
+        const held =
+          modifiers === undefined
+            ? ""
+            : ` [${Object.entries(modifiers)
+                .filter(([, on]) => on === true)
+                .map(([name]) => name)
+                .join("+")}]`;
+        calls.push(`key ${key}${held}`);
+      },
+      game: async (packageName): Promise<void> => {
+        calls.push(`game ${packageName}`);
+      },
+      size: () => undefined,
     },
-    assertRunning: () => {
+    check: (): void => {
       assertCalls += 1;
       if (options.pauseOnCall !== undefined && assertCalls >= options.pauseOnCall) {
-        throw new Error("The user paused all agents in Ghosthands. Wait until they resume.");
+        throw new MacroStepError("The user paused all agents in Ghosthands. Wait until they resume.", false, true);
       }
     },
   };
-  return { runner: new MacroRunner(host), calls };
+  const runner = new MacroRunner(new Map([["phone", device]]), {
+    now: () => time,
+    sleep: async (ms) => {
+      calls.push(`wait ${ms}`);
+      time += ms;
+    },
+  });
+  return { runner, calls };
 }
 
 describe("MacroRunner", () => {
@@ -123,23 +199,24 @@ describe("MacroRunner", () => {
 
   it("falls back to the stored position when the target is missing or the tree fails and fallback is allowed", async () => {
     const allowPositionFallback = true;
+    const timeoutMs = 200;
     const missing = setup({ snapshot: SNAPSHOT });
     await missing.runner.run(
-      macro([{ kind: "tap", target: { text: "Not there" }, position: { x: 0.4, y: 0.6 }, allowPositionFallback }]),
+      macro([{ kind: "tap", target: { text: "Not there" }, position: { x: 0.4, y: 0.6 }, allowPositionFallback, timeoutMs }]),
     );
-    expect(missing.calls).toEqual(["readUi", "tap 0.4000,0.6000"]);
+    expect(missing.calls).toEqual(["readUi", "wait 200", "readUi", "tap 0.4000,0.6000"]);
 
     const noTree = setup({ snapshot: undefined });
     await noTree.runner.run(
-      macro([{ kind: "tap", target: { text: "Search" }, position: { x: 0.4, y: 0.6 }, allowPositionFallback }]),
+      macro([{ kind: "tap", target: { text: "Search" }, position: { x: 0.4, y: 0.6 }, allowPositionFallback, timeoutMs }]),
     );
-    expect(noTree.calls).toEqual(["readUi", "tap 0.4000,0.6000"]);
+    expect(noTree.calls).toEqual(["readUi", "wait 200", "readUi", "tap 0.4000,0.6000"]);
 
     const failedRead = setup({ throwOnRead: true });
     await failedRead.runner.run(
-      macro([{ kind: "tap", target: { text: "Search" }, position: { x: 0.4, y: 0.6 }, allowPositionFallback }]),
+      macro([{ kind: "tap", target: { text: "Search" }, position: { x: 0.4, y: 0.6 }, allowPositionFallback, timeoutMs }]),
     );
-    expect(failedRead.calls).toEqual(["readUi", "tap 0.4000,0.6000"]);
+    expect(failedRead.calls).toEqual(["readUi", "wait 200", "readUi", "tap 0.4000,0.6000"]);
   });
 
   it("stops at the first failing step and reports which one failed", async () => {
@@ -181,21 +258,23 @@ describe("MacroRunner", () => {
 
   it("fails a checkpoint as the step that failed when the text is not there", async () => {
     const calls: string[] = [];
-    const host: MacroHost = {
-      readUi: async () => undefined,
-      tap: async () => undefined,
-      swipe: async () => undefined,
-      typeText: async () => undefined,
-      pressKey: async () => undefined,
-      checkCheckpoint: async (text) => {
-        calls.push(`check ${text}`);
-        throw new Error(`Checkpoint failed: "${text}" is not visible on the screen.`);
+    const device: MacroDevice = {
+      kind: "phone",
+      name: "Pixel 8",
+      look: async (): Promise<MacroLook> => {
+        calls.push("check Developer options");
+        return { state: "1", elements: [], text: "" };
       },
-      launchApp: async () => undefined,
-      sleep: async () => undefined,
-      assertRunning: () => undefined,
+      click: async () => undefined,
+      fill: async () => undefined,
+      select: async () => undefined,
+      press: async () => undefined,
+      scroll: async () => undefined,
+      open: async () => undefined,
+      special: async () => undefined,
+      check: () => undefined,
     };
-    const result = await new MacroRunner(host).run(macro([{ kind: "checkpoint", text: "Developer options" }]));
+    const result = await new MacroRunner(new Map([["phone", device]])).run(macro([{ kind: "checkpoint", text: "Developer options" }]));
     expect(result.completed).toBe(false);
     expect(result.failedStep).toMatchObject({ index: 1, kind: "checkpoint" });
     expect(calls).toEqual(["check Developer options"]);

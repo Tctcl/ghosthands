@@ -1,6 +1,6 @@
 # Flows: see, debug and swap how a task is done
 
-Status: **proposed**, 2026-12-28. Built so far: recordings of four real runs and mock-ups of the
+Status: **accepted**, 2026-12-28. Built so far: recordings of four real runs and mock-ups of the
 viewer in [`flows/`](flows/). The idea is Luke's: developers should be able to watch how
 Ghosthands works, swap parts, compare the results and share what works. What we ship are only the
 official flows.
@@ -24,7 +24,7 @@ Reach the goal                      try each until one works
 └─ Hand back to the agent
 ```
 
-Why a tree and not free wiring as in Unreal's Blueprints: it reads from top to bottom, every piece
+Why a tree and not free wiring as in Unreal's Blueprints: it has one running order, every piece
 ends with "worked" or "didn't work", and there is always one active branch to show. Free wiring can
 do more, but large graphs become hard to follow. If a real flow can't be written as a tree, we look
 at this again.
@@ -180,9 +180,14 @@ would be a new dependency, so it is decided when the editor starts.
 
 Each step is useful if we stop there.
 
-## Open questions for Luke
+## Decided by Luke
 
-1. Is this a view inside the app (suggested), or a separate program for developers?
-2. Tree in the centre or timeline in the centre? Both mock-ups use the same recordings.
-3. What should the repository be called, and under which licence do people contribute? (Suggested:
+- The viewer is a view inside the app, not a separate program.
+- It has both views as two tabs of the same run: the timeline, and the tree from left to right.
+
+In the app a recorded flow is called a run, because a recording there already is a video of the screen.
+
+## Open question for Luke
+
+1. What should the repository be called, and under which licence do people contribute? (Suggested:
    the licence of this repository for code, CC BY 4.0 for results.)

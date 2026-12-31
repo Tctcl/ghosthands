@@ -12,7 +12,7 @@ import type { AgentsEvent, TokenStorage } from "../../shared/agents.js";
 import type { ControlState } from "../../shared/control.js";
 import type { AudioSetupPlan, AudioStateEvent } from "../../shared/audio.js";
 import type { WifiDevice } from "../../shared/wifi.js";
-import type { CameraEvent } from "../../shared/camera.js";
+import type { CameraEvent, CameraPhotoPreview } from "../../shared/camera.js";
 import type { DualCameraEvent } from "../../shared/dual-camera.js";
 import type { ScreenEvent } from "../../shared/screen.js";
 import type { ChooseFolderResult } from "../../shared/rescue.js";
@@ -23,6 +23,7 @@ import { resolveAdbPath } from "../adb-path.js";
 import { createRecognition } from "../recognition/create.js";
 import { MapStore } from "../adapters/maps.js";
 import { WaysStore } from "../adapters/ways.js";
+import type { Recording } from "../../shared/flows/recording.js";
 import { AdapterStore } from "../adapters/store.js";
 import { HelperStore } from "../helpers/helper-store.js";
 import { KnowledgeStore, nodeKnowledgeFiles } from "../knowledge/store.js";
@@ -41,6 +42,8 @@ import { UnavailableAudioBackend, type AudioSinkBackend } from "../camera/backen
 import { createCameraBackends } from "../camera/factory.js";
 import { spawnCommand } from "../camera/process.js";
 import { CameraFleet, DualCameraFleet } from "../camera/fleet.js";
+import { ProLensService } from "../camera/pro-lenses.js";
+import { nodeProSettingsFile, ProSettingsStore } from "../camera/pro-settings-store.js";
 import {
   cableInputEndpointId,
   detectAudioSetup,
@@ -70,8 +73,12 @@ import { parseAppList } from "../../shared/app-names.js";
 import { AppNameStore } from "../app-names.js";
 import { appListShellArgs, DEVICE_SERVER_PATH } from "../scrcpy/server.js";
 import { MacroStore, nodeMacroFiles } from "../macros/store.js";
+import { MacroTrail } from "../macros/trail.js";
 import { nodeScheduleFile, ScheduleStore } from "../macros/schedule-store.js";
-import { MacroScheduler } from "../macros/scheduler.js";
+import { MacroScheduler, runScheduledMacro } from "../macros/scheduler.js";
+import { MacroRuns, type OpenMacroDevice } from "../macros/runs.js";
+import { openSessionDevice } from "../macros/session-device.js";
+import type { MacroRunProgress } from "../../shared/macros.js";
 import { startMcpHttp } from "../mcp/http.js";
 import { CombinedCamera } from "../media/combined.js";
 import { createObsHandler } from "../media/obs-http.js";
@@ -86,10 +93,18 @@ import { POWER_READING_COMMAND, POWER_TICK_MS, ScreenPowerWatch, parsePowerReadi
 import type { HelperRoom } from "../helpers/locked-room.js";
 import type { TextProcess } from "../recognition/text-reader.js";
 import type { Config } from "../config.js";
-import type { BrowsersEvent } from "../../shared/browsers.js";
+import type { BrowsersEvent, OwnBrowsersState } from "../../shared/browsers.js";
+import type { AppsEvent } from "../../shared/desktops.js";
 import { BrowserDriver } from "../drivers/browser/driver.js";
 import { findBrowser, launchBrowser, removeOldProfiles } from "../drivers/browser/launch.js";
+import { ExtensionLink } from "../extension/link.js";
+import { OwnBrowsers } from "../extension/own-browsers.js";
+import { ExtensionPairing } from "../extension/pairing.js";
+import { SavedSessions } from "../drivers/browser/saved.js";
+import { DesktopDriver } from "../drivers/desktop/driver.js";
+import { DesktopHelper, startHelper } from "../drivers/desktop/helper.js";
 import { Browsers } from "./browsers.js";
+import { Desktops } from "./desktops.js";
 
 /** Longest side of screenshots agents get, in pixels. */
 const SCREENSHOT_MAX_SIDE = 1280;
@@ -106,14 +121,23 @@ export interface CorePane {
   audio(event: AudioStateEvent): void;
   agents(event: AgentsEvent): void;
   browsers(event: BrowsersEvent): void;
+  apps(event: AppsEvent): void;
+  /** One of the user's own browsers was paired, connected or left. */
+  ownBrowsers(state: OwnBrowsersState): void;
   /** Puts text the user copied on a phone on the PC's clipboard. */
   copyText(text: string): void;
+  /** Reports one macro run step or final state. */
+  macroProgress?(progress: MacroRunProgress): void;
   /** The PC's clipboard, for the user's own Ctrl+C and Ctrl+V in a browser. Agents never get to it. */
   readonly clipboard: { read(): Promise<string>; write(text: string): Promise<void> };
 }
 
 /** What the core needs from the program it runs in. Nothing here is Electron's own. */
 export interface CoreDeps {
+  /** Saves the recording of a repeated way. Only called while the user has Record runs switched on. */
+  readonly saveRun?: ((recording: Recording) => void) | undefined;
+  /** True while the live window shows whatever an agent uses, instead of the full window. */
+  readonly liveFollows?: (() => boolean) | undefined;
   readonly config: Config;
   readonly dataDir: string;
   readonly paths: {
@@ -123,6 +147,8 @@ export interface CoreDeps {
     readonly phoneAudioDex: string;
     readonly windowsAudioHelper: string;
     readonly cameraHelper: string;
+    /** ghosthands-desktop-helper.exe */
+    readonly desktopHelper: string;
     /** Where the tool list is saved for the relay agents start. */
     readonly agentTools: string;
     readonly downloads: string;
@@ -133,6 +159,12 @@ export interface CoreDeps {
   readonly tokenCipher: () => TokenCipher | undefined;
   readonly helperRoom: HelperRoom;
   readonly startTextReader: (folder: string) => TextProcess;
+  /** Where camera photos and videos go, next to the window recordings. */
+  readonly cameraFolder?: string | undefined;
+  /** Makes the preview picture of a photo smaller. Electron supplies nativeImage; tests pass a fake. */
+  readonly resizeJpeg?:
+    | ((jpeg: Uint8Array, maxSide: number) => Promise<CameraPhotoPreview> | CameraPhotoPreview)
+    | undefined;
   readonly usage: {
     /** Undefined turns sharing off. */
     readonly endpoint: string | undefined;
@@ -180,6 +212,7 @@ export function createCore(deps: CoreDeps) {
     exists: (path) => existsSync(path),
   });
   let hub: AgentHub;
+  let macroRuns: MacroRuns | undefined;
   const macroStore = new MacroStore(nodeMacroFiles(join(dataDir, "macros")));
   const scheduleStore = new ScheduleStore(nodeScheduleFile(join(dataDir, "schedules.json")));
   const gameStore = new GameProfileStore(nodeGameProfileFiles(join(dataDir, "games")));
@@ -269,7 +302,12 @@ export function createCore(deps: CoreDeps) {
       } else if (event.status === "running" && event.display === "main") {
         hub.clearDeviceError(event.serial);
       }
+      if (event.status === "stopped" || event.status === "error") {
+        hub.stopRules(event.serial, event.display);
+        hub.forgetRuleMoments(event.serial, event.display);
+      }
     }
+    if (event.kind === "frame") hub.noteScreenFrame(event.serial, event.display);
     mediaRelay.screenEvent(event);
     pane.screen(event);
   }
@@ -351,6 +389,14 @@ export function createCore(deps: CoreDeps) {
     windowsHelperPath: paths.cameraHelper,
   });
 
+  const proLenses = new ProLensService({
+    runAdb,
+    dexPath: paths.dualCameraDex,
+    exists: (path) => existsSync(path),
+    log: (line) => logAdaptive("camera", line),
+  });
+  const proStore = new ProSettingsStore(nodeProSettingsFile(join(dataDir, "camera-settings.json")));
+
   const camera = new CameraFleet({
     runAdb,
     spawnAdb,
@@ -368,6 +414,12 @@ export function createCore(deps: CoreDeps) {
     platform: process.platform,
     cameraBaseName: appSettings.audio.cameraName,
     micBaseName: appSettings.audio.micName,
+    proLenses,
+    proStore,
+    dexPath: paths.dualCameraDex,
+    exists: (path) => existsSync(path),
+    cameraFolder: deps.cameraFolder,
+    resizeJpeg: deps.resizeJpeg,
   });
 
   const combinedCamera = new CombinedCamera({
@@ -529,7 +581,10 @@ export function createCore(deps: CoreDeps) {
       void appNames.want(event.entry.summary.match(/[\w.]*\.[\w.]+/g) ?? [], [event.entry.serial]);
     }
     pane.agents(event);
-    if (event.kind === "state") browsers?.sync(event.state);
+    if (event.kind === "state") {
+      browsers?.sync(event.state);
+      desktops?.sync(event.state);
+    }
   }
 
   const tokenFile = join(dataDir, "token");
@@ -696,6 +751,7 @@ export function createCore(deps: CoreDeps) {
     writtenHelpers: { store: helperStore, room: deps.helperRoom },
     maps: mapStore,
     ways: wayStore,
+    recordRuns: () => (appSettings.flowRuns.record ? deps.saveRun : undefined),
     recognition,
     port: config.mcpPort,
     tokenStored: tokenStorage,
@@ -710,6 +766,10 @@ export function createCore(deps: CoreDeps) {
     },
     screenshotMaxSide: SCREENSHOT_MAX_SIDE,
     macros: macroStore,
+    appNames,
+    onPausedChanged: (paused) => {
+      if (paused) macroRuns?.pause();
+    },
     permissionStore,
     agentControls: agentControlStore,
     levels,
@@ -739,6 +799,12 @@ export function createCore(deps: CoreDeps) {
       stop: (serial) => camera.stop(serial),
       isLive: (serial, facing) => mediaRelay.isLive(cameraSource(serial, facing)),
       picture: (serial, facing) => cameraPictures.take(cameraSource(serial, facing)),
+      lenses: (serial) => camera.lenses(serial),
+      retainLenses: (serials) => camera.retainLenses(serials),
+      change: (serial, change) => camera.change(serial, change),
+      photo: (serial, request, previewMaxSide) => camera.photo(serial, request, previewMaxSide),
+      recordStart: (serial) => camera.recordStart(serial),
+      recordStop: (serial) => camera.recordStop(serial),
       onSound: (listener) => {
         phoneSoundListeners.add(listener);
         return () => void phoneSoundListeners.delete(listener);
@@ -798,27 +864,48 @@ export function createCore(deps: CoreDeps) {
     return wifiStore.list();
   }
 
+  const openMacroDevice: OpenMacroDevice = async (choice, slot, actor, signal, agent) => {
+    if (slot.kind === "phone") {
+      return hub.openPhoneMacroDevice(choice, slot, actor, signal, agent);
+    }
+    if (signal.aborted) throw new Error("Stopped.");
+    const device = await openSessionDevice({
+      choice,
+      kind: slot.kind,
+      actor,
+      ...(agent === undefined ? {} : { agent }),
+      browsers,
+      desktops,
+      signal,
+    });
+    if (signal.aborted) {
+      await device.close();
+      throw new Error("Stopped.");
+    }
+    return device;
+  };
+
+  macroRuns = new MacroRuns({
+    macros: macroStore,
+    openDevice: openMacroDevice,
+    send: (progress) => pane.macroProgress?.(progress),
+    isPaused: () => hub.isPaused(),
+    now: () => Date.now(),
+    sleep: (ms) => new Promise<void>((resolve) => setTimeout(resolve, ms)),
+    log: (line) => logAdaptive("macros", line),
+  });
+
+  const resolvedMacroRuns = macroRuns;
+  hub.setMacroRuns(resolvedMacroRuns);
   const scheduler = new MacroScheduler({
     store: scheduleStore,
     isPaused: () => hub.isPaused(),
     now: () => new Date(),
     log: (line) => logAdaptive("macros", line),
     run: async (schedule) => {
-      const outcome = await hub.runMacroManyAsUser(
-        schedule.serials.map((serial) => ({ serial })),
-        schedule.macroId,
-      );
-      if (!outcome.ok) throw new Error(outcome.error);
-      const failures = outcome.results
-        .filter((item) => !item.ok)
-        .map((item) => {
-          const failed = item.result?.failedStep;
-          const reason =
-            item.error ??
-            (failed === undefined ? "stopped early" : `step ${failed.index} (${failed.kind}): ${failed.error}`);
-          return `${item.serial}: ${reason}`;
-        });
-      if (failures.length > 0) throw new Error(failures.join("; "));
+      const macro = macroStore.get(schedule.macroId) ?? macroStore.find(schedule.macroId);
+      if (macro === undefined) throw new Error(`No macro named ${schedule.macroId}.`);
+      await runScheduledMacro(resolvedMacroRuns, macro, schedule);
     },
   });
 
@@ -859,18 +946,86 @@ export function createCore(deps: CoreDeps) {
   }
 
   /** Saves settings the user changed and uses them at once. */
+  let extension: { readonly pairing: ExtensionPairing; readonly link: ExtensionLink } | undefined;
+  const ownBrowsers = new OwnBrowsers(() => extension?.link.list() ?? []);
+
+  /** The user's own browsers. Opened late, because its secrets need the system's encryption. */
+  function openExtension(): typeof extension {
+    if (!config.browser.enabled) return undefined;
+    if (extension !== undefined) return extension;
+    const file = join(dataDir, "paired-browsers.json");
+    const pairing = new ExtensionPairing(
+      {
+        read: () => (existsSync(file) ? readFileSync(file) : undefined),
+        write: (data, mode) => {
+          mkdirSync(dataDir, { recursive: true });
+          writeFileSync(file, data, { mode });
+        },
+      },
+      deps.tokenCipher(),
+    );
+    extension = { pairing, link: new ExtensionLink(pairing, config.mcpPort, () => pane.ownBrowsers(ownBrowsersState())) };
+    return extension;
+  }
+
+  function ownBrowsersState(): OwnBrowsersState {
+    const open = openExtension();
+    if (open === undefined) return { enabled: false, port: config.mcpPort, browsers: [] };
+    const connected = new Map(open.link.list().map((browser) => [browser.id, browser.tabs.length]));
+    return {
+      enabled: true,
+      port: config.mcpPort,
+      browsers: open.pairing.list().map((browser) => ({ ...browser, connected: connected.has(browser.id), tabs: connected.get(browser.id) ?? 0 })),
+    };
+  }
   const browsers = config.browser.enabled ? createBrowsers() : undefined;
+
+  const desktops = config.desktop ? createDesktops() : undefined;
+  hub.setDeviceScopes({
+    ...(browsers === undefined ? {} : { browsers }),
+    ...(desktops === undefined ? {} : { desktops }),
+  });
+
+  function createDesktops(): Desktops {
+    let helper: DesktopHelper | undefined;
+    // Started when an agent first needs it, because it watches for the user's mouse and keyboard.
+    const running = (): DesktopHelper => {
+      if (helper?.open !== true) {
+        if (!existsSync(paths.desktopHelper)) throw new Error("The desktop helper is missing. Install Ghosthands again, or build native/desktop-helper.");
+        helper = new DesktopHelper(startHelper(paths.desktopHelper));
+      }
+      return helper;
+    };
+    const logFile = join(logDir, "desktop-actions.jsonl");
+    return new Desktops({
+      driver: new DesktopDriver(running, () => ({ exe: process.execPath, pids: new Set([process.pid]) })),
+      helper: running,
+      hub,
+      appendLog: (line) => {
+        mkdirSync(logDir, { recursive: true });
+        appendFileSync(logFile, `${line}\n`, "utf8");
+      },
+      draw: (action) => pane.agents({ kind: "action", action }),
+      emit: (event) => pane.apps(event),
+    });
+  }
 
   function createBrowsers(): Browsers {
     const profiles = join(dataDir, "browser-profiles");
+    const saved = new SavedSessions(join(dataDir, "browser-sessions"));
     const cleaned = removeOldProfiles(profiles);
     const logFile = join(logDir, "browser-actions.jsonl");
     return new Browsers({
-      driver: new BrowserDriver(async () => {
+      followed: deps.liveFollows,
+      saved,
+      dataDir,
+      driver: new BrowserDriver(async (start) => {
+        if (start !== undefined && "own" in start) return ownBrowsers.open(start.own, start.handed);
+        const session = start?.saved;
         const path = findBrowser({ platform: process.platform, chosen: config.browser.path, programFolders: config.browser.programFolders });
         if (path === undefined) throw new Error("No Chrome, Edge or Chromium was found. Install one, or set GHOSTHANDS_BROWSER_PATH.");
         await cleaned;
-        return launchBrowser(path, profiles);
+        return launchBrowser(path, profiles, {}, session === undefined ? undefined : saved.profile(session), join(paths.downloads, "Ghosthands"));
       }),
       hub,
       send: (event) => pane.browsers(event),
@@ -902,7 +1057,7 @@ export function createCore(deps: CoreDeps) {
   async function listen(paneReady?: Promise<void>): Promise<void> {
     openTokens();
     wifiReconnector.start();
-    void describeServer(buildMcpServer(createSession("description"), hub, browsers)).then(
+    void describeServer(buildMcpServer(createSession("description"), hub, browsers, desktops)).then(
       (description) => writeFileSync(paths.agentTools, JSON.stringify(description), "utf8"),
       (error: unknown) => logError("mcp", "Could not save the tool list for agents:", error),
     );
@@ -918,7 +1073,7 @@ export function createCore(deps: CoreDeps) {
             ? undefined
             : { kind: "named", id: named.id, name: named.name, slot: named.slot };
         },
-        buildServer: (session) => buildMcpServer(session, hub, browsers),
+        buildServer: (session) => buildMcpServer(session, hub, browsers, desktops),
         obs: obsHttp.handle,
         openSession: (session, clientName, close) => {
           hub.openSession(session, clientName);
@@ -928,6 +1083,7 @@ export function createCore(deps: CoreDeps) {
           agentSessionClosers.delete(session.id);
           hub.closeSession(session);
         },
+        ...(openExtension() === undefined ? {} : { upgrade: (request, socket, head) => openExtension()?.link.upgrade(request, socket, head) }),
         log: (line) => logAdaptive("mcp", line),
       });
       logInfo("mcp", `MCP server listening on 127.0.0.1:${config.mcpPort}.`);
@@ -941,6 +1097,8 @@ export function createCore(deps: CoreDeps) {
 
   function stop(): void {
     browsers?.stop();
+    desktops?.stop();
+    extension?.link.stop();
     wifiReconnector.stop();
     scheduler.stop();
     combinedCamera.stop();
@@ -949,6 +1107,7 @@ export function createCore(deps: CoreDeps) {
     phoneMicService.stopAll();
     phoneSpeakerService.stopAll();
     screenReader.stopAll();
+    hub.close();
     screens.stopAll();
     deps.helperRoom.close();
     evidenceStore.clear();
@@ -956,13 +1115,22 @@ export function createCore(deps: CoreDeps) {
     rescueService.stop();
   }
 
+  // Remembered and recorded macro steps stay in memory only, fed by phones, browsers and programs.
+  const macroTrail = new MacroTrail();
+  hub.setMacroTrail(macroTrail);
+  browsers?.setMacroTrail(macroTrail);
+  desktops?.setMacroTrail(macroTrail);
+  browsers?.setWrittenHelpers(() => hub.writtenHelperService());
+  desktops?.setWrittenHelpers(() => hub.writtenHelperService());
+
   return {
     start, listen, stop,
     settings: () => appSettings, applySettings,
     adbPath: () => adbPath, adbSourceLabel, refreshAdbPath,
-    actionLogFile, appNames, browsers, camera, cameraPictures, combinedCamera, control, detectAudioPlan, devicePinStore, dualCamera,
+    ownBrowsers: { state: ownBrowsersState, code: () => openExtension()?.pairing.newCode(), endCode: () => extension?.pairing.endCode(), forget: (id: string) => extension?.link.forget(id) },
+    actionLogFile, appNames, browsers, camera, cameraPictures, combinedCamera, control, desktops, detectAudioPlan, devicePinStore, dualCamera,
     evidenceStore, filesService, gameStore, helperStore, hub, identityResolver, knowledgeDir, knowledgeStore, lastingPhoneId,
-    looksStore, mediaRelay, obsHttp, openNamedTokens, openObsKeys, openTokens, phoneAudioControl, phoneMicService,
+    looksStore, macroRuns: resolvedMacroRuns, macroStore, macroTrail, mediaRelay, obsHttp, openNamedTokens, openObsKeys, openTokens, phoneAudioControl, phoneMicService,
     phoneSpeakerService, recognition, rememberWifiDevice, rescueService, runAdb, scheduler, scheduleStore, screens,
     settingsStore, switchService, usage, wifiReconnector, wifiStore,
   };

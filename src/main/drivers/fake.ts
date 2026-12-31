@@ -1,4 +1,4 @@
-import type { Action, ActionBatch, ActResult, Driver, Element, FormFact, FormSentEvidence, Observation, Session, StepResult, Target } from "./contract.js";
+import type { Action, ActionBatch, ActResult, Driver, Element, FormFact, FormSentEvidence, Observation, ObserveRequest, Session, StepResult, Target } from "./contract.js";
 
 /** Ways to break the contract, to prove that the conformance suite notices each of them. */
 export type Fault =
@@ -22,6 +22,7 @@ interface Item {
   name: string;
   value?: string;
   readonly secret?: boolean;
+  readonly address?: string;
 }
 
 /** One page of a pretend app: a button, a voucher field, a password field, a link and a clock. */
@@ -42,6 +43,11 @@ export class FakeDevice {
   sendsForm = false;
   /** The evidence a send leaves. Defaults to a navigation. */
   formEvidence: FormSentEvidence | undefined;
+  /** For tests of logs: the lines `observe` returns and the site they belong to. */
+  logs: readonly string[] = [];
+  site: string | undefined;
+  /** The page's own address, when a test wants one. */
+  pageAddress: string | undefined;
   private lastRef = 0;
 
   constructor(
@@ -112,10 +118,26 @@ class FakeSession implements Session {
     return this.device.online && !this.closed;
   }
 
-  async observe(request: { readonly since?: string }): Promise<Observation> {
+  scope(): string | undefined {
+    return this.device.site;
+  }
+
+  async observe(request: ObserveRequest): Promise<Observation> {
     if (!this.connected()) throw new Error("The connection is gone. Observe the target again to reconnect.");
     const before = request.since === undefined ? undefined : this.states.get(request.since);
-    return this.look(before === undefined ? undefined : request.since);
+    const seen = this.look(before === undefined ? undefined : request.since);
+    const wanted = request.find?.toLowerCase();
+    const logs =
+      request.log === undefined
+        ? undefined
+        : this.device.logs.filter((line) => wanted === undefined || line.toLowerCase().includes(wanted));
+    if (this.device.site === undefined && this.device.pageAddress === undefined && logs === undefined) return seen;
+    return {
+      ...seen,
+      ...(this.device.site === undefined ? {} : { scope: this.device.site }),
+      ...(this.device.pageAddress === undefined ? {} : { address: this.device.pageAddress }),
+      ...(logs === undefined ? {} : { log: logs }),
+    };
   }
 
   async act(batch: ActionBatch, signal: AbortSignal): Promise<ActResult> {
@@ -245,7 +267,7 @@ export class FakeDriver implements Driver {
     readonly devices: readonly FakeDevice[],
     options: { readonly maxTargets?: number; readonly faults?: readonly Fault[] } = {},
   ) {
-    this.capabilities = { actions: ["click", "fill", "press", "goto", "click_at"], streams: [], maxTargets: options.maxTargets ?? 4 };
+    this.capabilities = { actions: ["click", "fill", "press", "goto", "upload", "click_at"], streams: [], maxTargets: options.maxTargets ?? 4 };
     this.faults = new Set(options.faults);
   }
 

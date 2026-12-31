@@ -4,10 +4,19 @@ import { readFileSync } from "node:fs";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 import { assertDeviceKindOffered } from "./execute.js";
 import { SWITCH_ENABLED } from "../../shared/features.js";
 import { ACTIONS, ALL_ACTIONS, UI_ACTION_IDS, camelCaseActionId } from "../../shared/actions/registry.js";
 import { renderOpenApi } from "../../shared/actions/openapi.js";
+import {
+  macroDeviceChoiceInputSchema,
+  macroLastInputSchema,
+  runMacroInputSchema,
+  saveMacroInputSchema,
+  updateMacroInputSchema,
+} from "../../shared/actions/schemas.js";
+import { macroDeviceSchema, macroSchema, macroStepSchema } from "../../shared/macros.js";
 import type { AdbRunner } from "../adb.js";
 import { AgentHub, type ScreenControl } from "../agents/hub.js";
 import { API_ROUTES } from "../api/handlers.js";
@@ -53,6 +62,51 @@ function fakeHub(port: number): AgentHub {
     appendLog: () => undefined,
     screenshotMaxSide: 1280,
   });
+}
+
+function tsBlock(source: string, name: string): string {
+  const start = source.indexOf(`export interface ${name} {`);
+  expect(start, `${name} is in the TypeScript types`).toBeGreaterThanOrEqual(0);
+  const end = source.indexOf("\n}", start);
+  expect(end, `${name} has an end`).toBeGreaterThan(start);
+  return source.slice(start, end + 2);
+}
+
+function pyBlock(source: string, marker: string): string {
+  const start = source.indexOf(marker);
+  expect(start, `${marker} is in the Python types`).toBeGreaterThanOrEqual(0);
+  const lineStart = source.lastIndexOf("\n", start) + 1;
+  const next = source.slice(lineStart + marker.length).search(/\n(?:class |[A-Za-z_][A-Za-z0-9_]* = )/);
+  const end = next < 0 ? source.length : lineStart + marker.length + next;
+  return source.slice(lineStart, end);
+}
+
+function escapePattern(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function expectTsFields(block: string, fields: readonly string[], label: string): void {
+  for (const field of fields) {
+    expect(block, `${label} has ${field}`).toMatch(
+      new RegExp(`(?:readonly\\s+)?${escapePattern(field)}\\??\\s*:`),
+    );
+  }
+}
+
+function expectPyFields(block: string, fields: readonly string[], label: string): void {
+  for (const field of fields) {
+    expect(block, `${label} has ${field}`).toMatch(
+      new RegExp(`(?:^|\\n)\\s+["']?${escapePattern(field)}["']?\\s*:`),
+    );
+  }
+}
+
+function expectPyParams(block: string, fields: readonly string[], label: string): void {
+  for (const field of fields) {
+    expect(block, `${label} takes ${field}`).toMatch(
+      new RegExp(`(?:^|[,\\s(])${escapePattern(field)}\\s*:`),
+    );
+  }
 }
 
 describe("shared action registry parity", () => {
@@ -133,6 +187,131 @@ describe("shared action registry parity", () => {
       .map((match) => match[1])
       .filter((name) => name !== undefined && !name.startsWith("_"));
     expect(pyMethods.toSorted()).toEqual(ALL_ACTIONS.map((action) => action.id).toSorted());
+  });
+
+  it("keeps every macro action field and step kind in both SDK clients", () => {
+    const tsTypes = readFileSync(new URL("../../../packages/sdk-ts/src/types.ts", import.meta.url), "utf8");
+    const pyTypes = readFileSync(
+      new URL("../../../packages/sdk-python/src/ghosthands/types.py", import.meta.url),
+      "utf8",
+    );
+    const pyClient = readFileSync(
+      new URL("../../../packages/sdk-python/src/ghosthands/client.py", import.meta.url),
+      "utf8",
+    );
+
+    const pyMethod = (name: string): string => {
+      const marker = `    def ${name}(`;
+      const start = pyClient.indexOf(marker);
+      expect(start, `Python method ${name}`).toBeGreaterThanOrEqual(0);
+      const next = pyClient.indexOf("\n    def ", start + marker.length);
+      return pyClient.slice(start, next < 0 ? pyClient.length : next);
+    };
+
+    const inputParity = [
+      [
+        "RunMacroRequest",
+        "run_macro",
+        runMacroInputSchema.shape,
+      ],
+      [
+        "SaveMacroRequest",
+        "save_macro",
+        saveMacroInputSchema.shape,
+      ],
+      [
+        "UpdateMacroRequest",
+        "update_macro",
+        updateMacroInputSchema.shape,
+      ],
+    ] as const;
+    for (const [tsName, pyName, shape] of inputParity) {
+      const fields = Object.keys(shape).toSorted();
+      expectTsFields(tsBlock(tsTypes, tsName), fields, tsName);
+      expectPyParams(pyMethod(pyName), fields, `Python ${pyName}`);
+    }
+
+    const slotFields = Object.keys(macroDeviceSchema.shape).toSorted();
+    expectTsFields(tsBlock(tsTypes, "MacroDeviceSlot"), slotFields, "MacroDeviceSlot");
+    expectPyFields(
+      pyTypes.slice(
+        pyTypes.indexOf("class _MacroDeviceSlotRequired"),
+        pyTypes.indexOf("class _MacroDeviceChoiceRequired"),
+      ),
+      slotFields,
+      "Python MacroDeviceSlot",
+    );
+    const choiceFields = Object.keys(macroDeviceChoiceInputSchema.shape).toSorted();
+    expectTsFields(tsBlock(tsTypes, "MacroDeviceChoice"), choiceFields, "MacroDeviceChoice");
+    expectPyFields(
+      pyTypes.slice(
+        pyTypes.indexOf("class _MacroDeviceChoiceRequired"),
+        pyTypes.indexOf("class MacroTarget"),
+      ),
+      choiceFields,
+      "Python MacroDeviceChoice",
+    );
+    const lastFields = Object.keys(macroLastInputSchema.shape).toSorted();
+    expectTsFields(tsBlock(tsTypes, "MacroLast"), lastFields, "MacroLast");
+    expectPyFields(pyBlock(pyTypes, "class MacroLast("), lastFields, "Python MacroLast");
+
+    const macroFields = Object.keys(macroSchema.shape).toSorted();
+    expectTsFields(tsBlock(tsTypes, "Macro"), macroFields, "Macro");
+    expectPyFields(
+      pyTypes.slice(pyTypes.indexOf("class _MacroRequired"), pyTypes.indexOf("class MacrosResponse")),
+      macroFields,
+      "Python Macro",
+    );
+
+    const tsStepsStart = tsTypes.indexOf("interface MacroStepOptions");
+    const tsStepsEnd = tsTypes.indexOf("export interface Macro {", tsStepsStart);
+    const tsSteps = tsTypes.slice(tsStepsStart, tsStepsEnd);
+    const commonFields = ["on", "retries", "timeoutMs"];
+    expectTsFields(
+      tsTypes.slice(tsTypes.indexOf("interface MacroStepOptions"), tsTypes.indexOf("export type MacroStep =")),
+      commonFields,
+      "MacroStepOptions",
+    );
+    expectPyFields(pyBlock(pyTypes, "class _MacroStepOptions("), commonFields, "Python MacroStepOptions");
+    const stepJson = z.toJSONSchema(macroStepSchema) as Record<string, unknown>;
+    const branches = Array.isArray(stepJson["oneOf"]) ? stepJson["oneOf"] : [];
+    expect(branches.length).toBeGreaterThan(0);
+    for (const branch of branches) {
+      if (typeof branch !== "object" || branch === null || !("properties" in branch)) continue;
+      const properties = branch.properties;
+      if (typeof properties !== "object" || properties === null) continue;
+      const fields = Object.keys(properties);
+      const kindProperty = "kind" in properties ? properties.kind : undefined;
+      const kind =
+        typeof kindProperty === "object" && kindProperty !== null && "const" in kindProperty
+          ? kindProperty.const
+          : undefined;
+      expect(typeof kind).toBe("string");
+      if (typeof kind !== "string") continue;
+      const marker = `readonly kind: "${kind}"`;
+      const branchStart = tsSteps.indexOf(marker);
+      expect(branchStart, `TypeScript MacroStep has ${kind}`).toBeGreaterThanOrEqual(0);
+      const branchEnd = tsSteps.indexOf("& MacroStepOptions", branchStart);
+      expect(branchEnd, `TypeScript MacroStep ${kind} has options`).toBeGreaterThan(branchStart);
+      expectTsFields(
+        tsSteps.slice(branchStart, branchEnd),
+        fields.filter((field) => !commonFields.includes(field)),
+        `TypeScript MacroStep ${kind}`,
+      );
+      const className = `Macro${kind
+        .split("_")
+        .map((part) => `${part[0]?.toUpperCase() ?? ""}${part.slice(1)}`)
+        .join("")}Step`;
+      const pyClass = pyTypes.includes(`class ${className}(`)
+        ? pyBlock(pyTypes, `class ${className}(`)
+        : pyBlock(pyTypes, `${className} = TypedDict(`);
+      expect(pyClass, `Python ${className} has its kind`).toContain(`Literal["${kind}"]`);
+      expectPyFields(
+        pyClass,
+        fields.filter((field) => !commonFields.includes(field)),
+        `Python ${className}`,
+      );
+    }
   });
 
   it("declares the required fields on every action", () => {

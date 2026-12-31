@@ -165,7 +165,7 @@
 }
 .helper-facts dt {
   color: var(--muted);
-  font-size: 10.5px;
+  font-size: 11px;
 }
 .helper-facts dd {
   margin: 0;
@@ -175,7 +175,7 @@
 .helper-caught h4 {
   margin: 0 0 var(--space-1);
   color: var(--muted);
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 400;
 }
 .helper-caught ul {
@@ -219,7 +219,7 @@
   border-radius: var(--radius-pill);
   background: var(--ecto);
   color: var(--on-ecto);
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 700;
   line-height: 15px;
   text-align: center;
@@ -330,7 +330,7 @@
 }
 .engine-numbers dt {
   color: var(--muted);
-  font-size: 10.5px;
+  font-size: 11px;
 }
 .engine-numbers dd {
   margin: 0;

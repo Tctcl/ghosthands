@@ -13,7 +13,9 @@ import { AgentClients } from "../AgentClients";
 import { McpServerSection, capabilityWords, presenceText } from "../AgentSections";
 import { LevelControl, AgentControlDetails, OwnPhoneControl, AgentPauseButton, StoredAgentControls } from "../agentcontrols";
 import { Icon } from "../Icons";
-import { ScriptApiSettings } from "../SettingsPanels";
+import { FoldCard } from "../FoldCard";
+import { OwnBrowsersCard } from "../OwnBrowsersCard";
+import { SavedBrowserSessionsCard, ScriptApiSettings } from "../SettingsPanels";
 import type { AgentsView } from "../useAgents";
 import { DeviceIconGlyph } from "./DeviceIcon";
 import type { DeviceLooksView } from "./useDeviceLooks";
@@ -361,6 +363,7 @@ export function AgentsPermissionsSettings({
 
   return (
     <div className="settings-section agents-settings">
+      <h3 className="label">Outside agents</h3>
       <div className="settings-action-row">
         <p className="small muted">
           Agents connect over MCP with their own token. Under Questions you choose how often each token's agents
@@ -378,6 +381,9 @@ export function AgentsPermissionsSettings({
           <Icon name="key" size="sm" /> Add outside agent
         </button>
       </div>
+
+      <OwnBrowsersCard />
+      <SavedBrowserSessionsCard />
 
       {adding && (
         <div className="settings-card agent-add-card">
@@ -680,20 +686,14 @@ export function AgentsPermissionsSettings({
         grants; click one to ask again next time.
       </p>
 
-      <details className="settings-card settings-disclosure">
-        <summary>
-          <h3 className="label">MCP server and supported clients</h3>
-        </summary>
+      <FoldCard title="MCP server and supported clients">
         <McpServerSection state={state} />
         <AgentClients />
-      </details>
+      </FoldCard>
 
-      <details className="settings-card settings-disclosure">
-        <summary>
-          <h3 className="label">Script API and SDKs</h3>
-        </summary>
+      <FoldCard title="Script API and SDKs">
         <ScriptApiSettings port={state?.port} />
-      </details>
+      </FoldCard>
 
       <div className="settings-card">
         <h3 className="label">Permission model</h3>

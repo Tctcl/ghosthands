@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head><title>Results arriving in waves</title></head>
+<body>
+  <main>
+    <h1>Results</h1>
+    <ol id="results" class="results">
+      <li class="result"><a href="/result/1">First Result</a><p>Arrives with the page</p></li>
+    </ol>
+  </main>
+  <script>
+    const list = document.getElementById("results");
+    const add = (n) => {
+      const li = document.createElement("li");
+      li.className = "result";
+      li.innerHTML = '<a href="/result/' + n + '">Result ' + n + '</a><p>Arrived later</p>';
+      list.appendChild(li);
+    };
+    setTimeout(() => { add(2); add(3); add(4); }, 250);
+    setTimeout(() => { add(5); add(6); add(7); }, 500);
+    setTimeout(() => { add(8); add(9); add(10); }, 750);
+  </script>
+</body>
+</html>

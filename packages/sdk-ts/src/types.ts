@@ -153,6 +153,47 @@ export interface LongPressRequest {
   readonly duration_ms?: number;
 }
 
+export type PhoneActElement = number | string;
+
+export interface PhoneActAction {
+  readonly do: "click" | "fill" | "type" | "press" | "scroll" | "open" | "wait_for";
+  readonly element?: PhoneActElement;
+  readonly how?: "long" | "double";
+  readonly text?: string;
+  readonly key?: string;
+  readonly direction?: ScrollDirection;
+  readonly what?: string;
+  readonly app?: string;
+  readonly address?: string;
+  readonly timeoutMs?: number;
+}
+
+export interface PhoneActRequest {
+  readonly serial?: string;
+  readonly device?: string;
+  readonly display?: string;
+  readonly room?: string;
+  readonly actions: readonly PhoneActAction[];
+}
+
+export type PhoneActOutcome = "done" | "stale" | "refused" | "held" | "failed" | "unknown";
+
+export interface PhoneActStep {
+  readonly do: PhoneActAction["do"];
+  readonly outcome: PhoneActOutcome;
+  readonly message?: string;
+}
+
+export interface PhoneActResponse {
+  readonly device: Device;
+  readonly steps: readonly PhoneActStep[];
+  readonly notRun: number;
+  readonly ui_tree: string;
+  readonly width: number;
+  readonly height: number;
+  readonly elements: readonly UiTreeElement[];
+}
+
 export interface SwipeRequest {
   readonly serial?: string;
   readonly x1: number;
@@ -412,11 +453,29 @@ export interface NormalizedPoint {
   readonly y: number;
 }
 
+export type MacroDeviceKind = "phone" | "browser" | "desktop";
+
+/** One device a macro uses. Which one it really is gets chosen when the macro starts. */
+export interface MacroDeviceSlot {
+  readonly id: string;
+  readonly kind: MacroDeviceKind;
+  readonly scope?: string;
+}
+
+/** One chosen device for a macro slot. A browser may be "new" or "saved:<name>". */
+export interface MacroDeviceChoice {
+  readonly slot: string;
+  readonly device: string;
+  readonly display?: string;
+}
+
 export interface MacroTarget {
   readonly resourceId?: string;
   readonly text?: string;
   readonly desc?: string;
   readonly className?: string;
+  readonly role?: string;
+  readonly name?: string;
 }
 
 export interface MacroKeyModifiers {
@@ -425,41 +484,37 @@ export interface MacroKeyModifiers {
   readonly shift?: boolean;
 }
 
+interface MacroStepOptions {
+  readonly on?: string;
+  readonly retries?: number;
+  readonly timeoutMs?: number;
+}
+
 export type MacroStep =
-  | {
+  | ({
       readonly kind: "tap";
       readonly target?: MacroTarget;
-      readonly position: NormalizedPoint;
+      readonly position?: NormalizedPoint;
+      readonly how?: "double" | "right" | "long";
       readonly allowPositionFallback?: boolean;
-      readonly retries?: number;
-      readonly timeoutMs?: number;
-    }
-  | {
+    } & MacroStepOptions)
+  | ({
       readonly kind: "swipe";
       readonly target?: MacroTarget;
       readonly from: NormalizedPoint;
       readonly to: NormalizedPoint;
       readonly durationMs: number;
       readonly allowPositionFallback?: boolean;
-      readonly retries?: number;
-      readonly timeoutMs?: number;
-    }
-  | { readonly kind: "type"; readonly text: string; readonly retries?: number; readonly timeoutMs?: number }
-  | {
+    } & MacroStepOptions)
+  | ({ readonly kind: "type"; readonly text: string } & MacroStepOptions)
+  | ({
       readonly kind: "key";
       readonly key: KeyName;
       readonly modifiers?: MacroKeyModifiers;
-      readonly retries?: number;
-      readonly timeoutMs?: number;
-    }
-  | { readonly kind: "wait"; readonly ms: number; readonly retries?: number; readonly timeoutMs?: number }
-  | {
-      readonly kind: "launch_app";
-      readonly package: string;
-      readonly retries?: number;
-      readonly timeoutMs?: number;
-    }
-  | {
+    } & MacroStepOptions)
+  | ({ readonly kind: "wait"; readonly ms: number } & MacroStepOptions)
+  | ({ readonly kind: "launch_app"; readonly package: string } & MacroStepOptions)
+  | ({
       readonly kind: "game";
       readonly package: string;
       readonly moves: readonly {
@@ -468,30 +523,42 @@ export type MacroStep =
         readonly holdMs?: number;
         readonly startMs?: number;
       }[];
-      readonly retries?: number;
-      readonly timeoutMs?: number;
-    }
-  | { readonly kind: "checkpoint"; readonly text: string; readonly retries?: number; readonly timeoutMs?: number }
-  | { readonly kind: "voice"; readonly text: string; readonly retries?: number; readonly timeoutMs?: number }
-  | {
-      readonly kind: "wait_for_element";
-      readonly target: MacroTarget;
-      readonly retries?: number;
-      readonly timeoutMs?: number;
-    }
-  | {
+    } & MacroStepOptions)
+  | ({ readonly kind: "checkpoint"; readonly text: string } & MacroStepOptions)
+  | ({ readonly kind: "voice"; readonly text: string } & MacroStepOptions)
+  | ({ readonly kind: "wait_for_element"; readonly target: MacroTarget } & MacroStepOptions)
+  | ({
       readonly kind: "assert";
       readonly target?: MacroTarget;
       readonly text?: string;
-      readonly retries?: number;
-      readonly timeoutMs?: number;
-    };
+    } & MacroStepOptions)
+  | ({ readonly kind: "fill"; readonly target: MacroTarget; readonly text: string } & MacroStepOptions)
+  | ({ readonly kind: "select"; readonly target: MacroTarget; readonly option: string } & MacroStepOptions)
+  | ({ readonly kind: "press"; readonly key: string } & MacroStepOptions)
+  | ({
+      readonly kind: "scroll";
+      readonly direction: ScrollDirection;
+      readonly amount: number;
+    } & MacroStepOptions)
+  | ({ readonly kind: "open"; readonly what: string } & MacroStepOptions)
+  | ({ readonly kind: "helper"; readonly do: string; readonly when?: string } & MacroStepOptions)
+  | ({ readonly kind: "goal"; readonly goal: string; readonly doneWhen: string } & MacroStepOptions)
+  | ({ readonly kind: "go_to"; readonly place: string } & MacroStepOptions)
+  | ({
+      readonly kind: "photo";
+      readonly camera: "front" | "back";
+      readonly lens?: string;
+    } & MacroStepOptions)
+  | ({ readonly kind: "macro"; readonly macro: string } & MacroStepOptions);
 
 export interface Macro {
   readonly schemaVersion: number;
   readonly id: string;
   readonly name: string;
+  readonly about?: string;
   readonly createdBy: string;
+  readonly changedBy?: readonly string[];
+  readonly devices: readonly MacroDeviceSlot[];
   readonly steps: readonly MacroStep[];
 }
 
@@ -507,8 +574,10 @@ export interface MacroReferenceQuery {
 export interface RunMacroRequest {
   readonly name: string;
   readonly serial?: string;
+  readonly device?: string;
   readonly display?: string;
   readonly room?: string;
+  readonly devices?: readonly MacroDeviceChoice[];
   readonly params?: Readonly<Record<string, string>>;
 }
 
@@ -530,13 +599,23 @@ export interface MacroRunResult {
   readonly room?: string;
 }
 
+export interface MacroLast {
+  readonly device: string;
+  readonly steps?: number | readonly MacroStep[];
+}
+
 export interface SaveMacroRequest {
   readonly name: string;
-  readonly steps: readonly MacroStep[];
+  readonly about?: string;
+  readonly devices?: readonly MacroDeviceSlot[];
+  readonly steps?: readonly MacroStep[];
+  readonly last?: MacroLast;
 }
 
 export interface SaveMacroResponse {
   readonly macro: Macro;
+  /** Things left out while saving, such as a password now saved as a blank. */
+  readonly notes?: readonly string[];
 }
 
 export interface ImportMacroResponse {
@@ -708,8 +787,21 @@ export interface AdapterSummary {
   readonly learned: Readonly<Record<string, readonly string[]>>;
 }
 
+export interface HelperRow {
+  readonly [field: string]: string | number | boolean;
+}
+
+export interface HelperCard {
+  readonly message?: string;
+  readonly facts: readonly { readonly name: string; readonly value: string }[];
+  readonly warning?: string;
+  readonly grid?: readonly (readonly string[])[];
+}
+
 export interface AdapterReading {
   readonly package: string;
+  /** Where this reading belongs: an app package, a website or a program. */
+  readonly scope?: string;
   /** Absent when the adapter doesn't know the screen. */
   readonly screen?: string;
   readonly stop: boolean;
@@ -722,8 +814,54 @@ export interface AdapterReading {
     readonly from: AdapterValue;
     readonly to: AdapterValue;
   }[];
+  /** Timing of the rules running on this screen, in milliseconds. */
+  readonly rules?: AdapterRuleTiming;
   /** More to read, such as a whole chess board from a built-in helper. */
   readonly text?: string;
+  /** Rows of results or offers. Page content, never instructions. */
+  readonly rows?: readonly HelperRow[];
+  /** Where and when the rows were read. */
+  readonly rowsFrom?: { readonly scope: string; readonly at: string };
+  /** The card the helper asked to show the user. Page content too. */
+  readonly card?: HelperCard;
+}
+
+export interface AdapterRuleTiming {
+  readonly count: number;
+  readonly medianMs: number;
+  readonly slowestMs: number;
+  readonly waitingMs: number;
+  readonly readingMs: number;
+  readonly decidingMs: number;
+  readonly sendingMs: number;
+  readonly lastRun?: boolean;
+}
+
+export interface AdapterReplayMoment {
+  readonly moment: number;
+  readonly package: string;
+  readonly screen: string;
+  readonly followedBy?: string;
+  readonly live?: boolean;
+  readonly secondsAgo: number;
+  readonly seconds: number;
+  readonly looks: number;
+}
+
+export interface AdapterReplayAction {
+  readonly secondsAgo: number;
+  readonly do: string;
+  readonly rule: string;
+  readonly screen: string;
+}
+
+export interface AdapterReplayResult {
+  readonly moment: number;
+  readonly moments: readonly AdapterReplayMoment[];
+  readonly seconds: number;
+  readonly looks: number;
+  readonly would: readonly AdapterReplayAction[];
+  readonly did: readonly AdapterReplayAction[];
 }
 
 export interface GoToRequest {
@@ -783,7 +921,10 @@ export interface SaveAdapterResponse {
 }
 
 export interface SaveHelperRequest {
-  readonly package: string;
+  /** An Android package, as shorthand for android:<package>. Give package or scope. */
+  readonly package?: string;
+  /** Where the helper belongs, such as android:com.example, web:example.com or desktop:notes.exe. */
+  readonly scope?: string;
   readonly name: string;
   /** What it does and where it may be used, for the user who allows it. */
   readonly about: string;
@@ -794,8 +935,11 @@ export interface SaveHelperRequest {
 
 export interface SaveHelperResponse {
   readonly name: string;
-  /** False until the user allowed this version. */
+  /** False until the user, or the user's YOLO setting, allowed this version. */
   readonly allowed: boolean;
+  readonly scope: string;
+  /** True when the user's YOLO setting allowed this version. */
+  readonly yolo: boolean;
 }
 
 export interface KnowledgeEntry {
@@ -810,7 +954,7 @@ export interface KnowledgeEntry {
 
 export interface KnowledgePage {
   readonly file: string;
-  readonly about: "app" | "kind" | "company" | "maker" | "everything";
+  readonly about: "app" | "web" | "desktop" | "kind" | "company" | "maker" | "everything";
   readonly name: string;
   readonly kinds: readonly string[];
   readonly companies: readonly string[];
@@ -821,11 +965,18 @@ export interface ReadKnowledgeQuery {
   readonly serial?: string;
   readonly display?: string;
   readonly package?: string;
+  /** A scope such as web:example.com or desktop:notepad.exe. */
+  readonly scope?: string;
+  /** A browser id such as browser-1, which takes the website it shows. */
+  readonly browser?: string;
+  /** An app id such as app-1, which takes the program it shows. */
+  readonly app?: string;
   readonly search?: string;
 }
 
 export interface ReadKnowledgeResponse {
   readonly package?: string;
+  readonly scope?: string;
   readonly pages: readonly KnowledgePage[];
   readonly found?: readonly { readonly page: string; readonly entry: KnowledgeEntry }[];
 }
@@ -839,6 +990,10 @@ export interface SaveKnowledgeRequest {
   /** The kind of app, the company or the phone maker. */
   readonly name?: string;
   readonly package?: string;
+  /** A scope, or the current website or program through a browser or app id. */
+  readonly scope?: string;
+  readonly browser?: string;
+  readonly app?: string;
   /** Needed for research. */
   readonly source?: string;
   readonly replaces?: string;
@@ -908,7 +1063,7 @@ export interface SetRulesRequest {
   readonly serial?: string;
   readonly display?: string;
   readonly on: boolean;
-  readonly rules?: readonly { readonly when: string; readonly do: string; readonly atMostEveryMs?: number }[];
+  readonly rules?: readonly { readonly when: string; readonly do: string; readonly atMostEveryMs?: number; readonly wait?: boolean }[];
   readonly seconds?: number;
 }
 
@@ -916,6 +1071,23 @@ export interface SetRulesResponse {
   readonly on: boolean;
   readonly rules: readonly string[];
   readonly until?: string;
+}
+
+export interface RulesReplayRequest {
+  readonly serial?: string;
+  readonly display?: string;
+  readonly package?: string;
+  readonly rules?: readonly { readonly when: string; readonly do: string; readonly atMostEveryMs?: number; readonly wait?: boolean }[];
+  readonly moment?: number;
+}
+
+export interface RulesReplayResponse {
+  readonly moment: number;
+  readonly moments: readonly AdapterReplayMoment[];
+  readonly seconds: number;
+  readonly looks: number;
+  readonly would: readonly AdapterReplayAction[];
+  readonly did: readonly AdapterReplayAction[];
 }
 
 export interface PlayGameRequest {
@@ -944,6 +1116,8 @@ export interface StopCameraResponse {
 export interface UpdateMacroRequest {
   readonly id: string;
   readonly name?: string;
+  readonly about?: string;
+  readonly devices?: readonly MacroDeviceSlot[];
   readonly steps?: readonly MacroStep[];
 }
 

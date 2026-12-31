@@ -14,6 +14,9 @@ export interface DetectedAgent {
   readonly id: string;
   readonly name: string;
   readonly installed: boolean;
+  readonly addonMissing?: boolean;
+  readonly supported?: boolean;
+  readonly reason?: string;
 }
 
 export type AdbDetection =
@@ -64,6 +67,29 @@ export function detectAdb(info: ConnectAdbInfo | undefined): AdbDetection {
 }
 
 export type PhoneMode = "usb" | "wifi";
+
+export interface ConnectedPhoneNotice {
+  readonly name: string;
+  /** "Wi-Fi" or "USB". */
+  readonly connection: "Wi-Fi" | "USB";
+  /** Such as "Pixel 7 Pro is connected over Wi-Fi." */
+  readonly sentence: string;
+  readonly detail: string;
+}
+
+/** Says that a phone is ready, by cable or Wi-Fi, before any steps to add another one. */
+export function connectedPhoneNotice(devices: readonly Device[] | undefined): ConnectedPhoneNotice | undefined {
+  const ready = (devices ?? []).find(isReady);
+  if (ready === undefined) return undefined;
+  const connection = connectionKind(ready) === "wifi" ? "Wi-Fi" : "USB";
+  const name = displayName(ready);
+  return {
+    name,
+    connection,
+    sentence: `${name} is connected over ${connection}.`,
+    detail: "Nothing more is needed. The steps below only add another phone.",
+  };
+}
 
 export interface PhoneDetection {
   readonly status: "waiting" | "unauthorized" | "connected";

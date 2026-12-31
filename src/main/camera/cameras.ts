@@ -22,8 +22,10 @@ function labelFor(entry: Entry): string {
 
 /**
  * Reads camera ids and facings from `adb shell dumpsys media.camera`.
- * Real dumps vary by Android version; this takes the "Camera N information" blocks
- * with "Camera ID" and "Facing" lines and ignores everything else.
+ * Real dumps vary by Android version: newer dumps use
+ * "== Camera HAL device device@1.1/internal/0 (v1.4) static information: ==".
+ * This takes those blocks, "Camera N information" blocks with "Camera ID" and "Facing"
+ * lines, and ignores everything else.
  */
 export function parseCameraList(output: string): CameraInfo[] {
   const entries = new Map<string, Entry>();
@@ -39,6 +41,12 @@ export function parseCameraList(output: string): CameraInfo[] {
   for (const rawLine of output.split(/\r?\n/)) {
     const line = rawLine.trim();
     if (line === "") continue;
+    const halBlock = /^==?\s*Camera HAL device\b.*\/(\d+)\b.*\bstatic information\b/i.exec(line);
+    if (halBlock?.[1] !== undefined) {
+      currentId = halBlock[1];
+      ensure(currentId);
+      continue;
+    }
     const block = /^Camera\s+(\d+)\s+information\s*:/i.exec(line);
     if (block?.[1] !== undefined) {
       currentId = block[1];

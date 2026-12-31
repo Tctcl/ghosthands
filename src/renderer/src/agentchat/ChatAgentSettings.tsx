@@ -1,5 +1,5 @@
 import type { AcpAgentId } from "../../../shared/acp.js";
-import { chatAgentFor, isUsable } from "./chooseAgent";
+import { agentInstallLabel, agentStatusLabel, chatAgentFor, isUsable } from "./chooseAgent";
 import { useDetectedAgents } from "./useDetectedAgents";
 import "./agentchat.css";
 
@@ -41,12 +41,12 @@ export function ChatAgentSettings({
                 <span className="agentchat-agent-dot" data-installed={usable ? "true" : "false"} aria-hidden="true" />
                 <span className="agentchat-agent-name">{agent.name}</span>
                 <span className="agentchat-agent-state" data-installed={usable ? "true" : "false"}>
-                  {!agent.installed ? "not installed" : usable ? "installed" : "can't be started"}
+                  {agentStatusLabel(agent)}
                 </span>
               </button>
               {!usable && (
                 <a className="agentchat-install" href={agent.installHelpUrl} target="_blank" rel="noreferrer">
-                  How to install
+                  {agentInstallLabel(agent)}
                 </a>
               )}
               {agent.reason !== undefined && <p className="agentchat-agent-reason small muted">{agent.reason}</p>}

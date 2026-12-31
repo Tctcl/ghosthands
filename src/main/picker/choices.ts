@@ -91,7 +91,9 @@ function isEditText(node: UiNode): boolean {
   return kind === "EditText" || kind === "AutoCompleteTextView" || kind === "TextInputEditText";
 }
 
-function isPasswordField(node: UiNode): boolean {
+export function isPasswordField(node: UiNode): boolean {
+  if (node.password === true) return true;
+  if (!isEditText(node)) return false;
   return [node.text, node.description, shortId(node)].some((text) => PASSWORD_WORDS.test(tidy(text)));
 }
 

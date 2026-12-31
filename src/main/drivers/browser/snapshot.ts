@@ -18,9 +18,13 @@ export interface Item {
   readonly role: string;
   readonly name: string;
   readonly value?: string;
+  /** How long the value really is, when it was cut. Never for a secret field. */
+  readonly length?: number;
   readonly secret?: boolean;
   /** A secret field that shows what is in it, such as a card number. */
   readonly exposed?: boolean;
+  /** Where a link leads, when known. */
+  readonly address?: string;
   readonly states: readonly string[];
   readonly frameId: string;
   readonly loaderId: string;
@@ -31,6 +35,8 @@ export interface Found {
   readonly role: string;
   readonly name: string;
   readonly value?: string;
+  readonly length?: number;
+  readonly address?: string;
   readonly states: readonly string[];
   readonly node: number;
   /** Set for a frame, whose own content belongs here. */
@@ -50,8 +56,16 @@ const NAMELESS = new Set([...FIELDS, "button", "link", "checkbox", "radio", "swi
 const STATES = ["disabled", "checked", "pressed", "selected", "expanded", "readonly", "required", "invalid"] as const;
 const MAX_NAME = 200;
 
-const tidy = (value: unknown): string =>
-  typeof value === "string" || typeof value === "number" ? String(value).replaceAll(/\s+/gu, " ").trim().slice(0, MAX_NAME) : "";
+const oneLine = (value: unknown): string => (typeof value === "string" || typeof value === "number" ? String(value).replaceAll(/\s+/gu, " ").trim() : "");
+
+export const tidy = (value: unknown): string => oneLine(value).slice(0, MAX_NAME);
+
+/** What a field holds, cut like a name, with its real length when something is missing. */
+export function valueOf(value: unknown): { readonly value?: string; readonly length?: number } {
+  const whole = oneLine(value);
+  if (whole === "") return {};
+  return whole.length <= MAX_NAME ? { value: whole } : { value: whole.slice(0, MAX_NAME), length: whole.length };
+}
 
 export function describeAx(node: AxNode): Omit<Found, "node" | "frame"> {
   const role = tidy(node.role?.value);
@@ -59,8 +73,9 @@ export function describeAx(node: AxNode): Omit<Found, "node" | "frame"> {
     const value = node.properties?.find((property) => property.name === name)?.value?.value;
     return value === true || value === "true" || value === "mixed";
   });
-  const value = tidy(node.value?.value);
-  return { role: role === "StaticText" ? "text" : role, name: tidy(node.name?.value), states, ...(value === "" ? {} : { value }) };
+  const rawAddress = node.properties?.find((property) => property.name === "url")?.value?.value;
+  const address = typeof rawAddress === "string" && rawAddress !== "" ? rawAddress.slice(0, 4_000) : undefined;
+  return { role: role === "StaticText" ? "text" : role, name: tidy(node.name?.value), states, ...valueOf(node.value?.value), ...(address === undefined ? {} : { address }) };
 }
 
 /** The tree in reading order, with only what can be read or used. */
@@ -117,7 +132,7 @@ export function lineOf(item: Item): string {
   return [
     `${item.ref} ${item.role}`,
     ...(item.name === "" ? [] : [JSON.stringify(item.name)]),
-    ...(item.value === undefined || item.secret === true ? [] : [`= ${JSON.stringify(item.value)}`]),
+    ...(item.value === undefined || item.secret === true ? [] : [`= ${JSON.stringify(item.value)}${item.length === undefined ? "" : ` (cut, ${item.length} characters)`}`]),
     ...(states.length === 0 ? [] : [`(${states.join(", ")})`]),
   ].join(" ");
 }
@@ -128,16 +143,21 @@ export function elementOf(item: Item): Element {
     role: item.role,
     name: item.name,
     ...(item.secret === true ? { secret: true } : item.value === undefined ? {} : { value: item.value }),
+    ...(item.address === undefined ? {} : { address: item.address }),
   };
 }
 
 /** What an answer may hold. About 600 tokens are enough to see what kind of page it is. */
 const SHORT = { lines: 60, text: 2_200 } as const;
 const WHOLE_PAGE = { lines: Infinity, text: 40_000 } as const;
+/** One more than a helper gets, so it can say that something is missing. */
+const FOR_HELPER = { lines: 5_001, text: Infinity } as const;
+
+export type Whole = boolean | "helper";
 
 /** The first lines that fit. */
-export function cut(items: readonly Item[], whole = false): { readonly shown: readonly Item[]; readonly missing: number } {
-  const limit = whole ? WHOLE_PAGE : SHORT;
+export function cut(items: readonly Item[], whole: Whole = false): { readonly shown: readonly Item[]; readonly missing: number } {
+  const limit = whole === "helper" ? FOR_HELPER : whole ? WHOLE_PAGE : SHORT;
   let length = 0;
   let count = 0;
   for (const item of items) {
@@ -148,7 +168,7 @@ export function cut(items: readonly Item[], whole = false): { readonly shown: re
   return { shown: items.slice(0, count), missing: items.length - count };
 }
 
-const more = (missing: number, whole: boolean): string[] =>
+const more = (missing: number, whole: Whole): string[] =>
   missing === 0 ? [] : [`… ${missing} more. Look with find to search them${whole ? "" : ", or with all to list them"}.`];
 
 export interface Listed {
@@ -160,13 +180,13 @@ export interface Listed {
 
 const lengthOf = (items: readonly Item[]): number => items.reduce((sum, item) => sum + lineOf(item).length + 1, 0);
 
-export function fullText(items: readonly Item[], whole = false): Listed {
+export function fullText(items: readonly Item[], whole: Whole = false): Listed {
   const { shown, missing } = cut(items, whole);
   return { text: [...shown.map(lineOf), ...more(missing, whole)].join("\n"), shown, length: lengthOf(items) };
 }
 
 /** What is new, different or gone since the agent last looked. */
-export function changesText(before: ReadonlyMap<number, string>, items: readonly Item[], whole = false): Listed {
+export function changesText(before: ReadonlyMap<number, string>, items: readonly Item[], whole: Whole = false): Listed {
   const changed = items.filter((item) => before.get(item.ref) !== lineOf(item));
   const now = new Set(items.map((item) => item.ref));
   const gone = [...before.keys()].filter((ref) => !now.has(ref));
@@ -186,4 +206,15 @@ export function ranges(numbers: readonly number[]): string {
     else parts.push([number, number]);
   }
   return parts.map(([from, to]) => (from === to ? `${from}` : `${from}-${to}`)).join(", ");
+}
+
+const AROUND = 10;
+
+/** The nearest other names of everything there is, also what a search or a short answer left out. Never what is in a field. */
+export function namesAround(all: readonly Pick<Item, "ref" | "name">[], ref: number | undefined): string[] {
+  const at = Math.max(0, all.findIndex((item) => item.ref === ref));
+  return all
+    .slice(Math.max(0, at - AROUND), at + AROUND + 1)
+    .filter((item) => item.ref !== ref && item.name !== "")
+    .map(({ name }) => name);
 }

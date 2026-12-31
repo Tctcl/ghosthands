@@ -19,6 +19,13 @@ from ghosthands import (  # noqa: E402
     DevicesResponse,
     Ghosthands,
     GhosthandsError,
+    Macro,
+    MacroDeviceChoice,
+    MacroDeviceSlot,
+    MacroFillStep,
+    MacroGoalStep,
+    MacroStep,
+    SaveMacroResponse,
     TransportRequest,
     TransportResponse,
 )
@@ -198,6 +205,32 @@ class GhosthandsTestCase(unittest.TestCase):
         self.assertEqual(bodies[8], {"package": "com.example.app", "then_ui_tree": False})
         self.assertEqual(bodies[10], {"page": "WIFI_SETTINGS"})
 
+    def test_posts_phone_act_steps_in_one_call(self) -> None:
+        fake = FakeTransport(
+            lambda _request: json_response(
+                {
+                    "device": DEVICE,
+                    "steps": [{"do": "click", "outcome": "done"}],
+                    "notRun": 0,
+                    "ui_tree": '1 "Go"',
+                    "width": 576,
+                    "height": 1280,
+                    "elements": [],
+                }
+            )
+        )
+        client = Ghosthands(token="gh_test", transport=fake)
+
+        result = client.phone_act([{"do": "click", "element": 1}], serial="SERIAL1", display="main")
+
+        self.assertEqual(result["steps"], [{"do": "click", "outcome": "done"}])
+        self.assertEqual(fake.requests[0].url, "http://127.0.0.1:47110/api/v1/phone-act")
+        self.assertEqual(fake.requests[0].method, "POST")
+        self.assertEqual(
+            json.loads(fake.requests[0].body.decode("utf-8")),
+            {"serial": "SERIAL1", "display": "main", "actions": [{"do": "click", "element": 1}]},
+        )
+
     def test_calls_qa_clipboard_and_selector_tap_endpoints(self) -> None:
         def respond(request: TransportRequest) -> TransportResponse:
             if "/find-element" in request.url:
@@ -322,6 +355,164 @@ class GhosthandsTestCase(unittest.TestCase):
                 "timeout_ms": 1000,
             },
         )
+
+    def test_saves_a_scoped_helper_with_package_left_out(self) -> None:
+        fake = FakeTransport(
+            lambda _request: json_response(
+                {"name": "Reader", "allowed": True, "scope": "web:example.com", "yolo": True}
+            )
+        )
+        client = Ghosthands(token="gh_test", transport=fake)
+
+        saved = client.save_helper(
+            scope="web:example.com",
+            name="Reader",
+            about="Reads offers on the example website.",
+            code="function read() { return null; }",
+        )
+
+        self.assertEqual(saved["scope"], "web:example.com")
+        self.assertTrue(saved["yolo"])
+        body = json.loads(fake.requests[0].body.decode("utf-8"))
+        self.assertEqual(body["scope"], "web:example.com")
+        self.assertNotIn("package", body)
+
+    def test_reads_and_saves_knowledge_for_websites_and_programs_by_scope_or_ids(self) -> None:
+        fake = FakeTransport(
+            lambda request: json_response(
+                {"scope": "web:example.com", "pages": []}
+                if request.method == "GET"
+                else {"page": "example.com", "id": "abc123"}
+            )
+        )
+        client = Ghosthands(token="gh_test", transport=fake)
+
+        client.read_knowledge(scope="web:example.com")
+        client.read_knowledge(browser="browser-1")
+        client.read_knowledge(app="app-1")
+        client.save_knowledge(
+            "lesson",
+            "The menu is on the left.",
+            about="app",
+            browser="browser-1",
+        )
+
+        self.assertEqual(
+            fake.requests[0].url,
+            "http://127.0.0.1:47110/api/v1/knowledge?scope=web%3Aexample.com",
+        )
+        self.assertEqual(
+            fake.requests[1].url,
+            "http://127.0.0.1:47110/api/v1/knowledge?browser=browser-1",
+        )
+        self.assertEqual(
+            fake.requests[2].url,
+            "http://127.0.0.1:47110/api/v1/knowledge?app=app-1",
+        )
+        self.assertEqual(
+            json.loads(fake.requests[3].body.decode("utf-8")),
+            {
+                "type": "lesson",
+                "text": "The menu is on the left.",
+                "about": "app",
+                "browser": "browser-1",
+            },
+        )
+
+    def test_sends_every_macro_field_for_run_save_and_update(self) -> None:
+        macro: Macro = {
+            "schemaVersion": 2,
+            "id": "macro-1",
+            "name": "Shop",
+            "about": "Buys the weekly order.",
+            "createdBy": "user",
+            "changedBy": ["user", "claude"],
+            "devices": [{"id": "shop", "kind": "browser", "scope": "web:example.com"}],
+            "steps": [{"kind": "open", "what": "https://example.com"}],
+        }
+
+        def respond(request: TransportRequest) -> TransportResponse:
+            if request.url.endswith("/run-macro"):
+                return json_response(
+                    {
+                        "macroId": "macro-1",
+                        "macroName": "Shop",
+                        "completed": True,
+                        "stepsRun": 1,
+                        "totalSteps": 1,
+                    }
+                )
+            return json_response(
+                {"macro": macro, "notes": ["Your password was left out. It is a blank now."]}
+            )
+
+        fake = FakeTransport(respond)
+        client = Ghosthands(token="gh_test", transport=fake)
+
+        devices: list[MacroDeviceChoice] = [
+            {"slot": "shop", "device": "saved:work"},
+            {"slot": "phone", "device": "SERIAL1", "display": "main"},
+        ]
+        slots: list[MacroDeviceSlot] = [{"id": "shop", "kind": "browser", "scope": "web:example.com"}]
+        steps: list[MacroStep] = [
+            {"kind": "fill", "target": {"role": "textbox", "name": "Name"}, "text": "{{name}}"},
+            {"kind": "goal", "goal": "Open settings", "doneWhen": "Settings is visible"},
+        ]
+        fill: MacroFillStep = {"kind": "fill", "target": {"name": "Name"}, "text": "Hi"}
+        goal: MacroGoalStep = {"kind": "goal", "goal": "Done", "doneWhen": "Done"}
+
+        client.run_macro("Shop", devices=devices, params={"name": "Luke"})
+        client.run_macro(
+            "Shop",
+            serial="SERIAL1",
+            device="SERIAL1",
+            display="main",
+            room="room-1",
+            params={"name": "Luke"},
+        )
+        saved: SaveMacroResponse = client.save_macro(  # type: ignore[assignment]
+            "Shop",
+            about="Buys the weekly order.",
+            devices=slots,
+            last={"device": "browser-1", "steps": 5},
+        )
+        client.save_macro("Shop", steps=[*steps, fill, goal])
+        updated = client.update_macro(
+            "macro-1",
+            about="Updated about.",
+            devices=[{"id": "phone", "kind": "phone"}],
+        )
+
+        bodies = [json.loads(request.body.decode("utf-8")) for request in fake.requests if request.body is not None]
+        self.assertEqual(bodies[0], {"name": "Shop", "devices": devices, "params": {"name": "Luke"}})
+        self.assertEqual(
+            bodies[1],
+            {
+                "name": "Shop",
+                "serial": "SERIAL1",
+                "device": "SERIAL1",
+                "display": "main",
+                "room": "room-1",
+                "params": {"name": "Luke"},
+            },
+        )
+        self.assertEqual(
+            bodies[2],
+            {
+                "name": "Shop",
+                "about": "Buys the weekly order.",
+                "devices": slots,
+                "last": {"device": "browser-1", "steps": 5},
+            },
+        )
+        self.assertEqual(bodies[3], {"name": "Shop", "steps": [*steps, fill, goal]})
+        self.assertEqual(
+            bodies[4],
+            {"id": "macro-1", "about": "Updated about.", "devices": [{"id": "phone", "kind": "phone"}]},
+        )
+        self.assertEqual(saved["notes"], ["Your password was left out. It is a blank now."])
+        self.assertEqual(saved["macro"], macro)
+        self.assertEqual(updated["macro"], macro)
 
     def test_explains_unreachable_app_and_wrong_token(self) -> None:
         def refuse(_request: TransportRequest) -> TransportResponse:

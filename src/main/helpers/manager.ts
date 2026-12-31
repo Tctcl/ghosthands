@@ -1,9 +1,11 @@
 import { z } from "zod";
 import type { AdapterSummary } from "../../shared/adapters/state.js";
 import type { HelperCard } from "../../shared/helpers.js";
+import { parseScope, scopeLabel } from "../../shared/scope.js";
 import type { PieceLooks } from "./board-picture.js";
 import { ChessHelper, type ChessApp, type ChessHost } from "./chess-helper.js";
-import type { HelperStore } from "./helper-store.js";
+import { DriverHelper, type DriverHelperPart, type DriverHelperHost } from "./driver-helper.js";
+import { helperKey, type HelperStore } from "./helper-store.js";
 import { LICHESS } from "./lichess.js";
 import type { HelperRoom } from "./locked-room.js";
 import { watched, WorkLog } from "./work.js";
@@ -34,8 +36,8 @@ export interface HelperUser {
 }
 
 interface Running {
-  readonly helper: Helper;
-  readonly package: string;
+  readonly helper: Helper | DriverHelper;
+  readonly scope: string;
   readonly user: HelperUser;
   readonly work: WorkLog;
   card: HelperCard | undefined;
@@ -55,26 +57,29 @@ export class HelperManager {
     private readonly written?: { readonly store: HelperStore; readonly room: HelperRoom },
   ) {}
 
-  has(packageName: string | undefined): boolean {
-    return packageName !== undefined && (this.builtIn(packageName) || this.written?.store.allowed(packageName) !== undefined);
+  has(scopeOrPackage: string | undefined): boolean {
+    return scopeOrPackage !== undefined && (this.builtIn(scopeOrPackage) || this.written?.store.allowed(scopeOrPackage) !== undefined);
   }
 
-  builtIn(packageName: string): boolean {
+  builtIn(scopeOrPackage: string): boolean {
+    const key = helperKey(scopeOrPackage);
+    const parsed = key === undefined ? undefined : parseScope(key);
+    const packageName = parsed?.kind === "android" ? parsed.target : scopeOrPackage;
     return CHESS_APPS.some((app) => app.package === packageName);
   }
 
   /** What list_adapters says about apps with a helper. */
   summaries(): AdapterSummary[] {
     const written = (this.written?.store.list() ?? [])
-      .filter((item) => !this.builtIn(item.package))
-      .map(({ package: packageName, allowed, waiting }) => ({
-        package: packageName,
-        name: `${(allowed ?? waiting)?.name ?? packageName} helper`,
-        madeBy: (allowed ?? waiting)?.madeBy ?? "an agent",
+      .filter((item) => !this.builtIn(item.scope))
+      .map((item) => ({
+        package: item.package ?? item.scope,
+        name: `${(item.allowed ?? item.waiting)?.name ?? scopeLabel(item.scope)} helper`,
+        madeBy: (item.allowed ?? item.waiting)?.madeBy ?? "an agent",
         notes: [
-          (allowed ?? waiting)?.about ?? "",
-          allowed === undefined ? "Doesn't run yet: the user has to allow it in Settings, Apps." : "Use read_state to see its values and actions.",
-          allowed !== undefined && waiting !== undefined ? "A changed version waits for the user's OK." : "",
+          (item.allowed ?? item.waiting)?.about ?? "",
+          item.allowed === undefined ? "Doesn't run yet: the user has to allow it in Settings, Apps." : "Use read_state, browser_state or the matching tool to see its values and actions.",
+          item.allowed !== undefined && item.waiting !== undefined ? "A changed version waits for the user's OK." : "",
         ]
           .filter((part) => part !== "")
           .join(" "),
@@ -86,8 +91,9 @@ export class HelperManager {
   }
 
   /** Ends running copies, for example after the user allowed another version or took it back. */
-  restart(packageName: string): void {
-    for (const [id, entry] of this.running) if (entry.package === packageName) this.drop(id, entry);
+  restart(scopeOrPackage: string): void {
+    const key = helperKey(scopeOrPackage) ?? scopeOrPackage;
+    for (const [id, entry] of this.running) if (entry.scope === key || entry.scope === scopeOrPackage) this.drop(id, entry);
   }
 
   cards(): readonly HelperCard[] {
@@ -96,32 +102,19 @@ export class HelperManager {
 
   /** The helper for an app, with everything it needs. The same one is used until nobody asks for it any more. */
   open(packageName: string, user: HelperUser, host: HelperHost): Helper {
-    const app = CHESS_APPS.find((item) => item.package === packageName);
-    const version = app === undefined ? this.written?.store.allowed(packageName) : undefined;
-    const id = `${user.agentId} ${user.serial} ${packageName} ${version?.hash ?? ""}`;
+    const key = helperKey(packageName) ?? packageName;
+    const parsed = parseScope(key);
+    const appPackage = parsed?.kind === "android" ? parsed.target : packageName;
+    const app = CHESS_APPS.find((item) => item.package === appPackage);
+    const version = app === undefined ? this.written?.store.allowed(key) : undefined;
+    const id = `${user.agentId} ${user.serial} ${key} ${version?.hash ?? ""}`;
     const known = this.running.get(id);
-    if (known !== undefined) {
+    if (known !== undefined && known.helper instanceof ScriptHelper) {
       this.keep(id, known);
       return known.helper;
     }
-    const show =
-      (title: string, appName: string, madeBy?: string) =>
-      (part: Pick<HelperCard, "status" | "message" | "facts" | "caught">): void => {
-        const entry = this.running.get(id);
-        if (entry === undefined) return;
-        entry.card = {
-          id,
-          title,
-          app: appName,
-          ...(madeBy === undefined ? {} : { madeBy }),
-          agentName: user.agentName,
-          slot: user.slot,
-          serial: user.serial,
-          deviceName: user.deviceName,
-          ...part,
-        };
-        this.changed(this.cards());
-      };
+    const title = version?.name ?? (app === undefined ? scopeLabel(key) : "Chess");
+    const show = this.showFor(id, user, title, version?.madeBy, app?.name ?? appPackage);
     const room = this.written?.room;
     const work = new WorkLog(host.now, () => this.changed(this.cards()), version === undefined ? undefined : () => room?.memoryMb?.());
     const measured: HelperHost = {
@@ -132,13 +125,44 @@ export class HelperManager {
       checked: (ms) => work.done("rules", ms),
     };
     let helper: Helper;
-    if (app !== undefined) helper = new ChessHelper(app, { ...measured, show: show("Chess", app.name), looks: this.looks(`${app.package}.json`) });
+    if (app !== undefined) helper = new ChessHelper(app, { ...measured, show, looks: this.looks(`${app.package}.json`) });
     else if (version !== undefined && room !== undefined) {
       const place: HelperRoom = { run: (code, call, input) => work.measure("code", () => room.run(code, call, input)), close: () => room.close() };
-      helper = new ScriptHelper(version, place, { ...measured, show: show(version.name, packageName, version.madeBy) });
+      helper = new ScriptHelper(version, place, { ...measured, show });
     } else throw new Error("There is no helper for this app.");
     helper = watched(helper, work, host.now, host.size);
-    const entry: Running = { helper, package: packageName, user, work, card: undefined, idle: undefined };
+    const entry: Running = { helper, scope: key, user, work, card: undefined, idle: undefined };
+    this.running.set(id, entry);
+    this.keep(id, entry);
+    return helper;
+  }
+
+  /** The written helper for a website or program, run on a driver session through the DriverHost. */
+  openDriver(scopeOrPackage: string, user: HelperUser, host: DriverHelperHost): DriverHelper {
+    const key = helperKey(scopeOrPackage);
+    if (key === undefined) throw new Error("This isn't a helper scope.");
+    const store = this.written?.store;
+    const room = this.written?.room;
+    if (store === undefined || room === undefined) throw new Error("Written helpers aren't available in this copy of Ghosthands.");
+    const version = store.allowed(key);
+    if (version === undefined) throw new Error(`There is no allowed helper for ${scopeLabel(key)}. Ask the user to look at it in Settings, Apps.`);
+    const id = `${user.agentId} ${user.serial} ${key} ${version.hash}`;
+    const known = this.running.get(id);
+    if (known !== undefined && known.helper instanceof DriverHelper) {
+      this.keep(id, known);
+      return known.helper;
+    }
+    const show = this.showFor(id, user, version.name, version.madeBy, scopeLabel(key));
+    const work = new WorkLog(host.now, () => this.changed(this.cards()), () => room.memoryMb?.());
+    const measured: DriverHelperHost = {
+      ...host,
+      observe: (request) => work.measure("screen", () => host.observe(request)),
+      act: (stateId, actions) => work.measure("hands", () => host.act(stateId, actions)),
+      show,
+    };
+    const place: HelperRoom = { run: (code, call, input) => work.measure("code", () => room.run(code, call, input)), close: () => room.close() };
+    const helper = new DriverHelper(store, key, place, measured);
+    const entry: Running = { helper, scope: key, user, work, card: undefined, idle: undefined };
     this.running.set(id, entry);
     this.keep(id, entry);
     return helper;
@@ -158,6 +182,31 @@ export class HelperManager {
   /** Takes away the helpers of an agent that left. */
   remove(agentId: string): void {
     for (const [id, entry] of this.running) if (entry.user.agentId === agentId) this.drop(id, entry);
+  }
+
+  private showFor(
+    id: string,
+    user: HelperUser,
+    title: string,
+    madeBy?: string,
+    appName?: string,
+  ): (part: DriverHelperPart) => void {
+    return (part) => {
+      const entry = this.running.get(id);
+      if (entry === undefined) return;
+      entry.card = {
+        id,
+        title,
+        app: appName ?? title,
+        ...(madeBy === undefined ? {} : { madeBy }),
+        agentName: user.agentName,
+        slot: user.slot,
+        serial: user.serial,
+        deviceName: user.deviceName,
+        ...part,
+      };
+      this.changed(this.cards());
+    };
   }
 
   private drop(id: string, entry: Running): void {

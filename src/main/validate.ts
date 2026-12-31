@@ -1,8 +1,10 @@
 import { z } from "zod";
 import type { CameraSettings, CameraSource } from "../shared/camera.js";
+import { proChangeSchema } from "../shared/pro-camera.js";
 import type { PermissionAnswer } from "../shared/agents.js";
 import type { QuestionReply } from "../shared/questions.js";
 import {
+  macroDeviceSchema,
   macroIdSchema,
   macroKeyModifiersSchema,
   macroKeySchema,
@@ -128,10 +130,15 @@ export const clientPreviewRequestSchema = z
   })
   .strict();
 
+const macroAboutSchema = z.string().trim().min(1).max(300);
+const macroDevicesSchema = z.array(macroDeviceSchema).min(1).max(6);
+
 export const createMacroSchema = z
   .object({
     name: macroNameSchema,
     steps: macroStepListSchema,
+    about: macroAboutSchema.optional(),
+    devices: macroDevicesSchema.optional(),
   })
   .strict();
 
@@ -139,12 +146,39 @@ export const updateMacroSchema = z
   .object({
     id: macroIdSchema,
     name: macroNameSchema.optional(),
+    about: macroAboutSchema.optional(),
+    devices: macroDevicesSchema.optional(),
     steps: macroStepListSchema.optional(),
   })
   .strict()
-  .refine((value) => value.name !== undefined || value.steps !== undefined, {
-    message: "Give a new name or new steps.",
-  });
+  .refine(
+    (value) =>
+      value.name !== undefined ||
+      value.about !== undefined ||
+      value.devices !== undefined ||
+      value.steps !== undefined,
+    { message: "Give a new name, about text, devices or steps." },
+  );
+
+export const macroDeviceChoiceSchema = z
+  .object({
+    slot: z.string().regex(/^[a-z0-9][a-z0-9-]{0,30}$/, "a short name such as phone or shop-tab"),
+    device: z.string().trim().min(1).max(200),
+    display: z.string().trim().min(1).max(100).optional(),
+  })
+  .strict();
+
+export const macroStartSchema = z
+  .object({
+    macroId: macroIdSchema,
+    devices: z.array(macroDeviceChoiceSchema).min(1).max(6),
+    params: z.record(z.string().min(1).max(100), z.string().max(2000)).optional(),
+  })
+  .strict();
+export const macroStartInputSchema = macroStartSchema;
+
+export const macroRunIdSchema = z.string().min(1).max(100);
+export const macroStopSchema = macroRunIdSchema;
 
 export const runMacroSchema = z
   .object({
@@ -289,7 +323,7 @@ export const connectSerialSchema = z
 
 export const cameraSourceSchema: z.ZodType<CameraSource> = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("facing"), facing: z.enum(["front", "back"]) }).strict(),
-  z.object({ kind: z.literal("id"), id: z.string().max(64).regex(/^\d+(,\d+)*$/, "a camera id such as 0"), facing: z.enum(["front", "back"]).optional() }).strict(),
+  z.object({ kind: z.literal("id"), id: z.string().max(64).regex(/^\d{1,4}(?::\d{1,4})?(?:,\d+)*$/, "a camera id such as 0 or 0:5"), facing: z.enum(["front", "back"]).optional() }).strict(),
 ]);
 
 export const cameraSettingsSchema: z.ZodType<CameraSettings> = z
@@ -299,12 +333,13 @@ export const cameraSettingsSchema: z.ZodType<CameraSettings> = z
     camera: cameraSourceSchema,
     width: z.number().int().min(160).max(7680),
     height: z.number().int().min(120).max(4320),
-    fps: z.number().int().min(1).max(120),
+    fps: z.number().int().min(1).max(240),
     mic: z.boolean(),
     phoneSpeaker: z.boolean(),
     audioSampleRate: z.union([z.literal(48_000), z.literal(44_100), z.literal(32_000), z.literal(16_000)]),
     audioChannels: z.union([z.literal(1), z.literal(2)]),
     audioBufferMs: z.union([z.literal(40), z.literal(80), z.literal(160)]),
+    pro: proChangeSchema.optional(),
   })
   .strict();
 

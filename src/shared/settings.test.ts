@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   DEFAULT_APP_SETTINGS,
+  FLOW_RUN_KEEP_DAYS,
   appSettingsSchema,
   parseStoredAppSettings,
   videoOptionsFromSettings,
@@ -18,9 +19,14 @@ describe("app settings", () => {
         micName: "Ghosthands Microphone",
       },
       evidence: { keep: true },
+      flowRuns: { record: false, keepDays: 7 },
       shortcuts: { changed: {}, custom: [] },
       chatAgent: null,
+      earlyBrowser: false,
+      earlyDesktop: false,
+      keepInTray: false,
     });
+    expect(FLOW_RUN_KEEP_DAYS).toEqual([1, 7, 30]);
   });
 
   it("keeps pictures on by default and reads the setting tolerantly", () => {
@@ -41,6 +47,68 @@ describe("app settings", () => {
     });
     expect(old.evidence.keep).toBe(true);
     expect(parseStoredAppSettings({ evidence: { keep: "no" } }).evidence.keep).toBe(true);
+  });
+
+  it("reads flow run settings tolerantly and keeps old files", () => {
+    expect(
+      appSettingsSchema.safeParse({
+        ...DEFAULT_APP_SETTINGS,
+        flowRuns: { record: true, keepDays: 30 },
+      }).success,
+    ).toBe(true);
+    expect(
+      appSettingsSchema.safeParse({
+        ...DEFAULT_APP_SETTINGS,
+        flowRuns: { record: true, keepDays: 14 },
+      }).success,
+    ).toBe(false);
+    expect(
+      parseStoredAppSettings({ ...DEFAULT_APP_SETTINGS, flowRuns: { record: true, keepDays: 1 } }).flowRuns,
+    ).toEqual({ record: true, keepDays: 1 });
+    for (const record of ["true", 1, "yes", null]) {
+      expect(
+        parseStoredAppSettings({ ...DEFAULT_APP_SETTINGS, flowRuns: { record, keepDays: 30 } }).flowRuns,
+      ).toEqual({ record: false, keepDays: 30 });
+    }
+    for (const keepDays of [0, 2, 14, "30", null]) {
+      expect(
+        parseStoredAppSettings({ ...DEFAULT_APP_SETTINGS, flowRuns: { record: true, keepDays } }).flowRuns,
+      ).toEqual({ record: true, keepDays: 7 });
+    }
+    const old = parseStoredAppSettings({
+      video: { ...DEFAULT_APP_SETTINGS.video, maxFps: 30 },
+      audio: { ...DEFAULT_APP_SETTINGS.audio, forwarding: true },
+      evidence: { keep: false },
+      shortcuts: { changed: { pause: null }, custom: [] },
+      chatAgent: "opencode",
+    });
+    expect(old.video.maxFps).toBe(30);
+    expect(old.audio.forwarding).toBe(true);
+    expect(old.evidence.keep).toBe(false);
+    expect(old.shortcuts).toEqual({ changed: { pause: null }, custom: [] });
+    expect(old.chatAgent).toBe("opencode");
+    expect(old.flowRuns).toEqual({ record: false, keepDays: 7 });
+    expect(old.earlyBrowser).toBe(false);
+    expect(old.earlyDesktop).toBe(false);
+  });
+
+  it("saves early browser and desktop switches after a restart and reads old files as off", () => {
+    expect(
+      appSettingsSchema.safeParse({ ...DEFAULT_APP_SETTINGS, earlyBrowser: true, earlyDesktop: true }).success,
+    ).toBe(true);
+    expect(
+      appSettingsSchema.safeParse({ ...DEFAULT_APP_SETTINGS, earlyBrowser: "yes" }).success,
+    ).toBe(false);
+    expect(
+      parseStoredAppSettings({ ...DEFAULT_APP_SETTINGS, earlyBrowser: true, earlyDesktop: true }),
+    ).toMatchObject({ earlyBrowser: true, earlyDesktop: true });
+    expect(parseStoredAppSettings({ video: DEFAULT_APP_SETTINGS.video })).toMatchObject({
+      earlyBrowser: false,
+      earlyDesktop: false,
+    });
+    expect(
+      parseStoredAppSettings({ ...DEFAULT_APP_SETTINGS, earlyBrowser: 1, earlyDesktop: "true" }),
+    ).toMatchObject({ earlyBrowser: false, earlyDesktop: false });
   });
 
   it("validates names and audio choices", () => {

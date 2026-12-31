@@ -1,4 +1,6 @@
 import { z } from "zod";
+// ".ts", because plain Node reads this file too, for the native build scripts.
+import { earlyEnvSetting, earlySettingEnabled, type EarlyEnvSetting } from "../shared/early.ts";
 
 /** The only module that reads process.env. */
 
@@ -16,6 +18,7 @@ const envSchema = z.object({
   PROGRAMFILES: optionalString,
   "PROGRAMFILES(X86)": optionalString,
   GHOSTHANDS_BROWSER: optionalString,
+  GHOSTHANDS_DESKTOP: optionalString,
   GHOSTHANDS_BROWSER_PATH: optionalString,
   ELECTRON_RENDERER_URL: optionalString,
   GHOSTHANDS_MCP_PORT: optionalString.pipe(
@@ -48,10 +51,24 @@ export interface Config {
   /** Port of the MCP server on 127.0.0.1 (GHOSTHANDS_MCP_PORT, default 47110). */
   readonly mcpPort: number;
   readonly browser: BrowserConfig;
+  /** Lets agents use apps on this computer. Off until the user turns it on in Settings or GHOSTHANDS_DESKTOP=1. Windows only. */
+  readonly desktop: boolean;
+  /** What GHOSTHANDS_BROWSER and GHOSTHANDS_DESKTOP decide, when they say 1 or 0. */
+  readonly earlyEnv: EarlyEnv;
+}
+
+export interface EarlyEnv {
+  readonly browser: EarlyEnvSetting;
+  readonly desktop: EarlyEnvSetting;
+}
+
+export interface EarlySettings {
+  readonly earlyBrowser: boolean;
+  readonly earlyDesktop: boolean;
 }
 
 export interface BrowserConfig {
-  /** Lets agents open browsers. Off until it is ready for users (GHOSTHANDS_BROWSER=1 turns it on). */
+  /** Lets agents open browsers. Off until the user turns it on in Settings or GHOSTHANDS_BROWSER=1. */
   readonly enabled: boolean;
   /** A browser to use instead of the first one found (GHOSTHANDS_BROWSER_PATH). */
   readonly path: string | undefined;
@@ -112,7 +129,10 @@ export function readPathEnv(): string | undefined {
   return value === undefined || value.trim() === "" ? undefined : value;
 }
 
-export function parseConfig(env: Readonly<Record<string, string | undefined>>): Config {
+export function parseConfig(
+  env: Readonly<Record<string, string | undefined>>,
+  platform: NodeJS.Platform = process.platform,
+): Config {
   const result = envSchema.safeParse({
     ADB_PATH: env["ADB_PATH"],
     ANDROID_HOME: env["ANDROID_HOME"],
@@ -122,6 +142,7 @@ export function parseConfig(env: Readonly<Record<string, string | undefined>>): 
     PROGRAMFILES: env["PROGRAMFILES"] ?? env["ProgramFiles"],
     "PROGRAMFILES(X86)": env["PROGRAMFILES(X86)"] ?? env["ProgramFiles(x86)"],
     GHOSTHANDS_BROWSER: env["GHOSTHANDS_BROWSER"],
+    GHOSTHANDS_DESKTOP: env["GHOSTHANDS_DESKTOP"],
     GHOSTHANDS_BROWSER_PATH: env["GHOSTHANDS_BROWSER_PATH"],
     ELECTRON_RENDERER_URL: env["ELECTRON_RENDERER_URL"],
     GHOSTHANDS_MCP_PORT: env["GHOSTHANDS_MCP_PORT"],
@@ -130,6 +151,8 @@ export function parseConfig(env: Readonly<Record<string, string | undefined>>): 
     throw new Error(`Invalid configuration: ${result.error.issues.map((i) => i.message).join("; ")}`);
   }
   const data = result.data;
+  const browserEnv = earlyEnvSetting(data.GHOSTHANDS_BROWSER);
+  const desktopEnv = earlyEnvSetting(data.GHOSTHANDS_DESKTOP);
   return {
     adbPath: data.ADB_PATH,
     sdkRoots: [data.ANDROID_HOME, data.ANDROID_SDK_ROOT].filter((root): root is string => root !== undefined),
@@ -137,11 +160,32 @@ export function parseConfig(env: Readonly<Record<string, string | undefined>>): 
     localAppData: data.LOCALAPPDATA,
     rendererDevUrl: data.ELECTRON_RENDERER_URL,
     mcpPort: data.GHOSTHANDS_MCP_PORT ?? 47110,
+    desktop: desktopEnv === "on" && platform === "win32",
+    earlyEnv: { browser: browserEnv, desktop: desktopEnv },
     browser: {
-      enabled: data.GHOSTHANDS_BROWSER === "1",
+      enabled: browserEnv === "on",
       path: data.GHOSTHANDS_BROWSER_PATH,
       programFolders: [data.PROGRAMFILES, data["PROGRAMFILES(X86)"], data.LOCALAPPDATA].filter((folder): folder is string => folder !== undefined),
     },
+  };
+}
+
+/** Adds the user's saved early switches to the environment config. Variable "0" keeps a feature off, "1" turns it on. */
+export function applyEarlySettings(
+  config: Config,
+  settings: EarlySettings,
+  platform: NodeJS.Platform = process.platform,
+): Config {
+  return {
+    ...config,
+    browser: {
+      ...config.browser,
+      enabled: earlySettingEnabled(config.earlyEnv.browser, settings.earlyBrowser),
+    },
+    desktop:
+      platform === "win32"
+        ? earlySettingEnabled(config.earlyEnv.desktop, settings.earlyDesktop)
+        : false,
   };
 }
 

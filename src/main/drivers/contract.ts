@@ -1,4 +1,5 @@
-import type { PageDialog } from "../../shared/browsers.js";
+import type { BrowserTab, PageDialog } from "../../shared/browsers.js";
+import type { ReadBatch, ReadPage, ReadResult } from "../../shared/extract/types.js";
 import type { Point, Size } from "../../shared/geometry.js";
 
 /**
@@ -8,6 +9,19 @@ import type { Point, Size } from "../../shared/geometry.js";
  */
 
 export type TargetId = string;
+
+/** The core stopped the read before this address was opened or read. The driver stops at once. */
+export class ReadStepStopped extends Error {
+  constructor(
+    message: string,
+    readonly reason: "permission" | "paused" | "watcher" | "limit" | "repeat" | "stale" | "driver",
+    readonly outcome: "refused" | "held" | "failed" | "stale" | "unknown",
+    readonly page?: ReadPage,
+  ) {
+    super(message);
+    this.name = "ReadStepStopped";
+  }
+}
 
 /** The smallest thing that can be used alone: a phone's display, a browser tab. */
 export interface Target {
@@ -38,6 +52,8 @@ export interface Driver {
 export interface Session {
   /** False once the connection is gone for good. The core then opens a new session. */
   connected(): boolean;
+  /** The website or app this target is on now, when the session knows it without looking. */
+  scope?(): string | undefined;
   observe(request: ObserveRequest, signal: AbortSignal): Promise<Observation>;
   /**
    * Runs the actions in order and stops at the first outcome that isn't "done". For each action:
@@ -48,6 +64,12 @@ export interface Session {
    * Nothing stays pressed when the batch is over.
    */
   act(batch: ActionBatch, signal: AbortSignal): Promise<ActResult>;
+  /**
+   * Reads 1 to 10 pages in the agent's tab, one after the other, or the page in front when there are none.
+   * For each page `batch.onStep` is awaited first with its address and site, so the core checks permission,
+   * logs and draws the cursor. A page that fails yields a reason and the others go on.
+   */
+  read?(batch: ReadBatch, signal: AbortSignal): Promise<ReadResult>;
   stream?(kind: StreamKind, sink: FrameSink): StopStream;
   /** Lifts every finger, key and button, also while `act` is still running. */
   releaseAll(): Promise<void>;
@@ -71,10 +93,12 @@ export interface ObserveRequest {
   readonly since?: string;
   /** Only what contains this text, also from the part of a long page that is otherwise cut off. */
   readonly find?: string;
-  /** Everything, where otherwise only the first lines are shown. */
-  readonly all?: boolean;
+  /** Everything, where otherwise only the first lines are shown. "helper" is for helpers in the app: up to 5,001 elements, and `text` can be too long for an agent. */
+  readonly all?: boolean | "helper";
   /** A picture as well, for charts and layout. */
   readonly picture?: boolean;
+  /** Read the page's own console messages, or its network requests. */
+  readonly log?: "console" | "requests";
 }
 
 export interface Observation {
@@ -87,13 +111,19 @@ export interface Observation {
   readonly text: string;
   /** The website or app this shows, for permissions that hold only there. */
   readonly scope?: string;
+  /** The page's own address, when this is a website. */
+  readonly address?: string;
   /** What happened meanwhile, one sentence each: a dialog, a new tab, a download. */
   readonly events?: readonly string[];
   /** Open right now. Everything else waits until it is answered with this state. */
   readonly dialog?: PageDialog;
+  /** Set when there is more than one tab. This shows the one in front. */
+  readonly tabs?: readonly BrowserTab[];
   /** After acting: whether the target came to rest, or was still changing when the time was up. */
   readonly settled?: boolean;
   readonly picture?: Frame;
+  /** Newest lines of the page's console or network log, when asked for with `log`. */
+  readonly log?: readonly string[];
 }
 
 export interface Element {
@@ -105,6 +135,8 @@ export interface Element {
   readonly value?: string;
   /** A password or card field. */
   readonly secret?: boolean;
+  /** Where a link leads, when known. */
+  readonly address?: string;
 }
 
 interface Expecting {
@@ -114,9 +146,13 @@ interface Expecting {
 
 export type Action = Expecting &
   (
-    | { readonly do: "click"; readonly element: number; readonly again?: boolean }
-    | { readonly do: "fill"; readonly element: number; readonly text: string }
-    | { readonly do: "select"; readonly element: number; readonly option: string }
+    // `how` is desktop right/double click and Android long press. `holdMs` is only for a long press.
+    // An element by its number, or in a browser by its name: that is looked up on the page as it is right then.
+    | { readonly do: "click"; readonly element: number | string; readonly again?: boolean; readonly how?: "right" | "double" | "long"; readonly holdMs?: number }
+    | { readonly do: "fill"; readonly element: number | string; readonly text: string }
+    | { readonly do: "select"; readonly element: number | string; readonly option: string }
+    // Full paths on this computer. The core has checked them and asks the user about exactly these.
+    | { readonly do: "upload"; readonly element: number; readonly files: readonly string[] }
     | { readonly do: "scroll"; readonly element?: number; readonly by: Point }
     | { readonly do: "press"; readonly key: string; readonly again?: boolean }
     | { readonly do: "goto"; readonly address: string }
@@ -124,6 +160,8 @@ export type Action = Expecting &
     | { readonly do: "wait_for"; readonly text: string; readonly timeoutMs: number }
     // Without an answer a dialog counts as cancelled. `text` is only for a prompt.
     | { readonly do: "answer"; readonly dialog: string; readonly accept: boolean; readonly text?: string }
+    // Brings another tab to the front, or closes one. The numbers after it would mean another page, so it comes last.
+    | { readonly do: "tab" | "close_tab"; readonly tab: number }
     // By position: only where the driver lists them (games, canvas). Nothing checks what is there.
     | { readonly do: "click_at"; readonly at: Point }
     | { readonly do: "drag_at"; readonly from: Point; readonly to: Point }

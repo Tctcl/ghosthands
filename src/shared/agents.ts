@@ -190,6 +190,8 @@ export interface PermissionPrompt {
   readonly capability: AgentCapability;
   /** Set when this is about a browser that Ghosthands started: the website, or "" for browsers at all. */
   readonly site?: string;
+  /** Set with `site` when the browser uses this saved session, where the user may be signed in. */
+  readonly session?: string;
   /** True for one-shot actions that need a click from the user every time (pairing, file copy). */
   readonly needsUserClick?: boolean;
   /** Plain title of the action when needsUserClick is true. */
@@ -202,6 +204,10 @@ export interface PermissionPrompt {
     /** The button is in the upper half of the screen, so the question belongs in the lower one. */
     readonly high: boolean;
   };
+  /** Set when this is about an app on this computer: the path of its program, or "" for the desktop at all. */
+  readonly desktopApp?: string;
+  /** Set when an agent wants to send these files of this computer to a website. Full paths. */
+  readonly files?: readonly string[];
   /** Set when an agent wants to say OK to a dialog of a website. */
   readonly dialog?: DialogQuestion;
 }

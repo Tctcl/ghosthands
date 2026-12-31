@@ -42,6 +42,8 @@ import type {
   OpenUriRequest,
   PackagesQuery,
   PackagesResponse,
+  PhoneActRequest,
+  PhoneActResponse,
   PullFolderRequest,
   ReadFileQuery,
   ReadFileResponse,
@@ -90,6 +92,8 @@ import type {
   SaveKnowledgeResponse,
   SetRulesRequest,
   SetRulesResponse,
+  RulesReplayRequest,
+  RulesReplayResponse,
   TeachAdapterRequest,
   TeachAdapterResponse,
   WaitStateRequest,
@@ -321,12 +325,32 @@ export class Ghosthands {
     return this.postJson("/api/v1/close-room", request);
   }
 
-  cameraStatus(): Promise<CameraStatusResponse> {
-    return this.getJson<CameraStatusResponse>("/api/v1/camera-status");
+  cameraStatus(options: SerialQuery = {}): Promise<CameraStatusResponse> {
+    return this.getJson<CameraStatusResponse>("/api/v1/camera-status", { serial: options.serial });
   }
 
   startCamera(request: StartCameraRequest = {}): Promise<StartCameraResponse> {
     return this.postJson<StartCameraResponse>("/api/v1/start-camera", request);
+  }
+
+  /** Lists the phone camera's lenses with their ranges. */
+  cameraLenses(options: SerialQuery = {}): Promise<JsonObject> {
+    return this.getJson<JsonObject>("/api/v1/camera/lenses", { serial: options.serial });
+  }
+
+  /** Changes manual camera settings on the running camera. */
+  setCamera(request: JsonObject): Promise<JsonObject> {
+    return this.postJson<JsonObject>("/api/v1/camera/change", request);
+  }
+
+  /** Takes full size photos and returns their paths, values and a preview. */
+  takePhoto(request: JsonObject): Promise<JsonObject> {
+    return this.postJson<JsonObject>("/api/v1/camera/photo", request);
+  }
+
+  /** Starts or stops recording the running camera. */
+  recordCamera(request: JsonObject): Promise<JsonObject> {
+    return this.postJson<JsonObject>("/api/v1/camera/record", request);
   }
 
   /** One JPEG from a camera that is running. */
@@ -386,16 +410,24 @@ export class Ghosthands {
     return this.postJson<SaveAdapterResponse>("/api/v1/save-adapter", request);
   }
 
-  /** Saves a helper for one app. It only runs after the user allowed exactly this code. */
+  /** Saves a helper for one scope: an app, website or desktop program. It only runs after the user allowed exactly this code (or YOLO allows helpers for that agent). */
   saveHelper(request: SaveHelperRequest): Promise<SaveHelperResponse> {
     return this.postJson<SaveHelperResponse>("/api/v1/save-helper", request);
   }
 
-  /** What is known about the app in front or a package, or everything that fits a search. */
+  /** What is known about the app, website or program in front, a package, a scope or a browser or app id, or everything that fits a search. */
   readKnowledge(options: ReadKnowledgeQuery = {}): Promise<ReadKnowledgeResponse> {
     return this.getJson<ReadKnowledgeResponse>(
       "/api/v1/knowledge",
-      { serial: options.serial, display: options.display, package: options.package, search: options.search },
+      {
+        serial: options.serial,
+        display: options.display,
+        package: options.package,
+        scope: options.scope,
+        browser: options.browser,
+        app: options.app,
+        search: options.search,
+      },
     );
   }
 
@@ -426,6 +458,10 @@ export class Ghosthands {
 
   setRules(request: SetRulesRequest): Promise<SetRulesResponse> {
     return this.postJson<SetRulesResponse>("/api/v1/set-rules", request);
+  }
+
+  rulesReplay(request: RulesReplayRequest = {}): Promise<RulesReplayResponse> {
+    return this.postJson<RulesReplayResponse>("/api/v1/rules-replay", request);
   }
 
   playGame(request: PlayGameRequest): Promise<PlayGameResponse> {
@@ -786,6 +822,10 @@ export class Ghosthands {
 
   tapElement(request: TapElementRequest): Promise<ActionResult> {
     return this.postJson<ActionResult>("/api/v1/tap-element", request);
+  }
+
+  phoneAct(request: PhoneActRequest): Promise<PhoneActResponse> {
+    return this.postJson<PhoneActResponse>("/api/v1/phone-act", request);
   }
 
   longPress(request: LongPressRequest): Promise<ActionResult> {

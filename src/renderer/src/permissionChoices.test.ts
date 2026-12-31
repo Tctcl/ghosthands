@@ -44,4 +44,50 @@ describe("permission choices", () => {
     ]);
     expect(choices.some((choice: { readonly answer: PermissionAnswer }) => choice.answer === "always")).toBe(false);
   });
+
+  it("says this app, or the open apps for the desktop at all, for desktop prompts", () => {
+    expect(permissionChoices(prompt({ desktopApp: "C:\\Program Files\\Notes\\notes.exe" }))[1]).toEqual({
+      answer: "always",
+      label: "Always allow for this app",
+      primary: false,
+    });
+    expect(permissionChoices(prompt({ desktopApp: "", capability: "view" }))[1]).toEqual({
+      answer: "always",
+      label: "Always allow seeing the open apps",
+      primary: false,
+    });
+    expect(permissionChoices(prompt({ desktopApp: "", capability: "control" }))[1]).toEqual({
+      answer: "always",
+      label: "Always allow controlling the open apps",
+      primary: false,
+    });
+  });
+
+  it("offers a click, not a tap, for a risky click in a desktop app", () => {
+    const click = prompt({
+      desktopApp: "C:\\Program Files\\Shop\\shop.exe",
+      needsUserClick: true,
+      tap: { kind: "buy", label: "Buy now", app: "", high: false },
+    });
+    expect(permissionChoices(click).map((choice) => choice.label)).toEqual(["Allow this click", "Deny"]);
+  });
+
+  it("keeps phone and browser choices as they were", () => {
+    const phone = prompt({
+      needsUserClick: true,
+      tap: { kind: "buy", label: "Buy now", app: "com.shop", high: false },
+    });
+    expect(permissionChoices(phone).map((choice) => choice.label)).toEqual(["Allow this tap", "Deny"]);
+    expect(permissionChoices(prompt())[1]?.label).toBe("Always allow on this phone");
+    const site = prompt({ site: "shop.example" });
+    expect(permissionChoices(site)[1]?.label).toBe("Always allow on this site");
+    const browsers = prompt({ site: "" });
+    expect(permissionChoices(browsers)[1]?.label).toBe("Always allow browsers");
+    const browserClick = prompt({
+      site: "shop.example",
+      needsUserClick: true,
+      tap: { kind: "buy", label: "Buy now", app: "", high: false },
+    });
+    expect(permissionChoices(browserClick).map((choice) => choice.label)).toEqual(["Allow this click", "Deny"]);
+  });
 });

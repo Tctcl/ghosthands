@@ -5,7 +5,7 @@ import { lookIcon } from "../lookUtils";
 import { SETTINGS_SECTIONS, settingSectionIcon } from "../views/routing";
 import type { Searchable } from "./search";
 
-export type CommandGroup = "panel" | "device" | "screen" | "setting" | "action";
+export type CommandGroup = "panel" | "device" | "session" | "screen" | "setting" | "action";
 
 export interface CommandPrompt {
   readonly label: string;
@@ -19,6 +19,7 @@ export interface CommandItem extends Searchable {
   readonly title: string;
   readonly icon: IconName;
   readonly hint?: string;
+  readonly disabled?: boolean;
   readonly run: () => void;
   readonly prompt?: CommandPrompt;
 }
@@ -50,7 +51,17 @@ export interface CommandScreenInput {
   readonly subtitle: string;
   readonly icon: IconName;
   readonly keywords: readonly string[];
+  readonly disabled?: boolean;
   readonly onAdd: () => void;
+}
+
+export interface CommandSessionInput {
+  readonly id: string;
+  readonly title: string;
+  readonly subtitle: string;
+  readonly icon: IconName;
+  readonly keywords: readonly string[];
+  readonly run: () => void;
 }
 
 export interface CommandMacroInput {
@@ -64,14 +75,18 @@ export interface CommandMacroInput {
 export interface CommandCatalogInput {
   readonly quick: readonly CommandQuickInput[];
   readonly devices: readonly CommandDeviceInput[];
+  readonly sessions?: readonly CommandSessionInput[];
   readonly screens: readonly CommandScreenInput[];
   readonly macros: readonly CommandMacroInput[];
   readonly onOpenSettings: (section: string) => void;
   readonly onOpenAudio: () => void;
   readonly onOpenMacros: () => void;
+  readonly onOpenFlows: () => void;
   readonly onOpenAgent: () => void;
   readonly onOpenSetup: () => void;
   readonly onOpenConnect: () => void;
+  readonly onOpenConnectBrowser: () => void;
+  readonly onOpenConnectComputer: () => void;
   readonly onOpenGames: () => void;
   readonly onOpenMany: () => void;
   readonly onOpenCombined: () => void;
@@ -98,7 +113,7 @@ function quickItem(input: CommandQuickInput): CommandItem {
   };
 }
 
-/** Builds the command bar catalog from devices, screens, registry actions and settings sections. */
+/** Builds the command bar catalog from devices, actions, sessions and settings sections. */
 export function buildCommandCatalog(input: CommandCatalogInput): CommandItem[] {
   const items: CommandItem[] = [];
 
@@ -117,6 +132,19 @@ export function buildCommandCatalog(input: CommandCatalogInput): CommandItem[] {
     });
   }
 
+  for (const session of input.sessions ?? []) {
+    items.push({
+      id: `session:${session.id}`,
+      group: "session",
+      title: session.title,
+      subtitle: session.subtitle,
+      icon: session.icon,
+      keywords: ["open", "session", "browser", "app", ...session.keywords],
+      hint: "Show panel",
+      run: session.run,
+    });
+  }
+
   for (const screen of input.screens) {
     items.push({
       id: `screen:${screen.id}`,
@@ -125,8 +153,9 @@ export function buildCommandCatalog(input: CommandCatalogInput): CommandItem[] {
       subtitle: screen.subtitle,
       icon: screen.icon,
       keywords: ["screen", "panel", "add panel", ...screen.keywords],
-      hint: "Add panel",
-      run: screen.onAdd,
+      hint: screen.disabled === true ? "Not ready" : "Add panel",
+      ...(screen.disabled === true ? { disabled: true } : {}),
+      run: screen.disabled === true ? () => undefined : screen.onAdd,
     });
   }
 
@@ -138,7 +167,7 @@ export function buildCommandCatalog(input: CommandCatalogInput): CommandItem[] {
       subtitle: macro.subtitle,
       icon: "play",
       keywords: ["macro", "run macro", "play", "automation", macro.name],
-      hint: macro.disabled ? "Connect a device" : "Run macro",
+      hint: macro.disabled ? "Connect a phone" : "Run macro",
       run: macro.run,
     });
   }
@@ -161,7 +190,7 @@ export function buildCommandCatalog(input: CommandCatalogInput): CommandItem[] {
       id: "action:audio",
       group: "action",
       title: "Audio routing",
-      subtitle: "Link phone audio to PC devices",
+      subtitle: "Link phone and Switch audio to PC devices",
       icon: "volume",
       keywords: ["sound", "microphone", "speaker", "audio routing", "mixer"],
       hint: "Open audio routing",
@@ -181,11 +210,21 @@ export function buildCommandCatalog(input: CommandCatalogInput): CommandItem[] {
       id: "action:macros",
       group: "action",
       title: "Macros",
-      subtitle: "Record, edit and schedule steps",
+      subtitle: "Record, edit and schedule steps on any device",
       icon: "macro",
       keywords: ["macro", "automation", "schedule", "run macro"],
       hint: "Open macros",
       run: input.onOpenMacros,
+    },
+    {
+      id: "action:flows",
+      group: "action",
+      title: "Flow runs",
+      subtitle: "Replay recorded runs, see each decision and compare runs",
+      icon: "timeline",
+      keywords: ["flow", "flows", "run", "runs", "replay", "viewer", "timeline", "tree", "compare", "debug"],
+      hint: "Open flow runs",
+      run: input.onOpenFlows,
     },
     {
       id: "action:games",
@@ -230,12 +269,32 @@ export function buildCommandCatalog(input: CommandCatalogInput): CommandItem[] {
     {
       id: "action:connect",
       group: "action",
-      title: "Connect a device",
+      title: "Connect a phone",
       subtitle: "Wired or Wi-Fi phone",
       icon: "plug",
-      keywords: ["connect", "wireless", "wifi", "usb", "pair"],
+      keywords: ["connect", "phone", "wireless", "wifi", "usb", "pair"],
       hint: "Open Connect",
       run: input.onOpenConnect,
+    },
+    {
+      id: "action:connect-browser",
+      group: "action",
+      title: "Connect a browser",
+      subtitle: "Empty browser, saved session or your own browser",
+      icon: "globe",
+      keywords: ["connect", "browser", "chrome", "edge", "firefox", "session", "extension"],
+      hint: "Open Connect",
+      run: input.onOpenConnectBrowser,
+    },
+    {
+      id: "action:connect-computer",
+      group: "action",
+      title: "Connect this computer",
+      subtitle: "Let agents use apps on this computer",
+      icon: "monitor",
+      keywords: ["connect", "computer", "desktop", "apps", "pc", "windows"],
+      hint: "Open Connect",
+      run: input.onOpenConnectComputer,
     },
     {
       id: "action:setup",

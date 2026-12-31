@@ -1,7 +1,16 @@
 import { describe, expect, it } from "vitest";
+import type { Flow } from "../../shared/flows/format.js";
 import type { UiNode } from "../ui-tree.js";
-import { buildChoices, choiceKey, type PickerAction } from "./choices.js";
-import { isRiskyChoice, runPicker, screenKey, type PickRequest } from "./run.js";
+import { runFlow, type FlowHost } from "../flows/run.js";
+import { buildChoices, choiceKey, type PickerAction, type PickerChoice } from "./choices.js";
+import {
+  isRiskyChoice,
+  screenKey,
+  type PickRequest,
+  type PickerRunOptions,
+  type PickerRunResult,
+  type PickerStopReason,
+} from "./run.js";
 
 const APP = "com.example.app";
 
@@ -33,6 +42,155 @@ function text(label: string, top = 100): UiNode {
 
 function numberFor(request: PickRequest, key: string): number | undefined {
   return request.choices.find((choice) => choiceKey(choice) === key)?.number;
+}
+
+function stubTarget(label: string): Extract<PickerAction, { kind: "tap" | "type" }>["target"] {
+  return {
+    label,
+    className: "",
+    resourceId: "",
+    packageName: APP,
+    center: { x: 0, y: 0 },
+    checked: undefined,
+  };
+}
+
+function actionForText(text: string): PickerAction {
+  if (text === "scroll down") return { kind: "scroll", direction: "down" };
+  if (text === "scroll up") return { kind: "scroll", direction: "up" };
+  if (text === "back") return { kind: "back" };
+  if (text === "done") return { kind: "done" };
+  if (text === "stuck") return { kind: "stuck" };
+  if (text.startsWith("type ")) {
+    const match = /^type (.+?) into (.+)$/u.exec(text);
+    const key = match?.[1] ?? "";
+    const label = match?.[2] ?? "";
+    return { kind: "type", key, value: "", target: stubTarget(label) };
+  }
+  if (text.startsWith("tap ")) {
+    const rest = text.slice(4).replace(/ \([^()]*\)$/u, "");
+    const colon = rest.indexOf(": ");
+    const label = colon >= 0 ? rest.slice(0, colon) : rest;
+    return { kind: "tap", target: stubTarget(label) };
+  }
+  return { kind: "stuck" };
+}
+
+function parseChoicesFromPrompt(prompt: string): PickerChoice[] {
+  const header = "Numbered choices:\n";
+  const start = prompt.indexOf(header);
+  if (start < 0) return [];
+  const end = prompt.indexOf("\nEND SCREEN TEXT", start);
+  const block = prompt.slice(start + header.length, end < 0 ? undefined : end);
+  const choices: PickerChoice[] = [];
+  for (const line of block.split("\n")) {
+    const match = /^(\d+)\. (.*)$/u.exec(line);
+    if (match === null) continue;
+    const number = Number(match[1]);
+    const choiceText = match[2] ?? "";
+    choices.push({ number, text: choiceText, action: actionForText(choiceText) });
+  }
+  return choices;
+}
+
+function pickerFlow(maxSteps: number): Flow {
+  return {
+    format: 1,
+    id: "picker-test",
+    title: "Picker test",
+    root: {
+      id: "goal",
+      piece: "first_that_works",
+      title: "Reach the goal",
+      children: [
+        {
+          id: "small-models",
+          piece: "repeat",
+          title: "Small models",
+          settings: { max_steps: maxSteps },
+          children: [
+            {
+              id: "read",
+              piece: "read_screen",
+              title: "Read the screen",
+              settings: { wait_for_page: true },
+            },
+            {
+              id: "done",
+              piece: "check_done",
+              title: "Goal met?",
+            },
+            {
+              id: "list",
+              piece: "list_choices",
+              title: "List choices",
+            },
+            {
+              id: "pick",
+              piece: "first_that_works",
+              title: "Pick one",
+              children: [
+                {
+                  id: "pick_chat",
+                  piece: "chat_model",
+                  title: "Model",
+                  settings: { model: "Qwen3.5-4B" },
+                },
+              ],
+            },
+            {
+              id: "act",
+              piece: "act",
+              title: "Do it",
+            },
+          ],
+        },
+        {
+          id: "agent",
+          piece: "hand_back",
+          title: "Hand back to the agent",
+        },
+      ],
+    },
+  };
+}
+
+/** Turns the old pick function into a chat_model host and runs the picker flow. */
+async function runPicker(options: PickerRunOptions): Promise<PickerRunResult> {
+  const steps: string[] = [];
+  const host: FlowHost = {
+    read: async () => ({ nodes: await options.read(), reads: 1, changed: false }),
+    act: async (action, choice) => {
+      await options.act(action, choice);
+      steps.push(choice.text);
+    },
+    decide: () => undefined,
+    choose: async (_model, prompt) => {
+      const request: PickRequest = {
+        goal: options.goal,
+        steps: steps.slice(-5),
+        choices: parseChoicesFromPrompt(prompt),
+        prompt,
+      };
+      return options.pick(request);
+    },
+  };
+  const result = await runFlow({
+    flow: pickerFlow(options.maxSteps ?? 12),
+    goal: options.goal,
+    isDone: options.isDone,
+    host,
+    ...(options.values === undefined ? {} : { values: options.values }),
+    ...(options.wantedSwitch === undefined ? {} : { wantedSwitch: options.wantedSwitch }),
+  });
+  const stopped: PickerStopReason = result.state === "cancelled" ? "error" : result.state;
+  return {
+    stopped,
+    steps: result.steps,
+    ...(result.choice === undefined ? {} : { choice: result.choice }),
+    ...(result.answer === undefined ? {} : { answer: result.answer }),
+    ...(result.message === undefined ? {} : { message: result.message }),
+  };
 }
 
 describe("runPicker", () => {

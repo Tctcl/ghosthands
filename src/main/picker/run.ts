@@ -1,13 +1,10 @@
 import { isNotAWay } from "../adapters/maps.js";
 import { riskyButton, riskyTapAt } from "../agents/risky.js";
 import type { UiNode } from "../ui-tree.js";
-import { buildChoices, screenTexts, type PickerAction, type PickerChoice } from "./choices.js";
-import { buildPickerPrompt } from "./prompt.js";
+import type { PickerAction, PickerChoice } from "./choices.js";
 
-/** A run stops after this many actions. */
-export const MAX_PICKER_STEPS = 12;
 /** Coming back to a screen is fine while something there is untried, but not for ever. */
-const MAX_RETURNS = 4;
+export const MAX_RETURNS = 4;
 
 export type PickerStopReason =
   | "done"
@@ -54,10 +51,6 @@ export interface PickerRunResult {
   readonly choice?: PickerChoice;
   readonly answer?: number;
   readonly message?: string;
-}
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 /** A stable key for what is on the screen, for spotting a screen that came back. */
@@ -118,135 +111,32 @@ export function isUnaskedSwitch(choice: PickerChoice, wanted: WantedSwitch | und
   return same(action.target.label.replace(/^switch of /u, "")) !== same(wanted.text);
 }
 
+/** Why a choice is not offered, or undefined when it is. */
+export function leftOutReason(
+  choice: PickerChoice,
+  wanted: WantedSwitch | undefined,
+): "code_checks_done" | "switch_not_asked_for" | undefined {
+  if (choice.action.kind === "done") return "code_checks_done";
+  if (isUnaskedSwitch(choice, wanted)) return "switch_not_asked_for";
+  return undefined;
+}
+
 /**
  * The choices a model gets to see. "Done" is left out: isDone already said no, and small models say
  * it far too early. Switches nobody asked for are left out as well.
  */
 export function offeredChoices(choices: readonly PickerChoice[], wanted: WantedSwitch | undefined): PickerChoice[] {
-  return numbered(choices.filter((choice) => choice.action.kind !== "done" && !isUnaskedSwitch(choice, wanted)));
+  return numbered(choices.filter((choice) => leftOutReason(choice, wanted) === undefined));
 }
 
-function numbered(choices: readonly PickerChoice[]): PickerChoice[] {
+/** Numbers choices from 1 again after filtering. */
+export function numbered(choices: readonly PickerChoice[]): PickerChoice[] {
   return choices.map((choice, index) => ({ ...choice, number: index + 1 }));
 }
 
 /** The same screen by what can be done on it, so a changed clock doesn't make it a new one. */
-function placeKey(choices: readonly PickerChoice[]): string {
-  return JSON.stringify(choices.map((choice) => [choice.text, "target" in choice.action ? choice.action.target.packageName : ""]));
-}
-
-/**
- * Runs one goal on an injected screen: read, let the picker choose, act. Stops on done, stuck,
- * a risky choice handed back, two invalid answers, a screen that keeps coming back,
- * or after 12 steps. It never acts on a risky choice.
- */
-export async function runPicker(options: PickerRunOptions): Promise<PickerRunResult> {
-  const maxSteps = options.maxSteps ?? MAX_PICKER_STEPS;
-  const steps: string[] = [];
-  const returned = new Map<string, number>();
-  const tried = new Map<string, Set<string>>();
-  let acted = false;
-  let opened = 0;
-  let invalid = 0;
-  let nodes: readonly UiNode[];
-  try {
-    nodes = await options.read();
-  } catch (error) {
-    return { stopped: "error", steps, message: errorMessage(error) };
-  }
-  if (options.isDone(nodes)) return { stopped: "done", steps };
-  let lastChoice: PickerChoice | undefined;
-  let lastAnswer: number | undefined;
-  for (;;) {
-    if (acted) {
-      if (options.isDone(nodes)) {
-        return {
-          stopped: "done",
-          steps,
-          ...(lastChoice === undefined ? {} : { choice: lastChoice }),
-          ...(lastAnswer === undefined ? {} : { answer: lastAnswer }),
-        };
-      }
-      if (steps.length >= maxSteps) {
-        return {
-          stopped: "max_steps",
-          steps,
-          ...(lastChoice === undefined ? {} : { choice: lastChoice }),
-          ...(lastAnswer === undefined ? {} : { answer: lastAnswer }),
-        };
-      }
-      const key = screenKey(nodes);
-      const count = (returned.get(key) ?? 0) + 1;
-      returned.set(key, count);
-      if (count >= MAX_RETURNS) return { stopped: "same_screen", steps };
-      acted = false;
-    }
-    const offered = offeredChoices(buildChoices(nodes, options.values ?? {}), options.wantedSwitch);
-    const place = placeKey(offered);
-    const before = tried.get(place) ?? new Set<string>();
-    tried.set(place, before);
-    // What was already tried on this screen led nowhere, so it isn't offered again.
-    const choices = numbered(
-      // Going back before anything was opened would only leave the app.
-      offered.filter((choice) => !before.has(choice.text) && (choice.action.kind !== "back" || opened > 0)),
-    );
-    const recent = steps.slice(-5);
-    const prompt = buildPickerPrompt({ goal: options.goal, steps: recent, choices, screenText: screenTexts(nodes) });
-    let answer: number | undefined;
-    try {
-      answer = await options.pick({ goal: options.goal, steps: recent, choices, prompt });
-    } catch (error) {
-      return { stopped: "error", steps, message: errorMessage(error) };
-    }
-    let choice: PickerChoice | undefined;
-    let validAnswer: number | undefined;
-    if (typeof answer === "number" && Number.isInteger(answer)) {
-      const found = choices[answer - 1];
-      if (found !== undefined) {
-        choice = found;
-        validAnswer = answer;
-      }
-    }
-    if (choice === undefined || validAnswer === undefined) {
-      invalid += 1;
-      if (invalid >= 2) {
-        return { stopped: "invalid_answer", steps, ...(answer === undefined ? {} : { answer }) };
-      }
-      continue;
-    }
-    if (choice.action.kind === "stuck") {
-      // Small models give up before looking further down. Scrolling is harmless, so do that first.
-      const further = choices.find((item) => item.action.kind === "scroll" && item.action.direction === "down");
-      if (further !== undefined && nodes.some((node) => node.scrollable && node.visibleToUser)) choice = further;
-    }
-    if (choice.action.kind === "stuck") {
-      return { stopped: "stuck", steps, choice, answer: validAnswer };
-    }
-    if (isRiskyChoice(choice, nodes, options.wantedSwitch)) {
-      return { stopped: "risky", steps, choice, answer: validAnswer };
-    }
-    try {
-      await options.act(choice.action, choice);
-    } catch (error) {
-      return { stopped: "error", steps, choice, answer: validAnswer, message: errorMessage(error) };
-    }
-    if (choice.action.kind === "tap") opened += 1;
-    if (choice.action.kind === "back") opened -= 1;
-    before.add(choice.text);
-    steps.push(choice.text);
-    lastChoice = choice;
-    lastAnswer = validAnswer;
-    acted = true;
-    try {
-      nodes = await options.read();
-    } catch (error) {
-      return {
-        stopped: "error",
-        steps,
-        ...(lastChoice === undefined ? {} : { choice: lastChoice }),
-        ...(lastAnswer === undefined ? {} : { answer: lastAnswer }),
-        message: errorMessage(error),
-      };
-    }
-  }
+export function placeKey(choices: readonly PickerChoice[]): string {
+  return JSON.stringify(
+    choices.map((choice) => [choice.text, "target" in choice.action ? choice.action.target.packageName : ""]),
+  );
 }

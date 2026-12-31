@@ -2,7 +2,7 @@ import { PassThrough } from "node:stream";
 import { describe, expect, it } from "vitest";
 import { refusedAddress, shortAddress, siteOf } from "./address.js";
 import { parseKey, userKey } from "./keys.js";
-import { browserArgs, findBrowser } from "./launch.js";
+import { browserArgs, findBrowser, plainUserAgent } from "./launch.js";
 import { CdpPipe, ConnectionLost, type CdpEvent } from "./pipe.js";
 import { changesText, flatten, fullText, isSecretField, lineOf, ranges, type AxNode, type Item } from "./snapshot.js";
 
@@ -180,4 +180,11 @@ describe("keys", () => {
     for (const other of ["v", "c", "t", "w"]) expect(key(other, 2)).toBeUndefined();
     expect(key("F12")).toBeUndefined();
   });
+});
+
+it("introduces itself as the browser it is, in the version that runs", () => {
+  const says = (product: string, userAgent: string): string => plainUserAgent({ product, userAgent });
+  expect(says("Chrome/150.0.1.2", "Mozilla/5.0 (Windows NT 10.0) HeadlessChrome/150.0.0.0 Safari/537.36")).toBe("Mozilla/5.0 (Windows NT 10.0) Chrome/150.0.0.0 Safari/537.36");
+  // Kept from before an update.
+  expect(says("Edg/151.0.1.2", "Mozilla/5.0 Chrome/150.0.0.0 Safari/537.36 Edg/150.0.0.0")).toBe("Mozilla/5.0 Chrome/151.0.0.0 Safari/537.36 Edg/151.0.0.0");
 });

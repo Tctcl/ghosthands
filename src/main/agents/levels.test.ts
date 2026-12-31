@@ -18,6 +18,17 @@ describe("AgentLevels", () => {
     expect(again.policy(null)).toEqual({ level: "yolo_light", unasked: ["buy", "post"] });
     expect(again.policy("other").level).toBe("ask");
     expect(again.state().yoloExplained).toBe(true);
+    expect(again.state().helpersInYolo).toBe(false);
+    levels.setHelpersInYolo(true);
+    expect(new AgentLevels(file).state().helpersInYolo).toBe(true);
+    expect(new AgentLevels(file).policy("codex").level).toBe("yolo");
+  });
+
+  it("reads an older levels file without the helpers setting as off", () => {
+    const old = '{"shared":{"level":"yolo","unasked":[]},"named":[],"yoloExplained":true}';
+    const levels = new AgentLevels(memory(old));
+    expect(levels.policy(null).level).toBe("yolo");
+    expect(levels.state().helpersInYolo).toBe(false);
   });
 
   it("forgets a removed token, so a later one with that name asks", () => {

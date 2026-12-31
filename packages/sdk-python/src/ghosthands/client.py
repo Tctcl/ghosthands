@@ -840,6 +840,31 @@ class Ghosthands:
         )
         return self._parse(response, _parse_copy_file_response)
 
+    def phone_act(
+        self,
+        actions: Sequence[Mapping[str, object]],
+        *,
+        serial: str | None = None,
+        device: str | None = None,
+        display: str | None = None,
+        room: str | None = None,
+    ) -> dict[str, object]:
+        """Does 1 to 20 phone steps in one call, through the same checks as macro steps."""
+        response = self._request(
+            "POST",
+            "/api/v1/phone-act",
+            body=_compact(
+                {
+                    "serial": serial,
+                    "device": device,
+                    "display": display,
+                    "room": room,
+                    "actions": [dict(action) for action in actions],
+                }
+            ),
+        )
+        return self._parse(response, _parse_object)
+
     def long_press(
         self,
         x: int,
@@ -997,8 +1022,68 @@ class Ghosthands:
         response = self._request("POST", "/api/v1/close-room", body=_compact({"room": room, "display": display}))
         return self._parse(response, _parse_object)
 
-    def camera_status(self) -> dict[str, object]:
-        response = self._request("GET", "/api/v1/camera-status")
+    def camera_status(self, *, serial: str | None = None) -> dict[str, object]:
+        response = self._request("GET", "/api/v1/camera-status", query={"serial": serial})
+        return self._parse(response, _parse_object)
+
+    def camera_lenses(self, *, serial: str | None = None) -> dict[str, object]:
+        """Lists the phone camera's lenses with their ranges."""
+        response = self._request("GET", "/api/v1/camera/lenses", query={"serial": serial})
+        return self._parse(response, _parse_object)
+
+    def set_camera(self, *, serial: str | None = None, device: str | None = None, **settings: object) -> dict[str, object]:
+        """Changes manual camera settings on the running camera."""
+        response = self._request(
+            "POST",
+            "/api/v1/camera/change",
+            body=_compact({"serial": serial, "device": device, **settings}),
+        )
+        return self._parse(response, _parse_object)
+
+    def take_photo(
+        self,
+        *,
+        serial: str | None = None,
+        device: str | None = None,
+        format: str | None = None,
+        count: int | None = None,
+        bracket: Sequence[float] | None = None,
+        flash: bool | None = None,
+        quality: int | None = None,
+        size: int | None = None,
+    ) -> dict[str, object]:
+        """Takes full size photos and returns their paths, values and a preview."""
+        response = self._request(
+            "POST",
+            "/api/v1/camera/photo",
+            body=_compact(
+                {
+                    "serial": serial,
+                    "device": device,
+                    "format": format,
+                    "count": count,
+                    "bracket": list(bracket) if bracket is not None else None,
+                    "flash": flash,
+                    "quality": quality,
+                    "size": size,
+                }
+            ),
+        )
+        return self._parse(response, _parse_object)
+
+    def record_camera(
+        self,
+        *,
+        serial: str | None = None,
+        device: str | None = None,
+        action: str,
+    ) -> dict[str, object]:
+        """Starts or stops recording the running camera."""
+        response = self._request(
+            "POST",
+            "/api/v1/camera/record",
+            body=_compact({"serial": serial, "device": device, "action": action}),
+        )
         return self._parse(response, _parse_object)
 
     def start_camera(
@@ -1126,17 +1211,19 @@ class Ghosthands:
     def save_helper(
         self,
         *,
-        package: str,
         name: str,
         about: str,
         code: str,
+        package: str | None = None,
+        scope: str | None = None,
         pictures: Sequence[Mapping[str, object]] | None = None,
         serial: str | None = None,
     ) -> dict[str, object]:
-        """Save a helper for one app. It only runs after the user allowed exactly this code."""
+        """Save a helper for one scope: an app, website or desktop program. Give package or scope. It only runs after the user allowed exactly this code (or YOLO allows helpers for that agent)."""
         body = _compact(
             {
                 "package": package,
+                "scope": scope,
                 "name": name,
                 "about": about,
                 "code": code,
@@ -1148,10 +1235,19 @@ class Ghosthands:
         return self._parse(response, _parse_object)
 
     def read_knowledge(
-        self, *, package: str | None = None, search: str | None = None, serial: str | None = None
+        self,
+        *,
+        package: str | None = None,
+        scope: str | None = None,
+        browser: str | None = None,
+        app: str | None = None,
+        search: str | None = None,
+        serial: str | None = None,
     ) -> dict[str, object]:
-        """What is known about the app in front or a package, or everything that fits a search."""
-        query = _compact({"package": package, "search": search, "serial": serial})
+        """What is known about the app, website or program in front, a package, a scope or a browser or app id, or everything that fits a search."""
+        query = _compact(
+            {"package": package, "scope": scope, "browser": browser, "app": app, "search": search, "serial": serial}
+        )
         response = self._request("GET", "/api/v1/knowledge", query=query)
         return self._parse(response, _parse_object)
 
@@ -1163,6 +1259,9 @@ class Ghosthands:
         about: str = "app",
         name: str | None = None,
         package: str | None = None,
+        scope: str | None = None,
+        browser: str | None = None,
+        app: str | None = None,
         source: str | None = None,
         replaces: str | None = None,
         serial: str | None = None,
@@ -1175,6 +1274,9 @@ class Ghosthands:
                 "about": about,
                 "name": name,
                 "package": package,
+                "scope": scope,
+                "browser": browser,
+                "app": app,
                 "source": source,
                 "replaces": replaces,
                 "serial": serial,
@@ -1278,6 +1380,27 @@ class Ghosthands:
         response = self._request("POST", "/api/v1/set-rules", body=body)
         return self._parse(response, _parse_object)
 
+    def rules_replay(
+        self,
+        *,
+        package: str | None = None,
+        rules: Sequence[Mapping[str, object]] | None = None,
+        moment: int | None = None,
+        serial: str | None = None,
+        display: str | None = None,
+    ) -> dict[str, object]:
+        body = _compact(
+            {
+                "package": package,
+                "rules": None if rules is None else [dict(rule) for rule in rules],
+                "moment": moment,
+                "serial": serial,
+                "display": display,
+            }
+        )
+        response = self._request("POST", "/api/v1/rules-replay", body=body)
+        return self._parse(response, _parse_object)
+
     def play_game(
         self,
         moves: Sequence[Mapping[str, object]],
@@ -1341,10 +1464,13 @@ class Ghosthands:
         name: str,
         *,
         serial: str | None = None,
+        device: str | None = None,
         display: str | None = None,
         room: str | None = None,
+        devices: Sequence[Mapping[str, object]] | None = None,
         params: Mapping[str, str] | None = None,
     ) -> dict[str, object]:
+        """Runs a saved macro. devices gives one {slot, device} choice for every slot; a browser can be new or saved:<name>."""
         response = self._request(
             "POST",
             "/api/v1/run-macro",
@@ -1352,16 +1478,39 @@ class Ghosthands:
                 {
                     "name": name,
                     "serial": serial,
+                    "device": device,
                     "display": display,
                     "room": room,
+                    "devices": None if devices is None else [dict(choice) for choice in devices],
                     "params": dict(params) if params is not None else None,
                 }
             ),
         )
         return self._parse(response, _parse_object)
 
-    def save_macro(self, name: str, steps: list[object]) -> dict[str, object]:
-        response = self._request("POST", "/api/v1/save-macro", body={"name": name, "steps": steps})
+    def save_macro(
+        self,
+        name: str,
+        steps: Sequence[object] | None = None,
+        *,
+        about: str | None = None,
+        devices: Sequence[Mapping[str, object]] | None = None,
+        last: Mapping[str, object] | None = None,
+    ) -> dict[str, object]:
+        """Saves a macro from steps, or from last: {device} for what was just done there."""
+        response = self._request(
+            "POST",
+            "/api/v1/save-macro",
+            body=_compact(
+                {
+                    "name": name,
+                    "about": about,
+                    "devices": None if devices is None else [dict(device) for device in devices],
+                    "steps": None if steps is None else list(steps),
+                    "last": None if last is None else dict(last),
+                }
+            ),
+        )
         return self._parse(response, _parse_object)
 
     def update_macro(
@@ -1369,12 +1518,22 @@ class Ghosthands:
         id: str,
         *,
         name: str | None = None,
-        steps: list[object] | None = None,
+        about: str | None = None,
+        devices: Sequence[Mapping[str, object]] | None = None,
+        steps: Sequence[object] | None = None,
     ) -> dict[str, object]:
         response = self._request(
             "POST",
             "/api/v1/update-macro",
-            body=_compact({"id": id, "name": name, "steps": steps}),
+            body=_compact(
+                {
+                    "id": id,
+                    "name": name,
+                    "about": about,
+                    "devices": None if devices is None else [dict(device) for device in devices],
+                    "steps": None if steps is None else list(steps),
+                }
+            ),
         )
         return self._parse(response, _parse_object)
 

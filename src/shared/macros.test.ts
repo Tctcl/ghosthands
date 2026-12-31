@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
   appendRecordedStep,
+  isUsersOwn,
   MACRO_KEY_CODES,
   macroKeyFromCode,
   macroParameterNames,
   macroSchema,
+  macroStepSchema,
   normalizedToPoint,
   pointToNormalized,
   renderMacroText,
@@ -44,7 +46,7 @@ describe("macro schema", () => {
 
   it("accepts a macro and fills in schema version and swipe duration defaults", () => {
     const macro = macroSchema.parse(validMacro);
-    expect(macro.schemaVersion).toBe(1);
+    expect(macro.schemaVersion).toBe(2);
     expect(macro.id).toBe("macro-1");
     expect(macro.name).toBe("Order coffee");
     const swipe = macro.steps.find((step) => step.kind === "swipe");
@@ -127,5 +129,45 @@ describe("macro helpers", () => {
     expect(normalizedToPoint({ x: 0.5, y: 0.5 }, { width: 1080, height: 2400 })).toEqual({ x: 540, y: 1200 });
     expect(normalizedToPoint({ x: 1, y: 1 }, { width: 1080, height: 2400 })).toEqual({ x: 1079, y: 2399 });
     expect(pointToNormalized({ x: -5, y: 9999 }, { width: 1080, height: 2400 })).toEqual({ x: 0, y: 1 });
+  });
+});
+
+describe("macros for every device", () => {
+  const base = { id: "a", name: "A", createdBy: "user" };
+  const click = { kind: "tap", target: { role: "button", name: "Search" } };
+
+  it("reads a version 1 file as a phone macro", () => {
+    const macro = macroSchema.parse({ schemaVersion: 1, ...base, steps: [{ kind: "launch_app", package: "com.example" }] });
+    expect(macro.devices).toEqual([{ id: "phone", kind: "phone" }]);
+  });
+
+  it("takes several devices, and checks each step against its own", () => {
+    const devices = [
+      { id: "shop", kind: "browser", scope: "web:example.com" },
+      { id: "phone", kind: "phone" },
+    ];
+    expect(macroSchema.safeParse({ ...base, devices, steps: [click, { kind: "photo", on: "phone" }] }).success).toBe(true);
+    expect(macroSchema.safeParse({ ...base, devices, steps: [{ kind: "photo" }] }).error?.issues[0]?.message).toContain("works on phones");
+    expect(macroSchema.safeParse({ ...base, devices, steps: [{ ...click, on: "tablet" }] }).success).toBe(false);
+    expect(macroSchema.safeParse({ ...base, devices, steps: [{ kind: "tap", position: { x: 0.5, y: 0.5 } }] }).success).toBe(false);
+  });
+
+  it("refuses a tap without a target and a position", () => {
+    expect(macroStepSchema.safeParse({ kind: "tap" }).success).toBe(false);
+  });
+
+  it("finds the blanks in every text", () => {
+    expect(
+      macroParameterNames([
+        { kind: "open", what: "https://example.com/{{city}}" },
+        { kind: "fill", target: { name: "Name" }, text: "{{name}}" },
+      ]),
+    ).toEqual(["city", "name"]);
+  });
+
+  it("knows whose macro it is", () => {
+    expect(isUsersOwn({ createdBy: "user" })).toBe(true);
+    expect(isUsersOwn({ createdBy: "user", changedBy: ["helper"] })).toBe(false);
+    expect(isUsersOwn({ createdBy: "helper" })).toBe(false);
   });
 });

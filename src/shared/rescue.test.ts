@@ -28,6 +28,29 @@ describe("rescue instructions", () => {
     );
   });
 
+  it("uses Click and page words for browsers and programs, keeping phones exact", () => {
+    expect(macroStepInstruction({ kind: "tap", target: { role: "link", name: "Deals" } }, "browser")).toBe(
+      'Click "Deals".',
+    );
+    expect(macroStepInstruction({ kind: "tap", target: { role: "link", name: "Deals" } }, "desktop")).toBe(
+      'Click "Deals".',
+    );
+    expect(macroStepInstruction({ kind: "tap", target: { role: "link", name: "Deals" } })).toBe('Tap "Deals".');
+    expect(macroStepInstruction({ kind: "checkpoint", text: "Done" }, "browser")).toBe(
+      'Check: the page shows "Done".',
+    );
+    expect(macroStepInstruction({ kind: "assert", text: "Saved" }, "desktop")).toBe(
+      'Check that the program shows "Saved".',
+    );
+    expect(macroStepInstruction({ kind: "assert", target: { role: "button", name: "Save" } }, "browser")).toBe(
+      'Check that "Save" is on the page.',
+    );
+    expect(macroStepInstruction({ kind: "assert", target: { role: "button", name: "Save" } })).toBe(
+      'Check that "Save" is on screen.',
+    );
+    expect(macroStepInstruction({ kind: "wait", ms: 500 })).toBe("Wait 500 ms.");
+  });
+
   it("exports Markdown with numbered steps for typing on the dead phone", () => {
     const markdown = macroToMarkdown(macro);
     expect(markdown).toContain("# Dead screen <rescue> & unlock");

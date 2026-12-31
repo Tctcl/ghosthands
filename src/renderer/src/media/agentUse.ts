@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import type { AgentListening } from "../../../shared/agents.js";
-import type { CameraModeState } from "../../../shared/camera.js";
+import type { CameraFacing, CameraModeState } from "../../../shared/camera.js";
 
 export interface AgentUse {
   readonly agentName: string;
@@ -9,6 +9,33 @@ export interface AgentUse {
   readonly what: string;
   /** False while an agent only listens in on a session the user started. */
   readonly canStop: boolean;
+  /** The side the agent films with. Missing while it only listens. */
+  readonly camera?: CameraFacing | undefined;
+}
+
+export type CameraPanelStep =
+  | { readonly kind: "add"; readonly serial: string; readonly facing: CameraFacing }
+  | { readonly kind: "turn"; readonly panelId: string; readonly serial: string; readonly facing: CameraFacing };
+
+/**
+ * The panels to open so the user sees every camera an agent films with. `before` holds what was running already, so a
+ * panel the user closed stays closed. A camera that changes sides keeps its panel.
+ */
+export function cameraPanelSteps(
+  uses: readonly AgentUse[],
+  before: ReadonlyMap<string, CameraFacing>,
+  panels: readonly { readonly id: string; readonly screen: { readonly deviceKey: string; readonly kind: string } }[],
+): CameraPanelStep[] {
+  const steps: CameraPanelStep[] = [];
+  for (const { serial, camera: facing } of uses) {
+    if (facing === undefined || before.get(serial) === facing) continue;
+    const own = panels.filter((panel) => panel.screen.deviceKey === serial);
+    if (own.some((panel) => panel.screen.kind === `${facing}-cam`)) continue;
+    const other = own.find((panel) => panel.screen.kind === (facing === "front" ? "back-cam" : "front-cam"));
+    if (other !== undefined) steps.push({ kind: "turn", panelId: other.id, serial, facing });
+    else if (!before.has(serial)) steps.push({ kind: "add", serial, facing });
+  }
+  return steps;
 }
 
 function usesOf(state: CameraModeState): string {
@@ -22,7 +49,15 @@ function usesOf(state: CameraModeState): string {
 export function agentUses(cameras: readonly CameraModeState[], listening: readonly AgentListening[]): AgentUse[] {
   const started = cameras.flatMap((state): AgentUse[] =>
     state.running && state.serial !== undefined && state.startedBy !== undefined
-      ? [{ agentName: state.startedBy, serial: state.serial, what: usesOf(state), canStop: true }]
+      ? [
+          {
+            agentName: state.startedBy,
+            serial: state.serial,
+            what: usesOf(state),
+            canStop: true,
+            ...(state.audioOnly === true ? {} : { camera: state.cameraFacing ?? "back" }),
+          },
+        ]
       : [],
   );
   const extra = listening

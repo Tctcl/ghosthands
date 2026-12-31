@@ -20,7 +20,8 @@ import { ActivityTimeline } from "./ActivityTimeline";
 import { useHelpers } from "./helpers/HelperCards";
 import { buildCommandCatalog, type CommandQuickInput } from "./command/catalog";
 import { CommandBar } from "./command/CommandBar";
-import { ConnectWizard } from "./connect/ConnectWizard";
+import { ConnectDialog } from "./connect/ConnectDialog";
+import type { ConnectTabId } from "./connect/tabs";
 import { ErrorBoundary } from "./diagnostics/ErrorBoundary";
 import { openProblemReport } from "./diagnostics/report";
 import { cameraSettingsFor, loadCameraPrefs } from "./cameraPrefs";
@@ -45,10 +46,9 @@ import { useAppNames } from "./useAppNames";
 import { PermissionDialog } from "./PermissionDialog";
 import { SharingDialog } from "./usage/SharingDialog";
 import { useUsageEvents } from "./usage/useUsageEvents";
-import { BrowserDock } from "./browsers/BrowserDock";
 import { QuestionDock } from "./questions/QuestionDock";
 import { useQuestions } from "./questions/useQuestions";
-import { Sidebar, deviceScreens, type DeviceScreenOption } from "./Sidebar";
+import { Sidebar, commandScreensForDevice, type DeviceScreenOption } from "./Sidebar";
 import { mergeTimeline, userActivityEntry } from "./timeline";
 import { TopBar } from "./TopBar";
 import { useAgents } from "./useAgents";
@@ -76,9 +76,15 @@ import { loadRooms, roomNameProblem, saveRooms } from "./canvas/rooms";
 import { browserStorage, forgetRoom, useCanvasRoom } from "./canvas/useCanvasRoom";
 import { broadcastProblem, phoneScreens, screensInGroup } from "./canvas/many";
 import { useGridQuality } from "./canvas/useGridQuality";
-import { MacrosPage } from "./macros/MacrosPage";
+import { MacrosSidebar } from "./macros/MacrosSidebar";
+import type { MacroPanelTarget } from "./macros/model";
+import { useMacroRecording } from "./macros/useMacroRecording";
+import { screenKind } from "./deviceKind";
+import { canonicalScope } from "../../shared/scope.js";
+import { FlowsPage } from "./flows";
 import { RescuePage } from "./rescue/RescuePage";
-import { useAgentUses } from "./media/agentUse";
+import type { CameraFacing } from "../../shared/camera.js";
+import { cameraPanelSteps, useAgentUses } from "./media/agentUse";
 import { combinedCamera, useCombinedCamera } from "./media/combined";
 import { cameraSource, screenSource } from "../../shared/media.js";
 import { CombinedPanel } from "./tools/CombinedPanel";
@@ -91,6 +97,9 @@ import { useDeviceLooks } from "./settings/useDeviceLooks";
 import { SETTINGS_PAGES, type SettingsPageId } from "./settingsPages";
 import { DeviceWorkspace } from "./workspace/DeviceWorkspace";
 import { isWorkspaceSection } from "./workspace/model";
+import { useSessionPanels } from "./surfaces/useSessionPanels";
+import { useSessionRail } from "./useSessionRail";
+import type { SessionRailItem } from "./sessionRail";
 import { INITIAL_VIEW, canvasHostState, routeReducer } from "./views/routing";
 
 /** The current time, refreshed every 15 seconds, for presence badges. */
@@ -179,6 +188,7 @@ export function App() {
   const showNews = progress !== undefined && (progress.setupCompleted || progress.setupDismissed) && progress.seenNews !== WHATS_NEW.id;
   const appNames = useAppNames();
   const [connectOpen, setConnectOpen] = useState(false);
+  const [connectTab, setConnectTab] = useState<ConnectTabId>();
   const [commandOpen, setCommandOpen] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
   const [userActivity, setUserActivity] = useState<readonly ActivityEntry[]>([]);
@@ -187,6 +197,8 @@ export function App() {
   const audioDefaults = appSettings.audio;
 
   const room = useCanvasRoom(roomName);
+  useSessionPanels(room);
+  const sessionRail = useSessionRail();
   const roomRef = useRef(room);
   const devicesRef = useRef(devices);
   useEffect(() => {
@@ -256,6 +268,15 @@ export function App() {
       return errorText(error);
     }
   }, [startDualCamera, audioDefaults]);
+  const openSessionPanel = useCallback((item: SessionRailItem) => {
+    dispatchRoute({ type: "open-canvas" });
+    const existing = roomRef.current.panels.find((panel) => panel.screen.id === item.screenId);
+    if (existing === undefined) {
+      roomRef.current.addPanel(item.screen);
+    } else {
+      roomRef.current.select(existing.id);
+    }
+  }, []);
   const closeScreen = useCallback((serial: string, display: string) => {
     const panel = panelFor(serial, display);
     if (panel !== undefined) roomRef.current.removePanel(panel.id);
@@ -270,6 +291,7 @@ export function App() {
   const questions = useQuestions();
   const control = useControl();
   const macros = useMacros();
+  const macroRecording = useMacroRecording();
   const paused = agents.state?.paused === true;
   const now = useNow();
 
@@ -292,6 +314,33 @@ export function App() {
   const deviceName = selectedDevice === undefined ? "No device" : displayName(selectedDevice);
   const selectedLook = selectedDevice === undefined ? undefined : resolveDeviceLook(selectedDevice, looks);
   const deviceLabel = selectedLook?.nickname ?? deviceName;
+  const selectedSession =
+    selectedPanel === undefined
+      ? undefined
+      : sessionRail.find((item) => item.deviceKey === selectedPanel.screen.deviceKey);
+  const selectedTarget: MacroPanelTarget | undefined =
+    selectedPanel === undefined
+      ? selectedDevice === undefined
+        ? undefined
+        : { kind: "phone", name: deviceLabel }
+      : (() => {
+          const screenDeviceKind = screenKind(selectedPanel.screen);
+          const kind = screenDeviceKind === "app" ? "desktop" : screenDeviceKind;
+          const phoneName =
+            selectedDevice?.serial === selectedPanel.screen.deviceKey ? deviceLabel : selectedPanel.screen.title;
+          const name = kind === "phone" ? phoneName : (selectedSession?.name ?? selectedPanel.screen.title);
+          const fallbackScope =
+            kind === "desktop"
+              ? canonicalScope(`desktop:${selectedPanel.screen.title}`)
+              : kind === "browser"
+                ? canonicalScope(`web:${selectedPanel.screen.title}`)
+                : undefined;
+          const scope = selectedSession?.scope ?? fallbackScope;
+          return { kind, name, ...(scope === undefined ? {} : { scope }) };
+        })();
+  const selectedPanelDeviceKey = selectedPanel?.screen.deviceKey ?? selectedDevice?.serial;
+  const selectedPanelDisplay =
+    selectedPanel === undefined ? MAIN_DISPLAY : displayForScreenRef(selectedPanel.screen);
 
   const layoutSaved = useRef(false);
   useEffect(() => {
@@ -336,7 +385,7 @@ export function App() {
     [devices],
   );
 
-  const openMacros = useCallback(() => dispatchRoute({ type: "open-macros" }), []);
+  const openFlows = useCallback(() => dispatchRoute({ type: "open-flows" }), []);
   const openAudio = useCallback((filter = "all") => dispatchRoute({ type: "open-audio", filter }), []);
   const openAgentSettings = useCallback(() => dispatchRoute({ type: "open-settings", section: "agents" }), []);
 
@@ -369,8 +418,10 @@ export function App() {
   const [agentOpen, setAgentOpen] = useState(false);
   const [ask, setAsk] = useState<AskRequest>();
   const agentInput = useRef<HTMLTextAreaElement>(null);
-  // Game controls, many phones and the combined camera use the same place as the agent chat, one at a time.
-  const [openedTool, setTool] = useState<"games" | "many" | "combined">();
+  // Game controls, many phones, the combined camera and macros use the same place as the agent chat, one at a time.
+  const [openedTool, setTool] = useState<"games" | "many" | "combined" | "macros">();
+  const [macroRequest, setMacroRequest] = useState<{ readonly nonce: number; readonly macroId: string }>();
+  const macroRequestNonce = useRef(0);
   const openAgent = useCallback(() => {
     setTool(undefined);
     setAgentOpen(true);
@@ -380,22 +431,53 @@ export function App() {
     if (agentOpen) setAgentOpen(false);
     else openAgent();
   }, [agentOpen, openAgent]);
-  const openTool = useCallback((next: "games" | "many" | "combined") => {
+  const openTool = useCallback((next: "games" | "many" | "combined" | "macros") => {
     setAgentOpen(false);
     setTool(next);
     dispatchRoute({ type: "open-canvas" });
   }, []);
   const closeTool = useCallback(() => setTool(undefined), []);
   const activeTool = route.kind === "canvas" ? openedTool : undefined;
-  // The Macros page keeps its own list, so pick up its changes wherever macros are offered next.
+  const openMacros = useCallback(() => openTool("macros"), [openTool]);
+  const toggleMacros = useCallback(() => {
+    if (activeTool === "macros") closeTool();
+    else openTool("macros");
+  }, [activeTool, closeTool, openTool]);
+  const requestMacroRun = useCallback(
+    (macroId: string) => {
+      openTool("macros");
+      macroRequestNonce.current += 1;
+      setMacroRequest({ nonce: macroRequestNonce.current, macroId });
+    },
+    [openTool],
+  );
+  const clearMacroRequest = useCallback((nonce: number) => {
+    setMacroRequest((current) => (current?.nonce === nonce ? undefined : current));
+  }, []);
+  // The Macros panel keeps its own list, so pick up its changes wherever macros are offered next.
   const refreshMacros = macros.refresh;
-  const macrosOffered = commandOpen || activeTool === "many" || route.kind === "rescue";
+  const macrosOffered = commandOpen || activeTool === "many" || activeTool === "macros" || route.kind === "rescue";
   useEffect(() => {
     if (macrosOffered) refreshMacros();
   }, [macrosOffered, refreshMacros]);
 
   const combined = useCombinedCamera();
   const agentUses = useAgentUses(agents.state?.soundUses);
+  const agentCamerasRef = useRef<ReadonlyMap<string, CameraFacing>>(new Map());
+  // A camera an agent starts gets a panel, like a screen it asks for: the user sees what it films.
+  useEffect(() => {
+    const steps = cameraPanelSteps(agentUses, agentCamerasRef.current, roomRef.current.panels);
+    agentCamerasRef.current = new Map(
+      agentUses.flatMap((use): [string, CameraFacing][] => (use.camera === undefined ? [] : [[use.serial, use.camera]])),
+    );
+    for (const step of steps) {
+      const device = devicesRef.current.find((item) => item.serial === step.serial);
+      const ref = cameraScreenRef(step.serial, step.facing, device === undefined ? step.serial : displayName(device));
+      if (step.kind === "turn") roomRef.current.setPanelScreen(step.panelId, ref);
+      else roomRef.current.addPanel(ref);
+    }
+    if (steps.length > 0) dispatchRoute({ type: "open-canvas", fromAgent: true });
+  }, [agentUses]);
   const gameSerial = selectedScreen?.display === MAIN_DISPLAY ? selectedScreen.serial : undefined;
   const games = useGames(gameSerial, activeTool === "games", (orientation) => {
     if (gameSerial !== undefined) void window.ghosthands.setOrientation({ serial: gameSerial, orientation }).catch(() => undefined);
@@ -449,7 +531,14 @@ export function App() {
     dispatchRoute({ type: "open-rescue" });
   }, []);
   const clearAsk = useCallback(() => setAsk(undefined), []);
-  const openConnect = useCallback(() => setConnectOpen(true), []);
+  const openConnect = useCallback(() => {
+    setConnectTab(undefined);
+    setConnectOpen(true);
+  }, []);
+  const openConnectTab = useCallback((tab: ConnectTabId) => {
+    setConnectTab(tab);
+    setConnectOpen(true);
+  }, []);
   const openSetupAgain = useCallback(() => {
     if (progress !== undefined) updateOnboarding(restartSetup(progress));
     dispatchRoute({ type: "open-setup" });
@@ -594,11 +683,11 @@ export function App() {
     (choice: SetupChoice) => {
       if (progress !== undefined) updateOnboarding(completeSetup(progress));
       if (choice === "agents") dispatchRoute({ type: "open-settings", section: "agents" });
-      else if (choice === "automate") dispatchRoute({ type: "open-macros" });
+      else if (choice === "automate") openMacros();
       else if (choice === "camera") dispatchRoute({ type: "open-audio", filter: "all" });
       else dispatchRoute({ type: "open-canvas" });
     },
-    [progress, updateOnboarding],
+    [progress, updateOnboarding, openMacros],
   );
 
   const acp = useAcpPermissions();
@@ -660,11 +749,6 @@ export function App() {
     toggleFullscreen,
   ]);
 
-  const macroSerial =
-    controlSerial !== undefined && devices.some((device) => device.serial === controlSerial && isReady(device))
-      ? controlSerial
-      : visibleDevices.find((device) => isReady(device))?.serial;
-
   const runShortcut = (id: ShortcutActionId): void => {
     switch (id) {
       case "command-bar":
@@ -683,7 +767,7 @@ export function App() {
         openMacros();
         return;
       case "connect":
-        setConnectOpen(true);
+        openConnectTab("phone");
         return;
       case "settings":
         openSettings("general");
@@ -724,15 +808,10 @@ export function App() {
     } else if (run.kind === "ask") {
       openAgent();
       setAsk((current) => ({ id: (current?.id ?? Date.now()) + 1, text: run.text }));
-    } else if (macroSerial === undefined) {
-      addUserAction("could not run a macro: connect a phone first", "macro", false);
+    } else if (!macros.macros.some((macro) => macro.id === run.macroId)) {
+      addUserAction("could not run a macro: it was not found", "macro", false);
     } else {
-      void macros.run(macroSerial, run.macroId).then(
-        (outcome) => {
-          if (!outcome.ok) addUserAction(`could not run a macro: ${outcome.message}`, "macro", false);
-        },
-        (error: unknown) => addUserAction(`could not run a macro: ${errorText(error)}`, "macro", false),
-      );
+      requestMacroRun(run.macroId);
     }
   };
   useShortcuts(appSettings.shortcuts, runShortcut, runCustomShortcut);
@@ -806,16 +885,25 @@ export function App() {
             onOpen: () => openDeviceWorkspace(device.serial),
           };
         }),
+        sessions: sessionRail.map((item) => ({
+          id: item.deviceKey,
+          title: item.name,
+          subtitle: item.subtitle === "" ? item.title : item.subtitle,
+          icon: item.icon,
+          keywords: [item.kind, item.subtitle, item.title],
+          run: () => openSessionPanel(item),
+        })),
         screens: visibleDevices.flatMap((device) => {
           const look = resolveDeviceLook(device, looks);
-          return deviceScreens(device, agents.rooms).map((screen) => ({
-            id: screen.id,
-            title: screen.label,
-            subtitle: look.nickname,
-            icon: screen.icon,
-            keywords: [look.nickname, device.serial, ...(screen.room === undefined ? [] : [screen.room.app])],
+          return commandScreensForDevice(device, look.nickname, agents.rooms).map((row) => ({
+            id: row.id,
+            title: row.title,
+            subtitle: row.subtitle,
+            icon: row.icon,
+            keywords: row.keywords,
+            ...(row.disabled === true ? { disabled: true } : {}),
             onAdd: () => {
-              void openDeviceScreen(screen);
+              if (row.screen !== undefined) void openDeviceScreen(row.screen);
             },
           }));
         }),
@@ -823,20 +911,20 @@ export function App() {
           return {
             id: macro.id,
             name: macro.name,
-            subtitle: macroSerial === undefined ? "Connect a device to run" : "Run on the selected device",
-            disabled: macroSerial === undefined,
-            run: () => {
-              if (macroSerial === undefined) return;
-              void macros.run(macroSerial, macro.id).catch(() => undefined);
-            },
+            subtitle: "Run or choose a device",
+            disabled: false,
+            run: () => requestMacroRun(macro.id),
           };
         }),
         onOpenSettings: openSettings,
         onOpenAudio: () => openAudio("all"),
         onOpenMacros: openMacros,
+        onOpenFlows: openFlows,
         onOpenAgent: openAgent,
         onOpenSetup: openSetupAgain,
-        onOpenConnect: openConnect,
+        onOpenConnect: () => openConnectTab("phone"),
+        onOpenConnectBrowser: () => openConnectTab("browser"),
+        onOpenConnectComputer: () => openConnectTab("computer"),
         onOpenGames: () => openTool("games"),
         onOpenCombined: () => openTool("combined"),
         onOpenMany: () => {
@@ -857,6 +945,8 @@ export function App() {
             onStepComplete={completeSetupStep}
             onSkip={skipSetup}
             onFinish={finishSetup}
+            appSettings={appSettings}
+            onSaveSettings={saveAppSettings}
           />
         </ErrorBoundary>
       )}
@@ -919,16 +1009,27 @@ export function App() {
           devices={visibleDevices}
           looks={looks}
           rooms={agents.rooms}
+          sessions={sessionRail}
           isScreenOpen={isScreenOpen}
           selectedSerial={controlSerial}
           onOpenWorkspace={openDeviceWorkspace}
           onOpenScreen={openDeviceScreen}
-          onOpenMacros={openMacros}
+          onOpenSession={openSessionPanel}
+          onToggleMacros={toggleMacros}
+          macrosOpen={activeTool === "macros"}
+          macroRecording={macroRecording.state.recording}
           currentPage={route.kind}
           activityOpen={layout.activityView !== "hidden"}
           helperCount={helperCards.length}
           helpersWaiting={helpersWaiting}
-          onToggleActivity={() => onLayoutAction({ type: "set-activity", view: layout.activityView === "hidden" ? "full" : "hidden" })}
+          onToggleActivity={() => {
+            if (layout.activityView === "hidden") {
+              onLayoutAction({ type: "set-activity", view: "full" });
+              if (route.kind !== "canvas") dispatchRoute({ type: "open-canvas" });
+            } else {
+              onLayoutAction({ type: "set-activity", view: "hidden" });
+            }
+          }}
           agentOpen={agentOpen}
           agentState={
             acp.permissions.length > 0
@@ -940,7 +1041,7 @@ export function App() {
           keysFor={keysFor}
           onToggleAgent={toggleAgent}
           onOpenSettings={() => openSettings(helpersWaiting > 0 ? "apps" : undefined)}
-          onOpenConnect={openConnect}
+          onOpenConnect={() => openConnectTab("phone")}
           onOpenDevicesSettings={() => openSettings("devices")}
         />
       </ErrorBoundary>
@@ -995,6 +1096,7 @@ export function App() {
             active={canvasHost.active}
             onOpenAudio={(deviceKey) => openAudio(deviceKey ?? "all")}
             onOpenWorkspace={(deviceKey) => openDeviceWorkspace(deviceKey)}
+            onOpenConnect={() => openConnectTab("phone")}
           />
         </ErrorBoundary>
         {route.kind === "workspace" && (
@@ -1019,9 +1121,12 @@ export function App() {
             />
           </ErrorBoundary>
         )}
-        {route.kind === "macros" && (
-          <ErrorBoundary scope="page" label="macros">
-            <MacrosPage looks={looks} onBack={() => dispatchRoute({ type: "back" })} />
+        {route.kind === "flows" && (
+          <ErrorBoundary scope="page" label="flow runs">
+            <FlowsPage
+              onBack={() => dispatchRoute({ type: "back" })}
+              recordingRuns={appSettings.flowRuns.record}
+            />
           </ErrorBoundary>
         )}
         {route.kind === "rescue" && (
@@ -1046,6 +1151,7 @@ export function App() {
               macros={macros.macros}
               adbError={result?.ok === false ? result.error : undefined}
               onShowSetup={openSetupAgain}
+              onOpenFlows={openFlows}
             />
           </ErrorBoundary>
         )}
@@ -1079,6 +1185,7 @@ export function App() {
             onPickGroup={(group) => pickScreens(screensInGroup(openPhones, devices, group).map((screen) => screen.id))}
             onPickNone={() => pickScreens([])}
             macros={macros}
+            onOpenMacros={openMacros}
             broadcasting={broadcasting}
             onBroadcastChange={(on) => {
               setBroadcastMessage(undefined);
@@ -1087,6 +1194,23 @@ export function App() {
             broadcastMessage={broadcastMessage}
             nameFor={phoneName}
             onClose={toggleMany}
+          />
+        </ErrorBoundary>
+      )}
+      {activeTool === "macros" && (
+        <ErrorBoundary scope="panel" label="macros">
+          <MacrosSidebar
+            macros={macros}
+            devices={visibleDevices}
+            looks={looks}
+            sessions={sessionRail}
+            selectedTarget={selectedTarget}
+            selectedDeviceKey={selectedPanelDeviceKey}
+            selectedDisplay={selectedPanelDisplay}
+            recording={macroRecording}
+            runRequest={macroRequest}
+            onRunRequestHandled={clearMacroRequest}
+            onClose={closeTool}
           />
         </ErrorBoundary>
       )}
@@ -1155,13 +1279,16 @@ export function App() {
 
       {connectOpen && (
         <ErrorBoundary scope="panel" label="connect">
-          <ConnectWizard
+          <ConnectDialog
             onClose={() => setConnectOpen(false)}
+            initialTab={connectTab}
             onOpenRescue={openRescue}
             onOpenAdbSettings={() => {
               setConnectOpen(false);
               dispatchRoute({ type: "open-settings", section: "devices" });
             }}
+            appSettings={appSettings}
+            onSaveSettings={saveAppSettings}
           />
         </ErrorBoundary>
       )}
@@ -1181,10 +1308,6 @@ export function App() {
         </div>
       )}
       </div>
-
-      <ErrorBoundary scope="panel" label="browsers">
-        <BrowserDock />
-      </ErrorBoundary>
 
       <ErrorBoundary scope="panel" label="agent questions">
         <QuestionDock questions={questions.questions} onAnswer={questions.answer} />

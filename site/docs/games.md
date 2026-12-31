@@ -68,7 +68,7 @@ Your own input is separate from agents and keeps working while agents are paused
 
 An agent can use the controls you set up, by name. `list_game_profiles` lists them, and `play_game` presses several at
 once, such as holding the joystick while jumping, for up to 30 seconds per call. It needs control permission for the
-phone. The same moves can be a step in a [macro](../macros/). This is tested on the Android emulator only.
+phone. The same moves can be a step in a macro on a phone; see [Macros](../macros/). This is tested on the Android emulator only.
 
 ## Limits
 

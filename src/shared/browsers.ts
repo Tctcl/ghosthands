@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { browserKindSchema, type BrowserKind } from "./extension-protocol.js";
 import type { RiskyKind } from "./levels.js";
 
 export type DialogKind = "alert" | "confirm" | "beforeunload" | "prompt";
@@ -23,6 +24,50 @@ export interface DialogQuestion {
   readonly risk?: RiskyKind;
 }
 
+/** Mean something else than a saved session, now or later. */
+const RESERVED = new Set(["fresh", "mine", "chrome", "edge", "firefox", "chromium"]);
+
+/** The name of a saved session: a browser profile that stays, with what is signed in there. Also a folder name. */
+export const sessionNameSchema = z
+  .string()
+  .regex(/^[a-z0-9](?:[a-z0-9-]{0,28}[a-z0-9])?$/, "Use 1 to 30 small letters, digits and hyphens, such as work.")
+  .refine((name) => !RESERVED.has(name), "This name is reserved. Use another one, such as work.");
+
+/** What an agent can ask for: a tab in the user's own browser, or a saved session. */
+export const sessionChoiceSchema = z.union([browserKindSchema, sessionNameSchema]);
+export const isOwnBrowser = (session: string): session is BrowserKind => browserKindSchema.safeParse(session).success;
+
+/** Which built extension folder to open. Chrome and Edge use the same one. */
+export type ExtensionFolder = "chrome" | "firefox";
+
+/** The user's own browsers with the Ghosthands extension. */
+export interface OwnBrowsersState {
+  readonly enabled: boolean;
+  /** The port of Ghosthands' local server, which the extension connects to. */
+  readonly port: number;
+  readonly browsers: readonly { readonly id: string; readonly browser: BrowserKind; readonly created: string; readonly connected: boolean; /** Handed over. */ readonly tabs: number }[];
+}
+
+/** A code the user types into the extension. It works once, for two minutes. It is a secret. */
+export interface OwnBrowsersCode {
+  readonly code: string;
+  readonly until: number;
+}
+
+/** A saved session, as the settings show it. */
+export interface SavedSession {
+  readonly name: string;
+  /** The agent that has it open right now. */
+  readonly usedBy?: string;
+}
+
+/** One tab of a browser. Only the website is told, because an agent may not be allowed to see the page. */
+export interface BrowserTab {
+  readonly id: number;
+  readonly site: string;
+  readonly front: boolean;
+}
+
 /** A browser that Ghosthands started for an agent, as the window shows it. */
 export interface OpenBrowser {
   /** "browser-1" */
@@ -30,9 +75,17 @@ export interface OpenBrowser {
   readonly name: string;
   readonly agentName: string;
   readonly slot: number;
+  /** Set for a tab in the user's own browser. It is seen there, so there is no picture here. */
+  readonly own?: BrowserKind;
+  /** The saved session it uses. Without one it started empty and forgets everything. */
+  readonly session?: string;
+  /** The website in front, such as "wikipedia.org", when the browser has one. */
+  readonly site?: string;
   /** The user uses it right now and its agent waits. "kept" until they hand it back, "now" until a moment after their last input. */
   readonly yours?: "now" | "kept";
   readonly dialog?: PageDialog;
+  /** Set when there is more than one. */
+  readonly tabs?: readonly BrowserTab[];
 }
 
 export type BrowsersEvent =
@@ -67,6 +120,7 @@ export const browserInputSchema = z.discriminatedUnion("kind", [
   /** The computer's clipboard. Only the main process touches it, and only for the user's own shortcut. */
   z.object({ kind: z.literal("clipboard"), action: z.enum(["copy", "cut", "paste"]) }).strict(),
   z.object({ kind: z.literal("answer"), dialog: z.string().max(20), accept: z.boolean(), text: z.string().max(10_000).optional() }).strict(),
+  z.object({ kind: z.literal("tab"), action: z.enum(["show", "close"]), tab: z.number().int().positive() }).strict(),
   /** The panel lost the keyboard: lifts whatever is still down. */
   z.object({ kind: z.literal("release") }).strict(),
 ]);

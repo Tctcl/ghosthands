@@ -1,4 +1,4 @@
-import type { KeyboardEvent } from "react";
+import { useState, type KeyboardEvent } from "react";
 import type { SettingsUpdateResult } from "../../../shared/api.js";
 import type { AppSettings } from "../../../shared/settings.js";
 import { Icon } from "../Icons";
@@ -6,6 +6,7 @@ import type { LayoutAction, LayoutState } from "../layout";
 import {
   AboutSettings,
   AudioVideoSettings,
+  FlowRunsSettingsCard,
   GeneralSettings,
   PrivacySettings,
 } from "../SettingsPanels";
@@ -16,15 +17,17 @@ import { UpdatesSection } from "../updates/UpdatesSection";
 import type { AgentsView } from "../useAgents";
 import { AppsSettings } from "./apps/AppsSettings";
 import { AgentsPermissionsSettings } from "./AgentsPermissionsSettings";
+import { EarlyControlsCard } from "../EarlyControlsCard";
 import { ShortcutsSettings } from "../shortcuts/ShortcutsSettings";
 import { ChatAgentSettings } from "../agentchat/ChatAgentSettings";
 import type { Macro } from "../../../shared/macros.js";
 import { DevicesSettings } from "./DevicesSettings";
+import { HelpersYoloCard } from "./HelpersYoloSetting";
 import type { DeviceLooksView } from "./useDeviceLooks";
 import "./settings.css";
 
 const SECTION_INTRO: Readonly<Record<SettingsPageId, string>> = {
-  general: "Appearance, setup and the action log.",
+  general: "Background, appearance, setup and the action log.",
   devices: "Remembered by hardware id, so each device comes back with its look.",
   av: "Default video for phone screens, audio forwarding and virtual device names.",
   agents: "Control what each agent can see and do. Risky actions always ask.",
@@ -48,6 +51,23 @@ export interface SettingsPageProps {
   readonly macros: readonly Macro[];
   readonly adbError: string | undefined;
   readonly onShowSetup: () => void;
+  readonly onOpenFlows: () => void;
+}
+
+/** The title and description over every settings page. */
+export function SettingsPageHeader({
+  title,
+  description,
+}: {
+  readonly title: string;
+  readonly description?: string | undefined;
+}) {
+  return (
+    <header className="settings-page-head">
+      <h1 id="settings-page-title">{title}</h1>
+      {description !== undefined && <p className="body muted">{description}</p>}
+    </header>
+  );
 }
 
 /** Full-page settings: left section list, one section at a time on the right. */
@@ -64,8 +84,10 @@ export function SettingsPage({
   macros,
   adbError,
   onShowSetup,
+  onOpenFlows,
 }: SettingsPageProps) {
   const sharing = useUsage();
+  const [appsDetailOpen, setAppsDetailOpen] = useState(false);
   const pages = settingsPagesFor({ sharing: sharing.state?.available === true });
   // A page that is not listed in this build (Sharing while it is unavailable) shows General.
   const current: SettingsPageId = pages.some((page) => page.id === section) ? section : "general";
@@ -86,7 +108,8 @@ export function SettingsPage({
   };
 
   return (
-    <div className="settings-layout">
+    <div className="settings-fullpage">
+      <div className="settings-layout">
       <nav className="settings-nav" aria-label="Settings sections">
         <div className="settings-nav-head">
           <h2>Settings</h2>
@@ -118,17 +141,14 @@ export function SettingsPage({
         aria-labelledby={`settings-tab-${current}`}
         tabIndex={-1}
       >
-        <header className="settings-page-head">
-          <div>
-            <h1 id="settings-page-title" className="heading">
-              {settingsPageLabel(current)}
-            </h1>
-            <p className="body muted">{SECTION_INTRO[current]}</p>
-          </div>
-        </header>
+        {!(current === "apps" && appsDetailOpen) && (
+          <SettingsPageHeader title={settingsPageLabel(current)} description={SECTION_INTRO[current]} />
+        )}
         {current === "general" && (
           <>
             <GeneralSettings
+              appSettings={appSettings}
+              onSaveSettings={onSaveSettings}
               layout={layout}
               onLayoutAction={onLayoutAction}
               onShowSetup={onShowSetup}
@@ -144,10 +164,17 @@ export function SettingsPage({
               chosen={appSettings.chatAgent}
               onChoose={(chatAgent) => void onSaveSettings({ ...appSettings, chatAgent })}
             />
+            <EarlyControlsCard appSettings={appSettings} onSaveSettings={onSaveSettings} />
+            <HelpersYoloCard state={agents.state} />
+            <FlowRunsSettingsCard
+              appSettings={appSettings}
+              onSaveSettings={onSaveSettings}
+              onOpenFlows={onOpenFlows}
+            />
             <AgentsPermissionsSettings agents={agents} now={now} looks={looks} />
           </>
         )}
-        {current === "apps" && <AppsSettings />}
+        {current === "apps" && <AppsSettings onDetailChange={setAppsDetailOpen} />}
         {current === "shortcuts" && (
           <ShortcutsSettings appSettings={appSettings} macros={macros} onSaveSettings={onSaveSettings} />
         )}
@@ -155,6 +182,7 @@ export function SettingsPage({
         {current === "sharing" && <SharingSettings usage={sharing} />}
         {current === "about" && <AboutSettings />}
       </section>
+      </div>
     </div>
   );
 }

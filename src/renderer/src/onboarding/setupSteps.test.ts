@@ -10,6 +10,19 @@ describe("setup step list", () => {
     expect(SETUP_FLOW_STEPS).not.toContain("sharing");
   });
 
+  it("shows ADB only while adb is missing", () => {
+    expect(setupFlowSteps({ sharing: false, adbMissing: true })).toContain("adb");
+    expect(setupFlowSteps({ sharing: false, adbMissing: false })).not.toContain("adb");
+    expect(setupFlowSteps({ sharing: false })).toContain("adb");
+  });
+
+  it("calls the phone step Devices and marks it optional", () => {
+    const info = setupFlowStepInfo("phone");
+    expect(info.label).toBe("Devices");
+    expect(info.title).toBe("Set up your devices");
+    expect(info.optional).toBe(true);
+  });
+
   it("shows the sharing step right after welcome when sharing is available", () => {
     const steps = setupFlowSteps({ sharing: true });
     expect(steps.indexOf("sharing")).toBe(1);

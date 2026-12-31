@@ -1,6 +1,8 @@
 import { useMemo, useSyncExternalStore } from "react";
 import {
   addPanel as addPanelToLayout,
+  arrangeAutoPanels,
+  DEFAULT_CANVAS_METRICS,
   followConnection as followConnectionInLayout,
   loadRoomLayout,
   movePanel as movePanelInLayout,
@@ -12,9 +14,12 @@ import {
   setGridSize as setGridSizeInLayout,
   setPanelRect as setPanelRectInLayout,
   setPanelScreen as setPanelScreenInLayout,
+  type CanvasMetrics,
   type CanvasPanel,
   type CellRect,
+  type GridArea,
   type GridSize,
+  type LayoutOptions,
   type RoomLayout,
 } from "./layout";
 import type { ScreenRef } from "./screens";
@@ -29,6 +34,8 @@ export interface CanvasRoomActions {
   readonly resizePanel: (panelId: string, w: number, h: number) => void;
   readonly setPanelRect: (panelId: string, rect: CellRect) => void;
   readonly setGridSize: (cols: number, rows: number) => void;
+  /** Reports the pixel area the grid fills, so auto layout can keep pictures at their best shape. */
+  readonly setArea: (area: GridArea, gap: number) => void;
   /** Moves panels of a phone's old connection to its current serial. Starts nothing. */
   readonly followConnection: (isOldConnection: (deviceKey: string) => boolean, serial: string) => void;
   readonly setPanelScreen: (panelId: string, screen: ScreenRef) => void;
@@ -61,7 +68,13 @@ export function browserStorage(): Storage | undefined {
 function createStore(roomId: string): RoomStore {
   const storage = browserStorage();
   let layout = loadRoomLayout(storage, roomId);
+  let metrics: CanvasMetrics = DEFAULT_CANVAS_METRICS;
   const listeners = new Set<() => void>();
+  const layoutOptions = (): LayoutOptions => ({
+    area: metrics.area,
+    gapX: metrics.gapX,
+    gapY: metrics.gapY,
+  });
 
   const update = (next: RoomLayout): void => {
     if (next === layout) return;
@@ -74,16 +87,25 @@ function createStore(roomId: string): RoomStore {
     addPanel: (screen) => {
       const wasStarted = startedScreens.has(screen.id);
       startedScreens.add(screen.id);
-      const next = addPanelToLayout(layout, screen);
+      const next = addPanelToLayout(layout, screen, undefined, layoutOptions());
       // A restored panel that is already selected must still redraw, or it keeps asking to be started.
       update(next === layout && !wasStarted ? { ...next } : next);
     },
-    removePanel: (panelId) => update(removePanelFromLayout(layout, panelId)),
+    removePanel: (panelId) => update(removePanelFromLayout(layout, panelId, layoutOptions())),
     select: (panelId) => update(selectPanelInLayout(layout, panelId)),
     movePanel: (panelId, x, y) => update(movePanelInLayout(layout, panelId, x, y)),
     resizePanel: (panelId, w, h) => update(resizePanelInLayout(layout, panelId, w, h)),
     setPanelRect: (panelId, rect) => update(setPanelRectInLayout(layout, panelId, rect)),
-    setGridSize: (cols, rows) => update(setGridSizeInLayout(layout, cols, rows)),
+    setGridSize: (cols, rows) => update(setGridSizeInLayout(layout, cols, rows, layoutOptions())),
+    setArea: (area, gap) => {
+      if (!(area.width > 0) || !(area.height > 0) || !(gap > 0)) return;
+      const width = Math.round(area.width);
+      const height = Math.round(area.height);
+      const roundedGap = Math.round(gap);
+      if (metrics.area.width === width && metrics.area.height === height && metrics.gapX === roundedGap) return;
+      metrics = { area: { width, height }, gapX: roundedGap, gapY: roundedGap };
+      update(arrangeAutoPanels(layout, layoutOptions()));
+    },
     followConnection: (isOldConnection, serial) => update(followConnectionInLayout(layout, isOldConnection, serial)),
     setPanelScreen: (panelId, screen) => {
       startedScreens.add(screen.id);

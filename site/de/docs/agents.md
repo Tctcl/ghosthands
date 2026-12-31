@@ -155,6 +155,7 @@ die Adresse, dann stehen alle in der Liste.
 | `list_packages` | Listet die Paketnamen installierter Apps.                                                   |
 | `tap`           | Tippt auf eine Pixelposition.                                                               |
 | `tap_element`   | Tippt auf ein Element per Nummer aus dem letzten `ui_tree` des Agenten oder per Text, Ressourcen-ID, Beschreibung oder Klasse. |
+| `phone_act`     | Macht bis zu 20 Schritte auf einem Handy in einem Aufruf: click, fill, type, press, scroll, open und wait_for. Gib jeden sichtbaren Schritt in einem Aufruf an; `tap_element` ist für einen einzelnen Tipp. Stoppt beim ersten Fehler und liefert den aktuellen Bildschirm. |
 | `long_press`    | Drückt und hält auf einer Pixelposition.                                                    |
 | `swipe`         | Wischt zwischen zwei Pixelpositionen; ein langsamer Wisch zieht.                            |
 | `scroll`        | Scrollt nach oben, unten, links oder rechts um 25% oder 60% des Bildschirms, optional ab einem angegebenen Punkt. |
@@ -177,7 +178,7 @@ die Adresse, dann stehen alle in der Liste.
 | `device_health` | Liest Verbindung, Bildschirm- und Akkuzustand für ein Gerät oder alle Geräte, ohne einen Bildschirm zu öffnen. |
 | `start_screen` / `stop_screen` / `set_screen_quality` | Öffnet oder schließt einen Gerätebildschirm im Fenster oder fragt scrcpy nach geringerer Bildqualität. |
 | `broadcast_input` | Sendet einen Tap, Wisch, Scroll, eine Taste oder Text an mehrere ausgewählte Bildschirme zugleich. |
-| `update_macro` / `delete_macro` / `export_macro` / `import_macro` | Bearbeitet, löscht, exportiert und importiert gespeicherte Makros. |
+| `list_macros` / `run_macro` / `save_macro` / `update_macro` / `delete_macro` / `export_macro` / `import_macro` | Listet, startet, speichert, bearbeitet, exportiert und importiert gespeicherte Makros. Siehe [Makros](../macros/) für Geräte, Platzhalter und `last`. |
 | `list_named_tokens` / `create_named_token` / `revoke_named_token` / `regenerate_token` / `get_token` / `revoke_permission` | Admin-Tools für benannte Tokens, das gemeinsame Token und gespeicherte Rechte. Jeder Aufruf braucht einen Klick von dir. |
 | `wifi_pair` / `wifi_connect` | Koppelt ein neues Handy per WLAN und verbindet sich mit einem gekoppelten Handy. Koppeln braucht jedes Mal einen Klick von dir. |
 | `fastboot_identify` / `fastboot_reboot` | Liest ein Handy im Fastboot oder startet es aus dem Bootloader neu. Neustarten braucht einen Klick von dir. |
@@ -189,7 +190,7 @@ die Adresse, dann stehen alle in der Liste.
 
 Die gemeinsame Aktions-Registry in `src/shared/actions/` definiert jede Aktion einmal (ID, Titel, Beschreibung, Eingabeschema, Ausgabeform, Berechtigung, Modi und ob sie einen Klick vom Nutzer braucht). MCP-Tools, Script-API-Routen, `docs/api/openapi.yaml` und die TypeScript- und Python-SDK-Methoden werden daraus erzeugt oder dagegen geprüft; ein Paritätstest schlägt fehl, wenn eine Oberfläche abweicht.
 
-`tap`, `tap_element`, `swipe`, `scroll`, `type_text`, `key` und `launch_app` akzeptieren ein optionales `then_ui_tree: true`: Sie warten 400 ms und hängen dann eine frische `ui_tree`-Liste an das Ergebnis an.
+`tap`, `tap_element`, `swipe`, `scroll`, `type_text`, `key` und `launch_app` akzeptieren ein optionales `then_ui_tree: true`: Sie warten, bis sich die neue Seite beruhigt hat (höchstens 5 Sekunden), und hängen dann eine frische `ui_tree`-Liste an das Ergebnis an.
 
 Es gibt kein Roh-Shell-Tool. `install_apk`, `clear_app_data` und `logcat` sind feste Tools mit geprüften Argumenten, control- oder view-Berechtigung und einem Eintrag im Aktionsprotokoll. Der Zugriff auf die Zwischenablage beschränkt sich auf die des Handys und hat eine eigene Berechtigung.
 

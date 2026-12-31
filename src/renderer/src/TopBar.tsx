@@ -83,9 +83,9 @@ function Breadcrumb({
       icon = "volume";
       crumbs = ["Audio routing"];
       break;
-    case "macros":
-      icon = "macro";
-      crumbs = ["Macros"];
+    case "flows":
+      icon = "code";
+      crumbs = ["Flow runs"];
       break;
     case "rescue":
       icon = "plug";
@@ -463,7 +463,11 @@ export function TopBar({
             aria-controls="control-menu"
             aria-label={`Control: ${readOnly ? "Read-only for agents" : CONTROL_MODE_LABELS[controlMode]}${givenTo === undefined ? "" : `, belongs to ${givenTo}`}`}
             disabled={controlDisabled}
-            title="Who can act on the selected device. Shared holds agents while you use it."
+            title={
+              controlDisabled
+                ? "Connect or select a phone first, then choose who can act on it."
+                : "Who can act on the selected device. Shared holds agents while you use it."
+            }
             data-tour="control-switch"
             onClick={() => toggleMenu("control")}
           >
@@ -559,7 +563,7 @@ export function TopBar({
         <button
           type="button"
           className="btn primary connect-btn"
-          title={withKeys("Connect a phone", keysFor("connect"))}
+          title={withKeys("Connect a device", keysFor("connect"))}
           data-usage="connect-open"
           onClick={onOpenConnect}
         >

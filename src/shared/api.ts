@@ -1,4 +1,5 @@
-import type { BrowserInput, BrowsersEvent, OpenBrowser } from "./browsers.js";
+import type { AppsEvent, OpenApp } from "./desktops.js";
+import type { BrowserInput, BrowsersEvent, ExtensionFolder, OpenBrowser, OwnBrowsersCode, OwnBrowsersState, SavedSession } from "./browsers.js";
 import type { RecognitionPart, RecognitionState } from "./recognition.js";
 import type { HelperChoice, HelperChoiceResult, WrittenHelper } from "./written-helpers.js";
 import type { KnowledgeFile, KnowledgeResult } from "./knowledge.js";
@@ -10,6 +11,7 @@ import type {
   NamedToken,
   NamedTokenResult,
   PermissionAnswer,
+  PermissionPrompt,
   RemoveAgentPermissionRequest,
 } from "./agents.js";
 import type {
@@ -31,12 +33,18 @@ import type {
 } from "./audio.js";
 import type {
   CameraActionResult,
+  CameraChangeResult,
   CameraEvent,
+  CameraLensesResult,
   CameraListResult,
   CameraModeInfo,
   CameraModeState,
+  CameraPhotoResult,
+  CameraRecordStartResult,
+  CameraRecordStopResult,
   CameraSettings,
 } from "./camera.js";
+import type { PhotoRequest, ProChange } from "./pro-camera.js";
 import type { DualCameraEvent } from "./dual-camera.js";
 import type { CombinedFrame, CombinedStartResult, MediaEvent, ObsAddressResult, PictureResult } from "./media.js";
 import type { Device, DoctorCheck, DoctorFixOutcome, DoctorTarget } from "./devices.js";
@@ -60,11 +68,13 @@ import type {
   Macro,
   MacroBulkOutcome,
   MacroDeleteResult,
+  MacroDeviceSlot,
   MacroExportResult,
   MacroResult,
   MacroRunOutcome,
   MacroStep,
   MacroTarget,
+  MacroWindowApi,
   NormalizedPoint,
 } from "./macros.js";
 import type {
@@ -100,7 +110,14 @@ import type { DeviceOrientation } from "./orientation.js";
 import type { DeviceLook, LooksResult } from "./looks.js";
 import type { WifiDevice } from "./wifi.js";
 import type { AppSettings } from "./settings.js";
+import type { EarlyControlsStatus, RestartAppResult } from "./early.js";
 import type { RecordingLayer, RecordingResult, RecordingStart, RecordingStartResult } from "./recordings.js";
+import type {
+  FlowRunListResult,
+  FlowRunPictureResult,
+  FlowRunReadResult,
+  FlowRunRemoveResult,
+} from "./flows/runs.js";
 import type { EvidencePictureResult, EvidenceSaveResult } from "./evidence.js";
 import type { OnboardingProgress } from "./onboarding.js";
 import type { AppNames } from "./app-names.js";
@@ -214,12 +231,17 @@ export type SettingsUpdateResult =
 export interface CreateMacroInput {
   readonly name: string;
   readonly steps: readonly MacroStep[];
+  readonly about?: string | undefined;
+  /** One phone when missing. */
+  readonly devices?: readonly MacroDeviceSlot[] | undefined;
 }
 
 export interface UpdateMacroInput {
   readonly id: string;
   readonly name?: string;
   readonly steps?: readonly MacroStep[];
+  readonly about?: string | undefined;
+  readonly devices?: readonly MacroDeviceSlot[] | undefined;
 }
 
 export interface PopoutStageRequest {
@@ -228,6 +250,18 @@ export interface PopoutStageRequest {
 }
 
 export type PopoutStageResult = { readonly ok: true } | { readonly ok: false; readonly error: string };
+
+/** Saved browser sessions that keep their sign-ins for agents. */
+export interface BrowserSessionsResult {
+  readonly enabled: boolean;
+  readonly sessions: readonly SavedSession[];
+}
+
+export type BrowserSessionForgetResult = { readonly ok: true } | { readonly ok: false; readonly error: string };
+
+export type OwnBrowserForgetResult = { readonly ok: true } | { readonly ok: false; readonly error: string };
+
+export type OpenExtensionFolderResult = { readonly ok: true } | { readonly ok: false; readonly error: string };
 
 export interface PopoutAlwaysOnTopRequest {
   readonly serial: string;
@@ -310,7 +344,7 @@ export interface AcpApi {
   onUpdate(listener: (event: AcpEvent) => void): () => void;
 }
 
-export interface GhosthandsApi {
+export interface GhosthandsApi extends MacroWindowApi {
   /** In-app agents over the Agent Client Protocol (ACP). */
   acp: AcpApi;
   listDevices(): Promise<DeviceListResult>;
@@ -412,10 +446,14 @@ export interface GhosthandsApi {
   setAgentPhones(nickname: string, phones: readonly string[] | null): Promise<void>;
   /** Sets how much the agents of a named token may do without a question, or those of the shared token with null. */
   setAgentPolicy(name: string | null, policy: AgentPolicy): Promise<void>;
+  /** Whether agents in YOLO may use helpers they wrote without the user allowing each version. */
+  setHelpersInYolo(on: boolean): Promise<void>;
   /** Locks a phone so agents and scripts can look but not touch, or lifts that lock. */
   setPhoneReadOnly(serial: string, readOnly: boolean): Promise<void>;
   /** From the live view: pauses every agent and hides the view. */
   closeLiveView(): Promise<void>;
+  /** The open questions about tabs in the user's own browser and apps, for the window that shows them there. */
+  waitingQuestions(): Promise<readonly PermissionPrompt[]>;
   /** From the live view: opens the full window. */
   openFullApp(): Promise<void>;
   /** Gives a phone to one named agent, or takes it back with null. */
@@ -447,6 +485,29 @@ export interface GhosthandsApi {
   browserWatch(id: string, shows: boolean): Promise<void>;
   /** Closes a browser and deletes everything in it. */
   browserClose(id: string): Promise<void>;
+  /** The apps on this computer that agents use. */
+  appsList(): Promise<OpenApp[]>;
+  /** Tells that this window shows an app's panel, or doesn't any more. Pictures only come while it does. */
+  appWatch(id: string, shows: boolean): Promise<void>;
+  /** Ends an agent's use of an app. The app stays open. */
+  appClose(id: string): Promise<void>;
+  onAppsEvent(listener: (event: AppsEvent) => void): () => void;
+  /** Saved browser sessions and whether saved sessions are available on this PC. */
+  browserSessions(): Promise<BrowserSessionsResult>;
+  /** Deletes a saved browser session with everything that is signed in there. Only the user does this. */
+  browserSessionForget(name: string): Promise<BrowserSessionForgetResult>;
+  /** The user's own browsers paired with Ghosthands, and whether they are available. */
+  ownBrowsersState(): Promise<OwnBrowsersState>;
+  /** Shows a new pairing code for two minutes. Undefined when own browsers are not enabled. */
+  ownBrowsersCode(): Promise<OwnBrowsersCode | undefined>;
+  /** Ends the pairing code now. */
+  ownBrowsersEndCode(): Promise<void>;
+  /** Removes a paired browser. Its extension can't connect until it is paired again. */
+  ownBrowsersForget(id: string): Promise<OwnBrowserForgetResult>;
+  /** Opens the folder with the built extension for Chrome/Edge or Firefox. */
+  ownBrowsersOpenFolder(folder: ExtensionFolder): Promise<OpenExtensionFolderResult>;
+  /** Subscribes to the user's own browser changes; returns the unsubscribe function. */
+  onOwnBrowsersEvent(listener: (state: OwnBrowsersState) => void): () => void;
   /** The user's own mouse and keyboard in the panel of a browser. Its agent waits meanwhile. */
   browserInput(id: string, input: BrowserInput): void;
   /** Keeps a browser until the user hands it back, or hands it back. */
@@ -457,6 +518,10 @@ export interface GhosthandsApi {
   settingsGet(): Promise<AppSettings>;
   /** Validates and saves video and audio defaults. */
   settingsSet(settings: AppSettings): Promise<SettingsUpdateResult>;
+  /** What browser and desktop control are running with, and whether an environment variable fixes them. */
+  earlyControlsState(): Promise<EarlyControlsStatus>;
+  /** Restarts Ghosthands after the user saves an early browser or desktop switch. */
+  restartApp(): Promise<RestartAppResult>;
   /** One kept screenshot picture by its activity entry id, or that it is no longer kept. */
   evidencePicture(id: string): Promise<EvidencePictureResult>;
   /** Saves one kept screenshot picture to a file the user chooses in the system dialog. */
@@ -471,6 +536,13 @@ export interface GhosthandsApi {
   recordingStop(id: string): Promise<RecordingResult>;
   /** Opens the folder of the last recording. */
   recordingShow(): Promise<void>;
+  /** Recorded flow runs on this PC, plus the read-only examples. */
+  flowRuns: {
+    list(): Promise<FlowRunListResult>;
+    read(id: string): Promise<FlowRunReadResult>;
+    picture(id: string, name: string): Promise<FlowRunPictureResult>;
+    remove(id: string): Promise<FlowRunRemoveResult>;
+  };
   /** Remembered device looks by hardware id, mapped to connection serials. */
   looks: {
     list(): Promise<LooksResult>;
@@ -526,6 +598,18 @@ export interface GhosthandsApi {
   cameraState(serial?: string): Promise<CameraModeState>;
   /** Asks the phone which cameras it has. */
   listCameras(serial: string): Promise<CameraListResult>;
+  /** Lists the lenses of a phone through the pro camera program. */
+  cameraLenses(serial: string): Promise<CameraLensesResult>;
+  /** Changes pro camera settings on a running camera. */
+  cameraChange(serial: string, change: ProChange): Promise<CameraChangeResult>;
+  /** Takes full size photos and returns their paths and a preview data URL. */
+  cameraPhoto(serial: string, request: PhotoRequest): Promise<CameraPhotoResult>;
+  /** Starts recording the running camera's video. */
+  cameraRecordStart(serial: string): Promise<CameraRecordStartResult>;
+  /** Stops recording the camera and returns the saved files. */
+  cameraRecordStop(serial: string): Promise<CameraRecordStopResult>;
+  /** Opens the folder with camera photos and videos. */
+  openCameraFolder(): Promise<void>;
   /** Starts the phone camera stream, preview and optional audio in camera mode. Only the user can call this. */
   startCamera(settings: CameraSettings): Promise<CameraActionResult>;
   /** Stops one phone's camera, or all of them without a serial. */
@@ -761,10 +845,12 @@ export const IPC = {
   agentPause: "agents:agent-pause",
   agentPhones: "agents:agent-phones",
   agentPolicy: "agents:agent-policy",
+  helpersInYolo: "agents:helpers-in-yolo",
   phoneReadOnly: "agents:phone-read-only",
   phoneGive: "agents:phone-give",
   openFullApp: "live:open-full-app",
   closeLiveView: "live:close",
+  waitingQuestions: "questions:waiting",
   agentPermissionRemove: "agents:agent-permission-remove",
   agentDisconnect: "agents:agent-disconnect",
   answerPermission: "agents:permission",
@@ -776,9 +862,21 @@ export const IPC = {
   browsersList: "browsers:list",
   browserWatch: "browsers:watch",
   browserClose: "browsers:close",
+  browserSessions: "browsers:sessions",
+  browserSessionForget: "browsers:session-forget",
   browserInput: "browsers:input",
   browserKeep: "browsers:keep",
   browsersEvent: "browsers:event",
+  appsList: "apps:list",
+  appWatch: "apps:watch",
+  appClose: "apps:close",
+  appsEvent: "apps:event",
+  ownBrowsersState: "own-browsers:state",
+  ownBrowsersCode: "own-browsers:code",
+  ownBrowsersEndCode: "own-browsers:end-code",
+  ownBrowsersForget: "own-browsers:forget",
+  ownBrowsersOpenFolder: "own-browsers:open-folder",
+  ownBrowsersEvent: "own-browsers:event",
   acpDetect: "acp:detect",
   acpStart: "acp:start",
   acpPrompt: "acp:prompt",
@@ -792,6 +890,8 @@ export const IPC = {
   clientsPreview: "clients:preview",
   settingsGet: "settings:get",
   settingsSet: "settings:set",
+  earlyControlsState: "early-controls:state",
+  restartApp: "app:restart",
   evidencePicture: "evidence:picture",
   evidenceSave: "evidence:save",
   evidenceClear: "evidence:clear",
@@ -799,6 +899,10 @@ export const IPC = {
   recordingChunk: "recording:chunk",
   recordingStop: "recording:stop",
   recordingShow: "recording:show",
+  flowRunsList: "flow-runs:list",
+  flowRunsRead: "flow-runs:read",
+  flowRunsPicture: "flow-runs:picture",
+  flowRunsRemove: "flow-runs:remove",
   looksList: "looks:list",
   looksSet: "looks:set",
   looksForget: "looks:forget",
@@ -821,6 +925,16 @@ export const IPC = {
   macrosTargetAt: "macros:target-at",
   macrosImport: "macros:import",
   macrosExport: "macros:export",
+  macrosStart: "macros:start",
+  macrosStop: "macros:stop",
+  macrosRuns: "macros:runs",
+  macrosProgress: "macros:progress",
+  macrosChanged: "macros:changed",
+  macrosRecord: "macros:record",
+  macrosRecordStop: "macros:record-stop",
+  macrosRecordDiscard: "macros:record-discard",
+  macrosRecording: "macros:recording",
+  macrosLastSteps: "macros:last-steps",
   schedulesList: "schedules:list",
   schedulesCreate: "schedules:create",
   schedulesUpdate: "schedules:update",
@@ -828,6 +942,12 @@ export const IPC = {
   cameraInfo: "camera:info",
   cameraState: "camera:state",
   cameraList: "camera:list",
+  cameraLenses: "camera:lenses",
+  cameraChange: "camera:change",
+  cameraPhoto: "camera:photo",
+  cameraRecordStart: "camera:record-start",
+  cameraRecordStop: "camera:record-stop",
+  cameraOpenFolder: "camera:open-folder",
   cameraStart: "camera:start",
   cameraStop: "camera:stop",
   cameraRegister: "camera:register",

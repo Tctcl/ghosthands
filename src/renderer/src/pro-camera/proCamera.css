@@ -1,0 +1,690 @@
+/* Camera controls over the live picture. Every colour, radius and spacing comes from tokens.css. */
+
+.camera-frame.has-pro .cam-bottom {
+  bottom: 64px;
+}
+
+.pro-cam-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.pro-cam-touch {
+  position: absolute;
+  pointer-events: auto;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.pro-cam-grid {
+  position: absolute;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.pro-cam-grid-line {
+  position: absolute;
+  background: var(--ink);
+  opacity: 0.55;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--ground) 25%, transparent);
+}
+
+.pro-cam-grid-line.is-v1,
+.pro-cam-grid-line.is-v2 {
+  top: 0;
+  bottom: 0;
+  width: 1px;
+}
+
+.pro-cam-grid-line.is-v1 {
+  left: 33.333%;
+}
+
+.pro-cam-grid-line.is-v2 {
+  left: 66.666%;
+}
+
+.pro-cam-grid-line.is-h1,
+.pro-cam-grid-line.is-h2 {
+  left: 0;
+  right: 0;
+  height: 1px;
+}
+
+.pro-cam-grid-line.is-h1 {
+  top: 33.333%;
+}
+
+.pro-cam-grid-line.is-h2 {
+  top: 66.666%;
+}
+
+.pro-cam-hist {
+  position: absolute;
+  pointer-events: none;
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-end;
+  padding: var(--space-2);
+}
+
+.pro-cam-hist canvas {
+  display: block;
+  width: 120px;
+  height: 48px;
+  padding: var(--space-1);
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-sm);
+  background: var(--glass);
+  color: var(--ecto);
+}
+
+.pro-cam-focus {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  margin: -28px 0 0 -28px;
+  border: 2px solid var(--ink);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--ground) 18%, transparent);
+  color: var(--ink);
+  pointer-events: none;
+  transition: border-color 120ms ease, color 120ms ease;
+}
+
+.pro-cam-focus.is-focused {
+  border-color: var(--ecto);
+  color: var(--ecto);
+}
+
+.pro-cam-focus.is-failed {
+  border-color: var(--live);
+  color: var(--live);
+}
+
+.pro-cam-focus.is-searching {
+  animation: pro-cam-focus-pulse 900ms ease-in-out infinite alternate;
+}
+
+@keyframes pro-cam-focus-pulse {
+  from {
+    transform: scale(1);
+    opacity: 0.8;
+  }
+  to {
+    transform: scale(0.88);
+    opacity: 1;
+  }
+}
+
+.pro-cam-countdown {
+  position: absolute;
+  z-index: 3;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  display: grid;
+  place-items: center;
+  min-width: 72px;
+  padding: var(--space-2) var(--space-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  background: var(--glass);
+  color: var(--ink);
+  pointer-events: none;
+}
+
+.pro-cam-countdown-number {
+  font-family: var(--font-display);
+  font-size: 36px;
+  line-height: 40px;
+  font-weight: 700;
+}
+
+.pro-cam-preview-thumb {
+  position: absolute;
+  z-index: 4;
+  right: var(--space-3);
+  bottom: 64px;
+  display: block;
+  width: 72px;
+  height: 72px;
+  padding: 0;
+  overflow: hidden;
+  border: 2px solid var(--surface);
+  border-radius: var(--radius-md);
+  background: var(--ground);
+  box-shadow: var(--shadow-pop);
+  cursor: pointer;
+  pointer-events: auto;
+  animation: pro-cam-preview-in 220ms ease-out;
+}
+
+.pro-cam-preview-thumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.pro-cam-preview-type {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  padding-bottom: var(--space-3);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  letter-spacing: 0.04em;
+}
+
+.pro-cam-preview-count {
+  position: absolute;
+  right: var(--space-1);
+  bottom: var(--space-1);
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-sm);
+  background: var(--glass);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+@keyframes pro-cam-preview-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.pro-cam-bar {
+  position: absolute;
+  z-index: 3;
+  bottom: var(--space-3);
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  max-width: calc(100% - var(--space-4));
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-pill);
+  background: var(--glass);
+  box-shadow: var(--shadow-pop);
+  pointer-events: auto;
+}
+
+.pro-cam-bar.is-pinned {
+  bottom: auto;
+  left: auto;
+  transform: none;
+  max-width: none;
+}
+
+.pro-cam-lenses {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.pro-cam-lens {
+  min-width: 30px;
+  height: 28px;
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.pro-cam-lens:hover {
+  background: var(--wash-2);
+}
+
+.pro-cam-lens.is-active {
+  background: var(--ink);
+  color: var(--ground);
+}
+
+.pro-cam-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.pro-cam-shutter {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 2px solid var(--ink);
+  border-radius: 50%;
+  background: transparent;
+  cursor: pointer;
+}
+
+.pro-cam-shutter-ring {
+  display: block;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--ink);
+  transition: transform 120ms ease;
+}
+
+.pro-cam-shutter:active:not(:disabled) .pro-cam-shutter-ring {
+  transform: scale(0.88);
+}
+
+.pro-cam-shutter:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.pro-cam-shutter.is-busy:disabled {
+  opacity: 1;
+  cursor: progress;
+}
+
+.pro-cam-shutter.is-busy .pro-cam-shutter-ring {
+  animation: pro-cam-busy 700ms ease-in-out infinite alternate;
+}
+
+@keyframes pro-cam-busy {
+  from {
+    transform: scale(0.68);
+    opacity: 0.5;
+  }
+  to {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+.pro-cam-record {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 32px;
+  height: 32px;
+  padding: 0 var(--space-2);
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.pro-cam-record:hover {
+  background: var(--wash-2);
+}
+
+.pro-cam-record-icon {
+  display: block;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--live);
+  transition: border-radius 120ms ease;
+}
+
+.pro-cam-record.is-recording {
+  border-color: var(--live);
+  color: var(--live);
+}
+
+.pro-cam-record.is-recording .pro-cam-record-icon {
+  border-radius: 3px;
+}
+
+.pro-cam-record:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.pro-cam-record-time {
+  font-variant-numeric: tabular-nums;
+}
+
+.pro-cam-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.pro-cam-icon-btn:hover {
+  background: var(--wash-2);
+}
+
+.pro-cam-bar.is-compact .pro-cam-lens {
+  display: none;
+}
+
+.pro-cam-bar.is-compact .pro-cam-shutter {
+  width: 32px;
+  height: 32px;
+}
+
+.pro-cam-bar.is-compact .pro-cam-shutter-ring {
+  width: 22px;
+  height: 22px;
+}
+
+.pro-cam-errors {
+  position: absolute;
+  z-index: 4;
+  top: var(--space-2);
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  width: max-content;
+  max-width: calc(100% - var(--space-4));
+  pointer-events: none;
+}
+
+.pro-cam-error {
+  margin: 0;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--glass);
+  color: var(--live);
+}
+
+.pro-cam-settings {
+  position: absolute;
+  z-index: 5;
+  top: var(--space-2);
+  right: var(--space-2);
+  bottom: var(--space-2);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  width: min(320px, calc(100% - var(--space-4)));
+  padding: var(--space-3);
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--shadow-pop);
+  pointer-events: auto;
+}
+
+.pro-cam-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.pro-cam-panel-title {
+  margin: 0;
+  color: var(--muted);
+}
+
+.pro-cam-panel-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.pro-cam-panel-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.pro-cam-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--line-soft);
+}
+
+.pro-cam-group-title {
+  margin: 0;
+  color: var(--muted);
+}
+
+.pro-cam-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.pro-cam-field-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.pro-cam-field-label {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--ink);
+}
+
+.pro-cam-field-value {
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.pro-cam-range {
+  width: 100%;
+  margin: 0;
+  accent-color: var(--ecto);
+  cursor: pointer;
+}
+
+.pro-cam-range:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.pro-cam-range:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.pro-cam-select {
+  gap: var(--space-1);
+}
+
+.pro-cam-input {
+  width: 100%;
+  min-width: 0;
+  height: 28px;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--ground);
+  color: var(--ink);
+  font: inherit;
+  font-size: 12px;
+}
+
+.pro-cam-input:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.pro-cam-check {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.pro-cam-check input {
+  accent-color: var(--ecto);
+  cursor: pointer;
+}
+
+.pro-cam-check input:disabled {
+  cursor: default;
+}
+
+.pro-cam-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 26px;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color 150ms ease, background 150ms ease;
+}
+
+.pro-cam-chip:hover:not(:disabled) {
+  border-color: var(--muted);
+}
+
+.pro-cam-chip.is-active {
+  border-color: var(--ecto);
+  background: var(--select-glow);
+}
+
+.pro-cam-chip:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.pro-cam-preset-row,
+.pro-cam-lens-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.pro-cam-saved-presets {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pro-cam-saved-preset {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.pro-cam-saved-use {
+  flex: 1;
+  min-width: 0;
+  padding: var(--space-1) var(--space-2);
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.pro-cam-saved-use:hover {
+  background: var(--wash);
+}
+
+.pro-cam-save-preset {
+  display: flex;
+  gap: var(--space-1);
+}
+
+.pro-cam-save-preset .pro-cam-input {
+  flex: 1;
+}
+
+.pro-cam-note {
+  margin: 0;
+  color: var(--muted);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pro-cam-focus,
+  .pro-cam-shutter-ring,
+  .pro-cam-record-icon,
+  .pro-cam-chip {
+    transition: none;
+  }
+  .pro-cam-focus.is-searching,
+  .pro-cam-preview-thumb,
+  .pro-cam-shutter.is-busy .pro-cam-shutter-ring {
+    animation: none;
+  }
+}
+
+[data-motion="reduced"] .pro-cam-focus,
+[data-motion="reduced"] .pro-cam-shutter-ring,
+[data-motion="reduced"] .pro-cam-record-icon,
+[data-motion="reduced"] .pro-cam-chip {
+  transition: none;
+}
+
+[data-motion="reduced"] .pro-cam-focus.is-searching,
+[data-motion="reduced"] .pro-cam-preview-thumb,
+[data-motion="reduced"] .pro-cam-shutter.is-busy .pro-cam-shutter-ring {
+  animation: none;
+}
+
+/* With enough room the picture moves over, so it stays visible while the settings are open. */
+.camera-frame.has-pro {
+  container: camera-frame / inline-size;
+}
+
+@container camera-frame (min-width: 560px) {
+  .camera-preview:has(.pro-cam-settings) .camera-canvas {
+    width: calc(100% - 320px - var(--space-4));
+    margin-right: auto;
+  }
+}

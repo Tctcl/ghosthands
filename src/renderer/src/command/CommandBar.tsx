@@ -6,6 +6,7 @@ import { rankByQuery } from "./search";
 const GROUP_LABELS: Readonly<Record<CommandGroup, string>> = {
   panel: "Selected panel",
   device: "Devices",
+  session: "Open browsers and apps",
   screen: "Screens",
   setting: "Settings",
   action: "Actions",
@@ -70,6 +71,7 @@ export function CommandBar({
   if (!open) return null;
 
   const runItem = (item: CommandItem): void => {
+    if (item.disabled === true) return;
     if (item.prompt !== undefined) {
       setPromptItem(item);
       setPromptText("");
@@ -206,6 +208,8 @@ export function CommandBar({
                         type="button"
                         role="option"
                         aria-selected={index === selectedIndex}
+                        aria-disabled={item.disabled === true ? true : undefined}
+                        disabled={item.disabled === true}
                         className={index === selectedIndex ? "cmd-item selected" : "cmd-item"}
                         onMouseEnter={() => setSelectedIndex(index)}
                         onClick={() => runItem(item)}

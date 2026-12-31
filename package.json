@@ -38,16 +38,19 @@
     "icons": "node scripts/make-icons.ts",
     "art": "node scripts/make-installer-art.ts",
     "dev": "install-electron && node scripts/fetch-scrcpy-server.ts && electron-vite dev",
-    "build": "electron-vite build",
+    "build": "node extension/build.ts && electron-vite build",
+    "build:extension": "node extension/build.ts",
     "preview": "install-electron && node scripts/fetch-scrcpy-server.ts && electron-vite preview",
     "dist:win": "pnpm icons && pnpm art && pnpm fetch:scrcpy && pnpm build:phone-audio && pnpm build:dual-camera && pnpm build:screen-reader && pnpm build && electron-builder --win --publish never",
     "dist:linux": "pnpm icons && pnpm fetch:scrcpy && pnpm build:phone-audio && pnpm build:dual-camera && pnpm build:screen-reader && pnpm build && electron-builder --linux --publish never",
     "openapi": "node scripts/generate-openapi.ts",
-    "typecheck": "tsc -p tsconfig.node.json && tsc -p tsconfig.web.json && tsc -p packages/sdk-ts/tsconfig.json && tsc -p packages/mcp-bridge/tsconfig.json",
+    "typecheck": "tsc -p tsconfig.node.json && tsc -p tsconfig.web.json && tsc -p tsconfig.extension.json && tsc -p packages/sdk-ts/tsconfig.json && tsc -p packages/mcp-bridge/tsconfig.json",
     "lint": "oxlint",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:browser": "vitest run --config vitest.browser.config.ts"
+    "test:browser": "vitest run --config vitest.browser.config.ts",
+    "test:firefox": "vitest run --config vitest.firefox.config.ts",
+    "take": "node scripts/take/run.ts"
   },
   "dependencies": {
     "@fontsource-variable/bricolage-grotesque": "^5.3.2",
@@ -58,6 +61,7 @@
     "onnxruntime-node": "^1.31.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
+    "ws": "^8.23.4",
     "zod": "^4.6.7"
   },
   "devDependencies": {
@@ -66,10 +70,12 @@
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
+    "@types/ws": "^8.18.2",
     "@vitejs/plugin-react": "^6.3.1",
     "electron": "^45.8.2",
     "electron-builder": "^26.18.0",
     "electron-vite": "^6.0.0",
+    "esbuild": "^0.28.2",
     "husky": "^9.1.7",
     "oxlint": "^1.98.0",
     "typescript": "^7.1.2",

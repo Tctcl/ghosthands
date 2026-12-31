@@ -125,6 +125,11 @@ export class PresenceService {
     this.update(this.controller.audioState(state));
   }
 
+  /** False when this system has no tray, so a hidden window could not be opened again. */
+  hasTray(): boolean {
+    return this.tray !== undefined;
+  }
+
   refreshWindow(): void {
     this.apply(this.controller.windowChanged());
   }

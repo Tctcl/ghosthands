@@ -45,7 +45,10 @@ export class AcpManager {
       return { ok: false, error: "That agent is not in Ghosthands' list. Pick another agent." };
     }
     if (!agent.installed) {
-      return { ok: false, error: `${agent.name} is not installed. Install it, then try again.` };
+      return {
+        ok: false,
+        error: agent.reason ?? `${agent.name} is not installed. Install it, then try again.`,
+      };
     }
     if (agent.supported === false) {
       return { ok: false, error: agent.reason ?? `${agent.name} cannot be started here. Install a native build, then try again.` };

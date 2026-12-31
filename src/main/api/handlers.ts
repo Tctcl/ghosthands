@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { ACTIONS, type RegisteredAction } from "../../shared/actions/registry.js";
-import type { CameraModeInfo, CameraModeState } from "../../shared/camera.js";
+import type { CameraModeInfo, CameraModeState, CameraPhotoPreview } from "../../shared/camera.js";
+import type { Lens, PhotoTaken, ProSettings } from "../../shared/pro-camera.js";
 import type { Device } from "../../shared/devices.js";
 import type { Macro } from "../../shared/macros.js";
 import type { UiTreeElement } from "../agents/hub.js";
@@ -161,12 +162,41 @@ function formatResponse(actionId: string, result: unknown): ApiResponse {
     case "close_room":
       return jsonResponse(200, { ok: true });
     case "camera_status": {
-      const status = result as { readonly state: CameraModeState; readonly info?: CameraModeInfo };
+      const status = result as {
+        readonly state: CameraModeState;
+        readonly info?: CameraModeInfo;
+        readonly lenses?: readonly Lens[];
+      };
       return jsonResponse(200, {
         ...status.state,
         ...(status.info === undefined
           ? {}
           : { virtualCamera: status.info.virtualCamera, virtualMic: status.info.virtualMic }),
+        ...(status.lenses === undefined ? {} : { lenses: status.lenses }),
+      });
+    }
+    case "take_photo": {
+      const data = result as {
+        readonly device: Device;
+        readonly files: readonly string[];
+        readonly taken: readonly PhotoTaken[];
+        readonly settings: ProSettings;
+        readonly lenses?: readonly Lens[];
+        readonly preview?: CameraPhotoPreview;
+      };
+      return jsonResponse(200, {
+        device: data.device,
+        files: data.files,
+        taken: data.taken,
+        settings: data.settings,
+        ...(data.lenses === undefined ? {} : { lenses: data.lenses }),
+        ...(data.preview === undefined
+          ? {}
+          : {
+              preview: Buffer.from(data.preview.jpeg).toString("base64"),
+              previewWidth: data.preview.width,
+              previewHeight: data.preview.height,
+            }),
       });
     }
     case "start_camera": {

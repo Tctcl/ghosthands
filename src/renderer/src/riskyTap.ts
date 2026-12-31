@@ -24,10 +24,27 @@ export function riskyTapCopy(prompt: PermissionPrompt, names: AppNames): { reado
       body: `${MEANING_ON_SITE[kind]}${prompt.site === "" ? "" : ` on ${prompt.site}`}. Your answer counts for this one click.`,
     };
   }
+  if (prompt.desktopApp !== undefined) {
+    const program = prompt.desktopApp.split(/[\\/]/).at(-1);
+    return {
+      title: `${prompt.agentName} wants to click "${label}"`,
+      body: `${MEANING_ON_SITE[kind]} in ${program === undefined || program === "" ? "an app" : program}. Your answer counts for this one click.`,
+    };
+  }
   const where = app === "" ? "" : ` in ${appName(app, names)}`;
   return {
     title: `${prompt.agentName} wants to tap "${label}"`,
     body: `${MEANING[kind]}${where} on ${prompt.deviceName}. Your answer counts for this one tap.`,
+  };
+}
+
+/** The question before files of this computer go to a website. */
+export function uploadCopy(prompt: PermissionPrompt): { readonly title: string; readonly body: string } | undefined {
+  if (prompt.files === undefined) return undefined;
+  const count = prompt.files.length;
+  return {
+    title: `${prompt.agentName} wants to send ${count === 1 ? "a file" : `${count} files`} to ${prompt.site ?? "a website"}`,
+    body: `${count === 1 ? "This file leaves" : "These files leave"} your computer: ${prompt.files.join(", ")}. Your answer counts for this one time.`,
   };
 }
 

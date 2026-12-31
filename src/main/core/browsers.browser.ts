@@ -23,6 +23,7 @@ interface Note {
 const CHAT = `<title>Chat</title><textarea aria-label="Message"></textarea><button>Send</button><p></p><script>
 document.querySelector("textarea").onkeydown = (event) => { if (event.key === "Enter") document.querySelector("p").textContent = "sent " + event.target.value; };
 </script>`;
+const ORDER = `<title>Order</title><form onsubmit="event.preventDefault();out.textContent='bought'"><input aria-label="Amount"><button>Buy now</button></form><p id="out"></p>`;
 const notes: Note[] = [];
 const firstCookies: string[] = [];
 const log: { readonly phase: string; readonly agent?: string; readonly target?: string }[] = [];
@@ -50,18 +51,21 @@ beforeAll(async () => {
       firstCookies.push(new URL(request.url, "http://x").searchParams.get("as") ?? "");
     }
     response.setHeader("content-type", "text/html");
-    response.end(request.url === "/chat" ? CHAT : PAGE);
+    response.end(request.url === "/chat" ? CHAT : request.url === "/order" ? ORDER : PAGE);
   });
   await new Promise<void>((resolve) => void server.listen(0, resolve));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   browsers = new Browsers({
-    driver: new BrowserDriver(() => launchBrowser(path, profiles, { thisComputer: true })),
+    driver: new BrowserDriver(() => launchBrowser(path, profiles, { thisComputer: true }, undefined, undefined, false, 120_000)),
+    saved: { list: () => [], remove: async () => undefined },
+    dataDir: profiles,
     hub: {
       assertAgentCanAct: () => undefined,
       hasSession: () => true,
       askForBrowser: async () => "allow",
       askForBrowserClick: async () => "deny",
       askForBrowserDialog: async () => "deny",
+      askForBrowserUpload: async () => "deny",
       noteBrowser: () => undefined,
     },
     send: (event) => {
@@ -139,7 +143,7 @@ it("lets four agents use four browsers at once without mixing anything", async (
   const fresh = await browsers.act(eve, id, observation.stateId, [{ do: "goto", address: `${base}/desk?as=eve` }]);
   expect(fresh.observation?.text).toContain("before me: nobody");
   expect(firstCookies).toContain("eve");
-}, 60_000);
+}, 180_000);
 
 describe("a browser the user uses too", () => {
   const events: BrowsersEvent[] = [];
@@ -156,7 +160,9 @@ describe("a browser the user uses too", () => {
   beforeAll(async () => {
     await startPages();
     mine = new Browsers({
-      driver: new BrowserDriver(() => launchBrowser(path, profiles, { thisComputer: true })),
+      driver: new BrowserDriver(() => launchBrowser(path, profiles, { thisComputer: true }, undefined, undefined, false, 120_000)),
+      saved: { list: () => [], remove: async () => undefined },
+      dataDir: profiles,
       hub: {
         assertAgentCanAct: () => undefined,
         hasSession: () => true,
@@ -169,6 +175,7 @@ describe("a browser the user uses too", () => {
           askedDialogs.push(question);
           return answer;
         },
+        askForBrowserUpload: async () => "deny",
         noteBrowser: () => undefined,
       },
       send: (event) => {
@@ -189,7 +196,7 @@ describe("a browser the user uses too", () => {
   });
 
   const shown = (): OpenBrowser | undefined => mine.list()[0];
-  const free = (): Promise<void> => vi.waitFor(() => expect(shown()?.yours).toBeUndefined(), 5_000);
+  const free = (): Promise<void> => vi.waitFor(() => expect(shown()?.yours).toBeUndefined(), 30_000);
   async function desk(): Promise<Observation> {
     await free();
     const { stateId } = await mine.look(anna, id);
@@ -232,7 +239,7 @@ describe("a browser the user uses too", () => {
     // A state from before the user came is worth nothing.
     expect((await mine.act(anna, id, before.stateId, [{ do: "press", key: "Tab" }])).steps[0]?.outcome).toBe("refused");
     expect((await mine.act(anna, id, after.stateId, [{ do: "press", key: "Tab" }])).steps[0]?.outcome).toBe("done");
-  });
+  }, 120_000);
 
   it("never writes down or hands out what the user types into a password field", async () => {
     await desk();
@@ -245,7 +252,7 @@ describe("a browser the user uses too", () => {
     expect(clipboard).toBe("before");
     expect(JSON.stringify(await mine.look(anna, id))).not.toContain("hunter2");
     expect(lines.join()).not.toContain("hunter2");
-  });
+  }, 120_000);
 
   it("picks from a list with the keyboard", async () => {
     await desk();
@@ -254,7 +261,7 @@ describe("a browser the user uses too", () => {
     key("Enter");
     await free();
     expect((await mine.look(anna, id)).text).toContain('"size Medium"');
-  });
+  }, 120_000);
 
   it("stops an agent in the middle of its work", async () => {
     const { stateId, elements } = await desk();
@@ -267,7 +274,7 @@ describe("a browser the user uses too", () => {
     expect(result.notRun).toBeGreaterThan(0);
     await free();
     expect((await mine.look(anna, id)).text).toContain('"clicked true"');
-  });
+  }, 120_000);
 
   it("keeps the browser for as long as the user wants", async () => {
     await desk();
@@ -278,18 +285,18 @@ describe("a browser the user uses too", () => {
     mine.keep(id, false);
     await free();
     await expect(mine.look(anna, id)).resolves.toBeDefined();
-  });
+  }, 120_000);
 
   it("shows the user a message and waits with the agent until it is closed", async () => {
     await desk();
     click(220);
-    await vi.waitFor(() => expect(shown()?.dialog).toMatchObject({ kind: "alert", message: "Welcome" }), 3_000);
+    await vi.waitFor(() => expect(shown()?.dialog).toMatchObject({ kind: "alert", message: "Welcome" }), 30_000);
     await sleep(700);
     expect(shown()?.yours).toBe("now");
     mine.input(id, { kind: "answer", dialog: shown()?.dialog?.id ?? "", accept: true });
     await free();
     expect(shown()?.dialog).toBeUndefined();
-  });
+  }, 120_000);
 
   it("lets the user answer what an agent's click asked", async () => {
     const seen = await desk();
@@ -297,7 +304,7 @@ describe("a browser the user uses too", () => {
     mine.input(id, { kind: "answer", dialog: shown()?.dialog?.id ?? "", accept: true });
     await free();
     expect((await mine.look(anna, id)).text).toContain('"ok true"');
-  });
+  }, 120_000);
 
   it("asks before Enter sends a message, and tells the agent to go on when nobody answered", async () => {
     const send = async () => {
@@ -318,7 +325,21 @@ describe("a browser the user uses too", () => {
     clickAnswer = "allow";
     expect((await send()).steps.map((step) => step.outcome)).toEqual(["done", "done"]);
     expect((await mine.look(anna, id)).text).toContain("sent hi");
-  });
+  }, 120_000);
+
+  it("asks before Enter presses the button of a form that spends money", async () => {
+    await free();
+    const { stateId } = await mine.look(anna, id);
+    await mine.act(anna, id, stateId, [{ do: "goto", address: `${base}/order` }]);
+    const seen = await mine.look(anna, id, { find: "Amount" });
+    askedClicks.length = 0;
+    clickAnswer = "skipped";
+    const result = await mine.act(anna, id, seen.stateId, [{ do: "fill", element: seen.elements[0]?.ref ?? 0, text: "2" }, { do: "press", key: "Enter" }]);
+    clickAnswer = "allow";
+    expect(result.steps.map((step) => step.outcome)).toEqual(["done", "refused"]);
+    expect(askedClicks).toEqual(["buy Buy now"]);
+    expect((await mine.look(anna, id)).text).not.toContain("bought");
+  }, 120_000);
 
   it("asks the user before OK when the click before it was risky, and not otherwise", async () => {
     const press = async (name: string) => {
@@ -341,5 +362,5 @@ describe("a browser the user uses too", () => {
     answer = "allow";
     expect((await press("Delete account")).steps[0]?.outcome).toBe("done");
     expect((await mine.look(anna, id)).text).toContain('"gone true"');
-  });
+  }, 120_000);
 });

@@ -2,16 +2,20 @@ import {
   useEffect,
   useReducer,
   useRef,
+  useState,
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
+import type { SettingsUpdateResult } from "../../../shared/api.js";
 import type { SetupChoice, SetupStepId } from "../../../shared/onboarding.js";
+import type { AppSettings } from "../../../shared/settings.js";
 import mark from "../assets/mark.svg";
 import { Icon } from "../Icons";
 import { AdbStep } from "./AdbStep";
 import { AgentsStep } from "./AgentsStep";
+import { DevicesStep } from "./DevicesStep";
 import { MediaStep } from "./MediaStep";
-import { PhoneStep } from "./PhoneStep";
 import { SharingStep } from "./SharingStep";
+import { detectAdb } from "./setupDetection";
 import {
   canGoBack,
   createSetupFlowState,
@@ -45,6 +49,8 @@ export interface SetupFlowProps {
   readonly onStepComplete?: (step: SetupStepId) => void;
   readonly onSkip?: () => void;
   readonly onFinish?: (choice: SetupChoice) => void;
+  readonly appSettings: AppSettings;
+  readonly onSaveSettings: (settings: AppSettings) => Promise<SettingsUpdateResult>;
 }
 
 interface SetupFlowBodyProps extends SetupFlowProps {
@@ -72,8 +78,23 @@ function initialState(init: {
  */
 export function SetupFlow(props: SetupFlowProps) {
   const usage = useUsage();
-  if (usage.state === undefined) return null;
-  const steps = setupFlowSteps({ sharing: usage.state.available });
+  const [adbMissing, setAdbMissing] = useState<boolean>();
+  useEffect(() => {
+    let cancelled = false;
+    void window.ghosthands.connectAdbInfo().then(
+      (info) => {
+        if (!cancelled) setAdbMissing(detectAdb(info).status !== "found");
+      },
+      () => {
+        if (!cancelled) setAdbMissing(true);
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  if (usage.state === undefined || adbMissing === undefined) return null;
+  const steps = setupFlowSteps({ sharing: usage.state.available, adbMissing });
   return <SetupFlowBody {...props} steps={steps} usage={usage} />;
 }
 
@@ -84,6 +105,8 @@ function SetupFlowBody({
   completedSteps,
   onSkip,
   onFinish,
+  appSettings,
+  onSaveSettings,
   steps,
   usage,
 }: SetupFlowBodyProps) {
@@ -228,7 +251,7 @@ function SetupFlowBody({
               {step === "welcome" && <WelcomeStep />}
               {step === "sharing" && <SharingStep usage={usage} onChosen={goNext} />}
               {step === "adb" && <AdbStep />}
-              {step === "phone" && <PhoneStep />}
+              {step === "phone" && <DevicesStep appSettings={appSettings} onSaveSettings={onSaveSettings} />}
               {step === "switch" && <SwitchStep />}
               {step === "media" && <MediaStep />}
               {step === "agents" && (

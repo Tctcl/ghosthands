@@ -14,12 +14,13 @@ const fileSchema = z.object({
   shared: policySchema,
   named: z.array(policySchema.extend({ name: nameSchema })).max(1000),
   yoloExplained: z.boolean(),
+  helpersInYolo: z.boolean().default(false),
 });
 
 /** The name of a token, or null for the shared one. */
 export const agentPolicyRequestSchema = z.object({ name: nameSchema.nullable(), level: levelSchema, unasked: kindsSchema }).strict();
 
-const NOTHING: AgentLevelsState = { shared: DEFAULT_POLICY, named: [], yoloExplained: false };
+const NOTHING: AgentLevelsState = { shared: DEFAULT_POLICY, named: [], yoloExplained: false, helpersInYolo: false };
 
 /** Remembers how much the agents of each token may do. A file that can't be read means Ask for all of them. */
 export class AgentLevels {
@@ -51,7 +52,12 @@ export class AgentLevels {
       shared: name === null ? policy : this.current.shared,
       named: name === null ? this.current.named : [...others, { name, ...policy }],
       yoloExplained: this.current.yoloExplained || level === "yolo",
+      helpersInYolo: this.current.helpersInYolo,
     });
+  }
+
+  setHelpersInYolo(on: boolean): void {
+    this.save({ ...this.current, helpersInYolo: on });
   }
 
   /** A later token with the same name starts at Ask. */

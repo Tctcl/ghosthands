@@ -1,6 +1,7 @@
 node_modules
 out
 dist
+takes
 *.tsbuildinfo
 .env*
 coverage

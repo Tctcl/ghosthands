@@ -38,6 +38,55 @@ async function until(done: () => boolean): Promise<void> {
   while (!done()) await new Promise((resolve) => setTimeout(resolve, 5));
 }
 
+describe("OBS packets", () => {
+  it("encodes a turn packet as its own kind", () => {
+    const encoded = encodeMediaPacket({ kind: "turn", turn: 90 });
+    expect(encoded.readUInt32BE(0)).toBe(encoded.length - 4);
+    expect(encoded.readUInt8(4)).toBe(4);
+    expect(JSON.parse(encoded.subarray(5).toString("utf8"))).toEqual({ kind: "turn", turn: 90 });
+  });
+
+  it("sends the turn only to the page that asks for it", async () => {
+    const { get, sinks } = await setup();
+    const oldResponse = await get("/obs/secret/camera/A/front/stream");
+    const oldChunks: Buffer[] = [];
+    oldResponse.on("data", (chunk: Buffer) => oldChunks.push(chunk));
+    const packets: MediaPacket[] = [
+      { kind: "config", codec: "avc1.42001f", width: 4, height: 2 },
+      { kind: "turn", turn: 90 },
+      { kind: "stopped" },
+    ];
+    for (const packet of packets) sinks.get("camera/A/front")?.(packet);
+    const expectedOld = Buffer.concat(packets.filter((packet) => packet.kind !== "turn").map(encodeMediaPacket));
+    await until(() => Buffer.concat(oldChunks).length >= expectedOld.length);
+    expect(Buffer.concat(oldChunks)).toEqual(expectedOld);
+
+    const newResponse = await get("/obs/secret/camera/A/front/stream?turn=1");
+    const newChunks: Buffer[] = [];
+    newResponse.on("data", (chunk: Buffer) => newChunks.push(chunk));
+    for (const packet of packets) sinks.get("camera/A/front")?.(packet);
+    const expectedNew = Buffer.concat(packets.map(encodeMediaPacket));
+    await until(() => Buffer.concat(newChunks).length >= expectedNew.length);
+    expect(Buffer.concat(newChunks)).toEqual(expectedNew);
+    oldResponse.destroy();
+    newResponse.destroy();
+  });
+
+  it("serves the turn decoder only to pages that ask for turns", async () => {
+    const { get } = await setup();
+    const res = await get("/obs/secret/camera/A/front");
+    let html = "";
+    res.on("data", (chunk: Buffer) => {
+      html += chunk.toString("utf8");
+    });
+    await until(() => html.includes("</html>"));
+    expect(html).toContain("/stream?turn=1");
+    expect(html).toContain("type === 4");
+    expect(html).toContain("type !== 1 && type !== 2");
+    expect(html).toContain("context.rotate");
+  });
+});
+
 describe("OBS addresses", () => {
   it("refuses other hosts, web pages, wrong keys, other methods and unknown sources", async () => {
     const { get } = await setup();

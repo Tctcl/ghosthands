@@ -83,6 +83,10 @@
 .canvas-empty p {
   margin: 0;
 }
+.canvas-empty .btn {
+  margin-top: var(--space-2);
+  pointer-events: auto;
+}
 
 .canvas-drag-ghost {
   z-index: 25;
@@ -169,8 +173,8 @@
   color: var(--lantern);
 }
 .panel-title {
-  flex: none;
-  max-width: 42%;
+  flex: 0 1 auto;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -180,12 +184,15 @@
   line-height: 1.2;
   color: var(--ink);
 }
+.panel-title[data-long="true"] {
+  font-size: 11px;
+}
 .panel-subtitle {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 10.5px;
+  font-size: 11px;
   line-height: 1.2;
   color: var(--muted);
 }
@@ -201,7 +208,7 @@
   background: color-mix(in srgb, var(--lantern) 12%, transparent);
   color: var(--lantern);
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 500;
   line-height: 1;
   white-space: nowrap;
@@ -224,7 +231,7 @@
   border-radius: var(--radius-pill);
   background: var(--ground);
   color: var(--ink);
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 550;
   line-height: 1;
   white-space: nowrap;
@@ -232,6 +239,50 @@
 .panel-share-chip .dot {
   width: 5px;
   height: 5px;
+}
+.panel-status,
+.panel-control-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid color-mix(in srgb, var(--muted) 30%, var(--line));
+  border-radius: var(--radius-pill);
+  background: var(--ground);
+  color: var(--ink);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 550;
+  line-height: 1;
+  white-space: nowrap;
+}
+button.panel-status {
+  cursor: pointer;
+}
+.panel-status .dot {
+  width: 5px;
+  height: 5px;
+  background: var(--muted);
+}
+.panel-status.is-live .dot {
+  background: var(--live);
+}
+.panel-status.is-warning {
+  border-color: color-mix(in srgb, var(--lantern) 45%, var(--line));
+  color: var(--lantern);
+}
+.panel-status.is-warning .dot {
+  background: var(--lantern);
+}
+.panel-status.is-gone .dot {
+  background: var(--live);
+}
+.panel-control-chip .swatch {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
 }
 
 .panel-selected-tag {
@@ -244,7 +295,7 @@
   background: var(--ecto);
   color: var(--on-ecto);
   font-family: var(--font-mono);
-  font-size: 9px;
+  font-size: 11px;
   font-weight: 650;
   letter-spacing: 0.05em;
   line-height: 1.35;
@@ -352,7 +403,7 @@
   right: 3px;
   bottom: 2px;
   font-family: var(--font-mono);
-  font-size: 7px;
+  font-size: 11px;
   line-height: 1;
   font-weight: 600;
   opacity: 0.85;
@@ -411,7 +462,7 @@
 }
 .audio-state {
   font-family: var(--font-sans);
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 600;
   line-height: 1;
   white-space: nowrap;
@@ -491,7 +542,7 @@ button.pop-row:hover {
 .pop-meta {
   flex: none;
   color: var(--muted);
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 400;
   white-space: nowrap;
 }
@@ -549,7 +600,7 @@ button.pop-row:hover {
   margin: 2px 0;
   padding: 6px 12px 0;
   border-top: 1px solid var(--line-soft);
-  font-size: 10px;
+  font-size: 11px;
   line-height: 1.4;
   color: var(--muted);
 }
@@ -588,7 +639,7 @@ button.pop-row:hover {
   margin: 6px 12px 0;
   padding-top: 7px;
   border-top: 1px solid var(--line-soft);
-  font-size: 10px;
+  font-size: 11px;
   line-height: 1.3;
   color: var(--muted);
 }
@@ -872,7 +923,7 @@ button.pop-row:hover {
 }
 .inline-prompt-name {
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 600;
   color: var(--agent-1);
   overflow: hidden;
@@ -998,7 +1049,10 @@ button.pop-row:hover {
   bottom: 18px;
   z-index: 30;
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   gap: var(--space-2);
+  max-width: calc(100% - 40px);
 }
 .canvas-grid-chip[aria-pressed="true"] {
   border-color: var(--ecto);
@@ -1030,7 +1084,7 @@ button.pop-row:hover {
 .canvas-grid-popover {
   position: absolute;
   right: 0;
-  bottom: 44px;
+  bottom: calc(100% + 10px);
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -1092,22 +1146,114 @@ button.pop-row:hover {
   margin: 2px 0 0;
   padding-top: 8px;
   border-top: 1px solid var(--line-soft);
-  font-size: 10.5px;
+  font-size: 11px;
   line-height: 1.35;
   color: var(--muted);
+}
+
+/* Header priorities: name, state and close stay; less important things go first. */
+
+/* Buttons that aren't seen take no room from the name. */
+.canvas-panel:not(:hover, .is-selected, :focus-within) .panel-controls {
+  position: absolute;
+}
+/* Without room for the words, the state is its dot. The words stay for screen readers and in the tooltip. */
+.canvas-panel:is(.head-compact, .head-narrow, .head-minimal) .panel-status:not(.is-warning) {
+  padding: 0 7px;
+}
+.canvas-panel:is(.head-compact, .head-narrow, .head-minimal) .panel-status:not(.is-warning) .panel-status-text {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.canvas-panel.head-compact .panel-active-icons,
+.canvas-panel.head-compact .panel-subtitle,
+.canvas-panel.head-compact .panel-control-chip,
+.canvas-panel.head-compact .panel-share-chip,
+.canvas-panel.head-compact .panel-doctor-chip,
+.canvas-panel.head-compact .panel-source-toggles {
+  display: none;
+}
+
+.canvas-panel.head-narrow .panel-active-icons,
+.canvas-panel.head-narrow .panel-subtitle,
+.canvas-panel.head-narrow .panel-control-chip,
+.canvas-panel.head-narrow .panel-share-chip,
+.canvas-panel.head-narrow .panel-doctor-chip,
+.canvas-panel.head-narrow .panel-controls {
+  display: none;
+}
+
+.canvas-panel.head-minimal .panel-device-icon {
+  display: none;
+}
+
+.canvas-panel.head-minimal .panel-head {
+  gap: var(--space-1);
+  padding: 6px 6px 4px 8px;
+}
+
+.canvas-panel.head-minimal .panel-status {
+  padding: 0 6px;
+}
+
+.canvas-panel.head-narrow .panel-grab,
+.canvas-panel.head-minimal .panel-grab {
+  overflow: hidden;
+}
+
+.canvas-panel .panel-close-ctl {
+  margin-left: 2px;
+  color: var(--muted);
+  opacity: 0.85;
+}
+
+.canvas-panel:hover .panel-close-ctl,
+.canvas-panel.is-selected .panel-close-ctl {
+  color: var(--ink);
+  opacity: 1;
 }
 
 /* ---- Small panels ---- */
 
 .canvas-panel.is-small .panel-subtitle,
-.canvas-panel.is-small .panel-share-chip {
+.canvas-panel.is-small .panel-share-chip,
+.canvas-panel.is-small .panel-control-chip {
   display: none;
 }
+.canvas-panel.is-small .canvas-camera-view {
+  padding: var(--space-1);
+}
+.canvas-camera-view .cam-top {
+  z-index: 1;
+}
+.canvas-panel.is-small .canvas-camera-view .cam-top .chip,
+.canvas-panel.is-small .canvas-camera-view .cam-bottom,
+.canvas-panel.is-small .canvas-camera-view .cam-off-icon,
+.canvas-panel.is-small .canvas-camera-view .cam-off span:last-child {
+  display: none;
+}
+.canvas-panel.is-small .canvas-camera-view .cam-off {
+  gap: var(--space-1);
+  padding: var(--space-2);
+}
+.canvas-panel.is-small .canvas-camera-view .cam-off strong {
+  font-size: 12px;
+}
 .canvas-panel.is-small .panel-title {
-  max-width: 58%;
+  max-width: none;
 }
 .canvas-panel.is-small .panel-head {
   padding-left: 24px;
+}
+.canvas-panel.head-minimal .panel-head {
+  gap: var(--space-1);
+  padding: 6px 6px 4px 20px;
+}
+.canvas-panel.head-narrow .panel-head {
+  padding-left: 20px;
 }
 
 /* ---- Motion ---- */

@@ -9,6 +9,7 @@
 }
 
 .settings-fullpage {
+  flex: 1;
   width: 100%;
   height: 100%;
   min-width: 0;
@@ -62,18 +63,25 @@
   flex-direction: column;
   gap: var(--space-2);
   min-height: 0;
-  padding: var(--space-4) var(--space-3) var(--space-4);
+  padding: 28px var(--space-3) var(--space-6);
   border-right: 1px solid var(--line);
   background: var(--surface);
   overflow-y: auto;
 }
 
+.settings-nav-head {
+  display: flex;
+  align-items: center;
+  min-height: 32px;
+  margin-bottom: var(--space-2);
+}
+
 .settings-nav-head h2 {
   margin: 0;
-  padding: 0 var(--space-2);
+  padding: 0 var(--space-3);
   font-family: var(--font-display);
-  font-size: 22px;
-  line-height: 28px;
+  font-size: 26px;
+  line-height: 32px;
   font-weight: 700;
   letter-spacing: -0.01em;
 }
@@ -86,16 +94,24 @@
 
 .settings-nav-foot {
   margin-top: auto;
-  padding: 0 var(--space-2);
+  padding: var(--space-4) var(--space-2) var(--space-2);
 }
 
+/* Positioned, so the hidden inputs of switches scroll with it instead of making the window scroll. */
 .settings-fullpage .settings-page {
+  position: relative;
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: var(--space-4);
+  width: 100%;
+  max-width: 1040px;
   min-height: 0;
   padding: 28px var(--space-8) 40px;
   overflow-y: auto;
+}
+
+.settings-page-head {
+  margin: 0 0 calc(20px - var(--space-4));
 }
 
 .settings-page-head h1 {
@@ -109,6 +125,10 @@
 
 .settings-page-head p {
   margin: 4px 0 0;
+}
+
+.settings-fullpage .settings-page > .settings-section + .settings-section {
+  margin-top: var(--space-2);
 }
 
 .settings-fullpage .settings-card {
@@ -193,14 +213,6 @@
   background: color-mix(in srgb, currentColor 12%, var(--surface));
 }
 
-.look-color-dot {
-  width: 10px;
-  height: 10px;
-  flex: none;
-  border-radius: 50%;
-  box-shadow: 0 0 0 2px var(--surface);
-}
-
 .look-copy {
   flex: 1;
   min-width: 0;
@@ -229,7 +241,7 @@
 .look-meta .label {
   flex: none;
   color: var(--muted);
-  font-size: 9px;
+  font-size: 11px;
 }
 
 .look-hardware-id {
@@ -237,7 +249,7 @@
   padding: 0;
   background: transparent;
   color: var(--muted);
-  font-size: 10.5px;
+  font-size: 11px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -265,7 +277,7 @@
   background: color-mix(in srgb, var(--ecto) 12%, transparent);
   color: var(--ecto);
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 500;
   white-space: nowrap;
 }
@@ -317,7 +329,7 @@
 .look-editor-id {
   min-width: 0;
   color: var(--muted);
-  font-size: 10px;
+  font-size: 11px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -377,6 +389,9 @@
   box-shadow: 0 0 0 1px var(--line);
 }
 
+.look-color-btn:hover:not(:disabled) {
+  box-shadow: 0 0 0 2px var(--muted);
+}
 .look-color-btn[aria-pressed="true"] {
   box-shadow: 0 0 0 2px var(--ink);
 }
@@ -388,6 +403,10 @@
 }
 
 /* ---- Agents and permissions ---- */
+
+.agents-settings > .label {
+  margin: 0;
+}
 
 .agents-settings .settings-action-row {
   display: flex;
@@ -450,7 +469,7 @@
   background: var(--raised);
   color: var(--lantern);
   font-family: var(--font-mono);
-  font-size: 9.5px;
+  font-size: 11px;
   font-weight: 500;
   white-space: nowrap;
 }
@@ -458,7 +477,7 @@
 .agent-card-status {
   color: var(--muted);
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 11px;
 }
 
 .agent-card-head .btn.link-muted {
@@ -474,7 +493,7 @@
 
 .agent-field .label {
   color: var(--muted);
-  font-size: 9px;
+  font-size: 11px;
 }
 
 .agent-card .token-row {
@@ -574,25 +593,90 @@
   color: var(--lantern);
 }
 
-.settings-disclosure summary {
-  cursor: pointer;
-  color: var(--muted);
+.settings-fullpage .settings-card > div:not([class]) {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
 }
 
-.settings-disclosure summary h3 {
-  display: inline;
+.settings-fullpage .settings-card .heading {
+  color: var(--ink);
 }
 
-.settings-disclosure[open] summary {
-  margin-bottom: var(--space-2);
-}
-
-.settings-disclosure .panel-section {
+/* ---- Foldable cards ---- */
+.settings-fullpage .fold-card {
+  gap: 0;
   padding: 0;
 }
 
-.settings-disclosure .settings-section {
-  gap: var(--space-2);
+.fold-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  width: 100%;
+  min-height: 48px;
+  padding: var(--space-4);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+
+.fold-card-head:hover {
+  background: var(--wash);
+}
+
+.fold-card-title {
+  min-width: 0;
+}
+
+.fold-card-chevron {
+  flex: none;
+  color: var(--muted);
+  transition: transform 0.15s ease;
+}
+
+.fold-card-chevron.is-open {
+  transform: rotate(180deg);
+}
+
+.fold-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: 0 var(--space-4) var(--space-4);
+  animation: fold-card-open 0.18s ease;
+}
+
+@keyframes fold-card-open {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fold-card-chevron {
+    transition: none;
+  }
+  .fold-card-body {
+    animation: none;
+  }
+}
+
+[data-motion="reduced"] .fold-card-chevron {
+  transition: none;
+}
+
+[data-motion="reduced"] .fold-card-body {
+  animation: none;
 }
 
 @media (max-width: 900px) {
@@ -611,6 +695,51 @@
   .look-actions {
     flex-basis: 100%;
     justify-content: flex-start;
+  }
+}
+
+@media (max-width: 1180px) {
+  .settings-fullpage .settings-layout {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+
+  .settings-fullpage .settings-nav {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-3);
+    padding: var(--space-4);
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+    overflow: visible;
+  }
+
+  .settings-fullpage .settings-nav-head {
+    margin-bottom: 0;
+  }
+
+  .settings-fullpage .settings-nav-head h2 {
+    padding: 0;
+  }
+
+  .settings-fullpage .settings-nav [role="tablist"] {
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+
+  .settings-fullpage .settings-nav button {
+    width: auto;
+    padding: 0 var(--space-3);
+  }
+
+  .settings-fullpage .settings-nav-foot {
+    display: none;
+  }
+
+  .settings-fullpage .settings-page {
+    max-width: none;
+    padding: var(--space-6) var(--space-4) var(--space-8);
   }
 }
 
@@ -680,8 +809,16 @@
 }
 
 /* One gap between everything on a settings page. */
-.settings-page > * + * {
-  margin-top: var(--space-4);
+.settings-fullpage .settings-card .connect-choice-head h3 {
+  margin: 0;
+}
+
+.settings-fullpage .settings-card .panel-section {
+  gap: var(--space-3);
+}
+
+.settings-fullpage .settings-card .panel-section > .small.muted {
+  padding: 0;
 }
 
 /* ---- App adapters ---- */
@@ -748,7 +885,8 @@
   background: var(--surface);
   color: var(--ink);
   font-size: 12px;
-  white-space: pre;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
   tab-size: 2;
 }
 .helper-code [data-diff="added"] {
@@ -768,8 +906,38 @@
   gap: var(--space-3);
 }
 .apps-head .to-left,
+.apps-back-row .to-left,
 .apps-head .to-right {
   transform: rotate(90deg);
+}
+.apps-back-row {
+  display: flex;
+}
+.apps-detail-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+.apps-detail-icon {
+  width: 40px;
+  height: 40px;
+  font-size: 18px;
+}
+.apps-detail-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.apps-detail-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 22px;
+  line-height: 28px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
 }
 .apps-list {
   display: flex;

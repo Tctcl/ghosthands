@@ -1,8 +1,9 @@
 import { useEffect, useRef } from "react";
 import { placeOf } from "../../shared/addresses.js";
 import type { PermissionAnswer, PermissionPrompt } from "../../shared/agents.js";
+import { isOwnBrowser } from "../../shared/browsers.js";
 import { lightHint, permissionChoices } from "./permissionChoices";
-import { dialogCopy, riskyTapCopy } from "./riskyTap";
+import { dialogCopy, riskyTapCopy, uploadCopy } from "./riskyTap";
 import { useAppNames } from "./useAppNames";
 
 /** Asks the user before an agent sees or controls a device. Deny has focus, so Enter never grants by accident. */
@@ -39,6 +40,7 @@ export function PermissionDialog({
   const { title, body } =
     riskyTapCopy(prompt, names) ??
     dialogCopy(prompt) ??
+    uploadCopy(prompt) ??
     (prompt.needsUserClick === true
       ? {
           title: `${prompt.agentName} needs your click: ${prompt.requestTitle ?? "an action"}`,
@@ -58,7 +60,7 @@ export function PermissionDialog({
         </h2>
         <p className="body">{body}</p>
         {prompt.needsUserClick !== true && (
-          <p className="small muted">Always allow remembers this {prompt.site === undefined ? "on this phone " : ""}until you revoke it in Settings under Agents and permissions.</p>
+          <p className="small muted">Always allow remembers this {prompt.site === undefined && prompt.desktopApp === undefined ? "on this phone " : ""}until you revoke it in Settings under Agents and permissions.</p>
         )}
         {hint !== undefined && <p className="small muted">{hint}</p>}
         <div className="dialog-actions">
@@ -80,8 +82,34 @@ export function PermissionDialog({
 }
 
 function promptCopy(prompt: PermissionPrompt): { readonly title: string; readonly body: string } {
+  if (prompt.desktopApp !== undefined) {
+    const use = prompt.capability === "view" ? "see" : "control";
+    if (prompt.desktopApp === "") {
+      return {
+        title: `${prompt.agentName} wants to ${use} apps on this computer`,
+        body: "It is asked again for each app, and sees the titles of your open windows. It can't use terminals, password managers, browsers, apps that run as administrator or Ghosthands. It stops as soon as you move the mouse or type. Allow lasts until Ghosthands quits.",
+      };
+    }
+    return {
+      title: `${prompt.agentName} wants to ${use} ${prompt.desktopApp.split(/[\\/]/).at(-1) ?? prompt.desktopApp}`,
+      body: `${use === "see" ? "It can read everything in this app's windows." : "It can click and type everywhere in this app with your mouse and keyboard, and do what you can do there."} The program is ${prompt.desktopApp}. Allow lasts until Ghosthands quits.`,
+    };
+  }
   if (prompt.site !== undefined) {
     const verb = prompt.capability === "view" ? "see" : "use";
+    if (prompt.session !== undefined && isOwnBrowser(prompt.session)) {
+      const name = `your own ${prompt.session === "edge" ? "Edge" : prompt.session === "firefox" ? "Firefox" : "Chrome"}`;
+      return {
+        title: prompt.site === "" ? `${prompt.agentName} wants to use a tab in ${name}` : `${prompt.agentName} wants to ${verb} ${prompt.site} in ${name}`,
+        body: `You are signed in there, so it can do what you can do on that website. It only gets tabs you hand over or that it opens itself. ${prompt.site === "" ? "It is asked again for each website. " : ""}Allow lasts until Ghosthands quits. You'll see its cursor in the tab the whole time.`,
+      };
+    }
+    if (prompt.site === "" && prompt.session !== undefined) {
+      return {
+        title: `${prompt.agentName} wants to use the saved session "${prompt.session}"`,
+        body: "This browser keeps its sign-ins and history when it closes. It is separate from your own browser, and is created if there is none with this name yet. It is asked again for each website. Allow lasts until Ghosthands quits. You'll see the page and its cursor the whole time.",
+      };
+    }
     return prompt.site === ""
       ? {
           title: `${prompt.agentName} wants to ${verb} browsers that Ghosthands starts`,
@@ -89,7 +117,7 @@ function promptCopy(prompt: PermissionPrompt): { readonly title: string; readonl
         }
       : {
           title: `${prompt.agentName} wants to ${verb} ${prompt.site}`,
-          body: `In a browser that Ghosthands started. It can ${verb === "see" ? "read" : "read, click and type on"} this website.${placeOf(prompt.site.replace(/:\d+$/, "")) === "home-network" ? " The address is in your own network, such as a router or another device at home." : ""} Allow lasts until Ghosthands quits.`,
+          body: `${prompt.session === undefined ? "In a browser that Ghosthands started." : `In the saved session "${prompt.session}", where you may be signed in.`} It can ${verb === "see" ? "read" : "read, click and type on"} this website.${placeOf(prompt.site.replace(/:\d+$/, "")) === "home-network" ? " The address is in your own network, such as a router or another device at home." : ""} Allow lasts until Ghosthands quits.`,
         };
   }
   switch (prompt.capability) {

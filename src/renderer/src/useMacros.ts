@@ -1,6 +1,13 @@
 import { useCallback, useEffect, useState } from "react";
-import type { UpdateMacroInput } from "../../shared/api.js";
-import type { BulkMacroTarget, Macro, MacroBulkOutcome, MacroStep, MacroRunOutcome } from "../../shared/macros.js";
+import type { CreateMacroInput, UpdateMacroInput } from "../../shared/api.js";
+import type {
+  BulkMacroTarget,
+  Macro,
+  MacroBulkOutcome,
+  MacroDeviceSlot,
+  MacroRunOutcome,
+  MacroStep,
+} from "../../shared/macros.js";
 
 export interface MacroRunMessage {
   readonly ok: boolean;
@@ -11,7 +18,13 @@ export interface MacrosView {
   readonly macros: readonly Macro[];
   readonly error: string | undefined;
   readonly refresh: () => void;
-  readonly saveNew: (name: string, steps: readonly MacroStep[]) => Promise<boolean>;
+  /** Saves a new macro. `about` and `devices` are optional so old callers keep working. */
+  readonly saveNew: (
+    name: string,
+    steps: readonly MacroStep[],
+    about?: string | undefined,
+    devices?: readonly MacroDeviceSlot[] | undefined,
+  ) => Promise<boolean>;
   readonly update: (input: UpdateMacroInput) => Promise<boolean>;
   readonly remove: (id: string) => Promise<boolean>;
   readonly run: (serial: string, id: string, display?: string) => Promise<MacroRunMessage>;
@@ -68,6 +81,9 @@ export function useMacros(): MacrosView {
     void reload();
   }, [reload]);
 
+  // An agent can save one at any time.
+  useEffect(() => window.ghosthands.onMacrosChanged(() => void reload()), [reload]);
+
   useEffect(() => {
     let cancelled = false;
     window.ghosthands.listMacros().then(
@@ -83,8 +99,19 @@ export function useMacros(): MacrosView {
     };
   }, []);
 
-  const saveNew = async (name: string, steps: readonly MacroStep[]): Promise<boolean> => {
-    const result = await window.ghosthands.createMacro({ name, steps });
+  const saveNew = async (
+    name: string,
+    steps: readonly MacroStep[],
+    about?: string | undefined,
+    devices?: readonly MacroDeviceSlot[] | undefined,
+  ): Promise<boolean> => {
+    const input: CreateMacroInput = {
+      name,
+      steps,
+      ...(about === undefined || about.trim() === "" ? {} : { about: about.trim() }),
+      ...(devices === undefined ? {} : { devices }),
+    };
+    const result = await window.ghosthands.createMacro(input);
     if (!result.ok) {
       setError(result.error);
       return false;

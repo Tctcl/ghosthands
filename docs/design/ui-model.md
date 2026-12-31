@@ -7,10 +7,10 @@ Ghosthands is one canvas of live panels with tools and pages around it. Sessions
 At 1440 × 900 the window has five regions.
 
 - **Top bar (56 px).** Wordmark; room picker; command bar; audio routing; control switch (You only, Shared, Agents, and Read-only for agents); what agents film or hear; request chip; Pause; Connect; theme.
-- **Left rail (72 px).** One button per device with its state, then Macros, Agent and Settings. A device button opens its screens, files and page.
-- **Canvas.** Panels on a grid, saved per room. Each shows a phone screen, a virtual screen or a camera. Drag to move, pull an edge to resize.
-- **Right sidebar (360 px).** The agent chat, Game controls, Many phones or Combined camera, one at a time. Closed by default.
-- **Activity.** One newest-first list for you, agents and scripts. Rows show time, actor, action, device and result. Filters: All, You, Agents, Scripts. Held and paused rows say so.
+- **Left rail (72 px).** One button per device, then two groups. **Panels** (Macros, Activity, Agent) sit together in one tray as switches: `aria-pressed`, filled while open, with a small bar on the side where the panel opens (Macros and Agent on the right, Activity at the bottom). **Pages** (Settings) stand below, outside the tray and without a filled look, with `aria-current="page"` while shown. Open browsers and apps appear in the device list too, like phones, with the same kind icon: phone, globe for a browser, monitor for an app. Device buttons open their screens, panel, files and page. With many devices the device list scrolls and both groups stay visible. A red mark on Macros shows while a macro records, also when the panel is closed. Titles say what a button does, such as Show macros, Hide macros and Open settings.
+- **Canvas.** Panels on a grid, saved per room. Each shows a phone screen, a virtual screen, a camera, a browser tab or an app. All use the same frame, header, control and close button. A picture panel asks for the cells its content needs and keeps its shape when resized; cursors stay inside the panel. Drag to move, pull an edge to resize.
+- **Right sidebar (360 px).** The agent chat, Game controls, Many phones, Combined camera or Macros, one at a time. Closed by default. Opening a tool from another page switches to the canvas; the agent chat shares the place and closes when another panel opens.
+- **Activity.** One newest-first list for you, agents and scripts. Rows show time, actor, action, device and result, with one icon for each kind. Browser and desktop steps use plain words, such as "Click the button Save" or "Open example.com/path", with the full address on hover. Filters: All, You, Agents, Scripts. Held and paused rows say so.
 
 ## Control, takeover and pause
 
@@ -39,6 +39,7 @@ A parity test fails if an action is missing from a surface or differs in id, sch
 A tool opens where you already are and closes without leaving anything running.
 
 - **Game controls.** From a phone panel's menu or the command bar. Plays on the selected phone's main screen: profile per app, control placement on the picture, key, mouse and gamepad bindings, an input test, saved versions. Closing it stops the mapping.
+- **Macros.** A side panel from the left rail, command bar, shortcut, Many phones or setup. It switches to the canvas when opened from another page. The header says "Steps that run without AI." The list has two groups: For the selected panel's app, website, program or device (same kind, and a scope that covers it; a macro with no scope fits every device of that kind), and Other macros. A row has its device-kind icons, name, one quiet line (where it belongs, steps, and made by the agent when it is not the user's), and a quiet Run button with a play icon that takes the accent colour on hover and focus of the row. Filled colour belongs to the one main action of a view: Record in the list, Run in an opened macro. Search appears above 8 macros. Devices are chosen automatically when the selected panel fits or only one device fits; otherwise a small list asks, including Empty browser and saved sessions for browsers. Blanks are asked for in the same place; password-like names use a password field and nothing is stored. A run shows `Step 3 of 7: ...` with a thin progress bar and Stop, then Done or which step failed and why, with Open the step. Record, Use the last steps (the selected panel's device, steps can be unticked), and drafts with name, optional description, notes, Save and Discard. An opened macro has Back, click-to-rename name, Edit and a menu with Export and Delete (with a question); it shows plain-word steps (`macroStepInstruction` with the device kind, so browsers and programs say Click and page, and waits show seconds in the panel), blanks as small labelled chips, and device icons when it has several devices. Edit mode shows one-line plain-word rows with up and down arrow buttons and delete; the whole row is a button with `aria-expanded` that opens one step at a time with only its important fields (What and role for browsers and programs; name or text for phones), while description, resource id, class, position, retries and time limit sit under a closed More only where they exist for that device. Role is a list of common roles in plain words plus the one that is set. Schedules fit phones and browsers: phones as ticks as before (several phones can run it), and browsers with radio buttons for Empty browser and saved sessions only, never an open browser whose id goes away. A slot with one choice is preselected. Programs are left out of schedules because their ids change when the app reopens. Old schedules with a closed browser show "A browser that was closed" and cannot be switched on. Macros with several devices store a choice per slot in `devices`. Each saved schedule is one plain line such as "Daily at 09:00 on Pixel 7 Pro" with a switch and delete, and the form opens from "Add a schedule" and is closed otherwise. Import is in the panel menu. Command bar entries and macro shortcuts use the same device and blank planning: when both are clear they run with progress in the panel, otherwise the panel opens with the prompt for that macro. It uses `MacroWindowApi` for run, progress, recording and last steps.
 - **Many phones.** From the button on the canvas once there are two phones or screens, or the command bar. Tick screens, then run a macro on them or send your input to all of them. Linking is off until you switch it on, and off again when the tool closes.
 - **Rotate.** Under every phone screen. Picture only turns the video in the window, and touch, scrolling and game controls turn with it; the choice is kept per screen. Phone itself changes Android's rotation.
 - **Share.** A menu on every screen and camera panel: use as webcam (cameras), copy the address for OBS, add to the combined camera. The panel says when OBS shows it or it is the webcam.
@@ -48,12 +49,13 @@ A tool opens where you already are and closes without leaving anything running.
 
 A panel that takes linked or mapped input has a dashed border and a label.
 
-## Connect wizard
+## Connect dialog
 
-Connect opens one wizard with two tabs.
+Connect opens one dialog with a tab for each kind of device: Phone, Browser and This computer. Arrow keys, Home and End move between tabs, and the last tab is remembered.
 
-- **Wired.** Pick Pixel, Samsung, Xiaomi/HyperOS, OnePlus, Motorola or Generic for illustrated steps to enable Developer options and USB debugging. USB vendor ID suggests the brand before authorization. A live state list advances No device, Unauthorized, Offline, Ready, each with one next instruction. Non-Pixel phones on Windows see a driver hint.
-- **Wireless.** The PC shows a QR code for `WIFI:T:ADB;S:<name>;P:<pw>;;`, watches for `_adb-tls-pairing`, then pairs and connects. Pairing code is the fallback. For a USB-allowed phone, Switch this phone to Wi-Fi enables wireless debugging, connects and remembers it. Remembered phones reconnect on the same network. adb path, port and manual ip:port sit under Advanced.
+- **Phone.** Pick Pixel, Samsung, Xiaomi/HyperOS, OnePlus, Motorola or Generic for illustrated steps to enable Developer options and USB debugging. USB vendor ID suggests the brand before authorization. A live state list advances No device, Unauthorized, Offline, Ready, each with one next instruction. Non-Pixel phones on Windows see a driver hint. Wireless has a QR code for `WIFI:T:ADB;S:<name>;P:<pw>;;`, watches for `_adb-tls-pairing`, pairs and connects; the pairing code is the fallback. For a USB-allowed phone, Switch this phone to Wi-Fi enables wireless debugging, connects and remembers it. Remembered phones reconnect on the same network. adb path, port and manual ip:port sit under Advanced.
+- **Browser.** Turns browser control on or off (after a restart), shows the empty browser, saved sessions and the extension setup for the user's own browsers.
+- **This computer.** Turns desktop control on or off on Windows (after a restart) and lists the apps agents use right now.
 
 Errors use plain words and a next step.
 
@@ -69,13 +71,16 @@ Arrow keys move the selected panel on the canvas and move within tabs, filters, 
 
 ## Empty states
 
-- **No panels.** The canvas says to pick a screen on the left. A panel whose phone is gone or not ready says what to do.
+- **No panels.** The canvas says to pick a screen on the left, or offers Connect a device when none is connected. A panel whose phone is gone or not ready says what to do.
 - **No agent.** The chat names the reason and links to its settings.
 - **Camera off or failed.** The panel offers to start it and shows why the last try failed.
+- **Closed browser or app.** A browser panel says the browser closed; an app panel says the app is not open and offers to close the panel. An own-browser tab says it is seen in the user's browser.
 - **No game profile.** Create one for the app on the phone, or import one.
 - **No twin.** The step says which SDK image is missing; steps can still be added by hand.
-- **Many phones.** Nothing ticked disables Run and linking. No macros points to the Macros page.
+- **Many phones.** Nothing ticked disables Run and linking. No macros points to the Macros panel.
+- **Macros.** No macros says to press Record or use the last steps. An empty recording or empty last steps says what to do next. A run with no matching device says which device or program to open. A failed run names the step and reason and offers Open the step.
 - **Empty timeline filter.** Rows say what is missing, such as No script actions yet.
+- **Early feature off.** Connect explains the switch and restart; the feature's tools and panels are absent until it is on.
 
 ## Accessibility
 

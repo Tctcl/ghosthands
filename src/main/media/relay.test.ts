@@ -80,6 +80,39 @@ describe("MediaRelay", () => {
     expect(changes.at(-1)).toEqual([]);
   });
 
+  it("keeps the turn per source, sends it after config and broadcasts changes without dropping frames", () => {
+    const { relay, seen } = setup();
+    const camera = (event: { key: boolean; data: Uint8Array }) =>
+      relay.cameraEvent({ kind: "frame", serial: "A", pts: 1, ...event }, "front");
+    relay.cameraEvent({ kind: "turn", serial: "A", turn: 90 }, "front");
+    relay.cameraEvent({ kind: "config", serial: "A", codec: "avc1.42001f", width: 4, height: 2 }, "front");
+    camera({ key: true, data: bytes(SPS, PPS, IDR) });
+    camera({ key: false, data: bytes(DELTA) });
+
+    const first = seen(cameraSource("A", "front"));
+    expect(kinds(first.packets)).toEqual(["config", "turn", "key", "delta"]);
+    expect(first.packets[1]).toEqual({ kind: "turn", turn: 90 });
+
+    relay.cameraEvent({ kind: "turn", serial: "A", turn: 270 }, "front");
+    expect(kinds(first.packets)).toEqual(["config", "turn", "key", "delta", "turn"]);
+    expect(first.packets.at(-1)).toEqual({ kind: "turn", turn: 270 });
+
+    const late = seen(cameraSource("A", "front"));
+    expect(kinds(late.packets)).toEqual(["config", "turn", "key", "delta"]);
+
+    relay.cameraEvent({ kind: "turn", serial: "A", turn: 270 }, "front");
+    expect(kinds(first.packets)).toEqual(["config", "turn", "key", "delta", "turn"]);
+  });
+
+  it("sends the remembered turn after config to a viewer that was waiting before the stream started", () => {
+    const { relay, seen } = setup();
+    const waiting = seen(cameraSource("A", "front"));
+    relay.cameraEvent({ kind: "turn", serial: "A", turn: 90 }, "front");
+    relay.cameraEvent({ kind: "config", serial: "A", codec: "avc1.42001f", width: 4, height: 2 }, "front");
+    relay.cameraEvent({ kind: "frame", serial: "A", key: true, pts: 1, data: bytes(SPS, PPS, IDR) }, "front");
+    expect(kinds(waiting.packets)).toEqual(["config", "turn", "key"]);
+  });
+
   it("starts the combined source at its first key frame", () => {
     const { relay, seen } = setup();
     const { packets } = seen(COMBINED_SOURCE);

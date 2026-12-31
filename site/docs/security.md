@@ -66,9 +66,9 @@ Permissions are granted per agent, per device and per capability. The capabiliti
 
 - **view** covers `screenshot`, `screen_state`, `ui_tree`, `find_element`, `wait_for_element`, `list_packages` and
   `logcat`.
-- **control** covers input, launching apps, `install_apk` and `clear_app_data`: `tap`, `tap_element`, `long_press`,
-  `swipe`, `scroll`, `type_text`, `clear_text`, `key`, `launch_app`, `open_uri`, `open_settings`, `install_apk`,
-  `clear_app_data` and `run_macro`. Control includes view.
+- **control** covers input, launching apps, `install_apk` and `clear_app_data`: `tap`, `tap_element`, `phone_act`,
+  `long_press`, `swipe`, `scroll`, `type_text`, `clear_text`, `key`, `launch_app`, `open_uri`, `open_settings`,
+  `install_apk`, `clear_app_data` and `run_macro`. Control includes view.
 - **clipboard** covers `get_clipboard` and `set_clipboard` on the phone only. The PC clipboard is never read or
   changed.
 - **notifications** covers `list_notifications` and `wait_for_notification`. An agent with it can read every

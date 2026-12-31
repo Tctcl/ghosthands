@@ -1,11 +1,13 @@
 import { describeGameMoves } from "./game-play.js";
 import type {
   Macro,
+  MacroDeviceKind,
   MacroFailedStep,
   MacroKey,
   MacroKeyModifiers,
   MacroRunResult,
   MacroStep,
+  MacroTarget,
 } from "./macros.js";
 
 /** A request to pair with a phone over Wi-Fi and then connect to it. */
@@ -196,8 +198,14 @@ function percent(value: number): string {
   return `${Math.round(value * 100)}%`;
 }
 
-/** Plain-words instruction for one macro step, used in the printable rescue guide. */
-export function macroStepInstruction(step: MacroStep): string {
+function targetWord(target: MacroTarget): string {
+  return target.name ?? target.text ?? target.desc ?? target.resourceId ?? target.role ?? target.className ?? "element";
+}
+
+/** Plain-words instruction for one macro step, used in the panel and the printable rescue guide. */
+export function macroStepInstruction(step: MacroStep, deviceKind: MacroDeviceKind = "phone"): string {
+  const phone = deviceKind === "phone";
+  const place = deviceKind === "desktop" ? "program" : "page";
   switch (step.kind) {
     case "key":
       return `Press ${keyStepLabel(step.key, step.modifiers)}.`;
@@ -206,36 +214,73 @@ export function macroStepInstruction(step: MacroStep): string {
     case "voice":
       return `Say out loud: "${step.text}"`;
     case "checkpoint":
-      return `Check: the phone shows or says "${step.text}".`;
+      return phone
+        ? `Check: the phone shows or says "${step.text}".`
+        : `Check: the ${place} shows "${step.text}".`;
     case "wait":
       return `Wait ${step.ms} ms.`;
     case "launch_app":
       return `Open the app ${step.package}.`;
     case "tap":
-      return step.target === undefined
-        ? `Tap the screen at ${percent(step.position.x)} from the left and ${percent(step.position.y)} from the top.`
-        : `Tap "${step.target.text ?? step.target.desc ?? step.target.resourceId ?? step.target.className ?? "element"}".`;
+      if (step.target !== undefined) return `${phone ? "Tap" : "Click"} "${targetWord(step.target)}".`;
+      if (phone) {
+        return step.position === undefined
+          ? "Tap the screen."
+          : `Tap the screen at ${percent(step.position.x)} from the left and ${percent(step.position.y)} from the top.`;
+      }
+      return step.position === undefined
+        ? `Click the ${place}.`
+        : `Click the ${place} at ${percent(step.position.x)} from the left and ${percent(step.position.y)} from the top.`;
     case "swipe":
       return `Swipe from ${percent(step.from.x)}, ${percent(step.from.y)} to ${percent(step.to.x)}, ${percent(step.to.y)}.`;
     case "wait_for_element": {
-      const target = step.target.text ?? step.target.desc ?? step.target.resourceId ?? step.target.className ?? "element";
+      const target = targetWord(step.target);
       return `Wait for "${target}" to appear.`;
     }
     case "assert": {
-      if (step.text !== undefined) return `Check that the phone shows "${step.text}".`;
+      if (step.text !== undefined) {
+        return phone
+          ? `Check that the phone shows "${step.text}".`
+          : `Check that the ${place} shows "${step.text}".`;
+      }
       if (step.target !== undefined) {
-        const target = step.target.text ?? step.target.desc ?? step.target.resourceId ?? step.target.className ?? "element";
-        return `Check that "${target}" is on screen.`;
+        const target = targetWord(step.target);
+        return phone ? `Check that "${target}" is on screen.` : `Check that "${target}" is on the ${place}.`;
       }
       return "Check the screen.";
     }
     case "game":
       return `Use the game controls: ${describeGameMoves(step.moves)}.`;
+    case "fill":
+      return `Write "${step.text}" into "${targetWord(step.target)}".`;
+    case "select":
+      return `Choose "${step.option}" in "${targetWord(step.target)}".`;
+    case "press":
+      return `Press ${step.key}.`;
+    case "scroll":
+      return `Scroll ${step.direction}.`;
+    case "open":
+      return `Open ${step.what}.`;
+    case "helper":
+      return `Use the helper: ${step.do}.`;
+    case "goal":
+      return `Reach: ${step.goal}.`;
+    case "go_to":
+      return `Go to ${step.place}.`;
+    case "photo":
+      return step.lens === undefined ? "Take a photo." : `Take a photo with the ${step.lens} lens.`;
+    case "macro":
+      return `Run the macro ${step.macro}.`;
   }
 }
 
-function numberedSteps(macro: Pick<Macro, "steps">): string[] {
-  return macro.steps.map((step, index) => `${index + 1}. ${macroStepInstruction(step)}`);
+/** Every step in words, numbered, and with its device when there is more than one. */
+export function numberedSteps(macro: Pick<Macro, "steps"> & Partial<Pick<Macro, "devices">>): string[] {
+  const devices = macro.devices ?? [];
+  return macro.steps.map((step, index) => {
+    const slot = step.on === undefined ? devices[0] : devices.find(({ id }) => id === step.on);
+    return `${index + 1}. ${devices.length > 1 && slot !== undefined ? `${slot.id}: ` : ""}${macroStepInstruction(step, slot?.kind)}`;
+  });
 }
 
 /** Markdown instructions a user can print and follow on a phone with a dead screen. */

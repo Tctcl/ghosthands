@@ -79,9 +79,10 @@ tools and the setup.
 - Script API: a local HTTP API next to MCP on `127.0.0.1` for scripts, with the same token, permissions, cursors,
   pause and action log. TypeScript and Python SDKs live in `packages/` and are not published yet. The TypeScript
   package includes `ghosthands-run`, a test runner for saved macros and SDK test files that writes JUnit XML for CI.
-- Macros: record, edit and replay steps, with MCP tools and script API endpoints for agents and scripts, including
-  retries, step timeouts, `wait_for_element` and `assert` steps, JSON export and import, and daily or interval
-  schedules on chosen devices while the app is open.
+- Macros: record, edit and run steps on phones, browsers and programs from the **Macros** side panel, also over several
+  devices in one macro, with JSON export and import and daily or interval schedules while the app is open. MCP tools
+  and script API endpoints serve agents and scripts. See [Macros](../macros/). Browsers were tried by hand in the real
+  app on 2026-12-30; programs and phones with the new macros have not been tried by hand yet.
 - The canvas: screens, extra screens and cameras of several phones side by side, saved as rooms. The camera core (live
   preview, audio-only mode, device names, sample rate, channel and buffer options, Linux virtual camera,
   VB-Cable/PipeWire audio) is built, not yet tested on hardware. The Windows virtual camera works in OBS on Windows 11;

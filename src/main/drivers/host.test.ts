@@ -115,6 +115,39 @@ describe("DriverHost", () => {
     expect(outcomes(await host.act(ANNA, TAB, stateId, Array.from({ length: 21 }, () => ENTER)))).toEqual(["refused"]);
   });
 
+  it("reads the scope without observing, with the same view permission for target and scope", async () => {
+    const asks: string[] = [];
+    const { host, driver, device } = setup({
+      permission: async ({ capability, scope }) => {
+        asks.push(`${capability} ${scope ?? "-"}`);
+        return scope !== "other.example";
+      },
+    });
+    const open = driver.open.bind(driver);
+    driver.open = async (target, how) =>
+      Object.assign(await open(target, how), {
+        observe: async () => {
+          throw new Error("scope must not observe");
+        },
+      });
+    device.site = "shop.example";
+    expect(await host.scope(ANNA, TAB)).toEqual({ ok: true, scope: "shop.example" });
+    expect(asks).toEqual(["view -", "view shop.example"]);
+    device.site = "other.example";
+    expect(await host.scope(ANNA, TAB)).toMatchObject({ ok: false, outcome: "refused", reason: "permission" });
+    expect(device.received).toEqual([]);
+  });
+
+  it("hands the page address and link addresses to the agent unchanged", async () => {
+    const { look, device } = setup();
+    device.pageAddress = "https://example.com/list?q=tea";
+    device.items = [{ ...device.item("link", "Item"), address: "https://example.com/item?token=abc" }];
+    const seen = await look();
+    expect(seen.address).toBe("https://example.com/list?q=tea");
+    expect(seen.elements).toMatchObject([{ role: "link", name: "Item", address: "https://example.com/item?token=abc" }]);
+    expect(seen.elements[0]?.address).toBe("https://example.com/item?token=abc");
+  });
+
   it("compares with an earlier state only when it belongs to the agent", async () => {
     const { host, look, device } = setup();
     const { stateId } = await look();
@@ -273,6 +306,43 @@ describe("DriverHost", () => {
       now = 1_000;
       expect(outcomes(await host.act(BEN, TAB, ben.stateId, [ENTER]))).toEqual(["done"]);
     });
+  });
+
+  it("marks declined answers and permissions with a real field", async () => {
+    const denied = vi.fn<HostRules["confirm"]>(async () => false);
+    const skipped = vi.fn<HostRules["confirm"]>(async () => "skipped");
+    for (const confirm of [denied, skipped]) {
+      const { host, look } = setup({ risk: () => "buys something", confirm });
+      const { stateId } = await look();
+      const result = await host.act(ANNA, TAB, stateId, [ENTER]);
+      expect(result.steps[0]?.outcome).toBe("refused");
+      expect(result.stopped).toMatchObject({ reason: "permission", declined: true });
+    }
+    const { host } = setup({ permission: async () => false });
+    expect(await host.observe(ANNA, TAB)).toMatchObject({ ok: false, outcome: "refused", declined: true });
+  });
+
+  it("lets a macro holder's lease go on handBack", async () => {
+    const { host, look } = setup();
+    const MACRO = { id: "user-macro", name: "you" };
+    await host.takeOver(TAB, MACRO.id);
+    const seen = await look(MACRO);
+    expect(outcomes(await host.act(MACRO, TAB, seen.stateId, [ENTER]))).toEqual(["done"]);
+    host.handBack(TAB);
+    const ben = await look(BEN);
+    expect(outcomes(await host.act(BEN, TAB, ben.stateId, [ENTER]))).toEqual(["done"]);
+  });
+
+  it("aborts observe and act when the caller's signal is aborted", async () => {
+    const { host, look, device } = setup();
+    const aborted = new AbortController();
+    aborted.abort();
+    expect(await host.observe(ANNA, TAB, {}, aborted.signal)).toMatchObject({ ok: false, outcome: "held" });
+    const { stateId } = await look();
+    const before = device.received.length;
+    const result = await host.act(ANNA, TAB, stateId, [ENTER], aborted.signal);
+    expect(result.steps[0]?.outcome).toBe("held");
+    expect(device.received.length).toBe(before);
   });
 
   describe("the pool", () => {

@@ -20,8 +20,7 @@ export function usagePageForView(view: AppView): UsagePage {
       return "device";
     case "audio":
       return "audio";
-    case "macros":
-      return "macros";
+    case "flows":
     case "settings":
       return "settings";
     case "setup":
@@ -29,9 +28,8 @@ export function usagePageForView(view: AppView): UsagePage {
   }
 }
 
-/** A feature only where its own page or panel is the view: macros, rescue tools and the agents settings. */
+/** A feature only where its own page or panel is the view: rescue tools and the agents settings. */
 export function usageFeatureForView(view: AppView): UsageFeature | undefined {
-  if (view.kind === "macros") return "macros";
   if (view.kind === "rescue" || (view.kind === "workspace" && view.section === "rescue")) return "rescue";
   if (view.kind === "settings" && view.section === "agents") return "agents";
   return undefined;

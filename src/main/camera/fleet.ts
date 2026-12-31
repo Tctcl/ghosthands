@@ -4,8 +4,10 @@ import type {
   CameraModeEvent,
   CameraModeInfo,
   CameraModeState,
+  CameraPhotoOutcome,
   CameraSettings,
 } from "../../shared/camera.js";
+import type { Lens, PhotoRequest, ProChange, ProSettings } from "../../shared/pro-camera.js";
 import type { DualCameraEvent } from "../../shared/dual-camera.js";
 import type { AudioFormat, AudioFrame, AudioSinkBackend, CameraFrame, VideoFormat, VirtualCameraBackend } from "./backend.js";
 import { DualCameraManager, type DualCameraManagerDeps } from "./dual-manager.js";
@@ -98,6 +100,30 @@ export class CameraFleet {
 
   listCameras(serial: string): Promise<CameraListResult> {
     return this.manager(serial).listCameras(serial);
+  }
+
+  lenses(serial: string): Promise<readonly Lens[]> {
+    return this.manager(serial).lenses(serial);
+  }
+
+  retainLenses(serials: readonly string[]): void {
+    this.deps.proLenses?.retain(serials);
+  }
+
+  change(serial: string, change: ProChange): Promise<ProSettings> {
+    return this.manager(serial).change(serial, change);
+  }
+
+  photo(serial: string, request: PhotoRequest, previewMaxSide?: number): Promise<CameraPhotoOutcome> {
+    return this.manager(serial).photo(serial, request, previewMaxSide);
+  }
+
+  recordStart(serial: string): Promise<{ readonly folder?: string | undefined }> {
+    return this.manager(serial).recordStart(serial);
+  }
+
+  recordStop(serial: string): Promise<{ readonly files: readonly string[] }> {
+    return this.manager(serial).recordStop(serial);
   }
 
   start(settings: CameraSettings, startedBy?: string, options?: CameraRunOptions): Promise<void> {

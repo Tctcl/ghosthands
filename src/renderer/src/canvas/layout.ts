@@ -1,3 +1,4 @@
+import { surfaceFor } from "../surfaces";
 import type { ScreenRef } from "./screens";
 
 /** Grid size in cells for one room canvas. */
@@ -59,21 +60,19 @@ export function clampGrid(grid: GridSize): GridSize {
   };
 }
 
-/** The size a new panel asks for before it is fitted to the grid. Phone screens get a taller area. */
+/** The size a new panel asks for before it is fitted to the grid. */
 export function preferredPanelSize(screen: ScreenRef): { readonly w: number; readonly h: number } {
-  switch (screen.kind) {
-    case "display":
-      return { w: 1, h: 2 };
-    case "virtual":
-      return { w: 2, h: 1 };
-    case "front-cam":
-    case "back-cam":
-    case "dual-front-cam":
-    case "dual-back-cam":
-      return { w: 1, h: 2 };
-    case "switch":
-      return { w: 2, h: 2 };
-  }
+  return surfaceFor(screen)?.size(screen) ?? { w: 2, h: 2 };
+}
+
+/** How much of a panel's picture area is filled by the picture itself, from 0 to 1. */
+export function panelFillRatio(
+  screen: ScreenRef,
+  rect: CellRect,
+  grid: GridSize,
+  options?: LayoutOptions,
+): number {
+  return fillRatio(rect, panelVisual(screen, grid, resolveMetrics(options)).metrics);
 }
 
 export function rectsOverlap(a: CellRect, b: CellRect): boolean {
@@ -96,28 +95,6 @@ export function clampRect(rect: CellRect, grid: GridSize): CellRect {
   };
 }
 
-function fitSize(size: { readonly w: number; readonly h: number }, grid: GridSize): { readonly w: number; readonly h: number } {
-  return {
-    w: clamp(toInt(size.w, 1), 1, grid.cols),
-    h: clamp(toInt(size.h, 1), 1, grid.rows),
-  };
-}
-
-function findFreeSpot(
-  grid: GridSize,
-  occupied: readonly CellRect[],
-  size: { readonly w: number; readonly h: number },
-): CellRect | undefined {
-  const fitted = fitSize(size, grid);
-  for (let y = 0; y + fitted.h <= grid.rows; y++) {
-    for (let x = 0; x + fitted.w <= grid.cols; x++) {
-      const candidate: CellRect = { x, y, w: fitted.w, h: fitted.h };
-      if (occupied.every((rect) => !rectsOverlap(candidate, rect))) return candidate;
-    }
-  }
-  return undefined;
-}
-
 function nearestFreeRect(grid: GridSize, occupied: readonly CellRect[], wanted: CellRect): CellRect | undefined {
   const fitted = clampRect(wanted, grid);
   let best: { readonly rect: CellRect; readonly distance: number } | undefined;
@@ -138,82 +115,364 @@ function nearestFreeRect(grid: GridSize, occupied: readonly CellRect[], wanted: 
   return best?.rect;
 }
 
-function shrinkRect(rect: CellRect): CellRect {
-  if (rect.w >= rect.h && rect.w > 1) return { ...rect, w: rect.w - 1 };
-  if (rect.h > 1) return { ...rect, h: rect.h - 1 };
-  if (rect.w > 1) return { ...rect, w: rect.w - 1 };
-  return rect;
+interface ArrangementItem {
+  readonly id: string;
+  readonly screen: ScreenRef;
+  readonly previous: CellRect;
 }
 
-function shrinkSize(size: { readonly w: number; readonly h: number }): { readonly w: number; readonly h: number } | undefined {
-  if (size.w <= 1 && size.h <= 1) return undefined;
-  if (size.w >= size.h && size.w > 1) return { w: size.w - 1, h: size.h };
-  if (size.h > 1) return { w: size.w, h: size.h - 1 };
-  return { w: size.w - 1, h: size.h };
+interface PanelVisual {
+  readonly metrics: PanelPixelMetrics;
+  readonly preferred: { readonly w: number; readonly h: number };
+  readonly preferredArea: number;
 }
 
-interface Placement {
-  readonly panels: CanvasPanel[];
-  readonly placed: CanvasPanel;
+interface SizeChoice {
+  readonly w: number;
+  readonly h: number;
+  readonly fill: number;
+  readonly pictureArea: number;
+}
+
+interface SearchState {
+  readonly rects: readonly CellRect[];
+  readonly lastKey: number;
+  readonly movement: number;
+  readonly minFill: number;
+  readonly fillSum: number;
+  readonly filled: number;
+}
+
+interface ArrangementResult {
+  readonly rects: ReadonlyMap<string, CellRect>;
+  readonly score: number;
+}
+
+interface FixedItem {
+  readonly screen: ScreenRef;
+  readonly rect: CellRect;
+}
+
+/** Narrower than this, a panel's title and buttons don't fit. */
+const READABLE_WIDTH = 240;
+
+/** On a fine grid a panel asks for more cells in the same shape, as long as the grid has them. */
+function readableSize(preferred: PanelVisual["preferred"], cellWidth: number, gapX: number, grid: GridSize): PanelVisual["preferred"] {
+  let factor = 1;
+  while (
+    preferred.w * factor * (cellWidth + gapX) - gapX < READABLE_WIDTH &&
+    preferred.w * (factor + 1) <= grid.cols &&
+    preferred.h * (factor + 1) <= grid.rows
+  ) {
+    factor += 1;
+  }
+  return { w: preferred.w * factor, h: preferred.h * factor };
+}
+
+function panelVisual(screen: ScreenRef, grid: GridSize, canvas: CanvasMetrics, readable = false): PanelVisual {
+  const cell = gridCellSize(canvas.area, grid, canvas.gapX, canvas.gapY);
+  const surface = surfaceFor(screen);
+  const chromeHeight = surface?.chromeHeight?.(screen) ?? 42;
+  const base: PanelPixelMetrics = {
+    ...cell,
+    gapX: canvas.gapX,
+    gapY: canvas.gapY,
+    chromeHeight,
+    aspect: 1,
+  };
+  const wanted = preferredPanelSize(screen);
+  const preferred = readable ? readableSize(wanted, cell.cellWidth, canvas.gapX, grid) : wanted;
+  const explicit = surface?.contentAspect?.(screen) ?? surface?.pictureAspect?.(screen);
+  const fallback = panelContentAspect(clampRect({ x: 0, y: 0, ...wanted }, grid), base);
+  const aspect = explicit !== undefined && explicit > 0 ? explicit : fallback > 0 ? fallback : 1;
+  const metrics: PanelPixelMetrics = { ...base, aspect };
+  return {
+    metrics,
+    preferred,
+    preferredArea: Math.max(1, contentPixels(clampRect({ x: 0, y: 0, ...preferred }, grid), base).width * contentPixels(clampRect({ x: 0, y: 0, ...preferred }, grid), base).height),
+  };
+}
+
+function contentPixels(rect: CellRect, metrics: PanelPixelMetrics): { readonly width: number; readonly height: number } {
+  return {
+    width: rect.w * metrics.cellWidth + Math.max(0, rect.w - 1) * metrics.gapX,
+    height: Math.max(1, rect.h * metrics.cellHeight + Math.max(0, rect.h - 1) * metrics.gapY - metrics.chromeHeight),
+  };
+}
+
+function fillRatio(rect: CellRect, metrics: PanelPixelMetrics): number {
+  const ratio = panelContentAspect(rect, metrics);
+  if (!Number.isFinite(ratio) || ratio <= 0 || metrics.aspect <= 0) return 0;
+  return Math.min(ratio / metrics.aspect, metrics.aspect / ratio);
+}
+
+function pictureArea(rect: CellRect, metrics: PanelPixelMetrics): number {
+  const size = contentPixels(rect, metrics);
+  return size.width * size.height * fillRatio(rect, metrics);
+}
+
+function sizeChoices(visual: PanelVisual, grid: GridSize, limit = 8, allowShrink = false): readonly SizeChoice[] {
+  const choices: SizeChoice[] = [];
+  for (let w = 1; w <= grid.cols; w++) {
+    for (let h = 1; h <= grid.rows; h++) {
+      if (!allowShrink && (w < visual.preferred.w || h < visual.preferred.h)) continue;
+      const rect: CellRect = { x: 0, y: 0, w, h };
+      const fill = fillRatio(rect, visual.metrics);
+      if (fill <= 0) continue;
+      const area = pictureArea(rect, visual.metrics);
+      choices.push({ w, h, fill, pictureArea: area });
+    }
+  }
+  choices.sort((a, b) => {
+    const scoreA = a.fill * 100 + Math.min(1, a.pictureArea / visual.preferredArea) * 40;
+    const scoreB = b.fill * 100 + Math.min(1, b.pictureArea / visual.preferredArea) * 40;
+    if (scoreB !== scoreA) return scoreB - scoreA;
+    if (b.pictureArea !== a.pictureArea) return b.pictureArea - a.pictureArea;
+    return b.w * b.h - a.w * a.h;
+  });
+  const top = choices.slice(0, limit);
+  const preferred = choices.find((choice) => choice.w === visual.preferred.w && choice.h === visual.preferred.h);
+  if (preferred !== undefined && !top.includes(preferred)) {
+    if (top.length >= limit) top[top.length - 1] = preferred;
+    else top.push(preferred);
+  }
+  return top;
+}
+
+function overlapsAny(rect: CellRect, occupied: readonly CellRect[]): boolean {
+  return occupied.some((other) => rectsOverlap(rect, other));
+}
+
+function orderKey(grid: GridSize, x: number, y: number): number {
+  return y * grid.cols + x;
+}
+
+function movementOf(previous: CellRect, next: CellRect): number {
+  return Math.abs(next.x - previous.x) + Math.abs(next.y - previous.y) + 0.5 * (Math.abs(next.w - previous.w) + Math.abs(next.h - previous.h));
+}
+
+function canPackPreferred(
+  grid: GridSize,
+  items: readonly ArrangementItem[],
+  fixed: readonly CellRect[],
+): boolean {
+  const placed: CellRect[] = [];
+  const visit = (index: number, lastKey: number): boolean => {
+    if (index === items.length) return true;
+    const item = items[index];
+    if (item === undefined) return true;
+    const size = preferredPanelSize(item.screen);
+    if (size.w > grid.cols || size.h > grid.rows) return false;
+    for (let y = 0; y + size.h <= grid.rows; y++) {
+      for (let x = 0; x + size.w <= grid.cols; x++) {
+        const key = orderKey(grid, x, y);
+        if (key < lastKey) continue;
+        const rect: CellRect = { x, y, w: size.w, h: size.h };
+        if (overlapsAny(rect, fixed) || overlapsAny(rect, placed)) continue;
+        placed.push(rect);
+        if (visit(index + 1, key)) return true;
+        placed.pop();
+      }
+    }
+    return false;
+  };
+  return visit(0, -1);
+}
+
+function scoreState(state: SearchState, totalArea: number): number {
+  const filledFraction = totalArea > 0 ? state.filled / totalArea : 0;
+  return state.minFill * 1_000_000 + state.fillSum * 100_000 + filledFraction * 1_000 - state.movement * 0.01;
+}
+
+function scoreComplete(state: SearchState, under: number, totalArea: number): number {
+  return scoreState(state, totalArea) - under * 1_000_000_000;
+}
+
+function packOnGrid(
+  grid: GridSize,
+  items: readonly ArrangementItem[],
+  fixedPanels: readonly FixedItem[],
+  canvas: CanvasMetrics,
+  beamWidth: number,
+  sizeLimit: number,
+  allowShrink = false,
+  readable = false,
+): ArrangementResult | undefined {
+  if (items.length === 0) return undefined;
+  const fixed = fixedPanels.map((panel) => panel.rect);
+  const visuals = items.map((item) => panelVisual(item.screen, grid, canvas, readable));
+  const choices = visuals.map((visual) => sizeChoices(visual, grid, sizeLimit, allowShrink));
+  const fixedVisuals = fixedPanels.map((panel) => panelVisual(panel.screen, grid, canvas));
+  const fixedFills = fixedPanels.map((panel, index) => {
+    const visual = fixedVisuals[index];
+    return visual === undefined ? 0 : fillRatio(panel.rect, visual.metrics);
+  });
+  const fixedFilled = fixedPanels.reduce((sum, panel, index) => {
+    const visual = fixedVisuals[index];
+    return sum + (visual === undefined ? 0 : pictureArea(panel.rect, visual.metrics));
+  }, 0);
+  const totalArea = Math.max(1, canvas.area.width * canvas.area.height);
+  let states: SearchState[] = [
+    {
+      rects: [],
+      lastKey: -1,
+      movement: 0,
+      minFill: fixedFills.length === 0 ? 1 : Math.min(1, ...fixedFills),
+      fillSum: fixedFills.reduce((sum, fill) => sum + fill, 0),
+      filled: fixedFilled,
+    },
+  ];
+
+  for (let index = 0; index < items.length; index++) {
+    const item = items[index];
+    const visual = visuals[index];
+    const sizes = choices[index];
+    if (item === undefined || visual === undefined || sizes === undefined) return undefined;
+    const next: SearchState[] = [];
+    for (const state of states) {
+      for (const choice of sizes) {
+        const positions: { readonly rect: CellRect; readonly key: number; readonly move: number }[] = [];
+        for (let y = 0; y + choice.h <= grid.rows; y++) {
+          for (let x = 0; x + choice.w <= grid.cols; x++) {
+            const key = orderKey(grid, x, y);
+            if (key < state.lastKey) continue;
+            const rect: CellRect = { x, y, w: choice.w, h: choice.h };
+            if (overlapsAny(rect, fixed) || overlapsAny(rect, state.rects)) continue;
+            positions.push({ rect, key, move: movementOf(item.previous, rect) });
+          }
+        }
+        positions.sort((a, b) => a.move - b.move || a.key - b.key);
+        for (const position of positions.slice(0, 10)) {
+          next.push({
+            rects: [...state.rects, position.rect],
+            lastKey: position.key,
+            movement: state.movement + position.move,
+            minFill: Math.min(state.minFill, choice.fill),
+            fillSum: state.fillSum + choice.fill,
+            filled: state.filled + choice.pictureArea,
+          });
+        }
+      }
+    }
+    if (next.length === 0) return undefined;
+    next.sort((a, b) => scoreState(b, totalArea) - scoreState(a, totalArea));
+    states = next.slice(0, beamWidth);
+  }
+
+  let best: { readonly score: number; readonly state: SearchState } | undefined;
+  for (const state of states) {
+    let under = 0;
+    for (const fill of fixedFills) under += Math.max(0, 0.6 - fill);
+    for (let index = 0; index < items.length; index++) {
+      const visual = visuals[index];
+      const rect = state.rects[index];
+      if (visual === undefined || rect === undefined) continue;
+      under += Math.max(0, 0.6 - fillRatio(rect, visual.metrics));
+    }
+    const score = scoreComplete(state, under, totalArea);
+    if (best === undefined || score > best.score) best = { score, state };
+  }
+  if (best === undefined) return undefined;
+  const rects = new Map<string, CellRect>();
+  for (let index = 0; index < items.length; index++) {
+    const item = items[index];
+    const rect = best.state.rects[index];
+    if (item !== undefined && rect !== undefined) rects.set(item.id, rect);
+  }
+  if (rects.size !== items.length) return undefined;
+  return { rects, score: best.score };
 }
 
 /**
- * Places one panel without disturbing pinned panels. Free cells come first; if the
- * preferred size does not fit, auto-placed panels shrink (largest first), and only
- * then does the new panel ask for a smaller size. shrinkPinned also lets pinned panels shrink.
+ * Lays every auto-placed panel out together around the panels the user placed by hand. It picks the arrangement
+ * with the most panel area filled by the picture, weighing all panels, keeps their order and keeps movement small.
+ * When the grid has too few cells for the preferred shapes, it uses a finer grid instead of squashing panels.
  */
-function autoPlaceInto(
-  initial: readonly CanvasPanel[],
-  grid: GridSize,
-  panel: CanvasPanel,
-  preferred: { readonly w: number; readonly h: number },
-  shrinkPinned = false,
-): Placement | undefined {
-  const panels = [...initial];
-  const occupied = (): CellRect[] => panels.map((item) => item.rect);
-  const desired = fitSize(preferred, grid);
+export function arrangeAutoPanels(layout: RoomLayout, options?: LayoutOptions): RoomLayout {
+  const canvas = resolveMetrics(options);
+  const fixedPanels = layout.panels.filter((panel) => panel.pinned);
+  const autoPanels = layout.panels.filter((panel) => !panel.pinned);
+  if (autoPanels.length === 0) return layout;
+  const fixedRaw = fixedPanels.map((panel) => panel.rect);
+  const fixedItems: FixedItem[] = fixedPanels.map((panel) => ({ screen: panel.screen, rect: panel.rect }));
+  const items: ArrangementItem[] = autoPanels.map((panel) => ({
+    id: panel.id,
+    screen: panel.screen,
+    previous: panel.rect,
+  }));
+  const baseGrid = layout.grid;
+  const preferredTotal = autoPanels.reduce((sum, panel) => {
+    const size = preferredPanelSize(panel.screen);
+    return sum + size.w * size.h;
+  }, 0);
+  const baseCells = baseGrid.cols * baseGrid.rows;
+  const fixedRight = fixedPanels.reduce((max, panel) => Math.max(max, panel.rect.x + panel.rect.w), 0);
+  const fixedBottom = fixedPanels.reduce((max, panel) => Math.max(max, panel.rect.y + panel.rect.h), 0);
 
-  let spot = findFreeSpot(grid, occupied(), desired);
-  if (spot === undefined) {
-    for (;;) {
-      let largestIndex = -1;
-      let largestArea = 1;
-      for (let index = 0; index < panels.length; index++) {
-        const candidate = panels[index];
-        if (candidate === undefined || (candidate.pinned && !shrinkPinned)) continue;
-        const area = candidate.rect.w * candidate.rect.h;
-        if (area > largestArea) {
-          largestArea = area;
-          largestIndex = index;
+  let best: { readonly grid: GridSize; readonly result: ArrangementResult; readonly score: number } | undefined;
+  const consider = (grid: GridSize, allowShrink = false): void => {
+    const result =
+      (allowShrink ? undefined : packOnGrid(grid, items, fixedItems, canvas, 24, 8, false, true)) ??
+      packOnGrid(grid, items, fixedItems, canvas, 24, 8, allowShrink);
+    if (result === undefined) return;
+    const extra = Math.abs(grid.cols - baseGrid.cols) + Math.abs(grid.rows - baseGrid.rows);
+    const score = result.score - extra * 0.001;
+    if (best === undefined || score > best.score) {
+      best = { grid, result, score };
+    }
+  };
+
+  if (canPackPreferred(baseGrid, items, fixedRaw)) {
+    consider(baseGrid);
+  }
+  if (best === undefined) {
+    const maxCells = Math.min(
+      MAX_GRID * MAX_GRID,
+      Math.max(baseCells * 2, preferredTotal * 2),
+    );
+    const candidates: GridSize[] = [];
+    for (let cols = 1; cols <= MAX_GRID; cols++) {
+      for (let rows = 1; rows <= MAX_GRID; rows++) {
+        if (cols < fixedRight || rows < fixedBottom) continue;
+        if (cols * rows < baseCells || cols * rows > maxCells) continue;
+        if (cols === baseGrid.cols && rows === baseGrid.rows) continue;
+        const grid = { cols, rows };
+        if (canPackPreferred(grid, items, fixedRaw)) candidates.push(grid);
+      }
+    }
+    candidates.sort((a, b) => a.cols * a.rows - b.cols * b.rows || Math.abs(a.cols - baseGrid.cols) + Math.abs(a.rows - baseGrid.rows) - (Math.abs(b.cols - baseGrid.cols) + Math.abs(b.rows - baseGrid.rows)));
+    for (const grid of candidates) consider(grid);
+    if (best === undefined) {
+      for (let cols = 1; cols <= MAX_GRID; cols++) {
+        for (let rows = 1; rows <= MAX_GRID; rows++) {
+          if (cols < fixedRight || rows < fixedBottom) continue;
+          if (cols === baseGrid.cols && rows === baseGrid.rows) continue;
+          if (cols * rows < baseCells) continue;
+          consider({ cols, rows });
         }
       }
-      const largest = panels[largestIndex];
-      if (largest === undefined) break;
-      const nextRect = shrinkRect(largest.rect);
-      if (nextRect.w === largest.rect.w && nextRect.h === largest.rect.h) break;
-      panels[largestIndex] = { ...largest, rect: nextRect };
-      spot = findFreeSpot(grid, occupied(), desired);
-      if (spot !== undefined) break;
     }
+    if (best === undefined) consider(baseGrid, true);
+    if (best === undefined) consider(baseGrid);
   }
+  if (best === undefined) return layout;
 
-  if (spot !== undefined) {
-    const placed: CanvasPanel = { ...panel, rect: spot, pinned: false };
-    return { panels: [...panels, placed], placed };
-  }
-
-  let size = desired;
-  for (;;) {
-    const next = shrinkSize(size);
-    if (next === undefined) break;
-    size = next;
-    const found = findFreeSpot(grid, occupied(), size);
-    if (found !== undefined) {
-      const placed: CanvasPanel = { ...panel, rect: found, pinned: false };
-      return { panels: [...panels, placed], placed };
-    }
-  }
-  return undefined;
+  let changed = best.grid.cols !== layout.grid.cols || best.grid.rows !== layout.grid.rows;
+  const arranged = best.result;
+  const panels = layout.panels.map((panel) => {
+    if (panel.pinned) return panel;
+    const rect = arranged.rects.get(panel.id);
+    if (rect === undefined) return panel;
+    if (rect.x === panel.rect.x && rect.y === panel.rect.y && rect.w === panel.rect.w && rect.h === panel.rect.h) return panel;
+    changed = true;
+    return { ...panel, rect, pinned: false };
+  });
+  if (!changed) return layout;
+  return {
+    grid: best.grid,
+    panels,
+    ...(layout.selectedId === undefined ? {} : { selectedId: layout.selectedId }),
+  };
 }
 
 function findPanel(layout: RoomLayout, panelId: string): CanvasPanel | undefined {
@@ -234,7 +493,7 @@ function nextPanelId(layout: RoomLayout): string {
 }
 
 /** Adds a panel for a screen, or selects the existing panel that already shows it. */
-export function addPanel(layout: RoomLayout, screen: ScreenRef, id?: string): RoomLayout {
+export function addPanel(layout: RoomLayout, screen: ScreenRef, id?: string, options?: LayoutOptions): RoomLayout {
   const existing = layout.panels.find((panel) => panel.screen.id === screen.id);
   if (existing !== undefined) return selectPanel(layout, existing.id);
   let panelId = id ?? nextPanelId(layout);
@@ -243,30 +502,27 @@ export function addPanel(layout: RoomLayout, screen: ScreenRef, id?: string): Ro
   const template: CanvasPanel = {
     id: panelId,
     screen,
-    rect: { x: 0, y: 0, w: clamp(preferred.w, 1, layout.grid.cols), h: clamp(preferred.h, 1, layout.grid.rows) },
+    rect: { x: 0, y: 0, w: Math.max(1, preferred.w), h: Math.max(1, preferred.h) },
     pinned: false,
   };
   // A new screen always gets a panel, even on a full canvas: an agent must never act on a phone nobody can see.
-  let grid = layout.grid;
-  let result =
-    autoPlaceInto(layout.panels, grid, template, preferred) ?? autoPlaceInto(layout.panels, grid, template, preferred, true);
-  while (result === undefined && (grid.cols < MAX_GRID || grid.rows < MAX_GRID)) {
-    grid = grid.cols < MAX_GRID ? { ...grid, cols: grid.cols + 1 } : { ...grid, rows: grid.rows + 1 };
-    result = autoPlaceInto(layout.panels, grid, template, preferred);
-  }
-  if (result === undefined) return layout;
-  return { grid, panels: result.panels, selectedId: result.placed.id };
+  const arranged = arrangeAutoPanels({ ...layout, panels: [...layout.panels, template] }, options);
+  if (!arranged.panels.some((panel) => panel.id === panelId)) return layout;
+  return { ...arranged, selectedId: panelId };
 }
 
-export function removePanel(layout: RoomLayout, panelId: string): RoomLayout {
+export function removePanel(layout: RoomLayout, panelId: string, options?: LayoutOptions): RoomLayout {
   const panels = layout.panels.filter((panel) => panel.id !== panelId);
   if (panels.length === layout.panels.length) return layout;
   const selectedId = layout.selectedId === panelId ? panels[0]?.id : layout.selectedId;
-  return {
-    grid: layout.grid,
+  const remaining: RoomLayout = {
+    ...layout,
     panels,
     ...(selectedId === undefined ? {} : { selectedId }),
   };
+  const arranged = arrangeAutoPanels(remaining, options);
+  if (selectedId === undefined) return { grid: arranged.grid, panels: arranged.panels };
+  return { ...arranged, selectedId };
 }
 
 export function selectPanel(layout: RoomLayout, panelId: string | undefined): RoomLayout {
@@ -397,17 +653,203 @@ export function setPanelRect(layout: RoomLayout, panelId: string, rect: CellRect
   return replacePanel(layout, panelId, { ...panel, rect: clamped, pinned: true });
 }
 
-/** Changes the grid size and reflows only auto-placed panels; pinned panels stay where the user put them. */
-export function setGridSize(layout: RoomLayout, cols: number, rows: number): RoomLayout {
+/** The pixel sizes needed to keep a panel's content at the picture's shape. */
+export interface PanelPixelMetrics {
+  readonly cellWidth: number;
+  readonly cellHeight: number;
+  readonly gapX: number;
+  readonly gapY: number;
+  readonly chromeHeight: number;
+  /** Content width divided by content height. */
+  readonly aspect: number;
+}
+
+/** The area the canvas grid fills, and the gaps between its cells, when laying panels out. */
+export interface LayoutOptions {
+  readonly area?: GridArea;
+  readonly gapX?: number;
+  readonly gapY?: number;
+}
+
+export interface CanvasMetrics {
+  readonly area: GridArea;
+  readonly gapX: number;
+  readonly gapY: number;
+}
+
+/** A typical 1264 x 761 window with the activity list open: the grid is 872 x 667 px with 16 px gaps. */
+export const DEFAULT_CANVAS_METRICS: CanvasMetrics = {
+  area: { width: 872, height: 667 },
+  gapX: 16,
+  gapY: 16,
+};
+
+function resolveMetrics(options?: LayoutOptions): CanvasMetrics {
+  return {
+    area: options?.area ?? DEFAULT_CANVAS_METRICS.area,
+    gapX: options?.gapX ?? DEFAULT_CANVAS_METRICS.gapX,
+    gapY: options?.gapY ?? DEFAULT_CANVAS_METRICS.gapY,
+  };
+}
+
+export interface GridCellSize {
+  readonly cellWidth: number;
+  readonly cellHeight: number;
+}
+export interface GridArea {
+  readonly width: number;
+  readonly height: number;
+}
+
+/** A rectangle in the grid's own pixels, from its top left corner. */
+export interface GridRect {
+  readonly left: number;
+  readonly top: number;
+  readonly right: number;
+  readonly bottom: number;
+}
+
+/**
+ * The strip a grid must keep free at its bottom so no panel lies under a floating control in the corner.
+ * The height is measured from the grid's bottom up to the control's top, and zero when no panel overlaps it.
+ */
+export function gridBottomReserve(
+  panels: readonly Pick<CanvasPanel, "rect">[],
+  grid: GridSize,
+  area: GridArea,
+  gapX: number,
+  gapY: number,
+  control: GridRect,
+): number {
+  if (panels.length === 0) return 0;
+  const cell = gridCellSize(area, grid, gapX, gapY);
+  const covered = panels.some(({ rect }) => {
+    const left = rect.x * (cell.cellWidth + gapX);
+    const right = left + rect.w * cell.cellWidth + Math.max(0, rect.w - 1) * gapX;
+    const top = rect.y * (cell.cellHeight + gapY);
+    const bottom = top + rect.h * cell.cellHeight + Math.max(0, rect.h - 1) * gapY;
+    return left < control.right && right > control.left && top < control.bottom && bottom > control.top;
+  });
+  if (!covered) return 0;
+  return Math.min(area.height, Math.max(0, Math.ceil(area.height - control.top)));
+}
+
+/** The size of one grid cell in pixels, from the area the grid fills and the gaps between cells. */
+export function gridCellSize(area: GridArea, grid: GridSize, gapX: number, gapY: number): GridCellSize {
+  const cols = Math.max(1, grid.cols);
+  const rows = Math.max(1, grid.rows);
+  return {
+    cellWidth: Math.max(0, (area.width - gapX * (cols - 1)) / cols),
+    cellHeight: Math.max(0, (area.height - gapY * (rows - 1)) / rows),
+  };
+}
+
+/** The width divided by height of the area a panel leaves for its picture. */
+export function panelContentAspect(rect: CellRect, metrics: PanelPixelMetrics): number {
+  const width = rect.w * metrics.cellWidth + Math.max(0, rect.w - 1) * metrics.gapX;
+  const height = rect.h * metrics.cellHeight + Math.max(0, rect.h - 1) * metrics.gapY - metrics.chromeHeight;
+  return height > 0 ? width / height : width <= 0 ? 0 : Number.POSITIVE_INFINITY;
+}
+
+function aspectError(rect: CellRect, metrics: PanelPixelMetrics): number {
+  const ratio = panelContentAspect(rect, metrics);
+  if (!Number.isFinite(ratio) || metrics.aspect <= 0) return Number.POSITIVE_INFINITY;
+  return Math.abs(ratio / metrics.aspect - 1);
+}
+
+function freeRect(rect: CellRect, grid: GridSize, others: readonly CellRect[]): boolean {
+  if (!rectFits(rect, grid)) return false;
+  return others.every((other) => !rectsOverlap(rect, other));
+}
+
+/**
+ * Resizes a panel whose content must keep its own shape (a browser page or an app window). The dragged edge
+ * leads, the other side follows the page's shape, and the panel stays inside the grid and clear of the others.
+ */
+export function aspectResizeRect(
+  origin: CellRect,
+  edge: ResizeEdge,
+  dCols: number,
+  dRows: number,
+  grid: GridSize,
+  others: readonly CellRect[],
+  metrics: PanelPixelMetrics,
+): CellRect {
+  const wanted = resizeRectByEdge(origin, edge, dCols, dRows, grid);
+  const horizontal = edge.includes("e") || edge.includes("w");
+  const vertical = edge.includes("n") || edge.includes("s");
+  const leadWidth =
+    (horizontal && !vertical) || (horizontal && vertical && dCols !== 0 && dRows === 0);
+  const leadHeight =
+    (vertical && !horizontal) || (horizontal && vertical && dRows !== 0 && dCols === 0);
+
+  const candidatesFor = (
+    fixedWidth: number | undefined,
+    fixedHeight: number | undefined,
+  ): CellRect[] => {
+    const result: CellRect[] = [];
+    const widths = fixedWidth === undefined ? Array.from({ length: grid.cols }, (_, i) => i + 1) : [fixedWidth];
+    const heights = fixedHeight === undefined ? Array.from({ length: grid.rows }, (_, i) => i + 1) : [fixedHeight];
+    for (const w of widths) {
+      for (const h of heights) {
+        const x = edge.includes("w") ? origin.x + origin.w - w : origin.x;
+        const y = edge.includes("n") ? origin.y + origin.h - h : origin.y;
+        const rect: CellRect = { x, y, w, h };
+        if (freeRect(rect, grid, others)) result.push(rect);
+      }
+    }
+    return result;
+  };
+
+  const pick = (candidates: readonly CellRect[], mode: "lead-width" | "lead-height" | "both"): CellRect | undefined => {
+    let best: { readonly rect: CellRect; readonly score: number } | undefined;
+    for (const rect of candidates) {
+      const error = aspectError(rect, metrics);
+      const distance =
+        mode === "lead-width"
+          ? Math.abs(rect.w - wanted.w) * 0.01 + Math.abs(rect.h - wanted.h) * 0.001
+          : mode === "lead-height"
+            ? Math.abs(rect.h - wanted.h) * 0.01 + Math.abs(rect.w - wanted.w) * 0.001
+            : Math.abs(rect.w - wanted.w) + Math.abs(rect.h - wanted.h);
+      const score = error * 10000 + distance;
+      if (best === undefined || score < best.score) best = { rect, score };
+    }
+    return best?.rect;
+  };
+
+  if (leadWidth) {
+    const width = clamp(toInt(wanted.w, origin.w), 1, Math.max(1, grid.cols - (edge.includes("w") ? 0 : origin.x)));
+    const candidateWidth = edge.includes("w")
+      ? Math.min(width, origin.x + origin.w)
+      : Math.min(width, grid.cols - origin.x);
+    const leading = candidatesFor(candidateWidth, undefined);
+    const picked = pick(leading, "lead-width");
+    if (picked !== undefined) return picked;
+  } else if (leadHeight) {
+    const height = clamp(toInt(wanted.h, origin.h), 1, Math.max(1, grid.rows - (edge.includes("n") ? 0 : origin.y)));
+    const candidateHeight = edge.includes("n")
+      ? Math.min(height, origin.y + origin.h)
+      : Math.min(height, grid.rows - origin.y);
+    const leading = candidatesFor(undefined, candidateHeight);
+    const picked = pick(leading, "lead-height");
+    if (picked !== undefined) return picked;
+  } else {
+    const candidates = candidatesFor(undefined, undefined);
+    const picked = pick(candidates, "both");
+    if (picked !== undefined) return picked;
+  }
+
+  const fallback = pick(candidatesFor(undefined, undefined), "both");
+  return fallback ?? origin;
+}
+
+/** Changes the grid size, then lays auto-placed panels out on it; pinned panels keep their rect. */
+export function setGridSize(layout: RoomLayout, cols: number, rows: number, options?: LayoutOptions): RoomLayout {
   const grid = clampGrid({ cols, rows });
   if (grid.cols === layout.grid.cols && grid.rows === layout.grid.rows) return layout;
   const fixed: CanvasPanel[] = [];
-  const auto: CanvasPanel[] = [];
   for (const panel of layout.panels) {
-    if (!panel.pinned) {
-      auto.push(panel);
-      continue;
-    }
+    if (!panel.pinned) continue;
     let rect = clampRect(panel.rect, grid);
     if (fixed.some((item) => rectsOverlap(rect, item.rect))) {
       const blocked = fixed.map((item) => item.rect);
@@ -415,24 +857,23 @@ export function setGridSize(layout: RoomLayout, cols: number, rows: number): Roo
     }
     fixed.push({ ...panel, rect });
   }
-  let panels: CanvasPanel[] = fixed;
-  for (const panel of auto) {
-    const result = autoPlaceInto(panels, grid, panel, preferredPanelSize(panel.screen));
-    if (result === undefined) {
-      panels = [...panels, { ...panel, rect: clampRect(panel.rect, grid) }];
-    } else {
-      panels = result.panels;
-    }
-  }
-  const selectedId =
-    layout.selectedId !== undefined && panels.some((panel) => panel.id === layout.selectedId)
-      ? layout.selectedId
-      : undefined;
-  return {
+  const panels = layout.panels.map((panel) => {
+    if (!panel.pinned) return panel;
+    const updated = fixed.find((item) => item.id === panel.id);
+    return updated ?? panel;
+  });
+  const base: RoomLayout = {
     grid,
     panels,
-    ...(selectedId === undefined ? {} : { selectedId }),
+    ...(layout.selectedId === undefined ? {} : { selectedId: layout.selectedId }),
   };
+  const arranged = arrangeAutoPanels(base, options);
+  const selectedId =
+    layout.selectedId !== undefined && arranged.panels.some((panel) => panel.id === layout.selectedId)
+      ? layout.selectedId
+      : undefined;
+  if (selectedId === undefined) return { grid: arranged.grid, panels: arranged.panels };
+  return { grid: arranged.grid, panels: arranged.panels, selectedId };
 }
 
 /**
@@ -606,7 +1047,10 @@ export function parseRoomLayout(raw: string | null | undefined): RoomLayout {
 }
 
 export function serializeRoomLayout(layout: RoomLayout): string {
-  return JSON.stringify(layout);
+  return JSON.stringify({
+    ...layout,
+    panels: layout.panels.filter((panel) => surfaceFor(panel.screen)?.saved ?? false),
+  });
 }
 
 export function roomStorageKey(roomId: string): string {

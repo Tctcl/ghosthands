@@ -1,7 +1,7 @@
 import { sanitizeDeviceName, type CameraModeState, type CameraModeInfo } from "../../shared/camera.js";
 import { cameraSource } from "../../shared/media.js";
-import { CameraPreview } from "./CameraPage";
 import { Icon } from "./Icons";
+import { ProCameraPicture } from "./pro-camera/ProCameraOverlay";
 import type { CameraView } from "./useCamera";
 import { formatBitrate } from "./useScreenStats";
 
@@ -9,9 +9,12 @@ import { formatBitrate } from "./useScreenStats";
 export function CameraStage({
   camera,
   deviceName,
+  inPanel = false,
 }: {
   camera: CameraView;
   deviceName: string;
+  /** The panel's title already says which camera is live. */
+  inPanel?: boolean;
 }) {
   const state: CameraModeState | undefined = camera.state;
   const running = state?.running === true;
@@ -20,6 +23,7 @@ export function CameraStage({
   const model = sanitizeDeviceName(state?.deviceName ?? deviceName);
   const stream = camera.stream;
   const info: CameraModeInfo | undefined = camera.info;
+  const facing = state?.cameraFacing ?? "back";
   const micLabel =
     state?.mic === true
       ? audioOnly
@@ -31,15 +35,18 @@ export function CameraStage({
 
   return (
     <div className="camera-scene">
-      <div className="camera-frame">
-        <CameraPreview
-          source={live && state?.serial !== undefined ? cameraSource(state.serial, state.cameraFacing ?? "back") : undefined}
+      <div className={state?.pro === undefined ? "camera-frame" : "camera-frame has-pro"}>
+        <ProCameraPicture
+          source={live && state?.serial !== undefined ? cameraSource(state.serial, facing) : undefined}
           running={live}
           audioOnly={audioOnly}
           problem={stream.status === "error" ? stream.message : undefined}
+          serial={state?.serial}
+          facing={facing}
+          camera={camera}
         />
         <div className="cam-top">
-          {running ? (
+          {inPanel ? null : running ? (
             <span className="chip live">
               <span className="dot live" />
               Live · {audioOnly ? "Audio only" : `${state?.cameraFacing === "front" ? "Front" : "Back"} camera`}
@@ -53,7 +60,7 @@ export function CameraStage({
               {stream.fps === undefined ? "" : ` · ${stream.fps} fps`}
             </span>
           )}
-          {state?.startedBy !== undefined && running && <span className="chip">Started by {state.startedBy}</span>}
+          {!inPanel && state?.startedBy !== undefined && running && <span className="chip">Started by {state.startedBy}</span>}
         </div>
         {!running && (
           <div className="cam-off" role="status">
@@ -67,7 +74,7 @@ export function CameraStage({
             </span>
           </div>
         )}
-        {running && (
+        {running && !inPanel && (
           <div className="cam-bottom">
             <div className="cam-chip">
               {state?.mic === true || state?.phoneSpeaker === true ? micLabel : "No audio"}

@@ -35,7 +35,6 @@ Gain and effort: S, M, L. "Sure" says how good the evidence is: measured, seen e
 | Split `src/main/index.ts` further | M | M | 2,961 lines |
 | Try "built, not yet tested on hardware" features, or remove them | L | M | A long list in the README |
 | Browser tests in CI | M | S | QUESTIONS 44 |
-| The `commits` workflow fails to start on the release pull request | S | S | Cause unknown |
 | README, website and tagline for more than one phone | L | M | After the first demo with two machines |
 
 ## New abilities

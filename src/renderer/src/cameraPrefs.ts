@@ -6,6 +6,7 @@ import {
   type CameraFacing,
   type CameraSettings,
 } from "../../shared/camera.js";
+import { lensIdSchema } from "../../shared/pro-camera.js";
 import type { AppSettings } from "../../shared/settings.js";
 
 export const CAMERA_PREFS_STORAGE_KEY = "ghosthands.cameraPrefs";
@@ -37,7 +38,18 @@ export const DEFAULT_CAMERA_PREFS: CameraPrefs = {
   lenses: {},
 };
 
-const LENS_ID = /^\d+(,\d+)*$/;
+/** Sizes a pro camera can pick from the phone's video list. */
+const PREF_RESOLUTIONS = [
+  ...CAMERA_RESOLUTIONS,
+  { width: 3840, height: 2160, label: "3840 x 2160" },
+  { width: 2560, height: 1440, label: "2560 x 1440" },
+  { width: 1080, height: 1080, label: "1080 x 1080" },
+] as const;
+
+/** Frame rates the pro camera controls offer. */
+const PREF_FPS = [...new Set<number>([...CAMERA_FPS, 24, 25, 48, 90, 120, 240])];
+
+const prefListeners = new Set<(prefs: CameraPrefs) => void>();
 
 export function cameraLensKey(serial: string, facing: CameraFacing): string {
   return `${serial}#${facing}`;
@@ -54,7 +66,7 @@ export function parseCameraPrefs(raw: string | null | undefined): CameraPrefs {
   }
   if (typeof value !== "object" || value === null || Array.isArray(value)) return DEFAULT_CAMERA_PREFS;
   const record = value as Record<string, unknown>;
-  const resolution = CAMERA_RESOLUTIONS.find(
+  const resolution = PREF_RESOLUTIONS.find(
     (option) => option.width === record["width"] && option.height === record["height"],
   );
   const sound = CAMERA_SOUNDS.find((option) => option.value === record["sound"])?.value;
@@ -62,7 +74,7 @@ export function parseCameraPrefs(raw: string | null | undefined): CameraPrefs {
   return {
     width: resolution?.width ?? DEFAULT_CAMERA_PREFS.width,
     height: resolution?.height ?? DEFAULT_CAMERA_PREFS.height,
-    fps: CAMERA_FPS.find((option) => option === record["fps"]) ?? DEFAULT_CAMERA_PREFS.fps,
+    fps: PREF_FPS.find((option) => option === record["fps"]) ?? DEFAULT_CAMERA_PREFS.fps,
     ...(sound === undefined ? {} : { sound }),
     channels: record["channels"] === 1 ? 1 : DEFAULT_CAMERA_PREFS.channels,
     lenses:
@@ -70,7 +82,8 @@ export function parseCameraPrefs(raw: string | null | undefined): CameraPrefs {
         ? {}
         : Object.fromEntries(
             Object.entries(lenses).filter(
-              (entry): entry is [string, string] => typeof entry[1] === "string" && LENS_ID.test(entry[1]),
+              (entry): entry is [string, string] =>
+                typeof entry[1] === "string" && lensIdSchema.safeParse(entry[1]).success,
             ),
           ),
   };
@@ -90,6 +103,15 @@ export function saveCameraPrefs(storage: Pick<Storage, "setItem"> | undefined, p
   } catch {
     // Storage can be unavailable; the camera still starts with the defaults.
   }
+  for (const listener of prefListeners) listener(prefs);
+}
+
+/** Tells the window when size, frame rate or another camera choice changes. */
+export function subscribeCameraPrefs(listener: (prefs: CameraPrefs) => void): () => void {
+  prefListeners.add(listener);
+  return () => {
+    prefListeners.delete(listener);
+  };
 }
 
 /** The sound a camera starts with: the user's pick, or the audio settings' default. */
@@ -104,7 +126,8 @@ export function cameraSettingsFor(
   prefs: CameraPrefs,
   audio: AppSettings["audio"],
 ): CameraSettings {
-  const lens = prefs.lenses[cameraLensKey(serial, facing)];
+  const saved = prefs.lenses[cameraLensKey(serial, facing)];
+  const lens = saved !== undefined && lensIdSchema.safeParse(saved).success ? saved : undefined;
   const sound = cameraSound(prefs, audio);
   return {
     serial,
@@ -118,5 +141,11 @@ export function cameraSettingsFor(
     audioSampleRate: audio.sampleRate,
     audioChannels: prefs.channels,
     audioBufferMs: audio.bufferMs,
+    pro: {
+      width: prefs.width,
+      height: prefs.height,
+      fps: prefs.fps,
+      ...(lens === undefined ? {} : { lens }),
+    },
   };
 }

@@ -1,4 +1,4 @@
-import type { BrowsersEvent, OpenBrowser } from "../shared/browsers.js";
+import type { BrowsersEvent, ExtensionFolder, OpenBrowser, OwnBrowsersCode, OwnBrowsersState } from "../shared/browsers.js";
 import type { HelperChoiceResult, WrittenHelper } from "../shared/written-helpers.js";
 import type { KnowledgeFile, KnowledgeResult } from "../shared/knowledge.js";
 import type { RecognitionState } from "../shared/recognition.js";
@@ -22,6 +22,10 @@ import {
   type ActionLogInfo,
   type AdbDownloadResult,
   type AdbSetupInfo,
+  type BrowserSessionForgetResult,
+  type BrowserSessionsResult,
+  type OwnBrowserForgetResult,
+  type OpenExtensionFolderResult,
   type ClientConfigAction,
   type ClientConfigPreview,
   type ClientInfo,
@@ -54,11 +58,17 @@ import type {
 } from "../shared/audio.js";
 import type {
   CameraActionResult,
+  CameraChangeResult,
   CameraEvent,
+  CameraLensesResult,
   CameraListResult,
   CameraModeInfo,
   CameraModeState,
+  CameraPhotoResult,
+  CameraRecordStartResult,
+  CameraRecordStopResult,
 } from "../shared/camera.js";
+import type { PhotoRequest, ProChange } from "../shared/pro-camera.js";
 import type { DualCameraEvent } from "../shared/dual-camera.js";
 import type { CombinedStartResult, MediaEvent, ObsAddressResult } from "../shared/media.js";
 import type {
@@ -73,9 +83,13 @@ import type {
   Macro,
   MacroBulkOutcome,
   MacroDeleteResult,
+  MacroDraft,
   MacroExportResult,
+  MacroRecordingState,
   MacroResult,
   MacroRunOutcome,
+  MacroRunProgress,
+  MacroStartResult,
   MacroTarget,
 } from "../shared/macros.js";
 import type { DeviceHealth } from "../shared/health.js";
@@ -89,7 +103,15 @@ import type {
 import type { BroadcastInput, BroadcastOutcome, BroadcastTarget, ScreenEvent, ScreenQuality } from "../shared/screen.js";
 import type { WifiDevice } from "../shared/wifi.js";
 import type { AppSettings } from "../shared/settings.js";
+import type { AppsEvent, OpenApp } from "../shared/desktops.js";
+import type { EarlyControlsStatus, RestartAppResult } from "../shared/early.js";
 import type { RecordingResult, RecordingStartResult } from "../shared/recordings.js";
+import type {
+  FlowRunListResult,
+  FlowRunPictureResult,
+  FlowRunReadResult,
+  FlowRunRemoveResult,
+} from "../shared/flows/runs.js";
 import type { EvidencePictureResult, EvidenceSaveResult } from "../shared/evidence.js";
 import type { LooksResult } from "../shared/looks.js";
 import type { OnboardingProgress } from "../shared/onboarding.js";
@@ -259,6 +281,7 @@ const api: GhosthandsApi = {
   setAgentPaused: async (nickname: string, paused: boolean) => {
     await ipcRenderer.invoke(IPC.agentPause, { nickname, paused });
   },
+  waitingQuestions: () => ipcRenderer.invoke(IPC.waitingQuestions),
   closeLiveView: async () => {
     await ipcRenderer.invoke(IPC.closeLiveView);
   },
@@ -276,6 +299,9 @@ const api: GhosthandsApi = {
   },
   setAgentPolicy: async (name: string | null, { level, unasked }: AgentPolicy) => {
     await ipcRenderer.invoke(IPC.agentPolicy, { name, level, unasked });
+  },
+  setHelpersInYolo: async (on: boolean) => {
+    await ipcRenderer.invoke(IPC.helpersInYolo, { on });
   },
   removeAgentPermission: async (request: RemoveAgentPermissionRequest) => {
     await ipcRenderer.invoke(IPC.agentPermissionRemove, request);
@@ -303,14 +329,37 @@ const api: GhosthandsApi = {
   browserClose: async (id) => {
     await ipcRenderer.invoke(IPC.browserClose, id);
   },
+  browserSessions: async () => (await ipcRenderer.invoke(IPC.browserSessions)) as BrowserSessionsResult,
+  browserSessionForget: async (name) =>
+    (await ipcRenderer.invoke(IPC.browserSessionForget, name)) as BrowserSessionForgetResult,
+  ownBrowsersState: async () => (await ipcRenderer.invoke(IPC.ownBrowsersState)) as OwnBrowsersState,
+  ownBrowsersCode: async () => (await ipcRenderer.invoke(IPC.ownBrowsersCode)) as OwnBrowsersCode | undefined,
+  ownBrowsersEndCode: async () => {
+    await ipcRenderer.invoke(IPC.ownBrowsersEndCode);
+  },
+  ownBrowsersForget: async (id) =>
+    (await ipcRenderer.invoke(IPC.ownBrowsersForget, id)) as OwnBrowserForgetResult,
+  ownBrowsersOpenFolder: async (folder: ExtensionFolder) =>
+    (await ipcRenderer.invoke(IPC.ownBrowsersOpenFolder, folder)) as OpenExtensionFolderResult,
+  onOwnBrowsersEvent: (listener) => subscribe<OwnBrowsersState>(IPC.ownBrowsersEvent, listener),
   browserInput: (id, input) => ipcRenderer.send(IPC.browserInput, id, input),
   browserKeep: async (id, kept) => {
     await ipcRenderer.invoke(IPC.browserKeep, id, kept);
   },
   onBrowsersEvent: (listener) => subscribe<BrowsersEvent>(IPC.browsersEvent, listener),
+  appsList: async () => (await ipcRenderer.invoke(IPC.appsList)) as OpenApp[],
+  appWatch: async (id, shows) => {
+    await ipcRenderer.invoke(IPC.appWatch, id, shows);
+  },
+  appClose: async (id) => {
+    await ipcRenderer.invoke(IPC.appClose, id);
+  },
+  onAppsEvent: (listener) => subscribe<AppsEvent>(IPC.appsEvent, listener),
 
   settingsGet: async () => (await ipcRenderer.invoke(IPC.settingsGet)) as AppSettings,
   settingsSet: async (settings) => (await ipcRenderer.invoke(IPC.settingsSet, settings)) as SettingsUpdateResult,
+  earlyControlsState: async () => (await ipcRenderer.invoke(IPC.earlyControlsState)) as EarlyControlsStatus,
+  restartApp: async () => (await ipcRenderer.invoke(IPC.restartApp)) as RestartAppResult,
   evidencePicture: async (id: string) =>
     (await ipcRenderer.invoke(IPC.evidencePicture, id)) as EvidencePictureResult,
   saveEvidencePicture: async (id: string) =>
@@ -320,6 +369,13 @@ const api: GhosthandsApi = {
   recordingStop: async (id: string) => (await ipcRenderer.invoke(IPC.recordingStop, id)) as RecordingResult,
   recordingShow: async () => {
     await ipcRenderer.invoke(IPC.recordingShow);
+  },
+  flowRuns: {
+    list: async () => (await ipcRenderer.invoke(IPC.flowRunsList)) as FlowRunListResult,
+    read: async (id: string) => (await ipcRenderer.invoke(IPC.flowRunsRead, id)) as FlowRunReadResult,
+    picture: async (id: string, name: string) =>
+      (await ipcRenderer.invoke(IPC.flowRunsPicture, { id, name })) as FlowRunPictureResult,
+    remove: async (id: string) => (await ipcRenderer.invoke(IPC.flowRunsRemove, id)) as FlowRunRemoveResult,
   },
   clearEvidencePictures: async () => {
     await ipcRenderer.invoke(IPC.evidenceClear);
@@ -360,6 +416,22 @@ const api: GhosthandsApi = {
   macroTargetAt: async (serial, point) =>
     (await ipcRenderer.invoke(IPC.macrosTargetAt, serial, point)) as MacroTarget | undefined,
   importMacro: async () => (await ipcRenderer.invoke(IPC.macrosImport)) as MacroResult,
+  startMacro: async (input) => (await ipcRenderer.invoke(IPC.macrosStart, input)) as MacroStartResult,
+  stopMacro: async (runId) => {
+    await ipcRenderer.invoke(IPC.macrosStop, runId);
+  },
+  macroRuns: async () => (await ipcRenderer.invoke(IPC.macrosRuns)) as MacroRunProgress[],
+  onMacrosChanged: (listener) => subscribe(IPC.macrosChanged, listener),
+  onMacroProgress: (listener) => subscribe(IPC.macrosProgress, listener),
+  startMacroRecording: async () => {
+    await ipcRenderer.invoke(IPC.macrosRecord);
+  },
+  stopMacroRecording: async () => (await ipcRenderer.invoke(IPC.macrosRecordStop)) as MacroRecordingState,
+  discardMacroRecording: async () => {
+    await ipcRenderer.invoke(IPC.macrosRecordDiscard);
+  },
+  onMacroRecording: (listener) => subscribe(IPC.macrosRecording, listener),
+  lastMacroSteps: async (device) => (await ipcRenderer.invoke(IPC.macrosLastSteps, device)) as MacroDraft,
   exportMacro: async (id) => (await ipcRenderer.invoke(IPC.macrosExport, id)) as MacroExportResult,
 
   listSchedules: async () => (await ipcRenderer.invoke(IPC.schedulesList)) as Schedule[],
@@ -371,6 +443,18 @@ const api: GhosthandsApi = {
   cameraInfo: async () => (await ipcRenderer.invoke(IPC.cameraInfo)) as CameraModeInfo,
   cameraState: async (serial) => (await ipcRenderer.invoke(IPC.cameraState, serial)) as CameraModeState,
   listCameras: async (serial) => (await ipcRenderer.invoke(IPC.cameraList, serial)) as CameraListResult,
+  cameraLenses: async (serial) => (await ipcRenderer.invoke(IPC.cameraLenses, serial)) as CameraLensesResult,
+  cameraChange: async (serial: string, change: ProChange) =>
+    (await ipcRenderer.invoke(IPC.cameraChange, { serial, change })) as CameraChangeResult,
+  cameraPhoto: async (serial: string, request: PhotoRequest) =>
+    (await ipcRenderer.invoke(IPC.cameraPhoto, { serial, request })) as CameraPhotoResult,
+  cameraRecordStart: async (serial) =>
+    (await ipcRenderer.invoke(IPC.cameraRecordStart, serial)) as CameraRecordStartResult,
+  cameraRecordStop: async (serial) =>
+    (await ipcRenderer.invoke(IPC.cameraRecordStop, serial)) as CameraRecordStopResult,
+  openCameraFolder: async () => {
+    await ipcRenderer.invoke(IPC.cameraOpenFolder);
+  },
   startCamera: async (settings) => (await ipcRenderer.invoke(IPC.cameraStart, settings)) as CameraActionResult,
   stopCamera: async (serial) => {
     await ipcRenderer.invoke(IPC.cameraStop, serial);

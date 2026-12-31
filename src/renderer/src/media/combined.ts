@@ -42,8 +42,8 @@ function syncPlayers(): void {
     if (players.has(source)) continue;
     const player = { canvas: document.createElement("canvas"), stop: (): void => undefined, live: false };
     player.stop = playSource(source, {
-      onFrame: (frame) => {
-        drawOn(player.canvas, frame);
+      onFrame: (frame, turn) => {
+        drawOn(player.canvas, frame, turn);
         player.live = true;
       },
       onStop: () => {

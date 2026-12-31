@@ -1,5 +1,80 @@
+import type { Macro, MacroDeviceChoice, MacroRunProgress, MacroStartResult } from "../../shared/macros.js";
 import { nextScheduleRun, type Schedule } from "../../shared/schedules.js";
+import type { MacroActor } from "./device.js";
 import type { ScheduleStore } from "./schedule-store.js";
+
+/** The parts of MacroRuns a scheduled run uses. */
+export interface ScheduledMacroRuns {
+  start(
+    input: { readonly macroId: string; readonly devices: readonly MacroDeviceChoice[] },
+    actor: MacroActor,
+    startedBy?: string,
+  ): Promise<MacroStartResult>;
+  wait(runId: string): Promise<MacroRunProgress>;
+}
+
+/**
+ * Runs one schedule, starting every target even when another cannot start, and reports every failure.
+ */
+export async function runScheduledMacro(
+  runs: ScheduledMacroRuns,
+  macro: Pick<Macro, "id" | "devices">,
+  schedule: Pick<Schedule, "devices" | "serials">,
+): Promise<void> {
+  const actor: MacroActor = { kind: "user", name: "user", riskAllowed: false };
+  const attempts: { readonly label: string; readonly started: Promise<MacroStartResult> }[] = [];
+  if (schedule.devices !== undefined && schedule.devices.length > 0) {
+    const choices = schedule.devices.map((device) => ({
+      slot: device.slot,
+      device: device.device,
+      ...(device.display === undefined ? {} : { display: device.display }),
+    }));
+    const label = choices.map((choice) => choice.device).join(", ");
+    attempts.push({
+      label,
+      started: Promise.resolve().then(() => runs.start({ macroId: macro.id, devices: choices }, actor, "schedule")),
+    });
+  } else {
+    for (const serial of schedule.serials) {
+      const choices = macro.devices.map((slot) => ({ slot: slot.id, device: serial }));
+      attempts.push({
+        label: serial,
+        started: Promise.resolve().then(() => runs.start({ macroId: macro.id, devices: choices }, actor, "schedule")),
+      });
+    }
+  }
+  if (attempts.length === 0) throw new Error("This schedule has no device to run on.");
+  const outcomes = await Promise.all(
+    attempts.map(async (attempt) => ({
+      label: attempt.label,
+      outcome: await attempt.started.catch(
+        (error: unknown): MacroStartResult => ({
+          ok: false,
+          error: error instanceof Error ? error.message : String(error),
+        }),
+      ),
+    })),
+  );
+  const failures: string[] = [];
+  const running: { readonly label: string; readonly runId: string }[] = [];
+  for (const item of outcomes) {
+    if (item.outcome.ok) running.push({ label: item.label, runId: item.outcome.runId });
+    else failures.push(`${item.label}: ${item.outcome.error}`);
+  }
+  const results = await Promise.allSettled(
+    running.map(async (item) => ({ label: item.label, progress: await runs.wait(item.runId) })),
+  );
+  for (const result of results) {
+    if (result.status === "rejected") {
+      failures.push(`a scheduled run failed: ${result.reason instanceof Error ? result.reason.message : String(result.reason)}`);
+    } else if (result.value.progress.state !== "done") {
+      failures.push(
+        `${result.value.label}: ${result.value.progress.error ?? result.value.progress.state}`,
+      );
+    }
+  }
+  if (failures.length > 0) throw new Error(failures.join("; "));
+}
 
 export interface SchedulerDeps {
   readonly store: ScheduleStore;

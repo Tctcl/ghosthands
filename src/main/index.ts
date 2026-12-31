@@ -8,7 +8,7 @@ import { installTypeFrom, languageOf, osFamily } from "./usage/mapping.js";
 import type { UsageEnvironment } from "./usage/recorder.js";
 import { USAGE_ENDPOINT } from "../shared/usage/index.js";
 import { basename, join } from "node:path";
-import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, safeStorage, screen as electronScreen, shell, utilityProcess, type IpcMainEvent, type IpcMainInvokeEvent, type WebContents } from "electron";
+import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, nativeImage, safeStorage, screen as electronScreen, shell, utilityProcess, type IpcMainEvent, type IpcMainInvokeEvent, type WebContents } from "electron";
 import electronUpdater from "electron-updater";
 const { autoUpdater } = electronUpdater;
 import { z } from "zod";
@@ -26,6 +26,10 @@ import {
   type ActionLogInfo,
   type AdbDownloadResult,
   type AdbSetupInfo,
+  type BrowserSessionForgetResult,
+  type BrowserSessionsResult,
+  type OwnBrowserForgetResult,
+  type OpenExtensionFolderResult,
   type ClientConfigPreview,
   type DeviceListResult,
   type DevicePinResult,
@@ -37,7 +41,7 @@ import {
   type StartVirtualDisplayResult,
   type UnlockActionResult,
 } from "../shared/api.js";
-import { browserInputSchema } from "../shared/browsers.js";
+import { browserInputSchema, isOwnBrowser, sessionNameSchema, type ExtensionFolder, type OwnBrowsersCode, type OwnBrowsersState } from "../shared/browsers.js";
 import { controlSetRequestSchema, type ControlState } from "../shared/control.js";
 import {
   audioPlatformFor,
@@ -52,7 +56,18 @@ import {
 import type { DeviceOrientation } from "../shared/orientation.js";
 import type { DeviceHealth } from "../shared/health.js";
 import type { WifiDevice } from "../shared/wifi.js";
-import type { CameraActionResult, CameraEvent, CameraModeInfo, CameraModeState } from "../shared/camera.js";
+import type {
+  CameraActionResult,
+  CameraChangeResult,
+  CameraEvent,
+  CameraLensesResult,
+  CameraModeInfo,
+  CameraModeState,
+  CameraPhotoResult,
+  CameraRecordStartResult,
+  CameraRecordStopResult,
+} from "../shared/camera.js";
+import { photoRequestSchema, proChangeSchema } from "../shared/pro-camera.js";
 import type { DualCameraEvent } from "../shared/dual-camera.js";
 import { updateSettingsSchema, type UpdateActionResult, type UpdateState } from "../shared/updates.js";
 import {
@@ -75,6 +90,8 @@ import {
   type MacroExportResult,
   type MacroResult,
   type MacroRunOutcome,
+  type MacroRunProgress,
+  type MacroStartResult,
   type MacroTarget,
 } from "../shared/macros.js";
 import {
@@ -123,17 +140,19 @@ import type { AcpStdioBridge } from "./acp/session.js";
 import { bringMainWindowForward } from "./single-instance.js";
 import { resolveTrayIconPath } from "./presence/model.js";
 import { PresenceService } from "./presence/service.js";
-import { isAppPageUrl, type AppPageOptions } from "./window-guard.js";
+import { isAppPageUrl, isSafeExternalUrl, type AppPageOptions } from "./window-guard.js";
 import type { AdapterFileResult, AdapterSummary, MapSummary } from "../shared/adapters/state.js";
 import type { RecognitionState } from "../shared/recognition.js";
 // electron-vite builds the worker and gives its path.
 // oxlint-disable-next-line import/default
 import textWorkerPath from "./recognition/worker?modulePath";
 import { LockedRoom } from "./helpers/locked-room.js";
-import { helperChoiceSchema, type HelperChoiceResult, type WrittenHelper } from "../shared/written-helpers.js";
+import { helperChoiceSchema, helperChoiceScope, type HelperChoice, type HelperChoiceResult, type WrittenHelper } from "../shared/written-helpers.js";
 import type { KnowledgeFile, KnowledgeResult } from "../shared/knowledge.js";
 import { listDevices } from "./adb.js";
-import { loadConfig, readPathEnv, readUsageEndpointOverride, readAppImageEnv } from "./config.js";
+import { loadConfig, readPathEnv, readUsageEndpointOverride, readAppImageEnv, applyEarlySettings } from "./config.js";
+import { parseSettings } from "./settings-store.js";
+import { earlyVariableReason, type EarlyControlsStatus, type RestartAppResult } from "../shared/early.js";
 import { buildEmulatorInfo } from "./emulator.js";
 import { listMdnsServices } from "./connect/mdns.js";
 import { pairWithQr } from "./connect/pair-qr.js";
@@ -177,6 +196,7 @@ import type { NamedTokenResult } from "../shared/agents.js";
 import type { ClientId } from "./clients/clients.js";
 import { agentLauncher } from "./bridge/options.js";
 import { LIVE_FLAG, LiveView } from "./live-view.js";
+import { QuestionWindow } from "./question-window.js";
 import {
   configureClients,
   detectClients,
@@ -211,6 +231,8 @@ import {
   type RecordingStartResult,
 } from "../shared/recordings.js";
 import { Recordings } from "./recordings.js";
+import { RunStore, nodeFlowRunFiles } from "./flows/run-store.js";
+import { registerFlowRunsIpc } from "./flows/run-ipc.js";
 import { parseForegroundApp } from "./screen-state.js";
 import { fetchGitHubReleaseVersions } from "./updates/github.js";
 import { detectPackageManager } from "./updates/package-manager.js";
@@ -231,6 +253,8 @@ import {
   fastbootIdentifySchema,
   fastbootRebootSchema,
   macroTargetAtSchema,
+  macroRunIdSchema,
+  macroStartSchema,
   namedTokenIdSchema,
   orientationRequestSchema,
   permissionAnswerSchema,
@@ -301,8 +325,28 @@ if (!hasSingleInstanceLock) {
 
 // Only the first instance opens stores, writes files or starts windows.
 if (hasSingleInstanceLock) {
-const config = loadConfig();
+const loadedConfig = loadConfig();
 const dataDir = app.getPath("userData");
+const savedSettingsFile = join(dataDir, "settings.json");
+const savedAppSettings = parseSettings(
+  existsSync(savedSettingsFile) ? readFileSync(savedSettingsFile, "utf8") : undefined,
+).app;
+// Early browser and desktop control count from the saved switch or the variable, with "0" keeping them off.
+const config = applyEarlySettings(loadedConfig, savedAppSettings);
+const desktopSupported = process.platform === "win32";
+const earlyControlsStatus: EarlyControlsStatus = {
+  desktopSupported,
+  browser: {
+    running: config.browser.enabled,
+    fixed: config.earlyEnv.browser !== undefined,
+    reason: earlyVariableReason("GHOSTHANDS_BROWSER", config.earlyEnv.browser),
+  },
+  desktop: {
+    running: config.desktop,
+    fixed: desktopSupported && config.earlyEnv.desktop !== undefined,
+    reason: desktopSupported ? earlyVariableReason("GHOSTHANDS_DESKTOP", config.earlyEnv.desktop) : undefined,
+  },
+};
 initializeEarlyDiagnostics(dataDir);
 const pinCipher: SecretCipher = {
   encrypt: (text) => {
@@ -342,8 +386,39 @@ const clientEnv: ClientEnv = {
 function resourcePath(name: string): string {
   return app.isPackaged ? join(process.resourcesPath, name) : join(app.getAppPath(), "resources", name);
 }
+/** The built extension in resources/ when packaged, or extension/dist/ in the repo. */
+function extensionFolder(kind: ExtensionFolder): string {
+  return app.isPackaged
+    ? join(process.resourcesPath, "browser-extension", kind)
+    : join(app.getAppPath(), "extension", "dist", kind);
+}
 const serverPath = resourcePath("scrcpy-server");
 const agentToolsFile = join(dataDir, "agent-tools.json");
+const cameraFolder = join(app.getPath("videos"), "Ghosthands", "Camera");
+
+function resizeJpegPreview(jpeg: Uint8Array, maxSide: number): { jpeg: Uint8Array; width: number; height: number } {
+  const image = nativeImage.createFromBuffer(Buffer.from(jpeg));
+  const size = image.getSize();
+  if (size.width <= 0 || size.height <= 0) return { jpeg, width: 0, height: 0 };
+  const scale = Math.min(1, maxSide / Math.max(size.width, size.height));
+  const resized =
+    scale < 1
+      ? image.resize({
+          width: Math.max(1, Math.round(size.width * scale)),
+          height: Math.max(1, Math.round(size.height * scale)),
+          quality: "good",
+        })
+      : image;
+  const finalSize = resized.getSize();
+  return { jpeg: new Uint8Array(resized.toJPEG(85)), width: finalSize.width, height: finalSize.height };
+}
+
+/** Browsers and programs are shown in the app and in the small live window. */
+function sendToMainAndLive(channel: string, event: unknown): void {
+  for (const window of [mainWindow, liveWindow]) {
+    if (window !== undefined && !window.isDestroyed()) window.webContents.send(channel, event);
+  }
+}
 
 function sendToWindows(event: ScreenEvent): void {
   for (const window of BrowserWindow.getAllWindows()) {
@@ -387,8 +462,15 @@ function sendAudioState(event: AudioStateEvent): void {
 function sendAgentsEvent(event: AgentsEvent): void {
   presence?.handleAgentsEvent(event);
   liveView?.handle(event);
+  questionWindow.handle(event);
   for (const window of BrowserWindow.getAllWindows()) {
     if (!window.isDestroyed()) window.webContents.send(IPC.agentsEvent, event);
+  }
+}
+
+function sendMacroProgress(progress: MacroRunProgress): void {
+  for (const window of BrowserWindow.getAllWindows()) {
+    if (!window.isDestroyed()) window.webContents.send(IPC.macrosProgress, progress);
   }
 }
 
@@ -510,8 +592,21 @@ let mainWindow: BrowserWindow | undefined;
 let presence: PresenceService | undefined;
 
 /** Set while an agent runs the app without its full window (LIVE_FLAG). */
+let askWindow: BrowserWindow | undefined;
+const questionWindow = new QuestionWindow({
+  outside: ({ serial, session, desktopApp }) =>
+    desktopApp !== undefined ||
+    (session !== undefined && isOwnBrowser(session)) ||
+    browsers?.list().some((browser) => browser.id === serial && browser.own !== undefined) === true ||
+    desktops?.list().some(({ id }) => id === serial) === true,
+  // The live view stays on top by itself and asks there.
+  appInFront: () => mainWindow?.isFocused() === true || liveView?.isShown() === true,
+  show: createAskWindow,
+  hide: () => askWindow?.destroy(),
+});
 let liveWindow: BrowserWindow | undefined;
 let liveView: LiveView | undefined;
+let flowRunPruneTimer: ReturnType<typeof setInterval> | undefined;
 let quitting = false;
 app.on("before-quit", () => {
   quitting = true;
@@ -546,6 +641,9 @@ const core = createCore({
     phoneAudioDex: phoneAudioDexPath,
     windowsAudioHelper: windowsAudioHelperPath,
     cameraHelper: cameraHelperPath,
+    desktopHelper: app.isPackaged
+      ? join(process.resourcesPath, "desktop-helper", "ghosthands-desktop-helper.exe")
+      : join(app.getAppPath(), "native", "desktop-helper", "target", "release", "ghosthands-desktop-helper.exe"),
     agentTools: agentToolsFile,
     downloads: app.getPath("downloads"),
     temp: app.getPath("temp"),
@@ -553,6 +651,13 @@ const core = createCore({
   pinCipher,
   tokenCipher: secureTokenCipher,
   helperRoom: new LockedRoom(),
+  cameraFolder,
+  resizeJpeg: resizeJpegPreview,
+  saveRun: (recording) => {
+    const saved = flowRunStore.save(recording);
+    if (!saved.ok) console.warn(`[flow runs] ${saved.error}`);
+  },
+  liveFollows: () => liveView?.follows() === true,
   startTextReader: (folder) => utilityProcess.fork(textWorkerPath, [folder], { serviceName: "Ghosthands text reader", stdio: "ignore" }),
   usage: {
     endpoint: readUsageEndpointOverride(app.isPackaged) ?? USAGE_ENDPOINT,
@@ -577,9 +682,12 @@ const core = createCore({
     dualCamera: sendDualCameraEvent,
     audio: sendAudioState,
     agents: sendAgentsEvent,
-    browsers: (event) => {
-      if (mainWindow !== undefined && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.browsersEvent, event);
+    macroProgress: sendMacroProgress,
+    ownBrowsers: (state) => {
+      if (mainWindow !== undefined && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.ownBrowsersEvent, state);
     },
+    browsers: (event) => sendToMainAndLive(IPC.browsersEvent, event),
+    apps: (event) => sendToMainAndLive(IPC.appsEvent, event),
     clipboard: { read: () => clipboard.readText(), write: (text) => clipboard.writeText(text) },
     copyText: (text) => {
       clipboard.writeText(text).catch((error: unknown) => logError("window", "Could not write the PC clipboard:", error));
@@ -587,9 +695,9 @@ const core = createCore({
   },
 });
 const {
-  actionLogFile, appNames, browsers, camera, cameraPictures, combinedCamera, control, detectAudioPlan, dualCamera, evidenceStore,
+  actionLogFile, appNames, browsers, camera, cameraPictures, combinedCamera, control, desktops, detectAudioPlan, dualCamera, evidenceStore,
   filesService, gameStore, helperStore, hub, identityResolver, knowledgeDir, knowledgeStore, lastingPhoneId, looksStore,
-  mediaRelay, obsHttp, openNamedTokens, openObsKeys, openTokens, phoneAudioControl, phoneMicService, phoneSpeakerService,
+  macroRuns, mediaRelay, obsHttp, openNamedTokens, openObsKeys, openTokens, phoneAudioControl, phoneMicService, phoneSpeakerService,
   devicePinStore, recognition, rememberWifiDevice, rescueService, runAdb, scheduler, scheduleStore, screens, settingsStore,
   switchService, usage, wifiReconnector, wifiStore,
 } = core;
@@ -650,11 +758,57 @@ function createLiveWindow(): void {
     setPaused: (paused) => hub.setPaused(paused),
     mediaInUse: () => camera.state().running || phoneMicService.state().running,
     quit: () => app.quit(),
+    staysInTray: () => core.settings().keepInTray,
     now: Date.now,
   });
   const ticks = setInterval(() => liveView?.tick(), 5000);
   window.on("closed", () => clearInterval(ticks));
   loadRenderer(window, { live: "1" });
+}
+
+/** The question of an agent that works outside Ghosthands, in the corner of the screen the user is on. */
+function createAskWindow(): void {
+  const { workArea: area } = electronScreen.getDisplayNearestPoint(electronScreen.getCursorScreenPoint());
+  const width = Math.min(460, area.width - 32);
+  const height = Math.min(400, area.height - 32);
+  const window = new BrowserWindow({
+    ...windowIcon,
+    width,
+    height,
+    x: area.x + area.width - width - 16,
+    y: area.y + 16,
+    frame: false,
+    maximizable: false,
+    minimizable: false,
+    fullscreenable: false,
+    skipTaskbar: true,
+    alwaysOnTop: true,
+    title: "Ghosthands question",
+    backgroundColor: "#0f1115",
+    show: false,
+    webPreferences: {
+      preload: join(import.meta.dirname, "../preload/index.cjs"),
+      contextIsolation: true,
+      sandbox: true,
+      nodeIntegration: false,
+      backgroundThrottling: false,
+      enablePreferredSizeMode: true,
+    },
+  });
+  askWindow = window;
+  attachWindowDiagnostics(window);
+  window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  guardWindowNavigation(window);
+  // As tall as the question, so every answer is in sight. Never takes the keyboard, so typing can't answer it.
+  window.webContents.on("preferred-size-changed", (_event, size) => {
+    if (size.height < 100 || window.isDestroyed()) return;
+    window.setBounds({ ...window.getBounds(), height: Math.min(size.height, area.height - 32) });
+    if (!window.isVisible()) window.showInactive();
+  });
+  window.on("closed", () => {
+    if (askWindow === window) askWindow = undefined;
+  });
+  loadRenderer(window, { ask: "1" });
 }
 
 /** An agent that started the app calls right away, so both windows have to listen first. */
@@ -688,7 +842,16 @@ function createWindow(query?: Record<string, string>): BrowserWindow {
   window.once("ready-to-show", () => {
     if (liveWindow === undefined) window.show();
   });
+  window.on("close", (event) => {
+    if (quitting || !core.settings().keepInTray || presence?.hasTray() !== true) return;
+    // Agents go on without the window. From here the small live window shows what they do.
+    event.preventDefault();
+    if (liveWindow === undefined) createLiveWindow();
+    window.hide();
+  });
   window.on("show", () => liveView?.mainShown());
+  window.on("focus", () => questionWindow.refresh());
+  window.on("blur", () => questionWindow.refresh());
   window.on("closed", () => {
     if (mainWindow === window) mainWindow = undefined;
   });
@@ -702,7 +865,7 @@ function createWindow(query?: Record<string, string>): BrowserWindow {
 
   // Links open in the user's browser, never inside the app.
   window.webContents.setWindowOpenHandler(({ url }) => {
-    if (url.startsWith("https://")) {
+    if (isSafeExternalUrl(url)) {
       void shell.openExternal(url);
     }
     return { action: "deny" };
@@ -795,7 +958,7 @@ function createPopoutWindow(serial: string, display: string): BrowserWindow {
   attachWindowDiagnostics(window);
   window.once("ready-to-show", () => window.show());
   window.webContents.setWindowOpenHandler(({ url }) => {
-    if (url.startsWith("https://")) {
+    if (isSafeExternalUrl(url)) {
       void shell.openExternal(url);
     }
     return { action: "deny" };
@@ -815,6 +978,7 @@ ipcMain.handle(IPC.listDevices, async (event): Promise<DeviceListResult> => {
   if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
   try {
     const devices = await listDevices(runAdb);
+    camera.retainLenses(devices.filter(isReady).map((device) => device.serial));
     noteDevices(devices);
     usage.noteDevices(devices);
     return { ok: true, devices };
@@ -904,6 +1068,7 @@ function followScreenWindow(contents: WebContents): void {
   const forget = (): void => {
     for (const { serial, display } of screens.shown.forget(id)) screens.stop(serial, display);
     browsers?.forgetWindow(id);
+    desktops?.forgetWindow(id);
   };
   contents.on("did-start-navigation", (details) => {
     if (details.isMainFrame && !details.isSameDocument) forget();
@@ -919,6 +1084,70 @@ const browserIdSchema = z.string().regex(/^browser-[1-9]$/);
 
 ipcMain.handle(IPC.browsersList, (event) => (isTrusted(event) ? (browsers?.list() ?? []) : []));
 
+ipcMain.handle(IPC.browserSessions, (event): BrowserSessionsResult => {
+  if (!isTrusted(event) || browsers === undefined) return { enabled: false, sessions: [] };
+  return { enabled: true, sessions: browsers.savedSessions() };
+});
+
+ipcMain.handle(IPC.browserSessionForget, async (event, rawName: unknown): Promise<BrowserSessionForgetResult> => {
+  if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
+  const name = sessionNameSchema.safeParse(rawName);
+  if (!name.success) return { ok: false, error: firstIssue(name.error) };
+  if (browsers === undefined) return { ok: false, error: "Saved browser sessions aren't available." };
+  try {
+    await browsers.forgetSession(name.data);
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, error: errorText(error) };
+  }
+});
+
+const ownBrowserIdSchema = z.string().uuid();
+const extensionFolderSchema = z.enum(["chrome", "firefox"]);
+
+ipcMain.handle(IPC.ownBrowsersState, (event): OwnBrowsersState =>
+  isTrusted(event) ? core.ownBrowsers.state() : { enabled: false, port: config.mcpPort, browsers: [] },
+);
+
+ipcMain.handle(IPC.ownBrowsersCode, (event): OwnBrowsersCode | undefined =>
+  isTrusted(event) ? core.ownBrowsers.code() : undefined,
+);
+
+ipcMain.handle(IPC.ownBrowsersEndCode, (event) => {
+  if (isTrusted(event)) core.ownBrowsers.endCode();
+});
+
+ipcMain.handle(IPC.ownBrowsersForget, (event, rawId: unknown): OwnBrowserForgetResult => {
+  if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
+  const id = ownBrowserIdSchema.safeParse(rawId);
+  if (!id.success) return { ok: false, error: firstIssue(id.error) };
+  if (!core.ownBrowsers.state().enabled) return { ok: false, error: "Your own browsers aren't available." };
+  try {
+    core.ownBrowsers.forget(id.data);
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, error: errorText(error) };
+  }
+});
+
+ipcMain.handle(IPC.ownBrowsersOpenFolder, async (event, raw: unknown): Promise<OpenExtensionFolderResult> => {
+  if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
+  const parsed = extensionFolderSchema.safeParse(raw);
+  if (!parsed.success) return { ok: false, error: "Not allowed." };
+  const folder = extensionFolder(parsed.data);
+  if (!existsSync(folder)) {
+    return { ok: false, error: "The extension's folder is missing. Build the app again, then try again." };
+  }
+  try {
+    const failure = await shell.openPath(folder);
+    if (failure !== "") return { ok: false, error: `Could not open the extension's folder: ${failure}` };
+    return { ok: true };
+  } catch (error) {
+    logError("settings", "Could not open the extension's folder:", error);
+    return { ok: false, error: `Could not open the extension's folder: ${errorText(error)}` };
+  }
+});
+
 ipcMain.handle(IPC.browserWatch, (event, rawId: unknown, shows: unknown) => {
   const id = browserIdSchema.safeParse(rawId);
   if (!isTrusted(event) || !id.success || typeof shows !== "boolean") return;
@@ -929,6 +1158,22 @@ ipcMain.handle(IPC.browserWatch, (event, rawId: unknown, shows: unknown) => {
 ipcMain.handle(IPC.browserClose, async (event, rawId: unknown) => {
   const id = browserIdSchema.safeParse(rawId);
   if (isTrusted(event) && id.success) await browsers?.end(id.data);
+});
+
+const appIdSchema = z.string().regex(/^app-\d{1,5}$/);
+
+ipcMain.handle(IPC.appsList, (event) => (isTrusted(event) ? (desktops?.list() ?? []) : []));
+
+ipcMain.handle(IPC.appWatch, (event, rawId: unknown, shows: unknown) => {
+  const id = appIdSchema.safeParse(rawId);
+  if (!isTrusted(event) || !id.success || typeof shows !== "boolean") return;
+  followScreenWindow(event.sender);
+  desktops?.watch(event.sender.id, id.data, shows);
+});
+
+ipcMain.handle(IPC.appClose, async (event, rawId: unknown) => {
+  const id = appIdSchema.safeParse(rawId);
+  if (isTrusted(event) && id.success) await desktops?.end(id.data);
 });
 
 ipcMain.on(IPC.browserInput, (event, rawId: unknown, rawInput: unknown) => {
@@ -1068,10 +1313,14 @@ ipcMain.on(IPC.screenInput, (event, rawSerial: unknown, rawInput: unknown, rawDi
     // The PC clipboard is read here, in main, and only for the user's own paste.
     clipboard
       .readText()
-      .then((text) => screens.paste(serial.data, text, display.data))
+      .then((text) => {
+        hub.recordUserScreenInput(serial.data, { kind: "text", text }, display.data);
+        return screens.paste(serial.data, text, display.data);
+      })
       .catch((error: unknown) => logError("window", "Could not read the PC clipboard:", error));
     return;
   }
+  hub.recordUserScreenInput(serial.data, input.data, display.data);
   screens.input(serial.data, input.data, display.data);
 });
 
@@ -1181,6 +1430,11 @@ ipcMain.on(IPC.gamesInput, (event, rawSerial: unknown, rawTouches: unknown) => {
 
 void app.whenReady().then(() => {
   core.start();
+  flowRunStore.prune(core.settings().flowRuns.keepDays, Date.now());
+  flowRunPruneTimer = setInterval(() => {
+    flowRunStore.prune(core.settings().flowRuns.keepDays, Date.now());
+  }, 24 * 60 * 60 * 1000);
+  flowRunPruneTimer.unref();
   if (process.argv.includes(LIVE_FLAG)) createLiveWindow();
   createWindow();
   presence?.start(hub.state());
@@ -1193,6 +1447,7 @@ void app.whenReady().then(() => {
 });
 
 app.on("will-quit", () => {
+  if (flowRunPruneTimer !== undefined) clearInterval(flowRunPruneTimer);
   presence?.dispose();
   updateService.stop();
   core.stop();
@@ -1220,10 +1475,34 @@ ipcMain.handle(IPC.settingsSet, (event, raw: unknown): SettingsUpdateResult => {
   const parsed = appSettingsSchema.safeParse(raw);
   if (!parsed.success) return { ok: false, error: firstIssue(parsed.error) };
   try {
-    return { ok: true, settings: core.applySettings(parsed.data) };
+    const previous = core.settings();
+    const settings = core.applySettings(parsed.data);
+    if (settings.flowRuns.keepDays !== previous.flowRuns.keepDays) {
+      flowRunStore.prune(settings.flowRuns.keepDays, Date.now());
+    }
+    return { ok: true, settings };
   } catch (error) {
     return { ok: false, error: `Could not save settings: ${errorText(error)}` };
   }
+});
+
+ipcMain.handle(IPC.earlyControlsState, (event): EarlyControlsStatus => {
+  if (!isTrusted(event)) {
+    return {
+      desktopSupported: false,
+      browser: { running: false, fixed: false, reason: undefined },
+      desktop: { running: false, fixed: false, reason: undefined },
+    };
+  }
+  return earlyControlsStatus;
+});
+
+ipcMain.handle(IPC.restartApp, (event): RestartAppResult => {
+  if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
+  logAdaptive("settings", "Restarting Ghosthands from Settings.");
+  app.relaunch();
+  app.quit();
+  return { ok: true };
 });
 
 ipcMain.handle(IPC.evidencePicture, (event, raw: unknown): EvidencePictureResult => {
@@ -1308,6 +1587,13 @@ ipcMain.handle(IPC.recordingShow, async (event): Promise<void> => {
   const folder = recordings.newestFolder();
   if (isTrusted(event) && folder !== undefined) await shell.openPath(folder);
 });
+
+const flowRunStore = new RunStore({
+  localFolder: join(app.getPath("userData"), "flow-runs"),
+  examplesFolder: resourcePath("flow-examples"),
+  files: nodeFlowRunFiles(),
+});
+registerFlowRunsIpc({ ipcMain, isTrusted, store: flowRunStore });
 
 ipcMain.handle(IPC.logsInfo, (event): ActionLogInfo | undefined => {
   if (!isTrusted(event)) return undefined;
@@ -1799,6 +2085,8 @@ ipcMain.handle(IPC.agentsState, (event) => {
   return hub.state();
 });
 
+ipcMain.handle(IPC.waitingQuestions, (event) => (isTrusted(event) ? questionWindow.waiting() : []));
+
 ipcMain.handle(IPC.closeLiveView, (event) => {
   if (isTrusted(event)) liveView?.closedByUser();
 });
@@ -1873,6 +2161,12 @@ ipcMain.handle(IPC.agentPolicy, (event, raw: unknown) => {
   if (!isTrusted(event)) return;
   const parsed = agentPolicyRequestSchema.safeParse(raw);
   if (parsed.success) hub.setAgentPolicy(parsed.data.name, parsed.data);
+});
+
+ipcMain.handle(IPC.helpersInYolo, (event, raw: unknown) => {
+  if (!isTrusted(event)) return;
+  const parsed = z.object({ on: z.boolean() }).strict().safeParse(raw);
+  if (parsed.success) hub.setHelpersInYolo(parsed.data.on);
 });
 
 ipcMain.handle(IPC.phoneReadOnly, (event, raw: unknown) => {
@@ -2062,7 +2356,13 @@ ipcMain.handle(IPC.macrosCreate, (event, raw: unknown): MacroResult => {
   const parsed = createMacroSchema.safeParse(raw);
   if (!parsed.success) return { ok: false, error: firstIssue(parsed.error) };
   try {
-    return { ok: true, macro: hub.saveMacro("user", parsed.data.name, parsed.data.steps) };
+    return {
+      ok: true,
+      macro: hub.saveMacro("user", parsed.data.name, parsed.data.steps, {
+        ...(parsed.data.about === undefined ? {} : { about: parsed.data.about }),
+        ...(parsed.data.devices === undefined ? {} : { devices: parsed.data.devices }),
+      }),
+    };
   } catch (error) {
     return { ok: false, error: errorText(error) };
   }
@@ -2075,9 +2375,11 @@ ipcMain.handle(IPC.macrosUpdate, (event, raw: unknown): MacroResult => {
   try {
     const patch = {
       ...(parsed.data.name === undefined ? {} : { name: parsed.data.name }),
+      ...(parsed.data.about === undefined ? {} : { about: parsed.data.about }),
+      ...(parsed.data.devices === undefined ? {} : { devices: parsed.data.devices }),
       ...(parsed.data.steps === undefined ? {} : { steps: parsed.data.steps }),
     };
-    return { ok: true, macro: hub.updateMacro(parsed.data.id, patch) };
+    return { ok: true, macro: hub.updateMacro(parsed.data.id, patch, "user") };
   } catch (error) {
     return { ok: false, error: errorText(error) };
   }
@@ -2129,6 +2431,32 @@ ipcMain.handle(
   },
 );
 
+ipcMain.handle(IPC.macrosStart, async (event, raw: unknown): Promise<MacroStartResult> => {
+  if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
+  const parsed = macroStartSchema.safeParse(raw);
+  if (!parsed.success) return { ok: false, error: firstIssue(parsed.error) };
+  try {
+    const result = await macroRuns.start(parsed.data, { kind: "user", name: "user", riskAllowed: false }, "user");
+    usage.macroRun(result.ok);
+    return result;
+  } catch (error) {
+    usage.macroRun(false);
+    return { ok: false, error: errorText(error) };
+  }
+});
+
+ipcMain.handle(IPC.macrosStop, (event, rawRunId: unknown): void => {
+  if (!isTrusted(event)) return;
+  const parsed = macroRunIdSchema.safeParse(rawRunId);
+  if (!parsed.success) return;
+  macroRuns.stop(parsed.data);
+});
+
+ipcMain.handle(IPC.macrosRuns, (event): MacroRunProgress[] => {
+  if (!isTrusted(event)) return [];
+  return [...macroRuns.list()];
+});
+
 ipcMain.handle(IPC.roomsClose, (event, rawRoomId: unknown) => {
   if (!isTrusted(event)) return;
   const roomId = roomIdSchema.safeParse(rawRoomId);
@@ -2163,7 +2491,7 @@ ipcMain.handle(IPC.macrosImport, async (event): Promise<MacroResult> => {
     } catch {
       return { ok: false, error: "That file is not JSON. Choose a macro JSON file exported from Ghosthands." };
     }
-    return { ok: true, macro: hub.importMacro(raw) };
+    return { ok: true, macro: hub.importMacro(raw, { file: true }) };
   } catch (error) {
     return { ok: false, error: errorText(error) };
   }
@@ -2196,6 +2524,37 @@ ipcMain.handle(IPC.macrosExport, async (event, rawId: unknown): Promise<MacroExp
   } catch (error) {
     return { ok: false, error: errorText(error) };
   }
+});
+
+// Macro recording and remembered steps: the state and list stay in memory only.
+const macroDeviceNameSchema = z.string().min(1).max(300);
+const emptyMacroDraft = { devices: [], steps: [], choices: [], notes: [] } as const;
+core.macroStore.onChange(() => {
+  for (const window of BrowserWindow.getAllWindows()) {
+    if (!window.isDestroyed()) window.webContents.send(IPC.macrosChanged);
+  }
+});
+core.macroTrail.onChange((state) => {
+  for (const window of BrowserWindow.getAllWindows()) {
+    if (!window.isDestroyed()) window.webContents.send(IPC.macrosRecording, state);
+  }
+});
+ipcMain.handle(IPC.macrosRecord, (event): void => {
+  if (isTrusted(event)) core.macroTrail.startRecording();
+});
+ipcMain.handle(IPC.macrosRecordStop, async (event) => {
+  if (!isTrusted(event)) return { recording: false };
+  await hub.settleUserInput();
+  return core.macroTrail.stopRecording();
+});
+ipcMain.handle(IPC.macrosRecordDiscard, (event): void => {
+  if (isTrusted(event)) core.macroTrail.discardRecording();
+});
+ipcMain.handle(IPC.macrosLastSteps, (event, rawDevice: unknown) => {
+  if (!isTrusted(event)) return emptyMacroDraft;
+  const device = macroDeviceNameSchema.safeParse(rawDevice);
+  if (!device.success) return emptyMacroDraft;
+  return core.macroTrail.lastMacroSteps(device.data);
 });
 
 ipcMain.handle(IPC.schedulesList, (event): Schedule[] => {
@@ -2297,6 +2656,81 @@ ipcMain.handle(IPC.cameraList, async (event, rawSerial: unknown) => {
   const serial = serialSchema.safeParse(rawSerial);
   if (!serial.success) return { ok: false, error: "That device serial is not valid." };
   return camera.listCameras(serial.data);
+});
+
+ipcMain.handle(IPC.cameraLenses, async (event, rawSerial: unknown): Promise<CameraLensesResult> => {
+  if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
+  const serial = serialSchema.safeParse(rawSerial);
+  if (!serial.success) return { ok: false, error: "That device serial is not valid." };
+  try {
+    return { ok: true, lenses: await camera.lenses(serial.data) };
+  } catch (error) {
+    return { ok: false, error: errorText(error) };
+  }
+});
+
+ipcMain.handle(IPC.cameraChange, async (event, raw: unknown): Promise<CameraChangeResult> => {
+  if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
+  const request = z.object({ serial: serialSchema, change: proChangeSchema }).strict().safeParse(raw);
+  if (!request.success) return { ok: false, error: firstIssue(request.error) };
+  try {
+    const settings = await camera.change(request.data.serial, request.data.change);
+    const state = camera.state(request.data.serial);
+    const measured = state.pro !== undefined && state.pro !== false ? state.pro.measured : undefined;
+    return { ok: true, settings, ...(measured === undefined ? {} : { measured }) };
+  } catch (error) {
+    return { ok: false, error: errorText(error) };
+  }
+});
+
+ipcMain.handle(IPC.cameraPhoto, async (event, raw: unknown): Promise<CameraPhotoResult> => {
+  if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
+  const request = z.object({ serial: serialSchema, request: photoRequestSchema }).strict().safeParse(raw);
+  if (!request.success) return { ok: false, error: firstIssue(request.error) };
+  try {
+    const outcome = await camera.photo(request.data.serial, request.data.request);
+    return {
+      ok: true,
+      files: outcome.files,
+      taken: outcome.taken,
+      settings: outcome.settings,
+      ...(outcome.preview === undefined
+        ? {}
+        : { preview: `data:image/jpeg;base64,${Buffer.from(outcome.preview.jpeg).toString("base64")}` }),
+    };
+  } catch (error) {
+    return { ok: false, error: errorText(error) };
+  }
+});
+
+ipcMain.handle(IPC.cameraRecordStart, async (event, rawSerial: unknown): Promise<CameraRecordStartResult> => {
+  if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
+  const serial = serialSchema.safeParse(rawSerial);
+  if (!serial.success) return { ok: false, error: "That device serial is not valid." };
+  try {
+    const started = await camera.recordStart(serial.data);
+    return { ok: true, ...(started.folder === undefined ? {} : { folder: started.folder }) };
+  } catch (error) {
+    return { ok: false, error: errorText(error) };
+  }
+});
+
+ipcMain.handle(IPC.cameraRecordStop, async (event, rawSerial: unknown): Promise<CameraRecordStopResult> => {
+  if (!isTrusted(event)) return { ok: false, error: "Not allowed." };
+  const serial = serialSchema.safeParse(rawSerial);
+  if (!serial.success) return { ok: false, error: "That device serial is not valid." };
+  try {
+    const stopped = await camera.recordStop(serial.data);
+    return { ok: true, files: stopped.files };
+  } catch (error) {
+    return { ok: false, error: errorText(error) };
+  }
+});
+
+ipcMain.handle(IPC.cameraOpenFolder, async (event): Promise<void> => {
+  if (!isTrusted(event)) return;
+  mkdirSync(cameraFolder, { recursive: true });
+  await shell.openPath(cameraFolder);
 });
 
 ipcMain.handle(IPC.cameraStart, async (event, rawSettings: unknown) => {
@@ -2593,13 +3027,14 @@ ipcMain.handle(IPC.helpersList, (event): readonly WrittenHelper[] => (isTrusted(
 for (const [channel, choose] of [
   [IPC.helpersAllow, (choice) => helperStore.allow(choice)],
   [IPC.helpersRemove, (choice) => helperStore.remove(choice)],
-] as const satisfies readonly (readonly [string, (choice: { readonly package: string; readonly hash: string }) => void])[]) {
+] as const satisfies readonly (readonly [string, (choice: HelperChoice) => void])[]) {
   ipcMain.handle(channel, (event, raw: unknown): HelperChoiceResult => {
     const choice = helperChoiceSchema.safeParse(raw);
     if (!isTrusted(event) || !choice.success) return { ok: false, error: "Not allowed." };
     try {
       choose(choice.data);
-      hub.helpersChanged(choice.data.package);
+      const scope = helperChoiceScope(choice.data);
+      if (scope !== undefined) hub.helpersChanged(scope);
       return { ok: true };
     } catch (error) {
       return { ok: false, error: errorText(error) };
@@ -2609,7 +3044,7 @@ for (const [channel, choose] of [
 
 // ---- Knowledge ----
 
-ipcMain.handle(IPC.knowledgeList, (event): readonly KnowledgeFile[] => (isTrusted(event) ? knowledgeStore.list() : []));
+ipcMain.handle(IPC.knowledgeList, (event): readonly KnowledgeFile[] => (isTrusted(event) ? knowledgeStore.refresh() : []));
 
 ipcMain.handle(IPC.knowledgeSave, (event, file: unknown, content: unknown): KnowledgeResult => {
   if (!isTrusted(event) || typeof file !== "string" || typeof content !== "string") return { ok: false, error: "Not allowed." };

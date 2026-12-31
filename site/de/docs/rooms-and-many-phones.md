@@ -76,14 +76,14 @@ Wi-Fi oder Emulator. Ein Knopf dort öffnet die Handys, die noch nicht auf der A
 
 - **Dieselbe Eingabe.** Schalte **Send my input to all ticked** ein. Was du auf einem tippst, scrollst oder schreibst, geht
   auch an die anderen. Beim Tippen zählt die relative Position auf jedem Bildschirm.
-- **Dasselbe Makro.** Wähle ein Makro und klick auf **Run**. Jedes Handy hat seine eigene Sperre, die Läufe warten also
-  nicht aufeinander.
+- **Dasselbe Makro.** Wähle ein Makro und drück **Run on ... screens**. Es führt ein Makro für ein Handy aus. Jedes
+  Handy hat seine eigene Sperre, die Läufe warten also nicht aufeinander.
 
 Handys, die warm sind oder wenig Akku haben, stehen unten in der Liste. Pause (Strg+Alt+P) stoppt die Makroschritte auf
 allen Bildschirmen.
 
-Soll ein Makro zu festen Zeiten laufen, öffne auf der Seite **Macros** den Bereich **Schedule** und hak die Handys an.
-Skripte und Agenten schicken dieselbe Eingabe mit `broadcast_input`.
+Soll ein Makro zu festen Zeiten laufen, öffne es in der **Macros**-Seitenleiste, öffne **Schedule** und hak die Handys
+an. Skripte und Agenten schicken dieselbe Eingabe mit `broadcast_input`.
 
 Alles auf dieser Seite ist gebaut, aber noch nicht auf echten Geräten getestet.
 

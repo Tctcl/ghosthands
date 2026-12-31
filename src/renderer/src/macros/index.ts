@@ -1,4 +1,4 @@
-export { MacrosPage } from "./MacrosPage";
+export { MacrosSidebar } from "./MacrosSidebar";
 export {
   describeLastRun,
   lastMacroRun,

@@ -14,7 +14,6 @@ const VIEWS: readonly AppView[] = [
   { kind: "canvas" },
   { kind: "workspace", deviceKey: "device-1", section: "overview" },
   { kind: "audio", filter: "all" },
-  { kind: "macros" },
   { kind: "rescue" },
   { kind: "settings", section: "general" },
   { kind: "setup" },
@@ -22,12 +21,11 @@ const VIEWS: readonly AppView[] = [
 
 describe("usage page events", () => {
   it("maps every view kind to a page the report allows", () => {
-    expect(VIEWS.map(usagePageForView)).toEqual(["canvas", "device", "audio", "macros", "device", "settings", "setup"]);
+    expect(VIEWS.map(usagePageForView)).toEqual(["canvas", "device", "audio", "device", "settings", "setup"]);
     for (const view of VIEWS) expect(TIMELINE_PAGES).toContain(usagePageForView(view));
   });
 
   it("names a feature only where its own page or panel is the view", () => {
-    expect(usageFeatureForView({ kind: "macros" })).toBe("macros");
     expect(usageFeatureForView({ kind: "workspace", deviceKey: "d", section: "rescue" })).toBe("rescue");
     expect(usageFeatureForView({ kind: "rescue" })).toBe("rescue");
     expect(usageFeatureForView({ kind: "settings", section: "agents" })).toBe("agents");

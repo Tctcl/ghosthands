@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import type { Duplex } from "node:stream";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { isInitializeRequest } from "@modelcontextprotocol/sdk/types.js";
@@ -20,6 +21,8 @@ export interface McpHttpOptions {
   readonly buildServer: (session: AgentSession) => McpServer;
   /** Answers /obs/ addresses, which carry their own secret instead of an agent token. */
   readonly obs?: (req: IncomingMessage, res: ServerResponse, url: URL) => void;
+  /** Takes a WebSocket of the browser extension, which proves itself. Without it none is accepted. */
+  readonly upgrade?: (req: IncomingMessage, socket: Duplex, head: Buffer) => void;
   readonly log?: (line: string) => void;
   /** Time source for idle session expiry. Defaults to Date.now. */
   readonly now?: () => number;
@@ -190,6 +193,8 @@ export function startMcpHttp(options: McpHttpOptions): Promise<Server> {
       }
     });
   });
+
+  if (options.upgrade !== undefined) server.on("upgrade", options.upgrade);
 
   async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const url = new URL(req.url ?? "/", "http://127.0.0.1");

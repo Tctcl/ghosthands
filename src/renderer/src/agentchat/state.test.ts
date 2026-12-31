@@ -82,6 +82,25 @@ describe("applyAcpEvent", () => {
     ]);
   });
 
+  it("joins streamed thought pieces and starts a new line after a tool call or message", () => {
+    let state = applyAcpEvent(INITIAL_ACP_CHAT_STATE, { kind: "session", session: snapshot() });
+    state = applyAcpEvent(state, { kind: "thought", sessionId: "s1", turn: 1, text: "Let me " });
+    state = applyAcpEvent(state, { kind: "thought", sessionId: "s1", turn: 1, text: "list devices first." });
+    expect(state.thought).toBe("Let me list devices first.");
+
+    state = applyAcpEvent(state, {
+      kind: "session",
+      session: snapshot({ toolCalls: [{ toolCallId: "call-1", title: "List devices", status: "in_progress" }] }),
+    });
+    state = applyAcpEvent(state, { kind: "thought", sessionId: "s1", turn: 1, text: "Open calculator " });
+    state = applyAcpEvent(state, { kind: "thought", sessionId: "s1", turn: 1, text: "via the launcher." });
+    expect(state.thought).toBe("Let me list devices first.\nOpen calculator via the launcher.");
+
+    state = applyAcpEvent(state, { kind: "message", sessionId: "s1", turn: 1, text: "Done." });
+    state = applyAcpEvent(state, { kind: "thought", sessionId: "s1", turn: 1, text: "Now check the result." });
+    expect(state.thought).toBe("Let me list devices first.\nOpen calculator via the launcher.\nNow check the result.");
+  });
+
   it("adds and clears permission prompts, clearing them when the session ends", () => {
     let state = applyAcpEvent(INITIAL_ACP_CHAT_STATE, { kind: "session", session: snapshot() });
     state = applyAcpEvent(state, { kind: "permission", request: permission("p1") });

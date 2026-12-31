@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -22,6 +23,9 @@ import { useControl } from "../useControl";
 import { useDevices } from "../useDevices";
 import { GridIcon, MonitorIcon } from "./CanvasIcons";
 import {
+  aspectResizeRect,
+  gridBottomReserve,
+  gridCellSize,
   MAX_GRID,
   MIN_GRID,
   movePanel as movePanelInLayout,
@@ -32,7 +36,14 @@ import {
   type CellRect,
   type ResizeEdge,
 } from "./layout";
-import { PanelFrame, type PanelPrompt, type PanelSourceTarget } from "./PanelFrame";
+import { PanelFrame } from "./PanelFrame";
+import { missingSurface, surfaceFor } from "../surfaces";
+import {
+  SurfaceServicesProvider,
+  type PanelPrompt,
+  type PanelSourceTarget,
+  type SurfaceServices,
+} from "../surfaces/services";
 import {
   cameraScreenRef,
   displayForScreenRef,
@@ -74,6 +85,7 @@ export interface CanvasProps {
   readonly onToggleMany: () => void;
   readonly onOpenAudio: (deviceKey?: string) => void;
   readonly onOpenWorkspace: (deviceKey: string) => void;
+  readonly onOpenConnect: () => void;
   /** False while the canvas is hidden behind another page; keyboard shortcuts must not run. */
   readonly active?: boolean;
 }
@@ -144,6 +156,7 @@ export function Canvas({
   onToggleMany,
   onOpenAudio,
   onOpenWorkspace,
+  onOpenConnect,
   active = true,
 }: CanvasProps) {
   const room = useCanvasRoom(roomId);
@@ -180,6 +193,7 @@ export function Canvas({
   const [dragPreview, setDragPreview] = useState<DragPreview>();
   const dragRef = useRef<DragState | undefined>(undefined);
   const previewRef = useRef<DragPreview | undefined>(undefined);
+  const previousRects = useRef(new Map<string, DOMRect>());
   const [cameraProblem, setCameraProblem] = useState<{
     readonly serial: string;
     readonly facing: CameraFacing;
@@ -188,22 +202,113 @@ export function Canvas({
   const [gridOpen, setGridOpen] = useState(false);
   const gridButtonRef = useRef<HTMLButtonElement>(null);
   const gridPopoverRef = useRef<HTMLDivElement>(null);
+  const chipWrapRef = useRef<HTMLDivElement>(null);
+  const [bottomReserve, setBottomReserve] = useState(0);
+  const showMany = canOpenMany || many !== undefined;
 
-  const doctorTargets = useMemo<readonly DoctorTarget[]>(() => {
-    const targets: DoctorTarget[] = [];
-    for (const device of devices) {
-      if (isReady(device)) targets.push({ kind: "android", id: device.serial });
+  // Tell the room the grid's pixel area so auto layout can pick the shape that shows the most picture.
+  const setArea = room.setArea;
+  useEffect(() => {
+    const element = gridRef.current;
+    if (element === null) return;
+    const measure = (): void => {
+      const bounds = element.getBoundingClientRect();
+      if (bounds.width <= 0 || bounds.height <= 0) return;
+      const style = getComputedStyle(element);
+      const gap = Number.parseFloat(style.columnGap);
+      setArea({ width: bounds.width, height: bounds.height }, Number.isFinite(gap) ? gap : DEFAULT_GAP);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [setArea]);
+
+  // Keep panels above the grid buttons when a panel reaches the corner under them. Only the saved
+  // layout counts, so nothing moves while a panel is dragged or resized.
+  useLayoutEffect(() => {
+    const grid = gridRef.current;
+    const chips = chipWrapRef.current;
+    if (grid === null || chips === null) return;
+    const measure = (): void => {
+      const gridBounds = grid.getBoundingClientRect();
+      const chipBounds = chips.getBoundingClientRect();
+      if (gridBounds.width <= 0 || gridBounds.height <= 0) return;
+      const style = getComputedStyle(grid);
+      const parsedGapX = Number.parseFloat(style.columnGap);
+      const parsedGapY = Number.parseFloat(style.rowGap);
+      const gapX = Number.isFinite(parsedGapX) ? parsedGapX : DEFAULT_GAP;
+      const gapY = Number.isFinite(parsedGapY) ? parsedGapY : DEFAULT_GAP;
+      const reserve = gridBottomReserve(
+        room.layout.panels,
+        room.layout.grid,
+        { width: gridBounds.width, height: gridBounds.height },
+        gapX,
+        gapY,
+        {
+          left: chipBounds.left - gridBounds.left,
+          top: chipBounds.top - gridBounds.top,
+          right: chipBounds.right - gridBounds.left,
+          bottom: chipBounds.bottom - gridBounds.top,
+        },
+      );
+      setBottomReserve((current) => (current === reserve ? current : reserve));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(grid);
+    observer.observe(chips);
+    return () => observer.disconnect();
+  }, [room.layout.panels, room.layout.grid, showMany]);
+
+  // Move and resize panels calmly from where they were to where auto layout put them.
+  useLayoutEffect(() => {
+    const container = gridRef.current;
+    const next = new Map<string, DOMRect>();
+    if (container !== null) {
+      const reduced =
+        document.documentElement.dataset.motion === "reduced" ||
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      for (const element of container.querySelectorAll<HTMLElement>(".canvas-panel")) {
+        const id = element.dataset["panelId"];
+        if (id === undefined) continue;
+        const now = element.getBoundingClientRect();
+        next.set(id, now);
+        const before = previousRects.current.get(id);
+        if (reduced || before === undefined) continue;
+        const dx = before.left - now.left;
+        const dy = before.top - now.top;
+        const sx = before.width / Math.max(1, now.width);
+        const sy = before.height / Math.max(1, now.height);
+        if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5 && Math.abs(sx - 1) < 0.005 && Math.abs(sy - 1) < 0.005) continue;
+        element.animate(
+          [
+            { transform: `translate(${dx}px, ${dy}px) scale(${sx}, ${sy})`, transformOrigin: "top left" },
+            { transform: "none", transformOrigin: "top left" },
+          ],
+          { duration: 280, easing: "cubic-bezier(0.2, 0.7, 0.2, 1)" },
+        );
+      }
     }
-    for (const panel of room.panels) {
-      if (panel.screen.kind !== "switch") continue;
-      if (targets.some((target) => target.kind === "switch" && target.id === panel.screen.deviceKey)) continue;
-      targets.push({ kind: "switch", id: panel.screen.deviceKey });
-    }
-    return targets;
-  }, [devices, room.panels]);
-  const doctorWarnings = useDoctorWarnings(doctorTargets, active);
+    previousRects.current = next;
+  }, [room.layout, bottomReserve]);
 
   const deviceByKey = useMemo(() => new Map(devices.map((device) => [device.serial, device] as const)), [devices]);
+
+  const doctorTargets = useMemo<readonly DoctorTarget[]>(() => {
+    const targets = new Map<string, DoctorTarget>();
+    for (const device of devices) {
+      if (!isReady(device)) continue;
+      const target: DoctorTarget = { kind: "android", id: device.serial };
+      targets.set(doctorTargetKey(target), target);
+    }
+    for (const panel of room.panels) {
+      const target = surfaceFor(panel.screen)?.doctorTarget?.(panel.screen, deviceByKey.get(panel.screen.deviceKey));
+      if (target !== undefined) targets.set(doctorTargetKey(target), target);
+    }
+    return [...targets.values()];
+  }, [devices, room.panels, deviceByKey]);
+  const doctorWarnings = useDoctorWarnings(doctorTargets, active);
 
   // Close the grid popover on an outside click or Escape.
   useEffect(() => {
@@ -297,8 +402,11 @@ export function Canvas({
       const parsedGapY = Number.parseFloat(style.rowGap);
       const gapX = Number.isFinite(parsedGapX) ? parsedGapX : DEFAULT_GAP;
       const gapY = Number.isFinite(parsedGapY) ? parsedGapY : DEFAULT_GAP;
-      const stepX = (bounds.width + gapX) / grid.cols;
-      const stepY = (bounds.height + gapY) / grid.rows;
+      const parsedBottom = Number.parseFloat(style.paddingBottom);
+      const bottomInset = Number.isFinite(parsedBottom) ? parsedBottom : 0;
+      const gridArea = { width: bounds.width, height: Math.max(0, bounds.height - bottomInset) };
+      const stepX = (gridArea.width + gapX) / grid.cols;
+      const stepY = (gridArea.height + gapY) / grid.rows;
       if (stepX <= 0 || stepY <= 0) return;
       const dx = (event.clientX - drag.startX) / stepX;
       const dy = (event.clientY - drag.startY) / stepY;
@@ -309,9 +417,25 @@ export function Canvas({
         const next = movePanelInLayout(layoutRef.current, drag.panelId, x, y);
         rect = next.panels.find((panel) => panel.id === drag.panelId)?.rect ?? drag.origin;
       } else {
-        const wanted = resizeRectByEdge(drag.origin, drag.edge ?? "se", Math.round(dx), Math.round(dy), grid);
-        const next = setPanelRectInLayout(layoutRef.current, drag.panelId, wanted);
-        rect = next.panels.find((panel) => panel.id === drag.panelId)?.rect ?? drag.origin;
+        const current = layoutRef.current;
+        const resizing = current.panels.find((item) => item.id === drag.panelId);
+        const surface = resizing === undefined ? undefined : surfaceFor(resizing.screen);
+        const aspect = resizing === undefined ? undefined : surface?.contentAspect?.(resizing.screen);
+        if (resizing !== undefined && surface !== undefined && aspect !== undefined) {
+          const cells = gridCellSize(gridArea, grid, gapX, gapY);
+          const others = current.panels.filter((item) => item.id !== drag.panelId).map((item) => item.rect);
+          rect = aspectResizeRect(drag.origin, drag.edge ?? "se", Math.round(dx), Math.round(dy), grid, others, {
+            ...cells,
+            gapX,
+            gapY,
+            chromeHeight: surface.chromeHeight?.(resizing.screen) ?? 42,
+            aspect,
+          });
+        } else {
+          const wanted = resizeRectByEdge(drag.origin, drag.edge ?? "se", Math.round(dx), Math.round(dy), grid);
+          const updated = setPanelRectInLayout(layoutRef.current, drag.panelId, wanted);
+          rect = updated.panels.find((item) => item.id === drag.panelId)?.rect ?? drag.origin;
+        }
       }
       const preview: DragPreview = { kind: drag.kind, panelId: drag.panelId, rect };
       previewRef.current = preview;
@@ -382,14 +506,13 @@ export function Canvas({
         return;
       }
       const facing: CameraFacing = target === "front" ? "front" : "back";
-      const kind = target === "front" ? "front-cam" : "back-cam";
       if (isDualCameraScreenRef(panel.screen)) {
         const otherDualPanel = layout.panels.some(
           (item) => item.id !== panelId && item.screen.deviceKey === deviceKey && isDualCameraScreenRef(item.screen),
         );
         if (!otherDualPanel) stopDualCamera(deviceKey);
       }
-      if (panel.screen.kind !== kind) {
+      if (facingForScreenRef(panel.screen) !== facing || isDualCameraScreenRef(panel.screen)) {
         roomRef.current.setPanelScreen(panelId, cameraScreenRef(deviceKey, facing, name));
       }
       void startCamera(deviceKey, facing);
@@ -460,93 +583,100 @@ export function Canvas({
         style={{
           gridTemplateColumns: `repeat(${room.grid.cols}, minmax(0, 1fr))`,
           gridTemplateRows: `repeat(${room.grid.rows}, minmax(0, 1fr))`,
+          ...(bottomReserve > 0 ? { paddingBottom: bottomReserve } : {}),
         }}
       >
+        {isDragging &&
+          Array.from({ length: room.grid.rows }, (_rowIndex, rowIndex) =>
+            Array.from({ length: room.grid.cols }, (_columnIndex, columnIndex) => (
+              <div
+                key={`cell-${columnIndex}-${rowIndex}`}
+                className="canvas-cell"
+                style={{ gridColumn: `${columnIndex + 1}`, gridRow: `${rowIndex + 1}` }}
+                aria-hidden="true"
+              />
+            )),
+          )}
         {panelCount === 0 && (
-          <>
-            {Array.from({ length: room.grid.rows }, (_rowIndex, rowIndex) =>
-              Array.from({ length: room.grid.cols }, (_columnIndex, columnIndex) => (
-                <div
-                  key={`cell-${columnIndex}-${rowIndex}`}
-                  className="canvas-cell"
-                  style={{ gridColumn: `${columnIndex + 1}`, gridRow: `${rowIndex + 1}` }}
-                  aria-hidden="true"
-                />
-              )),
+          <div className="canvas-empty">
+            <span className="canvas-empty-icon" aria-hidden="true">
+              <MonitorIcon size={22} />
+            </span>
+            <h2 className="canvas-empty-title">No panels yet</h2>
+            <p className="small muted">
+              {devices.length === 0
+                ? "Connect a device to add its screen here."
+                : "Click a device on the left and pick a screen."}
+            </p>
+            {devices.length === 0 && (
+              <button type="button" className="btn primary" onClick={onOpenConnect}>
+                Connect a device
+              </button>
             )}
-            <div className="canvas-empty">
-              <span className="canvas-empty-icon" aria-hidden="true">
-                <MonitorIcon size={22} />
-              </span>
-              <h2 className="canvas-empty-title">No panels yet</h2>
-              <p className="small muted">Click a device on the left and pick a screen.</p>
-            </div>
-          </>
+          </div>
         )}
 
         {room.panels.map((panel) => {
           const screen = panel.screen;
           const device = deviceByKey.get(screen.deviceKey);
           const deviceName =
-            screen.kind === "switch"
-              ? screen.title
-              : (looks[screen.deviceKey]?.nickname ?? (device === undefined ? screen.title : displayName(device)));
-          const target: DoctorTarget =
-            screen.kind === "switch"
-              ? { kind: "switch", id: screen.deviceKey }
-              : { kind: "android", id: screen.deviceKey };
-          const warnings = doctorWarnings[doctorTargetKey(target)] ?? 0;
+            looks[screen.deviceKey]?.nickname ?? (device === undefined ? screen.title : displayName(device));
+          const foundSurface = surfaceFor(screen);
+          const surface = foundSurface ?? missingSurface;
+          const target = foundSurface?.doctorTarget?.(screen, device);
+          const warnings = target === undefined ? 0 : (doctorWarnings[doctorTargetKey(target)] ?? 0);
+          const services: SurfaceServices = {
+            panel,
+            selected: room.selectedId === panel.id,
+            dragging: dragPreview?.panelId === panel.id,
+            style: {
+              gridColumn: `${panel.rect.x + 1} / span ${panel.rect.w}`,
+              gridRow: `${panel.rect.y + 1} / span ${panel.rect.h}`,
+            },
+            device,
+            deviceName,
+            look: looks[screen.deviceKey],
+            doctorWarnings: warnings,
+            dualCamera,
+            audio,
+            audioDefaults,
+            cameraProblem:
+              cameraProblem?.serial === screen.deviceKey && cameraProblem.facing === facingForScreenRef(screen)
+                ? cameraProblem.text
+                : undefined,
+            game: game?.panelId === panel.id ? game.controls : undefined,
+            many:
+              many === undefined || displayForScreenRef(screen) === undefined
+                ? undefined
+                : {
+                    picked: many.picked.has(screen.id),
+                    onToggle: () => many.onToggle(screen.id),
+                    onBroadcast: many.picked.has(screen.id) ? many.onBroadcast : undefined,
+                  },
+            inlinePrompts: pendingByPanel.get(panel.id) ?? [],
+            onClose: () => closePanel(panel.id),
+            onOpenGames,
+            onCombine,
+            control,
+            onAnswerPrompt: (id, answer) => agents.answer(id, answer),
+            onSwitchSource: switchSource,
+            onStartCamera: startCamera,
+            onStopCamera: stopCamera,
+            onStartDualCamera: startDualCamera,
+            onStopDualCamera: stopDualCamera,
+            onUnlock: pins.serials.includes(screen.deviceKey) ? unlock : undefined,
+            onOpenAudio: (deviceKey) => onOpenAudio(deviceKey),
+            onOpenWorkspace,
+            onUserInput,
+            onSelect: (panelId) => selectRef.current(panelId),
+            onMoveStart,
+            onResizeStart,
+          };
+          const key = `${panel.id}:${surface.kinds.join(",") || "missing"}`;
           return (
-            <PanelFrame
-              key={panel.id}
-              panel={panel}
-              selected={room.selectedId === panel.id}
-              device={device}
-              deviceName={deviceName}
-              look={looks[screen.deviceKey]}
-              onClose={() => closePanel(panel.id)}
-              doctorWarnings={warnings}
-              dualCamera={dualCamera}
-              audio={audio}
-              audioDefaults={audioDefaults}
-              cameraProblem={
-                cameraProblem?.serial === screen.deviceKey && cameraProblem.facing === facingForScreenRef(screen)
-                  ? cameraProblem.text
-                  : undefined
-              }
-              game={game?.panelId === panel.id ? game.controls : undefined}
-              many={
-                many === undefined || displayForScreenRef(screen) === undefined
-                  ? undefined
-                  : {
-                      picked: many.picked.has(screen.id),
-                      onToggle: () => many.onToggle(screen.id),
-                      onBroadcast: many.picked.has(screen.id) ? many.onBroadcast : undefined,
-                    }
-              }
-              onOpenGames={onOpenGames}
-              onCombine={onCombine}
-              control={control}
-              inlinePrompts={pendingByPanel.get(panel.id) ?? []}
-              dragging={dragPreview?.panelId === panel.id}
-              style={{
-                gridColumn: `${panel.rect.x + 1} / span ${panel.rect.w}`,
-                gridRow: `${panel.rect.y + 1} / span ${panel.rect.h}`,
-              }}
-              onSelect={(panelId) => selectRef.current(panelId)}
-              onAnswerPrompt={(id, answer) => agents.answer(id, answer)}
-              onSwitchSource={switchSource}
-              onStartCamera={startCamera}
-              onStopCamera={stopCamera}
-              onStartDualCamera={startDualCamera}
-              onStopDualCamera={stopDualCamera}
-              onUnlock={pins.serials.includes(screen.deviceKey) ? unlock : undefined}
-              onOpenAudio={(deviceKey) => onOpenAudio(deviceKey)}
-              onOpenWorkspace={onOpenWorkspace}
-              onUserInput={onUserInput}
-              onMoveStart={onMoveStart}
-              onResizeStart={onResizeStart}
-            />
+            <SurfaceServicesProvider key={key} value={services}>
+              <PanelFrame surface={surface} />
+            </SurfaceServicesProvider>
           );
         })}
 
@@ -562,7 +692,7 @@ export function Canvas({
         )}
       </div>
 
-      <div className="canvas-grid-chip-wrap">
+      <div ref={chipWrapRef} className="canvas-grid-chip-wrap">
         {(canOpenMany || many !== undefined) && (
           <button
             type="button"
@@ -600,6 +730,7 @@ export function Canvas({
                   className="grid-step"
                   aria-label="Fewer columns"
                   disabled={room.grid.cols <= MIN_GRID}
+                  title={room.grid.cols <= MIN_GRID ? "Already at one column." : undefined}
                   onClick={() => room.setGridSize(room.grid.cols - 1, room.grid.rows)}
                 >
                   -
@@ -612,6 +743,7 @@ export function Canvas({
                   className="grid-step"
                   aria-label="More columns"
                   disabled={room.grid.cols >= MAX_GRID}
+                  title={room.grid.cols >= MAX_GRID ? "Already at the largest grid." : undefined}
                   onClick={() => room.setGridSize(room.grid.cols + 1, room.grid.rows)}
                 >
                   +
@@ -626,6 +758,7 @@ export function Canvas({
                   className="grid-step"
                   aria-label="Fewer rows"
                   disabled={room.grid.rows <= MIN_GRID}
+                  title={room.grid.rows <= MIN_GRID ? "Already at one row." : undefined}
                   onClick={() => room.setGridSize(room.grid.cols, room.grid.rows - 1)}
                 >
                   -
@@ -638,6 +771,7 @@ export function Canvas({
                   className="grid-step"
                   aria-label="More rows"
                   disabled={room.grid.rows >= MAX_GRID}
+                  title={room.grid.rows >= MAX_GRID ? "Already at the largest grid." : undefined}
                   onClick={() => room.setGridSize(room.grid.cols, room.grid.rows + 1)}
                 >
                   +

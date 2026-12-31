@@ -64,13 +64,30 @@ export interface EvidenceDefaults {
   readonly keep: boolean;
 }
 
+export const FLOW_RUN_KEEP_DAYS = [1, 7, 30] as const;
+export type FlowRunKeepDays = (typeof FLOW_RUN_KEEP_DAYS)[number];
+
+export interface FlowRunSettings {
+  /** Save recordings of flow runs on this PC. */
+  readonly record: boolean;
+  /** Delete saved runs older than this many days. */
+  readonly keepDays: FlowRunKeepDays;
+}
+
 export interface AppSettings {
   readonly video: VideoDefaults;
   readonly audio: AudioDefaults;
   readonly evidence: EvidenceDefaults;
+  readonly flowRuns: FlowRunSettings;
   readonly shortcuts: ShortcutSettings;
   /** The agent that answers in the sidebar. Null uses the first one installed. */
   readonly chatAgent: AcpAgentId | null;
+  /** Early browser control, turned on only by the user in Settings. Counts after a restart. */
+  readonly earlyBrowser: boolean;
+  /** Early desktop control on Windows, turned on only by the user in Settings. Counts after a restart. */
+  readonly earlyDesktop: boolean;
+  /** Closing the window leaves the app running in the tray, so agents can go on. */
+  readonly keepInTray: boolean;
 }
 
 export const DEFAULT_APP_SETTINGS: AppSettings = {
@@ -90,8 +107,15 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   evidence: {
     keep: true,
   },
+  flowRuns: {
+    record: false,
+    keepDays: 7,
+  },
   shortcuts: DEFAULT_SHORTCUT_SETTINGS,
   chatAgent: null,
+  earlyBrowser: false,
+  earlyDesktop: false,
+  keepInTray: false,
 };
 
 const deviceBaseNameSchema = z
@@ -134,8 +158,17 @@ export const appSettingsSchema: z.ZodType<AppSettings> = z
       })
       .strict(),
     evidence: z.object({ keep: z.boolean() }).strict(),
+    flowRuns: z
+      .object({
+        record: z.boolean(),
+        keepDays: z.union([z.literal(1), z.literal(7), z.literal(30)]),
+      })
+      .strict(),
     shortcuts: shortcutSettingsSchema,
     chatAgent: acpAgentIdSchema.nullable(),
+    earlyBrowser: z.boolean(),
+    earlyDesktop: z.boolean(),
+    keepInTray: z.boolean(),
   })
   .strict();
 
@@ -148,9 +181,11 @@ export function parseStoredAppSettings(raw: unknown): AppSettings {
   const videoRaw = record["video"];
   const audioRaw = record["audio"];
   const evidenceRaw = record["evidence"];
+  const flowRunsRaw = record["flowRuns"];
   const video = typeof videoRaw === "object" && videoRaw !== null && !Array.isArray(videoRaw) ? videoRaw as Record<string, unknown> : {};
   const audio = typeof audioRaw === "object" && audioRaw !== null && !Array.isArray(audioRaw) ? audioRaw as Record<string, unknown> : {};
   const evidence = typeof evidenceRaw === "object" && evidenceRaw !== null && !Array.isArray(evidenceRaw) ? evidenceRaw as Record<string, unknown> : {};
+  const flowRuns = typeof flowRunsRaw === "object" && flowRunsRaw !== null && !Array.isArray(flowRunsRaw) ? flowRunsRaw as Record<string, unknown> : {};
 
   const maxSize = typeof video["maxSize"] === "number" && Number.isInteger(video["maxSize"]) && video["maxSize"] >= 0 && video["maxSize"] <= 7680
     ? video["maxSize"]
@@ -174,6 +209,12 @@ export function parseStoredAppSettings(raw: unknown): AppSettings {
     ? audio["micName"].trim()
     : DEFAULT_APP_SETTINGS.audio.micName;
   const keep = typeof evidence["keep"] === "boolean" ? evidence["keep"] : DEFAULT_APP_SETTINGS.evidence.keep;
+  const recordRuns = flowRuns["record"] === true;
+  const rawKeepDays = flowRuns["keepDays"];
+  const keepDays: FlowRunKeepDays =
+    rawKeepDays === 1 || rawKeepDays === 7 || rawKeepDays === 30
+      ? rawKeepDays
+      : DEFAULT_APP_SETTINGS.flowRuns.keepDays;
 
   return {
     video: { maxSize, maxFps, bitRate, codec: "h264" },
@@ -185,8 +226,12 @@ export function parseStoredAppSettings(raw: unknown): AppSettings {
       micName,
     },
     evidence: { keep },
+    flowRuns: { record: recordRuns, keepDays },
     shortcuts: parseStoredShortcuts(record["shortcuts"]),
     chatAgent: acpAgentIdSchema.nullable().catch(null).parse(record["chatAgent"] ?? null),
+    earlyBrowser: record["earlyBrowser"] === true,
+    earlyDesktop: record["earlyDesktop"] === true,
+    keepInTray: record["keepInTray"] === true,
   };
 }
 

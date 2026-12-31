@@ -146,11 +146,6 @@ export function DevicesSettings({
                   >
                     <DeviceIconGlyph icon={entry.icon} />
                   </span>
-                  <span
-                    className="look-color-dot"
-                    style={{ background: deviceColorValue(entry.color) }}
-                    aria-hidden="true"
-                  />
                   <div className="look-copy">
                     <div className="look-name">{entry.nickname}</div>
                     <div className="look-meta">
@@ -170,11 +165,11 @@ export function DevicesSettings({
                         </span>
                         <button
                           type="button"
-                          className="link-button"
+                          className="btn xs"
                           disabled={pinBusy}
                           onClick={() => void removePin(entry)}
                         >
-                          Remove
+                          Remove PIN
                         </button>
                       </>
                     )}
