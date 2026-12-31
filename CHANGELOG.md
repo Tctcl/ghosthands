@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.1.0-alpha.8](https://github.com/Tctcl/ghosthands/compare/v0.1.0-alpha.7...v0.1.0-alpha.8) (2026-12-31)
+
+
+### Features
+
+* **web:** offer the seventh alpha ([73f2867](https://github.com/Tctcl/ghosthands/commit/73f2867b3a3bd0fa65dda942cb554bc51a43af83))
+* **web:** show agents on phones, browsers and the PC ([746035e](https://github.com/Tctcl/ghosthands/commit/746035ea5da44c26f0e5e96a892e3a2b12d03cc5))
+
 ## [0.1.0-alpha.7](https://github.com/Tctcl/ghosthands/compare/v0.1.0-alpha.6...v0.1.0-alpha.7) (2026-12-31)
 
 
