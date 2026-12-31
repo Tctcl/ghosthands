@@ -22,6 +22,35 @@ const drawings: Record<DeviceKind, { w: number; h: number; art: React.ReactNode 
       </>
     ),
   },
+  browser: {
+    w: 232, h: 168,
+    art: (
+      <>
+        <rect className="dv-body" x="2" y="2" width="228" height="164" rx="12" />
+        <circle className="dv-part" cx="17" cy="17" r="3.5" /><circle className="dv-part" cx="30" cy="17" r="3.5" /><circle className="dv-part" cx="43" cy="17" r="3.5" />
+        <rect className="dv-screen" x="58" y="9" width="160" height="16" rx="8" />
+        <rect className="dv-screen" x="9" y="33" width="214" height="126" rx="6" />
+        <rect className="dv-ui" x="24" y="48" width="84" height="8" rx="4" />
+        <rect className="dv-ui dv-ui--soft" x="24" y="66" width="78" height="46" rx="8" />
+        <rect className="dv-ui dv-ui--soft" x="112" y="66" width="96" height="46" rx="8" />
+        <rect className="dv-ui dv-ui--key" x="24" y="124" width="84" height="22" rx="11" />
+      </>
+    ),
+  },
+  computer: {
+    w: 256, h: 204,
+    art: (
+      <>
+        <rect className="dv-body" x="2" y="2" width="252" height="156" rx="12" />
+        <rect className="dv-screen" x="9" y="9" width="238" height="142" rx="6" />
+        <rect className="dv-ui dv-ui--soft" x="26" y="24" width="122" height="86" rx="7" />
+        <rect className="dv-ui" x="36" y="34" width="52" height="7" rx="3.5" />
+        <rect className="dv-ui dv-ui--key" x="118" y="58" width="110" height="24" rx="12" />
+        <rect className="dv-ui dv-ui--soft" x="88" y="136" width="80" height="6" rx="3" />
+        <path className="dv-body" d="M110 158h36l6 34h-48z" /><rect className="dv-body" x="78" y="190" width="100" height="12" rx="5" />
+      </>
+    ),
+  },
   handheld: {
     w: 214, h: 96,
     art: (

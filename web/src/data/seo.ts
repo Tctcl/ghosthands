@@ -2,13 +2,14 @@
 // Same rule as everywhere: no claim that the page itself doesn't back up.
 
 /** Start page. Other titles get "| Ghosthands" added. */
-export const homeTitle = 'Ghosthands: control your Android phone from your PC';
-export const homeTitleDe = 'Ghosthands: dein Android-Handy vom PC aus steuern';
+export const homeTitle = 'Ghosthands: let AI agents use your phone, browser and PC';
+export const homeTitleDe = 'Ghosthands: KI-Agenten an Handy, Browser und PC lassen';
 
 export const pageTitles: Record<string, string> = {
   use: 'Control your Android phone from your PC',
-  automate: 'Automate your Android phone with macros and scripts',
-  agents: 'Let AI agents control your Android phone (MCP)',
+  automate: 'Macros and scripts for Android phones, browsers and Windows programs',
+  agents: 'Let AI agents control your Android phone, browser and PC (MCP)',
+  browser: 'Let an AI agent use your browser and Windows programs (MCP)',
   rescue: 'Get files off a phone with a broken screen',
   camera: 'Use your Android phone as a webcam in OBS',
   sound: 'Use your phone as a PC microphone or speaker',

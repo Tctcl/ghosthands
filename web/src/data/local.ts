@@ -1,6 +1,6 @@
 // Puts the German words onto the English entries. Throws at build time when one is missing.
 import { areas, devices, features, phones, statusLabel, type Device, type Feature, type Phone, type Status } from './features';
-import { areasDe, devicesDe, featuresDe, phoneWordsDe, statusLabelDe } from './features.de';
+import { areasDe, devicesDe, featuresDe, phoneWordsDe, statusLabelDe, testedOnDe } from './features.de';
 import { more } from './more';
 import { moreDe } from './more.de';
 import { pageTitles } from './seo';
@@ -23,7 +23,7 @@ const useCasesGerman: UseCase[] = useCases.map((item) => {
 });
 const featuresGerman = features.map((feature): Feature => {
   const [short, name] = word(featuresDe, feature.short);
-  return { ...feature, short, name, ...(feature.on && { on: feature.on.replace('Android emulator', 'Android-Emulator') }) };
+  return { ...feature, short, name, ...(feature.on && { on: testedOnDe[feature.on] ?? feature.on.replace('Android emulator', 'Android-Emulator') }) };
 });
 const phonesGerman = phones.map((phone): Phone => ({ ...phone, connection: word(phoneWordsDe, phone.connection), worked: phone.worked.map((item) => word(phoneWordsDe, item)) }));
 const devicesGerman = devices.map((device): Device => ({ ...device, ...devicesDe[device.kind] }));
