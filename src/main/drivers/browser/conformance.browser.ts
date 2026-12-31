@@ -56,7 +56,7 @@ describe("the driver contract, managed browser", () => {
   let rig: Rig;
 
   beforeEach(async () => {
-    browser = await launchBrowser(path, profiles, { thisComputer: true });
+    browser = await launchBrowser(path, profiles, { thisComputer: true }, undefined, undefined, false, 60_000);
     tap = new Tap(browser.cdp);
     const driver = new BrowserDriver(async () => ({ ...browser, cdp: tap }));
     // The user's own page: it runs before any agent comes.

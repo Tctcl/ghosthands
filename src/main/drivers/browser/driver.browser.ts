@@ -54,7 +54,7 @@ describe.skipIf(LAN === undefined)("a browser as users get it", () => {
     }
   };
   beforeAll(async () => {
-    session = (await new BrowserDriver(() => launchBrowser(path, profiles, { names: { "rebind.test": ["127.0.0.1"], "nas.test": [LAN ?? ""] } })).open("browser-1", "start")) as BrowserTabs;
+    session = (await new BrowserDriver(() => launchBrowser(path, profiles, { names: { "rebind.test": ["127.0.0.1"], "nas.test": [LAN ?? ""] } }, undefined, undefined, false, 60_000)).open("browser-1", "start")) as BrowserTabs;
   });
   afterAll(() => session.close());
 
@@ -130,7 +130,7 @@ describe("the managed browser", () => {
   let log: ActionLogEntry[] = [];
 
   beforeAll(async () => {
-    driver = new BrowserDriver(() => launchBrowser(path, profiles, { thisComputer: true }));
+    driver = new BrowserDriver(() => launchBrowser(path, profiles, { thisComputer: true }, undefined, undefined, false, 60_000));
     host = new DriverHost({
       drivers: [driver],
       rules: {
@@ -804,7 +804,7 @@ describe("the managed browser", () => {
   });
 
   it("closes a browser that it started", async () => {
-    const other = new BrowserDriver(() => launchBrowser(path, profiles, { thisComputer: true }));
+    const other = new BrowserDriver(() => launchBrowser(path, profiles, { thisComputer: true }, undefined, undefined, false, 60_000));
     const session = await other.open("browser-1", "start");
     expect((await other.discover())[0]?.running).toBe(true);
     await session.close();
@@ -825,7 +825,7 @@ describe("the managed browser", () => {
 });
 
 it("goes through a shop in one call by name, however busy its pages are", async () => {
-  const shopDriver = new BrowserDriver(() => launchBrowser(path, profiles, { thisComputer: true }));
+  const shopDriver = new BrowserDriver(() => launchBrowser(path, profiles, { thisComputer: true }, undefined, undefined, false, 60_000));
   const session = await shopDriver.open("browser-1", "start");
   const { signal } = new AbortController();
   const act = (stateId: string, ...actions: Action[]) => session.act({ stateId, actions, onStep: async () => undefined }, signal);
@@ -855,7 +855,7 @@ it("goes through a shop in one call by name, however busy its pages are", async 
 });
 
 it("clicks on a page that is still coming when the whole name is there", async () => {
-  const session = await new BrowserDriver(() => launchBrowser(path, profiles, { thisComputer: true })).open("browser-1", "start");
+  const session = await new BrowserDriver(() => launchBrowser(path, profiles, { thisComputer: true }, undefined, undefined, false, 60_000)).open("browser-1", "start");
   const { signal } = new AbortController();
   const act = (stateId: string, ...actions: Action[]) => session.act({ stateId, actions, onStep: async () => undefined }, signal);
   try {
@@ -880,7 +880,7 @@ it("clicks on a page that is still coming when the whole name is there", async (
 });
 
 it("never clicks on a page that isn't drawn yet, where Chrome would drop the click", async () => {
-  const session = await new BrowserDriver(() => launchBrowser(path, profiles, { thisComputer: true })).open("browser-1", "start");
+  const session = await new BrowserDriver(() => launchBrowser(path, profiles, { thisComputer: true }, undefined, undefined, false, 60_000)).open("browser-1", "start");
   const { signal } = new AbortController();
   try {
     const seen: boolean[] = [];
@@ -907,7 +907,7 @@ it("says where links lead without making a big page slower", async () => {
   const address = server.address();
   if (address === null || typeof address === "string") throw new Error("No port.");
   const baseline = `http://127.0.0.1:${address.port}/`;
-  const session = await new BrowserDriver(() => launchBrowser(path, profiles, { thisComputer: true })).open("browser-1", "start");
+  const session = await new BrowserDriver(() => launchBrowser(path, profiles, { thisComputer: true }, undefined, undefined, false, 60_000)).open("browser-1", "start");
   const { signal } = new AbortController();
   try {
     const measure = async (url: string, stateId: string) => {

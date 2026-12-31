@@ -10,7 +10,7 @@ let browsers: Browsers;
 beforeAll(async () => {
   await startPages();
   browsers = new Browsers({
-    driver: new BrowserDriver(() => launchBrowser(path, profiles, { thisComputer: true })),
+    driver: new BrowserDriver(() => launchBrowser(path, profiles, { thisComputer: true }, undefined, undefined, false, 60_000)),
     saved: { list: () => [], remove: async () => undefined },
     dataDir: profiles,
     hub: {
@@ -67,7 +67,7 @@ it("fills a field, clicks a button and waits for the text in an empty browser", 
 
 it("keeps the website limits for the user's macro too", async () => {
   const restricted = new Browsers({
-    driver: new BrowserDriver(() => launchBrowser(path, profiles)),
+    driver: new BrowserDriver(() => launchBrowser(path, profiles, {}, undefined, undefined, false, 60_000)),
     saved: { list: () => [], remove: async () => undefined },
     dataDir: profiles,
     hub: {
