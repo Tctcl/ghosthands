@@ -38,7 +38,10 @@ export default function PrivacyPage() {
           <li>It asks GitHub whether there is a new version. You can turn that off in the settings.</li>
           <li>It downloads adb from Google if you click the button for it.</li>
           <li>If you report a problem, it shows you the text first and then opens it as a draft on GitHub. You decide whether to post it.</li>
-          <li>If you connect an AI agent, what the agent sees of your phone goes to the company behind that agent. You choose the agent and what it may do.</li>
+          <li>It downloads files for reading text in pictures and for writing down speech from Hugging Face and GitHub, the first time you or an agent uses that. The reading and writing down then happens on your computer.</li>
+          <li>If you connect an AI agent, what you ask it and what it sees goes to the company behind that agent. That can be your phone&apos;s screen, camera pictures and sound, websites and the windows of programs. You choose the agent and what it may do.</li>
+          <li>If you let an agent use a browser, that browser opens websites like any other. Those websites see your IP address.</li>
+          <li>The browser extension talks only to Ghosthands on your own computer. It works in tabs you hand over or that Ghosthands opens.</li>
           <li>If you choose to share how you use the app, it sends that to our server. See below.</li>
         </ul>
         <h3>Sharing how you use the app</h3>

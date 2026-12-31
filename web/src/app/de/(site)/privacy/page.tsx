@@ -36,7 +36,10 @@ export default function DatenschutzPage() {
           <li>Es fragt bei GitHub, ob es eine neue Version gibt. Das kannst du in den Einstellungen abschalten.</li>
           <li>Es lädt adb von Google, wenn du auf den Knopf dafür klickst.</li>
           <li>Meldest du ein Problem, siehst du zuerst den Text. Dann öffnet er sich als Entwurf auf GitHub, und du entscheidest, ob du ihn veröffentlichst.</li>
-          <li>Verbindest du einen KI-Agenten, geht das, was er von deinem Handy sieht, an die Firma hinter dem Agenten. Du wählst den Agenten und was er darf.</li>
+          <li>Sie lädt Dateien zum Lesen von Text in Bildern und zum Mitschreiben von Sprache von Hugging Face und GitHub, sobald du oder ein Agent das zum ersten Mal nutzt. Gelesen und mitgeschrieben wird dann auf deinem Computer.</li>
+          <li>Verbindest du einen KI-Agenten, geht das, was du ihn fragst und was er sieht, an die Firma hinter dem Agenten. Das können der Bildschirm deines Handys, Kamerabilder und Ton, Websites und Fenster von Programmen sein. Du wählst den Agenten und was er darf.</li>
+          <li>Lässt du einen Agenten einen Browser nutzen, öffnet der Websites wie jeder andere Browser. Diese Websites sehen deine IP-Adresse.</li>
+          <li>Die Browser-Erweiterung spricht nur mit Ghosthands auf deinem eigenen Computer. Sie arbeitet in Tabs, die du übergibst oder die Ghosthands öffnet.</li>
           <li>Willst du teilen, wie du die App nutzt, schickt sie das an unseren Server. Mehr dazu unten.</li>
         </ul>
         <h3>Teilen, wie du die App nutzt</h3>
