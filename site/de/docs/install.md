@@ -108,10 +108,11 @@ Handy dann neu und führe `adb kill-server` aus.
 ## Windows 10, Windows 11 und Linux
 
 Dieselben Funktionen sind für Windows 10, Windows 11 und Linux (x64) gebaut, aber noch nicht alle getestet. Im Modus
-Kamera und Audio ist der Kamera-Kern gebaut, aber noch nicht auf echten Geräten getestet: Live-Vorschau, die virtuelle
-Linux-Kamera über v4l2loopback und ffmpeg sowie Audio über VB-Cable unter Windows und virtuelle PipeWire-Geräte unter
-Linux. Die virtuelle Kamera funktioniert unter Windows 11 in OBS; Windows 10 und andere Programme sind noch nicht
-ausprobiert:
+Kamera und Audio sind Front- und Rückkamera gleichzeitig auf einem Pixel 7 Pro und einem Nothing Phone (A059) getestet,
+und die Profi-Kamera auf einem Pixel 7 Pro. Die virtuelle Kamera funktioniert unter Windows 11 in OBS, mit einer Kamera
+zur Zeit; Windows 10 und andere Programme sind noch nicht ausprobiert. Die virtuelle Linux-Kamera über v4l2loopback und
+ffmpeg, das virtuelle Mikrofon, das Handy als Lautsprecher und Audio über VB-Cable unter Windows und virtuelle
+PipeWire-Geräte unter Linux sind gebaut, aber noch nicht auf echten Geräten getestet:
 
 - **Windows 10 und 11:** ein DirectShow-Kamerafilter (im Stil von OBS), der ohne Administratorrechte für deinen
   Benutzer hinzugefügt wird. Programme, die nur Media Foundation nutzen, etwa die Windows-Kamera-App, sehen ihn nicht.
@@ -124,6 +125,8 @@ Details stehen unter [Kamera, Mikrofon und Lautsprecher](../camera-and-audio/).
 **Auf dem PC**
 
 - Windows 10 oder Windows 11 (x64) oder Linux (x64).
+- Für Browser-Steuerung: Chrome, Edge oder Chromium auf dem PC. Für deine eigenen Tabs: Chrome, Edge oder Firefox mit
+  der Ghosthands-Erweiterung. Programme auf dem PC bedienen Agenten nur unter Windows.
 - `adb` aus den Platform Tools des Android SDK. Ghosthands sucht es in dieser Reihenfolge:
   1. in der Umgebungsvariable `ADB_PATH`,
   2. in `ANDROID_HOME`, dann `ANDROID_SDK_ROOT`,

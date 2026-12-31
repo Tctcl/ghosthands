@@ -48,10 +48,12 @@ Ja, solange adb auf deinem PC das Handy erreicht. Verbinde zuerst mit adb:
 
 Ghosthands listet das Handy mit dem Chip **Wi-Fi** und startet den Bildschirm wie bei einem USB-Gerät. Beide
 Geräte müssen im selben WLAN sein. Das Fenster **Connect** koppelt per WLAN mit einem QR-Code oder einem
-Kopplungscode, du musst die Befehle also nicht eintippen. WLAN-Geräte sind gebaut, aber auf Hardware ungetestet. Ghosthands merkt sich jedes WLAN-Gerät, mit dem es
-sich verbindet, und verbindet es bei einem Abbruch automatisch neu; öffne das Fenster **Connect**, um die
+Kopplungscode, du musst die Befehle also nicht eintippen. Die WLAN-Kopplung und der Wechsel eines Handys von USB auf
+WLAN sind gebaut, aber noch nicht auf Hardware getestet. Ghosthands merkt sich jedes WLAN-Handy, mit dem es sich
+verbindet, und findet es wieder, wenn sich seine Adresse ändert. Das ist auf einem Nothing Phone (A059) getestet. Die
+automatische Wiederverbindung ist gebaut, aber noch nicht auf Hardware getestet. Öffne das Fenster **Connect**, um die
 Wiederverbindung aus- oder einzuschalten oder ein Gerät zu vergessen. Scheitert die Verbindung trotzdem, führe
-`adb connect` erneut aus. Gemerkte WLAN-Geräte sind gebaut, aber noch nicht auf echten Geräten getestet.
+`adb connect` erneut aus.
 
 ## Warum zeigt eine Banking-App oder eine andere geschützte App ein schwarzes Bild?
 
@@ -68,31 +70,36 @@ Der Windows-Installer ist noch nicht signiert, deshalb kennt Windows ihn nicht. 
 
 ## Was ist mit der Kamera unter Windows 10?
 
-Der Kamera-Kern ist gebaut, aber noch nicht auf echten Geräten getestet: eine Live-Vorschau der Handy-Kamera,
-Nur-Ton-Modus, Gerätenamen in den Namen der virtuellen Geräte, Optionen für Abtastrate, Kanäle und Puffer, die
-Treiber-Checkliste, die virtuelle Linux-Kamera mit v4l2loopback und ffmpeg sowie Audio über VB-Cable unter Windows und
-virtuelle PipeWire-Geräte unter Linux. Agenten und Skripte können den Kamerastatus abfragen und die Kamera oder den
-Nur-Ton-Modus starten oder stoppen; diese Tools sind ebenfalls gebaut, aber noch nicht auf echten Geräten getestet. Die
-virtuelle Kamera funktioniert unter Windows 11 in OBS; Windows 10 und andere Programme sind noch nicht ausprobiert. Sie
-braucht keine Administratorrechte. Programme, die nur Media Foundation nutzen, wie die Windows-Kamera-App, sehen sie
-nicht. Audio nutzt VB-Cable
-unter Windows und virtuelle PipeWire-Geräte unter Linux. Ghosthands bündelt oder installiert nie einen Treiber. Die
-Anleitung steht unter [Kamera, Mikrofon und Lautsprecher](../camera-and-audio/).
+Front- und Rückkamera gleichzeitig sind auf einem Pixel 7 Pro und einem Nothing Phone (A059) getestet, und die
+Profi-Kamera (jedes Objektiv hinten, ISO, Belichtungszeit, Fokus und Weißabgleich von Hand, RAW-Fotos, Serien,
+Belichtungsreihen und Video in 4K mit 60 Bildern pro Sekunde) auf einem Pixel 7 Pro. Die virtuelle Kamera unter Windows
+funktioniert in OBS unter Windows 11, mit einer Kamera zur Zeit, auf beiden Handys; Windows 10 und andere Programme sind
+noch nicht ausprobiert. Sie braucht keine Administratorrechte. Programme, die nur Media Foundation nutzen, wie die
+Windows-Kamera-App, sehen sie nicht. Die virtuelle Linux-Kamera mit v4l2loopback und ffmpeg, das virtuelle Mikrofon, das
+Handy als Lautsprecher, das Ton-Steckfeld und Audio über VB-Cable unter Windows und PipeWire unter Linux sind gebaut,
+aber noch nicht auf echten Geräten getestet. Ton ist noch nicht auf einem echten Handy getestet. Ghosthands bündelt
+oder installiert nie einen Treiber. Agenten und Skripte können den Kamerastatus abfragen, Objektive listen,
+Kameraeinstellungen ändern, Bilder machen und Video aufnehmen. Kamerabilder und 30 Sekunden Ton sind auf dem
+Android-Emulator getestet (2026-12-24); die Profi-Kamera-Tools sind gebaut, aber noch nicht auf echten Geräten getestet.
+Die Anleitung steht unter [Kamera, Mikrofon und Lautsprecher](../camera-and-audio/).
 
 ## Worin unterscheidet sich Ghosthands von scrcpy?
 
 Ghosthands nutzt den Server von scrcpy auf dem Handy. scrcpy ist leichter und hat mehr Video-Optionen.
-Ghosthands ergänzt eine Arbeitsfläche für mehrere Handys, Agenten über MCP mit Rechten, Cursorn, Pause und Aktionsprotokoll, Makros,
-Räume, Kamera und Ton, Spielsteuerung, Rettung sowie die Script-API und SDKs. Das meiste davon ist gebaut, aber noch nicht auf echten Geräten getestet. Alpha-Installer gibt es auf GitHub Releases, Pakete kommen mit 1.0. Der ganze Vergleich steht unter
-[Vergleich mit scrcpy](../compared-with-scrcpy/).
+Ghosthands ergänzt eine Arbeitsfläche für mehrere Handys, Agenten über MCP auf Handys, in Browsern und in
+Windows-Programmen, Rechte, Cursor, Pause und Aktionsprotokoll, Makros, Räume, Kamera und Ton, die Profi-Kamera,
+Spielsteuerung, Rettung sowie die Script-API und SDKs. Ein Teil davon ist getestet; auf der
+[Stand-Seite](https://ghosthands.top/de/status/) steht, was wo getestet ist. Alpha-Installer gibt es auf GitHub
+Releases, Pakete kommen mit 1.0. Der ganze Vergleich steht unter [Vergleich mit scrcpy](../compared-with-scrcpy/).
 
 ## Wie verhindere ich, dass Agenten unsichtbar handeln?
 
-Jede Agenten-Aktion zeichnet einen Cursor in der Farbe des Agenten, und die Aktivitätsliste zeigt, was jeder Agent getan
-hat. Beim ersten Mal, wenn ein Agent ein Gerät ansieht oder steuert, fragt Ghosthands dich. Strg+Alt+P oder der
-Button **Pause** stoppt alle Agenten auf einmal. Jeder Aufruf landet im Aktionsprotokoll, getippter Text wird nie
-protokolliert, und Agenten bekommen kein Shell-Tool und keinen Zugriff auf die PC-Zwischenablage. Details stehen
-unter [Sicherheit](../security/).
+Jede Agenten-Aktion zeichnet einen Cursor in der Farbe des Agenten auf dem Handy, der Browserseite oder dem
+Programmfenster, und die Aktivitätsliste zeigt, was jeder Agent getan hat. Beim ersten Mal, wenn ein Agent ein Gerät,
+eine Website oder ein Programm ansieht oder steuert, fragt Ghosthands dich. Strg+Alt+P oder der Button **Pause** stoppt
+alle Agenten, Makros und Skripte auf einmal. Jeder Aufruf landet im Aktionsprotokoll, getippter Text wird nie
+protokolliert, und Agenten bekommen kein Shell-Tool und keinen Zugriff auf die PC-Zwischenablage. Deine eigene Eingabe
+hat jederzeit Vorrang. Details stehen unter [Sicherheit](../security/).
 
 ## Wie melde ich ein Problem?
 

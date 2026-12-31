@@ -103,9 +103,11 @@ udev rules file as `/etc/udev/rules.d/51-android.rules`. Then reconnect the phon
 ## Windows 10, Windows 11 and Linux
 
 The same features are built for Windows 10, Windows 11 and Linux (x64), but not all have been tested yet. In Camera
-and audio mode, the camera core is built, not yet tested on hardware: live preview, the Linux virtual camera through
-v4l2loopback and ffmpeg, and audio through VB-Cable on Windows and PipeWire virtual devices on Linux. The Windows
-virtual camera works in OBS on Windows 11; Windows 10 and other programs have not been tried yet:
+and audio mode, front and back cameras, both at once, are tested on a Pixel 7 Pro and a Nothing Phone (A059), and the
+pro camera is tested on a Pixel 7 Pro. The Windows virtual camera works in OBS on Windows 11, one camera at a time;
+Windows 10 and other programs have not been tried yet. The Linux virtual camera through v4l2loopback and ffmpeg, the
+virtual microphone, phone as speaker and audio through VB-Cable on Windows and PipeWire virtual devices on Linux are
+built, not yet tested on hardware:
 
 - **Windows 10 and 11:** a DirectShow camera filter (OBS-style), added for your user without administrator rights.
   Programs that only use Media Foundation, such as the Windows Camera app, do not see it.
@@ -118,6 +120,8 @@ See [Camera, mic and speaker](../camera-and-audio/) for the details.
 **On the PC**
 
 - Windows 10 or Windows 11 (x64), or Linux (x64).
+- For browser control: Chrome, Edge or Chromium on the PC. For your own tabs: Chrome, Edge or Firefox with the Ghosthands
+  extension. Desktop program control is Windows only.
 - `adb` from the Android SDK platform tools. Ghosthands looks for it in this order:
   1. the `ADB_PATH` environment variable,
   2. `ANDROID_HOME`, then `ANDROID_SDK_ROOT`,

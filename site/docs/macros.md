@@ -11,8 +11,9 @@ use by name, such as a button and its role, so it still works when the layout mo
 a program on this computer, or several of them in one run. A macro with a step its device cannot do is not saved.
 
 :::note
-Status: **Built.** Browsers were tried by hand in the real app on 2026-12-30: saving an agent's last steps, recording with a
-password, Stop, taking over and a schedule. Programs and phones with the new macros have not been tried by hand yet.
+Tested on a Pixel 7 Pro and on Windows 11 (2026-12-30): macros on phones, in a browser and in a small test program;
+recording, editing and replaying; saving an agent's last steps; recording with a password; Stop and taking over.
+Schedules are tested in a browser. Built, not yet tested on hardware: macros on several phones at once.
 :::
 
 ## Open the Macros sidebar
@@ -106,9 +107,10 @@ steps. The same device cannot fill two slots.
 Open a macro and use its **Schedule** section. Press **Add a schedule**, choose **Daily at a time** or **Every N
 minutes** (1 to 1440), choose the devices, then press **Add schedule**. Phones are ticked, so one schedule can cover
 several phones. For a browser, choose **Empty browser** or a saved session, never an open browser. Each saved schedule
-is one line such as `Daily at 09:00 on Pixel 7 Pro` with a switch and **Delete**. Schedules run only while Ghosthands
-is open, in local time. A paused Ghosthands skips the run, and a sleeping app catches up with one run, not a burst.
-Each phone in a schedule gets its own run.
+is one line such as `Daily at 09:00 on Pixel 7 Pro` with a switch and **Delete**. A macro with several slots gets one
+schedule for each combination of devices, up to 32 schedules. Schedules run only while Ghosthands is open, in local
+time. A paused Ghosthands skips the run, and a sleeping app catches up with one run, not a burst. Each phone in a
+schedule gets its own run.
 
 A program on this computer cannot be scheduled, because a program's id changes when it closes and opens again. The
 schedule form says so; a macro with a program slot cannot be scheduled. An older schedule that names a browser which

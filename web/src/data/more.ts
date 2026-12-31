@@ -26,8 +26,8 @@ export const more = [
     items: [
       { name: 'It asks when it\'s stuck', text: 'A login code, a choice, a password. Secret answers go only to that agent and are never logged.' },
       { name: 'See what it saw', text: 'Open the screenshot behind each step. Kept in memory only.' },
-      { name: 'Chat next to the phone', text: 'Pick OpenCode, Claude Code, Gemini or Codex once, then ask in the sidebar.' },
-      { name: 'You, shared or agent', text: 'Set who may act, per device.' },
+      { name: 'Chat next to your screens', text: 'Pick OpenCode, Claude Code, Gemini CLI or Codex once, then ask in the sidebar.' },
+      { name: 'You only, shared or agents', text: 'Set who may act, per device.' },
       { name: 'It taps you on the shoulder', text: 'A notification and a tray icon when an agent needs you.' },
     ],
   },

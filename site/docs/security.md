@@ -6,8 +6,8 @@ sidebar:
   label: Security
 ---
 
-Ghosthands is built around one rule: nothing acts on your phone unseen. This page describes the safeguards in the
-app today and what they do not cover yet.
+Ghosthands is built around one rule: nothing acts on your phone, browser or programs unseen. This page describes the
+safeguards in the app today and what they do not cover yet.
 
 ## Token storage
 
@@ -36,15 +36,25 @@ The MCP server listens on `127.0.0.1` only. It never binds to `0.0.0.0` or a LAN
 `http://127.0.0.1:47110/mcp`. Set `GHOSTHANDS_MCP_PORT` before starting Ghosthands to use another port. The script
 API runs on the same loopback address and port, under `/api/v1`.
 
+The browser extension connects on the same loopback address and port, at `ws://127.0.0.1:47110/extension`. Only
+origins of Chrome, Edge or Firefox extensions are accepted, and the connection must prove the secret from pairing.
+Pairing uses a short code that works once for two minutes, and three wrong tries end it. Pairing secrets are kept in
+`paired-browsers.json` in the app data folder, encrypted with the same secure storage as the token when it is available.
+
 Your phone's screen and files don't go through a cloud service. Ghosthands itself starts these connections:
 
 - to your phone, through adb;
+- to websites in a browser Ghosthands starts, for the agent that uses it. A local gate checks where each name leads
+  and refuses this computer and link-local addresses;
 - to GitHub, to look for a new version and download it (you can turn the automatic check off);
 - to Google, if you ask for the one-click download of the Android SDK Platform-Tools on Windows;
+- to Hugging Face and GitHub, when an agent first uses text recognition or writes down speech. The models are checked
+  against a fixed checksum;
 - to `telemetry.ghosthands.top`, only if you chose to share how you use the app (from version 0.1.0-alpha.3). See the
   [privacy page](https://ghosthands.top/privacy/).
 
-An AI agent you connect sends what it sees to the model behind it.
+An AI agent you connect sends what it sees on phones, browsers and programs to the model behind it. If you use the agent
+in the sidebar, its provider also receives your prompts and what it reads.
 
 ### Request guard
 
@@ -76,6 +86,12 @@ Permissions are granted per agent, per device and per capability. The capabiliti
 - **files** covers `list_files`, `read_file`, `copy_file_to_pc` and `copy_file_to_phone`, only in the phone's shared
   storage (`/sdcard`). On the PC, these tools only reach the `Ghosthands` folder in your Downloads folder.
 - Camera, microphone and device audio have their own capabilities.
+- **rescue** and **admin** cover rescue tools and the tools for tokens and permissions. They always need a click from
+  you.
+
+Browsers have their own permissions, per agent, browser kind and website, for view and control separately. Desktop
+programs have their own, per agent and the full path of the program; control of an app covers everything that app can
+do. Website and program helpers run under the same permissions.
 
 Scripts get the same checks under their caller name. A macro run by an agent or script needs the runner's control
 permission on that device.
@@ -177,7 +193,8 @@ shortcut again or the button to resume. Hiding the agent sidebar does not pause 
 Under **Settings**, **Agents and permissions**, each connected agent has its own controls:
 
 - **Pause** stops only that agent. Its running waits and file copies end at once.
-- **Phones** limits it to the phones you choose. Other phones are hidden from it, and calls to them are refused.
+- **Phones** limits it to the phones you choose. Other phones are hidden from it, and calls to them are refused. This
+  limits phones only; browsers and programs keep their own permissions.
 - **Permissions** lists what you allowed or denied, and **Remove** makes Ghosthands ask again.
 - **Disconnect** ends its session and forgets what you allowed until you quit. It can connect again with the same token.
 
@@ -195,11 +212,13 @@ start processes on the phone. Most of that could not be drawn as a cursor, would
 would be hard to summarise in the action log. The fixed tools keep every action visible, permission-checked and
 logged.
 
-The main process is also the only part of Ghosthands that runs adb or opens sockets. adb runs through `execFile`
-with an argument array and a timeout, or for the scrcpy server through `spawn` with an argument array. No shell
-string is built. Device serials are validated against a strict schema. The window runs sandboxed with context
-isolation, no Node access and a strict content security policy. It reaches the main process only through the typed
-`window.ghosthands` API from the preload script, and main validates every IPC message with zod.
+The main process is also the only part of Ghosthands that runs adb, starts browsers or programs, or opens sockets.
+adb runs through `execFile` with an argument array and a timeout, or for the scrcpy server through `spawn` with an
+argument array. No shell string is built. Device serials are validated against a strict schema. Browsers and programs go
+through the same driver host with the same permission, risk, log and hold checks. The browser extension only accepts
+tabs you handed over or that Ghosthands opened, and on Chrome and Edge only a fixed list of DevTools commands. The window runs sandboxed with
+context isolation, no Node access and a strict content security policy. It reaches the main process only through the
+typed `window.ghosthands` API from the preload script, and main validates every IPC message with zod.
 
 ## The PC clipboard is never exposed
 
@@ -209,5 +228,6 @@ receives the PC clipboard content. The phone and PC clipboards are not synced au
 unless you press those keys.
 
 Agents and scripts can read and set the phone's clipboard with `get_clipboard` and `set_clipboard`, or the clipboard
-endpoints of the script API, behind a separate **clipboard** permission with its own prompt. The PC clipboard is still
-never exposed to agents or scripts.
+endpoints of the script API, behind a separate **clipboard** permission with its own prompt. In a browser panel that
+Ghosthands started, Ctrl+C, Ctrl+X and Ctrl+V use the PC clipboard for that key press only. Agents cannot use Ctrl or
+Cmd shortcuts in a browser. The PC clipboard is still never exposed to agents or scripts.

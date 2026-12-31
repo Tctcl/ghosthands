@@ -13,7 +13,9 @@ Hauptbildschirm des Handys zu belegen.
 Das Raum-Menü in der oberen Leiste ist etwas anderes: Diese Räume sind gespeicherte Layouts deiner Panels.
 
 :::note
-Status: **Gebaut, noch nicht auf echten Geräten getestet.**
+Status: **Gebaut, noch nicht auf echten Geräten getestet.** Makros auf einem Handy sind auf einem Pixel 7 Pro getestet,
+und Zeitpläne in einem Browser. Räume, mehrere Handys auf einer Arbeitsfläche und ein Makro oder deine Eingabe auf
+mehreren Bildschirmen sind gebaut, aber noch nicht auf Hardware getestet.
 :::
 
 ## Räume für Agenten
@@ -85,7 +87,8 @@ allen Bildschirmen.
 Soll ein Makro zu festen Zeiten laufen, öffne es in der **Macros**-Seitenleiste, öffne **Schedule** und hak die Handys
 an. Skripte und Agenten schicken dieselbe Eingabe mit `broadcast_input`.
 
-Alles auf dieser Seite ist gebaut, aber noch nicht auf echten Geräten getestet.
+Alles auf dieser Seite ist gebaut. Mehrere Handys gleichzeitig, Räume und ein Makro oder deine Eingabe auf mehreren
+Bildschirmen sind noch nicht auf echten Geräten getestet.
 
 Makros selbst sind unter [Makros](../macros/) beschrieben. Die HTTP-API steht unter [Script-API](../script-api/),
 einschließlich der Raum-Endpunkte.

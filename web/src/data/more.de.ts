@@ -26,8 +26,8 @@ export const moreDe = [
     items: [
       { name: 'Sie fragen, wenn sie festhängen', text: 'Ein Login-Code, eine Auswahl, ein Passwort. Geheime Antworten bekommt nur dieser Agent, und sie werden nie protokolliert.' },
       { name: 'Sehen, was er sah', text: 'Öffne den Screenshot hinter jedem Schritt. Er bleibt nur im Arbeitsspeicher.' },
-      { name: 'Chatten neben dem Handy', text: 'Wähle einmal OpenCode, Claude Code, Gemini oder Codex und frag dann in der Seitenleiste.' },
-      { name: 'Du, beide oder der Agent', text: 'Leg für jedes Gerät fest, wer es bedienen darf.' },
+      { name: 'Chatten neben deinen Bildschirmen', text: 'Wähle einmal OpenCode, Claude Code, Gemini CLI oder Codex und frag dann in der Seitenleiste.' },
+      { name: 'Du allein, geteilt oder Agenten', text: 'Leg für jedes Gerät fest, wer es bedienen darf.' },
       { name: 'Sie melden sich', text: 'Eine Mitteilung und ein Symbol in der Taskleiste, wenn ein Agent dich braucht.' },
     ],
   },

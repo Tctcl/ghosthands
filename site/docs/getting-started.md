@@ -41,9 +41,9 @@ the app.
 Open the setup again from **Settings**, **General**, **Show setup again**.
 
 :::note
-Tested on a Pixel 7 Pro and the Android emulator (2026-12-21): live screen, touch, scroll, typing and clipboard.
-Phones connected over Wi-Fi (with `adb connect`), including remembered Wi-Fi devices that reconnect automatically,
-are built, not yet tested on hardware.
+Tested on a Pixel 7 Pro, a Nothing Phone (A059) and the Android emulator (2026-12-21): live screen, touch, scroll and
+typing. Clipboard is tested on the Pixel 7 Pro and the Android emulator. Remembered Wi-Fi phones are tested on a Nothing
+Phone (A059). Wi-Fi pairing by QR code and switching a phone from USB to Wi-Fi are built, not yet tested on hardware.
 :::
 
 ## 3. Open the screen
@@ -98,7 +98,7 @@ shortcuts are built, not yet tested on hardware.
 
 ## 5. When something goes wrong
 
-If the connection drops, the screen shows what happened and a **Try again** button. When you close Ghosthands, it
+If the connection drops, the screen shows what happened and a **Try again** button. When you quit Ghosthands, it
 stops the server on the phone and removes the adb port forward it made.
 
 Click the phone in the left rail and open its **Device page**. **Doctor** checks the connection and the phone's settings
@@ -113,8 +113,8 @@ the phone model and the steps to reproduce.
 
 ## 6. Connect an agent
 
-Press **Agent** in the left rail to chat with an agent installed on this PC. To let another MCP client use the phone,
-open **Settings**, **Agents and permissions**. The [Connect an agent](../agents/) page covers setup, permissions and the tools
-the agent gets.
+Press **Agent** in the left rail to chat with an agent installed on this PC. To let another MCP client use your phones,
+browsers or programs, open **Settings**, **Agents and permissions**. The [Connect an agent](../agents/) page covers setup,
+permissions and the tools the agent gets.
 
 Next: [Connect an agent](../agents/).

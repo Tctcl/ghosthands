@@ -43,9 +43,10 @@ Google laden, nachdem du die Bedingungen gesehen hast.
 Du öffnest die Einrichtung erneut unter **Settings**, **General**, **Show setup again**.
 
 :::note
-Getestet auf einem Pixel 7 Pro und dem Android-Emulator (2026-12-21): Live-Bildschirm, Tippen, Scrollen,
-Tastatureingabe und Zwischenablage. Handys per WLAN (mit `adb connect`), einschließlich gemerkter WLAN-Geräte
-mit automatischer Wiederverbindung, sind gebaut, aber noch nicht auf echten Geräten getestet.
+Getestet auf einem Pixel 7 Pro, einem Nothing Phone (A059) und dem Android-Emulator (2026-12-21): Live-Bildschirm,
+Tippen, Scrollen und Tastatureingabe. Die Zwischenablage ist auf dem Pixel 7 Pro und dem Android-Emulator getestet.
+Gemerkte WLAN-Handys sind auf einem Nothing Phone (A059) getestet. Die WLAN-Kopplung per QR-Code und der Wechsel eines
+Handys von USB auf WLAN sind gebaut, aber noch nicht auf echten Geräten getestet.
 :::
 
 ## 3. Bildschirm öffnen
@@ -104,7 +105,7 @@ getestet.
 
 ## 5. Wenn etwas schiefgeht
 
-Bricht die Verbindung ab, siehst du, was passiert ist, und kannst mit **Try again** neu verbinden. Beim Schließen
+Bricht die Verbindung ab, siehst du, was passiert ist, und kannst mit **Try again** neu verbinden. Beim Beenden
 stoppt Ghosthands den Server auf dem Handy und entfernt die adb-Portweiterleitung, die es angelegt hat.
 
 Klick links auf das Handy und öffne seine **Device page**:
@@ -126,7 +127,7 @@ Deutsch.
 ## 6. Agent verbinden
 
 Klick links auf **Agent**, um mit einem Agenten zu chatten, der auf diesem PC installiert ist. Soll ein anderer
-MCP-Client das Handy nutzen, öffne **Settings**, **Agents and permissions**. Auf der Seite [Agent verbinden](../agents/) stehen
-Einrichtung, Rechte und die Tools, die der Agent bekommt.
+MCP-Client deine Handys, Browser oder Programme nutzen, öffne **Settings**, **Agents and permissions**. Auf der Seite
+[Agent verbinden](../agents/) stehen Einrichtung, Rechte und die Tools, die der Agent bekommt.
 
 Weiter mit: [Agent verbinden](../agents/).
