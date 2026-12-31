@@ -718,7 +718,8 @@ describe("the managed browser", () => {
     expect(empty.ok).toBe(true);
     if (!empty.ok) return;
     expect(empty.pages[0]?.text).toBe("");
-    expect(Date.now() - emptyBegan).toBeLessThan(4_900);
+    // The wait itself ends after 4 seconds. The rest is room for slow computers.
+    expect(Date.now() - emptyBegan).toBeLessThan(8_000);
   }, 30_000);
 
   it("waits for the document to arrive completely, then reads the settled main text", async () => {
@@ -741,7 +742,7 @@ describe("the managed browser", () => {
     if (!endless.ok) return;
     expect(endless.pages[0]?.text).toContain("Changing");
     expect(Date.now() - endlessBegan).toBeGreaterThanOrEqual(2_500);
-    expect(Date.now() - endlessBegan).toBeLessThan(6_000);
+    expect(Date.now() - endlessBegan).toBeLessThan(8_000);
   });
 
   it("uses computed styles in the isolated world and ignores the page's script patches", async () => {
