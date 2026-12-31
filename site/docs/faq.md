@@ -46,10 +46,10 @@ Yes, as long as adb on your PC can reach the phone. Pair and connect with adb fi
 
 Ghosthands lists the phone with a **Wi-Fi** chip and starts its screen like a USB device. The same Wi-Fi network is
 needed for both devices. The **Connect** window pairs over Wi-Fi with a QR code or a pairing code, so you don't have to type the commands. Wi-Fi
-devices are built but untested on hardware. Ghosthands remembers each Wi-Fi device it connects and reconnects it
-automatically when the connection drops; open the **Connect** window to turn reconnect off or on or to forget a
-device. If the connection still fails, run `adb connect` again. Remembered Wi-Fi devices are built, not yet tested on
-hardware.
+pairing and switching a phone from USB to Wi-Fi are built, not yet tested on hardware. Ghosthands remembers each Wi-Fi phone it connects and finds
+it again when its address changes, tested on a Nothing Phone (A059). Automatic reconnect is built, not yet tested on
+hardware. Open the **Connect** window to turn reconnect off or on or to forget a device. If the connection still fails,
+run `adb connect` again.
 
 ## Why does a banking app or other protected app show a black screen?
 
@@ -66,30 +66,32 @@ planned for the open-source project. Installers stay unsigned until that is appr
 
 ## What about the camera on Windows 10?
 
-The camera core is built, not yet tested on hardware: a live phone camera preview, audio-only mode, device names in
-the virtual device names, sample rate, channel and buffer options, the driver checklist, the Linux virtual camera
-with v4l2loopback and ffmpeg, and audio through VB-Cable on Windows and PipeWire virtual devices on Linux. Agents and
-scripts can check camera status and start or stop the camera or audio-only mode; those tools are also built, not yet
-tested on hardware. The Windows virtual camera works in OBS on Windows 11; Windows 10 and
-other programs have not been tried yet. It needs no administrator rights. Programs that only use Media Foundation, such
-as the Windows Camera app, do not see it. Audio uses VB-Cable on Windows and PipeWire virtual devices on Linux. Ghosthands
-never bundles or installs a driver. See [Camera, mic and speaker](../camera-and-audio/) for the guide.
+Front and back cameras live at the same time are tested on a Pixel 7 Pro and a Nothing Phone (A059), and the pro camera
+(every back lens, manual ISO, shutter, focus and white balance, RAW photos, bursts, brackets and video in 4K at 60 fps)
+is tested on a Pixel 7 Pro. The Windows virtual camera works in OBS on Windows 11, one camera at a time, on both
+phones; Windows 10 and other programs have not been tried yet. It needs no administrator rights. Programs that only use
+Media Foundation, such as the Windows Camera app, do not see it. The Linux virtual camera with v4l2loopback and ffmpeg,
+the virtual microphone, the phone as speaker, the audio patch panel and audio through VB-Cable on Windows and PipeWire
+on Linux are built, not yet tested on hardware. Sound has not been tested on a real phone yet. Ghosthands never bundles
+or installs a driver. Agents and scripts can check camera status, list lenses, change camera settings, take pictures
+and record video. Camera pictures and 30 seconds of sound were tested on the Android emulator (2026-12-24); the pro
+camera tools are built, not yet tested on hardware. See [Camera, mic and speaker](../camera-and-audio/) for the guide.
 
 ## How is Ghosthands different from scrcpy?
 
 Ghosthands uses scrcpy's server on the phone. scrcpy is lighter and has more video options. Ghosthands adds a
-canvas for several phones, agents over MCP with permissions, cursors, pause and the action log, macros, rooms, camera and
-sound, game controls,
-rescue, and the script API and SDKs. Most of it is built, not yet tested on hardware. Alpha
-installers are on GitHub Releases; packages come with 1.0. The full
-comparison is on [Compared with scrcpy](../compared-with-scrcpy/).
+canvas for several phones, agents over MCP on phones, browsers and Windows programs, permissions, cursors, pause and the
+action log, macros, rooms, camera and sound, the pro camera, game controls, rescue, and the script API and SDKs. Some of
+it is tested; the [status page](https://ghosthands.top/status/) says what is tested and where. Alpha installers are on
+GitHub Releases; packages come with 1.0. The full comparison is on [Compared with scrcpy](../compared-with-scrcpy/).
 
 ## How do I keep agents from acting unseen?
 
-Every agent action draws a cursor in the agent's colour, and the activity list shows what each agent did. The first
-time an agent looks at or controls a device, Ghosthands asks you. Ctrl+Alt+P or the Pause button stops every agent at
-once. Every call is written to the action log, typed text is never logged, and agents get no shell tool and no PC
-clipboard access. See [Security](../security/) for the details.
+Every agent action draws a cursor in the agent's colour on the phone, browser page or program window, and the activity
+list shows what each agent did. The first time an agent looks at or controls a device, a website or a program,
+Ghosthands asks you. Ctrl+Alt+P or the Pause button stops every agent, macro and script at once. Every call is written
+to the action log, typed text is never logged, and agents get no shell tool and no PC clipboard access. Your own input
+wins at any time. See [Security](../security/) for the details.
 
 ## How do I report a problem?
 

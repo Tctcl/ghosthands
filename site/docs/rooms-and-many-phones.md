@@ -12,7 +12,9 @@ display with an app launched into it, so an agent can work there without touchin
 The room menu in the top bar is something else: those rooms are saved layouts of your panels.
 
 :::note
-Status: **Built, not yet tested on hardware.**
+Status: **Built, not yet tested on hardware.** Macros on a phone are tested on a Pixel 7 Pro, and schedules in a browser.
+Rooms, several phones on one canvas and one macro or your input on several screens are built, not yet tested on
+hardware.
 :::
 
 ## Rooms for agents
@@ -77,7 +79,8 @@ Phones that are warm or low on battery are listed at the bottom. Pause (Ctrl+Alt
 To run a macro at set times, open it in the **Macros** side panel, open **Schedule** and tick the phones. Scripts and
 agents can send the same input with `broadcast_input`.
 
-Everything on this page is built, not yet tested on hardware.
+Everything on this page is built. Several phones at once, rooms and running one macro or your input on several screens
+are not yet tested on hardware.
 
 Macros themselves are described in [Macros](../macros/). The HTTP API is described in [Script API](../script-api/),
 including the room endpoints.

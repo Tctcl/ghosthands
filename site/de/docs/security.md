@@ -6,8 +6,8 @@ sidebar:
   label: Sicherheit
 ---
 
-Ghosthands beruht auf einer Regel: Nichts tut auf deinem Handy etwas unsichtbar. Diese Seite beschreibt die
-Schutzmaßnahmen, die heute in der App stecken, und was sie noch nicht abdecken.
+Ghosthands beruht auf einer Regel: Nichts tut auf deinem Handy, in deinem Browser oder in deinen Programmen etwas
+unsichtbar. Diese Seite beschreibt die Schutzmaßnahmen, die heute in der App stecken, und was sie noch nicht abdecken.
 
 ## Token-Speicherung
 
@@ -38,15 +38,26 @@ Der MCP-Server lauscht nur auf `127.0.0.1`. Er bindet sich nie an `0.0.0.0` oder
 Standardadresse ist `http://127.0.0.1:47110/mcp`. Setze `GHOSTHANDS_MCP_PORT` vor dem Start von Ghosthands, um einen
 anderen Port zu nutzen. Die Script-API läuft auf derselben Loopback-Adresse und demselben Port unter `/api/v1`.
 
+Die Browser-Erweiterung verbindet sich auf derselben Loopback-Adresse und demselben Port, unter
+`ws://127.0.0.1:47110/extension`. Angenommen werden nur Ursprünge von Chrome-, Edge- oder Firefox-Erweiterungen, und die
+Verbindung muss das Geheimnis aus der Kopplung nachweisen. Die Kopplung nutzt einen kurzen Code, der einmal für zwei
+Minuten gilt; drei falsche Versuche beenden ihn. Die Kopplungsgeheimnisse liegen in `paired-browsers.json` im
+Datenordner der App und sind mit demselben sicheren Speicher wie das Token verschlüsselt, wenn er verfügbar ist.
+
 Bildschirm und Dateien deines Handys laufen über keinen Cloud-Dienst. Ghosthands selbst startet diese Verbindungen:
 
 - zu deinem Handy, über adb;
+- zu Websites in einem Browser, den Ghosthands startet, für den Agenten, der ihn nutzt. Ein lokales Tor prüft, wohin
+  jeder Name führt, und weist diesen Computer und Link-Local-Adressen ab;
 - zu GitHub, um nach einer neuen Version zu suchen und sie zu laden (die automatische Suche kannst du abschalten);
 - zu Google, wenn du unter Windows den Download der Android SDK Platform-Tools mit einem Klick auslöst;
+- zu Hugging Face und GitHub, wenn ein Agent zum ersten Mal Texterkennung nutzt oder Sprache mitschreibt. Die Modelle
+  werden gegen eine feste Prüfsumme geprüft;
 - zu `telemetry.ghosthands.top`, nur wenn du deine Nutzung der App teilen willst (ab Version 0.1.0-alpha.3). Siehe die
   [Datenschutzseite](https://ghosthands.top/de/privacy/).
 
-Ein KI-Agent, den du verbindest, sendet das, was er sieht, an das Modell dahinter.
+Ein KI-Agent, den du verbindest, sendet das, was er auf Handys, in Browsern und in Programmen sieht, an das Modell
+dahinter. Nutzt du den Agenten in der Seitenleiste, bekommt sein Anbieter auch deine Aufträge und das, was er liest.
 
 ### Request-Guard
 
@@ -80,6 +91,12 @@ Rechte werden pro Agent, pro Gerät und pro Fähigkeit erteilt. Die Fähigkeiten
 - **files** umfasst `list_files`, `read_file`, `copy_file_to_pc` und `copy_file_to_phone`, nur im gemeinsamen Speicher
   des Handys (`/sdcard`). Auf dem PC erreichen diese Tools nur den Ordner `Ghosthands` in deinem Download-Ordner.
 - Kamera, Mikrofon und Geräteaudio haben eigene Fähigkeiten.
+- **rescue** und **admin** umfassen Rettungswerkzeuge und die Werkzeuge für Tokens und Rechte. Sie brauchen immer einen
+  Klick von dir.
+
+Browser haben eigene Rechte, pro Agent, Browserart und Website, für Lesen und Bedienen getrennt. Programme auf dem PC
+haben eigene Rechte, pro Agent und vollständigem Pfad des Programms; die Steuerung einer App deckt alles ab, was die
+App kann. Helfer für Websites und Programme laufen unter denselben Rechten.
 
 Skripte werden unter ihrem Aufrufernamen genauso geprüft. Ein Makro, das ein Agent oder Skript startet, braucht die
 Steuerungs-Berechtigung des Aufrufers auf diesem Gerät.
@@ -171,7 +188,8 @@ aus, pausiert das keinen Agenten.
 Unter **Settings**, **Agents and permissions** hat jeder verbundene Agent eigene Regler:
 
 - **Pause** stoppt nur diesen Agenten. Laufendes Warten und Dateikopien enden sofort.
-- **Phones** beschränkt ihn auf Handys deiner Wahl. Andere sieht er nicht, und Aufrufe dafür werden abgelehnt.
+- **Phones** beschränkt ihn auf Handys deiner Wahl. Andere sieht er nicht, und Aufrufe dafür werden abgelehnt. Das gilt
+  nur für Handys; Browser und Programme behalten ihre eigenen Rechte.
 - **Permissions** zeigt, was du erlaubt oder abgelehnt hast. Nach **Remove** fragt Ghosthands wieder.
 - **Disconnect** beendet die Sitzung und vergisst, was du bis zum Beenden erlaubt hast. Der Agent kann sich mit
   demselben Token neu verbinden.
@@ -191,12 +209,14 @@ Ein Shell-Tool würde einem Agenten alles erlauben, was adb kann: Dateien lesen,
 nicht in eine Rechte-Abfrage und wäre im Aktionsprotokoll schwer zusammenzufassen. Die festen Tools halten jede
 Aktion sichtbar, rechtegeprüft und protokolliert.
 
-Der Hauptprozess ist außerdem der einzige Teil von Ghosthands, der adb ausführt oder Sockets öffnet. adb läuft über
-`execFile` mit einem Argument-Array und einem Timeout, für den scrcpy-Server über `spawn` mit einem Argument-Array.
-Es wird nie eine Shell-Zeichenkette gebaut. Geräteserien werden gegen ein strenges Schema geprüft. Das Fenster läuft
-gesandboxt mit Context Isolation, ohne Node-Zugriff und mit strenger Content Security Policy. Es erreicht den
-Hauptprozess nur über die typisierte `window.ghosthands`-API aus dem Preload-Skript, und der Hauptprozess validiert
-jede IPC-Nachricht mit zod.
+Der Hauptprozess ist außerdem der einzige Teil von Ghosthands, der adb ausführt, Browser oder Programme startet oder
+Sockets öffnet. adb läuft über `execFile` mit einem Argument-Array und einem Timeout, für den scrcpy-Server über
+`spawn` mit einem Argument-Array. Es wird nie eine Shell-Zeichenkette gebaut. Geräteserien werden gegen ein strenges
+Schema geprüft. Browser und Programme gehen durch denselben Driver-Host mit denselben Prüfungen für Rechte, Risiko,
+Protokoll und Halten. Die Browser-Erweiterung nimmt nur Tabs an, die du übergeben hast oder die Ghosthands geöffnet hat,
+und in Chrome und Edge nur eine feste Liste von DevTools-Befehlen. Das Fenster läuft in einer Sandbox mit Context Isolation, ohne
+Node-Zugriff und mit strenger Content Security Policy. Es erreicht den Hauptprozess nur über die typisierte `window.ghosthands`-API aus
+dem Preload-Skript, und der Hauptprozess validiert jede IPC-Nachricht mit zod.
 
 ## Die PC-Zwischenablage wird nie offengelegt
 
@@ -208,4 +228,6 @@ diese Tasten nicht drückst.
 
 Agenten und Skripte können die Zwischenablage des Handys mit `get_clipboard` und `set_clipboard` oder den
 Clipboard-Endpunkten der Script-API lesen und setzen, hinter einer eigenen **clipboard**-Berechtigung mit eigener
-Abfrage. Die PC-Zwischenablage wird Agenten und Skripten weiterhin nie offengelegt.
+Abfrage. In einem Browser-Panel, das Ghosthands gestartet hat, nutzen Strg+C, Strg+X und Strg+V die PC-Zwischenablage
+nur für diesen Tastendruck. Agenten können in einem Browser keine Strg- oder Cmd-Tastenkürzel nutzen. Die
+PC-Zwischenablage wird Agenten und Skripten weiterhin nie offengelegt.

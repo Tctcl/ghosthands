@@ -12,9 +12,10 @@ auch, wenn sich das Layout ändert. Ein Makro kann ein Handy, einen Browser, ein
 mehrere davon in einem Lauf nutzen. Ein Makro mit einem Schritt, den sein Gerät nicht kann, wird nicht gespeichert.
 
 :::note
-Status: **Gebaut.** Browser wurden am 2026-12-30 von Hand in der echten App ausprobiert: die letzten Schritte eines Agenten
-speichern, mit einem Passwort aufzeichnen, Stop, Übernehmen und ein Zeitplan. Programme und Handys mit den neuen
-Makros wurden noch nicht von Hand ausprobiert.
+Getestet auf einem Pixel 7 Pro und unter Windows 11 (2026-12-30): Makros auf Handys, in einem Browser und in einem
+kleinen Testprogramm; aufnehmen, bearbeiten und abspielen; die letzten Schritte eines Agenten speichern; mit einem
+Passwort aufzeichnen; Stop und Übernehmen. Zeitpläne sind in einem Browser getestet. Gebaut, noch nicht auf echten
+Geräten getestet: Makros auf mehreren Handys zugleich.
 :::
 
 ## Die Makros-Seitenleiste öffnen
@@ -118,7 +119,8 @@ Plätze an und setzt `on` an ihre Schritte. Dasselbe Gerät kann nicht zwei Plä
 N minutes** (1 bis 1440), wähl die Geräte und drück **Add schedule**. Handys werden angehakt, so kann ein Zeitplan
 mehrere Handys umfassen. Für einen Browser wählst du **Empty browser** oder eine gespeicherte Sitzung, nie einen
 offenen Browser. Jeder gespeicherte Zeitplan ist eine Zeile wie `Daily at 09:00 on Pixel 7 Pro` mit einem Schalter und
-**Delete**. Zeitpläne laufen nur, solange Ghosthands offen ist, in Ortszeit. Ein pausiertes Ghosthands überspringt den
+**Delete**. Ein Makro mit mehreren Plätzen bekommt einen Zeitplan für jede Kombination von Geräten, bis zu 32
+Zeitpläne. Zeitpläne laufen nur, solange Ghosthands offen ist, in Ortszeit. Ein pausiertes Ghosthands überspringt den
 Lauf, und eine schlafende App holt einen Lauf nach, keinen Schwall. Jedes Handy in einem Zeitplan bekommt seinen
 eigenen Lauf.
 

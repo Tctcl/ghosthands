@@ -1,16 +1,17 @@
 ---
 title: Camera, mic and speaker
-description: "Camera and sound in Ghosthands on Windows 10, Windows 11 and Linux: phone cameras as a virtual camera, the phone mic as a PC microphone, and audio routing."
+description: "Camera and sound in Ghosthands on Windows 10, Windows 11 and Linux: phone cameras as a virtual camera, the pro camera, the phone mic as a PC microphone, and audio routing."
 sidebar:
   order: 5
   label: Camera, mic and speaker
 ---
 
 :::caution
-Status: **Built, not yet tested on hardware.** The camera core and both virtual camera backends are built. Front and
-back camera live at the same time are tested on a Pixel 7 Pro and a Nothing Phone (A059). The Windows virtual camera
-works in OBS on Windows 11, with one phone camera at a time. Other programs and Windows 10 have not been tried. If the helper, DLL or registration
-is missing, the **Virtual camera** card says so and links to this page.
+Status: **Built, in part tested.** Front and back camera live at the same time are tested on a Pixel 7 Pro and a Nothing
+Phone (A059). The pro camera is tested on a Pixel 7 Pro. The Windows virtual camera works in OBS on Windows 11, one
+camera at a time, on both phones. Other programs and Windows 10 have not been tried. The Linux virtual camera, the
+virtual microphone, the phone as speaker, the audio patch panel and audio routing are built, not yet tested on
+hardware. If the helper, DLL or registration is missing, the **Virtual camera** card says so and links to this page.
 :::
 
 :::caution
@@ -20,8 +21,9 @@ newer. It never worked before that.
 
 ## What it does
 
-- Shows a live preview of your phone's front or back camera as a panel. Click the phone in the left rail and pick a camera.
-  Lens, resolution, frame rate and sound are in the panel's settings menu. A running camera restarts with the new choice.
+- Shows a live preview of your phone's front or back camera as a panel. Click the phone in the left rail and pick a
+  camera. Front and back camera can run at the same time on phones that support it.
+- Uses the pro camera when the phone offers it. See [Pro camera](#pro-camera) below.
 - Has an audio-only mode that uses the phone as a microphone or phone audio source without starting the camera.
   Microphone and phone audio are chosen as one audio source, because scrcpy has one audio stream per session.
 - Uses the phone's microphone as a virtual microphone, and can route the phone speaker to the PC.
@@ -33,8 +35,58 @@ newer. It never worked before that.
 - Shows a driver checklist for the current platform and selected phone, with copyable commands and links. Ghosthands
   never runs those commands for you.
 
+Lens, resolution, frame rate and sound are also in the panel's settings menu. A running camera restarts with the new
+choice.
+
 To use the camera as a webcam, start it, press **Share** on its panel and choose **Use as webcam**. Sound is on its own
 page: press **Audio routing** in the top bar.
+
+## Pro camera
+
+Ghosthands uses the pro camera when the phone supports it. An older phone or a refused lens falls back to the camera as
+before, without the manual controls.
+
+The phone decides what is offered: the lens list, ISO and shutter ranges, focus range, white balance presets, video
+sizes and frame rates, and whether RAW works all come from the phone. A value outside the range is limited by the phone,
+which reports the settings it really uses.
+
+Press the sliders button on the camera picture to open **Manual settings**:
+
+- **Lens** and **Zoom**.
+- **Exposure:** ISO, shutter, exposure correction, focus and **Lock exposure**. ISO can include the phone's brightening
+  after the sensor. Focus can use the lens's range or a point: click the picture to focus there, and double-click for
+  automatic focus.
+- **White balance:** a preset or Kelvin from 2000 to 10000 K, and **Lock white balance**.
+- **Light and processing:** **Light**, stabilisation, noise reduction and sharpening, where the lens offers them.
+- **Video:** size, frame rate and bitrate from what the lens offers, up to 4K at 60 fps where the phone offers it.
+- **Presets:** the ready-made **Product**, **Portrait**, **Night**, **Moving** and **Document** looks, and your own
+  saved presets. **Reset** puts everything back to automatic on the current lens.
+- **View:** a rule-of-thirds grid and a brightness histogram.
+
+### Photos
+
+Press the shutter button on the camera picture to take a photo. In **Photo** you can choose:
+
+- **Photo format:** JPEG, RAW (DNG) or JPEG and RAW. The RAW choices appear only if the lens offers RAW.
+- **Burst:** 1 to 10 photos.
+- **Bracket (3 photos):** three photos at -2, 0 and +2 EV instead of a burst.
+- **Self-timer:** off, 3 or 10 seconds.
+
+The last photo appears as a small preview. Click it to open the photo folder. Photos and recordings are saved in the
+`Ghosthands` folder inside the Videos folder on your PC, in `Camera`. A RAW-only photo shows a DNG badge instead of a
+picture. Photos carry no location.
+
+### Recording
+
+Press the record button on the camera picture to start recording the phone's camera video and its sound into an MP4
+file. Press it again to stop. The button shows the recording time. Recordings go into the same `Ghosthands Camera`
+folder as photos.
+
+The phone's offered size and frame rate decide what you can pick. On the tested Pixel 7 Pro the pro camera records up
+to 4K at 60 fps. A slow connection can limit the bitrate you can use.
+
+The pro camera controls, RAW photos, bursts, exposure brackets and 4K 60 fps recording are tested on a Pixel 7 Pro
+(2026-12-30). See [Pro camera in the repository](https://github.com/Tctcl/ghosthands/blob/main/docs/design/pro-camera.md).
 
 ## Screens and cameras in OBS
 
@@ -59,24 +111,34 @@ Then copy its address for OBS, or turn on **Use as webcam** for other programs. 
 
 ## Agents and scripts
 
-Agents get five MCP tools and the script API has matching endpoints:
+Agents get these MCP tools and the script API has matching endpoints:
 
 | MCP tool         | Script API endpoint        | What it does                                                        |
 | ---------------- | -------------------------- | ------------------------------------------------------------------- |
-| `camera_status`  | `GET /api/v1/camera-status`  | Reports the running camera or audio-only session and backend availability. |
-| `start_camera`   | `POST /api/v1/start-camera`  | Starts the camera, audio-only mode or both, with resolution, fps and audio options. |
+| `camera_status`  | `GET /api/v1/camera-status`  | Reports the running camera or audio-only session, its lens and manual settings, and backend availability. |
+| `start_camera`   | `POST /api/v1/start-camera`  | Starts the camera, audio-only mode or both, with resolution, fps, lens, manual settings and audio options. |
 | `stop_camera`    | `POST /api/v1/stop-camera`   | Stops the running camera or audio-only session.                     |
-| `camera_picture` | `GET /api/v1/camera-picture` | Returns one picture from a running camera. |
-| `listen` | `POST /api/v1/listen` | Records 1 to 30 seconds of the microphone or phone audio. |
+| `camera_lenses`  | `GET /api/v1/camera/lenses`  | Lists the phone's lenses and what each offers, including whether RAW works. |
+| `set_camera`     | `POST /api/v1/camera/change` | Changes lens, zoom, ISO, shutter, exposure, focus, white balance, light, stabilisation, video size, frame rate or bitrate on a running camera. |
+| `camera_picture` | `GET /api/v1/camera-picture` | Returns one picture from a running camera.                          |
+| `take_photo`     | `POST /api/v1/camera/photo`  | Takes one or more full size photos as JPEG, RAW or both, with a burst or an exposure bracket, and saves them in the Ghosthands Camera folder. |
+| `record_camera`  | `POST /api/v1/camera/record` | Starts or stops recording the running camera's video and sound into an MP4 in the Ghosthands Camera folder. |
+| `listen`         | `POST /api/v1/listen`        | Records 1 to 30 seconds of the microphone or phone audio.            |
+| `transcribe`     | `POST /api/v1/transcribe`    | Listens and writes down the speech on this PC.                       |
 
-Camera and audio each ask for permission first: front camera, back camera, microphone or device audio. The panel
-shows a live sign while a camera is on. These tools and endpoints are built, not yet
-tested on hardware.
+Camera and audio each ask for permission first: front camera, back camera, microphone or device audio. The panel and top
+bar show a live sign while a camera or microphone is on. Agents can save photos and videos only in the Ghosthands Camera
+folder, and photos carry no location.
+
+These tools and endpoints are built. Camera pictures and 30 seconds of sound were tested on the Android emulator
+(2026-12-24). The pro camera tools, `transcribe` and the audio tools are built, not yet tested on hardware.
 
 ## Platforms and backends
 
-The same features are built for Windows 10, Windows 11 and Linux (x64), but they have not been tested on real
-hardware yet. The virtual camera backend depends on the operating system:
+The same features are built for Windows 10, Windows 11 and Linux (x64). Front and back cameras, both at once, and the pro
+camera are tested on the phones named above. The Windows virtual camera works in OBS on Windows 11, one camera at a time.
+Windows 10, other programs and the Linux virtual camera have not been tried yet. The virtual camera backend depends on
+the operating system:
 
 - **Windows 10 and 11 (DirectShow):** Ghosthands Camera appears in the camera list of other programs, the way OBS's own
   virtual camera does. Tick **Add the virtual camera** in the installer, or choose **Add virtual camera** in the app. It
